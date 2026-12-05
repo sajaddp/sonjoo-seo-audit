@@ -192,7 +192,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": false
           }
         },
         {
@@ -729,7 +730,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": true
           }
         },
         {
@@ -1899,7 +1901,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": false
           }
         },
         {
@@ -2447,7 +2450,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": true
           }
         },
         {
@@ -3024,7 +3028,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": true
           }
         },
         {
@@ -3576,7 +3581,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": true
           }
         },
         {
@@ -4126,7 +4132,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": false
           }
         },
         {
@@ -4662,7 +4669,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": true
           }
         },
         {
@@ -5231,7 +5239,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": false
           }
         },
         {
@@ -5776,7 +5785,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": false
           }
         },
         {
@@ -6340,7 +6350,8 @@
           "message": "No canonical element outside the <head>",
           "score": 100,
           "details": {
-            "outsideHead": 0
+            "outsideHead": 0,
+            "declaredCanonical": true
           }
         },
         {

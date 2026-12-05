@@ -57,10 +57,10 @@
         }
       },
       "review": {
-        "content_digest": "eb9d9882d74ab56124a1b5868dee216f6d6e72e506679aa53b2062ba440bf278",
-        "reviewer": "Independent final acceptance auditor",
-        "date": "2026-12-03",
-        "note": "Checked web.dev’s 2500/4000 ms cutoffs and the field 75th-percentile caveat. Deterministic cases bracket both edges; Chromium checks an observed local measurement separately. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected.",
+        "content_digest": "da98d1a0141c43bf568053c0da631306864ae94802fd2df1ca2d5fecce2fcb55",
+        "reviewer": "Independent model 11 acceptance reviewer",
+        "date": "2026-12-04",
+        "note": "Verified unchanged 2500/4000 ms thresholds and distinct local lab and field scopes against web.dev. The unchanged negative LCP input retains its original not-measured status, reason, raw value and zero weight. The new expectation verifies model 11 selects the rule and leaves both overall scores unavailable.",
         "case_ids": [
           "cwv-lcp.boundary-2499",
           "cwv-lcp.boundary-2500",
@@ -132,10 +132,10 @@
         }
       },
       "review": {
-        "content_digest": "d5d3e97fd18615f927e44aab3a39ff9b37c99b2bfb9d412dd9c56c46613ba109",
-        "reviewer": "Independent final acceptance auditor",
-        "date": "2026-12-03",
-        "note": "Checked web.dev’s unitless 0.10/0.25 cutoffs and data provenance. Cases cover both sides and at each cutoff, a valid zero local result, and unavailable or invalid readings. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected.",
+        "content_digest": "8fc2aecd1d068f82b3157d4720bc2b383bd40dc6e0a02211f6e7a29187674153",
+        "reviewer": "Independent model 11 acceptance reviewer",
+        "date": "2026-12-04",
+        "note": "Verified unchanged unitless 0.10/0.25 thresholds, the valid local zero sample and the field percentile caveat against web.dev. The unchanged negative CLS input retains its original not-measured status, reason, raw value and zero weight. The new expectation verifies model 11 selects the rule and leaves both overall scores unavailable.",
         "case_ids": [
           "cwv-cls.boundary-0-099",
           "cwv-cls.boundary-0-1",
@@ -353,10 +353,10 @@
         }
       },
       "review": {
-        "content_digest": "5069216ce49e778286a98d8d4731f25002f05a1a032adb5568271677ce865586",
-        "reviewer": "Independent final acceptance auditor",
-        "date": "2026-12-03",
-        "note": "Checked web.dev’s 1800/3000 ms guidance and exact boundary evidence. Browser test requires an observed metric without coupling it to exact elapsed time. The invalid sample retains its diagnostic role and original evidence with no scoring rule selected.",
+        "content_digest": "87393569cc38553c2561dccbb7008d88e681de75725a1222b2054498d2520baa",
+        "reviewer": "Independent model 11 acceptance reviewer",
+        "date": "2026-12-05",
+        "note": "Checked the 1800/3000 ms FCP guidance and existing boundary cases. Browser validation requires an observed metric without expecting an exact duration. The unchanged negative sample retains its status, reason, raw value, zero weight, and unavailable score. FCP is now eligible for scoring, so the invalid evidence is unmeasured with a scoring rule selected.",
         "case_ids": [
           "cwv-fcp.boundary-1799",
           "cwv-fcp.boundary-1800",
@@ -7567,13 +7567,16 @@
           "/details/metric": "LCP",
           "/details/value": -1,
           "/weight": 0,
-          "/scoringRole": "diagnostic"
+          "/scoringRole": "unmeasured"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": false
+          "/overallScoreExact": null,
+          "/scoreReliability/state": "unavailable",
+          "/run/scoringVersion": 11,
+          "/run/scoringRulesSelected": true
         }
       }
     },
@@ -7599,13 +7602,16 @@
           "/details/metric": "CLS",
           "/details/value": -1,
           "/weight": 0,
-          "/scoringRole": "diagnostic"
+          "/scoringRole": "unmeasured"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": false
+          "/overallScoreExact": null,
+          "/scoreReliability/state": "unavailable",
+          "/run/scoringVersion": 11,
+          "/run/scoringRulesSelected": true
         }
       }
     },
@@ -7695,13 +7701,13 @@
           "/details/metric": "FCP",
           "/details/value": -1,
           "/weight": 0,
-          "/scoringRole": "diagnostic"
+          "/scoringRole": "unmeasured"
         },
         "report": {
           "/categoryResults/0/notMeasuredCount": 1,
           "/categoryResults/0/passCount": 0,
           "/overallScore": null,
-          "/run/scoringRulesSelected": false
+          "/run/scoringRulesSelected": true
         }
       }
     },

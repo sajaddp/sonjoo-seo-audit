@@ -119,12 +119,17 @@ pub(crate) fn capture_from_source(
     let mut inventory = BTreeMap::new();
     let mut details = Map::new();
     let mut links = Vec::new();
-    let mut inbound: HashMap<String, BTreeSet<&str>> = HashMap::new();
+    let mut inbound: HashMap<String, BTreeSet<String>> = HashMap::new();
     let mut candidates = BTreeMap::<String, BTreeSet<&str>>::new();
     let mut sitemap_inventories = BTreeSet::new();
     let discover_sitemaps = coverage["discovery"]["sitemap"]["enabled"] == true;
     let discover_javascript = coverage["discovery"]["javascript"]["enabled"] == true;
     let discovery_measurements = &snapshot["_discoveryMeasurement"];
+    let graph = if opts.seed_urls.is_empty() && !pages.is_empty() {
+        pages.with_context(0, crate::rules::group3::InboundGraph::shared)?
+    } else {
+        None
+    };
     for index in 0..pages.len() {
         let source = pages.url(index);
         pages.with_context(index, |page| {
@@ -143,7 +148,7 @@ pub(crate) fn capture_from_source(
         let mut add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool| {
             // Self and fragment links do not establish discovery by another page.
             if target != source_key && target != final_key {
-                inbound.entry(target.clone()).or_default().insert(source);
+                inbound.entry(target.clone()).or_default().insert(final_key.clone());
             }
             let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"}});
             if rendered {
@@ -391,19 +396,38 @@ pub(crate) fn capture_from_source(
         let url = normalize(text(row, "url"));
         let parents = inbound.get(&url);
         row["inlinkCount"] = json!(parents.map_or(0, BTreeSet::len));
-        row["orphanCandidate"] = json!(
-            (url != entry || !opts.seed_urls.is_empty())
-                && (candidates.contains_key(&url)
-                    || rows(&snapshot["_discoverySources"][&url])
-                        .iter()
-                        .any(|source| source == "sitemap")
-                        && matches!(
-                            discovery_measurements[&url].as_str(),
-                            Some("measured" | "not-fetched" | "fetch-failed")
-                        ))
-                && parents.is_none()
-                && coverage["measured"].as_u64().unwrap_or(0) > 0
+        let link_distance = graph.as_ref().and_then(|graph| graph.distance_for(&url));
+        let indexability = text(row, "indexability");
+        let excluded = matches!(
+            indexability,
+            "robots-blocked" | "noindex" | "canonical-elsewhere" | "redirect" | "non-html"
+        ) || matches!(
+            discovery_measurements[&url].as_str(),
+            Some("filtered" | "redirect-policy-blocked")
         );
+        let has_seed = rows(&row["sources"])
+            .iter()
+            .any(|source| matches!(source.as_str(), Some("sitemap" | "import")));
+        let orphan = indexability == "indexable"
+            && has_seed
+            && (url != entry || !opts.seed_urls.is_empty())
+            && link_distance.is_none()
+            && parents.is_none();
+        let relationship = if excluded {
+            "excluded"
+        } else if link_distance.is_some() {
+            "reachable"
+        } else if graph.is_some() && parents.is_some() {
+            "unreachable-linked"
+        } else if orphan {
+            "orphan-candidate"
+        } else {
+            "unknown"
+        };
+        row["orphanCandidate"] = json!(orphan);
+        row["crawlDepth"] = row["depth"].clone();
+        row["linkDistance"] = json!(link_distance);
+        row["reachability"] = json!(relationship);
     }
     let mut result = json!({
         "rows":inventory.into_values().collect::<Vec<_>>(), "links":links, "invalidRows":opts.invalid_seeds,

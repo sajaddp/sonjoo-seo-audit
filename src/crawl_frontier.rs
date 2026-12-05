@@ -4,7 +4,7 @@ use crate::crawl_store::CrawlJournal;
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 
 type Entry = (String, String, usize);
 
@@ -15,7 +15,7 @@ struct DiskQueue<'a> {
 }
 
 impl<'a> DiskQueue<'a> {
-    fn new(db: &'a Connection) -> Result<Self> {
+    fn new(db: &'a Connection, depths: bool) -> Result<Self> {
         // Durable rows retain in-flight URLs until their result and discoveries commit.
         // This connection-local table indexes only the ready order of the current run.
         db.execute_batch(
@@ -34,6 +34,12 @@ impl<'a> DiskQueue<'a> {
         db.execute_batch(
             "CREATE INDEX temp.crawl_ready_host ON crawl_ready_frontier(host, position)",
         )?;
+        if depths {
+            db.execute_batch(
+                "CREATE INDEX temp.crawl_ready_depth ON crawl_ready_frontier(depth, position);
+                 CREATE INDEX temp.crawl_ready_host_depth ON crawl_ready_frontier(host, depth, position)",
+            )?;
+        }
         Ok(queue)
     }
 
@@ -56,9 +62,17 @@ impl<'a> DiskQueue<'a> {
         &self,
         hosts: impl Iterator<Item = &'h str>,
         only_one_host: bool,
+        depth: Option<usize>,
     ) -> Result<Option<(String, String)>> {
         let read = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
         if only_one_host {
+            if let Some(depth) = depth {
+                return Ok(self.db.prepare_cached(
+                    "DELETE FROM temp.crawl_ready_frontier
+                     WHERE position=(SELECT min(position) FROM temp.crawl_ready_frontier WHERE depth=?1)
+                     RETURNING url,host",
+                )?.query_row([depth], read).optional()?);
+            }
             return Ok(self
                 .db
                 .prepare_cached(
@@ -71,13 +85,20 @@ impl<'a> DiskQueue<'a> {
         }
         let mut first = None;
         let mut by_host = self.db.prepare_cached(
-            "SELECT position FROM temp.crawl_ready_frontier WHERE host=?1 ORDER BY position LIMIT 1",
+            if depth.is_some() {
+                "SELECT position FROM temp.crawl_ready_frontier WHERE host=?1 AND depth=?2 ORDER BY position LIMIT 1"
+            } else {
+                "SELECT position FROM temp.crawl_ready_frontier WHERE host=?1 ORDER BY position LIMIT 1"
+            },
         )?;
         for host in hosts {
-            if let Some(position) = by_host
-                .query_row([host], |row| row.get::<_, i64>(0))
-                .optional()?
-            {
+            let position = if let Some(depth) = depth {
+                by_host.query_row(params![host, depth], |row| row.get::<_, i64>(0))
+            } else {
+                by_host.query_row([host], |row| row.get::<_, i64>(0))
+            }
+            .optional()?;
+            if let Some(position) = position {
                 first = Some(first.map_or(position, |earliest: i64| earliest.min(position)));
             }
         }
@@ -121,24 +142,33 @@ enum Storage<'a> {
 pub(super) struct CrawlQueue<'a> {
     storage: Storage<'a>,
     host_counts: HashMap<String, usize>,
+    depths: Option<BTreeMap<usize, usize>>,
     len: usize,
 }
 
 impl<'a> CrawlQueue<'a> {
-    pub(super) fn new(db: Option<&'a Connection>) -> Result<Self> {
+    pub(super) fn new(db: Option<&'a Connection>, depth_ordered: bool) -> Result<Self> {
         let storage = match db {
-            Some(db) => Storage::Disk(DiskQueue::new(db)?),
+            Some(db) => Storage::Disk(DiskQueue::new(db, depth_ordered)?),
             None => Storage::Memory(VecDeque::new()),
         };
         Ok(Self {
             storage,
             host_counts: HashMap::new(),
+            depths: depth_ordered.then(BTreeMap::new),
             len: 0,
         })
     }
 
     pub(super) fn len(&self) -> usize {
         self.len
+    }
+
+    pub(super) fn next_depth(&self) -> Option<usize> {
+        self.depths
+            .as_ref()?
+            .first_key_value()
+            .map(|(&depth, _)| depth)
     }
 
     pub(super) fn push_back(&mut self, url: String, depth: usize) -> Result<()> {
@@ -163,6 +193,9 @@ impl<'a> CrawlQueue<'a> {
             Storage::Disk(queue) => queue.insert(&url, &host, depth, front)?,
         }
         *self.host_counts.entry(host).or_default() += 1;
+        if let Some(depths) = &mut self.depths {
+            *depths.entry(depth).or_default() += 1;
+        }
         self.len += 1;
         Ok(())
     }
@@ -182,10 +215,11 @@ impl<'a> CrawlQueue<'a> {
         if !self.host_counts.keys().any(|host| ready(host)) {
             return Ok(None);
         }
+        let depth = self.next_depth();
         let pair = match &mut self.storage {
             Storage::Memory(items) => items
                 .iter()
-                .position(|(_, host, _)| ready(host))
+                .position(|(_, host, tier)| depth.is_none_or(|depth| *tier == depth) && ready(host))
                 .and_then(|index| items.remove(index))
                 .map(|(url, host, _)| (url, host)),
             Storage::Disk(queue) => queue.pop(
@@ -194,6 +228,7 @@ impl<'a> CrawlQueue<'a> {
                     .filter(|host| ready(host))
                     .map(String::as_str),
                 self.host_counts.len() == 1,
+                depth,
             )?,
         };
         if let Some((_, host)) = &pair {
@@ -203,6 +238,15 @@ impl<'a> CrawlQueue<'a> {
                 *count.get_mut() -= 1;
                 if *count.get() == 0 {
                     count.remove();
+                }
+            }
+            if let (Some(depth), Some(depths)) = (depth, &mut self.depths) {
+                let count = depths
+                    .get_mut(&depth)
+                    .expect("dispatchable depth is tracked");
+                *count -= 1;
+                if *count == 0 {
+                    depths.remove(&depth);
                 }
             }
             self.len -= 1;
@@ -269,7 +313,7 @@ mod tests {
     fn indexed_queue_preserves_fifo_host_skips_and_retry_priority() {
         let db = Connection::open_in_memory().unwrap();
         for connection in [None, Some(&db)] {
-            let mut queue = CrawlQueue::new(connection).unwrap();
+            let mut queue = CrawlQueue::new(connection, false).unwrap();
             let first = "https://example.test/a";
             let later = "https://example.test/b";
             let other = "https://example.test:8443/c";
@@ -295,6 +339,35 @@ mod tests {
             assert_eq!(queue.pop_dispatchable(&hosts, 1).unwrap().unwrap().0, later);
             assert!(queue.pop_dispatchable(&hosts, 1).unwrap().is_none());
             assert_eq!(queue.len(), 0);
+        }
+    }
+
+    #[test]
+    fn capped_queue_finishes_shallowest_tier_before_scheduling_deeper_urls() {
+        let db = Connection::open_in_memory().unwrap();
+        let seed = "https://example.test/seed";
+        let shallow = "https://example.test/shallow";
+        let deeper = "https://example.test:8443/deep";
+        for connection in [None, Some(&db)] {
+            let mut queue = CrawlQueue::new(connection, true).unwrap();
+            for (url, depth) in [(shallow, 1), (deeper, 2), (seed, 0)] {
+                queue.push_back(url.into(), depth).unwrap();
+            }
+            let mut hosts = HashMap::from([(
+                "example.test".into(),
+                HostState {
+                    active: 1,
+                    ..HostState::default()
+                },
+            )]);
+            assert_eq!(queue.next_depth(), Some(0));
+            assert!(queue.pop_dispatchable(&hosts, 1).unwrap().is_none());
+            hosts.clear();
+            for (url, depth) in [(seed, 0), (shallow, 1), (deeper, 2)] {
+                assert_eq!(queue.next_depth(), Some(depth));
+                assert_eq!(queue.pop_dispatchable(&hosts, 1).unwrap().unwrap().0, url);
+            }
+            assert_eq!(queue.next_depth(), None);
         }
     }
 }

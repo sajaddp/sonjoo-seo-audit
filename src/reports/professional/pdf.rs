@@ -377,21 +377,16 @@ fn text_paragraph(out: &mut impl Write, label: &str, text: &str) -> Result<()> {
 }
 
 fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
-    let findings = metadata["reportSummary"]["fixQueue"].as_array();
-    let queue = findings.map(Vec::as_slice).unwrap_or_default();
+    let findings = summary::repair_queue(&metadata["reportSummary"]);
+    let queue = findings.unwrap_or_default();
     write!(
         out,
         "<section><h2>Executive summary</h2><dl class=\"metrics\">"
     )?;
-    let score = metadata["overallScore"]
-        .as_u64()
-        .map(|score| format!("{score}/100"));
     metric(
         out,
-        "Audit score",
-        score
-            .as_deref()
-            .unwrap_or_else(|| super::super::score_label(metadata)),
+        super::super::score_heading(metadata),
+        &super::super::displayed_score(metadata),
     )?;
     if let Some(version) = metadata["scoringVersion"].as_u64() {
         metric(out, "Scoring model", &version.to_string())?;
@@ -426,6 +421,9 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
     for line in summary::score_reliability_lines(metadata) {
         write!(out, "<p class=\"note\">{}</p>", xml(&line))?;
     }
+    for line in summary::outcome_lines(metadata) {
+        write!(out, "<p>{}</p>", xml(&line))?;
+    }
     write!(out, "</section>")?;
     write_coverage(out, metadata)?;
     write!(out, "<section><h2>Prioritized findings</h2>")?;
@@ -440,7 +438,7 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
             "<p>The recorded fix queue contains no prioritized findings for this scope.</p>"
         )?;
     } else {
-        write!(out, "<p class=\"section-note\">Review the findings in order of severity, affected URLs and estimated score impact.</p>")?;
+        write!(out, "<p class=\"section-note\">Review the highest-priority repairs first. Estimated points refer to scored checks.</p>")?;
     }
     for finding in queue {
         let name = finding["ruleName"]
@@ -452,14 +450,17 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
             "<article class=\"finding\"><h3><bdi>{}</bdi></h3><p class=\"finding-meta\">",
             xml(name)
         )?;
-        badge(out, s(finding, "status"))?;
-        if let Some(urls) = finding["affectedUrls"].as_u64() {
-            write!(out, "{urls} affected URLs")?;
+        if finding["affectedUrls"].is_u64() {
+            write!(out, "{}", xml(&summary::finding_scope(finding)))?;
         } else {
+            badge(out, s(finding, "status"))?;
             write!(out, "Affected URL count unavailable")?;
         }
         if finding["estimatedPoints"].is_number() {
             write!(out, " · {} estimated points", finding["estimatedPoints"])?;
+        }
+        if let Some(role) = super::super::role_label(finding) {
+            write!(out, " · {role}")?;
         }
         write!(out, "</p>")?;
         text_paragraph(out, "Recorded observation", s(finding, "evidence"))?;
@@ -475,15 +476,27 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
             let name = category["categoryName"]
                 .as_str()
                 .unwrap_or_else(|| category_name(id));
-            let counts = ["passCount", "failCount", "warnCount"].map(|key| category[key].as_u64());
-            let assessed = counts.iter().flatten().any(|&count| count > 0)
-                || metadata["scoringVersion"] == crate::engine::SCORING_VERSION;
-            let score = if crate::engine::is_evidence_category(id) {
+            let [_, warn, fail, unmeasured] = super::super::category_counts(category);
+            let count = |field, derived: u64| {
+                if category["outcomes"].is_object() {
+                    derived.to_string()
+                } else {
+                    displayed(&category[field])
+                }
+            };
+            let scored = ["passCount", "failCount", "warnCount"].map(|key| category[key].as_u64());
+            let assessed = scored.iter().flatten().any(|&count| count > 0)
+                || metadata["scoringVersion"]
+                    .as_u64()
+                    .is_some_and(|version| version >= 10);
+            let score = if crate::engine::is_evidence_category(id)
+                || super::super::provisional_category(metadata, category)
+            {
                 super::super::category_score_label(metadata, category)
             } else {
                 match (category["score"].as_u64(), assessed) {
                     (Some(value), true) => format!("{value}/100"),
-                    (_, false) if counts == [Some(0); 3] => "Not measured".to_owned(),
+                    (_, false) if scored == [Some(0); 3] => "Not measured".to_owned(),
                     _ => "Unavailable".to_owned(),
                 }
             };
@@ -492,12 +505,20 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
                 "<tr><th scope=\"row\">{}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 xml(name),
                 xml(&score),
-                xml(&displayed(&category["failCount"])),
-                xml(&displayed(&category["warnCount"])),
-                xml(&displayed(&category["notMeasuredCount"]))
+                xml(&count("failCount", fail)),
+                xml(&count("warnCount", warn)),
+                xml(&count("notMeasuredCount", unmeasured))
             )?;
         }
         write!(out, "</tbody></table></section>")?;
+    }
+    let category_coverage = summary::category_coverage_lines(metadata);
+    if !category_coverage.is_empty() {
+        write!(out, "<section><h2>Score coverage by category</h2><ul>")?;
+        for line in category_coverage {
+            write!(out, "<li>{}</li>", xml(&line))?;
+        }
+        write!(out, "</ul></section>")?;
     }
     let evidence = array(&metadata["reportSummary"], "focusEvidence");
     if !evidence.is_empty() {
@@ -638,6 +659,17 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
         "Recorded evidence rows",
         &issue.evidence_rows.to_string(),
     )?;
+    if let Some(role) = super::super::role_label(finding) {
+        metric(out, "Scoring role", role)?;
+    }
+    for (field, label) in [
+        ("failedPages", "Failed URLs"),
+        ("warningPages", "URLs with warnings"),
+    ] {
+        if let Some(count) = finding[field].as_u64() {
+            metric(out, label, &count.to_string())?;
+        }
+    }
     write!(out, "</dl>")?;
     text_paragraph(out, "Recorded observation", s(finding, "evidence"))?;
     text_paragraph(out, instruction, s(finding, "recommendation"))?;
@@ -683,6 +715,9 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
             if advisory {
                 text_paragraph(out, "Recorded status", status)?;
                 text_paragraph(out, "Measurement reason", s(row, "reason"))?;
+            }
+            if let Some(role) = super::super::role_label(row) {
+                text_paragraph(out, "Scoring role", role)?;
             }
             text_paragraph(out, "Observation", s(row, "message"))?;
             let recommendation = s(row, "recommendation");

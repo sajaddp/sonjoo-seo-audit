@@ -155,7 +155,7 @@ test('the final Features section publishes every runtime rule with a stable head
 test('the scoring methodology is generated from the repository guide', () => {
   const slug = 'guides/scoring-methodology';
   const markdown = readBuilt(markdownPath(slug));
-  assert.match(markdown, /## Model 10/);
+  assert.match(markdown, /## Model 11/);
   assert.match(markdown, /provisional scores/i);
   assert.match(markdown, /SCORING_RULE_EVIDENCE\.md/);
   const $ = page('features/rules');

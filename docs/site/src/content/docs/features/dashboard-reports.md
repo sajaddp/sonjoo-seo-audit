@@ -17,9 +17,9 @@ The dashboard uses the default web browser and needs JavaScript. Sonjoo offers s
 
 ## Understand scores and coverage
 
-Sonjoo scores independently measured technical SEO constructs within the audit scope. Related checks share a construct and applicable categories have equal weight. A verified access blocker reduces health in proportion to the affected pages. Optional features, diagnostics and advisory observations retain their evidence. [Scoring methodology and rule evidence](../../guides/scoring-methodology/)
+Sonjoo combines applicable, measured findings into a technical website audit-health score. Search rankings require separate evidence. Rules and categories have explicit weights. Related checks share a construct to avoid duplicating a penalty. A verified blocker affects the intended public pages it reaches. A confirmed foundational blocker on the public entry limits the overall score. Optional features, diagnostics and advisory observations retain their evidence. [Scoring methodology and rule evidence](../../guides/scoring-methodology/)
 
-A provisional score describes the measured subset. Its evidence bounds show the possible range under the selected scope and it cannot satisfy a numeric CI score gate. An unavailable score supplies no overall number. Read rule and page coverage, applicability and crawl stop reasons alongside the score. **E-E-A-T Evidence** and **AI Search Evidence (GEO)** remain advisory and carry no points.
+Read rule and page coverage, applicability and crawl stop reasons alongside the score. See [score reliability](../../guides/reports-and-coverage/#understand-score-reliability) for what the dashboard displays when measurements are incomplete or unavailable.
 
 Saved audits retain the original score and evidence. Numeric deltas require compatible measured scores and comparable scope. [Coverage fields and examples](../../guides/reports-and-coverage/#what-does-coverage-mean) · [Historical comparisons](../history-scheduling/#compare-audit-findings-and-score-trends)
 
@@ -29,7 +29,9 @@ Page coverage relates measured pages to the crawl's attempted set, which can inc
 
 ## Prioritize and investigate findings
 
-Start with **Start with these fixes** in the report overview or open the full **Fix queue**. The queue groups scored failures and warnings by rule and orders them by severity, affected URLs and then estimated points. Where available, the estimate describes the score change from correcting that finding while holding the other measured evidence constant. Open the finding from a queue item to verify the evidence on the affected URLs.
+Start with **Start with these fixes** in the report overview or open the full **Fix queue**. It includes scored failures and warnings and actionable diagnostic findings that do not affect the audit-health score. The order uses your reporting priorities, observed severity, strength of evidence, and affected URL count. Open an action to see why it matters, which URLs were affected, how to fix it, and how to verify the change. When multiple pages are known to link to the same broken destination, the action can show that destination alongside the affected pages.
+
+Some scoring issues show estimated points. The estimate describes the score change from correcting that finding while holding the other measured evidence constant. Repairs can still matter when no point estimate applies. Use **Repair priorities** in a crawl profile or **Repair priorities for this audit** in **New audit** to raise, lower, or hide rules in the queue. Their recorded findings remain available for investigation. [Crawl profiles](../history-scheduling/#save-crawl-profiles-for-a-site)
 
 Expand a Fix queue item and choose **Copy developer brief** to hand off one issue. The brief contains the rule ID, status, estimated points, suggested fix, and available per-URL issue evidence from the saved or retained report. If clipboard access fails, select the displayed text manually. In an offline HTML report, open **Developer briefs** to read the briefs included in that export.
 
@@ -47,9 +49,9 @@ A missing field was checked on a usable page and found absent. An unavailable va
 
 ## Explore site architecture
 
-Open **Architecture** in a crawl report or from the URL inventory. **Crawl depth** arranges pages by their recorded depth. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or use the URL list and its buttons to explore without using the graph. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
+Open **Architecture** in a crawl report or from the URL inventory. The depth view uses the shortest observed internal-link path from the entry when that evidence is recorded. Older reports can show the recorded scheduling depth. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or use the URL list and its buttons to explore without using the graph. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
 
-Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in the **Fix queue** when one was recorded. **Orphan candidates** have no incoming link in this crawl’s evidence. Crawl scope, page limits and unfetched URLs can leave links unknown. A page may also have no recorded crawl depth or link score. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
+Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in the **Fix queue** when one was recorded. **Orphan candidates** have no recorded incoming links from the pages checked. A group can have internal links while no path connects it to the entry in the recorded graph. Exclusions, limits, and gaps in measurements affect which relationships Sonjoo can verify. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
 
 Large audits show one bounded slice at a time. Search and filters can reach the entire recorded inventory even when the map draws only part of it. Zoom changes the map view. Use pagination, filters, or a new focus to bring more URLs into view. Select a URL to see its status and recorded relationships and open the same report’s URL details. [Architecture API](../../api/runs-and-findings/#explore-site-architecture)
 
@@ -63,7 +65,7 @@ The explorer reads stored evidence from the audit. A recorded zero means the obs
 
 ## Validate a fix
 
-After making a correction, open **Validate fix** in the original report’s **Fix queue** for a scored issue, or in **Findings** for a diagnostic warning or failure. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. Save a temporary report first to keep its original evidence. Review the proposed scope, then choose **Start validation**.
+After making a correction, choose **Validate fix** in the original report’s **Fix queue** or on a diagnostic failure or warning in **Findings**. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. For a temporary report, choose **Save report** first. Review the proposed scope, then choose **Start validation**.
 
 Sonjoo rechecks the affected URLs for rules that can run independently. Rules that compare pages or rely on the internal link graph repeat the original linked crawl within its configured limits. A rule that needs wider evidence stays inconclusive when the original scope or the recheck cannot provide that evidence.
 
@@ -86,6 +88,6 @@ Completed validations appear in **Reports** alongside the original audit. Their 
 
 Choose **Client PDF** for a ready-to-share audit summary with prioritized fixes and coverage limitations. **Branded PDF** lets you add an agency name, a client name and a PNG logo for that copy. Branding applies to the downloaded copy.
 
-In **URL inventory**, Excel and PDF downloads use the current search, filters and sort across the full selection, including rows on other pages. Choose Excel for the complete analysis columns or PDF for the primary page columns. **Export issue** includes recorded affected URL evidence for a scored failure or warning. **Export evidence** includes recorded observations for an advisory finding, including unmeasured rows. Both label gaps or historical samples. Professional downloads exclude private configuration and redact recognizable secrets in recorded evidence. Review client-facing files before sharing. [Professional download routes](../../api/reference/#professional-downloads)
+In **URL inventory**, Excel and PDF downloads use the current search, filters and sort across the full selection, including rows on other pages. Choose Excel for the complete analysis columns or PDF for the primary page columns. **Export issue** includes recorded affected URL evidence for a non-advisory failure or warning. **Export evidence** includes recorded observations for an advisory finding, including unmeasured rows. Both label gaps or historical samples. Professional downloads exclude private configuration and redact recognizable secrets in recorded evidence. Review client-facing files before sharing. [Professional download routes](../../api/reference/#professional-downloads)
 
 Exporting a file and saving to audit history are independent. A live CLI audit returns the result directly. A saved report read via `sonjoo report <audit-id> --format json` wraps it under `result`, along with audit metadata. Export an unsaved dashboard result while it remains available or choose **Save report**. Review any export before sharing because it can contain private URLs and page evidence. [CLI formats and JSON shapes](../../cli/exports/) · [History retention and comparison](../history-scheduling/)

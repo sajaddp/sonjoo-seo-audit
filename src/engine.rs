@@ -24,7 +24,7 @@ pub(crate) fn readable_key(key: &str) -> String {
         .join(" ")
 }
 
-pub(crate) const SCORING_VERSION: u64 = 10;
+pub(crate) const SCORING_VERSION: u64 = 11;
 
 pub(crate) fn is_evidence_category(id: &str) -> bool {
     matches!(id, "eeat" | "geo")
@@ -36,6 +36,8 @@ pub(crate) struct RuleDefinition {
     pub(crate) id: &'static str,
     pub(crate) category: &'static str,
     weight: u64,
+    #[serde(skip)]
+    scoring: Option<scoring_policy::Policy>,
     name: String,
     description: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -48,7 +50,7 @@ pub(crate) struct RuleDefinition {
 
 impl RuleDefinition {
     pub(crate) fn contributes_to_score(&self) -> bool {
-        !self.advisory && self.weight > 0
+        self.scoring.is_some_and(|policy| policy.weight > 0)
     }
 }
 
@@ -63,7 +65,8 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
                 let id = columns.next().expect("check id");
                 let category = columns.next().expect("check category");
                 let flags = columns.next().expect("check flags");
-                let weight = scoring_policy::policy(id).map_or(0, |policy| policy.weight);
+                let scoring = scoring_policy::policy(id);
+                let weight = scoring.map_or(0, |policy| policy.weight);
                 let key = id
                     .strip_prefix(category)
                     .and_then(|key| key.strip_prefix('-'))
@@ -94,6 +97,7 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
                     id,
                     category,
                     weight,
+                    scoring,
                     name,
                     description,
                     requires_render: flags.contains('B'),
@@ -107,8 +111,20 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
 }
 
 pub fn registry() -> Vec<Value> {
-    static REGISTRY_JSON: LazyLock<Vec<Value>> =
-        LazyLock::new(|| rule_definitions().iter().map(|rule| json!(rule)).collect());
+    static REGISTRY_JSON: LazyLock<Vec<Value>> = LazyLock::new(|| {
+        rule_definitions()
+            .iter()
+            .map(|rule| {
+                let mut row = json!(rule);
+                if rule.contributes_to_score() && rule.advisory {
+                    row.as_object_mut()
+                        .expect("rule definition")
+                        .remove("advisory");
+                }
+                row
+            })
+            .collect()
+    });
     REGISTRY_JSON.clone()
 }
 
@@ -128,9 +144,7 @@ fn category_definitions() -> &'static [CategoryDefinition] {
                 let mut columns = line.split('\t');
                 let id = columns.next().expect("category id");
                 let name = columns.next().expect("category name");
-                let weight = u64::from(rule_definitions().iter().any(|rule| {
-                    scoring_policy::policy(rule.id).is_some_and(|policy| policy.category == id)
-                }));
+                let weight = scoring_policy::category_weight(id);
                 CategoryDefinition {
                     id,
                     name,
@@ -149,6 +163,10 @@ pub fn categories() -> Vec<Value> {
         .map(|category| json!(category))
         .collect()
 }
+fn has_html_markup(html: &str) -> bool {
+    crate::rules::compiled_regex(r"(?i)<[\t\n\r\x0B\x0C \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*(!doctype|html|head|body)(?-u:\b)").is_match(html)
+}
+
 pub fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
@@ -258,6 +276,14 @@ impl AuditOptions {
             profile["maxDuration"] = json!(seconds);
         }
         profile
+    }
+
+    pub(crate) fn crawl_depth_limit(&self, config: &Value) -> Option<usize> {
+        if self.crawl && self.seed_urls.is_empty() {
+            config["crawler"]["max_depth"].as_u64().map(|n| n as usize)
+        } else {
+            None
+        }
     }
 
     pub(crate) fn sitemap_discovery_enabled(&self, config: &Value) -> bool {
@@ -649,19 +675,48 @@ mod tests {
             .filter(|row| row["category"].as_str().is_some_and(is_evidence_category))
             .collect::<Vec<_>>();
         assert_eq!(evidence_rules.len(), 29);
-        assert!(evidence_rules
-            .iter()
-            .all(|row| row["weight"] == 0 && row["advisory"] == true));
+        for id in ["eeat", "geo"] {
+            assert!(evidence_rules.iter().any(|row| {
+                row["category"] == id
+                    && row["weight"].as_u64().is_some_and(|weight| weight > 0)
+                    && row["advisory"] != true
+            }));
+            assert!(evidence_rules.iter().any(|row| {
+                row["category"] == id && row["weight"] == 0 && row["advisory"] == true
+            }));
+        }
         let categories = categories();
-        let (evidence, scored): (Vec<_>, Vec<_>) = categories
+        let weights = categories
             .iter()
-            .partition(|row| row["id"].as_str().is_some_and(is_evidence_category));
-        assert_eq!(evidence.len(), 2);
-        assert!(evidence.iter().all(|row| row["weight"] == 0));
-        assert!(scored
-            .iter()
-            .all(|row| matches!(row["weight"].as_u64(), Some(0 | 1))));
-        assert!(scored.iter().filter(|row| row["weight"] == 1).count() >= 7);
+            .map(|row| (row["id"].as_str().unwrap(), row["weight"].as_u64().unwrap()))
+            .collect::<HashMap<_, _>>();
+        assert_eq!(categories.len(), 20);
+        assert_eq!(weights.values().sum::<u64>(), 100);
+        assert_eq!(
+            weights,
+            HashMap::from([
+                ("core", 14),
+                ("technical", 9),
+                ("perf", 12),
+                ("links", 9),
+                ("images", 2),
+                ("security", 3),
+                ("crawl", 14),
+                ("schema", 4),
+                ("a11y", 5),
+                ("content", 8),
+                ("social", 1),
+                ("url", 1),
+                ("mobile", 7),
+                ("i18n", 1),
+                ("legal", 1),
+                ("js", 4),
+                ("redirect", 2),
+                ("htmlval", 1),
+                ("eeat", 1),
+                ("geo", 1),
+            ])
+        );
     }
     #[test]
     fn score_excludes_advisory_and_unmeasured() {
@@ -680,7 +735,7 @@ mod tests {
     }
 
     #[test]
-    fn evidence_categories_preserve_findings_without_changing_scores() {
+    fn advisory_rules_preserve_findings_without_changing_scores() {
         let url = "https://example.com/";
         let html = format!(
             "<title>Field notes</title><main><h1>Field notes</h1><p>{}</p></main>",
@@ -698,8 +753,6 @@ mod tests {
                 config["external_links"]["enabled"] = json!(false);
                 config["rules"]["enable"] = json!([
                     "core-title-present",
-                    "eeat-affiliate-disclosure",
-                    "eeat-author-byline",
                     "eeat-trust-signals",
                     "eeat-ymyl-detection",
                     "geo-content-structure",

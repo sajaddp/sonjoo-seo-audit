@@ -1,4 +1,4 @@
-import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, el, emptyState, formatDate, getInfo, pageHeader, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
@@ -24,8 +24,13 @@ const pageSize = 16;
 const link = (href, text, className) => el('a', { href, ...(className ? { class: className } : {}) }, text);
 const button = (text, action, className = 'button') =>
   el('button', { type: 'button', class: className, onClick: action }, text);
-const ruleStatus = (row) => row.advisory && row.status !== 'not-measured' ? 'advisory' : row.status;
+const ruleStatus = (row) => {
+  if (['not-applicable', 'unmeasured', 'unknown-applicability'].includes(row.scoringRole)) return 'not-measured';
+  return row.advisory && row.status !== 'not-measured' ? 'advisory' : row.status;
+};
 const scoringRoleLabels = {
+  measured: 'Scored',
+  mixed: 'Scored and diagnostic evidence',
   diagnostic: 'Diagnostic only',
   'not-applicable': 'Outside scoring scope',
   unmeasured: 'Missing score evidence',
@@ -38,6 +43,28 @@ const architectureIssues = {
   'crawl-sitemap-orphan-urls': 'orphan',
   'links-depth': 'deep',
 };
+const priorityLabels = { high: 'Higher priority', low: 'Lower priority' };
+const countFormat = new Intl.NumberFormat();
+const counted = (count, label) => Number.isFinite(count)
+  ? `${countFormat.format(count)} ${label}${count === 1 ? '' : 's'}` : 'Count unavailable';
+
+function severityBreakdown(row, fix) {
+  const counts = Number.isInteger(fix?.failedPages) ? fix : row;
+  const { failedPages, warningPages } = counts;
+  if (!Number.isInteger(failedPages) || failedPages < 1) return null;
+  if (Number.isInteger(warningPages) && warningPages > 0) {
+    return `${counted(failedPages, 'failure')} · ${counted(warningPages, 'warning')}`;
+  }
+  const affected = counts.affectedPages ?? counts.affectedUrls;
+  return affected > failedPages
+    ? `${counted(failedPages, 'failure')} · ${counted(affected - failedPages, 'additional affected page')}` : null;
+}
+
+function repairName(fix) {
+  if (fix.sharedCause?.kind === 'broken-link-target') return 'Fix links to a broken page';
+  if (fix.ruleId === 'core-title-unique' && fix.status === 'warn') return 'Give pages distinct titles';
+  return fix.ruleName;
+}
 
 function statusChip(status) {
   return el('span', { class: 'report-chip', 'data-tone': status }, statusLabels[status] ?? status ?? '—');
@@ -87,7 +114,7 @@ function rerunLink({ base, result, audit, retained }) {
   const run = { ...audit?.run, ...result.run };
   const query = new URLSearchParams({ url: result.url ?? audit?.startUrl ?? '', save: String(run.save ?? !retained) });
   if (!retained && audit?.auditId && audit.run?.effectiveOptions) query.set('fromAudit', audit.auditId);
-  for (const key of ['crawl', 'discoverSitemaps', 'maxPages', 'concurrency', 'timeout', 'maxDuration', 'mobile', 'simulateInteraction', 'question']) {
+  for (const key of ['crawl', 'discoverSitemaps', 'maxPages', 'maxDepth', 'concurrency', 'timeout', 'maxDuration', 'mobile', 'simulateInteraction', 'question']) {
     if (run[key] != null) query.set(key, run[key]);
   }
   if (run.discoverJavascript === true || typeof run.measureCwv === 'boolean') {
@@ -255,7 +282,7 @@ function coverageBlock(context) {
   const coverage = result.ruleCoverage;
   if (!coverage) return null;
   const entries = [
-    ['Measured', coverage.measuredResults, 'measured'],
+    ['Scored', coverage.measuredResults, 'measured'],
     ['Advisory', coverage.advisoryResults, 'advisory'],
     ['Diagnostic', coverage.diagnosticResults, 'advisory'],
     ['Not measured', coverage.notMeasuredResults, 'unmeasured'],
@@ -287,16 +314,22 @@ function coverageBlock(context) {
     bar, description, disclosure('Coverage details', explanation));
 }
 
+function recordedOutcomeCount(result, role, status) {
+  const categories = (result.categoryResults ?? []).filter((category) => category.outcomes);
+  if (!categories.length) return null;
+  return categories.reduce((total, category) => total + (category.outcomes[role]?.[status] ?? 0), 0);
+}
+
 function capBlock({ result }) {
   const cap = result.scoreCap ?? result.extras?.scoreCap;
   const waived = result.waivedCaps ?? result.extras?.waivedCaps;
   if (!cap?.caps?.length && !waived?.length) return null;
-  const block = el('section', { class: 'report-summary-block report-score-note' }, el('h3', {}, 'Score penalties'));
+  const block = el('section', { class: 'report-summary-block report-score-note' }, el('h3', {}, 'Foundational score limits'));
   if (cap?.caps?.length) {
-    block.append(el('p', {}, 'Fix estimates apply to the uncapped score while an active penalty limits the displayed score.'));
     const list = el('ul', {});
     for (const entry of cap.caps) {
-      list.append(el('li', {}, el('strong', {}, `Limit of ${entry.ceiling}/100`), entry.reason ? ' · ' + entry.reason : ''));
+      const ceiling = Number.isFinite(entry.ceiling) ? `Ceiling of ${entry.ceiling}/100` : 'Eligibility blocker';
+      list.append(el('li', {}, el('strong', {}, ceiling), entry.reason ? ' · ' + entry.reason : ''));
     }
     block.append(list);
   }
@@ -334,22 +367,33 @@ function reportSummary(host, context, entries, fixes) {
   const pages = result.coverage?.measured ?? result.crawledPages ?? audit?.pagesAudited;
   const count = (status) => entries.filter((entry) => entry.status === status).length;
   const score = result.overallScore;
-  const measured = Number.isFinite(score);
+  const withheld = scoreHeadlineWithheld(result);
+  const measured = !withheld && Number.isFinite(score);
   const reliability = result.scoreReliability;
-  const scoreLabel = measured && reliability?.state === 'incomplete' ? 'Provisional audit score' : 'Audit score';
+  const provisional = reliability?.state === 'incomplete'
+    || !reliability?.state && result.completionState === 'completed-with-gaps';
+  const scoreLabel = measured && provisional ? 'Provisional audit score' : 'Audit score';
   const status = result.completionState === 'completed-with-gaps' ? 'Completed with gaps' : null;
   const overview = el('section', { class: 'report-snapshot panel' }, el('h2', { tabindex: '-1' }, 'Summary'));
   const scoreLine = el('div', { class: 'report-score-main' },
     el('div', {}, el('span', { class: 'report-fact-label' }, scoreLabel),
-      measured ? el('strong', { class: 'report-score' }, score) : el('strong', {}, 'No score'),
+      measured ? el('strong', { class: 'report-score' }, score)
+        : el('strong', {}, withheld ? 'Insufficient evidence' : 'No score'),
       measured && el('span', { class: 'muted' }, ' / 100')));
   if (measured) {
     const meter = el('meter', { min: '0', max: '100', value: score, 'aria-label': scoreLabel });
     scoreLine.append(meter);
   }
-  overview.append(scoreLine, descriptionList([
-    ['Pages checked', pages ?? '—'], ['Failed rules', count('fail')], ['Rules with warnings', count('warn')],
-  ], 'report-metrics'));
+  const failures = recordedOutcomeCount(result, 'measured', 'fail');
+  const warnings = recordedOutcomeCount(result, 'measured', 'warn');
+  const metrics = [['Pages checked', pages ?? '—']];
+  if (failures != null && warnings != null) {
+    metrics.push(['Failed checks', failures + recordedOutcomeCount(result, 'diagnostic', 'fail')],
+      ['Warnings', warnings + recordedOutcomeCount(result, 'diagnostic', 'warn')]);
+  } else {
+    metrics.push(['Failed rules', count('fail')], ['Rules with warnings', count('warn')]);
+  }
+  overview.append(scoreLine, descriptionList(metrics, 'report-metrics'));
   if (status) {
     const attempted = result.coverage?.attempted;
     const gap = result.coverage?.failed ?? result.coverage?.notFetched;
@@ -362,26 +406,41 @@ function reportSummary(host, context, entries, fixes) {
   const priorities = el('section', { class: 'report-summary-block' }, el('h3', {}, 'Start with these fixes'));
   if (fixes.length) {
     const list = el('ol', { class: 'report-priority-list' });
+    const rows = new Map(entries.map(({ id, row }) => [id, row]));
     for (const [index, fix] of fixes.slice(0, 3).entries()) {
-      list.append(el('li', {}, link(fixHash(fix.ruleId), `${index + 1}. ${fix.ruleName}`),
-        el('span', { class: 'muted' }, fix.categoryName || ''), statusChip(fix.status),
-        el('span', { class: 'report-priority-count' }, `${fix.affectedUrls} ${fix.affectedUrls === 1 ? 'URL' : 'URLs'}`)));
+      const distribution = severityBreakdown(rows.get(fix.ruleId) ?? {}, fix);
+      list.append(el('li', {}, link(fixHash(fix.ruleId), `${index + 1}. ${repairName(fix)}`),
+        el('span', { class: 'muted' }, fix.categoryName || ''),
+        distribution ? el('span', { class: 'report-issue-distribution' }, distribution) : statusChip(fix.status),
+        el('span', { class: 'report-priority-count' }, counted(fix.affectedUrls, 'observed URL'))));
     }
     priorities.append(list, link('#fix-queue', 'Open fix queue', 'button'));
-  } else priorities.append(el('p', { class: 'muted' }, 'This audit has no scored fixes in the priority queue.'));
+  } else priorities.append(el('p', { class: 'muted' }, 'No fixes are prioritized for this audit. Findings still shows all recorded results.'));
   body.append(priorities);
 
   const components = el('div', { class: 'report-summary-side' });
   const coverage = coverageBlock(context);
   if (coverage) components.append(coverage);
+  if (failures != null && warnings != null) {
+    const breakdown = (role) => `${counted(recordedOutcomeCount(result, role, 'fail'), 'failure')} · ${counted(recordedOutcomeCount(result, role, 'warn'), 'warning')}`;
+    components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Recorded outcomes'),
+      (result.run?.scoringVersion ?? result.scoringVersion) >= 11
+        ? el('p', { class: 'muted' }, 'These counts show finding severity. Scoring uses the evidence verified for each criterion.') : null,
+      descriptionList([['Scored checks', breakdown('measured')], ['Diagnostic checks', breakdown('diagnostic')]], 'report-small-facts')));
+  }
   if (reliability?.state) {
     const qualifier = {
-      incomplete: 'Some required measurements are incomplete.',
+      incomplete: withheld ? 'The available evidence cannot support an overall headline score.'
+        : 'Some required measurements are incomplete.',
       unavailable: 'A score could not be calculated from the available evidence.',
+      'not-applicable': 'No scoring criterion applies to this evidence.',
     }[reliability.state];
     const bounds = Number.isFinite(reliability.lowerBound) && Number.isFinite(reliability.upperBound)
       && reliability.lowerBound < reliability.upperBound
       ? `${reliability.lowerBound.toLocaleString(undefined, { maximumFractionDigits: 2 })}–${reliability.upperBound.toLocaleString(undefined, { maximumFractionDigits: 2 })} / 100` : null;
+    const categoryCoverage = (result.categoryResults ?? []).filter(({ scoreCoverage }) => Number.isFinite(scoreCoverage?.categoryWeight))
+      .map(({ categoryName, categoryId, scoreCoverage }) =>
+        [categoryName ?? context.categoryNames.get(categoryId) ?? categoryId, `Weight ${scoreCoverage.categoryWeight} · measured ${scoreCoverage.measuredWeight} of ${scoreCoverage.applicableWeight} applicable criterion weight (${scoreCoverage.nominalWeight} nominal)`]);
     components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Score coverage'),
       qualifier ? el('p', { class: 'muted' }, qualifier) : null,
       descriptionList([
@@ -390,14 +449,24 @@ function reportSummary(host, context, entries, fixes) {
         ['Pages missing required measurements', reliability.unmeasuredPages],
         ['Pages with unknown applicability', reliability.unknownApplicabilityPages],
         ['Pages outside scoring scope', reliability.notApplicablePages],
+        ['Measured category weight', reliability.measuredCategoryWeight],
+        ['Applicable category weight', reliability.applicableCategoryWeight],
+        ['Nominal category weight', reliability.nominalCategoryWeight],
         ['Bounds from available measurements', bounds],
-      ], 'report-small-facts')));
+        ['Provisional measured subset', withheld ? `${score} / 100` : null],
+      ], 'report-small-facts'),
+      categoryCoverage.length ? disclosure('Coverage by category', descriptionList(categoryCoverage, 'report-small-facts')) : null));
   }
   const focusAreas = result.reportSummary?.focusAreas ?? [];
   if (focusAreas.length) {
+    const modernScore = (result.run?.scoringVersion ?? result.scoringVersion) >= 11;
     const focus = focusAreas.map((area) => {
-      if (Number.isFinite(area.score)) return [area.name, `${area.score}/100 (legacy)`];
+      if (Number.isFinite(area.score)) {
+        const label = area.state === 'incomplete' ? ' (provisional)' : modernScore ? '' : ' (legacy)';
+        return [area.name, `${area.score}/100${label}`];
+      }
       if (area.state === 'not-selected') return [area.name, 'Not selected'];
+      if (area.state === 'not-applicable') return [area.name, 'Not applicable'];
       if (area.state !== 'evidence-only') return [area.name, 'Not measured'];
       const finding = entries.find((entry) => entry.categoryId === area.categoryId);
       return [area.name, finding
@@ -418,6 +487,7 @@ function reportSummary(host, context, entries, fixes) {
     ['Scope', scope === 'list' ? 'URL list' : typeof run.crawl === 'boolean' ? run.crawl ? 'Linked pages' : 'Single page' : null],
     ['Crawl profile', run.siteProfile?.name],
     ['Page limit', run.crawl ? run.maxPages : null], ['Request timeout', run.timeout ? `${run.timeout} ms` : null],
+    ['Crawl depth limit', run.crawl && Number.isInteger(run.maxDepth) ? run.maxDepth : null],
     ['Crawl time limit', run.maxDuration ? `${run.maxDuration} s` : null],
     ['Page source', typeof run.measureCwv === 'boolean' ? run.measureCwv ? 'Chromium render' : 'HTTP response' : null],
     ['Sitemap discovery', run.discoverSitemaps ? 'Enabled' : null],
@@ -606,7 +676,7 @@ function evidencePages(context, entry, fixQueue) {
   return wrapper;
 }
 
-function copyBrief(context, fix, examplePage, recommendation) {
+function copyBrief(context, fix, examplePage, recommendation, distribution) {
   const wrapper = el('div', { class: 'report-brief' });
   const feedback = el('p', { class: 'report-inline-status', role: 'status' });
   const output = el('pre', { tabindex: '0', 'aria-label': 'Developer brief' });
@@ -624,15 +694,21 @@ function copyBrief(context, fix, examplePage, recommendation) {
         offset += received;
         if (!received || offset >= data.total) break;
       }
+      const shared = fix.sharedCause?.kind === 'broken-link-target' ? fix.sharedCause : null;
       const lines = [
+        repairName(fix) !== fix.ruleName && repairName(fix),
         `${fix.ruleName} (${fix.ruleId})`,
-        `${statusLabels[fix.status]} · ${fix.affectedUrls} affected URLs`
+        `${distribution ?? statusLabels[fix.status]} · ${counted(fix.affectedUrls, 'observed affected URL')}`
           + (Number.isFinite(fix.estimatedPoints) ? ` · ${fix.estimatedPoints} estimated points` : ''),
-        (examplePage ? `Example from ${examplePage} · ` : 'Evidence · ') + fix.evidence,
-        'Suggested fix · ' + recommendation, 'Affected URLs and evidence',
-      ];
+        fix.whyItMatters && 'Why it matters · ' + fix.whyItMatters,
+        shared && `Verified shared destination · ${shared.url} (HTTP ${shared.statusCode})`,
+        fix.evidence && (examplePage ? `Example from ${examplePage} · ` : 'Evidence · ') + fix.evidence,
+        recommendation && 'Suggested fix · ' + recommendation,
+        'How to verify · Use Validate fix to rerun this rule against the recorded scope and compare the findings.',
+        'Affected URLs and evidence',
+      ].filter(Boolean);
       for (const [url, page] of pages) {
-        lines.push(`${url} · ${page.message ?? ''}`);
+        lines.push(`${url} · ${statusLabels[page.status] ?? page.status}${page.message ? ' · ' + page.message : ''}`);
         const evidence = structuredEvidence(page.details);
         for (const node of evidence.querySelectorAll('li, dd')) {
           lines.push('  ' + [...node.childNodes].map((part) => part.textContent.trim()).filter(Boolean).join(' · '));
@@ -658,13 +734,18 @@ function copyBrief(context, fix, examplePage, recommendation) {
 
 function issueDetails(context, entry, fix, fixQueue) {
   const { row } = entry;
+  const distribution = severityBreakdown(row, fix);
   const heading = el('h3', {
     tabindex: '-1', id: (fixQueue ? 'fix-' : 'finding-') + entry.id,
   }, entry.name);
   const panel = el('div', { class: 'report-issue-details' }, heading,
-    el('div', { class: 'row report-issue-meta' }, statusChip(entry.status),
+    el('div', { class: 'row report-issue-meta' },
+      distribution ? el('span', {}, distribution) : statusChip(entry.status),
       el('span', { class: 'muted' }, entry.categoryName), el('code', {}, entry.id),
-      !fix && scoringRoleLabels[row.scoringRole] && el('span', { class: 'muted' }, scoringRoleLabels[row.scoringRole])));
+      fix && entry.name !== fix.ruleName && el('span', { class: 'muted' }, fix.ruleName),
+      fix && priorityLabels[fix.priority] && el('span', { class: 'muted' }, priorityLabels[fix.priority]),
+      scoringRoleLabels[fix?.scoringRole ?? row.scoringRole]
+        && el('span', { class: 'muted' }, scoringRoleLabels[fix?.scoringRole ?? row.scoringRole])));
   const evidenceOnly = context.evidenceCategories.has(entry.categoryId);
   const architectureIssue = architectureIssues[entry.id];
   let architectureFilter = architectureIssue ? { issue: architectureIssue } : null;
@@ -673,18 +754,24 @@ function issueDetails(context, entry, fix, fixQueue) {
     else if (entry.status === 'fail') architectureFilter = { issue: 'orphan' };
   }
   const examplePage = (row.measuredPages ?? row.totalPages) > 1 ? row.details?.pageUrl : null;
-  const message = fix?.evidence ?? row.message ?? entry.metadata?.description;
+  const message = row.message ?? fix?.evidence ?? entry.metadata?.description;
   const brokenLinkFix = entry.id === 'links-broken-internal' && entry.status === 'fail'
     ? 'Update each source link to a working internal URL, or restore the missing target. Rerun the same audit to verify the fix.' : '';
   const recommendation = row.details?.recommendation || row.details?.suggestion
     || brokenLinkFix || fix?.recommendation || (!evidenceOnly && entry.metadata?.fix);
   const scoreMetadata = [
-    ['Affected pages', fix?.affectedUrls ?? row.affectedPages], ['Pages measured', row.measuredPages],
-    ['Estimated points', fix?.estimatedPoints],
+    [fixQueue ? 'Observed affected URLs' : 'Affected pages', fix?.affectedUrls ?? row.affectedPages], ['Pages measured', row.measuredPages],
   ];
   const metadata = descriptionList(evidenceOnly ? [['Pages with observations', row.measuredPages]] : scoreMetadata,
     'report-small-facts');
   if (metadata.childElementCount) panel.append(metadata);
+  if (fix?.whyItMatters) panel.append(el('section', { class: 'report-recommendation' },
+    el('h4', {}, 'Why it matters'), el('p', {}, fix.whyItMatters)));
+  if (fix?.sharedCause?.kind === 'broken-link-target') {
+    const cause = fix.sharedCause;
+    panel.append(el('section', { class: 'report-example' }, el('h4', {}, 'Verified shared destination'),
+      el('p', {}, 'The observed links point to ', address(cause.url), `, which returned HTTP ${cause.statusCode}.`)));
+  }
   const observation = examplePage ? el('section', { class: 'report-example' },
     el('h4', {}, 'Evidence from one checked page'), el('div', { class: 'row' },
       address(examplePage), inspectPageLink(context, entry, examplePage, fixQueue))) : panel;
@@ -704,11 +791,20 @@ function issueDetails(context, entry, fix, fixQueue) {
     });
     observation.append(technical);
   }
-  if (observation !== panel) panel.append(observation);
+  if (observation !== panel && !fixQueue) panel.append(observation);
   if (recommendation && entry.status !== 'pass' && (!evidenceOnly || row.reason !== 'not-applicable')) {
     panel.append(el('section', { class: 'report-recommendation' },
       el('h4', {}, evidenceOnly ? 'Guidance' : 'Suggested fix'), el('p', {}, recommendation)));
   }
+  const diagnosticIssue = row.scoringRole === 'diagnostic' && ['fail', 'warn'].includes(entry.status);
+  if ((fixQueue && fix) || (!fixQueue && diagnosticIssue)) {
+    const validate = fixValidationAction(context, { ruleId: entry.id });
+    if (validate) panel.append(el('section', { class: 'report-recommendation' },
+      el('h4', {}, 'How to verify'),
+      el('p', {}, 'After making the change, run this check again and compare it with the original evidence.'),
+      validate));
+  }
+  if (observation !== panel && fixQueue) panel.append(observation);
   if (row.advisory || ['fail', 'warn'].includes(entry.status)) {
     const downloadIssue = (title, format) => link(`${context.base}/export?${new URLSearchParams({ format, ruleId: entry.id })}`, title);
     const type = row.advisory ? 'Evidence' : 'Issue';
@@ -718,14 +814,11 @@ function issueDetails(context, entry, fix, fixQueue) {
         context.pdfAvailable && el('li', {}, downloadIssue(`${type} PDF`, 'pdf'))));
     panel.append(exports);
   }
-  const diagnosticIssue = row.scoringRole === 'diagnostic' && ['fail', 'warn'].includes(entry.status);
-  if ((fixQueue && fix) || (!fixQueue && diagnosticIssue)) {
-    const validate = fixValidationAction(context, { ruleId: entry.id });
-    if (validate) panel.append(validate);
-  }
   if (fixQueue && fix) {
+    if (Number.isFinite(fix.estimatedPoints)) panel.append(disclosure('Estimated score impact',
+      el('p', {}, `The estimated score loss in this audit is ${counted(fix.estimatedPoints, 'point')}. The next score depends on the next audit’s measurements.`)));
     panel.append(el('div', { class: 'row' }, link(findingHash(entry.id), 'Review finding evidence', 'button')));
-    panel.append(copyBrief(context, fix, examplePage, recommendation));
+    panel.append(copyBrief(context, fix, fix.evidencePageUrl, recommendation, distribution));
   } else {
     panel.append(el('div', { class: 'row' }, link(findingHash(entry.id), 'Link to this finding')));
   }
@@ -740,7 +833,9 @@ function issueDetails(context, entry, fix, fixQueue) {
 
 function issueWorkspace(host, context, entries, fixes, fixQueue) {
   const heading = sectionHeading(fixQueue ? 'Fix queue' : 'Findings', fixQueue
-    ? 'Prioritized by severity, affected URLs, and estimated score impact.'
+    ? context.result.reportSummary?.repairQueue
+      ? 'Repairs ranked by site preferences, severity, evidence, and observed scope. SEO score impact is shown separately where available.'
+      : 'This report records priorities from its original audit.'
     : 'Open a rule to examine its result and the pages behind it.');
   const unavailable = el('p', { class: 'report-snapshot-note', role: 'status', hidden: true },
     fixQueue ? 'This fix is unavailable in this report. Choose a fix below.'
@@ -748,15 +843,16 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
   host.append(heading, unavailable);
   const scoreCap = context.result.scoreCap ?? context.result.extras?.scoreCap;
   if (fixQueue && scoreCap?.caps?.length) {
-    const ceiling = Math.min(...scoreCap.caps.map((cap) => cap.ceiling));
-    if (Number.isFinite(ceiling)) host.append(el('p', { class: 'report-snapshot-note' },
-      `An active penalty caps the score at ${ceiling}/100. Estimates below apply to the uncapped score.`));
+    const limit = scoreCap.caps.filter((cap) => Number.isFinite(cap.ceiling))
+      .reduce((lowest, cap) => lowest && lowest.ceiling <= cap.ceiling ? lowest : cap, null);
+    if (limit) host.append(el('p', { class: 'report-snapshot-note' },
+      `Foundational score ceiling ${limit.ceiling}/100.`, limit.reason ? ` ${limit.reason}` : ''));
   }
   const byRule = new Map(entries.map((entry) => [entry.id, entry]));
   const fixesByRule = new Map(fixes.map((fix) => [fix.ruleId, fix]));
   const source = fixQueue ? fixes.map((fix) => ({
     row: {}, ...byRule.get(fix.ruleId), id: fix.ruleId, status: fix.status,
-    name: fix.ruleName, categoryName: fix.categoryName,
+    name: repairName(fix), categoryName: fix.categoryName,
   })) : entries;
   const workbench = el('div', { class: 'report-workbench' });
   const index = el('section', { class: 'report-issue-index panel', 'aria-label': fixQueue ? 'Priority fixes' : 'Rules' });
@@ -836,14 +932,14 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
       }
       const details = el('span', { class: 'report-issue-row-main' }, el('strong', {}, entry.name),
         el('small', {}, entry.categoryName));
-      anchor.append(details, statusChip(entry.status));
+      const distribution = severityBreakdown(entry.row, fixQueue ? fix : null);
+      anchor.append(details, distribution
+        ? el('small', { class: 'report-issue-distribution' }, distribution) : statusChip(entry.status));
       if (fixQueue && fix) {
         const rank = el('span', { class: 'report-issue-rank', 'aria-label': 'Priority ' + (offset + position + 1) },
           offset + position + 1);
         anchor.prepend(rank);
-        if (Number.isFinite(fix.estimatedPoints)) {
-          anchor.append(el('small', { class: 'report-issue-points' }, fix.estimatedPoints + ' pts'));
-        }
+        anchor.append(el('small', { class: 'report-issue-points' }, counted(fix.affectedUrls, 'observed URL')));
       }
       items.append(el('li', {}, anchor));
     }
@@ -1038,7 +1134,8 @@ export async function renderReport(main, route) {
 
   const entries = reportEntries(context);
   const categoriesByRule = new Map(entries.map(({ id, categoryName }) => [id, categoryName]));
-  const fixes = (context.result.reportSummary?.fixQueue ?? []).map((fix) => ({
+  const summary = context.result.reportSummary;
+  const fixes = (summary?.repairQueue ?? summary?.fixQueue ?? []).map((fix) => ({
     ...fix, categoryName: categoriesByRule.get(fix.ruleId) ?? fix.categoryName,
   }));
   const fixRules = new Set(fixes.map(({ ruleId }) => ruleId));

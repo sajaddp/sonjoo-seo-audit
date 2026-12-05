@@ -1,4 +1,4 @@
-import { api, el, formatDate, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, el, formatDate, icon, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
 
 const indexabilityNames = {
@@ -27,6 +27,7 @@ const discoveryMeasurements = {
   'not-fetched': 'Not fetched',
   'fetch-failed': 'Fetch failed',
   'redirect-policy-blocked': 'Redirect destination blocked by crawl policy',
+  'depth-limit': 'Beyond the crawl depth limit',
   filtered: 'Excluded by crawl URL filters',
   'robots-blocked': 'Blocked by robots.txt',
   nofollow: 'Only discovered through nofollow links',
@@ -209,7 +210,7 @@ export function renderInventory(host, context) {
       ...discoveryMeasurements, unmeasured: 'Unmeasured',
     })],
     ['Content type contains', textFilter('contentType', 'crawl-content-type', 'e.g. text/html')],
-    ['Max. crawl depth', numberFilter('maxDepth', 'crawl-max-depth')],
+    ['Max. scheduling depth', numberFilter('maxDepth', 'crawl-max-depth')],
     ['Min. inlinking pages', numberFilter('minInlinks', 'crawl-min-inlinks')],
   ];
   const search = textFilter('q', 'crawl-search', 'URL, title, description, or H1');
@@ -365,7 +366,7 @@ export function renderInventory(host, context) {
       h1State: (value) => `H1 · ${metadataStates[value]}`,
       measurement: (value) => discoveryMeasurements[value] ?? 'Unmeasured',
       contentType: (value) => `Content type contains ${value}`,
-      maxDepth: (value) => `Crawl depth ≤ ${value}`,
+      maxDepth: (value) => `Crawl scheduling depth ≤ ${value}`,
       minInlinks: (value) => `Inlinking pages ≥ ${value}`,
       orphans: () => 'Orphan candidates',
     };
@@ -621,7 +622,8 @@ function byIdIn(host, id) {
 
 function reportOption(report) {
   const date = formatDate(report.startedAt);
-  const score = Number.isFinite(report.overallScore) ? `${quantity(report.overallScore)}/100` : 'No score';
+  const score = scoreHeadlineWithheld(report) ? 'Insufficient evidence' : Number.isFinite(report.overallScore)
+    ? `${quantity(report.overallScore)}/100${report.scoreState === 'incomplete' ? ' (provisional)' : ''}` : 'No score';
   return [
     report.startUrl ?? report.domain,
     date !== '—' ? date : '',
@@ -705,7 +707,8 @@ function auditSummary(previous, current, delta, coverage, scoringModelChanged) {
     el('a', { class: 'investigation-address', href: reportHref(report.auditId) }, report.startUrl ?? report.domain),
     el('span', { class: 'investigation-audit-metadata' }, formatDate(report.startedAt),
       report.pagesAudited != null ? ` · ${quantity(report.pagesAudited)} checked` : '',
-      measured ? ` · ${quantity(report.overallScore)}/100` : ' · No score',
+      scoreHeadlineWithheld(report) ? ' · Insufficient evidence' : measured
+        ? ` · ${quantity(report.overallScore)}/100${report.scoreState === 'incomplete' ? ' (provisional)' : ''}` : ' · No score',
       ' · ' + scoringModelLabel(report.scoringVersion ?? report.run?.scoringVersion)),
   ];
   const bothMeasured = coverage.previousScoreMeasured && coverage.currentScoreMeasured;
@@ -747,8 +750,9 @@ function auditComparison(data) {
   const settings = items(data.measurementDifferences);
   const coverage = data.comparisonCoverage;
   const categoryScore = (score, state) => {
-    if (Number.isFinite(score)) return quantity(score);
+    if (Number.isFinite(score)) return state === 'incomplete' ? `${quantity(score)} (provisional)` : quantity(score);
     if (state === 'evidence-only') return 'Evidence only';
+    if (state === 'not-applicable') return 'Not applicable';
     return state === 'not-selected' ? 'Not selected' : 'Not measured';
   };
   const categoryRows = items(data.categoryDeltas).map((row) => [

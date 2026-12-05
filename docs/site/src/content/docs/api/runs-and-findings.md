@@ -45,7 +45,11 @@ Report detail routes aggregate results by rule for both single-page and crawl au
 }
 ```
 
-Check `result.completionState`, `result.coverage`, `result.ruleCoverage`, and `result.scoreReliability` before drawing conclusions. A complete run can contain partial measurement, warnings, or failed rules. Model 10 rows include `scoringRole` to distinguish measured, diagnostic, advisory, unmeasured, not-applicable, and unknown-applicability evidence. If saving fails, the run can complete with a retained report and a `save-failed` status in `state.error.code`. [Scoring methodology](../../guides/scoring-methodology/)
+Check `result.completionState`, `result.coverage`, and `result.ruleCoverage` before drawing conclusions. A complete run can contain partial measurement, warnings, or failed rules. If saving fails, the run can complete with a retained report and `error.code: "save-failed"` in the run state.
+
+Read `result.scoreReliability.state` before using `result.overallScoreExact`. The current result has an exact number for a `measured` or `incomplete` score and `null` for `unavailable`. With `incomplete`, the number describes the provisional measured subset. `lowerBound` and `upperBound` in `scoreReliability` are numbers or `null`. If `result.scoreHeadlineAvailable` is explicitly `false`, suppress the headline and present the bounds. A missing flag does not establish that the score was measured. Older reports may lack these fields. [Scoring methodology](../../guides/scoring-methodology/)
+
+New reports include `result.reportSummary.repairQueue` with prioritized actionable findings. When exact counts are available, `failedPages` and `warningPages` give the distinct URL counts at each severity. An action can include `sharedCause` when the recorded evidence identifies a broken destination shared by multiple sources. Use the per-rule pages endpoint to check individual URL evidence and each row's `scoringRole`. [Scoring fields](../reference/#routes) · [Dashboard repair workflow](../../features/dashboard-reports/#prioritize-and-investigate-findings)
 
 ## Query the page inventory
 
@@ -53,13 +57,15 @@ Use `GET /api/audits/:id/crawl` for saved reports or `GET /api/runs/:runId/crawl
 
 Use `q` for a case-insensitive substring search across URL, title, meta description, first H1, canonical, and final URL. Combine search with `statusClass`, `canonicalState`, `measurement`, `titleState`, `descriptionState`, `h1State`, `contentType`, `maxDepth`, `minInlinks`, or the existing [crawl filters](../reference/#routes). `statusClass` uses the initial HTTP response. Metadata state filters accept `present`, `missing`, and `unmeasured`. New row fields may be null or absent when the evidence is unavailable. The robots column reports observed unscoped and Googlebot-scoped directives.
 
+When present, `crawlDepth` is the scheduling depth and `linkDistance` is the shortest observed internal-link path from the entry. `reachability` differentiates observed paths, unreachable linked groups, orphan candidates, excluded URLs, and unknown relationships. A depth-limited crawl records the number of skipped URLs in `coverage.discovery.depthLimited`. [Crawl depth and discovery](../../features/crawling/#limit-link-following)
+
 For example, `?q=products&statusClass=2xx&titleState=missing&sort=url&order=asc&limit=50&offset=0` finds successful product URLs whose titles were checked and missing. `sort` uses a row field and `order` accepts `asc` or `desc`. Unavailable sort values come last, with the URL breaking ties. `limit` defaults to 25 and accepts up to 200 rows per request. Use `export=inventory` with the same search, filters, and sort to download the whole matching set as CSV.
 
 ## Explore site architecture
 
 Use `GET /api/audits/:id/crawl?view=architecture` for a saved crawl or `GET /api/runs/:runId/crawl?view=architecture` for a retained one. The response provides scope and coverage, structural counts, folder and depth groups, and a bounded set of URL nodes and recorded directed edges.
 
-Use `q`, `group`, `depth`, `statusClass`, `indexability` and `issue` to narrow the inventory. The `issue` values are `broken`, `orphan`, `unmeasured`, `deep` and `weak`. `deep` selects recorded depths of four or greater. `weak` uses the audit’s recorded lowest indexable link scores. Use `limit` and `offset` to page through matches. The default node limit is 36 and the maximum is 80. Pass `focus` with an exact inventory URL to get its recorded neighborhood, which can include URLs outside the current filters. Edge counts and coverage are reported separately from the visible nodes.
+Use `q`, `group`, `depth`, `linkDistance`, `statusClass`, `indexability` and `issue` to narrow the inventory. `depth` filters scheduling depth. `linkDistance` filters the recorded shortest internal-link path from the entry. The `issue` values include `broken`, `orphan`, `unmeasured`, `deep`, `deep-links` and `weak`. `deep` selects scheduling depths of four or greater, and `deep-links` applies that threshold to observed link distance. `weak` uses the audit’s recorded lowest indexable link scores. Use `limit` and `offset` to page through matches. The default node limit is 36 and the maximum is 80. Pass `focus` with an exact inventory URL to get its recorded neighborhood, which can include URLs outside the current filters. Edge counts and coverage are reported separately from the visible nodes.
 
 An edge’s `broken` field uses a recorded page response or a recorded check of that specific link. `brokenLinkStatus`, when present, reports the latter separately. A broken link can point to a destination whose page measurements are still unavailable.
 

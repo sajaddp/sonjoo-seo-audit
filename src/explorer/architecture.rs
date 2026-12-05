@@ -28,6 +28,7 @@ pub(crate) struct Query<'a> {
     issue: Option<&'a str>,
     group: Option<&'a str>,
     depth: Option<Option<u64>>,
+    link_distance: Option<Option<u64>>,
     pub(crate) focus: Option<&'a str>,
     limit: usize,
     offset: usize,
@@ -39,7 +40,10 @@ impl<'a> Query<'a> {
         let inventory = InventoryQuery::parse(&param)?;
         let issue = get("issue");
         if issue.is_some_and(|issue| {
-            !matches!(issue, "broken" | "orphan" | "unmeasured" | "deep" | "weak")
+            !matches!(
+                issue,
+                "broken" | "orphan" | "unmeasured" | "deep" | "deep-links" | "weak"
+            )
         }) {
             bail!("Choose a supported architecture issue.");
         }
@@ -47,12 +51,14 @@ impl<'a> Query<'a> {
         if group.is_some_and(|group| !group.starts_with('/') || group.len() > 2048) {
             bail!("Choose a valid architecture section.");
         }
-        let depth = match get("depth") {
-            Some("unknown") => Some(None),
-            Some(depth) => Some(Some(depth.parse::<u64>().map_err(|_| {
-                anyhow::anyhow!("Depth must be a nonnegative integer or unknown.")
-            })?)),
-            None => None,
+        let parse_depth = |key| -> Result<_> {
+            Ok(match get(key) {
+                Some("unknown") => Some(None),
+                Some(depth) => Some(Some(depth.parse::<u64>().map_err(|_| {
+                    anyhow::anyhow!("{key} must be a nonnegative integer or unknown.")
+                })?)),
+                None => None,
+            })
         };
         let focus = get("focus");
         if let Some(url) = focus {
@@ -64,7 +70,8 @@ impl<'a> Query<'a> {
             inventory,
             issue,
             group,
-            depth,
+            depth: parse_depth("depth")?,
+            link_distance: parse_depth("linkDistance")?,
             focus,
             limit,
             offset,
@@ -75,11 +82,15 @@ impl<'a> Query<'a> {
         self.inventory.matches(&node.row)
             && self.group.is_none_or(|group| group == node.group)
             && self.depth.is_none_or(|depth| depth == node.depth())
+            && self
+                .link_distance
+                .is_none_or(|distance| distance == node.link_distance())
             && match self.issue {
                 Some("broken") => node.broken_inlinks > 0,
                 Some("orphan") => node.row["orphanCandidate"] == true,
                 Some("unmeasured") => measurement(&node.row) != "measured",
                 Some("deep") => node.depth().is_some_and(|depth| depth >= DEEP_PAGE),
+                Some("deep-links") => node.link_distance().is_some_and(|depth| depth >= DEEP_PAGE),
                 Some("weak") => node.weak,
                 _ => true,
             }
@@ -159,6 +170,8 @@ struct RecordedIndex {
 struct Scope {
     entry: Option<String>,
     mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_depth: Option<u64>,
     #[serde(skip_deserializing)]
     display_entry: Option<String>,
 }
@@ -174,10 +187,11 @@ struct Coverage {
 }
 
 #[derive(Default, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct DiscoveryCoverage {
     eligible: Option<u64>,
     unmeasured: Option<u64>,
+    depth_limited: Option<u64>,
 }
 
 #[derive(Default)]
@@ -434,9 +448,13 @@ impl Node {
         self.row["depth"].as_u64()
     }
 
+    fn link_distance(&self) -> Option<u64> {
+        self.row["linkDistance"].as_u64()
+    }
+
     fn view(&self) -> Value {
         let mut view = json!({
-            "measurement":measurement(&self.row),"linkScore":self.link_score,
+            "measurement":measurement(&self.row),"linkScore":self.link_score,"depth":self.depth(),
             "displayUrl":self.display_url,"queryRedacted":self.query_redacted,
             "weak":self.weak,"brokenInlinkCount":self.broken_inlinks,"brokenOutlinkCount":self.broken_outlinks,
             "brokenLinkStatus":self.broken_link_status,
@@ -445,7 +463,6 @@ impl Node {
             for field in [
                 "url",
                 "title",
-                "depth",
                 "status",
                 "finalStatus",
                 "indexability",
@@ -454,6 +471,11 @@ impl Node {
                 "orphanCandidate",
             ] {
                 fields.insert(field.into(), self.row[field].clone());
+            }
+            for field in ["crawlDepth", "linkDistance", "reachability"] {
+                if let Some(value) = self.row.get(field) {
+                    fields.insert(field.into(), value.clone());
+                }
             }
         }
         view
@@ -477,6 +499,7 @@ struct Totals {
     orphan_candidates: usize,
     unmeasured: usize,
     deep_pages: usize,
+    deep_link_pages: usize,
     weak_pages: usize,
 }
 
@@ -488,6 +511,8 @@ impl Totals {
         self.orphan_candidates += usize::from(node.row["orphanCandidate"] == true);
         self.unmeasured += usize::from(measurement(&node.row) != "measured");
         self.deep_pages += usize::from(node.depth().is_some_and(|depth| depth >= DEEP_PAGE));
+        self.deep_link_pages +=
+            usize::from(node.link_distance().is_some_and(|depth| depth >= DEEP_PAGE));
         self.weak_pages += usize::from(node.weak);
     }
 }
@@ -543,22 +568,54 @@ struct Summary {
     leading_groups: Vec<String>,
     depths: Vec<Value>,
     depth_count: usize,
+    link_distances: Vec<Value>,
+    link_distance_count: Option<usize>,
+}
+
+#[derive(Default)]
+struct DepthCounts {
+    known: BTreeMap<u64, usize>,
+    unknown: usize,
+}
+
+impl DepthCounts {
+    fn record(&mut self, depth: Option<u64>) {
+        if let Some(depth) = depth {
+            *self.known.entry(depth).or_default() += 1;
+        } else {
+            self.unknown += 1;
+        }
+    }
+
+    fn finish(self) -> (Vec<Value>, usize) {
+        let unknown_bucket = usize::from(self.unknown > 0);
+        let count = self.known.len() + unknown_bucket;
+        let mut rows: Vec<_> = self
+            .known
+            .into_iter()
+            .take(MAX_GROUPS - unknown_bucket)
+            .map(|(depth, count)| json!({"depth":depth,"count":count}))
+            .collect();
+        if self.unknown > 0 {
+            rows.push(json!({"depth":null,"count":self.unknown}));
+        }
+        (rows, count)
+    }
 }
 
 impl Summary {
     fn new(nodes: &[Node]) -> Self {
         let mut totals = Totals::default();
         let mut by_group = BTreeMap::<&str, Totals>::new();
-        let mut by_depth = BTreeMap::<u64, usize>::new();
-        let mut unknown_depth = 0;
+        let mut by_depth = DepthCounts::default();
+        let mut by_link_distance = DepthCounts::default();
+        let mut observed_distances = false;
         for node in nodes {
             totals.record(node);
             by_group.entry(&node.group).or_default().record(node);
-            if let Some(depth) = node.depth() {
-                *by_depth.entry(depth).or_default() += 1;
-            } else {
-                unknown_depth += 1;
-            }
+            by_depth.record(node.depth());
+            by_link_distance.record(node.link_distance());
+            observed_distances |= node.row.get("linkDistance").is_some();
         }
         let mut ranked = by_group.iter().collect::<Vec<_>>();
         let rank = |(left, a): &(&&str, &Totals), (right, b): &(&&str, &Totals)| {
@@ -577,22 +634,16 @@ impl Summary {
             .into_iter()
             .map(|(group, totals)| (group.to_owned(), totals))
             .collect();
-        let depth_count = by_depth.len() + usize::from(unknown_depth > 0);
-        let known_budget = MAX_GROUPS - usize::from(unknown_depth > 0);
-        let mut depths: Vec<_> = by_depth
-            .into_iter()
-            .take(known_budget)
-            .map(|(depth, count)| json!({"depth":depth,"count":count}))
-            .collect();
-        if unknown_depth > 0 {
-            depths.push(json!({"depth":null,"count":unknown_depth}));
-        }
+        let (depths, depth_count) = by_depth.finish();
+        let (link_distances, link_distance_count) = by_link_distance.finish();
         Self {
             totals,
             groups,
             leading_groups,
             depths,
             depth_count,
+            link_distances,
+            link_distance_count: observed_distances.then_some(link_distance_count),
         }
     }
 
@@ -916,11 +967,15 @@ impl Architecture {
             || nodes
                 .iter()
                 .any(|node| measurement(&node.row) != "measured");
+        let mut coverage = json!({"attempted":attempted,"measured":measured,"notFetched":not_fetched,
+                "pageLimit":page_limit,"atPageLimit":at_page_limit,
+                "eligible":discovery.eligible,"unmeasured":discovery.unmeasured,"graphAvailable":graph_available,"limited":limited});
+        if let Some(depth_limited) = discovery.depth_limited {
+            coverage["depthLimited"] = json!(depth_limited);
+        }
         let mut output = Self {
             scope,
-            coverage: json!({"attempted":attempted,"measured":measured,"notFetched":not_fetched,
-                "pageLimit":page_limit,"atPageLimit":at_page_limit,
-                "eligible":discovery.eligible,"unmeasured":discovery.unmeasured,"graphAvailable":graph_available,"limited":limited}),
+            coverage,
             nodes,
             edges,
             adjacency,
@@ -969,6 +1024,7 @@ impl Architecture {
         let matches = if query.issue.is_none()
             && query.group.is_none()
             && query.depth.is_none()
+            && query.link_distance.is_none()
             && !query.inventory.has_filters()
         {
             if focus.is_none() {
@@ -1025,11 +1081,16 @@ impl Architecture {
             .into_iter()
             .map(|id| self.nodes[id].view())
             .collect();
-        Some(json!({
+        let mut view = json!({
             "scope":self.scope,"coverage":self.coverage,"summary":summary.totals,"matches":matches,"groups":groups,
             "groupCount":summary.groups.len(),"depths":summary.depths,"depthCount":summary.depth_count,"nodes":nodes,"edges":edges,"focused":focused,
             "links":{"visible":edge_count,"total":visible_total,"recordedTotal":self.edges.len(),"truncated":edge_count < visible_total},
-        }))
+        });
+        if let Some(count) = summary.link_distance_count {
+            view["linkDistances"] = json!(summary.link_distances);
+            view["linkDistanceCount"] = json!(count);
+        }
+        Some(view)
     }
 }
 
@@ -1054,6 +1115,7 @@ fn disposition_limited(
             .is_some_and(|(attempted, measured)| measured < attempted)
         || not_fetched.is_some_and(|count| count > 0)
         || discovery.unmeasured.is_some_and(|count| count > 0)
+        || discovery.depth_limited.is_some_and(|count| count > 0)
 }
 
 #[cfg(test)]
@@ -1197,6 +1259,32 @@ mod tests {
                 "{key}"
             );
         }
+    }
+
+    #[test]
+    fn observed_distance_filters_do_not_change_recorded_scheduling_depth() {
+        let result = json!({
+            "extras":{"crawlIndex":{"scope":{"entry":ENTRY,"mode":"linked"},"rows":[
+                {"url":ENTRY,"depth":0,"crawlDepth":0,"linkDistance":0},
+                {"url":ORPHAN,"depth":0,"crawlDepth":0,"linkDistance":null,"reachability":"orphan-candidate"},
+                {"url":UNKNOWN,"depth":6,"crawlDepth":6,"linkDistance":2}
+            ],"links":[]}}
+        });
+        let graph = Architecture::from_value(&result).unwrap().unwrap();
+        assert_eq!(
+            urls(&response(&graph, &[("linkDistance", "unknown")]).unwrap()),
+            [ORPHAN]
+        );
+        assert_eq!(
+            urls(&response(&graph, &[("depth", "6")]).unwrap()),
+            [UNKNOWN]
+        );
+        let observed = response(&graph, &[("linkDistance", "2")]).unwrap();
+        assert_eq!(urls(&observed), [UNKNOWN]);
+        assert_eq!(observed["nodes"][0]["depth"], 6);
+        assert_eq!(observed["nodes"][0]["linkDistance"], 2);
+        assert_eq!(observed["summary"]["deepPages"], 1);
+        assert_eq!(observed["summary"]["deepLinkPages"], 0);
     }
 
     #[test]

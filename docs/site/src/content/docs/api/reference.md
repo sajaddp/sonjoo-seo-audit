@@ -13,6 +13,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | --- | --- | --- |
 | `GET` | `/api` | List API methods and paths. |
 | `GET` | `/api/info` | Read version, rule count, category IDs and weights, and runtime capabilities. |
+| `GET` | `/api/rules` | List rule identifiers and names for profile configuration. |
 | `POST` | `/api/runs` | Start an audit. Returns `202` with `runId`, the initial `run` state, and `Location: /api/runs/current`. |
 | `GET` | `/api/runs/current` | Get the active run, or `{ "run": null }` when idle. |
 | `DELETE` | `/api/runs/current` | Request cancellation. Returns `202` if active or `204` if idle. |
@@ -47,7 +48,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |
 | `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours` or the crawl profile binding. |
 
-The rule-pages routes return `{ "total": number, "pages": [...] }`. Each row includes `pageUrl`, `status`, `score`, `message`, `details`, `advisory`, and `notMeasured`. Model 10 rows also include `scoringRole` and expose a recorded `reason` when available. Legacy E-E-A-T and GEO rows can also include a reason. Pagination defaults to `limit=100` and `offset=0`. Use `status=issues` to select scored warnings and failures. Omitting that filter includes diagnostic, advisory and unmeasured rows. Other `status` values leave the results unfiltered, and the HTTP routes ignore `url`. For an exact URL filter on per-rule evidence, use [MCP `get_rule_pages`](../../features/mcp-agent-skills/#mcp-tool-capabilities).
+The rule-pages routes return `{ "total": number, "pages": [...] }`. Each row includes `pageUrl`, `status`, `score`, `message`, `details`, `advisory`, and `notMeasured`. Rows also include `scoringRole` and `reason` when recorded. Pagination defaults to `limit=100` and `offset=0`. Use `status=issues` to select recorded warnings and failures outside the advisory results. Omitting that filter includes diagnostic, advisory and unmeasured rows. Other `status` values leave the results unfiltered, and the HTTP routes ignore `url`. For an exact URL filter on per-rule evidence, use [MCP `get_rule_pages`](../../features/mcp-agent-skills/#mcp-tool-capabilities).
 
 Use the scoring model recorded with the report. The field path depends on the route and whether the response is a report view or a download.
 
@@ -61,7 +62,7 @@ Use the scoring model recorded with the report. The field path depends on the ro
 | Domain list | `latest.scoringVersion` on each row |
 | Comparison | `current.scoringVersion` and `previous.scoringVersion` |
 
-E-E-A-T and GEO categories have `score: null`. Their findings under `result.categoryResults` have `advisory: true`, `weight: 0`, and `score: null`. Rule-page rows expose `advisory` and `score` without a weight field. `scoringRulesSelected` indicates whether the selected scope contains an eligible scoring construct. It can be true even when the score is unavailable. Use `scoreReliability` for the measurement state and evidence bounds. Saved views can expose the selection under `result` and `audit.run`. Historical reports retain their recorded scores. A trend's `score` is `null` when the saved coverage shows that no score was measured. [Score calculation and history](../../guides/scoring-methodology/)
+On per-URL evidence rows, `scoringRole` can be `measured`, `diagnostic`, `advisory`, `unmeasured`, `not-applicable` or `unknown-applicability`. Rule-page rows expose `advisory` and a numeric or null `score` without a weight field. In current report views, `result.categoryResults[].scoreCoverage` records nominal, applicable and measured weights, observation counts, and numeric or null bounds. Category `scoreState` can be `measured`, `incomplete`, `unavailable` or `not-applicable`. `scoringRulesSelected` indicates whether the selected scope contains an eligible scoring construct. It can be true even when the score is unavailable. Saved views can expose the selection under `result` and `audit.run`. Historical reports retain their recorded scores. A trend's `score` is `null` when the saved coverage shows that no score was measured. [Overall score fields](../runs-and-findings/#read-findings-and-url-evidence) · [Score calculation and history](../../guides/scoring-methodology/)
 
 Crawl inventory routes default to `limit=25` and `offset=0`. Filter rows with `status`, `indexability`, `canonical`, `path`, `source` or `orphans=true`. Additional filters include `statusClass`, `canonicalState`, `measurement`, `titleState`, `descriptionState`, `h1State`, `contentType`, `maxDepth` and `minInlinks`. Use `q` to search, `sort` and `order` to change the order, or `url` to read one URL and its links. Add `view=detail` to its request for captured evidence and paginated findings and links. Set `export` to `inventory`, `urls` or `broken-inlinks` for a CSV download. Compare saved crawls with `against=<auditId>`. [Inventory query examples](../runs-and-findings/#query-the-page-inventory) · [URL detail options](../runs-and-findings/#inspect-one-url)
 
@@ -91,6 +92,7 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | `crawl` | Browse linked pages. Defaults to `false`. |
 | `discoverSitemaps` | Add eligible URLs from XML sitemaps. Defaults to `false` and requires a website crawl to enable. |
 | `maxPages` | Crawl page budget. Integer `1–1000`, default `10`. |
+| `maxDepth` | Optional link-following limit. Integer `0–10000`. Use `0` to follow no links or `null` to clear an inherited limit. Applies to a linked crawl. |
 | `concurrency` | Parallel crawl fetch limit. Integer `1–20`, default `3`. |
 | `timeout` | Request timeout in milliseconds. Integer `1000–120000`, default `30000`. |
 | `maxDuration` | Optional crawl collection budget in seconds. Integer `10–3600`. Report processing can continue after collection stops. |
@@ -107,7 +109,7 @@ Request values override the selected site profile. A profile overrides the engin
 
 ## Crawl profile requests
 
-Create a profile with `url` and `name`. Set `isDefault: true` to use it automatically for the same website origin. Put crawl settings such as `crawl`, `maxPages`, `concurrency`, `timeout`, `measureCwv`, and `categories` in `options`. Store a plain-text same-origin URL list in `options.urlList`. Put supported crawl filters and request settings in `config.crawler`, rule selection in `config.rules`, rule-specific settings in `config.rule_options`, and external-link settings in `config.external_links`. Setting a new default replaces the previous default for that origin. With PATCH, omitted fields are preserved, and a supplied `options` or `config` replaces its previous object.
+Create a profile with `url` and `name`. Set `isDefault: true` to use it automatically for the same website origin. Put crawl settings such as `crawl`, `maxPages`, `maxDepth`, `concurrency`, `timeout`, `measureCwv`, and `categories` in `options`. Store a plain-text same-origin URL list in `options.urlList`. Put supported crawl filters and request settings in `config.crawler`, rule selection in `config.rules`, rule-specific settings in `config.rule_options`, and external-link settings in `config.external_links`. Set `config.rules.override.<rule-id>.priority` to `high`, `normal`, `low`, or `ignore` to change how the queue presents that rule. Its measurements and score remain available. Setting a new default replaces the previous default for that origin. With PATCH, omitted fields are preserved, and a supplied `options` or `config` replaces its previous object.
 
 Store extraction definitions in `config.custom.extract`. Definitions use the same fields as [project configuration](../../features/ai-search-extraction/#configure-extraction-and-search-in-the-cli). Profiles evaluate the original `selector` format as a bounded CSS rule, using the same evaluator as preview. An explicit empty array clears inherited extraction rules.
 

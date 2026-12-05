@@ -105,7 +105,9 @@ impl ExportReport {
                 "url",
                 "timestamp",
                 "overallScore",
+                "overallScoreExact",
                 "scoringVersion",
+                "scoreHeadlineAvailable",
                 "scoringRulesSelected",
                 "crawledPages",
                 "completionState",
@@ -206,6 +208,8 @@ impl ExportReport {
                 "url",
                 "timestamp",
                 "overallScore",
+                "overallScoreExact",
+                "scoreHeadlineAvailable",
                 "crawledPages",
                 "completionState",
                 "ruleCoverage",
@@ -288,6 +292,10 @@ const CATEGORY_FIELDS: &[&str] = &[
     "categoryId",
     "categoryName",
     "score",
+    "scoreExact",
+    "scoreState",
+    "scoreCoverage",
+    "outcomes",
     "passCount",
     "failCount",
     "warnCount",
@@ -487,6 +495,7 @@ impl<'a> IssueRows<'a> {
         {
             evidence.summary = Some(json!({
                 "ruleId":self.id,"ruleName":rule_name,"status":outcome,
+                "scoringRole":row["scoringRole"],
                 "evidence":row["message"],"recommendation":finding_recommendation(row, self.id, rule_name, advisory),
                 "affectedUrls":row["affectedPages"],
             }));
@@ -566,6 +575,9 @@ impl<'a> IssueRows<'a> {
             "pageUrl":url,"status":outcome,"score":row["score"],"message":row["message"],
             "details":row["details"],"recommendation":finding_recommendation(row, self.id, rule_name, advisory),
         });
+        if row["scoringRole"].is_string() {
+            projected["scoringRole"] = row["scoringRole"].clone();
+        }
         if advisory {
             projected["advisory"] = json!(true);
             projected["reason"] = row["reason"].clone();
@@ -584,7 +596,8 @@ impl<'a> IssueRows<'a> {
         mode: Option<&str>,
         redactions: &mut Redactions,
     ) -> Result<Option<ExportIssue>> {
-        let stored_fix = array(&result["reportSummary"], "fixQueue")
+        let stored_fix = super::summary::repair_queue(&result["reportSummary"])
+            .unwrap_or_default()
             .iter()
             .find(|fix| fix["ruleId"] == self.id);
         // A recorded scored issue takes precedence for a rule with mixed historical rows.
@@ -656,7 +669,11 @@ fn finding_recommendation(row: &Value, rule: &str, name: &str, advisory: bool) -
 }
 
 fn adverse(row: &Value, outcome: &str) -> bool {
-    matches!(outcome, "fail" | "warn") && row["advisory"] != true
+    matches!(outcome, "fail" | "warn")
+        && row["advisory"] != true
+        && row["scoringRole"]
+            .as_str()
+            .is_none_or(|role| matches!(role, "measured" | "diagnostic"))
 }
 
 #[derive(Default)]

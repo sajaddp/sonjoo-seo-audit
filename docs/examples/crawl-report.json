@@ -1,25 +1,26 @@
 {
   "audit": {
     "id": 1,
-    "auditId": "2026-12-03-487711",
+    "auditId": "2026-12-04-9da608",
     "domain": "127.0.0.1",
-    "projectName": null,
+    "projectName": "default",
     "startUrl": "http://127.0.0.1:18765/crawl",
-    "overallScore": 75,
+    "overallScore": 85,
     "pagesAudited": 4,
-    "passedCount": 6,
-    "warningCount": 0,
-    "failedCount": 1,
-    "startedAt": "2026-12-03T15:44:18.898Z",
-    "completedAt": "2026-12-03T15:44:18.898Z",
+    "passedCount": 57,
+    "warningCount": 5,
+    "failedCount": 6,
+    "startedAt": "2026-12-04T22:55:50.239Z",
+    "completedAt": "2026-12-04T22:55:50.239Z",
     "status": "completed",
-    "source": "dashboard",
-    "engineVersion": "rust-1.2.1",
-    "scoringVersion": 10,
+    "source": "cli",
+    "engineVersion": "rust-1.3.0",
+    "scoringVersion": 11,
     "hasCrawlInventory": true,
     "scoringMethod": "weighted",
-    "scoreState": "measured",
+    "scoreState": "incomplete",
     "scoreScopeComparable": false,
+    "scoreHeadlineAvailable": false,
     "totalRules": 216,
     "run": {
       "crawl": true,
@@ -33,7 +34,7 @@
         "core",
         "links"
       ],
-      "scoringVersion": 10,
+      "scoringVersion": 11,
       "enableRules": [
         "*"
       ],
@@ -52,82 +53,6 @@
           "mc_",
           "_ga"
         ]
-      },
-      "save": true,
-      "effectiveOptions": {
-        "url": "http://127.0.0.1:18765/crawl",
-        "crawl": true,
-        "maxPages": 4,
-        "concurrency": 1,
-        "timeout": 30000,
-        "measureCwv": false,
-        "mobile": false,
-        "simulateInteraction": false,
-        "categories": [
-          "core",
-          "links"
-        ],
-        "save": true,
-        "staging": false,
-        "refresh": false,
-        "ignoreCrawlDelay": false,
-        "maxDuration": 30
-      },
-      "effectiveConfig": {
-        "project": {
-          "name": "",
-          "domains": []
-        },
-        "crawler": {
-          "max_pages": 10,
-          "delay_ms": 0,
-          "timeout_ms": 30000,
-          "concurrency": 3,
-          "per_host_concurrency": 1,
-          "per_host_delay_ms": 0,
-          "include": [],
-          "exclude": [],
-          "allow_query_params": [],
-          "drop_query_prefixes": [
-            "utm_",
-            "gclid",
-            "fbclid",
-            "mc_",
-            "_ga"
-          ],
-          "respect_robots": true,
-          "user_agent": "",
-          "respect_crawl_delay": true,
-          "max_retry_after_ms": 120000,
-          "max_duration_s": 0
-        },
-        "rules": {
-          "enable": [
-            "*"
-          ],
-          "disable": [],
-          "override": {}
-        },
-        "external_links": {
-          "enabled": false,
-          "cache_ttl_days": 7,
-          "timeout_ms": 10000,
-          "concurrency": 5
-        },
-        "output": {
-          "format": "console",
-          "path": "",
-          "save": true
-        },
-        "ci": {
-          "fail_under": 70,
-          "min_coverage": 0
-        },
-        "rule_options": {},
-        "custom": {
-          "search": [],
-          "extract": []
-        }
       }
     }
   },
@@ -137,16 +62,63 @@
     "categoryResults": [
       {
         "categoryId": "core",
-        "score": 100,
-        "passCount": 5,
-        "warnCount": 0,
-        "failCount": 0,
+        "score": 96,
+        "scoreExact": 96.04166666666669,
+        "scoreState": "incomplete",
+        "passCount": 33,
+        "warnCount": 2,
+        "failCount": 2,
         "notMeasuredCount": 10,
-        "advisoryCount": 4,
-        "diagnosticCount": 89,
+        "outcomes": {
+          "measured": {
+            "pass": 33,
+            "warn": 2,
+            "fail": 2,
+            "notMeasured": 0
+          },
+          "diagnostic": {
+            "pass": 40,
+            "warn": 7,
+            "fail": 1,
+            "notMeasured": 0
+          },
+          "advisory": {
+            "pass": 1,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 7
+          },
+          "unmeasured": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 1
+          },
+          "notApplicable": {
+            "pass": 11,
+            "warn": 0,
+            "fail": 1,
+            "notMeasured": 2
+          },
+          "unknownApplicability": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 0
+          }
+        },
+        "advisoryCount": 1,
+        "diagnosticCount": 48,
         "scoreCoverage": {
-          "measuredWeight": 12,
-          "applicableWeight": 12
+          "categoryWeight": 14,
+          "nominalWeight": 24,
+          "applicableWeight": 24,
+          "measuredWeight": 24,
+          "applicableObservations": 22,
+          "measuredObservations": 21,
+          "unresolvedObservations": 1,
+          "lowerBound": 0.0,
+          "upperBound": 100.0
         },
         "results": [
           {
@@ -159,7 +131,7 @@
               "title": "A Practical Guide to Website SEO Auditing",
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 2,
+            "weight": 7,
             "scoringRole": "measured"
           },
           {
@@ -181,14 +153,14 @@
             "ruleId": "core-description-present",
             "status": "pass",
             "message": "Meta description tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "description": "Learn how to audit a website with practical technical checks, clear evidence, accessible content, useful reports, and repeatable measurements for your next project.",
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-description-length",
@@ -230,49 +202,49 @@
               "source": "html",
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 2,
+            "weight": 7,
             "scoringRole": "measured"
           },
           {
             "ruleId": "core-viewport-present",
             "status": "pass",
             "message": "Viewport meta tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "viewport": "width=device-width, initial-scale=1",
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-favicon-present",
             "status": "pass",
             "message": "Favicon link tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "faviconUrl": "/favicon.ico",
               "rel": "icon",
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 1,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-h1-present",
             "status": "pass",
             "message": "H1 tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "count": 1,
               "text": "Website audit hub",
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-h1-single",
@@ -332,7 +304,7 @@
             "ruleId": "core-title-unique",
             "status": "warn",
             "message": "Duplicate title found on 2 pages",
-            "score": null,
+            "score": 90,
             "details": {
               "title": "A Practical Guide to Website SEO Auditing",
               "duplicateUrls": [
@@ -343,8 +315,8 @@
               "recommendation": "Create unique, descriptive titles for each page (e.g., \"Page Topic | Brand Name\")",
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-conflicting",
@@ -377,15 +349,15 @@
             "ruleId": "core-canonical-http-mismatch",
             "status": "pass",
             "message": "Page and canonical use the same protocol (http)",
-            "score": null,
+            "score": 100,
             "details": {
               "pageProtocol": "http:",
               "canonicalProtocol": "http:",
               "canonicalUrl": "http://127.0.0.1:18765/crawl",
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-loop",
@@ -418,25 +390,26 @@
             "ruleId": "core-canonical-outside-head",
             "status": "pass",
             "message": "No canonical element outside the <head>",
-            "score": null,
+            "score": 100,
             "details": {
               "outsideHead": 0,
+              "declaredCanonical": true,
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-attributes",
             "status": "pass",
             "message": "Canonical element carries only rel and href attributes",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-multiple",
@@ -507,7 +480,7 @@
             "ruleId": "core-canonical-fragment",
             "status": "pass",
             "message": "The canonical URL has no fragment",
-            "score": null,
+            "score": 100,
             "details": {
               "canonical": [
                 {
@@ -515,11 +488,11 @@
                   "href": "http://127.0.0.1:18765/crawl"
                 }
               ],
-              "pageUrl": "http://127.0.0.1:18765/crawl"
+              "pageUrl": "http://127.0.0.1:18765/crawl",
+              "originalAdvisory": true
             },
-            "weight": 0,
-            "advisory": true,
-            "scoringRole": "advisory"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-title-present",
@@ -531,7 +504,7 @@
               "title": "A Practical Guide to Website SEO Auditing",
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 2,
+            "weight": 7,
             "scoringRole": "measured"
           },
           {
@@ -553,14 +526,14 @@
             "ruleId": "core-description-present",
             "status": "pass",
             "message": "Meta description tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "description": "Learn how to audit a website with practical technical checks, clear evidence, accessible content, useful reports, and repeatable measurements for your next project.",
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-description-length",
@@ -602,49 +575,49 @@
               "source": "html",
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 2,
+            "weight": 7,
             "scoringRole": "measured"
           },
           {
             "ruleId": "core-viewport-present",
             "status": "pass",
             "message": "Viewport meta tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "viewport": "width=device-width, initial-scale=1",
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-favicon-present",
             "status": "pass",
             "message": "Favicon link tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "faviconUrl": "/favicon.ico",
               "rel": "icon",
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 1,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-h1-present",
             "status": "pass",
             "message": "H1 tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "count": 1,
               "text": "A practical guide to website auditing",
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-h1-single",
@@ -704,7 +677,7 @@
             "ruleId": "core-title-unique",
             "status": "warn",
             "message": "Duplicate title found on 2 pages",
-            "score": null,
+            "score": 90,
             "details": {
               "title": "A Practical Guide to Website SEO Auditing",
               "duplicateUrls": [
@@ -715,8 +688,8 @@
               "recommendation": "Create unique, descriptive titles for each page (e.g., \"Page Topic | Brand Name\")",
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-conflicting",
@@ -749,15 +722,15 @@
             "ruleId": "core-canonical-http-mismatch",
             "status": "pass",
             "message": "Page and canonical use the same protocol (http)",
-            "score": null,
+            "score": 100,
             "details": {
               "pageProtocol": "http:",
               "canonicalProtocol": "http:",
               "canonicalUrl": "http://127.0.0.1:18765/healthy",
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-loop",
@@ -790,25 +763,26 @@
             "ruleId": "core-canonical-outside-head",
             "status": "pass",
             "message": "No canonical element outside the <head>",
-            "score": null,
+            "score": 100,
             "details": {
               "outsideHead": 0,
+              "declaredCanonical": true,
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-attributes",
             "status": "pass",
             "message": "Canonical element carries only rel and href attributes",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-multiple",
@@ -879,7 +853,7 @@
             "ruleId": "core-canonical-fragment",
             "status": "pass",
             "message": "The canonical URL has no fragment",
-            "score": null,
+            "score": 100,
             "details": {
               "canonical": [
                 {
@@ -887,11 +861,11 @@
                   "href": "http://127.0.0.1:18765/healthy"
                 }
               ],
-              "pageUrl": "http://127.0.0.1:18765/healthy"
+              "pageUrl": "http://127.0.0.1:18765/healthy",
+              "originalAdvisory": true
             },
-            "weight": 0,
-            "advisory": true,
-            "scoringRole": "advisory"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-title-present",
@@ -903,7 +877,7 @@
               "title": "x",
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "weight": 2,
+            "weight": 7,
             "scoringRole": "measured"
           },
           {
@@ -925,13 +899,13 @@
             "ruleId": "core-description-present",
             "status": "fail",
             "message": "No <meta name=\"description\"> tag found in the document",
-            "score": null,
+            "score": 0,
             "details": {
               "found": false,
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-description-length",
@@ -974,13 +948,13 @@
             "ruleId": "core-viewport-present",
             "status": "fail",
             "message": "No <meta name=\"viewport\"> tag found in the document",
-            "score": null,
+            "score": 0,
             "details": {
               "found": false,
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-favicon-present",
@@ -992,21 +966,21 @@
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
             "weight": 0,
-            "scoringRole": "diagnostic"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "core-h1-present",
             "status": "pass",
             "message": "H1 tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "count": 2,
               "text": "First",
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-h1-single",
@@ -1068,14 +1042,14 @@
             "ruleId": "core-title-unique",
             "status": "pass",
             "message": "Page title is unique",
-            "score": null,
+            "score": 100,
             "details": {
               "title": "x",
               "url": "http://127.0.0.1:18765/broken",
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-conflicting",
@@ -1112,7 +1086,7 @@
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
             "weight": 0,
-            "scoringRole": "diagnostic"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "core-canonical-loop",
@@ -1146,10 +1120,11 @@
             "score": null,
             "details": {
               "outsideHead": 0,
+              "declaredCanonical": false,
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
             "weight": 0,
-            "scoringRole": "diagnostic"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "core-canonical-attributes",
@@ -1161,7 +1136,7 @@
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
             "weight": 0,
-            "scoringRole": "diagnostic"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "core-canonical-multiple",
@@ -1237,20 +1212,20 @@
             "details": {
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "scoringRole": "advisory"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "core-title-present",
             "status": "pass",
             "message": "Title tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "title": "A Practical Guide to Website SEO Auditing",
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "not-applicable"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-title-length",
@@ -1271,14 +1246,14 @@
             "ruleId": "core-description-present",
             "status": "pass",
             "message": "Meta description tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "description": "Learn how to audit a website with practical technical checks, clear evidence, accessible content, useful reports, and repeatable measurements for your next project.",
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-description-length",
@@ -1312,7 +1287,7 @@
             "ruleId": "core-canonical-valid",
             "status": "pass",
             "message": "The declared canonical resolves to an HTTP or HTTPS URL",
-            "score": null,
+            "score": 100,
             "details": {
               "canonicalUrl": "http://127.0.0.1:18765/noindex",
               "canonicalHref": "http://127.0.0.1:18765/noindex",
@@ -1320,49 +1295,49 @@
               "source": "html",
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "not-applicable"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-viewport-present",
             "status": "pass",
             "message": "Viewport meta tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "viewport": "width=device-width, initial-scale=1",
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-favicon-present",
             "status": "pass",
             "message": "Favicon link tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "faviconUrl": "/favicon.ico",
               "rel": "icon",
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 1,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-h1-present",
             "status": "pass",
             "message": "H1 tag is present",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "count": 1,
               "text": "A practical guide to website auditing",
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-h1-single",
@@ -1442,7 +1417,7 @@
             },
             "weight": 0,
             "reason": "not-compared",
-            "scoringRole": "diagnostic"
+            "scoringRole": "unmeasured"
           },
           {
             "ruleId": "core-canonical-conflicting",
@@ -1475,15 +1450,15 @@
             "ruleId": "core-canonical-http-mismatch",
             "status": "pass",
             "message": "Page and canonical use the same protocol (http)",
-            "score": null,
+            "score": 100,
             "details": {
               "pageProtocol": "http:",
               "canonicalProtocol": "http:",
               "canonicalUrl": "http://127.0.0.1:18765/noindex",
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-loop",
@@ -1516,25 +1491,26 @@
             "ruleId": "core-canonical-outside-head",
             "status": "pass",
             "message": "No canonical element outside the <head>",
-            "score": null,
+            "score": 100,
             "details": {
               "outsideHead": 0,
+              "declaredCanonical": true,
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-attributes",
             "status": "pass",
             "message": "Canonical element carries only rel and href attributes",
-            "score": null,
+            "score": 100,
             "details": {
               "found": true,
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "core-canonical-multiple",
@@ -1614,7 +1590,7 @@
             "ruleId": "core-canonical-fragment",
             "status": "pass",
             "message": "The canonical URL has no fragment",
-            "score": null,
+            "score": 100,
             "details": {
               "canonical": [
                 {
@@ -1622,25 +1598,72 @@
                   "href": "http://127.0.0.1:18765/noindex"
                 }
               ],
-              "pageUrl": "http://127.0.0.1:18765/noindex"
+              "pageUrl": "http://127.0.0.1:18765/noindex",
+              "originalAdvisory": true
             },
-            "weight": 0,
-            "advisory": true,
-            "scoringRole": "advisory"
+            "weight": 7,
+            "scoringRole": "measured"
           }
         ]
       },
       {
         "categoryId": "links",
-        "score": 50,
-        "passCount": 1,
-        "warnCount": 0,
-        "failCount": 1,
+        "score": 77,
+        "scoreExact": 77.0,
+        "scoreState": "incomplete",
+        "passCount": 24,
+        "warnCount": 3,
+        "failCount": 4,
         "notMeasuredCount": 6,
-        "diagnosticCount": 100,
+        "outcomes": {
+          "measured": {
+            "pass": 24,
+            "warn": 3,
+            "fail": 4,
+            "notMeasured": 0
+          },
+          "diagnostic": {
+            "pass": 56,
+            "warn": 9,
+            "fail": 0,
+            "notMeasured": 0
+          },
+          "advisory": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 0
+          },
+          "unmeasured": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 4
+          },
+          "notApplicable": {
+            "pass": 6,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 2
+          },
+          "unknownApplicability": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 0
+          }
+        },
+        "diagnosticCount": 65,
         "scoreCoverage": {
-          "measuredWeight": 4,
-          "applicableWeight": 4
+          "categoryWeight": 9,
+          "nominalWeight": 31,
+          "applicableWeight": 28,
+          "measuredWeight": 25,
+          "applicableObservations": 28,
+          "measuredObservations": 24,
+          "unresolvedObservations": 4,
+          "lowerBound": 0.0,
+          "upperBound": 100.0
         },
         "results": [
           {
@@ -1653,7 +1676,7 @@
               "totalLinks": 3,
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 2,
+            "weight": 7,
             "scoringRole": "measured"
           },
           {
@@ -1666,7 +1689,7 @@
             "details": {
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "unmeasured"
           },
           {
             "ruleId": "links-internal-present",
@@ -1715,7 +1738,7 @@
             "ruleId": "links-depth",
             "status": "pass",
             "message": "Crawl entry point (depth 0)",
-            "score": null,
+            "score": 100,
             "details": {
               "depth": 0,
               "entryUrl": "http://127.0.0.1:18765/crawl",
@@ -1723,8 +1746,8 @@
               "pagesCrawled": 4,
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 1,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-dead-end-pages",
@@ -1768,13 +1791,13 @@
             "ruleId": "links-invalid",
             "status": "pass",
             "message": "No invalid links found",
-            "score": null,
+            "score": 100,
             "details": {
               "invalidCount": 0,
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-tel-mailto",
@@ -1792,20 +1815,20 @@
             "ruleId": "links-redirect-chains",
             "status": "pass",
             "message": "All 3 sampled internal link(s) resolve directly",
-            "score": null,
+            "score": 100,
             "details": {
               "totalChecked": 3,
               "totalInternalLinks": 3,
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 1,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-orphan-pages",
             "status": "pass",
             "message": "Crawl entry point - pages inside the crawl are not expected to link back to where it started",
-            "score": null,
+            "score": 100,
             "details": {
               "inboundLinkCount": 0,
               "outboundInternalLinkCount": 3,
@@ -1813,14 +1836,14 @@
               "linkedFrom": [],
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-localhost",
             "status": "fail",
             "message": "Found 1 localhost/development URL reference(s)",
-            "score": null,
+            "score": 0,
             "details": {
               "localhostCount": 1,
               "localhostLinks": [
@@ -1832,19 +1855,19 @@
               "recommendation": "Replace localhost and development URLs with production URLs before deploying",
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-local-file",
             "status": "pass",
             "message": "No local file references found",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 3,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-broken-fragment",
@@ -1856,7 +1879,7 @@
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
             "weight": 0,
-            "scoringRole": "diagnostic"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "links-excessive",
@@ -1874,23 +1897,23 @@
             "ruleId": "links-onclick",
             "status": "pass",
             "message": "No onclick-based navigation detected",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 7,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-whitespace-href",
             "status": "pass",
             "message": "All link hrefs are free of whitespace issues",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 7,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/crawl"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-non-http-protocol",
@@ -2008,7 +2031,7 @@
             "details": {
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "unmeasured"
           },
           {
             "ruleId": "links-internal-present",
@@ -2054,7 +2077,7 @@
             "ruleId": "links-depth",
             "status": "pass",
             "message": "Page is 1 click(s) from the entry point",
-            "score": null,
+            "score": 100,
             "details": {
               "depth": 1,
               "entryUrl": "http://127.0.0.1:18765/crawl",
@@ -2062,8 +2085,8 @@
               "pagesCrawled": 4,
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 1,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-dead-end-pages",
@@ -2108,13 +2131,13 @@
             "ruleId": "links-invalid",
             "status": "pass",
             "message": "No invalid links found",
-            "score": null,
+            "score": 100,
             "details": {
               "invalidCount": 0,
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-tel-mailto",
@@ -2138,13 +2161,13 @@
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
             "weight": 0,
-            "scoringRole": "diagnostic"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "links-orphan-pages",
             "status": "warn",
-            "message": "Only one internal link points to this page, so it is one edit away from being orphaned",
-            "score": null,
+            "message": "One inspected page links to this URL",
+            "score": 100,
             "details": {
               "inboundLinkCount": 1,
               "outboundInternalLinkCount": 0,
@@ -2154,14 +2177,14 @@
               ],
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-localhost",
             "status": "fail",
             "message": "Found 1 localhost/development URL reference(s)",
-            "score": null,
+            "score": 0,
             "details": {
               "localhostCount": 1,
               "localhostLinks": [
@@ -2173,19 +2196,19 @@
               "recommendation": "Replace localhost and development URLs with production URLs before deploying",
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-local-file",
             "status": "pass",
             "message": "No local file references found",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 3,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-broken-fragment",
@@ -2197,7 +2220,7 @@
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
             "weight": 0,
-            "scoringRole": "diagnostic"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "links-excessive",
@@ -2215,23 +2238,23 @@
             "ruleId": "links-onclick",
             "status": "pass",
             "message": "No onclick-based navigation detected",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 7,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-whitespace-href",
             "status": "pass",
             "message": "All link hrefs are free of whitespace issues",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 7,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/healthy"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-non-http-protocol",
@@ -2359,7 +2382,7 @@
               ],
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "weight": 2,
+            "weight": 7,
             "scoringRole": "measured"
           },
           {
@@ -2372,7 +2395,7 @@
             "details": {
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "unmeasured"
           },
           {
             "ruleId": "links-internal-present",
@@ -2428,7 +2451,7 @@
             "ruleId": "links-depth",
             "status": "pass",
             "message": "Page is 1 click(s) from the entry point",
-            "score": null,
+            "score": 100,
             "details": {
               "depth": 1,
               "entryUrl": "http://127.0.0.1:18765/crawl",
@@ -2436,8 +2459,8 @@
               "pagesCrawled": 4,
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 1,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-dead-end-pages",
@@ -2516,20 +2539,20 @@
             "ruleId": "links-redirect-chains",
             "status": "pass",
             "message": "All 1 sampled internal link(s) resolve directly",
-            "score": null,
+            "score": 100,
             "details": {
               "totalChecked": 1,
               "totalInternalLinks": 1,
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 1,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-orphan-pages",
             "status": "warn",
-            "message": "Only one internal link points to this page, so it is one edit away from being orphaned",
-            "score": null,
+            "message": "One inspected page links to this URL",
+            "score": 100,
             "details": {
               "inboundLinkCount": 1,
               "outboundInternalLinkCount": 1,
@@ -2539,31 +2562,31 @@
               ],
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-localhost",
             "status": "pass",
             "message": "No localhost or development URL references found",
-            "score": null,
+            "score": 100,
             "details": {
               "totalElementsChecked": 1,
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-local-file",
             "status": "pass",
             "message": "No local file references found",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 3,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-broken-fragment",
@@ -2575,7 +2598,7 @@
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
             "weight": 0,
-            "scoringRole": "diagnostic"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "links-excessive",
@@ -2593,23 +2616,23 @@
             "ruleId": "links-onclick",
             "status": "pass",
             "message": "No onclick-based navigation detected",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 7,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-whitespace-href",
             "status": "pass",
             "message": "All link hrefs are free of whitespace issues",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 7,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/broken"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-non-http-protocol",
@@ -2744,7 +2767,7 @@
             "details": {
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "unmeasured"
           },
           {
             "ruleId": "links-internal-present",
@@ -2790,7 +2813,7 @@
             "ruleId": "links-depth",
             "status": "pass",
             "message": "Page is 1 click(s) from the entry point",
-            "score": null,
+            "score": 100,
             "details": {
               "depth": 1,
               "entryUrl": "http://127.0.0.1:18765/crawl",
@@ -2798,8 +2821,8 @@
               "pagesCrawled": 4,
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 1,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-dead-end-pages",
@@ -2844,13 +2867,13 @@
             "ruleId": "links-invalid",
             "status": "pass",
             "message": "No invalid links found",
-            "score": null,
+            "score": 100,
             "details": {
               "invalidCount": 0,
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 7,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-tel-mailto",
@@ -2874,13 +2897,13 @@
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
             "weight": 0,
-            "scoringRole": "diagnostic"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "links-orphan-pages",
             "status": "warn",
-            "message": "Only one internal link points to this page, so it is one edit away from being orphaned",
-            "score": null,
+            "message": "One inspected page links to this URL",
+            "score": 100,
             "details": {
               "inboundLinkCount": 1,
               "outboundInternalLinkCount": 0,
@@ -2890,14 +2913,14 @@
               ],
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-localhost",
             "status": "fail",
             "message": "Found 1 localhost/development URL reference(s)",
-            "score": null,
+            "score": 0,
             "details": {
               "localhostCount": 1,
               "localhostLinks": [
@@ -2909,19 +2932,19 @@
               "recommendation": "Replace localhost and development URLs with production URLs before deploying",
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "weight": 0,
-            "scoringRole": "diagnostic"
+            "weight": 3,
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-local-file",
             "status": "pass",
             "message": "No local file references found",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 3,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-broken-fragment",
@@ -2933,7 +2956,7 @@
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
             "weight": 0,
-            "scoringRole": "diagnostic"
+            "scoringRole": "not-applicable"
           },
           {
             "ruleId": "links-excessive",
@@ -2951,23 +2974,23 @@
             "ruleId": "links-onclick",
             "status": "pass",
             "message": "No onclick-based navigation detected",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 7,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-whitespace-href",
             "status": "pass",
             "message": "All link hrefs are free of whitespace issues",
-            "score": null,
-            "weight": 0,
+            "score": 100,
+            "weight": 7,
             "details": {
               "pageUrl": "http://127.0.0.1:18765/noindex"
             },
-            "scoringRole": "diagnostic"
+            "scoringRole": "measured"
           },
           {
             "ruleId": "links-non-http-protocol",
@@ -3079,9 +3102,69 @@
             "scoringRole": "diagnostic"
           }
         ]
+      },
+      {
+        "categoryId": "mobile",
+        "score": 75,
+        "scoreExact": 75.0,
+        "scoreState": "incomplete",
+        "passCount": 0,
+        "warnCount": 0,
+        "failCount": 0,
+        "notMeasuredCount": 0,
+        "outcomes": {
+          "measured": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 0
+          },
+          "diagnostic": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 0
+          },
+          "advisory": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 0
+          },
+          "unmeasured": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 0
+          },
+          "notApplicable": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 0
+          },
+          "unknownApplicability": {
+            "pass": 0,
+            "warn": 0,
+            "fail": 0,
+            "notMeasured": 0
+          }
+        },
+        "scoreCoverage": {
+          "categoryWeight": 7,
+          "nominalWeight": 26,
+          "applicableWeight": 3,
+          "measuredWeight": 3,
+          "applicableObservations": 4,
+          "measuredObservations": 4,
+          "unresolvedObservations": 0,
+          "lowerBound": 0.0,
+          "upperBound": 100.0
+        },
+        "results": []
       }
     ],
-    "timestamp": "2026-12-03T15:44:18.898Z",
+    "timestamp": "2026-12-04T22:55:50.239Z",
     "crawledPages": 4,
     "run": {
       "crawl": true,
@@ -3095,7 +3178,7 @@
         "core",
         "links"
       ],
-      "scoringVersion": 10,
+      "scoringVersion": 11,
       "enableRules": [
         "*"
       ],
@@ -3114,82 +3197,6 @@
           "mc_",
           "_ga"
         ]
-      },
-      "save": true,
-      "effectiveOptions": {
-        "url": "http://127.0.0.1:18765/crawl",
-        "crawl": true,
-        "maxPages": 4,
-        "concurrency": 1,
-        "timeout": 30000,
-        "measureCwv": false,
-        "mobile": false,
-        "simulateInteraction": false,
-        "categories": [
-          "core",
-          "links"
-        ],
-        "save": true,
-        "staging": false,
-        "refresh": false,
-        "ignoreCrawlDelay": false,
-        "maxDuration": 30
-      },
-      "effectiveConfig": {
-        "project": {
-          "name": "",
-          "domains": []
-        },
-        "crawler": {
-          "max_pages": 10,
-          "delay_ms": 0,
-          "timeout_ms": 30000,
-          "concurrency": 3,
-          "per_host_concurrency": 1,
-          "per_host_delay_ms": 0,
-          "include": [],
-          "exclude": [],
-          "allow_query_params": [],
-          "drop_query_prefixes": [
-            "utm_",
-            "gclid",
-            "fbclid",
-            "mc_",
-            "_ga"
-          ],
-          "respect_robots": true,
-          "user_agent": "",
-          "respect_crawl_delay": true,
-          "max_retry_after_ms": 120000,
-          "max_duration_s": 0
-        },
-        "rules": {
-          "enable": [
-            "*"
-          ],
-          "disable": [],
-          "override": {}
-        },
-        "external_links": {
-          "enabled": false,
-          "cache_ttl_days": 7,
-          "timeout_ms": 10000,
-          "concurrency": 5
-        },
-        "output": {
-          "format": "console",
-          "path": "",
-          "save": true
-        },
-        "ci": {
-          "fail_under": 70,
-          "min_coverage": 0
-        },
-        "rule_options": {},
-        "custom": {
-          "search": [],
-          "extract": []
-        }
       }
     },
     "coverage": {
@@ -3208,16 +3215,21 @@
       "rateLimited": 0
     },
     "completionState": "completed",
-    "overallScore": 75,
+    "overallScore": 85,
+    "overallScoreExact": 85.41944444444445,
+    "scoreHeadlineAvailable": false,
     "scoringCategoryWeights": {
-      "core": 1,
-      "links": 1
+      "core": 14,
+      "links": 9,
+      "mobile": 7
     },
-    "scoringImpact": {
-      "links-broken-internal": 25.0
-    },
+    "scoringImpact": {},
     "scoreReliability": {
-      "state": "measured",
+      "state": "incomplete",
+      "restrictedRuleSelection": true,
+      "crawlScopeLimited": true,
+      "browserMeasurementsRequested": false,
+      "staging": false,
       "measuredPages": 3,
       "blockedPages": 0,
       "blockedBy": {
@@ -3225,12 +3237,17 @@
         "robots": 0,
         "httpStatus": 0
       },
+      "entryBlocker": null,
+      "accessFactor": 1.0,
       "unmeasuredPages": 0,
-      "unknownApplicabilityPages": 0,
-      "notApplicablePages": 1,
-      "unresolvedConstructs": 0,
-      "lowerBound": 75.0,
-      "upperBound": 75.0
+      "unknownApplicabilityPages": 1,
+      "notApplicablePages": 0,
+      "unresolvedConstructs": 5,
+      "nominalCategoryWeight": 100,
+      "applicableCategoryWeight": 30,
+      "measuredCategoryWeight": 30,
+      "lowerBound": 0.0,
+      "upperBound": 100.0
     },
     "extras": {
       "linkScores": {
@@ -3283,7 +3300,7 @@
             ],
             "depth": 1,
             "error": null,
-            "responseTimeMs": 0.0,
+            "responseTimeMs": 1.0,
             "redirectCount": 0,
             "contentType": "text/html",
             "title": "x",
@@ -3296,7 +3313,10 @@
             "canonicalState": "missing",
             "robotsDirectives": [],
             "inlinkCount": 1,
-            "orphanCandidate": false
+            "orphanCandidate": false,
+            "crawlDepth": 1,
+            "linkDistance": 1,
+            "reachability": "reachable"
           },
           {
             "url": "http://127.0.0.1:18765/crawl",
@@ -3311,7 +3331,7 @@
             ],
             "depth": 0,
             "error": null,
-            "responseTimeMs": 1.0,
+            "responseTimeMs": 4.0,
             "redirectCount": 0,
             "contentType": "text/html",
             "title": "A Practical Guide to Website SEO Auditing",
@@ -3324,7 +3344,10 @@
             "canonicalState": "self",
             "robotsDirectives": [],
             "inlinkCount": 0,
-            "orphanCandidate": false
+            "orphanCandidate": false,
+            "crawlDepth": 0,
+            "linkDistance": 0,
+            "reachability": "reachable"
           },
           {
             "url": "http://127.0.0.1:18765/gone",
@@ -3334,7 +3357,10 @@
               "link"
             ],
             "inlinkCount": 1,
-            "orphanCandidate": false
+            "orphanCandidate": false,
+            "crawlDepth": 2,
+            "linkDistance": 2,
+            "reachability": "reachable"
           },
           {
             "url": "http://127.0.0.1:18765/healthy",
@@ -3350,7 +3376,7 @@
             ],
             "depth": 1,
             "error": null,
-            "responseTimeMs": 1.0,
+            "responseTimeMs": 4.0,
             "redirectCount": 0,
             "contentType": "text/html",
             "title": "A Practical Guide to Website SEO Auditing",
@@ -3363,7 +3389,10 @@
             "canonicalState": "self",
             "robotsDirectives": [],
             "inlinkCount": 1,
-            "orphanCandidate": false
+            "orphanCandidate": false,
+            "crawlDepth": 1,
+            "linkDistance": 1,
+            "reachability": "reachable"
           },
           {
             "url": "http://127.0.0.1:18765/noindex",
@@ -3378,7 +3407,7 @@
             ],
             "depth": 1,
             "error": null,
-            "responseTimeMs": 3.0,
+            "responseTimeMs": 1.0,
             "redirectCount": 0,
             "contentType": "text/html",
             "title": "A Practical Guide to Website SEO Auditing",
@@ -3394,7 +3423,10 @@
               "noindex"
             ],
             "inlinkCount": 1,
-            "orphanCandidate": false
+            "orphanCandidate": false,
+            "crawlDepth": 1,
+            "linkDistance": 1,
+            "reachability": "excluded"
           }
         ],
         "links": [
@@ -3677,18 +3709,26 @@
     "ruleCoverage": {
       "catalogSize": 398,
       "selectedRules": 54,
-      "measuredResults": 7,
-      "advisoryResults": 4,
-      "notMeasuredResults": 13,
+      "measuredResults": 68,
+      "advisoryResults": 1,
+      "notMeasuredResults": 12,
       "unmeasuredReasons": {
         "disabled": 4,
-        "not-applicable": 8,
+        "not-applicable": 7,
         "not-compared": 1
       },
       "inferred": false,
-      "diagnosticResults": 179,
-      "notApplicableResults": 13,
+      "diagnosticResults": 113,
+      "notApplicableResults": 22,
       "unknownApplicabilityResults": 0
+    },
+    "gate": {
+      "failUnder": 0,
+      "score": null,
+      "failedCiRules": [],
+      "unevaluated": [],
+      "exitCode": 0,
+      "scoreGateApplied": false
     },
     "reportSummary": {
       "focusAreas": [
@@ -3707,220 +3747,298 @@
       ],
       "fixQueue": [
         {
+          "ruleId": "links-localhost",
+          "categoryId": "links",
+          "categoryName": "Links",
+          "ruleName": "Localhost",
+          "status": "fail",
+          "affectedUrls": 3,
+          "estimatedPoints": null,
+          "evidence": "Found 1 localhost/development URL reference(s)",
+          "recommendation": "Replace localhost and development URLs with production URLs before deploying",
+          "failedPages": 3,
+          "warningPages": 0
+        },
+        {
+          "ruleId": "core-description-present",
+          "categoryId": "core",
+          "categoryName": "Core",
+          "ruleName": "Description Present",
+          "status": "fail",
+          "affectedUrls": 1,
+          "estimatedPoints": null,
+          "evidence": "No <meta name=\"description\"> tag found in the document",
+          "recommendation": "Write a page-specific description that summarizes what a visitor will find.",
+          "failedPages": 1,
+          "warningPages": 0
+        },
+        {
+          "ruleId": "core-viewport-present",
+          "categoryId": "core",
+          "categoryName": "Core",
+          "ruleName": "Viewport Present",
+          "status": "fail",
+          "affectedUrls": 1,
+          "estimatedPoints": null,
+          "evidence": "No <meta name=\"viewport\"> tag found in the document",
+          "recommendation": "Resolve the condition described in the evidence and rerun the Viewport Present check.",
+          "failedPages": 1,
+          "warningPages": 0
+        },
+        {
           "ruleId": "links-broken-internal",
           "categoryId": "links",
           "categoryName": "Links",
           "ruleName": "Broken Internal",
           "status": "fail",
           "affectedUrls": 1,
-          "estimatedPoints": 25.0,
+          "estimatedPoints": null,
           "evidence": "Found 1 broken internal link(s) out of 1 checked",
-          "recommendation": "Update each broken link to a working destination, restore the intended page, or remove the link if the destination was retired."
+          "recommendation": "Update each broken link to a working destination, restore the intended page, or remove the link if the destination was retired.",
+          "failedPages": 1,
+          "warningPages": 0
+        },
+        {
+          "ruleId": "links-orphan-pages",
+          "categoryId": "links",
+          "categoryName": "Links",
+          "ruleName": "Orphan Pages",
+          "status": "warn",
+          "affectedUrls": 3,
+          "estimatedPoints": null,
+          "evidence": "One inspected page links to this URL",
+          "recommendation": "Resolve the condition described in the evidence and rerun the Orphan Pages check.",
+          "failedPages": 0,
+          "warningPages": 3
+        },
+        {
+          "ruleId": "core-title-unique",
+          "categoryId": "core",
+          "categoryName": "Core",
+          "ruleName": "Title Unique",
+          "status": "warn",
+          "affectedUrls": 2,
+          "estimatedPoints": null,
+          "evidence": "Duplicate title found on 2 pages",
+          "recommendation": "Create unique, descriptive titles for each page (e.g., \"Page Topic | Brand Name\")",
+          "failedPages": 0,
+          "warningPages": 2
         }
       ],
       "lostPointsByCategory": [],
-      "scoreCapped": false
+      "scoreCapped": false,
+      "repairQueue": [
+        {
+          "ruleId": "links-localhost",
+          "categoryId": "links",
+          "categoryName": "Links",
+          "ruleName": "Localhost",
+          "status": "fail",
+          "scoringRole": "measured",
+          "priority": "normal",
+          "affectedUrls": 3,
+          "estimatedPoints": null,
+          "evidence": "Found 1 localhost/development URL reference(s)",
+          "evidencePageUrl": "http://127.0.0.1:18765/crawl",
+          "whyItMatters": "This condition can affect how users or search engines reach the affected URLs.",
+          "recommendation": "Replace localhost and development URLs with production URLs before deploying",
+          "failedPages": 3,
+          "warningPages": 0
+        },
+        {
+          "ruleId": "core-description-present",
+          "categoryId": "core",
+          "categoryName": "Core",
+          "ruleName": "Description Present",
+          "status": "fail",
+          "scoringRole": "measured",
+          "priority": "normal",
+          "affectedUrls": 1,
+          "estimatedPoints": null,
+          "evidence": "No <meta name=\"description\"> tag found in the document",
+          "evidencePageUrl": "http://127.0.0.1:18765/broken",
+          "whyItMatters": "This condition affects a technical check on the audited pages. Review the recorded evidence to see its scope.",
+          "recommendation": "Write a page-specific description that summarizes what a visitor will find.",
+          "failedPages": 1,
+          "warningPages": 0
+        },
+        {
+          "ruleId": "core-viewport-present",
+          "categoryId": "core",
+          "categoryName": "Core",
+          "ruleName": "Viewport Present",
+          "status": "fail",
+          "scoringRole": "measured",
+          "priority": "normal",
+          "affectedUrls": 1,
+          "estimatedPoints": null,
+          "evidence": "No <meta name=\"viewport\"> tag found in the document",
+          "evidencePageUrl": "http://127.0.0.1:18765/broken",
+          "whyItMatters": "This condition affects a technical check on the audited pages. Review the recorded evidence to see its scope.",
+          "recommendation": "Resolve the condition described in the evidence and rerun the Viewport Present check.",
+          "failedPages": 1,
+          "warningPages": 0
+        },
+        {
+          "ruleId": "links-broken-internal",
+          "categoryId": "links",
+          "categoryName": "Links",
+          "ruleName": "Broken Internal",
+          "status": "fail",
+          "scoringRole": "measured",
+          "priority": "normal",
+          "affectedUrls": 1,
+          "estimatedPoints": null,
+          "evidence": "Found 1 broken internal link(s) out of 1 checked",
+          "evidencePageUrl": "http://127.0.0.1:18765/broken",
+          "whyItMatters": "Visitors and crawlers following these links encounter an error instead of reaching the destination.",
+          "recommendation": "Update each broken link to a working destination, restore the intended page, or remove the link if the destination was retired.",
+          "failedPages": 1,
+          "warningPages": 0
+        },
+        {
+          "ruleId": "links-orphan-pages",
+          "categoryId": "links",
+          "categoryName": "Links",
+          "ruleName": "Orphan Pages",
+          "status": "warn",
+          "scoringRole": "measured",
+          "priority": "normal",
+          "affectedUrls": 3,
+          "estimatedPoints": null,
+          "evidence": "One inspected page links to this URL",
+          "evidencePageUrl": "http://127.0.0.1:18765/broken",
+          "whyItMatters": "This condition can affect how users or search engines reach the affected URLs.",
+          "recommendation": "Resolve the condition described in the evidence and rerun the Orphan Pages check.",
+          "failedPages": 0,
+          "warningPages": 3
+        },
+        {
+          "ruleId": "links-weak-inbound",
+          "categoryId": "links",
+          "categoryName": "Links",
+          "ruleName": "Weak Inbound",
+          "status": "warn",
+          "scoringRole": "diagnostic",
+          "priority": "normal",
+          "affectedUrls": 3,
+          "estimatedPoints": null,
+          "evidence": "Only one dofollow internal link points at this page",
+          "evidencePageUrl": "http://127.0.0.1:18765/broken",
+          "whyItMatters": "This condition can affect how users or search engines reach the affected URLs.",
+          "recommendation": "Add another followed internal link from a relevant page.",
+          "failedPages": 0,
+          "warningPages": 3
+        },
+        {
+          "ruleId": "core-title-unique",
+          "categoryId": "core",
+          "categoryName": "Core",
+          "ruleName": "Title Unique",
+          "status": "warn",
+          "scoringRole": "measured",
+          "priority": "normal",
+          "affectedUrls": 2,
+          "estimatedPoints": null,
+          "evidence": "Duplicate title found on 2 pages",
+          "evidencePageUrl": "http://127.0.0.1:18765/crawl",
+          "whyItMatters": "Distinct titles help readers and search engines tell these pages apart.",
+          "recommendation": "Create unique, descriptive titles for each page (e.g., \"Page Topic | Brand Name\")",
+          "failedPages": 0,
+          "warningPages": 2
+        },
+        {
+          "ruleId": "links-dead-end-pages",
+          "categoryId": "links",
+          "categoryName": "Links",
+          "ruleName": "Dead End Pages",
+          "status": "warn",
+          "scoringRole": "diagnostic",
+          "priority": "normal",
+          "affectedUrls": 2,
+          "estimatedPoints": null,
+          "evidence": "Page is a dead-end with no outgoing internal links",
+          "evidencePageUrl": "http://127.0.0.1:18765/healthy",
+          "whyItMatters": "This condition can affect how users or search engines reach the affected URLs.",
+          "recommendation": "Add navigation links, related content links, or breadcrumbs",
+          "failedPages": 0,
+          "warningPages": 2
+        },
+        {
+          "ruleId": "links-internal-present",
+          "categoryId": "links",
+          "categoryName": "Links",
+          "ruleName": "Internal Present",
+          "status": "warn",
+          "scoringRole": "diagnostic",
+          "priority": "normal",
+          "affectedUrls": 2,
+          "estimatedPoints": null,
+          "evidence": "No internal links found on this page",
+          "evidencePageUrl": "http://127.0.0.1:18765/healthy",
+          "whyItMatters": "This condition can affect how users or search engines reach the affected URLs.",
+          "recommendation": "Add internal links to improve site navigation and help search engines crawl your site",
+          "failedPages": 0,
+          "warningPages": 2
+        },
+        {
+          "ruleId": "core-robots-meta",
+          "categoryId": "core",
+          "categoryName": "Core",
+          "ruleName": "Robots Meta",
+          "status": "warn",
+          "scoringRole": "diagnostic",
+          "priority": "normal",
+          "affectedUrls": 1,
+          "estimatedPoints": null,
+          "evidence": "Restrictive indexing directives found: robots: \"noindex\", robots: \"nofollow\"",
+          "evidencePageUrl": "http://127.0.0.1:18765/noindex",
+          "whyItMatters": "These directives may limit search visibility or prevent indexation",
+          "recommendation": "Remove restrictive directives unless intentionally blocking search engines",
+          "failedPages": 0,
+          "warningPages": 1
+        },
+        {
+          "ruleId": "links-anchor-text",
+          "categoryId": "links",
+          "categoryName": "Links",
+          "ruleName": "Anchor Text",
+          "status": "warn",
+          "scoringRole": "diagnostic",
+          "priority": "normal",
+          "affectedUrls": 1,
+          "estimatedPoints": null,
+          "evidence": "Found 1 link(s) with non-descriptive anchor text (100.0% of all links)",
+          "evidencePageUrl": "http://127.0.0.1:18765/broken",
+          "whyItMatters": "This condition can affect how users or search engines reach the affected URLs.",
+          "recommendation": "Use descriptive anchor text that tells users and search engines what the linked page is about",
+          "failedPages": 0,
+          "warningPages": 1
+        },
+        {
+          "ruleId": "links-invalid",
+          "categoryId": "links",
+          "categoryName": "Links",
+          "ruleName": "Invalid",
+          "status": "warn",
+          "scoringRole": "diagnostic",
+          "priority": "normal",
+          "affectedUrls": 1,
+          "estimatedPoints": null,
+          "evidence": "Found 1 invalid link(s): 1 javascript: link(s)",
+          "evidencePageUrl": "http://127.0.0.1:18765/broken",
+          "whyItMatters": "This condition can affect how users or search engines reach the affected URLs.",
+          "recommendation": "Replace javascript: links with buttons, fix malformed URLs, add proper hrefs to empty links",
+          "failedPages": 0,
+          "warningPages": 1
+        }
+      ]
     }
   },
   "ruleMetadata": {
-    "core-canonical-attributes": {
-      "name": "Canonical Attributes",
-      "description": "Measure canonical attributes for the audited page.",
-      "fix": ""
-    },
-    "core-title-present": {
-      "name": "Title Present",
-      "description": "Measure title present for the audited page.",
-      "fix": "Set a descriptive title that identifies this page and fits a search result."
-    },
-    "links-internal-present": {
-      "name": "Internal Present",
-      "description": "Measure internal present for the audited page.",
-      "fix": ""
-    },
-    "core-title-unique": {
-      "name": "Title Unique",
-      "description": "Measure title unique for the audited page.",
-      "fix": ""
-    },
-    "links-onclick": {
-      "name": "Onclick",
-      "description": "Measure onclick for the audited page.",
-      "fix": ""
-    },
-    "core-favicon-present": {
-      "name": "Favicon Present",
-      "description": "Measure favicon present for the audited page.",
-      "fix": ""
-    },
-    "links-excessive": {
-      "name": "Excessive",
-      "description": "Measure excessive for the audited page.",
-      "fix": ""
-    },
-    "core-unavailable-after": {
-      "name": "Unavailable After",
-      "description": "Measure unavailable after for the audited page.",
-      "fix": ""
-    },
-    "links-whitespace-href": {
-      "name": "Whitespace Href",
-      "description": "Measure whitespace href for the audited page.",
-      "fix": ""
-    },
-    "core-canonical-conflicting": {
-      "name": "Canonical Conflicting",
-      "description": "Measure canonical conflicting for the audited page.",
-      "fix": ""
-    },
-    "links-anchor-text": {
-      "name": "Anchor Text",
-      "description": "Measure anchor text for the audited page.",
-      "fix": ""
-    },
-    "core-canonical-to-noindex": {
-      "name": "Canonical To Noindex",
-      "description": "Measure canonical to noindex for the audited page.",
-      "fix": ""
-    },
-    "core-canonical-external": {
-      "name": "Canonical External",
-      "description": "Measure canonical external for the audited page.",
-      "fix": ""
-    },
-    "links-dead-end-pages": {
-      "name": "Dead End Pages",
-      "description": "Measure dead end pages for the audited page.",
-      "fix": ""
-    },
-    "links-local-file": {
-      "name": "Local File",
-      "description": "Measure local file for the audited page.",
-      "fix": ""
-    },
-    "links-inbound-low-quality": {
-      "name": "Inbound Low Quality",
-      "description": "Measure inbound low quality for the audited page.",
-      "fix": ""
-    },
-    "core-title-length": {
-      "name": "Title Length",
-      "description": "Measure title length for the audited page.",
-      "fix": "Set a descriptive title that identifies this page and fits a search result."
-    },
-    "core-canonical-fragment": {
-      "name": "Canonical Fragment",
-      "description": "Measure canonical fragment for the audited page.",
-      "fix": ""
-    },
-    "core-canonical-http-mismatch": {
-      "name": "Canonical Http Mismatch",
-      "description": "Measure canonical http mismatch for the audited page.",
-      "fix": ""
-    },
-    "links-tel-mailto": {
-      "name": "Tel Mailto",
-      "description": "Measure tel mailto for the audited page.",
-      "fix": ""
-    },
-    "links-external-valid": {
-      "name": "External Valid",
-      "description": "Measure external valid for the audited page.",
-      "fix": ""
-    },
-    "links-weak-inbound": {
-      "name": "Weak Inbound",
-      "description": "Measure weak inbound for the audited page.",
-      "fix": ""
-    },
     "core-robots-directive-mismatch": {
       "name": "Robots Directive Mismatch",
       "description": "Measure robots directive mismatch for the audited page.",
-      "fix": ""
-    },
-    "links-external-count": {
-      "name": "External Count",
-      "description": "Measure external count for the audited page.",
-      "fix": ""
-    },
-    "core-canonical-to-homepage": {
-      "name": "Canonical To Homepage",
-      "description": "Measure canonical to homepage for the audited page.",
-      "fix": ""
-    },
-    "core-canonical-multiple": {
-      "name": "Canonical Multiple",
-      "description": "Measure canonical multiple for the audited page.",
-      "fix": ""
-    },
-    "core-h1-present": {
-      "name": "H1 Present",
-      "description": "Measure h1 present for the audited page.",
-      "fix": "Add a heading that names the main topic."
-    },
-    "core-h1-single": {
-      "name": "H1 Single",
-      "description": "Measure h1 single for the audited page.",
-      "fix": ""
-    },
-    "links-localhost": {
-      "name": "Localhost",
-      "description": "Measure localhost for the audited page.",
-      "fix": ""
-    },
-    "core-description-present": {
-      "name": "Description Present",
-      "description": "Measure description present for the audited page.",
-      "fix": "Write a page-specific description that summarizes what a visitor will find."
-    },
-    "links-broken-fragment": {
-      "name": "Broken Fragment",
-      "description": "Measure broken fragment for the audited page.",
-      "fix": ""
-    },
-    "links-inbound-all-nofollow": {
-      "name": "Inbound All Nofollow",
-      "description": "Measure inbound all nofollow for the audited page.",
-      "fix": ""
-    },
-    "core-canonical-header": {
-      "name": "Canonical Header",
-      "description": "Measure canonical header for the audited page.",
-      "fix": ""
-    },
-    "core-canonical-loop": {
-      "name": "Canonical Loop",
-      "description": "Measure canonical loop for the audited page.",
-      "fix": ""
-    },
-    "links-redirect-chains": {
-      "name": "Redirect Chains",
-      "description": "Measure redirect chains for the audited page.",
-      "fix": ""
-    },
-    "links-broken-internal": {
-      "name": "Broken Internal",
-      "description": "Measure broken internal for the audited page.",
-      "fix": "Update each broken link to a working destination, restore the intended page, or remove the link if the destination was retired."
-    },
-    "links-chrome-inbound": {
-      "name": "Chrome Inbound",
-      "description": "Measure chrome inbound for the audited page.",
-      "fix": ""
-    },
-    "links-nofollow-appropriate": {
-      "name": "Nofollow Appropriate",
-      "description": "Measure nofollow appropriate for the audited page.",
-      "fix": ""
-    },
-    "core-robots-meta": {
-      "name": "Robots Meta",
-      "description": "Measure robots meta for the audited page.",
-      "fix": ""
-    },
-    "core-canonical-outside-head": {
-      "name": "Canonical Outside Head",
-      "description": "Measure canonical outside head for the audited page.",
       "fix": ""
     },
     "core-viewport-present": {
@@ -3928,49 +4046,9 @@
       "description": "Measure viewport present for the audited page.",
       "fix": ""
     },
-    "core-canonical-valid": {
-      "name": "Canonical Valid",
-      "description": "Measure canonical valid for the audited page.",
-      "fix": ""
-    },
-    "core-canonical-present": {
-      "name": "Canonical Present",
-      "description": "Measure canonical present for the audited page.",
-      "fix": "Declare the preferred indexable URL in the head."
-    },
-    "links-non-http-protocol": {
-      "name": "Non Http Protocol",
-      "description": "Measure non http protocol for the audited page.",
-      "fix": ""
-    },
-    "core-description-length": {
-      "name": "Description Length",
-      "description": "Measure description length for the audited page.",
-      "fix": "Write a page-specific description that summarizes what a visitor will find."
-    },
-    "links-nofollow-internal": {
-      "name": "Nofollow Internal",
-      "description": "Measure nofollow internal for the audited page.",
-      "fix": ""
-    },
-    "links-https-downgrade": {
-      "name": "Https Downgrade",
-      "description": "Measure https downgrade for the audited page.",
-      "fix": ""
-    },
-    "links-depth": {
-      "name": "Depth",
-      "description": "Measure depth for the audited page.",
-      "fix": ""
-    },
-    "core-obsolete-robots-directives": {
-      "name": "Obsolete Robots Directives",
-      "description": "Measure obsolete robots directives for the audited page.",
-      "fix": ""
-    },
-    "links-inbound-mixed-follow": {
-      "name": "Inbound Mixed Follow",
-      "description": "Measure inbound mixed follow for the audited page.",
+    "links-redirect-chains": {
+      "name": "Redirect Chains",
+      "description": "Measure redirect chains for the audited page.",
       "fix": ""
     },
     "core-nosnippet": {
@@ -3983,37 +4061,272 @@
       "description": "Measure invalid for the audited page.",
       "fix": ""
     },
-    "links-inbound-anchor-text": {
-      "name": "Inbound Anchor Text",
-      "description": "Measure inbound anchor text for the audited page.",
+    "links-inbound-all-nofollow": {
+      "name": "Inbound All Nofollow",
+      "description": "Measure inbound all nofollow for the audited page.",
+      "fix": ""
+    },
+    "links-broken-internal": {
+      "name": "Broken Internal",
+      "description": "Measure broken internal for the audited page.",
+      "fix": "Update each broken link to a working destination, restore the intended page, or remove the link if the destination was retired."
+    },
+    "core-h1-present": {
+      "name": "H1 Present",
+      "description": "Measure h1 present for the audited page.",
+      "fix": "Add a heading that names the main topic."
+    },
+    "core-obsolete-robots-directives": {
+      "name": "Obsolete Robots Directives",
+      "description": "Measure obsolete robots directives for the audited page.",
+      "fix": ""
+    },
+    "links-anchor-text": {
+      "name": "Anchor Text",
+      "description": "Measure anchor text for the audited page.",
       "fix": ""
     },
     "links-orphan-pages": {
       "name": "Orphan Pages",
       "description": "Measure orphan pages for the audited page.",
       "fix": ""
+    },
+    "core-canonical-fragment": {
+      "name": "Canonical Fragment",
+      "description": "Measure canonical fragment for the audited page.",
+      "fix": ""
+    },
+    "links-localhost": {
+      "name": "Localhost",
+      "description": "Measure localhost for the audited page.",
+      "fix": ""
+    },
+    "links-inbound-mixed-follow": {
+      "name": "Inbound Mixed Follow",
+      "description": "Measure inbound mixed follow for the audited page.",
+      "fix": ""
+    },
+    "core-h1-single": {
+      "name": "H1 Single",
+      "description": "Measure h1 single for the audited page.",
+      "fix": ""
+    },
+    "links-tel-mailto": {
+      "name": "Tel Mailto",
+      "description": "Measure tel mailto for the audited page.",
+      "fix": ""
+    },
+    "core-description-present": {
+      "name": "Description Present",
+      "description": "Measure description present for the audited page.",
+      "fix": "Write a page-specific description that summarizes what a visitor will find."
+    },
+    "links-external-valid": {
+      "name": "External Valid",
+      "description": "Measure external valid for the audited page.",
+      "fix": ""
+    },
+    "core-canonical-multiple": {
+      "name": "Canonical Multiple",
+      "description": "Measure canonical multiple for the audited page.",
+      "fix": ""
+    },
+    "links-inbound-low-quality": {
+      "name": "Inbound Low Quality",
+      "description": "Measure inbound low quality for the audited page.",
+      "fix": ""
+    },
+    "core-canonical-valid": {
+      "name": "Canonical Valid",
+      "description": "Measure canonical valid for the audited page.",
+      "fix": ""
+    },
+    "core-title-present": {
+      "name": "Title Present",
+      "description": "Measure title present for the audited page.",
+      "fix": "Set a descriptive title that identifies this page and fits a search result."
+    },
+    "core-canonical-http-mismatch": {
+      "name": "Canonical Http Mismatch",
+      "description": "Measure canonical http mismatch for the audited page.",
+      "fix": ""
+    },
+    "core-title-length": {
+      "name": "Title Length",
+      "description": "Measure title length for the audited page.",
+      "fix": "Set a descriptive title that identifies this page and fits a search result."
+    },
+    "core-canonical-to-homepage": {
+      "name": "Canonical To Homepage",
+      "description": "Measure canonical to homepage for the audited page.",
+      "fix": ""
+    },
+    "links-whitespace-href": {
+      "name": "Whitespace Href",
+      "description": "Measure whitespace href for the audited page.",
+      "fix": ""
+    },
+    "core-title-unique": {
+      "name": "Title Unique",
+      "description": "Measure title unique for the audited page.",
+      "fix": ""
+    },
+    "core-canonical-external": {
+      "name": "Canonical External",
+      "description": "Measure canonical external for the audited page.",
+      "fix": ""
+    },
+    "links-excessive": {
+      "name": "Excessive",
+      "description": "Measure excessive for the audited page.",
+      "fix": ""
+    },
+    "links-weak-inbound": {
+      "name": "Weak Inbound",
+      "description": "Measure weak inbound for the audited page.",
+      "fix": ""
+    },
+    "links-external-count": {
+      "name": "External Count",
+      "description": "Measure external count for the audited page.",
+      "fix": ""
+    },
+    "links-chrome-inbound": {
+      "name": "Chrome Inbound",
+      "description": "Measure chrome inbound for the audited page.",
+      "fix": ""
+    },
+    "links-local-file": {
+      "name": "Local File",
+      "description": "Measure local file for the audited page.",
+      "fix": ""
+    },
+    "core-canonical-loop": {
+      "name": "Canonical Loop",
+      "description": "Measure canonical loop for the audited page.",
+      "fix": ""
+    },
+    "core-canonical-outside-head": {
+      "name": "Canonical Outside Head",
+      "description": "Measure canonical outside head for the audited page.",
+      "fix": ""
+    },
+    "core-canonical-attributes": {
+      "name": "Canonical Attributes",
+      "description": "Measure canonical attributes for the audited page.",
+      "fix": ""
+    },
+    "links-broken-fragment": {
+      "name": "Broken Fragment",
+      "description": "Measure broken fragment for the audited page.",
+      "fix": ""
+    },
+    "core-canonical-to-noindex": {
+      "name": "Canonical To Noindex",
+      "description": "Measure canonical to noindex for the audited page.",
+      "fix": ""
+    },
+    "links-internal-present": {
+      "name": "Internal Present",
+      "description": "Measure internal present for the audited page.",
+      "fix": ""
+    },
+    "core-canonical-present": {
+      "name": "Canonical Present",
+      "description": "Measure canonical present for the audited page.",
+      "fix": "Declare the preferred indexable URL in the head."
+    },
+    "core-canonical-conflicting": {
+      "name": "Canonical Conflicting",
+      "description": "Measure canonical conflicting for the audited page.",
+      "fix": ""
+    },
+    "links-nofollow-internal": {
+      "name": "Nofollow Internal",
+      "description": "Measure nofollow internal for the audited page.",
+      "fix": ""
+    },
+    "links-inbound-anchor-text": {
+      "name": "Inbound Anchor Text",
+      "description": "Measure inbound anchor text for the audited page.",
+      "fix": ""
+    },
+    "core-canonical-header": {
+      "name": "Canonical Header",
+      "description": "Measure canonical header for the audited page.",
+      "fix": ""
+    },
+    "core-description-length": {
+      "name": "Description Length",
+      "description": "Measure description length for the audited page.",
+      "fix": "Write a page-specific description that summarizes what a visitor will find."
+    },
+    "links-https-downgrade": {
+      "name": "Https Downgrade",
+      "description": "Measure https downgrade for the audited page.",
+      "fix": ""
+    },
+    "core-unavailable-after": {
+      "name": "Unavailable After",
+      "description": "Measure unavailable after for the audited page.",
+      "fix": ""
+    },
+    "links-nofollow-appropriate": {
+      "name": "Nofollow Appropriate",
+      "description": "Measure nofollow appropriate for the audited page.",
+      "fix": ""
+    },
+    "core-favicon-present": {
+      "name": "Favicon Present",
+      "description": "Measure favicon present for the audited page.",
+      "fix": ""
+    },
+    "links-non-http-protocol": {
+      "name": "Non Http Protocol",
+      "description": "Measure non http protocol for the audited page.",
+      "fix": ""
+    },
+    "links-depth": {
+      "name": "Depth",
+      "description": "Measure depth for the audited page.",
+      "fix": "Add a relevant link to the affected page from a useful page closer to the entry point, then rerun the crawl to verify the shorter path."
+    },
+    "core-robots-meta": {
+      "name": "Robots Meta",
+      "description": "Measure robots meta for the audited page.",
+      "fix": ""
+    },
+    "links-dead-end-pages": {
+      "name": "Dead End Pages",
+      "description": "Measure dead end pages for the audited page.",
+      "fix": ""
+    },
+    "links-onclick": {
+      "name": "Onclick",
+      "description": "Measure onclick for the audited page.",
+      "fix": ""
     }
   },
   "categoryWeights": {
-    "technical": 0.0,
-    "eeat": 0.0,
-    "images": 0.0,
-    "legal": 0.0,
-    "i18n": 0.0,
-    "crawl": 0.0,
-    "htmlval": 0.0,
-    "redirect": 0.0,
-    "social": 0.0,
-    "mobile": 0.0,
-    "url": 0.0,
-    "schema": 0.0,
-    "a11y": 0.0,
-    "js": 0.0,
-    "links": 1.0,
     "content": 0.0,
-    "core": 1.0,
-    "geo": 0.0,
+    "security": 0.0,
+    "crawl": 0.0,
+    "images": 0.0,
+    "url": 0.0,
+    "technical": 0.0,
+    "js": 0.0,
+    "mobile": 7.0,
+    "links": 9.0,
+    "a11y": 0.0,
     "perf": 0.0,
-    "security": 0.0
+    "social": 0.0,
+    "htmlval": 0.0,
+    "geo": 0.0,
+    "schema": 0.0,
+    "core": 14.0,
+    "redirect": 0.0,
+    "i18n": 0.0,
+    "legal": 0.0,
+    "eeat": 0.0
   }
 }

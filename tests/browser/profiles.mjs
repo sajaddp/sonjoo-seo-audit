@@ -72,7 +72,7 @@ try {
     await profilePanel.getByRole('button', { name: 'New crawl profile', exact: true }).waitFor();
   }
 
-  async function createProfile({ name, scope = 'crawl', max, concurrency, exclusion, urls, preferred = false }) {
+  async function createProfile({ name, scope = 'crawl', max, depth, concurrency, exclusion, urls, preferred = false }) {
     await profilePanel.getByRole('button', { name: 'New crawl profile', exact: true }).press('Enter');
     await form.getByRole('textbox', { name: 'Profile name', exact: true }).fill(name);
     await form.getByRole('combobox', { name: 'Crawl scope', exact: true }).selectOption(scope);
@@ -80,6 +80,7 @@ try {
     if (max) await form.getByRole('spinbutton', { name: 'Page limit', exact: true }).fill(String(max));
     if (preferred) await form.getByRole('checkbox', { name: /site default/i }).check();
     await section(form, 'Fetch and network settings');
+    if (depth != null) await form.getByRole('spinbutton', { name: 'Crawl depth limit', exact: true }).fill(String(depth));
     if (concurrency) await form.getByRole('spinbutton', { name: 'Concurrent requests', exact: true }).fill(String(concurrency));
     await form.getByRole('spinbutton', { name: 'Request timeout (milliseconds)', exact: true }).fill('4500');
     await form.getByRole('checkbox', { name: 'Check external links', exact: true }).uncheck();
@@ -122,8 +123,8 @@ try {
   }
 
   await showSite(site);
-  await createProfile({ name: primary, max: 3, concurrency: 2, exclusion: '/inventory/b', preferred: true });
-  await createProfile({ name: named, max: 4, concurrency: 3, exclusion: '/inventory/a' });
+  await createProfile({ name: primary, max: 3, depth: 2, concurrency: 2, exclusion: '/inventory/b', preferred: true });
+  await createProfile({ name: named, max: 4, depth: 1, concurrency: 3, exclusion: '/inventory/a' });
   const savedA = await profilesFor(site);
   const defaultId = savedA.find(({ isDefault }) => isDefault).id;
   const namedId = savedA.find(({ name }) => name === named).id;
@@ -165,11 +166,15 @@ try {
   await showAudit(site, defaultId);
   assert.equal(await limit.inputValue(), '3');
   await section(setup, 'Fetch and crawl settings');
+  const depth = setup.getByRole('spinbutton', { name: 'Crawl depth limit', exact: true });
+  assert.equal(await depth.inputValue(), '2');
   assert.equal(await setup.getByRole('spinbutton', { name: 'Concurrent requests', exact: true }).inputValue(), '2');
   const baseline = await audit();
   const baselineId = baseline.path.split('/').at(-1);
   assert.equal(settings(baseline.report).siteProfile.id, defaultId);
   assert.equal(settings(baseline.report).effectiveOptions.maxPages, 3);
+  assert.equal(settings(baseline.report).maxDepth, 2);
+  assert.equal(settings(baseline.report).effectiveConfig.crawler.max_depth, 2);
   assert.equal(settings(baseline.report).effectiveOptions.concurrency, 2);
   assert.deepEqual(settings(baseline.report).effectiveConfig.crawler.exclude, ['/inventory/b']);
   observed(baseline.report, entry('/inventory/a'), entry('/inventory/b'));
@@ -177,11 +182,16 @@ try {
   await showAudit(site, defaultId);
   await section(setup, 'URL filters for this audit');
   await setup.getByLabel('Exclude URL patterns').fill('/inventory/a');
+  await section(setup, 'Fetch and crawl settings');
+  await depth.fill('');
   await limit.fill('5');
   await setup.getByRole('checkbox', { name: 'Save report to history', exact: true }).uncheck();
   const oneOff = await audit();
   assert(oneOff.path.startsWith('/runs/'), 'The override can be retained as a temporary audit');
   assert.equal(settings(oneOff.report).effectiveOptions.maxPages, 5);
+  assert.equal(oneOff.submitted.maxDepth, null, 'Clearing the inherited limit explicitly removes it for this audit');
+  assert.equal(settings(oneOff.report).maxDepth ?? null, null);
+  assert.equal(settings(oneOff.report).effectiveConfig.crawler.max_depth ?? null, null);
   assert.deepEqual(settings(oneOff.report).effectiveConfig.crawler.exclude, ['/inventory/a']);
   observed(oneOff.report, entry('/inventory/b'), entry('/inventory/a'));
   assert.deepEqual(await profilesFor(site), savedA, 'One-off overrides never modify either saved profile');
@@ -211,14 +221,26 @@ try {
 
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.goto(base + baseline.path);
-  await main.getByRole('link', { name: 'Audit again', exact: true }).press('Enter');
-  await selectedProfile.locator('option[value="recorded"]').waitFor({ state: 'attached' });
-  assert.equal(await selectedProfile.inputValue(), 'recorded');
-  assert.equal(await limit.inputValue(), '3');
+  const profileResponse = Promise.withResolvers();
+  await page.route(/\/api\/profiles\?/, async (route) => {
+    await profileResponse.promise;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await main.getByRole('link', { name: 'Audit again', exact: true }).press('Enter');
+    await selectedProfile.locator('option[value="recorded"]').waitFor({ state: 'attached' });
+    assert.equal(await selectedProfile.inputValue(), 'recorded');
+    assert.equal(await limit.inputValue(), '3');
+  } finally {
+    profileResponse.resolve();
+  }
+  await selectedProfile.and(setup.locator('select:enabled')).waitFor();
   const repeat = await audit();
   assert.equal(repeat.submitted.sourceAuditId, baselineId);
   assert.equal(settings(repeat.report).sourceAuditId, baselineId);
   assert.equal(settings(repeat.report).effectiveOptions.maxPages, 3);
+  assert.equal(settings(repeat.report).maxDepth, 2);
+  assert.equal(settings(repeat.report).effectiveConfig.crawler.max_depth, 2);
   observed(repeat.report, entry('/inventory/a'), entry('/inventory/b'));
 
   await showAudit(site, defaultId);
@@ -227,6 +249,8 @@ try {
   assert.equal(await limit.inputValue(), '4');
   const selected = await audit();
   assert.equal(settings(selected.report).siteProfile.id, namedId);
+  assert.equal(settings(selected.report).maxDepth, 1);
+  assert.equal(settings(selected.report).effectiveConfig.crawler.max_depth, 1);
   observed(selected.report, entry('/inventory/b'), entry('/inventory/a'));
 
   await page.goto(base + '/schedules');
@@ -272,6 +296,8 @@ try {
   assert.equal(namedRun.report.audit.source, 'schedule');
   assert.equal(settings(namedRun.report).siteProfile.id, namedId);
   assert.equal(settings(namedRun.report).effectiveOptions.maxPages, 4);
+  assert.equal(settings(namedRun.report).maxDepth, 1);
+  assert.equal(settings(namedRun.report).effectiveConfig.crawler.max_depth, 1);
   observed(namedRun.report, entry('/inventory/b'), entry('/inventory/a'));
   await section(scheduleCard, 'Change crawl profile');
   const binding = scheduleCard.getByRole('combobox', { name: 'Schedule crawl profile', exact: true });
@@ -282,6 +308,8 @@ try {
   const defaultRun = await runSchedule(namedRun.run.auditId);
   assert.equal(settings(defaultRun.report).siteProfile.id, defaultId);
   assert.equal(settings(defaultRun.report).effectiveOptions.maxPages, 6);
+  assert.equal(settings(defaultRun.report).maxDepth, 2);
+  assert.equal(settings(defaultRun.report).effectiveConfig.crawler.max_depth, 2);
   assert.equal(settings(defaultRun.report).siteProfile.updatedAt, edited.updatedAt);
   assert.deepEqual(settings(await json('/api' + baseline.path)), settings(baseline.report));
   assert.deepEqual(settings(await json('/api/audits/' + namedRun.run.auditId)), settings(namedRun.report));

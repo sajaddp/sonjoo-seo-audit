@@ -5,7 +5,7 @@ Sonjoo's rule lab verifies all 398 built-in rule IDs across 20 categories with d
 ## Where to make changes
 
 - `assets/audit/checks.tsv` and `engine::registry()` identify the rules and render requirements. The registry supplies the coverage inventory.
-- `src/rules/` contains the production detectors. `src/engine/scoring_policy.rs` defines model-10 scoring roles and weights under applicable conditions.
+- `src/rules/` contains the production detectors. `src/engine/scoring_policy.rs` and its modules define scoring roles, weights, and applicability.
 - `tests/fixtures/rule_validation/<category>.json` holds each rule's behavioral contract, evidence sources and reviewed cases. The [fixture format reference](../tests/fixtures/rule_validation/README.md) defines inputs, expectations, review digests and evidence assertions.
 - `tests/rule_validation.rs` runs the cases through the real engine. It reuses `tests/fixtures/sites.py`, `tests/fixtures/browser_sites.py` and the loopback transport fixtures.
 - `scripts/verify_rule_validation.py` combines run artifacts and checks completeness against the registry and reviewed fixtures.
@@ -16,7 +16,7 @@ Write the expected status and structured evidence from a documented requirement,
 
 Cover healthy and defective inputs, relevant boundaries, scope exclusions and unavailable evidence. The contract explains an intent that does not apply. Assertions should distinguish observed evidence from uncertainty. A ranking, field Core Web Vital, legal compliance conclusion or page's standing in an AI product requires evidence beyond the local fixture. Source material is reviewed when defining cases and remains independent of test execution.
 
-Use the actual outcome fields for each contract. For example, the missing-title fixture removes the HTML document title and checks `core-title-present`, the affected page URL and `details.found: false`. Evidence-only categories keep their status and reason while reporting zero weight and a null score. Model-10 rows can also distinguish a diagnostic observation or an unmeasured, inapplicable or unknown scoring opportunity. Archived results retain their original evidence and model ID.
+Use the actual outcome fields for each contract. For example, the missing-title fixture removes the HTML document title and checks `core-title-present`, the affected page URL and `details.found: false`. Findings outside scoring keep their status and any recorded reason while reporting zero weight and a null score. `scoringRole` distinguishes diagnostic and advisory findings from unmeasured checks and checks of absent or unknown applicability. Archived results retain their original evidence and model ID.
 
 Review changes to the expected results separately from changes to the implementation. For a rule whose contract or cases changed, generate its review digest from the final inputs and record the independent review.
 

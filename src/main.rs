@@ -82,6 +82,9 @@ struct AuditArgs {
     discover_sitemaps: bool,
     #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
     max_pages: Option<u16>,
+    /// Limit linked crawl scheduling depth (zero schedules only seeds).
+    #[arg(long, requires="crawl", value_parser=clap::value_parser!(u16).range(0..=10000))]
+    max_depth: Option<u16>,
     #[arg(long,value_parser=clap::value_parser!(u8).range(1..=20))]
     concurrency: Option<u8>,
     #[arg(long,value_parser=clap::value_parser!(u32).range(1000..=120000))]
@@ -128,7 +131,7 @@ struct ReportArgs {
     /// Read an exported JSON audit file.
     #[arg(long, conflicts_with_all = ["query", "list", "project", "since"])]
     input: Option<PathBuf>,
-    #[arg(long, default_value = "table", value_parser = ["table", "json", "json.gz", "summary-json", "summary-v2-json", "evidence-json"])]
+    #[arg(long, default_value = "table", value_parser = ["table", "json", "json.gz", "summary-json", "summary-v2-json", "summary-v3-json", "evidence-json"])]
     format: String,
     #[arg(long)]
     rule_id: Option<String>,
@@ -144,7 +147,7 @@ impl ReportArgs {
     fn agent_view(&self) -> bool {
         matches!(
             self.format.as_str(),
-            "summary-json" | "summary-v2-json" | "evidence-json"
+            "summary-json" | "summary-v2-json" | "summary-v3-json" | "evidence-json"
         )
     }
 }
@@ -160,6 +163,9 @@ enum Commands {
         resume: Option<String>,
         #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=10000))]
         max_pages: Option<u16>,
+        /// Limit crawl scheduling depth (zero schedules only seeds).
+        #[arg(long, conflicts_with="resume", value_parser=clap::value_parser!(u16).range(0..=10000))]
+        max_depth: Option<u16>,
         /// Discover additional crawl URLs from XML sitemaps.
         #[arg(long, conflicts_with = "resume")]
         discover_sitemaps: bool,
@@ -219,6 +225,9 @@ enum Commands {
         discover_sitemaps: bool,
         #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
         max_pages: Option<u16>,
+        /// Limit linked crawl scheduling depth (zero schedules only seeds).
+        #[arg(long, requires_all=["audit", "crawl"], value_parser=clap::value_parser!(u16).range(0..=10000))]
+        max_depth: Option<u16>,
         #[arg(long)]
         cwv: bool,
         #[arg(short = 'c', long, value_delimiter = ',')]
@@ -597,10 +606,15 @@ fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
             }
             let r = &state["result"];
             if r["score"].is_null() {
+                let score_state = match r["scoreState"].as_str() {
+                    Some("not-applicable") => "Not applicable",
+                    Some("unavailable") => "Unavailable",
+                    _ => "Evidence only",
+                };
                 log(&format!(
-                    "  – {} · Evidence only · {} observations, {} not measured",
+                    "  – {} · {score_state} · {} advisory observations, {} not measured",
                     text(&state["categoryName"]),
-                    r["advisoryCount"],
+                    r["advisoryCount"].as_u64().unwrap_or_default(),
                     r["notMeasuredCount"].as_u64().unwrap_or_default()
                 ));
                 return;
@@ -652,6 +666,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut overrides = json!({});
             for (k, v) in [
                 ("max_pages", a.max_pages.map(|v| json!(v))),
+                ("max_depth", a.max_depth.map(|v| json!(v))),
                 ("concurrency", a.concurrency.map(|v| json!(v))),
                 ("timeout_ms", a.timeout.map(|v| json!(v))),
             ] {
@@ -697,6 +712,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             } else {
                 a.verbose
             });
+            // The CLI uses the page counters and explicit rule/category events.
+            config["_runtime"]["compactPageProgress"] = json!(true);
             if format == "console" {
                 println!(
                     "\n {}\n\n  v{}  •  {}\n{}",
@@ -848,6 +865,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             url,
             resume,
             max_pages,
+            max_depth,
             discover_sitemaps,
             render,
             output,
@@ -870,9 +888,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 }
                 (journal, opts, config)
             } else {
-                let overrides = max_pages
-                    .map(|n| json!({"crawler":{"max_pages":n}}))
-                    .unwrap_or_else(|| json!({}));
+                let mut overrides = json!({});
+                if let Some(max_pages) = max_pages {
+                    overrides["crawler"]["max_pages"] = json!(max_pages);
+                }
+                if let Some(max_depth) = max_depth {
+                    overrides["crawler"]["max_depth"] = json!(max_depth);
+                }
                 let config = loaded(None, &overrides, &[])?.config;
                 let url = sonjoo::context::validate_url(&url.expect("URL required by CLI"))?;
                 let mut opts = audit_options(url.into(), &config);
@@ -999,6 +1021,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     eprintln!("{state}")
                 }
             })?;
+            // The crawl's stored scope is authoritative even when analysis uses a new config.
+            if let Some(crawler) = config["crawler"].as_object_mut() {
+                crawler.remove("max_depth");
+            }
+            if let Some(depth) = report.header["run"].get("maxDepth") {
+                config["crawler"]["max_depth"] = depth.clone();
+            }
             let gate = report.gate(&config, fail_under.map(f64::from), None);
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
             let gate_reason = gate["reason"].as_str().map(str::to_owned);
@@ -1028,10 +1057,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 reports::omit_analysis_run(&mut report.header);
                 write_json_stdout(|writer| reports::write_spooled_audit(&report, writer))?;
             } else {
-                println!(
-                    "{}",
-                    reports::render_crawl_analysis(report.into_value()?, "console")?
-                );
+                println!("{}", reports::render_spooled_crawl_console(&report)?);
             }
             if let Some(reason) = gate_reason {
                 eprintln!("Exit 1: {reason}");
@@ -1057,6 +1083,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             crawl,
             discover_sitemaps,
             max_pages,
+            max_depth,
             cwv,
             categories: cats,
             mobile,
@@ -1088,8 +1115,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     ..Default::default()
                 }
             });
-            tokio::runtime::Runtime::new()?
-                .block_on(server::serve_with(port, no_open, verbose, initial))?;
+            tokio::runtime::Runtime::new()?.block_on(server::serve_with_initial_depth(
+                port,
+                no_open,
+                verbose,
+                initial,
+                max_depth.map(usize::from),
+            ))?;
             Ok(0)
         }
         Commands::Init { name, preset, yes } => {
@@ -1490,23 +1522,33 @@ fn trend_glyph(v: i64) -> &'static str {
 fn comparison_table(result: &Value) {
     let c = &result["current"];
     let p = &result["previous"];
-    let score = |value: &Value| {
-        value
-            .as_i64()
-            .map_or_else(|| "—".into(), |score| score.to_string())
+    let score = |audit: &Value| {
+        if audit["scoreHeadlineAvailable"] == false {
+            return "Insufficient evidence".into();
+        }
+        audit["score"].as_i64().map_or_else(
+            || "—".into(),
+            |score| {
+                if audit["scoreState"] == "incomplete" {
+                    format!("{score} (provisional)")
+                } else {
+                    score.to_string()
+                }
+            },
+        )
     };
     println!("\nComparing {}", text(&result["domain"]));
     println!(
         "  previous  {}  {}  score {}",
         text(&p["auditId"]),
         local_date(p["date"].as_str().unwrap_or(""), true),
-        score(&p["score"])
+        score(p)
     );
     println!(
         "  current   {}  {}  score {}\n",
         text(&c["auditId"]),
         local_date(c["date"].as_str().unwrap_or(""), true),
-        score(&c["score"])
+        score(c)
     );
     if let Some(change) = result["scoreDelta"].as_i64() {
         println!(
@@ -1667,7 +1709,7 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     if input.is_some() || rule_id.is_some() {
         return Err(failure(
             "usage",
-            "Use summary-json, summary-v2-json, or evidence-json for report input and evidence filters",
+            "Use a summary JSON format or evidence-json for report input and evidence filters",
             None,
         ));
     }
@@ -1708,7 +1750,20 @@ fn report_command(args: ReportArgs) -> Result<u8> {
                             .into(),
                         a["overallScore"]
                             .as_i64()
-                            .map_or_else(|| "—".into(), |score| score.to_string()),
+                            .filter(|_| a["scoreHeadlineAvailable"] != false)
+                            .map_or_else(
+                                || "—".into(),
+                                |score| {
+                                    format!(
+                                        "{score}{}",
+                                        if a["scoreState"] == "incomplete" {
+                                            "*"
+                                        } else {
+                                            ""
+                                        }
+                                    )
+                                },
+                            ),
                         text(&a["scoringVersion"]).replace("null", "—"),
                         text(&a["pagesAudited"]),
                         local_date(a["startedAt"].as_str().unwrap_or(""), false),
@@ -1723,6 +1778,13 @@ fn report_command(args: ReportArgs) -> Result<u8> {
                     &rows
                 )
             );
+            if audits.iter().any(|a| {
+                a["scoreState"] == "incomplete"
+                    && a["scoreHeadlineAvailable"] != false
+                    && a["overallScore"].is_number()
+            }) {
+                println!("  * Provisional score");
+            }
         }
         return Ok(0);
     }
@@ -1741,30 +1803,32 @@ fn report_command(args: ReportArgs) -> Result<u8> {
             return Ok(0);
         }
     }
-    let mut detail = store.report(&id).map_err(|_| {
+    let not_found = |_| {
         failure(
             "audit-not-found",
             format!("Audit not found: {id}"),
             Some("List what is stored with: sonjoo report --list".into()),
         )
-    })?;
+    };
     if format == "json" {
+        let mut detail = store.report(&id).map_err(not_found)?;
         write_json_stdout(|writer| reports::write_audit_json(&mut detail, writer))?;
     } else {
-        emit(detail["result"].take(), "console", None, false)?;
+        let text = store.text_report(&id, "console", 0).map_err(not_found)?;
+        println!("{text}");
     }
     Ok(0)
 }
 fn agent_report_command(args: ReportArgs) -> Result<u8> {
     use reports::agent::{self, EvidenceFilter, SummaryVersion};
 
-    let version = if args.format == "summary-v2-json" {
-        SummaryVersion::V2
-    } else {
-        SummaryVersion::V1
+    let version = match args.format.as_str() {
+        "summary-v3-json" => SummaryVersion::V3,
+        "summary-v2-json" => SummaryVersion::V2,
+        _ => SummaryVersion::V1,
     };
     let evidence = match (args.format.as_str(), args.rule_id.as_deref()) {
-        ("summary-json" | "summary-v2-json", None) => None,
+        ("summary-json" | "summary-v2-json" | "summary-v3-json", None) => None,
         ("evidence-json", Some(rule)) => Some(EvidenceFilter {
             rule,
             url: args.url.as_deref(),
@@ -1840,33 +1904,49 @@ fn compare_command(
             )
         } else {
             println!("\nScore history — {domain}\n");
-            let mut previous: Option<(Option<u64>, Option<i64>)> = None;
-            for p in points {
+            let mut previous: Option<(&Value, Option<i64>)> = None;
+            for p in &points {
                 let model = p["scoringVersion"].as_u64();
-                let score = p["score"].as_i64();
-                if previous.is_none_or(|(before, _)| before != model) {
+                let score = p["score"]
+                    .as_i64()
+                    .filter(|_| p["scoreHeadlineAvailable"] != false);
+                let same_model = |before: &Value| {
+                    ["scoringVersion", "scoringMethod"]
+                        .iter()
+                        .all(|key| before[*key] == p[*key])
+                };
+                let comparable =
+                    p["scoreScopeComparable"] != false && p["scoreState"] != "incomplete";
+                if previous.is_none_or(|(before, _)| !same_model(before)) {
                     println!(
                         "  Scoring model {}",
-                        model.map_or_else(|| "unrecorded".into(), |model| model.to_string())
+                        model.map_or_else(|| "unrecorded".into(), |model| model.to_string()),
                     );
                 }
                 let date = local_date(p["date"].as_str().unwrap_or(""), true);
                 if let Some(score) = score {
                     let bar = "█".repeat(((score as f64 / 4.).round() as usize).max(1));
                     let movement = previous
-                        .filter(|(before, _)| *before == model)
+                        .filter(|(before, _)| comparable && same_model(before))
                         .and_then(|(_, before)| before)
                         .map(|before| score - before);
                     println!(
-                        "  {date}  {score:>3}  {bar}{}",
+                        "  {date}  {score:>3}  {bar}{}{}",
+                        if p["scoreState"] == "incomplete" {
+                            " (provisional)"
+                        } else {
+                            ""
+                        },
                         movement
                             .map(|d| format!("  {} {}", trend_glyph(d), delta(d)))
                             .unwrap_or_default()
                     );
+                } else if p["scoreHeadlineAvailable"] == false {
+                    println!("  {date}    Insufficient evidence");
                 } else {
                     println!("  {date}    —");
                 }
-                previous = Some((model, score));
+                previous = Some((p, score.filter(|_| comparable)));
             }
             println!();
         }
@@ -1879,6 +1959,13 @@ fn compare_command(
             cmp["scoringModelChanged"] != true && !differences.iter().any(|d| d["material"] == true)
         });
     let mut result = json!({"domain":domain,"current":{"auditId":cmp["current"]["auditId"],"score":cmp["current"]["overallScore"],"date":cmp["current"]["startedAt"],"scoringVersion":cmp["current"]["scoringVersion"]},"previous":{"auditId":cmp["previous"]["auditId"],"score":cmp["previous"]["overallScore"],"date":cmp["previous"]["startedAt"],"scoringVersion":cmp["previous"]["scoringVersion"]},"scoreDelta":cmp["scoreDelta"],"engineChanged":cmp["engineChanged"],"scoringModelChanged":cmp["scoringModelChanged"],"comparable":comparable,"runDifferences":differences,"engineVersions":{"current":cmp["current"]["engineVersion"],"previous":cmp["previous"]["engineVersion"]},"categoryDeltas":cmp["categoryDeltas"],"regressed":cmp["rules"]["regressed"],"improved":cmp["rules"]["improved"],"added":cmp["rules"]["added"],"removed":cmp["rules"]["removed"]});
+    for label in ["current", "previous"] {
+        for field in ["scoreState", "scoreHeadlineAvailable"] {
+            if let Some(value) = cmp[label].get(field) {
+                result[label][field] = value.clone();
+            }
+        }
+    }
     if let Some(changes) = cmp.get("evidenceChanges") {
         result["evidenceChanges"] = changes.clone();
     }

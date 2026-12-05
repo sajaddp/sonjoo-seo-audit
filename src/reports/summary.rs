@@ -97,15 +97,211 @@ impl RuleCoverage {
 #[derive(Default)]
 struct Fix {
     severity: u8,
-    // URL IDs are shared across fixes. A bit per URL keeps large audits compact.
-    urls: Vec<u64>,
-    needs_report_url: bool,
+    pages: AffectedPages,
     example: Option<Value>,
+}
+
+#[derive(Default)]
+struct AffectedPages {
+    // URL IDs are shared across fixes. A bit per URL keeps large audits compact.
+    urls: Vec<[u64; 2]>,
+    needs_report_url: [bool; 2],
+    missing_page_url: bool,
+    representative_row: bool,
+}
+
+impl AffectedPages {
+    fn record(&mut self, rank: u8, id: Option<usize>, row: &Value) {
+        let rank = usize::from(rank);
+        self.missing_page_url |= !row["details"]["pageUrl"].is_string();
+        self.representative_row |= row["samplePages"].is_array() || row["affectedPages"].is_u64();
+        if let Some(id) = id {
+            let word = id / u64::BITS as usize;
+            if word >= self.urls.len() {
+                self.urls.resize(word + 1, [0; 2]);
+            }
+            self.urls[word][rank] |= 1 << (id % u64::BITS as usize);
+        } else {
+            self.needs_report_url[rank] = true;
+        }
+    }
+
+    fn counts(&self, report_url: Option<&str>, report_url_id: Option<usize>) -> (u32, u32, u32) {
+        let (mut affected, mut failed, mut warned) = (0, 0, 0);
+        for &[failures, warnings] in &self.urls {
+            affected += (failures | warnings).count_ones();
+            failed += failures.count_ones();
+            warned += warnings.count_ones();
+        }
+        if self.needs_report_url.contains(&true) && report_url.is_some() {
+            // A stored archive may put the report URL after its findings.
+            let [has_failed, has_warned] = report_url_id
+                .and_then(|id| {
+                    let word = id / u64::BITS as usize;
+                    let bit = id % u64::BITS as usize;
+                    self.urls
+                        .get(word)
+                        .map(|bits| bits.map(|bits| bits & (1 << bit) != 0))
+                })
+                .unwrap_or_default();
+            affected += u32::from(!has_failed && !has_warned);
+            failed += u32::from(self.needs_report_url[0] && !has_failed);
+            warned += u32::from(self.needs_report_url[1] && !has_warned);
+        }
+        (affected, failed, warned)
+    }
+
+    fn exact(&self, result: &Value) -> bool {
+        !self.representative_row
+            && result["coverage"]["detail"] != "aggregated"
+            && (!self.missing_page_url
+                || (result["crawledPages"] == 1
+                    && result["url"].as_str().is_some_and(|url| !url.is_empty())))
+    }
+
+    fn add_severity(&self, action: &mut Value, result: &Value, failed: u32, warned: u32) {
+        if self.exact(result) {
+            action["failedPages"] = json!(failed);
+            action["warningPages"] = json!(warned);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Repair {
+    fix: Fix,
+    direct_evidence: bool,
+    shared_target: Option<(String, u16)>,
+    has_scored: bool,
+    has_diagnostic: bool,
+}
+
+impl Repair {
+    fn record(&mut self, row: &Value, rank: u8, id: Option<usize>) {
+        let details = &row["details"];
+        self.has_scored |= row["scoringRole"] == "measured";
+        self.has_diagnostic |= row["scoringRole"] == "diagnostic";
+        let direct_evidence = details.as_object().is_some_and(|fields| {
+            fields.keys().any(|key| {
+                !matches!(
+                    key.as_str(),
+                    "pageUrl" | "impact" | "recommendation" | "suggestion"
+                )
+            })
+        });
+        let first = self.fix.example.is_none();
+        if first
+            || (rank, !direct_evidence, s(details, "pageUrl"))
+                < (
+                    self.fix.severity,
+                    !self.direct_evidence,
+                    self.fix
+                        .example
+                        .as_ref()
+                        .map_or("", |example| s(&example["details"], "pageUrl")),
+                )
+        {
+            self.fix.example = Some(json!({
+                "status":row["status"],"message":row["message"],"scoringRole":row["scoringRole"],
+                "overridden":{"priority":row["overridden"]["priority"]},
+                "details":{"pageUrl":details["pageUrl"],"impact":details["impact"],
+                    "recommendation":details["recommendation"],"suggestion":details["suggestion"]},
+            }));
+            self.fix.severity = rank;
+            self.direct_evidence = direct_evidence;
+        }
+        if first {
+            self.shared_target =
+                verified_broken_target(row).map(|(url, status)| (url.to_owned(), status));
+        } else if self.shared_target.as_ref().is_some_and(|(url, status)| {
+            verified_broken_target(row) != Some((url.as_str(), *status))
+        }) {
+            self.shared_target = None;
+        }
+        self.fix.pages.record(rank, id, row);
+    }
+}
+
+fn verified_broken_target(row: &Value) -> Option<(&str, u16)> {
+    if row["ruleId"] != "links-broken-internal" || row["status"] != "fail" {
+        return None;
+    }
+    let details = &row["details"];
+    if details["brokenCount"] != 1
+        || details["pageUrl"].as_str().is_none()
+        || array(details, "brokenLinks").len() != 1
+    {
+        return None;
+    }
+    let broken = &details["brokenLinks"][0];
+    let url = broken["href"].as_str().filter(|url| !url.is_empty())?;
+    let status = u16::try_from(broken["statusCode"].as_u64()?).ok()?;
+    crate::rules::group3::is_broken_internal_status(status).then_some((url, status))
+}
+
+fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
+    let details = &row["details"];
+    // Length targets and optional absences are observations without a
+    // verified repair. Keep them in Findings and the recorded evidence.
+    match rule {
+        "content-word-count"
+        | "content-reading-level"
+        | "content-keyword-stuffing"
+        | "content-heading-length"
+        | "content-text-html-ratio"
+        | "content-title-pixel-width"
+        | "content-description-pixel-width"
+        | "core-title-length"
+        | "core-description-length"
+        | "core-canonical-present"
+        | "schema-present"
+        | "social-share-buttons"
+        | "social-profiles" => return false,
+        "social-twitter-card" if details["found"] == false => return false,
+        "social-og-url-canonical"
+            if details["hasOgUrl"] != true || details["hasCanonical"] != true =>
+        {
+            return false
+        }
+        _ => {}
+    }
+    [
+        s(details, "recommendation"),
+        s(details, "suggestion"),
+        super::fix(rule),
+    ]
+    .into_iter()
+    .any(|instruction| !instruction.trim().is_empty())
+}
+
+fn repair_impact<'a>(row: &'a Value, rule: &str, category: &str) -> &'a str {
+    match rule {
+        "links-broken-internal" => {
+            return "Visitors and crawlers following these links encounter an error instead of reaching the destination.";
+        }
+        "core-title-unique" => {
+            return "Distinct titles help readers and search engines tell these pages apart.";
+        }
+        _ => {}
+    }
+    let impact = s(&row["details"], "impact");
+    if !impact.trim().is_empty() {
+        return impact;
+    }
+    match category {
+        "security" => "The recorded security condition can affect the safety of visitors or site data.",
+        "a11y" => "The recorded accessibility condition can make the affected content harder to use.",
+        "perf" => "The recorded performance condition can add work or waiting when the page loads.",
+        "links" | "redirect" | "crawl" => "This condition can affect how users or search engines reach the affected URLs.",
+        "schema" => "Invalid or missing information can affect how search engines interpret the relevant page content.",
+        _ => "This condition affects a technical check on the audited pages. Review the recorded evidence to see its scope.",
+    }
 }
 
 #[derive(Default)]
 struct CategorySummary {
     fixes: BTreeMap<String, Fix>,
+    repairs: BTreeMap<String, Repair>,
     observations: BTreeMap<String, Observation>,
 }
 
@@ -176,37 +372,54 @@ impl ReportSummary {
             }
         }
         let status = s(row, "status");
-        if advisory || !matches!(status, "fail" | "warn") || row["weight"] == 0 {
+        if advisory
+            || !matches!(status, "fail" | "warn")
+            || row["overridden"]["priority"] == "ignore"
+        {
             return;
         }
-        if row["overridden"]["priority"] == "ignore" {
-            return;
-        }
-        let fix = match category.fixes.get_mut(rule) {
-            Some(fix) => fix,
-            None => category.fixes.entry(rule.to_owned()).or_default(),
+        let scored_fix = row["weight"] != 0
+            && row["scoringRole"]
+                .as_str()
+                .is_none_or(|role| role == "measured");
+        let repair = match row["scoringRole"].as_str() {
+            Some("measured") => true,
+            Some("diagnostic") => actionable_diagnostic(row, rule),
+            None => scored_fix,
+            _ => false,
         };
-        let rank = severity(status);
-        if fix.example.is_none() || rank < fix.severity {
-            fix.example = Some(row.clone());
-            fix.severity = rank;
+        if !scored_fix && !repair {
+            return;
         }
-        if let Some(url) = row["details"]["pageUrl"].as_str().or(report_url) {
-            let id = match self.urls.get(url) {
+        let url_id = row["details"]["pageUrl"]
+            .as_str()
+            .or(report_url)
+            .map(|url| match self.urls.get(url) {
                 Some(&id) => id,
                 None => {
                     let id = self.urls.len();
                     self.urls.insert(url.to_owned(), id);
                     id
                 }
+            });
+        let rank = severity(status);
+        if scored_fix {
+            let fix = match category.fixes.get_mut(rule) {
+                Some(fix) => fix,
+                None => category.fixes.entry(rule.to_owned()).or_default(),
             };
-            let word = id / u64::BITS as usize;
-            if word >= fix.urls.len() {
-                fix.urls.resize(word + 1, 0);
+            if fix.example.is_none() || rank < fix.severity {
+                fix.example = Some(row.clone());
+                fix.severity = rank;
             }
-            fix.urls[word] |= 1 << (id % u64::BITS as usize);
-        } else {
-            fix.needs_report_url = true;
+            fix.pages.record(rank, url_id, row);
+        }
+        if repair {
+            let issue = match category.repairs.get_mut(rule) {
+                Some(issue) => issue,
+                None => category.repairs.entry(rule.to_owned()).or_default(),
+            };
+            issue.record(row, rank, url_id);
         }
     }
 
@@ -216,10 +429,13 @@ impl ReportSummary {
         let report_url_id = report_url.and_then(|url| self.urls.get(url).copied());
         let impacts = scoring_impacts(result);
         let mut queue = Vec::new();
+        let mut repairs = Vec::new();
         let mut evidence = Vec::new();
         for (category, summary) in categories.iter().zip(self.categories) {
             let id = s(category, "categoryId");
-            if is_evidence_only_category(result, category) {
+            if is_evidence_only_category(result, category)
+                || (super::uses_model_11(result) && crate::engine::is_evidence_category(id))
+            {
                 evidence.extend(summary.observations.into_iter().filter_map(
                     |(rule, observation)| {
                         let mut row = observation.example?;
@@ -235,27 +451,62 @@ impl ReportSummary {
                 let row = fix.example.as_ref().expect("fix retains an example");
                 let rule_name = super::rule_metadata(&rule, "name");
                 let recommendation = super::suggested_fix(row, &rule, rule_name);
-                let mut affected: u32 = fix.urls.iter().map(|word| word.count_ones()).sum();
-                if fix.needs_report_url && report_url.is_some() {
-                    // A stored archive may put the report URL after its findings.
-                    let already_counted = report_url_id.is_some_and(|id| {
-                        let word = id / u64::BITS as usize;
-                        let bit = id % u64::BITS as usize;
-                        fix.urls
-                            .get(word)
-                            .is_some_and(|bits| bits & (1 << bit) != 0)
-                    });
-                    affected += u32::from(!already_counted);
-                }
+                let (affected, failed, warned) = fix.pages.counts(report_url, report_url_id);
                 let points = impacts[&rule].as_f64();
-                queue.push((
-                    fix.severity,
-                    affected,
-                    points.unwrap_or(0.),
-                    json!({"ruleId":rule,"categoryId":id,"categoryName":category_name(id),
-                        "ruleName":rule_name,"status":row["status"],
-                        "affectedUrls":affected,"estimatedPoints":points.map(round),
-                        "evidence":row["message"],"recommendation":recommendation}),
+                let mut action = json!({"ruleId":rule,"categoryId":id,"categoryName":category_name(id),
+                    "ruleName":rule_name,"status":row["status"],
+                    "affectedUrls":affected,"estimatedPoints":points.map(round),
+                    "evidence":row["message"],"recommendation":recommendation});
+                fix.pages.add_severity(&mut action, result, failed, warned);
+                queue.push((fix.severity, affected, points.unwrap_or(0.), action));
+            }
+            for (rule, repair) in summary.repairs {
+                let row = repair
+                    .fix
+                    .example
+                    .as_ref()
+                    .expect("repair retains an example");
+                let rule_name = super::rule_metadata(&rule, "name");
+                let (affected, failed, warned) = repair.fix.pages.counts(report_url, report_url_id);
+                let (preference, preference_rank) = match s(&row["overridden"], "priority") {
+                    "high" => ("high", 0),
+                    "low" => ("low", 2),
+                    _ => ("normal", 1),
+                };
+                let role = if repair.has_scored && repair.has_diagnostic {
+                    "mixed"
+                } else {
+                    row["scoringRole"].as_str().unwrap_or("measured")
+                };
+                let points = impacts[&rule].as_f64().filter(|_| role != "diagnostic");
+                let mut action = json!({
+                    "ruleId":rule,"categoryId":id,"categoryName":category_name(id),
+                    "ruleName":rule_name,"status":row["status"],"scoringRole":role,
+                    "priority":preference,"affectedUrls":affected,"estimatedPoints":points.map(round),
+                    "evidence":row["message"],"evidencePageUrl":row["details"]["pageUrl"],
+                    "whyItMatters":repair_impact(row, &rule, id),
+                    "recommendation":super::suggested_fix(row,&rule,rule_name),
+                });
+                repair
+                    .fix
+                    .pages
+                    .add_severity(&mut action, result, failed, warned);
+                let shared_target = repair.shared_target.filter(|_| affected > 1);
+                let blocks_access = shared_target.is_some()
+                    || (rule == "redirect-loop" && repair.fix.severity == severity("fail"));
+                if let Some((url, status)) = shared_target {
+                    action["sharedCause"] =
+                        json!({"kind":"broken-link-target","url":url,"statusCode":status});
+                }
+                repairs.push((
+                    (
+                        preference_rank,
+                        repair.fix.severity,
+                        !repair.direct_evidence,
+                        !blocks_access,
+                        std::cmp::Reverse(affected),
+                    ),
+                    action,
                 ));
             }
         }
@@ -264,6 +515,11 @@ impl ReportSummary {
                 .then_with(|| b.1.cmp(&a.1))
                 .then_with(|| b.2.total_cmp(&a.2))
                 .then_with(|| s(&a.3, "ruleId").cmp(s(&b.3, "ruleId")))
+        });
+        repairs.sort_by(|(rank_a, a), (rank_b, b)| {
+            rank_a
+                .cmp(rank_b)
+                .then_with(|| s(a, "ruleId").cmp(s(b, "ruleId")))
         });
         let focus: Vec<_> = ["eeat", "geo"]
             .into_iter()
@@ -276,7 +532,9 @@ impl ReportSummary {
                 "score":selected.and_then(|(_, c)| scored_focus(c)),
                 "state":match selected {
                     Some((_, c)) if is_evidence_only_category(result, c) => "evidence-only",
+                    Some((_, c)) if super::provisional_category(result, c) => "incomplete",
                     Some((_, c)) if scored_focus(c).is_some() => "measured",
+                    Some((_, c)) if c["scoreState"] == "not-applicable" => "not-applicable",
                     Some((index, _)) if row_count(index) > 0 => "not-measured",
                     _ => "not-selected",
                 }})
@@ -285,10 +543,50 @@ impl ReportSummary {
         let mut summary = json!({"focusAreas":focus,
             "fixQueue":queue.into_iter().map(|(_,_,_,row)|row).collect::<Vec<_>>(),
             "lostPointsByCategory":[],"scoreCapped":result["scoreCap"].is_object()});
+        if super::scoring_version(result).is_some_and(|version| version >= 10)
+            && (!repairs.is_empty()
+                || super::scoring_version(result).is_some_and(|version| version >= 11))
+        {
+            summary["repairQueue"] =
+                json!(repairs.into_iter().map(|(_, row)| row).collect::<Vec<_>>());
+        }
         if !evidence.is_empty() {
             summary["focusEvidence"] = json!(evidence);
         }
         summary
+    }
+
+    pub(super) fn restore_severity_counts(&self, result: &mut Value) {
+        if !needs_severity_counts(result) {
+            return;
+        }
+        let report_url = result["url"].as_str();
+        let report_url_id = report_url.and_then(|url| self.urls.get(url).copied());
+        let recovered: Vec<_> = array(&result["reportSummary"], "fixQueue")
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| severity_counts(row).is_none())
+            .filter_map(|(index, row)| {
+                let rule = s(row, "ruleId");
+                let fix = self.categories.iter().find_map(|c| c.fixes.get(rule))?;
+                let (affected, failed, warned) = fix.pages.counts(report_url, report_url_id);
+                (fix.pages.exact(result)
+                    && row["affectedUrls"].as_u64() == Some(affected.into())
+                    && severity(s(row, "status")) == fix.severity
+                    && row["failedPages"]
+                        .as_u64()
+                        .is_none_or(|n| n == u64::from(failed))
+                    && row["warningPages"]
+                        .as_u64()
+                        .is_none_or(|n| n == u64::from(warned)))
+                .then_some((index, failed, warned))
+            })
+            .collect();
+        for (index, failed, warned) in recovered {
+            let row = &mut result["reportSummary"]["fixQueue"][index];
+            row["failedPages"] = json!(failed);
+            row["warningPages"] = json!(warned);
+        }
     }
 }
 
@@ -309,7 +607,8 @@ pub(crate) fn prepare(result: &mut Value) {
     if !result["ruleCoverage"].is_object() {
         result["ruleCoverage"] = rule_coverage(result, crate::engine::registry().len(), None);
     }
-    if refresh_legacy(result) {
+    let has_summary = refresh_legacy(result);
+    if has_summary && !needs_severity_counts(result) {
         return;
     }
     let categories = array(result, "categoryResults");
@@ -319,8 +618,25 @@ pub(crate) fn prepare(result: &mut Value) {
             summary.record_optional_url(index, row, result["url"].as_str());
         }
     }
-    result["reportSummary"] =
-        summary.finish(result, |index| array(&categories[index], "results").len());
+    if has_summary {
+        summary.restore_severity_counts(result);
+    } else {
+        result["reportSummary"] =
+            summary.finish(result, |index| array(&categories[index], "results").len());
+    }
+}
+
+fn severity_counts(row: &Value) -> Option<(u64, u64)> {
+    row["failedPages"]
+        .as_u64()
+        .zip(row["warningPages"].as_u64())
+}
+
+fn needs_severity_counts(result: &Value) -> bool {
+    result["coverage"]["detail"] != "aggregated"
+        && array(&result["reportSummary"], "fixQueue")
+            .iter()
+            .any(|row| severity_counts(row).is_none())
 }
 
 pub(crate) fn refresh_legacy(result: &mut Value) -> bool {
@@ -443,6 +759,39 @@ pub(super) fn sections(result: &Value, limit: usize) -> Vec<(&'static str, Vec<S
     sections_from(result, &result["reportSummary"], limit)
 }
 
+pub(super) fn repair_queue(summary: &Value) -> Option<&[Value]> {
+    summary["repairQueue"]
+        .as_array()
+        .or_else(|| summary["fixQueue"].as_array())
+        .map(Vec::as_slice)
+}
+
+pub(super) fn outcome_lines(result: &Value) -> Vec<String> {
+    let mut lines = super::outcome_totals(result)
+        .into_iter()
+        .flat_map(|totals| super::OUTCOME_ROLES.iter().zip(totals))
+        .filter_map(|((key, label), [pass, warn, fail, not_measured])| {
+            let count = pass + warn + fail + not_measured;
+            if count == 0 {
+                None
+            } else if matches!(
+                *key,
+                "advisory" | "unmeasured" | "unknownApplicability" | "notApplicable"
+            ) {
+                Some(format!("{label}: {count}"))
+            } else {
+                Some(format!(
+                    "{label}: {pass} passed, {warn} warnings, {fail} failures"
+                ))
+            }
+        })
+        .collect::<Vec<_>>();
+    if !lines.is_empty() && super::uses_model_11(result) {
+        lines.push("Counts show recorded finding severity. Scoring uses the evidence verified for each criterion.".into());
+    }
+    lines
+}
+
 pub(super) fn sections_from(
     result: &Value,
     summary: &Value,
@@ -452,36 +801,45 @@ pub(super) fn sections_from(
         .iter()
         .map(|area| {
             let state = match s(area, "state") {
-                "measured" => format!("{}/100 (legacy model)", n(area, "score")),
+                "measured" if !super::uses_model_11(result) => {
+                    format!("{}/100 (legacy model)", n(area, "score"))
+                }
+                "measured" => format!("{}/100", n(area, "score")),
+                "incomplete" => format!("{}/100 (provisional)", n(area, "score")),
                 "evidence-only" => "Evidence only".into(),
+                "not-applicable" => "Not applicable".into(),
                 "not-measured" => "Not measured".into(),
                 _ => "Not selected".into(),
             };
             format!("{} · {state}", s(area, "name"))
         })
         .collect();
-    let mut queue = vec!["Ordered by severity, affected URLs, then estimated score impact.".into()];
+    let has_repairs = summary["repairQueue"].is_array();
+    let mut queue = vec![if has_repairs {
+        "Ordered by repair priority, severity, evidence, and scope. Estimated points refer to scored checks.".into()
+    } else {
+        "Ordered by severity, affected URLs, then estimated score impact.".into()
+    }];
     if summary["scoreCapped"] == true {
         queue.push(format!(
-            "A score cap is active at {}/100. Other fixes may raise the uncapped score without changing the displayed score. {}",
-            n(result, "overallScore"), s(&result["scoreCap"]["caps"][0], "reason")
+            "{} · {}",
+            super::score_limit_title(&result["scoreCap"]),
+            s(&result["scoreCap"]["caps"][0], "reason")
         ));
     }
-    let fixes = array(summary, "fixQueue");
+    let fixes = repair_queue(summary).unwrap_or_default();
     for (index, row) in fixes.iter().take(limit).enumerate() {
         let mut line = format!(
-            "{}. {} · {} · {} affected URLs",
+            "{}. {} · {}",
             index + 1,
             s(row, "ruleName"),
-            if row["status"] == "fail" {
-                "Failed"
-            } else {
-                "Warning"
-            },
-            n(row, "affectedUrls")
+            finding_scope(row)
         );
         if row["estimatedPoints"].is_number() {
             line.push_str(&format!(" · {} estimated points", row["estimatedPoints"]));
+        }
+        if let Some(role) = super::role_label(row) {
+            line.push_str(&format!(" · {role}"));
         }
         queue.push(line);
     }
@@ -503,6 +861,14 @@ pub(super) fn sections_from(
     let reliability = score_reliability_lines(result);
     if !reliability.is_empty() {
         result_sections.insert(0, ("Score reliability", reliability));
+    }
+    let category_coverage = category_coverage_lines(result);
+    if !category_coverage.is_empty() {
+        result_sections.insert(1, ("Score coverage by category", category_coverage));
+    }
+    let outcomes = outcome_lines(result);
+    if !outcomes.is_empty() {
+        result_sections.insert(0, ("Recorded outcomes", outcomes));
     }
     let aeo = aeo_lines(result);
     if !aeo.is_empty() {
@@ -529,14 +895,54 @@ pub(super) fn sections_from(
     result_sections
 }
 
+pub(super) fn category_coverage_lines(result: &Value) -> Vec<String> {
+    array(result, "categoryResults")
+        .iter()
+        .filter_map(|category| {
+            let coverage = &category["scoreCoverage"];
+            let nominal = coverage["nominalWeight"].as_u64()?;
+            let applicable = coverage["applicableWeight"].as_u64()?;
+            let measured = coverage["measuredWeight"].as_u64()?;
+            let category_weight = coverage["categoryWeight"].as_u64()?;
+            let name = category["categoryName"]
+                .as_str()
+                .unwrap_or_else(|| category_name(s(category, "categoryId")));
+            let mut line = format!(
+                "{name} · category weight {category_weight} · measured {measured} of {applicable} applicable criterion weight ({nominal} nominal)"
+            );
+            if let Some((lower, upper)) = coverage["lowerBound"]
+                .as_f64()
+                .zip(coverage["upperBound"].as_f64())
+                .filter(|(lower, upper)| lower < upper)
+            {
+                line.push_str(&format!(" · bounds {lower}–{upper} / 100"));
+            }
+            Some(line)
+        })
+        .collect()
+}
+
 pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
     let reliability = &result["scoreReliability"];
     let mut lines = match reliability["state"].as_str() {
-        Some("incomplete") => vec!["Some required measurements are incomplete.".into()],
+        Some("incomplete") if super::score_is_withheld(result) => vec![
+            "The available evidence cannot support an overall headline score.".into(),
+            format!(
+                "Provisional measured subset: {} / 100.",
+                result["overallScore"]
+            ),
+        ],
+        Some("incomplete") => vec![
+            "Some required measurements are incomplete. Any displayed score is provisional.".into(),
+        ],
         Some("unavailable") => {
             vec!["A score could not be calculated from the available evidence.".into()]
         }
+        Some("not-applicable") => vec!["No scoring criterion applies to this evidence.".into()],
         Some("measured") => Vec::new(),
+        _ if super::provisional_score(result) => {
+            vec!["This report completed with gaps. Any displayed score is provisional.".into()]
+        }
         _ => return Vec::new(),
     };
     if let Some((lower, upper)) = reliability["lowerBound"]
@@ -557,6 +963,9 @@ pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
             "Pages with unknown applicability",
         ),
         ("notApplicablePages", "Pages outside scoring scope"),
+        ("measuredCategoryWeight", "Measured category weight"),
+        ("applicableCategoryWeight", "Applicable category weight"),
+        ("nominalCategoryWeight", "Nominal category weight"),
     ] {
         if let Some(count) = reliability[field].as_u64().filter(|&count| count > 0) {
             lines.push(format!("{label}: {count}"));
@@ -676,11 +1085,7 @@ pub(super) fn focus_evidence_from(result: &Value, summary: &Value, limit: usize)
 }
 
 pub(super) fn brief_head(row: &Value) -> String {
-    let mut finding = format!(
-        "Finding: {} · {} affected URLs",
-        s(row, "status"),
-        n(row, "affectedUrls"),
-    );
+    let mut finding = format!("Finding: {}", finding_scope(row));
     if row["estimatedPoints"].is_number() {
         finding.push_str(&format!(" · {} estimated points", row["estimatedPoints"]));
     }
@@ -692,4 +1097,182 @@ pub(super) fn brief_head(row: &Value) -> String {
         "Affected URLs and evidence".into(),
     ]
     .join("\n")
+}
+
+pub(super) fn finding_scope(row: &Value) -> String {
+    let severity = match severity_counts(row) {
+        Some((0, warnings)) => format!("{warnings} with warnings"),
+        Some((failures, 0)) => format!("{failures} failed"),
+        Some((failures, warnings)) => format!("{failures} failed, {warnings} with warnings"),
+        None if row["status"] == "fail" => "Includes failures".into(),
+        None => "Includes warnings".into(),
+    };
+    format!("{severity} · {} affected URLs", n(row, "affectedUrls"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn optional_absences_and_length_heuristics_keep_their_evidence_outside_the_repair_queue() {
+        let report = report(&["core", "schema", "content", "social", "security"]);
+        let mut summary = ReportSummary::default();
+        for (index, id, detail) in [
+            (0, "core-canonical-present", json!({})),
+            (1, "schema-present", json!({})),
+            (2, "content-word-count", json!({"wordCount":30})),
+            (3, "social-twitter-card", json!({"found":false})),
+            (4, "security-mixed-content", json!({"hasActiveMixed":true})),
+        ] {
+            let mut row = json!({"ruleId":id,"status":"fail","scoringRole":"diagnostic","weight":0,
+                "details":detail});
+            row["details"]["recommendation"] = json!("Inspect this recorded condition");
+            summary.record(index, &row, "https://example.test/");
+        }
+        let recorded = summary.finish(&report, |_| 1);
+        let repairs = array(&recorded, "repairQueue");
+        assert_eq!(repairs.len(), 1);
+        assert_eq!(repairs[0]["ruleId"], "security-mixed-content");
+    }
+
+    fn report(categories: &[&str]) -> Value {
+        json!({
+            "url":"https://example.test/",
+            "run":{"scoringVersion":crate::engine::SCORING_VERSION},
+            "categoryResults":categories.iter().map(|id| json!({"categoryId":id})).collect::<Vec<_>>(),
+        })
+    }
+
+    #[test]
+    fn repair_priority_keeps_actionable_diagnostics_separate_from_scored_fixes() {
+        let report = report(&["core", "security", "a11y"]);
+        let mut summary = ReportSummary::default();
+        let measure = |rule: &str, role: &str, status: &str, priority: &str, weight: u64| {
+            json!({
+                "ruleId":rule,"scoringRole":role,"status":status,"weight":weight,
+                "message":"Observation from the audit",
+                "details":{"pageUrl":"https://example.test/sign-in","recommendation":"Adjust the recorded condition"},
+                "overridden":{"priority":priority}
+            })
+        };
+        for (index, row) in [
+            (
+                0,
+                measure("core-title-present", "measured", "fail", "normal", 1),
+            ),
+            (
+                1,
+                measure("security-password-http", "diagnostic", "fail", "high", 0),
+            ),
+            (
+                1,
+                json!({
+                    "ruleId":"security-mixed-content","scoringRole":"diagnostic","status":"fail","weight":0,
+                    "message":"Found 1 HTTP resource(s) on HTTPS page",
+                    "details":{"pageUrl":"https://example.test/sign-in","totalMixed":1,"hasActiveMixed":true,
+                        "mixedContent":[{"type":"script","url":"http://example.test/app.js"}],"byType":{"script":1}}
+                }),
+            ),
+            (
+                2,
+                measure("a11y-button-name", "unmeasured", "fail", "high", 0),
+            ),
+            (
+                2,
+                measure("a11y-aria-hidden-body", "diagnostic", "fail", "ignore", 0),
+            ),
+            (
+                2,
+                measure("a11y-empty-heading", "advisory", "warn", "high", 0),
+            ),
+        ] {
+            summary.record_optional_url(index, &row, report["url"].as_str());
+        }
+        let view = summary.finish(&report, |_| 1);
+        assert_eq!(array(&view, "fixQueue").len(), 1);
+        assert_eq!(view["fixQueue"][0]["ruleId"], "core-title-present");
+        let repairs = array(&view, "repairQueue");
+        assert_eq!(repairs.len(), 3);
+        assert_eq!(repairs[0]["ruleId"], "security-password-http");
+        assert_eq!(repairs[0]["affectedUrls"], 1);
+        assert_eq!(repairs[0]["estimatedPoints"], Value::Null);
+        assert_eq!(repairs[0]["scoringRole"], "diagnostic");
+        assert_eq!(repairs[1]["ruleId"], "security-mixed-content");
+        assert!(s(&repairs[1], "recommendation").contains("HTTPS"));
+        assert_eq!(repairs[2]["ruleId"], "core-title-present");
+    }
+
+    #[test]
+    fn reported_severity_counts_mixed_unique_urls_and_restores_recorded_queue() {
+        let report = report(&["core"]);
+        let mut summary = ReportSummary::default();
+        let mut row = json!({
+            "ruleId":"core-title-length","scoringRole":"measured","status":"fail","weight":1,
+            "details":{"pageUrl":"https://example.test/0"},"message":"Missing title"
+        });
+        summary.record_optional_url(0, &row, report["url"].as_str());
+        row["status"] = json!("warn");
+        for id in 1..1_000 {
+            row["details"]["pageUrl"] = json!(format!("https://example.test/{id}"));
+            summary.record_optional_url(0, &row, report["url"].as_str());
+        }
+        summary.record_optional_url(0, &row, report["url"].as_str());
+
+        let mut recorded = report.clone();
+        recorded["reportSummary"] = json!({"fixQueue":[{
+            "ruleId":"core-title-length","status":"fail","affectedUrls":1000,
+            "evidence":"Recorded evidence","estimatedPoints":4.25
+        }]});
+        assert_eq!(
+            finding_scope(&recorded["reportSummary"]["fixQueue"][0]),
+            "Includes failures · 1000 affected URLs"
+        );
+        summary.restore_severity_counts(&mut recorded);
+        let restored = &recorded["reportSummary"]["fixQueue"][0];
+        assert_eq!(restored["evidence"], "Recorded evidence");
+        assert_eq!(restored["estimatedPoints"], 4.25);
+        assert_eq!(
+            finding_scope(restored),
+            "1 failed, 999 with warnings · 1000 affected URLs"
+        );
+
+        let fresh = summary.finish(&report, |_| 1_001);
+        for key in ["fixQueue", "repairQueue"] {
+            assert_eq!(fresh[key][0]["affectedUrls"], 1_000);
+            assert_eq!(fresh[key][0]["failedPages"], 1);
+            assert_eq!(fresh[key][0]["warningPages"], 999);
+        }
+    }
+
+    #[test]
+    fn shared_broken_target_needs_exact_evidence_for_each_affected_page() {
+        let report = report(&["links"]);
+        let mut summary = ReportSummary::default();
+        let mut row = json!({
+            "ruleId":"links-broken-internal","scoringRole":"measured","status":"fail","weight":1,
+            "details":{"pageUrl":"https://example.test/a","brokenCount":1,
+                "brokenLinks":[{"href":"https://example.test/missing","statusCode":404}]}
+        });
+        summary.record_optional_url(0, &row, report["url"].as_str());
+        row["details"]["pageUrl"] = json!("https://example.test/b");
+        summary.record_optional_url(0, &row, report["url"].as_str());
+        summary.record_optional_url(0, &row, report["url"].as_str());
+        let mut incomplete = ReportSummary::default();
+        incomplete.record_optional_url(0, &row, report["url"].as_str());
+        row["details"]["pageUrl"] = json!("https://example.test/c");
+        row["details"]["brokenCount"] = json!(2);
+        incomplete.record_optional_url(0, &row, report["url"].as_str());
+
+        let shared = summary.finish(&report, |_| 3);
+        assert_eq!(shared["repairQueue"][0]["affectedUrls"], 2);
+        assert_eq!(
+            shared["repairQueue"][0]["sharedCause"],
+            json!({"kind":"broken-link-target","url":"https://example.test/missing","statusCode":404})
+        );
+        assert_eq!(
+            incomplete.finish(&report, |_| 2)["repairQueue"][0]["sharedCause"],
+            Value::Null
+        );
+    }
 }

@@ -1,4 +1,4 @@
-import { api, differentScoringModel, domainTrendPath, el, emptyState, formatDate, icon, latestModelHistory, pageHeader, reportHref, safeAddress, scoringModelLabel } from './core.js';
+import { api, differentScoringModel, domainTrendPath, el, emptyState, formatDate, icon, latestModelHistory, pageHeader, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel } from './core.js';
 import { subscribeRun } from './live.js';
 import { loadCrawlProfiles, profileHref, profileLabel, renderCrawlProfiles } from './profiles.js';
 
@@ -108,8 +108,11 @@ function siteRows(domains, schedules) {
       { 'aria-label': `New audit for ${domain}` }) : null;
     const manageProfiles = target ? localLink(profileHref(target), 'Crawl profiles', 'lib-subtle-link',
       { 'aria-label': `Crawl profiles for ${domain}` }) : null;
-    const latestScore = report ? localLink(report, score(latest.overallScore), 'lib-score-link',
-      { 'aria-label': `${Number.isFinite(latest.overallScore) ? `${latest.overallScore} / 100` : 'No score'}, latest report for ${domain}` }) : '—';
+    const withheld = scoreHeadlineWithheld(latest);
+    const scoreText = withheld ? 'Insufficient evidence'
+      : Number.isFinite(latest?.overallScore) ? `${latest.overallScore} / 100` : 'No score';
+    const latestScore = report ? localLink(report, withheld ? scoreText : score(latest.overallScore), 'lib-score-link',
+      { 'aria-label': `${scoreText}, latest report for ${domain}` }) : '—';
     return [
       siteName(domain, [
         el('div', { class: 'lib-meta' }, 'Last audited ', date(latest?.startedAt)),
@@ -118,7 +121,7 @@ function siteRows(domains, schedules) {
           schedule?.cloneNode(true), newAudit?.cloneNode(true)),
       ]),
       el('div', {}, latestScore, latest && el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion)),
-        latest?.scoreState === 'incomplete' && Number.isFinite(latest.overallScore)
+        !withheld && latest?.scoreState === 'incomplete' && Number.isFinite(latest.overallScore)
           && el('span', { class: 'lib-meta' }, 'Provisional score'),
         el('div', { class: 'lib-site-compact lib-site-difference' }, delta.cloneNode(true))),
       delta,
@@ -151,7 +154,8 @@ export async function renderSites(main, { url }) {
     const query = search.value.trim().toLocaleLowerCase();
     const sorters = {
       domain: (a, b) => a.domain.localeCompare(b.domain),
-      score: (a, b) => (a.latest?.overallScore ?? Infinity) - (b.latest?.overallScore ?? Infinity),
+      score: (a, b) => (scoreHeadlineWithheld(a.latest) ? Infinity : a.latest?.overallScore ?? Infinity)
+        - (scoreHeadlineWithheld(b.latest) ? Infinity : b.latest?.overallScore ?? Infinity),
       change: (a, b) => (a.scoreDelta ?? Infinity) - (b.scoreDelta ?? Infinity),
     };
     const matching = domains.filter(({ domain, latest }) => {
@@ -228,8 +232,10 @@ function reportRows(reports) {
             el('div', {}, `Results: ${failures}, ${warnings}`)))),
       date(row.startedAt),
       row.source === 'validation' ? el('span', { class: 'muted', title: 'The result covers the selected checks.' }, 'Scoped')
-        : el('div', {}, score(row.overallScore), el('span', { class: 'lib-meta' }, scoringModelLabel(row.scoringVersion)),
-          row.scoreState === 'incomplete' && Number.isFinite(row.overallScore) && el('span', { class: 'lib-meta' }, 'Provisional score')),
+        : el('div', {}, scoreHeadlineWithheld(row) ? 'Insufficient evidence' : score(row.overallScore),
+          el('span', { class: 'lib-meta' }, scoringModelLabel(row.scoringVersion)),
+          !scoreHeadlineWithheld(row) && row.scoreState === 'incomplete' && Number.isFinite(row.overallScore)
+            && el('span', { class: 'lib-meta' }, 'Provisional score')),
       Number.isFinite(row.pagesAudited) ? el('span', { class: 'lib-number' }, row.pagesAudited) : '—',
       el('div', { class: 'lib-rule-counts' },
         pill(failures, row.failedCount ? 'negative' : 'neutral'),
@@ -347,6 +353,7 @@ export async function renderLibrary(main, { url }) {
       const previous = recorded.at(-2);
       const points = latestModelHistory(recorded).filter(({ date, score }) => Number.isFinite(Date.parse(date)) && Number.isFinite(score));
       const modelChanged = previous && differentScoringModel(previous, latest);
+      const withheld = scoreHeadlineWithheld(latest);
       let difference;
       if (previous && !modelChanged && Number.isFinite(latest.score) && Number.isFinite(previous.score)) {
         const comparison = await api(`/api${reportHref(latest.auditId)}/compare?` + new URLSearchParams({ against: previous.auditId }))
@@ -354,8 +361,8 @@ export async function renderLibrary(main, { url }) {
         difference = comparison?.scoreDelta;
       }
       const detail = el('div', { class: 'lib-trend-details' },
-        el('div', {}, el('span', { class: 'lib-meta' }, latest.scoreState === 'incomplete' && Number.isFinite(latest.score)
-          ? 'Latest provisional score' : 'Latest score'), score(latest.score),
+        el('div', {}, el('span', { class: 'lib-meta' }, !withheld && latest.scoreState === 'incomplete' && Number.isFinite(latest.score)
+          ? 'Latest provisional score' : 'Latest score'), withheld ? 'Insufficient evidence' : score(latest.score),
           el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion))),
         Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, 'Difference from previous audit'),
           el('strong', {}, `${magnitude(difference)} points`)),

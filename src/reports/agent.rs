@@ -30,6 +30,7 @@ const RULE_COVERAGE: &[&str] = &[
 pub enum SummaryVersion {
     V1 = 1,
     V2 = 2,
+    V3 = 3,
 }
 
 impl SummaryVersion {
@@ -37,6 +38,12 @@ impl SummaryVersion {
         if let Self::V1 = self {
             summary["schemaVersion"] = json!(self as u8);
             summary.as_object_mut().unwrap().remove("scoringVersion");
+            if let Some(discovery) = summary
+                .pointer_mut("/coverage/discovery")
+                .and_then(Value::as_object_mut)
+            {
+                discovery.remove("depthLimited");
+            }
         }
         summary
     }
@@ -56,6 +63,9 @@ pub(crate) fn output_schema(version: SummaryVersion) -> Value {
     let object =
         |props: Value| json!({"type":"object","properties":props,"additionalProperties":false});
     let mut discovery = properties(DISCOVERY_COUNTS);
+    if matches!(version, SummaryVersion::V2 | SummaryVersion::V3) {
+        discovery["depthLimited"] = json!({"type":"integer","minimum":0});
+    }
     let source_counts = object(properties(DISCOVERY_COUNTS));
     discovery["bySource"] = object(json!({"sitemap":source_counts,"javascript":source_counts}));
     let mut sitemap = properties(&["documentsAttempted"]);
@@ -98,12 +108,66 @@ pub(crate) fn output_schema(version: SummaryVersion) -> Value {
             "omittedFindings":{"type":"integer","minimum":0}
         }
     });
-    if let SummaryVersion::V2 = version {
+    if !matches!(version, SummaryVersion::V1) {
         schema["required"]
             .as_array_mut()
             .unwrap()
             .push(json!("scoringVersion"));
         schema["properties"]["scoringVersion"] = json!({"type":["integer","null"],"minimum":0});
+    }
+    if matches!(version, SummaryVersion::V3) {
+        let fields = schema["required"].as_array_mut().expect("summary fields");
+        fields.extend([
+            json!("scoreState"),
+            json!("provisionalScore"),
+            json!("scoreBounds"),
+            json!("outcomes"),
+        ]);
+        let score = json!({"type":["number","null"],"minimum":0,"maximum":100});
+        schema["properties"]["scoreState"] =
+            json!({"enum":["measured","provisional","unavailable","recorded"]});
+        schema["properties"]["provisionalScore"] = score.clone();
+        schema["properties"]["scoreHeadlineAvailable"] = json!({"type":"boolean"});
+        schema["properties"]["scoreBounds"] = object(json!({"lower":score,"upper":score}));
+        schema["properties"]["ruleCoverage"]["properties"]
+            .as_object_mut()
+            .expect("coverage fields")
+            .extend(
+                properties(&[
+                    "diagnosticResults",
+                    "notApplicableResults",
+                    "unknownApplicabilityResults",
+                ])
+                .as_object()
+                .expect("numeric fields")
+                .clone(),
+            );
+        let outcomes = super::OUTCOME_ROLES
+            .iter()
+            .map(|(key, _)| {
+                (
+                    (*key).to_owned(),
+                    object(properties(&super::OUTCOME_STATUSES)),
+                )
+            })
+            .collect();
+        schema["properties"]["outcomes"] =
+            json!({"anyOf":[object(Value::Object(outcomes)),{"type":"null"}]});
+        let finding = &mut schema["properties"]["findings"]["items"];
+        finding["required"]
+            .as_array_mut()
+            .expect("finding fields")
+            .extend([
+                json!("scoringRole"),
+                json!("failedPages"),
+                json!("warningPages"),
+                json!("estimatedPoints"),
+            ]);
+        finding["properties"]["scoringRole"] = json!({"enum":["measured","diagnostic","mixed"]});
+        for field in ["failedPages", "warningPages"] {
+            finding["properties"][field] = json!({"type":["integer","null"],"minimum":0});
+        }
+        finding["properties"]["estimatedPoints"] = score;
     }
     schema
 }
@@ -122,7 +186,7 @@ pub(crate) fn summarize_version(
             .get("reportSummary")
             .filter(|summary| summary["fixQueue"].is_array())
     }) {
-        return version.select(project(result, summary));
+        return version.select(project(result, summary, version));
     }
     let mut computed = summary::ReportSummary::default();
     for (index, category) in array(result, "categoryResults").iter().enumerate() {
@@ -133,7 +197,7 @@ pub(crate) fn summarize_version(
     let fixes = computed.finish(result, |index| {
         array(&result["categoryResults"][index], "results").len()
     });
-    version.select(project(result, &fixes))
+    version.select(project(result, &fixes, version))
 }
 
 fn number_fields(source: &Value, names: &[&str]) -> Value {
@@ -174,10 +238,16 @@ pub(crate) fn discovery_coverage(source: &Value) -> Option<Value> {
     Some(summary)
 }
 
-fn project(result: &Value, report_summary: &Value) -> Value {
+fn project(result: &Value, report_summary: &Value, version: SummaryVersion) -> Value {
+    let repairs = matches!(version, SummaryVersion::V3);
     let mut findings = Vec::new();
     let mut omitted = 0;
-    for row in array(report_summary, "fixQueue") {
+    let queue = if repairs {
+        summary::repair_queue(report_summary).unwrap_or_default()
+    } else {
+        array(report_summary, "fixQueue")
+    };
+    for row in queue {
         let rule = s(row, "ruleId");
         let status = s(row, "status");
         if !matches!(status, "fail" | "warn") || !registry().iter().any(|known| known["id"] == rule)
@@ -185,19 +255,48 @@ fn project(result: &Value, report_summary: &Value) -> Value {
             omitted += 1;
             continue;
         }
-        if findings.len() == FINDING_LIMIT {
-            omitted += 1;
-            continue;
+        if repairs {
+            let role = match s(row, "scoringRole") {
+                "diagnostic" => "diagnostic",
+                "mixed" => "mixed",
+                _ => "measured",
+            };
+            findings.push(json!({
+                "ruleId":rule,"status":status,"scoringRole":role,
+                "affectedPages":row["affectedUrls"].as_u64(),
+                "failedPages":row["failedPages"].as_u64(),
+                "warningPages":row["warningPages"].as_u64(),
+                "estimatedPoints":row["estimatedPoints"].as_f64().filter(|n| (0.0..=100.0).contains(n)),
+            }));
+        } else if let (Some(failed), Some(warned)) =
+            (row["failedPages"].as_u64(), row["warningPages"].as_u64())
+        {
+            for (status, pages) in [("fail", failed), ("warn", warned)] {
+                if pages > 0 {
+                    findings
+                        .push(json!({"ruleId": rule, "status": status, "affectedPages": pages}));
+                }
+            }
+        } else {
+            findings.push(json!({
+                "ruleId": rule,
+                "status": status,
+                "affectedPages": if status == "warn" { row["affectedUrls"].as_u64() } else { None },
+            }));
         }
-        findings.push(json!({
-            "ruleId": rule,
-            "status": status,
-            "affectedPages": row["affectedUrls"].as_u64(),
-        }));
     }
+    if !repairs {
+        findings.sort_by_key(|row| row["status"] != "fail");
+    }
+    omitted += findings.len().saturating_sub(FINDING_LIMIT);
+    findings.truncate(FINDING_LIMIT);
 
     let mut coverage = number_fields(&result["coverage"], PAGE_COVERAGE);
-    if let Some(discovery) = discovery_coverage(&result["coverage"]["discovery"]) {
+    let recorded_discovery = &result["coverage"]["discovery"];
+    if let Some(mut discovery) = discovery_coverage(recorded_discovery) {
+        if let Some(depth_limited) = recorded_discovery["depthLimited"].as_u64() {
+            discovery["depthLimited"] = json!(depth_limited);
+        }
         coverage["discovery"] = discovery;
     }
     let computed_coverage;
@@ -209,6 +308,24 @@ fn project(result: &Value, report_summary: &Value) -> Value {
         &computed_coverage
     };
     let mut rule_coverage = number_fields(rules, RULE_COVERAGE);
+    if repairs {
+        rule_coverage
+            .as_object_mut()
+            .expect("coverage fields")
+            .extend(
+                number_fields(
+                    rules,
+                    &[
+                        "diagnosticResults",
+                        "notApplicableResults",
+                        "unknownApplicabilityResults",
+                    ],
+                )
+                .as_object()
+                .expect("numeric fields")
+                .clone(),
+            );
+    }
     if let Some(inferred) = rules["inferred"].as_bool() {
         rule_coverage["inferred"] = json!(inferred);
     }
@@ -217,8 +334,8 @@ fn project(result: &Value, report_summary: &Value) -> Value {
         Some("completed-with-gaps") => Some("completed-with-gaps"),
         _ => None,
     };
-    json!({
-        "schemaVersion": SummaryVersion::V2 as u8,
+    let mut projection = json!({
+        "schemaVersion": version as u8,
         "score": verified_summary_score(result).as_f64(),
         "scoringVersion": super::scoring_version(result),
         "pages": result["crawledPages"].as_u64(),
@@ -229,12 +346,35 @@ fn project(result: &Value, report_summary: &Value) -> Value {
         "gateExitCode": result["gate"]["exitCode"].as_u64().filter(|&code| code <= 1),
         "findings": findings,
         "omittedFindings": omitted,
-    })
+    });
+    if repairs {
+        let reliability = &result["scoreReliability"];
+        let numeric = |score: &Value| score.as_f64().filter(|n| (0.0..=100.0).contains(n));
+        let score =
+            numeric(&result["overallScoreExact"]).or_else(|| numeric(&result["overallScore"]));
+        let state = match (score, s(reliability, "state")) {
+            (None, _) | (_, "unavailable") => "unavailable",
+            (Some(_), _) if super::provisional_score(result) => "provisional",
+            (Some(_), "measured") => "measured",
+            _ => "recorded",
+        };
+        projection["scoreState"] = json!(state);
+        projection["score"] = json!(score.filter(|_| matches!(state, "measured" | "recorded")));
+        projection["provisionalScore"] = json!(score.filter(|_| state == "provisional"));
+        projection["scoreBounds"] = json!({"lower":numeric(&reliability["lowerBound"]),"upper":numeric(&reliability["upperBound"])});
+        if super::score_is_withheld(result) {
+            projection["scoreHeadlineAvailable"] = json!(false);
+        }
+        projection["outcomes"] = super::outcome_totals(result)
+            .map(super::outcome_object)
+            .unwrap_or(Value::Null);
+    }
+    projection
 }
 
 /// Fixed agent summaries cannot describe a provisional score's reliability.
 pub(crate) fn verified_summary_score(result: &Value) -> &Value {
-    if result["scoreReliability"]["state"] == "incomplete" {
+    if super::provisional_score(result) || result["scoreReliability"]["state"] == "unavailable" {
         &Value::Null
     } else {
         &result["overallScore"]
@@ -248,7 +388,7 @@ pub fn read_summary(reader: impl Read) -> Result<Value> {
 pub fn read_summary_version(reader: impl Read, version: SummaryVersion) -> Result<Value> {
     let (mut header, scan) = read_report(reader, ReadMode::Summary, &mut |_, _| Ok(()))?;
     scan.finish(&mut header, false);
-    Ok(version.select(project(&header, &header["reportSummary"])))
+    Ok(version.select(project(&header, &header["reportSummary"], version)))
 }
 
 pub struct EvidenceFilter<'a> {
@@ -340,13 +480,15 @@ struct SummaryScan {
     summary: summary::ReportSummary,
     coverage: summary::RuleCoverage,
     counts: Vec<usize>,
+    outcomes: Vec<Option<Value>>,
     aggregated: bool,
 }
 
 impl SummaryScan {
     fn finish(self, header: &mut Value, export: bool) {
+        let aggregated = self.aggregated || header["coverage"]["detail"] == "aggregated";
         // A sample row cannot stand in for every page result when exporting old archives.
-        if export && (self.aggregated || header["coverage"]["detail"] == "aggregated") {
+        if export && aggregated {
             header["coverage"]["detail"] = json!("aggregated");
             return;
         }
@@ -355,6 +497,8 @@ impl SummaryScan {
         }
         if !header["reportSummary"]["fixQueue"].is_array() {
             header["reportSummary"] = self.summary.finish(header, |index| self.counts[index]);
+        } else if !aggregated {
+            self.summary.restore_severity_counts(header);
         }
     }
 }
@@ -364,6 +508,7 @@ enum ReadMode {
     Summary,
     Evidence,
     Findings,
+    Text,
     Export {
         inventory: bool,
         inventory_only: bool,
@@ -375,12 +520,26 @@ impl ReadMode {
         matches!(
             self,
             Self::Summary
+                | Self::Text
                 | Self::Export {
                     inventory_only: false,
                     ..
                 }
         )
     }
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TextExtras {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aeo: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    external_links: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    custom: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    link_score_summary: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -421,11 +580,27 @@ pub(super) fn read_finding_rows(
     reader: impl Read,
     visit: &mut impl FnMut(usize, &Value) -> Result<()>,
 ) -> Result<Value> {
-    let (header, _) = read_report(reader, ReadMode::Findings, visit)?;
+    let (header, _) = read_report(reader, ReadMode::Findings, &mut |index, row| {
+        visit(index, row)
+    })?;
     Ok(header)
 }
 
-type RowVisitor<'a> = dyn FnMut(usize, &Value) -> Result<()> + 'a;
+pub(super) fn read_text_rows(reader: impl Read, visit: &mut RowVisitor<'_>) -> Result<Value> {
+    let (mut header, scan) = read_report(reader, ReadMode::Text, visit)?;
+    if !header["ruleCoverage"].is_object() {
+        header["ruleCoverage"] = scan.coverage.finish();
+    }
+    if !scan.aggregated && header["coverage"]["detail"] != "aggregated" {
+        scan.summary.restore_severity_counts(&mut header);
+    }
+    if !summary::refresh_legacy(&mut header) {
+        header["reportSummary"] = scan.summary.finish(&header, |index| scan.counts[index]);
+    }
+    Ok(header)
+}
+
+type RowVisitor<'a> = dyn FnMut(usize, &mut Value) -> Result<()> + 'a;
 
 fn read_report(
     reader: impl Read,
@@ -436,10 +611,11 @@ fn read_report(
         summary: summary::ReportSummary::default(),
         coverage: summary::RuleCoverage::new(registry().len(), None),
         counts: Vec::new(),
+        outcomes: Vec::new(),
         aggregated: false,
     };
     let mut parser = serde_json::Deserializer::from_reader(reader);
-    let header = ReportReader {
+    let mut header = ReportReader {
         scan: &mut scan,
         mode,
         visit,
@@ -449,6 +625,18 @@ fn read_report(
     parser.end()?;
     if !header["categoryResults"].is_array() {
         bail!("Expected a Sonjoo JSON audit report");
+    }
+    if !scan.aggregated && header["coverage"]["detail"] != "aggregated" {
+        if let Some(categories) = header["categoryResults"].as_array_mut() {
+            for (category, outcomes) in categories
+                .iter_mut()
+                .zip(std::mem::take(&mut scan.outcomes))
+            {
+                if let Some(outcomes) = outcomes.filter(|_| !category["outcomes"].is_object()) {
+                    category["outcomes"] = outcomes;
+                }
+            }
+        }
     }
     Ok((header, scan))
 }
@@ -502,7 +690,8 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                         visit: self.visit,
                     })?);
                 }
-                "run" | "scoringVersion" | "overallScore" | "scoringImpact"
+                "run" | "scoringVersion" | "overallScore" | "overallScoreExact"
+                | "scoringImpact"
                     if !matches!(self.mode, ReadMode::Evidence) =>
                 {
                     header[&key] = map.next_value()?;
@@ -512,6 +701,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                 | "coverage"
                 | "ruleCoverage"
                 | "scoreReliability"
+                | "scoreHeadlineAvailable"
                 | "scoreCap"
                 | "gate"
                 | "reportSummary"
@@ -520,8 +710,17 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                 {
                     header[&key] = map.next_value()?;
                 }
-                "url" | "timestamp" if matches!(self.mode, ReadMode::Export { .. }) => {
+                "url" | "timestamp"
+                    if matches!(self.mode, ReadMode::Text | ReadMode::Export { .. }) =>
+                {
                     header[&key] = map.next_value()?;
+                }
+                "schemaVersion" | "waivedCaps" if matches!(self.mode, ReadMode::Text) => {
+                    header[&key] = map.next_value()?;
+                }
+                "extras" if matches!(self.mode, ReadMode::Text) => {
+                    let extras: Option<TextExtras> = map.next_value()?;
+                    header[&key] = json!(extras);
                 }
                 "page"
                     if matches!(
@@ -569,7 +768,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                         }
                     }
                 }
-                _ if matches!(self.mode, ReadMode::Findings) => {
+                _ if matches!(self.mode, ReadMode::Findings | ReadMode::Text) => {
                     map.next_value::<DiscardJson>()?;
                 }
                 _ => {
@@ -642,6 +841,7 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
         let mut category = json!({});
         let mut count = 0;
         let mut saw_rows = false;
+        let mut outcomes = super::RecordedOutcomes::default();
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
                 "results"
@@ -653,7 +853,7 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
                         }
                     ) =>
                 {
-                    if matches!(self.mode, ReadMode::Findings) && saw_rows {
+                    if matches!(self.mode, ReadMode::Findings | ReadMode::Text) && saw_rows {
                         return Err(M::Error::custom("Audit category has duplicate results"));
                     }
                     saw_rows = true;
@@ -662,22 +862,25 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
                         scan: self.scan,
                         mode: self.mode,
                         visit: self.visit,
+                        outcomes: (self.mode.summarizes() && !category["outcomes"].is_object())
+                            .then_some(&mut outcomes),
                     })?;
                 }
                 "categoryId" => {
                     category[&key] = map.next_value()?;
                 }
-                "passCount" | "warnCount" | "failCount"
+                "passCount" | "warnCount" | "failCount" | "outcomes"
                     if !matches!(self.mode, ReadMode::Findings) =>
                 {
                     category[&key] = map.next_value()?;
                 }
-                "categoryName" | "score" | "advisoryCount" | "notMeasuredCount"
-                    if matches!(self.mode, ReadMode::Export { .. }) =>
+                "categoryName" | "score" | "scoreExact" | "scoreState" | "scoreCoverage"
+                | "advisoryCount" | "notMeasuredCount"
+                    if matches!(self.mode, ReadMode::Text | ReadMode::Export { .. }) =>
                 {
                     category[&key] = map.next_value()?;
                 }
-                _ if matches!(self.mode, ReadMode::Findings) => {
+                _ if matches!(self.mode, ReadMode::Findings | ReadMode::Text) => {
                     map.next_value::<DiscardJson>()?;
                 }
                 _ => {
@@ -686,6 +889,7 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
             }
         }
         self.scan.counts.push(count);
+        self.scan.outcomes.push(outcomes.finish());
         Ok(category)
     }
 }
@@ -695,6 +899,7 @@ struct Rows<'a, 'b> {
     scan: &'a mut SummaryScan,
     mode: ReadMode,
     visit: &'a mut RowVisitor<'b>,
+    outcomes: Option<&'a mut super::RecordedOutcomes>,
 }
 
 impl<'de> DeserializeSeed<'de> for Rows<'_, '_> {
@@ -712,17 +917,24 @@ impl<'de> Visitor<'de> for Rows<'_, '_> {
         formatter.write_str("audit rule results")
     }
 
-    fn visit_seq<S: SeqAccess<'de>>(self, mut input: S) -> Result<usize, S::Error> {
+    fn visit_seq<S: SeqAccess<'de>>(mut self, mut input: S) -> Result<usize, S::Error> {
         let mut count = 0;
-        while let Some(row) = input.next_element::<Value>()? {
+        while let Some(mut row) = input.next_element::<Value>()? {
             count += 1;
+            if let Some(outcomes) = self.outcomes.as_deref_mut() {
+                outcomes.record(&row);
+            }
             if self.mode.summarizes() {
                 // Older single-page reports can omit pageUrl.
-                self.scan.summary.record(self.index, &row, "");
+                let report_url = (!matches!(self.mode, ReadMode::Text)).then_some("");
+                self.scan
+                    .summary
+                    .record_optional_url(self.index, &row, report_url);
                 self.scan.coverage.record(&row);
-                self.scan.aggregated |= row["samplePages"].is_array();
+                self.scan.aggregated |=
+                    row["samplePages"].is_array() || row["affectedPages"].is_u64();
             }
-            (self.visit)(self.index, &row).map_err(S::Error::custom)?;
+            (self.visit)(self.index, &mut row).map_err(S::Error::custom)?;
         }
         Ok(count)
     }
@@ -731,6 +943,49 @@ impl<'de> Visitor<'de> for Rows<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn version_three_separates_provisional_scores_and_mixed_repair_evidence() {
+        let report = json!({
+            "overallScore":97,"overallScoreExact":96.7,"scoringVersion":11,"crawledPages":10,
+            "scoreReliability":{"state":"incomplete","lowerBound":64.5,"upperBound":98.0},
+            "categoryResults":[{"categoryId":"links","outcomes":{
+                "measured":{"pass":1,"warn":2,"fail":1,"notMeasured":0},
+                "diagnostic":{"pass":1,"warn":1,"fail":1,"notMeasured":0}
+            },"results":[]}],
+            "reportSummary":{
+                "fixQueue":[{"ruleId":"core-title-present","status":"fail","affectedUrls":1,
+                    "failedPages":1,"warningPages":0}],
+                "repairQueue":[
+                    {"ruleId":"links-orphan-pages","status":"warn","scoringRole":"diagnostic",
+                        "evidence":"PRIVATE EVIDENCE", "affectedUrls":1,"failedPages":0,"warningPages":1},
+                    {"ruleId":"links-broken-internal","status":"fail","scoringRole":"mixed",
+                        "affectedUrls":4,"failedPages":1,"warningPages":3,"estimatedPoints":2.25}
+                ]
+            }
+        });
+        let v3 = summarize_version(&report, None, SummaryVersion::V3);
+        assert_eq!(v3["schemaVersion"], 3);
+        assert_eq!(v3["scoreState"], "provisional");
+        assert_eq!(v3["provisionalScore"], 96.7);
+        assert!(v3["score"].is_null());
+        assert_eq!(v3["scoreBounds"], json!({"lower":64.5,"upper":98.0}));
+        assert_eq!(v3["outcomes"]["diagnostic"]["fail"], 1);
+        assert_eq!(v3["findings"][0]["ruleId"], "links-orphan-pages");
+        assert_eq!(v3["findings"][1]["failedPages"], 1);
+        assert_eq!(v3["findings"][1]["warningPages"], 3);
+        assert_eq!(v3["findings"][1]["estimatedPoints"], 2.25);
+        assert!(!v3.to_string().contains("PRIVATE EVIDENCE"));
+        let archive = serde_json::to_vec(&report).unwrap();
+        assert_eq!(
+            read_summary_version(archive.as_slice(), SummaryVersion::V3).unwrap(),
+            v3
+        );
+        let v2 = read_summary_version(archive.as_slice(), SummaryVersion::V2).unwrap();
+        assert_eq!(v2["findings"][0]["ruleId"], "core-title-present");
+        assert!(v2.get("scoreState").is_none());
+        assert!(v2.get("outcomes").is_none());
+    }
 
     #[test]
     fn streamed_summary_matches_memory_and_excludes_evidence() {

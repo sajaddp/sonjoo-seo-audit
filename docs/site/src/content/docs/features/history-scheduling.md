@@ -7,7 +7,7 @@ Use saved reports to track changes in the same domain over time. Sonjoo stores a
 
 ## Save and reopen an audit
 
-Leave **Save to history** enabled in the dashboard, use the CLI with `--save`, or send `save: true` through the HTTP API. Open **Reports** to browse saved audits. The **Domain** filter scopes the saved reports, score history and scheduled crawls to the selected domain. Copy the filtered page URL to reopen that view. `sonjoo report --list --format json` lists saved records and `sonjoo report <audit-id> --format json` reads one. The local API supports domain or status filtering and pagination.
+Leave **Save report to history** enabled in the dashboard, use the CLI with `--save`, or send `save: true` through the HTTP API. Open **Reports** to browse saved audits. The **Domain** filter scopes the saved reports, score history and scheduled crawls to the selected domain. Copy the filtered page URL to reopen that view. `sonjoo report --list --format json` lists saved records and `sonjoo report <audit-id> --format json` reads one. The local API supports domain or status filtering and pagination.
 
 When saving is disabled or automatic saving fails in the dashboard, export the result or use **Save report** while it is still retained. The result stays available for up to 15 minutes, until a new run starts, or until the server exits, whichever comes first. Keep the saved `auditId` for later access. To remove an audit, use the HTTP history API. Previously exported files and existing crawl schedules are independent of that record. [Report and compare commands](../../cli/commands/#report-and-compare) · [HTTP history routes](../../api/reference/#routes)
 
@@ -17,6 +17,8 @@ Open **Sites** and choose **Crawl profiles**. Enter the website address, then cr
 
 Open **New audit** and enter a website to load its default. Choose a different saved profile or **Application defaults** from **Crawl profile**. Change fields in **New audit** to override them for this run. This leaves the saved profile intact. The order is application defaults, the selected or default site profile, then your run-specific overrides. CLI and MCP configuration files keep their existing precedence.
 
+For linked pages, set **Crawl depth limit** to control how far the crawl follows links. In **Repair priorities**, choose a rule and set it to **Higher**, **Normal**, **Lower**, or **Hide from fix queue**. Hidden rules are listed separately in text reports and remain in Findings and structured evidence. Rule selection, scoring, and CI gates keep their own settings. A schedule bound to the profile uses its saved settings when it runs.
+
 Dashboard reports keep a copy of the options and configuration that ran. **Audit again** on a saved report with a settings snapshot offers **Recorded audit settings**, so it can reproduce the earlier scope even after a profile is edited or removed. New audit settings do not rewrite previous reports. [Profile and start-request API](../../api/reference/#crawl-profile-requests)
 
 ## Compare audit findings and score trends
@@ -25,7 +27,7 @@ Open a saved report and use **Compare audits** to choose another audit for the s
 
 Run `sonjoo compare example.com --json` for CLI comparisons. Use `--against <audit-id>` for a particular baseline or `--trend` for saved score history. The dashboard API also accepts an explicit `against` audit ID and can select a preceding completed same-domain audit when a baseline is omitted. Check runtime profile and version differences such as rules, rendering, limits or staging. The same issue can appear or disappear when the two runs cover different pages or measure different rules. [Report coverage](../dashboard-reports/#distinguish-crawl-results-from-rule-results) · [CI regression gating](../../guides/ci-gates/)
 
-Saved values remain tied to the scoring model recorded in `run.scoringVersion`. Compatible measured reports with comparable scope produce numeric deltas. Score history marks model boundaries, and scheduled comparisons require a compatible baseline. Older reports retain their recorded scores and findings. An estimate is unavailable when the archive lacks a recorded impact. [Scoring methodology](../../guides/scoring-methodology/)
+Saved values remain tied to `run.scoringVersion`. Compatible measured reports with comparable scope produce numeric deltas. Score history marks scoring model boundaries, and scheduled comparisons require a compatible baseline. Older reports retain their recorded scores and findings. An estimate is unavailable when the archive lacks a recorded impact. [Scoring methodology](../../guides/scoring-methodology/)
 
 ## Filter and compare crawl inventories
 

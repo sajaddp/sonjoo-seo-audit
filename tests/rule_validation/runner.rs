@@ -1,7 +1,7 @@
 use crate::{
     model::{
-        Case, Category, Input, Mode, Status, TlsFixture, TLS_KEY, TLS_LEAF, TLS_OTHER_IP_LEAF,
-        TLS_ROOT, TLS_UTC_LEAF,
+        Case, Category, Input, Mode, TlsFixture, TLS_KEY, TLS_LEAF, TLS_OTHER_IP_LEAF, TLS_ROOT,
+        TLS_UTC_LEAF,
     },
     network_support::{Response, Server},
     suite::{asset_path, command_version, input_for, inventory, write_report},
@@ -674,6 +674,162 @@ fn compare_at(
     }
 }
 
+fn expected_score(row: &Value) -> Option<f64> {
+    let status = row["status"].as_str()?;
+    let default = match status {
+        "pass" => 100.,
+        "warn" => 50.,
+        "fail" => 0.,
+        _ => return None,
+    };
+    static CONTRACT: OnceLock<Value> = OnceLock::new();
+    let contract = CONTRACT.get_or_init(|| {
+        serde_json::from_str(include_str!("../fixtures/scoring-outcome-policy.json"))
+            .expect("independent scoring verdict contract")
+    });
+    let id = row["ruleId"].as_str()?;
+    let evidence = &row["details"];
+    if let Some([good, poor]) = contract["labBounds"][id].as_array().map(Vec::as_slice) {
+        let value = evidence["value"].as_f64().filter(|x| *x >= 0.)?;
+        if evidence["synthetic"] == true {
+            return None;
+        }
+        let (good, poor) = (good.as_f64()?, poor.as_f64()?);
+        let score = if value <= poor {
+            100. - 50. * ((value - good) / (poor - good)).max(0.)
+        } else {
+            (100. - 50. * value / poor).max(0.)
+        };
+        return Some((score * 100.).round() / 100.);
+    }
+    let rendered = |name| match evidence[name].as_str() {
+        Some("pass") => Some(100.),
+        Some("fail") => Some(0.),
+        _ => None,
+    };
+    match id {
+        "a11y-color-contrast" | "a11y-touch-targets" | "a11y-link-text" => {
+            return rendered("renderedEvidence")
+        }
+        id if id.starts_with("a11y-axe-") => return rendered("renderedEvidence"),
+        "a11y-video-captions" => return rendered("observedCaptionAvailability"),
+        "a11y-aria-labels" => {
+            return evidence["unnamedAdditionalControls"].as_u64().map(|n| {
+                if n == 0 {
+                    100.
+                } else {
+                    0.
+                }
+            })
+        }
+        "a11y-landmark-regions" => {
+            return evidence["landmarks"]["main"]["count"].as_u64().map(|n| {
+                if n == 1 {
+                    100.
+                } else {
+                    90.
+                }
+            })
+        }
+        "content-date-agreement" => {
+            let sources = evidence["sources"].as_array()?;
+            let published = sources
+                .iter()
+                .find(|source| source["name"] == "schema datePublished")?;
+            let mut dates = sources
+                .iter()
+                .filter(|source| source["name"] == "time datetime")
+                .peekable();
+            dates.peek()?;
+            return Some(if dates.any(|date| date["year"] == published["year"]) {
+                100.
+            } else {
+                90.
+            });
+        }
+        "content-mime-type" => {
+            return if evidence.get("header").is_some_and(Value::is_null) {
+                Some(50.)
+            } else {
+                evidence["mimeType"]
+                    .as_str()
+                    .map(|_| if status == "fail" { 0. } else { 100. })
+            }
+        }
+        "crawl-sitemap-lastmod" => {
+            let invalid = ["futureDates", "invalidDates"].iter().any(|key| {
+                evidence[key]
+                    .as_array()
+                    .is_some_and(|dates| !dates.is_empty())
+            });
+            return Some(if invalid { 90. } else { 100. });
+        }
+        "security-csp-xss" => {
+            return evidence["critical"]
+                .as_array()
+                .map(|items| if items.is_empty() { 100. } else { 0. })
+                .or(Some(100.))
+        }
+        "mobile-horizontal-scroll" => {
+            return evidence["renderedOverflow"]
+                .as_bool()
+                .map(|x| if x { 0. } else { 100. })
+        }
+        "legal-cookie-consent" => {
+            return evidence["choiceControl"]
+                .as_bool()
+                .map(|x| if x { 100. } else { 0. })
+        }
+        "technical-404-page" => {
+            return match evidence["statusCode"].as_u64() {
+                Some(404 | 410) => Some(100.),
+                Some(200) => Some(0.),
+                Some(300..=399) => Some(90.),
+                _ => None,
+            }
+        }
+        "perf-render-blocking" => {
+            return evidence["blockingScripts"].as_array().map(|scripts| {
+                if scripts.is_empty() {
+                    100.
+                } else {
+                    90.
+                }
+            })
+        }
+        "links-orphan-pages" if evidence["inboundLinkCount"] == 1 => return Some(100.),
+        "links-whitespace-href" if status == "warn" => {
+            return Some(
+                if evidence["whitespaceOnlyCount"].as_u64().unwrap_or(0) > 0 {
+                    0.
+                } else {
+                    90.
+                },
+            )
+        }
+        "images-picture-element" if status == "warn" => return Some(100.),
+        "htmlval-missing-charset" if evidence["headerValue"].is_string() => return Some(100.),
+        "redirect-http-refresh" | "redirect-meta-refresh" if evidence["delay"].is_number() => {
+            return Some(90.)
+        }
+        _ => {}
+    }
+    if status == "warn" {
+        let listed = |kind| {
+            contract[kind]
+                .as_array()
+                .is_some_and(|ids| ids.iter().any(|entry| entry == id))
+        };
+        if listed("binaryWarnings") {
+            return Some(0.);
+        }
+        if listed("minorWarnings") {
+            return Some(90.);
+        }
+    }
+    Some(default)
+}
+
 fn assert_case(scenario: &Scenario<'_>, output: &Output) -> Value {
     let case = scenario.case;
     let expected = &case.expected;
@@ -696,6 +852,13 @@ fn assert_case(scenario: &Scenario<'_>, output: &Output) -> Value {
         ));
     }
     let actual = rows.first().copied().cloned().unwrap_or(Value::Null);
+    compare_at(
+        "report",
+        &output.report,
+        "/run/scoringVersion",
+        json!(11),
+        &mut diagnostics,
+    );
     if rows.len() == 1 {
         if actual["reason"] == "unsupported" {
             diagnostics.push("production returned unsupported".to_owned());
@@ -718,32 +881,38 @@ fn assert_case(scenario: &Scenario<'_>, output: &Output) -> Value {
         } else if !actual["reason"].is_null() {
             diagnostics.push(format!("unexpected reason {}", actual["reason"]));
         }
-        if actual["advisory"].as_bool().unwrap_or(false) != expected.advisory {
+        let role = actual["scoringRole"].as_str().unwrap_or_default();
+        let original_advisory = actual["advisory"] == true
+            || (role == "measured" && actual["details"]["originalAdvisory"] == true);
+        if original_advisory != expected.advisory {
             diagnostics.push(format!(
                 "expected advisory={}; observed {}",
                 expected.advisory, actual["advisory"]
             ));
         }
-        let score = match expected.status {
-            Status::Pass => Some(100),
-            Status::Warn => Some(50),
-            Status::Fail => Some(0),
-            Status::NotMeasured => None,
-        };
-        let role = actual["scoringRole"].as_str().unwrap_or_default();
-        if matches!(scenario.category, "eeat" | "geo") {
-            compare_at("result", &actual, "/weight", json!(0), &mut diagnostics);
-            compare_at("result", &actual, "/score", Value::Null, &mut diagnostics);
-            compare_at(
-                "result",
-                &actual,
-                "/scoringRole",
-                json!("advisory"),
-                &mut diagnostics,
-            );
-        } else if role == "measured" {
-            if let Some(score) = score {
-                compare_at("result", &actual, "/score", json!(score), &mut diagnostics);
+        if role == "measured" {
+            if let Some(score) = expected_score(&actual) {
+                let display = if score < 100. {
+                    (score.round() as u64).min(99)
+                } else {
+                    100
+                };
+                compare_at(
+                    "result",
+                    &actual,
+                    "/score",
+                    json!(display),
+                    &mut diagnostics,
+                );
+                if score.fract() != 0. {
+                    compare_at(
+                        "result",
+                        &actual,
+                        "/details/scoreExact",
+                        json!(score),
+                        &mut diagnostics,
+                    );
+                }
             } else {
                 diagnostics.push("a measured scoring result must have a verified status".into());
             }
@@ -1079,7 +1248,8 @@ mod assertion_tests {
                 "observed 2",
             ),
         ] {
-            output.report = json!({"categoryResults":[{"results":rows}]});
+            output.report =
+                json!({"run":{"scoringVersion":11},"categoryResults":[{"results":rows}]});
             let result = assert_case(&scenario, &output);
             assert_eq!(result["outcome"], outcome);
             assert!(

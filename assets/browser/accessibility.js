@@ -17,5 +17,7 @@
     version: axe.version,
     violations: report.violations.map(summarize),
     incomplete: report.incomplete.map(summarize),
+    passes: report.passes.map(({ id }) => id),
+    inapplicable: report.inapplicable.map(({ id }) => id),
   };
 })()

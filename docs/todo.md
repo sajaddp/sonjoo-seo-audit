@@ -19,60 +19,15 @@ ratings, feature counts or superficial parity.
 See the [current feature guide](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) for
 supported capabilities. Scientific validity, correct findings and reliable
 operation within supported limits guide future work. Reuse the shared Rust
-pipeline, SQLite, existing profiles and report interfaces.
-
-## P0 — Confirmed correctness defects (fix before the next release)
-
-The [v1.3.0 production benchmark](benchmark-results/current.md) reproduced
-the following defects in the published Linux x64 executable. Preserve the
-recorded findings and address their root causes before adding new features.
-
-- [ ] **Deterministic click-depth measurement.** Fix the `links-depth`
-  result changing with concurrent response completion order on an unchanged
-  link graph. The existing shortest-path calculation is overwritten by the
-  first-discovered queue depth when sitemap discovery is disabled. A
-  ten-page reproduction yields depth 4 (warning) or depth 6 (failure) for
-  the same target whose observed shortest path is four links. Separate
-  traversal scheduling depth from measured internal-link distance; use one
-  authoritative shortest-path calculation for equivalent graph evidence.
-  Check affected rule evidence, crawl inventory and architecture views,
-  including sitemap and rendered discovery, redirects, unreachable URLs,
-  resumed and partial crawls. Do not treat unknown paths as verified
-  excessive depth or alter severity thresholds to hide the defect.
-  Preserve crawl concurrency, resource limits and historical reports.
-  Convert the [focused reproducer](../scripts/benchmark_link_depth_order.py)
-  into a regression check that requires the correct result under both
-  response orders. See [benchmark evidence](benchmark-results/current.md#link-severity-reproducibility).
-- [ ] **Accurate saved MCP finding severities.** Fix saved `get_audit`
-  AI-readable reports assigning the worst per-rule severity to every
-  affected URL. In the verified 1,000-page case, `core-title-length`
-  contained one failure and 999 warnings, but saved text described all
-  1,000 as critical. The structured and retained results preserved the
-  distinction. Keep exact counts and representative evidence by recorded
-  severity in saved-report projections. Reuse shared reporting logic and
-  verify equivalent saved, retained, structured and textual outputs,
-  including other affected text-report consumers and mixed-severity,
-  unmeasured and advisory cases. Do not rewrite historical finding rows,
-  change scoring semantics or load an entire archive just to correct an
-  aggregate. Add focused regression tests.
-  See [MCP benchmark evidence](benchmark-results/current.md#mcp-audits-and-retrieval).
+pipeline, SQLite, existing profiles and report interfaces. Use the
+[audit-health methodology](SCORING.md) and [rule evidence matrix](SCORING_RULE_EVIDENCE.md)
+as acceptance references for changes to scoring, repair priorities, or
+coverage reporting.
 
 ## P1 — Core local audit capabilities (in order)
 
-- [ ] **Action-first repair priorities.** Extend the existing Fix queue and
-  report overview so independently verified, actionable findings remain
-  visible even when their SEO scoring weight is zero. Keep technical SEO
-  health, security, accessibility, performance and other diagnostic
-  priorities distinct from score impact. Rank actions by evidence quality,
-  actual severity, affected-page scope, dependencies and user-defined
-  objectives; use business metrics only when available and properly scoped.
-  Do not promote unverified observations to confirmed defects or fabricate
-  ranking, revenue, effort or score gains. Give users a concise default list
-  explaining what to fix first, why it matters, which URLs are affected and
-  how to validate the correction. Reuse existing findings, developer briefs,
-  scoped validation and reporting across interfaces.
 - [ ] **Evidence-backed shared-cause repair grouping.** Extend the existing
-  rule-level aggregation to group verified related findings by common
+  shared broken-destination action to group verified related findings by common
   template, component, resource, redirect target or other demonstrated
   repair cause. Show one actionable repair with its affected rules and URLs
   when a shared cause is supported; label suspected relationships as
@@ -80,19 +35,6 @@ recorded findings and address their root causes before adding new features.
   coincident symptoms with causation or sum overlapping estimated gains.
   Integrate these groups into the repair queue, developer briefs and
   agent-readable results without introducing a second scoring system.
-- [ ] **Bounded-memory text reporting.** Eliminate unnecessary full-report
-  materialization for saved Markdown, AI-readable text and CLI console
-  output. The v1.3.0 1,000-page benchmark measured approximately 953–964 MiB
-  of sampled peak RSS for outputs of only about 30–46 KiB. Reuse the
-  existing streaming SQLite/archive readers, bounded summaries and shared
-  report rendering paths. Preserve exact severity counts, recommendations,
-  ordering, output contracts, evidence limits and historical compatibility.
-  Inspect the saved MCP text path alongside the correctness fix above.
-  Compare representative 1,000- and 10,000-page saved-report workloads for
-  memory, CPU, elapsed time, scratch storage and semantic equivalence.
-  Complete this work before enabling larger interactive audit limits;
-  numerical improvement targets are not substitutes for correctness.
-  See [export measurements](benchmark-results/current.md#saved-report-exports).
 - [ ] **Unified crawl and audit page limits.** Align all supported linked
   crawl and audit entry points with the existing engine ceiling of 10,000
   pages: CLI crawl and audit flags, TOML configuration, Dashboard, HTTP API,
@@ -110,17 +52,6 @@ recorded findings and address their root causes before adding new features.
   saved and retained results, progress, cancellation and exports. Update
   all affected documentation and examples. Do not raise the engine ceiling
   or change the default crawl behavior.
-- [ ] **Crawl depth and orphan-page accuracy.** Add an optional maximum
-  link-following depth across the Dashboard, CLI, HTTP API, MCP, Rust library,
-  saved profiles and schedules. Define the entry depth as zero; distinguish
-  link distance from URL path depth and sitemap/import discovery. Honor the
-  shared crawl page-budget contract and preserve default behavior. Extend the existing orphan
-  candidate detection using sitemaps, supplied URL inventories and observed
-  links; distinguish zero known internal inlinks from an unreachable linked
-  group, deliberately excluded pages and incomplete evidence. Never claim
-  complete-site isolation from a partial crawl. Report the reason for excluded
-  or unmeasured URLs. See [crawlable links](https://developers.google.com/search/docs/crawling-indexing/links-crawlable)
-  and [sitemaps](https://developers.google.com/search/docs/crawling-indexing/sitemaps/overview).
 - [ ] **Advanced Custom Extraction.** Extend the existing CSS, XPath and regex
   extraction implementation to support up to 100 configurable extractors per
   profile, with bounded memory, CPU and temporary storage. Improve multiple

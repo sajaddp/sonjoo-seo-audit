@@ -23,6 +23,8 @@ sonjoo = { path = "../sonjoo-seo-audit" }
 
 ## Run an audit and read a finding
 
+For a linked crawl with a link-following limit, use `engine::audit_configured` with `AuditOptions::crawl` enabled and set `crawler.max_depth` in the configuration value. The entry has scheduling depth zero. The page budget and crawl policy still apply. [Crawl settings](../../cli/configuration/#look-up-crawler-link-and-output-settings)
+
 Save this file as `src/main.rs`.
 
 ```rust title="src/main.rs"

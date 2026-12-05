@@ -18,10 +18,13 @@ const scoreNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 
 const clamp = (number, low, high) => Math.min(high, Math.max(low, number));
 const percentage = (scale) => `${Math.round(scale * 100)}%`;
 
-function depthLabel(depth) {
-  if (depth === 0) return 'Depth 0 · Starting URLs';
-  return Number.isInteger(depth) ? `Depth ${depth}` : 'Depth unknown';
+function depthLabel(depth, observed) {
+  if (!observed) return Number.isInteger(depth) ? `Recorded crawl depth ${depth}` : 'Unknown recorded crawl depth';
+  if (depth === 0) return 'Starting URL';
+  return Number.isInteger(depth) ? `${depth} ${depth === 1 ? 'click' : 'clicks'}` : 'Unknown link distance';
 }
+
+const architectureDepth = (node) => Object.hasOwn(node, 'linkDistance') ? node.linkDistance : node.depth;
 
 function pathLabel(url) {
   try {
@@ -65,7 +68,7 @@ function addLane(layout, label, nodes, start, options = {}) {
   return columns * column;
 }
 
-// Position recorded URLs. In hierarchy mode, only measured crawl depth determines columns.
+// In hierarchy mode, group by observed distance or the scheduling depth of an older report.
 export function architectureLayout(mode, nodes, edges, focusUrl) {
   const layout = { points: new Map(), lanes: [] };
   if (mode === 'network' && nodes.some((node) => node.url === focusUrl)) {
@@ -96,15 +99,17 @@ export function architectureLayout(mode, nodes, edges, focusUrl) {
     addLane(layout, 'Links from the selected URL', right, x + column);
     addLane(layout, 'Other matching URLs', other, margin, { offset: header + Math.max(2, rows) * spacing });
   } else {
+    const observed = nodes.some((node) => Object.hasOwn(node, 'linkDistance'));
     const groups = new Map();
     for (const node of nodes) {
-      const depth = Number.isInteger(node.depth) ? node.depth : Infinity;
+      const value = architectureDepth(node);
+      const depth = Number.isInteger(value) ? value : Infinity;
       if (!groups.has(depth)) groups.set(depth, []);
       groups.get(depth).push(node);
     }
     let start = margin;
     for (const depth of [...groups.keys()].sort((first, second) => first - second)) {
-      start += addLane(layout, depthLabel(depth), groups.get(depth), start);
+      start += addLane(layout, depthLabel(depth, observed), groups.get(depth), start);
     }
   }
   const last = [...layout.points.values()];
@@ -318,7 +323,7 @@ export function createArchitectureGraph({ onSelect }) {
       const displayed = node.displayUrl || node.url;
       const label = pathLabel(displayed);
       const score = Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/100` : null;
-      const description = `Inspect ${displayed}, ${evidence.text}, ${depthLabel(node.depth)}${score ? `, internal link score ${score}` : ''}`;
+      const description = `Inspect ${displayed}, ${evidence.text}, ${depthLabel(architectureDepth(node), Object.hasOwn(node, 'linkDistance'))}${score ? `, internal link score ${score}` : ''}`;
       const button = el('button', { type: 'button', class: 'architecture-map-node', 'aria-description': description,
         title: displayed, dataset: { architectureUrl: node.url, tone: evidence.tone } },
       el('span', { class: 'architecture-node-path' }, label),

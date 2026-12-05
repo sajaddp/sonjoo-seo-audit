@@ -54,7 +54,7 @@ try {
     return path;
   }
 
-  function advisoryWorkbook(path) {
+  function issueWorkbook(path) {
     const parse = `
 from sys import argv
 from zipfile import ZipFile
@@ -65,7 +65,7 @@ ns = {'x': 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'}
 with ZipFile(argv[1]) as archive:
     sheet = ET.fromstring(archive.read('xl/worksheets/sheet2.xml'))
     rows = sheet.findall('x:sheetData/x:row', ns)
-    print(json.dumps([[cell.findtext('x:is/x:t', '', ns) for cell in row] for row in rows]))
+    print(json.dumps([[cell.findtext('x:is/x:t', cell.findtext('x:v', '', ns), ns) for cell in row] for row in rows]))
 `;
     return JSON.parse(execFileSync(python, ['-c', parse, path], { encoding: 'utf8' }));
   }
@@ -125,16 +125,42 @@ with ZipFile(argv[1]) as archive:
   const brokenReference = new URL('/answers/plan', target).href;
   for (const save of [true, false]) {
     const source = await audit(save, [found, brokenReference], ['geo']);
-    await page.goto(base + source + '#finding-geo-llms-txt');
+    const format = save ? 'saved' : 'retained';
+    await page.goto(base + source + '#finding-geo-ai-bot-access');
     await main.getByText('Export evidence', { exact: true }).press('Enter');
     assert.equal(await main.getByText('Export issue', { exact: true }).count(), 0);
-    const name = save ? 'advisory-saved' : 'advisory-retained';
+    const name = `advisory-${format}`;
     const workbook = await download(main.getByRole('link', { name: 'Evidence Excel workbook', exact: true }), name, 'xlsx');
-    const [headers, ...records] = advisoryWorkbook(workbook);
+    const [headers, ...records] = issueWorkbook(workbook);
     assert.deepEqual(headers.slice(0, 5), ['Recorded URL', 'Outcome', 'Recorded status', 'Recorded observation', 'Guidance']);
     assert.deepEqual(records.map(([url, outcome, status]) => [url, outcome, status]).sort(),
       [[brokenReference, 'Advisory', 'warn'], [found, 'Advisory', 'pass']].sort());
     await download(main.getByRole('link', { name: 'Evidence PDF', exact: true }), name, 'pdf');
+
+    const response = await page.request.get(base + '/api' + source + '/rules/geo-llms-txt/pages');
+    assert(response.ok(), await response.text());
+    const { total, pages } = await response.json();
+    assert.equal(total, 2);
+    const byUrl = new Map(pages.map((row) => [row.pageUrl, row]));
+    const optional = byUrl.get(found);
+    assert.equal(optional?.status, 'pass');
+    assert.equal(optional.scoringRole, 'not-applicable');
+    assert.equal(optional.score, null);
+    assert.equal(optional.details.direct.state, 'title-detected');
+    const broken = byUrl.get(brokenReference);
+    assert.equal(broken?.status, 'warn');
+    assert.equal(broken.scoringRole, 'measured');
+    assert.equal(broken.score, 90);
+    assert.equal(broken.details.originalAdvisory, true);
+    assert(broken.details.references.some(({ state }) => state === 'missing'));
+
+    await page.goto(base + source + '#finding-geo-llms-txt');
+    await main.getByText('Export issue', { exact: true }).press('Enter');
+    assert.equal(await main.getByText('Export evidence', { exact: true }).count(), 0);
+    const scored = await download(main.getByRole('link', { name: 'Issue Excel workbook', exact: true }), `authored-reference-${format}`, 'xlsx');
+    const [scoredHeaders, ...scoredRecords] = issueWorkbook(scored);
+    assert.deepEqual(scoredHeaders.slice(0, 5), ['Affected URL', 'Outcome', 'Score', 'Recorded observation', 'Recommended fix']);
+    assert.deepEqual(scoredRecords.map((record) => record.slice(0, 3)), [[brokenReference, 'warn', '90']]);
   }
   console.log('Playwright verified report, branded PDF, scored issues, advisory evidence, filtered inventory and retained exports.');
 } finally {

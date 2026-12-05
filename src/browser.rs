@@ -1035,7 +1035,13 @@ impl BrowserSession {
         let mut result = capture(&self.endpoint, url, fetcher, options, cancel.clone(), false)?;
         if options.mobile {
             match capture(&self.endpoint, url, fetcher, options, cancel.clone(), true) {
-                Ok(m) => result.mobile_html = Some(m.html),
+                Ok(mut m) => {
+                    result.mobile_html = Some(m.html);
+                    if let Some(layout) = m.probes.as_object_mut().and_then(|p| p.remove("layout"))
+                    {
+                        result.probes["mobileLayout"] = layout;
+                    }
+                }
                 Err(e) => {
                     cancelled(&cancel)?;
                     result.diagnostics["mobileRenderError"] =
@@ -1253,7 +1259,37 @@ fn capture(
                 html: (document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '')
                     + document.documentElement.outerHTML,
                 documentUrl: location.href,
-                documentBaseUrl: document.baseURI
+                documentBaseUrl: document.baseURI,
+                layout: (() => {
+                    const root = document.scrollingElement;
+                    if (!root || !root.clientWidth) return null;
+                    const hidden = element => element && ['hidden', 'clip'].includes(getComputedStyle(element).overflowX);
+                    return { viewportWidth: root.clientWidth, documentWidth: root.scrollWidth,
+                        clipped: hidden(root) || hidden(document.body) };
+                })(),
+                captionAudio: (() => {
+                    let checked = 0, missing = 0, unknown = 0;
+                    for (const video of document.querySelectorAll('video')) {
+                        if (!video.isConnected || video.closest('[hidden],[inert],[aria-hidden=true i]')) continue;
+                        if (video.muted || video.volume === 0 || !video.webkitAudioDecodedByteCount) {
+                            unknown++;
+                            continue;
+                        }
+                        const tracks = [...video.textTracks];
+                        if (tracks.some(track => track.kind === 'captions'
+                            && Array.from(track.cues || []).some(cue => cue.text?.trim()))) {
+                            checked++;
+                        } else if (tracks.some(track => ['captions', 'subtitles'].includes(track.kind))
+                            || video.hasAttribute('aria-describedby')
+                            || video.parentElement?.querySelector('a[href*=transcript i],figcaption')) {
+                            unknown++;
+                        } else {
+                            checked++;
+                            missing++;
+                        }
+                    }
+                    return { checked, missing, unknown };
+                })()
             })",
             false,
         )?;
@@ -1277,7 +1313,15 @@ fn capture(
             cwv["inpSynthetic"] = json!(true)
         }
         let mut probes = json!({});
-        if !mobile {
+        if mobile {
+            if !snapshot["layout"].is_null() {
+                let mut layout = snapshot["layout"].take();
+                layout["documentUrl"] = c.diagnostics["documentUrl"].clone();
+                layout["documentStatus"] = json!(c.status);
+                probes["layout"] = layout;
+            }
+        } else {
+            probes["captionAudio"] = snapshot["captionAudio"].take();
             if let Ok(images) = c.eval(include_str!("../assets/browser/images.js"), false) {
                 probes["imageSizing"] = images
             }

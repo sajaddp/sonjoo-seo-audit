@@ -183,6 +183,18 @@
 .profile-toggles { display: flex; flex-wrap: wrap; gap: 0 16px; }
 .profile-toggles .run-toggle, .profile-category-list .run-toggle { margin: 0; }
 .profile-section p { margin: 0; }
+.profile-priorities { display: grid; margin: 0; padding: 0; list-style: none; }
+.profile-priorities li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.profile-priorities[hidden] { display: none; }
+.profile-section select { min-width: 0; text-overflow: ellipsis; }
 .profile-category-menu > summary { min-height: 36px; cursor: pointer; }
 .profile-category-menu[open] > summary { margin-block-end: 7px; }
 .schedule-profile-field { max-width: 34rem; margin-block-start: 12px; }
@@ -219,7 +231,7 @@
   .lib-archive-table .lib-primary-cell { width: auto; min-width: 0; }
   .lib-archive-table :is(th, td):nth-child(2) { width: 5.5rem; white-space: normal; }
   .lib-archive-table :is(th, td):nth-child(3) { width: 4.65rem; text-align: end; padding-inline-end: 12px; }
-  .lib-archive-table td:nth-child(3) .lib-meta { white-space: normal; }
+  .lib-archive-table td:nth-child(3) { white-space: normal; overflow-wrap: anywhere; }
   .lib-archive-table :is(th, td):nth-child(n+4), .lib-archive-table .lib-site-icon { display: none; }
   .lib-archive-table time { font-size: .79rem; }
   .lib-archive-compact { display: block; margin-block-start: 4px; }

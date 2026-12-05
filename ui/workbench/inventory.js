@@ -27,7 +27,7 @@ const columns = [
   { key: 'responseTimeMs', label: 'Response time', width: 140, unit: 'ms' },
   { key: 'sources', label: 'Discovery source', width: 190 },
   { key: 'measurement', label: 'Discovery measurement', width: 215 },
-  { key: 'depth', label: 'Depth', width: 88, unit: 'count' },
+  { key: 'depth', label: 'Crawl scheduling depth', width: 162, unit: 'count' },
   { key: 'inlinkCount', label: 'Inlinks', width: 100, unit: 'count' },
   { key: 'internalOutlinkCount', label: 'Internal outlinks', width: 148, unit: 'count' },
   { key: 'externalOutlinkCount', label: 'External outlinks', width: 148, unit: 'count' },

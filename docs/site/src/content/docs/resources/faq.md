@@ -33,6 +33,10 @@ Pass the existing crawl ID to `sonjoo crawl --resume`. Keep the original crawl o
 
 An unmeasured check lacks the evidence to determine an outcome, so treat its reason as part of the result. Examples include a missing render or a failed fetch. [Findings and coverage](/sonjoo-seo-audit/guides/reports-and-coverage/)
 
+## Why is my audit score unavailable?
+
+**No score** means there were no usable scoring measurements. **Insufficient evidence** means a provisional score exists but its range is too wide to headline. [Understand score reliability](/sonjoo-seo-audit/guides/reports-and-coverage/#understand-score-reliability)
+
 ## Does Sonjoo measure rankings or AI citations?
 
 Sonjoo measures local audit evidence such as crawler access and visible answer passages. Check live rankings, indexing, and AI citations in the relevant service. [Interpret AEO and GEO results](/sonjoo-seo-audit/resources/best-practices/#interpret-aeo-and-geo-results)

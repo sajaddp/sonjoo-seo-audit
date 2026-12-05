@@ -94,6 +94,10 @@ export function scoringModelLabel(version) {
   return Number.isInteger(version) && version > 0 ? `Scoring model v${version}` : 'Scoring model unrecorded';
 }
 
+export function scoreHeadlineWithheld(report) {
+  return report?.scoreHeadlineAvailable === false;
+}
+
 export function latestModelHistory(points) {
   const latest = points.at(-1);
   const boundary = points.findLastIndex((point) => differentScoringModel(point, latest)
@@ -114,6 +118,18 @@ export function safeAddress(value) {
     // Older reports may contain relative or malformed addresses.
   }
   return null;
+}
+
+export const crawlReachability = {
+  reachable: 'Observed path from the starting URL',
+  'unreachable-linked': 'Linked, but no observed path from the starting URL',
+  'orphan-candidate': 'Orphan candidate',
+  excluded: 'Excluded from crawl or indexing',
+  unknown: 'Unknown from this audit',
+};
+
+export function recordedCrawlDepth(row) {
+  return Object.hasOwn(row, 'crawlDepth') ? row.crawlDepth : row.depth;
 }
 
 export function domainTrendPath(domain, limit) {

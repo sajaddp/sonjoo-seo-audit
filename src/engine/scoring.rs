@@ -1,26 +1,41 @@
-//! Weighted audit scoring over independent, applicable constructs.
-use super::scoring_policy::{policy, Observation, Policy};
+//! Model 11 scores applicable, measured audit-health evidence by category.
+use super::scoring_policy::{Observation, Policy};
 use super::{google_directives, robots_allowed, AuditOptions, RuleDefinition};
 use crate::context::Context;
+use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::LazyLock;
 
-const PASS: u64 = 2;
+const PASS: u64 = 10_000;
+const ENTRY_CEILING: u64 = 49;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Blocker {
     Noindex,
     Robots,
     Http,
+    EmptyHtml,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+impl Blocker {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Noindex => "noindex",
+            Self::Robots => "robots",
+            Self::Http => "httpStatus",
+            Self::EmptyHtml => "emptyHtml",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Access {
-    Observed,
-    Blocked(Blocker),
+    Excluded,
     Unmeasured,
     Unknown,
-    Excluded,
+    Observed,
+    Blocked(Blocker),
 }
 
 #[derive(Default)]
@@ -49,21 +64,19 @@ fn vote(groups: &mut Constructs, policy: Policy, rule: &'static str, observation
         }
     };
     match observation {
-        Observation::Neutral => {
-            outcome.value.get_or_insert(PASS);
-        }
         Observation::Measured(value) => {
             outcome.value = Some(outcome.value.map_or(value, |previous| previous.min(value)));
         }
         Observation::Unmeasured | Observation::UnknownApplicability => outcome.unresolved = true,
-        Observation::NotApplicable => {}
+        Observation::NotApplicable | Observation::Diagnostic => {}
     }
 }
 
 #[derive(Default, Clone, Copy)]
 struct Weighted {
-    known: u64,
-    possible: u64,
+    units: u64,
+    lower: u64,
+    upper: u64,
     measured_weight: u64,
     assessed_weight: u64,
     unresolved: u64,
@@ -73,79 +86,134 @@ impl Weighted {
     fn record(&mut self, weight: u64, observation: Option<u64>, unresolved: bool) {
         self.assessed_weight += weight;
         let upper = observation.unwrap_or(PASS);
-        self.possible += weight * upper;
-        if unresolved && upper != 0 {
+        self.upper += weight * upper;
+        if unresolved {
             self.unresolved += 1;
         } else {
+            self.lower += weight * upper;
+        }
+        if let Some(value) = observation {
             self.measured_weight += weight;
-            self.known += weight * upper;
+            self.units += weight * value;
         }
     }
 
     fn score(self) -> Option<f64> {
-        points(self.known, self.measured_weight)
+        points(self.units, self.measured_weight)
     }
 
     fn bounds(self) -> (f64, f64) {
         (
-            points(self.known, self.assessed_weight).unwrap_or(0.),
-            points(self.possible, self.assessed_weight).unwrap_or(100.),
+            points(self.lower, self.assessed_weight).unwrap_or(0.),
+            points(self.upper, self.assessed_weight).unwrap_or(100.),
         )
     }
 }
 
 fn points(units: u64, weight: u64) -> Option<f64> {
-    (weight != 0).then(|| (100. / PASS as f64) * units as f64 / weight as f64)
+    (weight != 0).then(|| units as f64 / (100. * weight as f64))
 }
 
-fn established(status: &Value) -> Option<u64> {
-    match status.as_str()? {
-        "pass" => Some(PASS),
-        "warn" => Some(1),
-        "fail" => Some(0),
-        _ => None,
+fn display_score(score: f64) -> u64 {
+    // Reserve a displayed 100 for an exact 100; rounding must not erase a defect.
+    if score < 100. {
+        (score.round() as u64).min(99)
+    } else {
+        100
     }
 }
 
-#[derive(Default, Clone)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Measured,
+    Diagnostic,
+    Advisory,
+    Unmeasured,
+    NotApplicable,
+    UnknownApplicability,
+}
+
+impl Role {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Measured => "measured",
+            Self::Diagnostic => "diagnostic",
+            Self::Advisory => "advisory",
+            Self::Unmeasured => "unmeasured",
+            Self::NotApplicable => "not-applicable",
+            Self::UnknownApplicability => "unknown-applicability",
+        }
+    }
+}
+
+#[derive(Default, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Counts {
-    passed: u64,
-    warned: u64,
-    failed: u64,
-    unmeasured: u64,
-    advisory: u64,
-    diagnostic: u64,
+    pass: u64,
+    warn: u64,
+    fail: u64,
+    not_measured: u64,
 }
 
 impl Counts {
     fn record(&mut self, row: &Value) {
-        if row["status"] == "not-measured" {
-            self.unmeasured += 1;
-        } else if row["advisory"] == true {
-            self.advisory += 1;
-        } else if row["weight"].as_u64().unwrap_or(0) == 0 {
-            self.diagnostic += 1;
-        } else {
-            match established(&row["status"]) {
-                Some(PASS) => self.passed += 1,
-                Some(1) => self.warned += 1,
-                Some(0) => self.failed += 1,
-                _ => self.unmeasured += 1,
-            }
+        match row["status"].as_str() {
+            Some("pass") => self.pass += 1,
+            Some("warn") => self.warn += 1,
+            Some("fail") => self.fail += 1,
+            _ => self.not_measured += 1,
         }
     }
 
-    fn report(&self, id: &str, weighted: Weighted, rows: Option<Vec<Value>>) -> Value {
+    fn outcomes(self) -> u64 {
+        self.pass + self.warn + self.fail
+    }
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Outcomes {
+    measured: Counts,
+    diagnostic: Counts,
+    advisory: Counts,
+    unmeasured: Counts,
+    not_applicable: Counts,
+    unknown_applicability: Counts,
+}
+
+impl Outcomes {
+    fn record(&mut self, role: Role, row: &Value) {
+        let counts = match role {
+            Role::Measured => &mut self.measured,
+            Role::Diagnostic => &mut self.diagnostic,
+            Role::Advisory => &mut self.advisory,
+            Role::Unmeasured => &mut self.unmeasured,
+            Role::NotApplicable => &mut self.not_applicable,
+            Role::UnknownApplicability => &mut self.unknown_applicability,
+        };
+        counts.record(row);
+    }
+
+    fn report(&self, id: &str, weighted: CategoryScore, rows: Option<Vec<Value>>) -> Value {
+        let exact = weighted.score();
         let mut result = json!({
-            "categoryId":id, "score": weighted.score().map(|value| value.round() as u64),
-            "passCount":self.passed,"warnCount":self.warned,"failCount":self.failed,
-            "notMeasuredCount":self.unmeasured,
+            "categoryId": id, "score": exact.map(display_score), "scoreExact": exact,
+            "scoreState": match exact {
+                None => "unavailable",
+                Some(_) if weighted.unresolved > 0 => "incomplete",
+                Some(_) => "measured",
+            },
+            "passCount":self.measured.pass, "warnCount":self.measured.warn, "failCount":self.measured.fail,
+            "notMeasuredCount":self.measured.not_measured + self.advisory.not_measured
+                + self.diagnostic.not_measured + self.not_applicable.not_measured
+                + self.unknown_applicability.not_measured + self.unmeasured.not_measured,
+            "outcomes": self,
         });
-        if self.advisory != 0 {
-            result["advisoryCount"] = json!(self.advisory);
+        if self.advisory.outcomes() != 0 {
+            result["advisoryCount"] = json!(self.advisory.outcomes());
         }
-        if self.diagnostic != 0 {
-            result["diagnosticCount"] = json!(self.diagnostic);
+        if self.diagnostic.outcomes() != 0 {
+            result["diagnosticCount"] = json!(self.diagnostic.outcomes());
         }
         if weighted.assessed_weight != 0 {
             result["scoreCoverage"] = json!({
@@ -161,26 +229,101 @@ impl Counts {
 }
 
 #[derive(Default)]
-struct Category {
-    counts: Counts,
-    weighted: Weighted,
+struct Criterion {
+    weight: u64,
+    population: Weighted,
     marginal_units: HashMap<&'static str, u64>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct CategoryScore {
+    mean_sum: f64,
+    lower_sum: f64,
+    upper_sum: f64,
+    measured_weight: u64,
+    assessed_weight: u64,
+    unresolved: u64,
+    measured_observations: u64,
+    applicable_observations: u64,
+}
+
+impl CategoryScore {
+    fn score(self) -> Option<f64> {
+        (self.measured_weight > 0).then(|| self.mean_sum / self.measured_weight as f64)
+    }
+
+    fn bounds(self) -> (f64, f64) {
+        (
+            self.lower_sum / self.assessed_weight as f64,
+            self.upper_sum / self.assessed_weight as f64,
+        )
+    }
+}
+
+#[derive(Default)]
+struct Category {
+    outcomes: Outcomes,
+    criteria: BTreeMap<&'static str, Criterion>,
+}
+
+impl Category {
+    fn score(&self) -> CategoryScore {
+        let mut result = CategoryScore::default();
+        for criterion in self.criteria.values() {
+            let population = criterion.population;
+            let weight = criterion.weight;
+            result.assessed_weight += weight;
+            result.unresolved += population.unresolved;
+            result.measured_observations += population.measured_weight;
+            result.applicable_observations += population.assessed_weight;
+            if let Some(score) = population.score() {
+                result.measured_weight += weight;
+                result.mean_sum += weight as f64 * score;
+            }
+            let (low, high) = population.bounds();
+            result.lower_sum += weight as f64 * low;
+            result.upper_sum += weight as f64 * high;
+        }
+        result
+    }
+}
+
+fn nominal_criterion_weight(id: &str) -> u64 {
+    static WEIGHTS: LazyLock<BTreeMap<&'static str, u64>> = LazyLock::new(|| {
+        let mut distinct = HashSet::new();
+        let mut weights = BTreeMap::new();
+        for rule in super::rule_definitions() {
+            if let Some(policy) = rule.scoring {
+                if distinct.insert((policy.category, policy.component)) {
+                    *weights.entry(policy.category).or_default() += policy.weight;
+                }
+            }
+        }
+        weights
+    });
+    WEIGHTS.get(id).copied().unwrap_or_default()
 }
 
 #[derive(Default)]
 struct AccessCounts {
     observed: u64,
-    blocked: [u64; 3],
+    blocked: [u64; 4],
     unmeasured: u64,
     unknown: u64,
     excluded: u64,
+    entry_blocker: Option<Blocker>,
 }
 
 impl AccessCounts {
-    fn record(&mut self, access: Access) {
+    fn record(&mut self, access: Access, entry: bool) {
         match access {
             Access::Observed => self.observed += 1,
-            Access::Blocked(blocker) => self.blocked[blocker as usize] += 1,
+            Access::Blocked(blocker) => {
+                self.blocked[blocker as usize] += 1;
+                if entry {
+                    self.entry_blocker = Some(blocker);
+                }
+            }
             Access::Unmeasured => self.unmeasured += 1,
             Access::Unknown => self.unknown += 1,
             Access::Excluded => self.excluded += 1,
@@ -188,37 +331,72 @@ impl AccessCounts {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct PageScope {
+    document: bool,
+    search_representation: bool,
+    delivery_blocked: bool,
+    rendered: bool,
+    mobile_rendered: bool,
+    site: usize,
+}
+
 pub(super) struct AuditScore {
     categories: BTreeMap<&'static str, Category>,
     page: Constructs,
-    site: Constructs,
+    sites: Vec<Constructs>,
+    origins: HashMap<url::Origin, usize>,
     access: AccessCounts,
-    foundation: bool,
+    entry_url: String,
     scoring_selected: bool,
+    restricted_selection: bool,
+    crawl_scope_limited: bool,
+    browser_requested: bool,
+    mobile_requested: bool,
+    crawl_requested: bool,
     rendered_title_selected: bool,
-    measured_a_construct: bool,
+    rendered_description_selected: bool,
+    rendered_heading_selected: bool,
 }
 
+const ACCESS_RULES: [&str; 4] = [
+    "technical-server-error",
+    "technical-4xx-non-404",
+    "technical-empty-html",
+    "core-robots-meta",
+];
+
 impl AuditScore {
-    pub(super) fn new(rules: &[&RuleDefinition], options: &AuditOptions) -> Self {
-        let selected = |id| rules.iter().any(|rule| rule.id == id);
-        let foundation = [
-            "technical-server-error",
-            "technical-4xx-non-404",
-            "technical-empty-html",
-            "core-robots-meta",
-        ]
-        .into_iter()
-        .any(selected);
+    pub(super) fn new(
+        rules: &[&RuleDefinition],
+        options: &AuditOptions,
+        entry_url: String,
+    ) -> Self {
+        let selected = rules.iter().map(|rule| rule.id).collect::<HashSet<_>>();
+        let foundation = ACCESS_RULES.into_iter().any(|rule| selected.contains(rule));
+        let scoring_selected = foundation || rules.iter().any(|rule| rule.contributes_to_score());
+        let restricted_selection = super::rule_definitions().iter().any(|rule| {
+            (rule.contributes_to_score() || ACCESS_RULES.contains(&rule.id))
+                && (!rule.requires_render || options.measure_cwv)
+                && !selected.contains(rule.id)
+        });
         Self {
             categories: BTreeMap::new(),
             page: Constructs::new(),
-            site: Constructs::new(),
+            sites: vec![],
+            origins: HashMap::new(),
             access: AccessCounts::default(),
-            foundation,
-            scoring_selected: foundation || rules.iter().any(|rule| rule.contributes_to_score()),
-            rendered_title_selected: options.measure_cwv && selected("js-rendered-title"),
-            measured_a_construct: false,
+            entry_url,
+            scoring_selected,
+            restricted_selection,
+            crawl_scope_limited: false,
+            browser_requested: options.measure_cwv,
+            mobile_requested: options.measure_cwv && options.mobile && !options.crawl,
+            crawl_requested: options.crawl,
+            rendered_title_selected: options.measure_cwv && selected.contains("js-rendered-title"),
+            rendered_description_selected: options.measure_cwv
+                && selected.contains("js-rendered-description"),
+            rendered_heading_selected: options.measure_cwv && selected.contains("js-rendered-h1"),
         }
     }
 
@@ -226,91 +404,163 @@ impl AuditScore {
         &mut self,
         context: &Context,
         options: &AuditOptions,
+        trusted_render: bool,
         rendered_block: bool,
-    ) -> bool {
-        let access = eligibility(context, options, self.foundation, rendered_block);
-        self.access.record(access);
-        matches!(access, Access::Observed | Access::Unmeasured)
-            && context.status == 200
+    ) -> PageScope {
+        let entry = options.seed_urls.is_empty() && context.url.as_str() == self.entry_url;
+        let access = eligibility(context, options, entry, trusted_render, rendered_block);
+        self.access.record(access, entry);
+        let site = *self
+            .origins
+            .entry(context.document_url().origin())
+            .or_insert_with(|| {
+                self.sites.push(Constructs::new());
+                self.sites.len() - 1
+            });
+        let document = (200..300).contains(&context.status)
             && !context.html.trim().is_empty()
+            && is_html_representation(context);
+        PageScope {
+            document,
+            // A confirmed blocker is scored via access. Keeping independent
+            // representation checks here prevents that blocker diluting defects.
+            search_representation: document && access != Access::Excluded,
+            delivery_blocked: access == Access::Blocked(Blocker::Http),
+            rendered: trusted_render,
+            mobile_rendered: self.mobile_requested && context.trusted_mobile_layout().is_some(),
+            site,
+        }
     }
 
-    pub(super) fn record(&mut self, rule: &RuleDefinition, row: &mut Value, page_applicable: bool) {
+    pub(super) fn record(&mut self, rule: &RuleDefinition, row: &mut Value, page: PageScope) {
         let mut weight = 0;
         let mut score = None;
-        let role = if let Some(policy) = policy(rule.id).filter(|_| row["advisory"] != true) {
-            let observation = if page_applicable || policy.site_wide {
-                policy.observation(row, self.rendered_title_selected)
-            } else {
+        let role = if let Some(policy) = rule.scoring {
+            let observation = if page.delivery_blocked && rule.id == "redirect-broken" {
+                // The same terminal response already contributes to the public
+                // delivery blocker prevalence. Keep its exact redirect evidence.
+                Observation::Diagnostic
+            } else if !page.document && !(policy.site_wide || policy.redirect()) {
                 Observation::NotApplicable
+            } else if (rule.requires_render && self.browser_requested && !page.rendered)
+                || (self.mobile_requested
+                    && rule.id.starts_with("mobile-parity-")
+                    && !page.mobile_rendered)
+            {
+                Observation::Unmeasured
+            } else {
+                policy.observation(
+                    row,
+                    super::scoring_policy::Scope {
+                        search_representation: page.search_representation,
+                        browser_requested: self.browser_requested,
+                        mobile_requested: self.mobile_requested,
+                        crawl_requested: self.crawl_requested,
+                        rendered_title_selected: page.rendered && self.rendered_title_selected,
+                        rendered_description_selected: page.rendered
+                            && self.rendered_description_selected,
+                        rendered_heading_selected: page.rendered && self.rendered_heading_selected,
+                    },
+                )
             };
-            if !matches!(observation, Observation::NotApplicable) {
+            if !matches!(
+                observation,
+                Observation::NotApplicable | Observation::Diagnostic
+            ) {
                 let groups = if policy.site_wide {
-                    &mut self.site
+                    &mut self.sites[page.site]
                 } else {
                     &mut self.page
                 };
                 vote(groups, policy, rule.id, observation);
             }
             match observation {
-                Observation::Measured(_) => {
-                    self.measured_a_construct = true;
-                    // A conditional declaration can be absent while the enclosing
-                    // construct is established. That observation has no row score.
-                    if let Some(raw) = established(&row["status"]) {
-                        weight = policy.weight;
-                        score = Some(50 * raw);
-                        "measured"
-                    } else {
-                        "not-applicable"
+                Observation::Measured(value) => {
+                    debug_assert!(value <= PASS, "scored observation outside [0, 100]");
+                    weight = policy.weight;
+                    let exact = points(value, 1).expect("one observation");
+                    score = Some(display_score(exact));
+                    if value % 100 != 0 {
+                        row["details"]["scoreExact"] = json!(exact);
                     }
+                    if row["advisory"] == true {
+                        row["details"]["originalAdvisory"] = json!(true);
+                        row.as_object_mut().expect("rule result").remove("advisory");
+                    }
+                    Role::Measured
                 }
-                Observation::Unmeasured => "unmeasured",
-                Observation::UnknownApplicability => "unknown-applicability",
-                Observation::NotApplicable | Observation::Neutral => "not-applicable",
+                Observation::Unmeasured => Role::Unmeasured,
+                Observation::UnknownApplicability => Role::UnknownApplicability,
+                Observation::NotApplicable => Role::NotApplicable,
+                Observation::Diagnostic => Role::Diagnostic,
             }
         } else if row["advisory"] == true {
-            "advisory"
+            Role::Advisory
+        } else if row["status"] == "not-measured" {
+            match row["reason"].as_str() {
+                Some("not-applicable" | "needs-crawl" | "needs-render") => Role::NotApplicable,
+                Some("unknown-applicability") => Role::UnknownApplicability,
+                // These lab lanes are diagnostic even when a sample is invalid,
+                // missing or synthetic. Raw status still records its availability.
+                Some("could-not-verify" | "synthetic-only") if rule.id.starts_with("cwv-") => {
+                    Role::Diagnostic
+                }
+                _ => Role::Unmeasured,
+            }
         } else {
-            "diagnostic"
+            Role::Diagnostic
         };
-        if row["status"] == "pass" && matches!(role, "unmeasured" | "unknown-applicability") {
-            row["status"] = json!("not-measured");
-            row["reason"] = json!(if role == "unknown-applicability" {
-                "unknown-applicability"
-            } else {
-                "could-not-verify"
-            });
-            row["message"] = json!("The captured evidence does not establish a conclusive result");
-        }
         row["weight"] = json!(weight);
         row["score"] = json!(score);
-        row["scoringRole"] = json!(role);
+        row["scoringRole"] = json!(role.name());
         self.categories
             .entry(rule.category)
             .or_default()
-            .counts
-            .record(row);
+            .outcomes
+            .record(role, row);
+    }
+
+    pub(super) fn record_redirect(&mut self, rule: &RuleDefinition, row: &mut Value) {
+        self.record(
+            rule,
+            row,
+            PageScope {
+                document: false,
+                search_representation: false,
+                delivery_blocked: false,
+                rendered: false,
+                mobile_rendered: false,
+                site: 0,
+            },
+        );
     }
 
     pub(super) fn end_page(&mut self) {
-        for (_, group) in self.page.drain() {
+        for group in self
+            .page
+            .values_mut()
+            .filter(|group| !group.votes.is_empty())
+        {
             Self::merge(&mut self.categories, group);
+            group.votes.clear();
         }
     }
 
-    fn merge(categories: &mut BTreeMap<&'static str, Category>, group: Construct) {
-        let category = categories.entry(group.policy.category).or_default();
-        let lower = group.votes.iter().filter_map(|(_, vote)| vote.value).min();
+    fn merge(categories: &mut BTreeMap<&'static str, Category>, group: &Construct) {
+        let criterion = categories
+            .entry(group.policy.category)
+            .or_default()
+            .criteria
+            .entry(group.policy.component)
+            .or_insert_with(|| Criterion {
+                weight: group.policy.weight,
+                ..Criterion::default()
+            });
+        let observed = group.votes.iter().filter_map(|(_, vote)| vote.value).min();
         let unresolved = group.votes.iter().any(|(_, vote)| vote.unresolved);
-        category
-            .weighted
-            .record(group.policy.weight, lower, unresolved);
-        if unresolved {
-            return;
-        }
-        if let Some(before) = lower.filter(|&value| value < PASS) {
-            for (id, vote) in group
+        criterion.population.record(1, observed, unresolved);
+        if let Some(before) = observed.filter(|&value| value < PASS) {
+            for (id, _) in group
                 .votes
                 .iter()
                 .filter(|(_, vote)| vote.value == Some(before))
@@ -322,19 +572,62 @@ impl AuditScore {
                     .filter_map(|(_, vote)| vote.value)
                     .min()
                     .unwrap_or(PASS);
-                let gain = group.policy.weight * (repaired - vote.value.unwrap_or(repaired));
+                let gain = repaired - before;
                 if gain != 0 {
-                    *category.marginal_units.entry(id).or_default() += gain;
+                    *criterion.marginal_units.entry(id).or_default() += gain;
                 }
             }
         }
     }
 
+    pub(super) fn note_crawl_limit(&mut self, snapshot: Option<&Value>, crawl_report: &Value) {
+        self.crawl_scope_limited = self.crawl_requested
+            && (snapshot
+                .and_then(|snapshot| snapshot["_frontier"].as_array())
+                .is_some_and(|urls| !urls.is_empty())
+                || crawl_report["discovery"]["depthLimited"]
+                    .as_u64()
+                    .unwrap_or(0)
+                    > 0);
+    }
+
     pub(super) fn category_report(&self, id: &str, rows: Option<Vec<Value>>) -> Value {
-        match self.categories.get(id) {
-            Some(category) => category.counts.report(id, category.weighted, rows),
-            None => Counts::default().report(id, Weighted::default(), rows),
+        let category = self.categories.get(id);
+        let weighted = category.map(Category::score).unwrap_or_default();
+        let complete_report = rows.is_some();
+        let empty = Outcomes::default();
+        let outcomes = category.map_or(&empty, |category| &category.outcomes);
+        let mut report = outcomes.report(id, weighted, rows);
+        let scope_incomplete = self.restricted_selection
+            || self.crawl_scope_limited
+            || self.access.unmeasured != 0
+            || self.access.unknown != 0;
+        if report["scoreState"] == "measured" && scope_incomplete {
+            report["scoreState"] = json!("incomplete");
         }
+        if complete_report {
+            let nominal = nominal_criterion_weight(id);
+            if weighted.assessed_weight == 0 && !scope_incomplete && nominal != 0 {
+                report["scoreState"] = json!("not-applicable");
+            }
+            let bounds = if scope_incomplete && nominal != 0 {
+                Some((0., 100.))
+            } else {
+                (weighted.assessed_weight != 0).then(|| weighted.bounds())
+            };
+            report["scoreCoverage"] = json!({
+                "categoryWeight":super::scoring_policy::category_weight(id),
+                "nominalWeight":nominal,
+                "applicableWeight":weighted.assessed_weight,
+                "measuredWeight":weighted.measured_weight,
+                "applicableObservations":weighted.applicable_observations,
+                "measuredObservations":weighted.measured_observations,
+                "unresolvedObservations":weighted.unresolved,
+                "lowerBound":bounds.map(|(lower, _)| lower),
+                "upperBound":bounds.map(|(_, upper)| upper),
+            });
+        }
+        report
     }
 
     pub(super) fn finish(
@@ -345,184 +638,275 @@ impl AuditScore {
         uncaptured: usize,
         robots: Option<(&url::Url, &str)>,
     ) {
+        let mut uncaptured_urls = HashMap::new();
         let mut accounted = 0;
         for record in records {
-            if record["url"]
-                .as_str()
-                .is_none_or(|url| captured.contains(url))
-            {
+            let Some(url) = record["url"].as_str().filter(|url| !captured.contains(url)) else {
                 continue;
-            }
+            };
             accounted += 1;
-            let status = record["statusCode"].as_u64().unwrap_or(0);
+            let entry = options.seed_urls.is_empty() && url == self.entry_url;
             let intended = !options.staging
-                && record["discoverySources"]
-                    .as_array()
-                    .is_some_and(|sources| sources.iter().any(|source| source == "sitemap"));
+                && (entry
+                    || record["discoverySources"]
+                        .as_array()
+                        .is_some_and(|sources| sources.iter().any(|source| source == "sitemap")));
+            let status = record["statusCode"].as_u64().unwrap_or(0);
             let access = match status {
-                400..=599
-                    if self.foundation
-                        && intended
-                        && status != 429
-                        && record["rateLimited"] != true =>
+                401 | 403 | 404 | 410 | 451 | 500..=599
+                    if intended && record["rateLimited"] != true =>
                 {
                     Access::Blocked(Blocker::Http)
                 }
-                _ if self.foundation
-                    && intended
+                _ if intended
                     && record["blocked"] == true
                     && robots.is_some_and(|(source, text)| {
-                        record["url"]
-                            .as_str()
-                            .and_then(|url| url::Url::parse(url).ok())
-                            .is_some_and(|url| {
-                                url.origin() == source.origin()
-                                    && !robots_allowed(text, &url, "googlebot")
-                            })
+                        url::Url::parse(url).is_ok_and(|url| {
+                            url.origin() == source.origin()
+                                && !robots_allowed(text, &url, "googlebot")
+                        })
                     }) =>
                 {
                     Access::Blocked(Blocker::Robots)
                 }
+                _ if record["blocked"] == true && options.staging => Access::Excluded,
                 _ if record["blocked"] == true => Access::Unknown,
                 _ => Access::Unmeasured,
             };
-            self.access.record(access);
+            // Count a URL once even if independent records describe multiple blockers.
+            uncaptured_urls
+                .entry(url)
+                .and_modify(|previous| *previous = access.max(*previous))
+                .or_insert(access);
+        }
+        for (url, access) in uncaptured_urls {
+            self.access.record(
+                access,
+                options.seed_urls.is_empty() && url == self.entry_url,
+            );
         }
         self.access.unmeasured += uncaptured.saturating_sub(accounted) as u64;
-        for (_, group) in self.site.drain() {
+        for group in self.sites.iter().flat_map(|site| site.values()) {
             Self::merge(&mut self.categories, group);
         }
     }
 
     pub(super) fn publish(self, report: &mut Value) {
         let mut weights = BTreeMap::new();
-        let mut measured_categories = 0_u64;
+        let mut measured_weights = 0_u64;
+        let mut applicable_weights = 0_u64;
         let mut quality = 0.;
         let mut lower = 0.;
         let mut upper = 0.;
         let mut unresolved = 0_u64;
-        for (id, category) in &self.categories {
-            let weighted = category.weighted;
-            if weighted.assessed_weight == 0 {
+        for (&id, category) in &self.categories {
+            let weighted = category.score();
+            let weight = super::scoring_policy::category_weight(id);
+            if weighted.assessed_weight == 0 || weight == 0 {
                 continue;
             }
-            weights.insert(*id, 1);
+            weights.insert(id, weight);
+            applicable_weights += weight;
             unresolved += weighted.unresolved;
             if let Some(score) = weighted.score() {
-                measured_categories += 1;
-                quality += score;
+                measured_weights += weight;
+                quality += weight as f64 * score;
             }
             let (lo, hi) = weighted.bounds();
-            lower += lo;
-            upper += hi;
+            lower += weight as f64 * lo;
+            upper += weight as f64 * hi;
         }
         let blocked = self.access.blocked.iter().sum::<u64>();
         let access_gaps = self.access.unmeasured + self.access.unknown;
         let measured_access = self.access.observed + blocked;
-        let scoped_access = measured_access + access_gaps;
-        let access = if self.foundation && measured_access != 0 {
+        let access = if measured_access != 0 {
             self.access.observed as f64 / measured_access as f64
         } else {
             1.
         };
-        let (access_lower, access_upper) = if self.foundation && scoped_access != 0 {
+        let entry_limit = if self.access.entry_blocker.is_some() {
+            ENTRY_CEILING as f64
+        } else {
+            100.
+        };
+        let prevalence_limit = 100. * access;
+        let ceiling = entry_limit.min(prevalence_limit);
+        let uncapped = (measured_weights != 0).then(|| quality / measured_weights as f64);
+        let score = uncapped.map(|score| score.min(ceiling));
+        let bounds_available = applicable_weights != 0 || blocked != 0;
+        let possible_access_limit = if self.crawl_scope_limited {
+            // The number of additional public URLs is unknown for an incomplete crawl.
+            100.
+        } else if blocked != 0 && access_gaps != 0 {
+            100. * (self.access.observed + access_gaps) as f64
+                / (measured_access + access_gaps) as f64
+        } else {
+            prevalence_limit
+        };
+        // Missing pages can also change the applicable criterion population.
+        // Bounds for the scored scope remain conservative in that case.
+        let (lower, upper) = if applicable_weights == 0
+            || self.restricted_selection
+            || self.crawl_scope_limited
+            || access_gaps != 0
+        {
+            (0., entry_limit.min(possible_access_limit))
+        } else {
             (
-                self.access.observed as f64 / scoped_access as f64,
-                (self.access.observed + access_gaps) as f64 / scoped_access as f64,
+                (lower / applicable_weights as f64).min(ceiling),
+                (upper / applicable_weights as f64).min(ceiling),
             )
-        } else {
-            (1., 1.)
         };
-        let eligible_without_other_constructs =
-            self.foundation && weights.is_empty() && measured_access != 0;
-        let established = self.measured_a_construct || (self.foundation && measured_access != 0);
-        let measured_score = if !established {
-            None
-        } else if measured_categories != 0 {
-            Some(quality / measured_categories as f64 * access)
-        } else if eligible_without_other_constructs || (blocked != 0 && access == 0.) {
-            Some(100. * access)
-        } else {
-            None
-        };
-        let (lower, upper) = if weights.is_empty() {
-            (
-                if eligible_without_other_constructs {
-                    100.
-                } else {
-                    0.
-                },
-                100.,
-            )
-        } else {
-            (lower / weights.len() as f64, upper / weights.len() as f64)
-        };
-        let (lower, upper) = (lower * access_lower, upper * access_upper);
-        // A measured subset can be unrepresentative even of the possible
-        // interval for its full scope. In that case present the bounds alone.
-        let score = measured_score.filter(|score| *score >= lower - 1e-9 && *score <= upper + 1e-9);
         let state = match score {
             None => "unavailable",
-            Some(_) if unresolved != 0 || access_gaps != 0 => "incomplete",
+            Some(_)
+                if unresolved != 0
+                    || access_gaps != 0
+                    || self.restricted_selection
+                    || self.crawl_scope_limited =>
+            {
+                "incomplete"
+            }
             Some(_) => "measured",
         };
         let mut impacts = BTreeMap::new();
-        if state == "measured" && measured_categories != 0 {
-            for category in self.categories.values() {
-                for (id, units) in &category.marginal_units {
-                    if let Some(gain) = points(*units, category.weighted.measured_weight) {
-                        impacts.insert(*id, gain * access / measured_categories as f64);
+        if state == "measured" {
+            let before = score.expect("measured score");
+            for (id, category) in &self.categories {
+                let weight = super::scoring_policy::category_weight(id);
+                let category_weight = category.score().measured_weight as f64;
+                for criterion in category.criteria.values() {
+                    for (id, units) in &criterion.marginal_units {
+                        if let Some(gain) = points(*units, criterion.population.measured_weight) {
+                            let repaired = quality / measured_weights as f64
+                                + gain * criterion.weight as f64 * weight as f64
+                                    / category_weight
+                                    / measured_weights as f64;
+                            let delta = repaired.min(ceiling) - before;
+                            if delta > 0. {
+                                impacts.insert(*id, delta);
+                            }
+                        }
                     }
                 }
             }
         }
-        let bounds_available = !weights.is_empty() || (self.foundation && scoped_access != 0);
-        if !established {
-            for category in report["categoryResults"]
-                .as_array_mut()
-                .into_iter()
-                .flatten()
-            {
-                category["score"] = Value::Null;
-            }
+        report["overallScore"] = json!(score.map(display_score));
+        report["overallScoreExact"] = json!(score);
+        if score.is_some() && state == "incomplete" && upper - lower >= 50. {
+            report["scoreHeadlineAvailable"] = json!(false);
         }
-        report["overallScore"] = json!(score.map(|value| value.round() as u64));
+        let mut caps = Vec::new();
+        if let Some(blocker) = self.access.entry_blocker {
+            let reason = match blocker {
+                Blocker::Noindex => "The intended public entry page declares noindex.",
+                Blocker::Robots => {
+                    "Robots policy blocks crawler access to the intended public entry page."
+                }
+                Blocker::Http => {
+                    "The intended public entry page returned a blocking HTTP response."
+                }
+                Blocker::EmptyHtml => "The intended public entry page returned empty HTML.",
+            };
+            caps.push(json!({
+                "id":"entry-eligibility","ceiling":ENTRY_CEILING,"reason":reason,
+                "url":self.entry_url,"blocker":blocker.name(),
+            }));
+        }
+        if blocked != 0 {
+            caps.push(json!({
+                "id":"public-prevalence","ceiling":prevalence_limit,
+                "reason":"A verified indexing or delivery blocker affects intended public URLs.",
+                "blockedPages":blocked,"observedPublicPages":measured_access,
+            }));
+        }
+        if !caps.is_empty() {
+            report["scoreCap"] = json!({"uncappedScore":uncapped,"caps":caps});
+        }
         report["run"]["scoringRulesSelected"] = json!(self.scoring_selected);
         report["scoringCategoryWeights"] = json!(weights);
         report["scoringImpact"] = json!(impacts);
         report["scoreReliability"] = json!({
             "state":state,
+            "restrictedRuleSelection":self.restricted_selection,
+            "crawlScopeLimited":self.crawl_scope_limited,
+            "browserMeasurementsRequested":self.browser_requested,
+            "staging":report["run"]["staging"] == true,
             "measuredPages":self.access.observed,"blockedPages":blocked,
             "blockedBy":{"noindex":self.access.blocked[0],"robots":self.access.blocked[1],"httpStatus":self.access.blocked[2]},
+            "entryBlocker":self.access.entry_blocker.map(Blocker::name),
+            "accessFactor":access,
             "unmeasuredPages":self.access.unmeasured,"unknownApplicabilityPages":self.access.unknown,
             "notApplicablePages":self.access.excluded,"unresolvedConstructs":unresolved,
+            "nominalCategoryWeight":super::category_definitions().iter().map(|cat| cat.weight).sum::<u64>(),
+            "applicableCategoryWeight":applicable_weights,"measuredCategoryWeight":measured_weights,
             "lowerBound":bounds_available.then_some(lower),
             "upperBound":bounds_available.then_some(upper),
         });
+        let empty_html = self.access.blocked[Blocker::EmptyHtml as usize];
+        if empty_html != 0 {
+            report["scoreReliability"]["blockedBy"]["emptyHtml"] = json!(empty_html);
+        }
     }
+}
+
+fn is_html_representation(context: &Context) -> bool {
+    // A real HTML response with an erroneous type remains observable evidence.
+    let mime = context
+        .header("content-type")
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim();
+    mime.is_empty()
+        || mime.eq_ignore_ascii_case("text/html")
+        || mime.eq_ignore_ascii_case("application/xhtml+xml")
+        || super::has_html_markup(&context.html)
+}
+
+fn login_page(context: &Context) -> bool {
+    context.url.path_segments().is_some_and(|mut parts| {
+        parts.any(|part| {
+            matches!(
+                part.to_ascii_lowercase().as_str(),
+                "login"
+                    | "log-in"
+                    | "signin"
+                    | "sign-in"
+                    | "signup"
+                    | "sign-up"
+                    | "register"
+                    | "reset-password"
+                    | "password-reset"
+                    | "wp-login.php"
+            )
+        })
+    }) && context
+        .attr("form input[type=password i]", "type")
+        .is_some()
 }
 
 fn eligibility(
     context: &Context,
     options: &AuditOptions,
-    foundation: bool,
+    entry: bool,
+    trusted_render: bool,
     rendered_block: bool,
 ) -> Access {
-    let intent = || !options.staging && crate::rules::group1::sitemap_contains_page(context);
-    if context.status != 200 {
+    let in_sitemap = || crate::rules::group1::sitemap_contains_page(context);
+    if !(200..300).contains(&context.status) {
         return match context.status {
-            429 | 0 => Access::Unmeasured,
-            400..=599 if foundation && intent() => Access::Blocked(Blocker::Http),
-            401 | 403 | 404 | 410 => Access::Unknown,
+            401 | 403 | 404 | 410 | 451 | 500..=599
+                if !options.staging && (entry || in_sitemap()) =>
+            {
+                Access::Blocked(Blocker::Http)
+            }
+            401 | 403 | 404 | 410 | 451 => Access::Unknown,
             _ => Access::Unmeasured,
         };
     }
-    if context.header("content-type").is_some_and(|header| {
-        let mime = header.split(';').next().unwrap_or("").trim();
-        !mime.is_empty()
-            && !mime.eq_ignore_ascii_case("text/html")
-            && !mime.eq_ignore_ascii_case("application/xhtml+xml")
-    }) {
+    if !is_html_representation(context) {
         return Access::Excluded;
     }
     if rendered_block
@@ -530,43 +914,309 @@ fn eligibility(
             .iter()
             .any(|d| d == "noindex" || d == "none")
     {
-        return if foundation && intent() {
+        return if options.staging || (!in_sitemap() && login_page(context)) {
+            Access::Excluded
+        } else if entry || in_sitemap() {
             Access::Blocked(Blocker::Noindex)
         } else {
-            Access::Excluded
+            Access::Unknown
         };
     }
     if context.html.trim().is_empty() {
+        if context.html.is_empty()
+            && context.status == 200
+            && !trusted_render
+            && !options.staging
+            && (entry || in_sitemap())
+            && context.header("content-type").is_some_and(|media| {
+                let mime = media.split(';').next().unwrap_or_default().trim();
+                mime.eq_ignore_ascii_case("text/html")
+                    || mime.eq_ignore_ascii_case("application/xhtml+xml")
+            })
+        {
+            return Access::Blocked(Blocker::EmptyHtml);
+        }
         return Access::Unmeasured;
     }
-    if foundation {
-        let robots = match (context.robots_response_status, &context.robots_txt) {
-            (Some(status), _) if (400..500).contains(&status) && status != 429 => Some(true),
-            (None | Some(200), Some(text)) => Some(robots_allowed(text, &context.url, "googlebot")),
-            _ => None,
-        };
-        match robots {
-            Some(false) if options.staging => return Access::Excluded,
-            Some(false) if intent() => return Access::Blocked(Blocker::Robots),
-            Some(false) => return Access::Unknown,
-            None => return Access::Unmeasured,
-            Some(true) => {}
+    let robots = match (context.robots_response_status, &context.robots_txt) {
+        (Some(status), _) if (400..500).contains(&status) && status != 429 => Some(true),
+        (None | Some(200), Some(text)) => {
+            Some(robots_allowed(text, &context.document_url(), "googlebot"))
         }
+        _ => None,
+    };
+    match robots {
+        Some(false) if options.staging => return Access::Excluded,
+        Some(false) if entry || in_sitemap() => return Access::Blocked(Blocker::Robots),
+        Some(false) => return Access::Unknown,
+        None => return Access::Unmeasured,
+        Some(true) => {}
     }
     Access::Observed
 }
 
 #[cfg(test)]
 pub(super) fn fixture_category(id: &str, rows: Vec<Value>) -> Value {
-    let mut counts = Counts::default();
-    let mut weighted = Weighted::default();
+    let mut outcomes = Outcomes::default();
+    let mut weighted = CategoryScore::default();
     for row in &rows {
-        counts.record(row);
-        if row["advisory"] != true {
-            if let Some(value) = established(&row["status"]) {
-                weighted.record(row["weight"].as_u64().unwrap_or(1), Some(value), false);
-            }
+        let role = if row["advisory"] == true {
+            Role::Advisory
+        } else {
+            Role::Measured
+        };
+        outcomes.record(role, row);
+        if role == Role::Measured {
+            let value = match row["status"].as_str() {
+                Some("pass") => PASS,
+                Some("warn") => PASS / 2,
+                Some("fail") => 0,
+                _ => continue,
+            };
+            let weight = row["weight"].as_u64().unwrap_or(1);
+            weighted.measured_weight += weight;
+            weighted.mean_sum += weight as f64 * points(value, 1).expect("one observation");
+            weighted.assessed_weight += weight;
         }
     }
-    counts.report(id, weighted, Some(rows))
+    outcomes.report(id, weighted, Some(rows))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fixed_criterion_weight_is_invariant_to_page_replication() {
+        let make = |copies| {
+            let mut category = Category::default();
+            let mut page = Criterion {
+                weight: 4,
+                ..Criterion::default()
+            };
+            let mut site = Criterion {
+                weight: 2,
+                ..Criterion::default()
+            };
+            for _ in 0..copies {
+                page.population.record(1, Some(PASS), false);
+                page.population.record(1, Some(PASS / 2), false);
+            }
+            site.population.record(1, Some(0), false);
+            category.criteria.insert("page", page);
+            category.criteria.insert("site", site);
+            category.score()
+        };
+        let a = make(1);
+        let b = make(100);
+        // Two page observations average to 75. The one weight-2 site failure
+        // combines with that weight-4 criterion to produce (75×4 + 0×2)/6.
+        assert_eq!(a.score(), Some(50.));
+        assert_eq!(b.score(), a.score());
+        assert_eq!(b.bounds(), (50., 50.));
+    }
+
+    #[test]
+    fn unresolved_related_evidence_preserves_the_measured_subset_and_expands_bounds() {
+        let mut weighted = Weighted::default();
+        weighted.record(1, Some(PASS / 2), true);
+        weighted.record(1, Some(PASS), false);
+        assert_eq!(weighted.score(), Some(75.));
+        assert_eq!(weighted.bounds(), (50., 75.));
+        assert_eq!(weighted.unresolved, 1);
+    }
+
+    #[test]
+    fn category_bounds_report_unknown_denominator_observations() {
+        let rules = crate::engine::rule_definitions().iter().collect::<Vec<_>>();
+        let options = AuditOptions::default();
+        let mut scoring = AuditScore::new(&rules, &options, "https://example.test/".into());
+        let id = "core-title-present";
+        let policy = crate::engine::scoring_policy::policy(id).unwrap();
+        for observation in [Observation::Measured(7_000), Observation::Unmeasured] {
+            vote(&mut scoring.page, policy, id, observation);
+            scoring.end_page();
+        }
+        let category = scoring.category_report("core", Some(vec![]));
+        assert_eq!(category["scoreExact"], 70.0);
+        assert_eq!(category["scoreState"], "incomplete");
+        assert_eq!(category["scoreCoverage"]["applicableObservations"], 2);
+        assert_eq!(category["scoreCoverage"]["measuredObservations"], 1);
+        assert_eq!(category["scoreCoverage"]["lowerBound"], 35.0);
+        assert_eq!(category["scoreCoverage"]["upperBound"], 85.0);
+        let mut report = json!({"run":{}});
+        scoring.publish(&mut report);
+        assert_eq!(report["overallScoreExact"], 70.0);
+        assert_eq!(report["scoreHeadlineAvailable"], false);
+    }
+
+    #[test]
+    fn public_prevalence_is_a_ceiling_and_counts_each_url_once() {
+        let options = AuditOptions::default();
+        let rules = crate::engine::rule_definitions().iter().collect::<Vec<_>>();
+        for (observation, expected) in [(9_000, 75.0), (2_000, 20.0)] {
+            let mut scoring = AuditScore::new(&rules, &options, "https://example.test/".into());
+            let id = "core-title-present";
+            let policy = crate::engine::scoring_policy::policy(id).unwrap();
+            vote(
+                &mut scoring.page,
+                policy,
+                id,
+                Observation::Measured(observation),
+            );
+            scoring.end_page();
+            scoring.access.observed = 3;
+            let records = [
+                json!({"url":"https://example.test/offline","statusCode":410,"discoverySources":["sitemap"]}),
+                json!({"url":"https://example.test/offline","blocked":true}),
+            ];
+            scoring.finish(&options, &HashSet::new(), &records, 2, None);
+            let mut report = json!({"run":{}});
+            scoring.publish(&mut report);
+            assert_eq!(report["overallScoreExact"], expected);
+            assert_eq!(report["scoreCap"]["caps"][0]["ceiling"], 75.0);
+            assert_eq!(report["scoreReliability"]["blockedPages"], 1);
+            assert_eq!(report["scoreReliability"]["unmeasuredPages"], 0);
+            assert_eq!(report["scoreReliability"]["unknownApplicabilityPages"], 0);
+        }
+    }
+
+    #[test]
+    fn verified_empty_html_preserves_blocker_evidence_even_without_a_score() {
+        let url = "https://example.test/";
+        let options = AuditOptions::default();
+        let rules = crate::engine::rule_definitions().iter().collect::<Vec<_>>();
+        let mut context = Context::from_html(url, "");
+        context
+            .headers
+            .insert("content-type".into(), "text/html; charset=utf-8".into());
+        context.status = 200;
+        let mut scoring = AuditScore::new(&rules, &options, url.into());
+        scoring.page(&context, &options, false, false);
+        let mut report = json!({"run":{}});
+        scoring.publish(&mut report);
+        assert!(report["overallScoreExact"].is_null());
+        assert_eq!(report["scoreReliability"]["state"], "unavailable");
+        assert_eq!(report["scoreReliability"]["blockedBy"]["emptyHtml"], 1);
+        assert_eq!(report["scoreCap"]["caps"][0]["blocker"], "emptyHtml");
+        assert_eq!(report["scoreCap"]["caps"][0]["ceiling"], ENTRY_CEILING);
+        assert_eq!(report["scoreCap"]["caps"][1]["ceiling"], 0.0);
+        assert!(eligibility(&context, &options, false, false, false) == Access::Unmeasured);
+        assert!(eligibility(&context, &options, true, true, false) == Access::Unmeasured);
+    }
+
+    #[test]
+    fn a_marginal_repair_uses_the_two_explicit_weight_levels() {
+        let rules = crate::engine::rule_definitions().iter().collect::<Vec<_>>();
+        let options = AuditOptions::default();
+        let mut scoring = AuditScore::new(&rules, &options, "https://example.test/".into());
+        for (id, value) in [
+            ("core-title-present", 0),
+            ("core-description-present", PASS),
+            ("security-https", PASS),
+        ] {
+            let policy = crate::engine::scoring_policy::policy(id).unwrap();
+            vote(&mut scoring.page, policy, id, Observation::Measured(value));
+        }
+        scoring.end_page();
+        let mut report = json!({"run":{}});
+        scoring.publish(&mut report);
+        // Core equals (0×7 + 100×3)/10. Security equals 100. Only their
+        // category weights 14 and 3 participate. A title repair yields 100.
+        let expected = 720. / 17.;
+        assert_eq!(report["scoreReliability"]["state"], "measured");
+        assert!((report["overallScoreExact"].as_f64().unwrap() - expected).abs() < 1e-12);
+        let delta = report["scoringImpact"]["core-title-present"]
+            .as_f64()
+            .unwrap();
+        assert!((delta - (100. - expected)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn one_terminal_response_is_not_both_a_public_blocker_and_a_redirect_penalty() {
+        let rules = crate::engine::rule_definitions().iter().collect::<Vec<_>>();
+        let rule = rules
+            .iter()
+            .find(|rule| rule.id == "redirect-broken")
+            .unwrap();
+        let options = AuditOptions {
+            crawl: true,
+            ..AuditOptions::default()
+        };
+        let url = "https://example.test/docs";
+        for intended in [true, false] {
+            let mut context = Context::from_html(url, "<h1>Not found</h1>");
+            context.status = 404;
+            if intended {
+                context.sitemap_urls = std::sync::Arc::new(vec![url.to_owned()]);
+            }
+            let mut scoring = AuditScore::new(&rules, &options, "https://example.test/".into());
+            let page = scoring.page(&context, &options, false, false);
+            let evidence = json!({"chainLength":2,"finalStatusCode":404,"pageUrl":url});
+            let mut row = json!({"status":"fail","details":evidence});
+            scoring.record(rule, &mut row, page);
+            scoring.end_page();
+            assert_eq!(row["status"], "fail");
+            assert_eq!(row["details"], evidence);
+            assert_eq!(
+                scoring.access.blocked[Blocker::Http as usize],
+                u64::from(intended)
+            );
+            assert_eq!(
+                row["scoringRole"],
+                if intended { "diagnostic" } else { "measured" }
+            );
+            let score = scoring.category_report("redirect", None)["score"].clone();
+            assert_eq!(score, if intended { Value::Null } else { json!(0) });
+        }
+    }
+
+    #[test]
+    fn omitted_discovered_pages_make_a_crawl_score_provisional() {
+        let rules = crate::engine::rule_definitions().iter().collect::<Vec<_>>();
+        let options = AuditOptions {
+            crawl: true,
+            ..AuditOptions::default()
+        };
+        let mut scoring = AuditScore::new(&rules, &options, "https://example.test/".into());
+        let id = "core-title-present";
+        vote(
+            &mut scoring.page,
+            crate::engine::scoring_policy::policy(id).unwrap(),
+            id,
+            Observation::Measured(PASS),
+        );
+        scoring.end_page();
+        let snapshot = json!({"_frontier":["https://example.test/omitted"]});
+        scoring.note_crawl_limit(Some(&snapshot), &Value::Null);
+        assert_eq!(
+            scoring.category_report("core", None)["scoreState"],
+            "incomplete"
+        );
+        let mut report = json!({"run":{"scoringVersion":crate::engine::SCORING_VERSION}});
+        scoring.publish(&mut report);
+        assert_eq!(report["overallScoreExact"], 100.);
+        assert_eq!(report["scoreReliability"]["crawlScopeLimited"], true);
+        assert_eq!(report["scoreReliability"]["state"], "incomplete");
+        assert_eq!(report["scoreReliability"]["lowerBound"], 0.);
+        let gate =
+            crate::config::result_gate(&report, &crate::config::default_config(), Some(1.), None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["scoreGateApplied"], false);
+    }
+
+    #[test]
+    fn a_marginal_repair_cannot_remove_a_different_observed_failure() {
+        let title = crate::engine::scoring_policy::policy("core-title-present").unwrap();
+        let mut current = Constructs::new();
+        vote(&mut current, title, "first", Observation::Measured(0));
+        vote(&mut current, title, "second", Observation::Measured(0));
+        let mut categories = BTreeMap::new();
+        AuditScore::merge(&mut categories, &current[title.component]);
+        let criterion = &categories[title.category].criteria[title.component];
+        assert_eq!(criterion.population.score(), Some(0.));
+        assert!(criterion.marginal_units.is_empty());
+        assert_eq!(display_score(99.95), 99);
+        assert_eq!(display_score(100.), 100);
+    }
 }

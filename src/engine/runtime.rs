@@ -268,11 +268,12 @@ fn collect_pages_impl(
                 progress(update);
             }
         };
+        let scope = (&options, opts.crawl_depth_limit(config));
         let (mut outcome, streamed) = if journal_only {
             let journal = journal.context("Streaming a crawl requires a journal")?;
             let (outcome, pages) = crate::crawler::crawl_journal_only(
                 &opts.url,
-                &options,
+                scope,
                 fetcher,
                 cancel.clone(),
                 renderer,
@@ -284,7 +285,7 @@ fn collect_pages_impl(
             (
                 crate::crawler::crawl_with_page_spool(
                     &opts.url,
-                    &options,
+                    scope,
                     fetcher,
                     cancel.clone(),
                     renderer,
@@ -297,7 +298,7 @@ fn collect_pages_impl(
             (
                 crate::crawler::crawl_with_journal(
                     &opts.url,
-                    &options,
+                    scope,
                     fetcher,
                     cancel.clone(),
                     renderer,
@@ -432,7 +433,7 @@ fn unauditable_reason(url: &str, content_type: Option<&str>, html: &str) -> Opti
             "{url} returned {media_type}, which is not an HTML page"
         ));
     }
-    if media_type.is_empty() && !crate::rules::compiled_regex(r"(?i)<[\t\n\r\x0B\x0C \x{00A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}\x{FEFF}]*(!doctype|html|head|body)(?-u:\b)").is_match(html) {
+    if media_type.is_empty() && !has_html_markup(html) {
         return Some(format!("{url} returned no Content-Type and no HTML markup"));
     }
     None
@@ -676,7 +677,15 @@ fn analyze_contexts_with_rows(
         .iter()
         .map(|rule| rule.id.to_owned())
         .collect::<HashSet<_>>();
-    let mut scoring = scoring::AuditScore::new(&active_rules, opts);
+    let score_entry = if opts.crawl {
+        crate::url_filter::UrlFilter::normalize_with_options(
+            url.as_str(),
+            &crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]),
+        )
+    } else {
+        url.as_str().to_owned()
+    };
+    let mut scoring = scoring::AuditScore::new(&active_rules, opts, score_entry);
     pages.configure(&config["rule_options"], |fetcher| {
         configure_fetcher(fetcher, opts, config, cancel.clone())
     })?;
@@ -769,6 +778,16 @@ fn analyze_contexts_with_rows(
                 site.push(page);
             }
         }
+        if let Some(first) = site.first_mut() {
+            first["linkedGraphEntry"] = if list_mode {
+                Value::Null
+            } else {
+                json!(crate::url_filter::UrlFilter::normalize_with_options(
+                    url.as_str(),
+                    &crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]),
+                ))
+            };
+        }
         pages.attach_site(site);
     }
     let cats = category_definitions()
@@ -778,8 +797,7 @@ fn analyze_contexts_with_rows(
                 && (opts.categories.is_empty() || opts.categories.iter().any(|id| id == cat.id)))
                 || active_rules.iter().any(|rule| {
                     rule.category == cat.id
-                        || scoring_policy::policy(rule.id)
-                            .is_some_and(|policy| policy.category == cat.id)
+                        || rule.scoring.is_some_and(|policy| policy.category == cat.id)
                 })
         })
         .collect::<Vec<_>>();
@@ -789,6 +807,7 @@ fn analyze_contexts_with_rows(
         }
     }
     let cli_progress = config["_runtime"]["cliProgress"] == true;
+    let detailed_page_progress = config["_runtime"]["compactPageProgress"] != true;
     let mut by_category = HashMap::<&str, Vec<Value>>::new();
     let rules_override = &config["rules"]["override"];
     let mut rule_coverage = RuleCoverage::new(definitions.len(), Some(active_ids.len()));
@@ -813,12 +832,15 @@ fn analyze_contexts_with_rows(
                 &mut last_category_update,
                 &mut progress,
             )?;
-            let rendered_block = rows.iter().any(|(rule, row)| {
-                rule.id == "js-noindex-mismatch"
-                    && row["details"]["rawHasNoindex"] == false
-                    && row["details"]["renderedHasNoindex"] == true
-            });
-            let page_applicable = scoring.page(page, opts, rendered_block);
+            let trusted_render = page.rendered_document_url()
+                .is_some_and(|rendered| rendered.origin() == page.document_url().origin());
+            let rendered_block = trusted_render && rows.iter()
+                .find(|(rule, _)| rule.id == "js-noindex-mismatch")
+                .and_then(|(_, row)| row["details"]["renderedHasNoindex"].as_bool())
+                .unwrap_or_else(|| page.rendered_html.as_deref().is_some_and(|html| {
+                    rules::group4::dom_robots_directives(&scraper::Html::parse_document(html))[0]
+                }));
+            let page_applicable = scoring.page(page, opts, trusted_render, rendered_block);
             for (rule, row) in &mut rows {
                 scoring.record(rule, row, page_applicable);
             }
@@ -830,16 +852,17 @@ fn analyze_contexts_with_rows(
             if let Some(bodies) = &page.crawl_bodies {
                 bodies.check()?;
             }
-            let recent = rows
-                .iter()
-                .rev()
-                .take(50)
-                .rev()
-                .map(|(rule, row)| json!({
-                    "ruleId": rule.id, "ruleName": rule.name, "status": row["status"], "message": row["message"],
-                    "advisory": row["advisory"] == true,
-                }))
-                .collect::<Vec<_>>();
+            let recent = detailed_page_progress.then(|| {
+                rows.iter()
+                    .rev()
+                    .take(50)
+                    .rev()
+                    .map(|(rule, row)| json!({
+                        "ruleId": rule.id, "ruleName": rule.name, "status": row["status"], "message": row["message"],
+                        "advisory": row["advisory"] == true,
+                    }))
+                    .collect::<Vec<_>>()
+            });
             for (rule, row) in rows {
                 rule_coverage.record(&row);
                 if let Some(disk) = disk.as_deref_mut() {
@@ -848,18 +871,26 @@ fn analyze_contexts_with_rows(
                     by_category.entry(rule.category).or_default().push(row);
                 }
             }
-            let values = cats
-                .iter()
-                .map(|cat| {
-                    let mut value = scoring.category_report(cat.id, None);
-                    value["categoryName"] = json!(cat.name);
-                    value["pages"] = json!(i + 1);
-                    value
-                })
-                .collect::<Vec<_>>();
-            progress(
-                json!({"phase":"auditing","pages":{"completed":i+1,"total":page_count,"currentUrl":page.url.as_str()},"categories":values,"recentRules":recent,"activity":null,"lastPageAt":now()}),
-            );
+            let mut update = json!({
+                "phase": "auditing",
+                "pages": {"completed": i + 1, "total": page_count, "currentUrl": page.url.as_str()},
+            });
+            if let Some(recent) = recent {
+                let category_updates = cats
+                    .iter()
+                    .map(|cat| {
+                        let mut value = scoring.category_report(cat.id, None);
+                        value["categoryName"] = json!(cat.name);
+                        value["pages"] = json!(i + 1);
+                        value
+                    })
+                    .collect();
+                update["categories"] = Value::Array(category_updates);
+                update["recentRules"] = Value::Array(recent);
+            }
+            update["activity"] = Value::Null;
+            update["lastPageAt"] = json!(now());
+            progress(update);
             Ok(())
         })??;
     }
@@ -878,7 +909,7 @@ fn analyze_contexts_with_rows(
             {
                 let mut finding = rules::group1::redirect_loop_result(chain);
                 finding["details"]["pageUrl"] = json!(url);
-                scoring.record(rule, &mut finding, true);
+                scoring.record_redirect(rule, &mut finding);
                 scoring.end_page();
                 rule_coverage.record(&finding);
                 if let Some(disk) = disk.as_deref_mut() {
@@ -904,6 +935,7 @@ fn analyze_contexts_with_rows(
     } else {
         scoring.finish(opts, &captured, &page_records, failures, None);
     }
+    scoring.note_crawl_limit(crawl_snapshot.as_ref(), &crawl_report);
     let mut results = Vec::with_capacity(cats.len());
     for cat in cats {
         let rows = by_category.remove(cat.id).unwrap_or_default();
@@ -926,6 +958,19 @@ fn analyze_contexts_with_rows(
             .collect::<Vec<_>>()
     };
     let mut result = json!({"schemaVersion":4,"url":opts.url,"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0{"completed-with-gaps"}else{"completed"}});
+    let depth = if stored_analysis {
+        crawl_snapshot.as_ref().and_then(|snapshot| {
+            snapshot["maxDepth"]
+                .as_u64()
+                .or_else(|| snapshot["config"]["crawler"]["max_depth"].as_u64())
+                .map(|depth| depth as usize)
+        })
+    } else {
+        opts.crawl_depth_limit(config)
+    };
+    if let Some(depth) = depth {
+        result["run"]["maxDepth"] = json!(depth);
+    }
     scoring.publish(&mut result);
     for index in 0..pages.len() {
         let complete = pages.with_context(index, |page| {
@@ -987,6 +1032,9 @@ fn analyze_contexts_with_rows(
                 &result["coverage"],
                 normalize,
             )?;
+            if let Some(depth) = depth {
+                inventory["scope"]["maxDepth"] = json!(depth);
+            }
             if let Some(unavailable) = custom.unavailable_extractions() {
                 let mut aliases = HashMap::new();
                 if let Some(details) = inventory["details"].as_object() {

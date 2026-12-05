@@ -83,6 +83,9 @@ try {
   assert.equal(overview.coverage.graphAvailable, true);
   assert.equal(overview.summary.brokenTargets, 1);
   assert.equal(byUrl.get(deep).depth, 3);
+  assert.equal(byUrl.get(deep).linkDistance, 3);
+  assert.equal(byUrl.get(deep).crawlDepth, 3);
+  assert.equal(byUrl.get(deep).reachability, 'reachable');
   assert.equal(byUrl.get(preview).indexability, 'noindex');
   assert.equal(byUrl.get(broken).finalStatus, 410);
   assert.equal(byUrl.get(broken).brokenInlinkCount, 1);
@@ -93,6 +96,7 @@ try {
   assert.deepEqual((await architecture(saved, { issue: 'broken' })).nodes.map((node) => node.url), [broken]);
   assert.deepEqual((await architecture(saved, { indexability: 'noindex' })).nodes.map((node) => node.url), [preview]);
   assert.deepEqual((await architecture(saved, { depth: '3' })).nodes.map((node) => node.url), [deep]);
+  assert.deepEqual((await architecture(saved, { linkDistance: '3' })).nodes.map((node) => node.url), [deep]);
   const focus = await architecture(saved, { focus: topic });
   const toTopic = focus.edges.filter((edge) => edge.targetUrl === topic);
   assert(toTopic.some((edge) => edge.sourceUrl === guide));
@@ -104,7 +108,9 @@ try {
   await main.getByRole('link', { name: 'Architecture', exact: true }).click();
   await heading.waitFor();
   await graphNode(entry).waitFor();
-  assert.equal(await main.getByRole('button', { name: 'Crawl depth', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await main.getByRole('button', { name: 'Link distance', exact: true }).getAttribute('aria-pressed'), 'true');
+  await inspector.getByText('Shortest observed link distance', { exact: true }).waitFor();
+  await inspector.getByText('Crawl scheduling depth', { exact: true }).waitFor();
   const zoom = zoomControls.getByLabel('Map zoom');
   const initialZoom = await zoom.textContent();
   await zoomControls.getByRole('button', { name: 'Zoom in', exact: true }).press('Enter');
@@ -116,7 +122,7 @@ try {
 
   await main.getByText('Filters', { exact: true }).click();
   await main.getByLabel('URL folder', { exact: true }).selectOption('/architecture-guides');
-  await main.getByRole('combobox', { name: 'Depth', exact: true }).selectOption('3');
+  await main.getByRole('combobox', { name: 'Link distance', exact: true }).selectOption('3');
   await page.waitForFunction(() => document.querySelectorAll('.architecture-map-viewport [data-architecture-url]').length === 1);
   await graphNode(deep).waitFor();
   await main.getByRole('button', { name: 'Clear filters', exact: true }).click();
@@ -199,7 +205,9 @@ try {
   const sparse = warningReport.result.categoryResults.flatMap((category) => category.results)
     .find((finding) => (finding.ruleId ?? finding.id) === 'links-orphan-pages');
   assert.equal(sparse.status, 'warn');
-  assert.equal(sparse.scoringRole, 'diagnostic');
+  assert.equal(sparse.scoringRole, 'measured');
+  assert.equal(sparse.score, 100, 'One observed inbound link establishes that this URL is not orphaned');
+  assert.equal(sparse.details.inboundLinkCount, 1);
   const sparsePage = sparse.details.pageUrl;
   assert(sparsePage);
   await page.goto(base + warnedRecord + '#finding-links-orphan-pages');
@@ -210,7 +218,8 @@ try {
   const temporary = await start({ urlList: [entry, guide, orphan].join('\n'), categories: ['core'], save: false });
   const transient = `/runs/${temporary.runId}`;
   const candidates = await architecture(transient, { issue: 'orphan' });
-  assert(candidates.nodes.some((node) => node.url === orphan && node.orphanCandidate));
+  assert(candidates.nodes.some((node) => node.url === orphan && node.orphanCandidate
+    && node.linkDistance == null && node.reachability === 'orphan-candidate'));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(base + transient + '#site-architecture');
   await main.getByRole('button', { name: /^Orphan candidates/ }).click();
@@ -219,6 +228,16 @@ try {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1));
   await graph.scrollIntoViewIfNeeded();
   await capture('mobile-candidates');
+
+  const bounded = await start({ url: entry, crawl: true, maxPages: 12, maxDepth: 0, categories: ['links'], save: true });
+  const boundedPath = `/audits/${bounded.auditId}`;
+  const boundedGraph = await architecture(boundedPath);
+  const beyondLimit = boundedGraph.nodes.find((node) => node.url === guide);
+  assert.equal(beyondLimit.measurement, 'depth-limit');
+  assert.equal(beyondLimit.linkDistance, 1, 'An observed path can lead to a URL beyond the crawl depth limit');
+  assert.equal(beyondLimit.crawlDepth, null, 'The URL was never scheduled');
+  await page.goto(base + boundedPath + '#site-architecture?' + new URLSearchParams({ url: guide }));
+  await inspector.getByText('Beyond the crawl depth limit', { exact: true }).waitFor();
 
   const seed = fileURLToPath(new URL('./seed-architecture.py', import.meta.url));
   const scale = JSON.parse(execFileSync(python ?? 'python3', [seed, database, origin], { encoding: 'utf8' }));
@@ -243,7 +262,9 @@ try {
   await graphNode(scale.last).waitFor();
   assert.equal(await nodes.count(), 1);
   await graphNode(scale.last).press('Enter');
-  await inspector.getByText('This URL was reached after four or more links.', { exact: false }).waitFor();
+  await fact('Crawl scheduling depth', '9').waitFor();
+  await fact('Shortest observed link distance', 'Unavailable').waitFor();
+  await inspector.getByText('This URL has a recorded crawl scheduling depth of four or more.', { exact: false }).waitFor();
   await inspector.getByRole('button', { name: 'Explore this URL’s links', exact: true }).click();
   await graphNode(scale.entry).waitFor();
   assert(await nodes.count() <= 80);

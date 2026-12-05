@@ -311,13 +311,13 @@ fn images(c: &Context) -> Vec<Value> {
                     format!("Found {} broken image(s) (404/410 errors)", broken.len()),
                     details,
                 )
-            } else if !unchecked.is_empty() {
-                not_measured(
-                    "images-broken",
-                    format!("Could not verify {} sampled image(s)", unchecked.len()),
-                    details,
-                    "could-not-verify",
-                )
+            } else if checked < total {
+                let message = if unchecked.is_empty() {
+                    format!("Could not verify {} of {total} image(s)", total - checked)
+                } else {
+                    format!("Could not verify {} sampled image(s)", unchecked.len())
+                };
+                not_measured("images-broken", message, details, "could-not-verify")
             } else {
                 pass(
                     "images-broken",
@@ -509,8 +509,9 @@ fn images(c: &Context) -> Vec<Value> {
 fn security(c: &Context) -> Vec<Value> {
     let mut r = vec![];
     let url = c.url.as_str();
-    let https = c.url.scheme() == "https";
-    let protocol = format!("{}:", c.url.scheme());
+    let document_url = c.document_url();
+    let https = document_url.scheme() == "https";
+    let protocol = format!("{}:", document_url.scheme());
     let get = |k| c.header(k).unwrap_or("");
     r.push(if https {
         pass(
@@ -635,7 +636,6 @@ fn security(c: &Context) -> Vec<Value> {
     r.push(if xct.is_empty(){fail("security-x-content-type-options","X-Content-Type-Options header is missing. Add \"nosniff\" to prevent MIME type sniffing attacks.",json!({"url":url}))}else if xct.trim().to_lowercase()!="nosniff"{fail("security-x-content-type-options",format!("X-Content-Type-Options has invalid value \"{xct}\". Should be \"nosniff\"."),json!({"url":url,"value":xct}))}else{pass("security-x-content-type-options","X-Content-Type-Options is correctly set to nosniff",json!({"url":url,"value":xct}))});
     let mut insecure = vec![];
     let mut blank = 0;
-    let document_url = c.document_url();
     for e in c.select("a[target='_blank' i]") {
         let href = e.value().attr("href").unwrap_or("").trim();
         if href.is_empty() || href.starts_with('#') {
@@ -780,7 +780,7 @@ fn security(c: &Context) -> Vec<Value> {
     let norm = policy.to_lowercase();
     r.push(if policy.is_empty(){warn("security-referrer-policy","Referrer-Policy is not set. Consider adding to control referrer information.",json!({"url":url}))}else if !valid.contains(&norm.trim()){warn("security-referrer-policy",format!("Invalid Referrer-Policy value: \"{policy}\""),json!({"url":url,"policy":policy,"source":source,"validPolicies":valid}))}else if norm.trim()=="unsafe-url"{warn("security-referrer-policy","Referrer-Policy \"unsafe-url\" leaks full URL to all origins. Consider a stricter policy.",json!({"url":url,"policy":policy,"source":source,"recommendation":"strict-origin-when-cross-origin"}))}else{let recommended=["no-referrer","strict-origin","strict-origin-when-cross-origin","same-origin"].contains(&norm.trim());pass("security-referrer-policy",format!("Referrer-Policy is set to \"{policy}\"{}",if recommended{" (recommended)"}else{""}),json!({"url":url,"policy":policy,"source":source,"isRecommended":recommended}))});
     let passwords = c.count("input[type=\"password\"]");
-    r.push(if https{pass("security-password-http","Page is served over HTTPS; password inputs are secure",json!({"isHttps":true}))}else if passwords==0{pass("security-password-http","No password input fields found on this HTTP page",json!({"isHttps":false,"passwordInputCount":0}))}else{fail("security-password-http",format!("Found {passwords} password input(s) on an HTTP page; credentials will be transmitted in plaintext"),json!({"isHttps":false,"passwordInputCount":passwords,"recommendation":"Migrate the page to HTTPS to protect user credentials from interception"}))});
+    r.push(if https{pass("security-password-http","Page is served over HTTPS; password inputs are secure",json!({"isHttps":true,"passwordInputCount":passwords}))}else if passwords==0{pass("security-password-http","No password input fields found on this HTTP page",json!({"isHttps":false,"passwordInputCount":0}))}else{fail("security-password-http",format!("Found {passwords} password input(s) on an HTTP page; credentials will be transmitted in plaintext"),json!({"isHttps":false,"passwordInputCount":passwords,"recommendation":"Migrate the page to HTTPS to protect user credentials from interception"}))});
     let mut relative = vec![];
     for (selector, attr) in [
         ("link[href^=\"//\"]", "href"),
@@ -1172,9 +1172,10 @@ fn security_cookies(c: &Context) -> Vec<Value> {
             )
         })
         .collect();
+    let https = c.document_url().scheme() == "https";
     let missing_secure: Vec<_> = cookies
         .iter()
-        .filter(|v| c.url.scheme() == "https" && v["secure"] != true)
+        .filter(|v| https && v["secure"] != true)
         .collect();
     let missing_http: Vec<_> = sessions
         .iter()
@@ -2004,107 +2005,203 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
 pub(crate) struct InboundGraph {
     entry: String,
     depths: HashMap<String, usize>,
+    redirects: HashMap<String, String>,
     adjacency: HashMap<String, Vec<String>>,
     edges: HashMap<String, Vec<Value>>,
 }
 
 impl InboundGraph {
+    pub(crate) fn shared(c: &Context) -> Option<Arc<Self>> {
+        if c.site_pages.is_empty() {
+            return None;
+        }
+        Some(
+            c.crawl_links
+                .as_ref()
+                .filter(|cache| cache.matches(c))
+                .map_or_else(|| Arc::new(Self::new(c)), |cache| cache.inbound(c)),
+        )
+    }
+
+    fn destination<'a>(&'a self, url: &'a str) -> &'a str {
+        self.redirects.get(url).map_or(url, String::as_str)
+    }
+
+    pub(crate) fn distance_for(&self, url: &str) -> Option<usize> {
+        self.depths.get(url).copied()
+    }
+
     pub(crate) fn new(c: &Context) -> Self {
         let mut edges = HashMap::<String, Vec<Value>>::new();
+        let first = &c.site_pages[0];
+        let entry = first
+            .get("linkedGraphEntry")
+            .unwrap_or(&first["url"])
+            .as_str()
+            .map(|url| c.normalize_site_url(url))
+            .unwrap_or_default();
         let audited = c
             .site_pages
             .iter()
             .filter_map(|page| page["url"].as_str())
             .chain(std::iter::once(c.url.as_str()))
-            .map(normalized)
+            .map(|url| c.normalize_site_url(url))
             .collect::<HashSet<_>>();
         let mut adjacency: HashMap<String, Vec<String>> = HashMap::new();
-        let entry = c.site_pages[0]["url"].as_str().unwrap_or("");
+        let redirects: HashMap<_, _> = c
+            .site_pages
+            .iter()
+            .filter_map(|page| {
+                if page["redirectPolicyBlocked"] == true || page["statusCode"] == 0 {
+                    return None;
+                }
+                let requested = crate::context::validate_url(page["url"].as_str()?).ok()?;
+                let chain = page["redirectChain"].as_array()?;
+                let final_url = crate::context::final_response_url(&requested, chain);
+                let from = c.normalize_site_url(requested.as_str());
+                let to = c.normalize_site_url(final_url.as_str());
+                (from != to && (requested.origin() == final_url.origin() || from == entry))
+                    .then_some((from, to))
+            })
+            .collect();
+        let canonical_selector = Selector::parse("link[rel=canonical]").unwrap();
         for p in c.site_pages.iter() {
             let from = p["url"].as_str().unwrap_or("");
-            let Ok(base) = Url::parse(from) else { continue };
+            let Ok(requested) = Url::parse(from) else {
+                continue;
+            };
+            let base = crate::context::final_response_url(
+                &requested,
+                p["redirectChain"]
+                    .as_array()
+                    .map(Vec::as_slice)
+                    .unwrap_or_default(),
+            );
+            let from = c.normalize_site_url(from);
+            let effective = redirects.get(&from).unwrap_or(&from);
+            // A cross-origin redirect is outside the graph unless it defines the crawl entry.
+            if base.origin() != requested.origin() && from != entry {
+                continue;
+            }
             let doc = scraper::Html::parse_document(&c.peer_html(p).unwrap_or_default());
-            let sel = Selector::parse("a[href]").unwrap();
             let canonical = doc
-                .select(&Selector::parse("link[rel=canonical]").unwrap())
+                .select(&canonical_selector)
                 .next()
                 .and_then(|e| e.value().attr("href"))
                 .and_then(|h| base.join(h).ok());
-            let canon_away = canonical.is_some_and(|u| normalized(u.as_str()) != normalized(from));
+            let canon_away =
+                canonical.is_some_and(|u| c.normalize_site_url(u.as_str()) != *effective);
+            let mut add_edge = |url: Url, evidence: &dyn Fn() -> Value| {
+                if url.host_str() != base.host_str() {
+                    return;
+                }
+                let target = c.normalize_site_url(url.as_str());
+                if *effective != target {
+                    adjacency
+                        .entry(effective.clone())
+                        .or_default()
+                        .push(target.clone());
+                }
+                // A link to a redirect is evidence for its literal target even if
+                // navigation returns to the current document.
+                if from != target && *effective != target && audited.contains(&target) {
+                    edges.entry(target.clone()).or_default().push(evidence());
+                }
+            };
             if let Some(links) = p["crawlLinks"].as_array() {
-                let from = normalized(from);
                 for link in links {
-                    let Some(to) = link["href"]
+                    let Some(url) = link["href"]
                         .as_str()
                         .and_then(|href| crate::context::validate_url(href).ok())
-                        .filter(|url| url.host_str() == c.url.host_str())
-                        .map(|url| normalized(&c.normalize_site_url(url.as_str())))
-                        .filter(|to| &from != to)
                     else {
                         continue;
                     };
-                    adjacency.entry(from.clone()).or_default().push(to.clone());
-                    if audited.contains(&to) {
-                        edges.entry(to).or_default().push(json!({
-                            "from":from,"anchor":link["text"],"nofollow":link["isNoFollow"],
-                            "chrome":link["inChrome"],"canonicalized":canon_away
-                        }));
-                    }
+                    add_edge(url, &|| {
+                        json!({
+                                "from":effective,"anchor":link["text"],"nofollow":link["isNoFollow"],
+                                "chrome":link["inChrome"],"canonicalized":canon_away
+                        })
+                    });
                 }
                 continue;
             }
-            for e in doc.select(&sel) {
-                let href = e.value().attr("href").unwrap_or("");
-                if href.is_empty()
-                    || href == "#"
-                    || re(r"(?i)^(javascript:|mailto:|tel:|data:)", href)
-                {
-                    continue;
-                }
-                if let Ok(u) = base.join(href) {
-                    if u.host_str() != c.url.host_str() {
-                        continue;
-                    }
-                    let to = normalized(u.as_str());
-                    let from = normalized(from);
-                    if from == to {
-                        continue;
-                    }
-                    adjacency.entry(from.clone()).or_default().push(to.clone());
-                    if audited.contains(&to) {
-                        edges.entry(to).or_default().push(json!({"from":from,"anchor":cut(&anchor_text(e),200),"nofollow":has_link_rel(e, "nofollow"),"chrome":e.ancestors().filter_map(ElementRef::wrap).any(|a|["nav","header","footer"].contains(&a.value().name())||[Some("navigation"),Some("banner"),Some("contentinfo")].contains(&a.value().attr("role"))),"canonicalized":canon_away}));
-                    }
-                }
+            for (url, link) in
+                crate::context::discovery_links(&doc, crate::context::discovery_base(&doc, &base))
+            {
+                add_edge(
+                    url,
+                    &|| json!({"from":effective,"anchor":cut(&anchor_text(link),200),"nofollow":has_link_rel(link, "nofollow"),"chrome":link.ancestors().filter_map(ElementRef::wrap).any(|a|["nav","header","footer"].contains(&a.value().name())||[Some("navigation"),Some("banner"),Some("contentinfo")].contains(&a.value().attr("role"))),"canonicalized":canon_away}),
+                );
             }
         }
-        let entry = normalized(entry);
         let mut depths = HashMap::new();
-        depths.insert(entry.clone(), 0usize);
-        let mut queue = std::collections::VecDeque::from([entry.clone()]);
-        while let Some(u) = queue.pop_front() {
-            let d = depths[&u];
-            if let Some(links) = adjacency.get(&u) {
-                for to in links {
-                    if !depths.contains_key(to) {
-                        depths.insert(to.clone(), d + 1);
-                        queue.push_back(to.clone());
-                    }
+        let mut queue = std::collections::VecDeque::new();
+        if !entry.is_empty() {
+            depths.insert(entry.clone(), 0usize);
+            queue.push_back((entry.clone(), 0usize));
+        }
+        while let Some((from, distance)) = queue.pop_front() {
+            if depths[&from] != distance {
+                continue;
+            }
+            // A recorded redirect consumes no click, in its observed direction only.
+            if let Some(to) = redirects.get(&from) {
+                if depths.get(to).is_none_or(|current| distance < *current) {
+                    depths.insert(to.clone(), distance);
+                    queue.push_front((to.clone(), distance));
                 }
             }
-        }
-        // A sitemap seed's queue depth does not measure clicks from the entry.
-        if c.site_pages[0]["sitemapDiscovery"] != true {
-            for page in c.site_pages.iter() {
-                if let (Some(url), Some(depth)) = (page["url"].as_str(), page["depth"].as_u64()) {
-                    depths.insert(normalized(url), depth as usize);
+            if let Some(links) = adjacency.get(&from) {
+                for to in links {
+                    let clicked = distance + 1;
+                    if depths.get(to).is_none_or(|current| clicked < *current) {
+                        depths.insert(to.clone(), clicked);
+                        queue.push_back((to.clone(), clicked));
+                    }
                 }
             }
         }
         Self {
             entry,
             depths,
+            redirects,
             adjacency,
             edges,
+        }
+    }
+}
+
+fn link_depth_finding(graph: &InboundGraph, url: &str, page_count: usize) -> Value {
+    let rule = "links-depth";
+    let Some(depth) = graph.distance_for(url) else {
+        return not_measured(
+            rule,
+            "No link path from the entry point was observed",
+            json!({"url":url}),
+            "",
+        );
+    };
+    let mut details =
+        json!({"depth":depth,"entryUrl":graph.entry,"maxRecommended":3,"pagesCrawled":page_count});
+    match depth {
+        0 => pass(rule, "Crawl entry point (depth 0)", details),
+        1..=3 => pass(
+            rule,
+            format!("Page is {depth} click(s) from the entry point"),
+            details,
+        ),
+        4..=5 => warn(
+            rule,
+            format!("Page is {depth} clicks from the entry point (more than the recommended 3)"),
+            details,
+        ),
+        _ => {
+            details["impact"] = json!("The observed link path requires more steps from the entry page. A relevant link from a closer page can make this URL easier to reach.");
+            fail(
+                rule,
+                format!("Page is {depth} clicks from the entry point, well beyond the 3-click guideline"),
+                details,
+            )
         }
     }
 }
@@ -2120,15 +2217,10 @@ fn inbound(c: &Context) -> Vec<Value> {
         "links-weak-inbound",
         "links-chrome-inbound",
     ];
-    if c.site_pages.is_empty() {
+    let Some(graph) = InboundGraph::shared(c) else {
         return ids.into_iter().map(|id|not_measured(id,match id{"links-depth"=>"Click depth needs the site-wide link graph - run with --crawl to measure it","links-orphan-pages"=>"Inbound link counting needs the site-wide link graph - run with --crawl to build it",_=>"Inbound link analysis needs the site-wide link graph - run with --crawl to build it"},Value::Null,"needs-crawl")).collect();
-    }
-    let graph = c
-        .crawl_links
-        .as_ref()
-        .filter(|cache| cache.matches(c))
-        .map_or_else(|| Arc::new(InboundGraph::new(c)), |cache| cache.inbound(c));
-    let current = normalized(c.url.as_str());
+    };
+    let current = c.normalize_site_url(c.url.as_str());
     let entry = graph.entry.as_str();
     let count = c.site_pages.len();
     let edges = graph
@@ -2136,18 +2228,38 @@ fn inbound(c: &Context) -> Vec<Value> {
         .get(&current)
         .map(Vec::as_slice)
         .unwrap_or_default();
-    let depths = &graph.depths;
     let adjacency = &graph.adjacency;
-    let mut r = vec![];
-    r.push(if let Some(depth)=depths.get(&current){let mut d=json!({"depth":depth,"entryUrl":entry,"maxRecommended":3,"pagesCrawled":count});if *depth==0{pass("links-depth","Crawl entry point (depth 0)",d)}else if *depth>5{d["impact"]=json!("Deeply buried pages are crawled less often and inherit little internal link equity. Link to them from a hub or category page closer to the entry point.");fail("links-depth",format!("Page is {depth} clicks from the entry point, well beyond the 3-click guideline"),d)}else if *depth>3{warn("links-depth",format!("Page is {depth} clicks from the entry point (more than the recommended 3)"),d)}else{pass("links-depth",format!("Page is {depth} click(s) from the entry point"),d)}}else{not_measured("links-depth","Page was not reached by following links from the entry point",json!({"url":current}),"")});
+    let mut r = vec![link_depth_finding(&graph, &current, count)];
     let from = uniq(
         edges
             .iter()
             .map(|v| v["from"].as_str().unwrap_or("").into()),
     );
-    let outbound = uniq(adjacency.get(&current).cloned().unwrap_or_default()).len();
-    let mut d = json!({"inboundLinkCount":from.len(),"outboundInternalLinkCount":outbound,"pagesCrawled":count,"linkedFrom":from.iter().take(5).collect::<Vec<_>>()});
-    r.push(if current==entry{pass("links-orphan-pages","Crawl entry point - pages inside the crawl are not expected to link back to where it started",d)}else if count<2{not_measured("links-orphan-pages","Only one page was crawled, which is too few to measure inbound linking",d,"")}else if from.is_empty(){d["impact"]=json!("Crawlers find pages by following links. An orphan is discoverable only via the sitemap or an external link, receives no internal link equity, and is easily missed during site changes.");fail("links-orphan-pages",format!("No internal links point to this page across {count} crawled pages"),d)}else if from.len()==1{warn("links-orphan-pages","Only one internal link points to this page, so it is one edit away from being orphaned",d)}else{pass("links-orphan-pages",format!("{} internal link(s) point to this page",from.len()),d)});
+    let outbound = uniq(
+        adjacency
+            .get(graph.destination(&current))
+            .cloned()
+            .unwrap_or_default(),
+    )
+    .len();
+    let rule = "links-orphan-pages";
+    let mut details = json!({"inboundLinkCount":from.len(),"outboundInternalLinkCount":outbound,"pagesCrawled":count,"linkedFrom":from.iter().take(5).collect::<Vec<_>>()});
+    r.push(if current == entry {
+        pass(rule, "Crawl entry point - pages inside the crawl are not expected to link back to where it started", details)
+    } else if count < 2 {
+        not_measured(rule, "Only one page was crawled, which is too few to measure inbound linking", details, "")
+    } else if from.is_empty() && crate::rules::group1::noindex(c) {
+        not_measured(rule, "No incoming links were observed and the page declares noindex", details, "not-applicable")
+    } else {
+        match from.len() {
+            0 => {
+                details["impact"] = json!("No inspected page linked to this URL. If it should be reachable from within the site, provide a link from a relevant page and check whether other sections were outside this audit.");
+                fail(rule, format!("No internal links to this URL were observed across {count} checked pages"), details)
+            }
+            1 => warn(rule, "One inspected page links to this URL", details),
+            count => pass(rule, format!("{count} inspected pages link to this URL"), details),
+        }
+    });
     let nofollow = edges.iter().filter(|v| v["nofollow"] == true).count();
     let followed: Vec<_> = edges.iter().filter(|v| v["nofollow"] != true).collect();
     for id in [
@@ -3838,6 +3950,34 @@ mod tests {
         assert_eq!(result(&security(&c), "security-csp")["status"], "pass");
     }
     #[test]
+    fn security_uses_the_scheme_of_the_delivered_document() {
+        let mut page = Context::from_html(
+            "http://example.com/",
+            "<form action='/contact'></form><script src='http://example.com/app.js'></script>",
+        );
+        page.redirect_chain = vec![
+            json!({"url":"http://example.com/","statusCode":301}),
+            json!({"url":"https://example.com/","statusCode":200}),
+        ];
+        page.headers.insert(
+            "strict-transport-security".into(),
+            "max-age=31536000".into(),
+        );
+
+        let rows = security(&page);
+        assert_eq!(result(&rows, "security-https")["status"], "pass");
+        assert_eq!(
+            result(&rows, "security-https")["details"]["protocol"],
+            "https:"
+        );
+        assert_eq!(result(&rows, "security-hsts")["status"], "pass");
+        assert_eq!(result(&rows, "security-form-https")["status"], "pass");
+        assert_eq!(result(&rows, "security-mixed-content")["status"], "fail");
+
+        page.cookies = Some(vec![json!({"name":"preferences","sameSite":"Lax"})]);
+        assert_eq!(security_cookies(&page)[0]["status"], "warn");
+    }
+    #[test]
     fn paste_observation_is_allowed_but_cancellation_fails() {
         let c = ctx(
             "<input onpaste='log(event)'><input type='password' onpaste='event.preventDefault()'>",
@@ -3916,6 +4056,69 @@ mod tests {
             result(&inbound(&c), "links-depth")["status"],
             "not-measured"
         );
+    }
+
+    #[test]
+    fn observed_distance_uses_final_document_base_and_preserves_distinct_seeds() {
+        let entry = "https://example.test/";
+        let alias = "https://example.test/moved";
+        let document = "https://example.test/guide/start";
+        let target = "https://example.test/kb/target";
+        let seed = "https://example.test/sitemap-only?ignored=1";
+        let mut c = Context::from_html(target, "<p>Target</p>");
+        c.site_pages = vec![
+            json!({"url":entry,"html":"<a href='/moved'>Guide</a>"}),
+            json!({"url":alias,"html":"<base href='../kb/'><a href='target#faq'>Help</a>","depth":8,
+                "redirectChain":[{"url":alias,"status":302},{"url":document,"status":200}]}),
+            json!({"url":target,"html":c.html,"depth":99}),
+            json!({"url":seed,"depth":0,"html":"<link rel='canonical' href='/'>"}),
+        ]
+        .into();
+        let graph = InboundGraph::new(&c);
+        assert_eq!(graph.distance_for(entry), Some(0));
+        assert_eq!(graph.distance_for(alias), Some(1));
+        assert_eq!(graph.distance_for(document), Some(1));
+        assert_eq!(graph.distance_for(target), Some(2));
+        assert_eq!(graph.distance_for(seed), None);
+        assert_eq!(result(&inbound(&c), "links-depth")["details"]["depth"], 2);
+
+        Arc::make_mut(&mut c.site_pages)[0]["linkedGraphEntry"] = Value::Null;
+        assert_eq!(InboundGraph::new(&c).distance_for(target), None);
+    }
+
+    #[test]
+    fn a_link_to_an_alias_keeps_evidence_even_when_it_redirects_back() {
+        let entry = "https://example.test/";
+        let redirect = "https://example.test/alias";
+        let mut c = Context::from_html(redirect, "<p>Body</p>");
+        c.site_pages = vec![
+            json!({"url":entry,"html":"<a href='/alias'>An example</a>"}),
+            json!({"url":redirect,"html":"<a href='/alias'>An example</a>",
+                "redirectChain":[{"url":redirect,"status":302},{"url":entry,"status":200}]}),
+        ]
+        .into();
+        let findings = inbound(&c);
+        assert_eq!(result(&findings, "links-depth")["details"]["depth"], 1);
+        let inbound_links = result(&findings, "links-orphan-pages");
+        assert_eq!(inbound_links["status"], "warn");
+        assert_eq!(inbound_links["details"]["linkedFrom"], json!([entry]));
+    }
+
+    #[test]
+    fn explicitly_nonindexable_unlinked_page_preserves_observed_link_count() {
+        let entry = "https://example.test/";
+        let seed = "https://example.test/private-preview";
+        let mut c = Context::from_html(seed, "<meta name='robots' content='noindex'>");
+        c.site_pages = vec![
+            json!({"url":entry,"html":"<p>Home</p>"}),
+            json!({"url":seed,"html":c.html,"depth":0}),
+        ]
+        .into();
+        let findings = inbound(&c);
+        let candidate = result(&findings, "links-orphan-pages");
+        assert_eq!(candidate["status"], "not-measured");
+        assert_eq!(candidate["reason"], "not-applicable");
+        assert_eq!(candidate["details"]["inboundLinkCount"], 0);
     }
 
     #[test]

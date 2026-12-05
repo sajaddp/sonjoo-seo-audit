@@ -1,4 +1,4 @@
-import { el, icon, safeAddress, siteArchitectureHref, table } from './core.js';
+import { crawlReachability, el, icon, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
 import { extractionEvidence } from './extraction-results.js';
 import { fixValidationAction } from './validation.js';
 
@@ -357,7 +357,11 @@ export function renderUrlDetail(host, payload, options = {}) {
     ['Title', measurement(row.title)], ['Meta description', measurement(row.metaDescription)],
     ['Final URL', row.finalUrl === row.url ? 'Same as requested' : address(row.finalUrl)],
     ['Canonical URL', row.canonicalState === 'missing' ? 'Missing' : address(row.canonical)],
-    ['Discovery source', sourceLabel?.(row) || null], ['Crawl depth', count(row.depth)], ['Inlinking pages', count(row.inlinkCount)],
+    ['Discovery source', sourceLabel?.(row) || null],
+    ['Shortest observed link distance', count(row.linkDistance)],
+    ['Crawl scheduling depth', count(recordedCrawlDepth(row))],
+    ['Link reachability', crawlReachability[row.reachability] ?? (row.orphanCandidate ? crawlReachability['orphan-candidate'] : crawlReachability.unknown)],
+    ['Recorded URLs linking in', count(row.inlinkCount)],
     ['Discovery measurement', measurementLabel?.(row.measurement) ?? row.measurement],
   ], 'url-detail-summary');
   const external = evidence?.externalLinks;

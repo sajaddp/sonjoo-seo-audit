@@ -455,11 +455,21 @@ struct Discovery<'a, 'queue> {
     depth: &'a mut HashMap<String, usize>,
     sources: &'a mut HashMap<String, Vec<String>>,
     extra: &'a mut HashMap<String, Option<&'static str>>,
+    max_depth: Option<usize>,
     use_html_base: bool,
 }
 impl Discovery<'_, '_> {
     fn enqueue(&mut self, normalized: String, depth: usize) -> Result<()> {
+        if self.max_depth.is_some_and(|limit| depth > limit) {
+            if !self.visited.contains(&normalized) {
+                self.extra.insert(normalized, Some("depth-limit"));
+            }
+            return Ok(());
+        }
         if self.visited.insert(normalized.clone()) {
+            if self.extra.get(&normalized) == Some(&Some("depth-limit")) {
+                self.extra.remove(&normalized);
+            }
             self.depth.insert(normalized.clone(), depth);
             self.queue.push_back(normalized, depth)?;
         }
@@ -523,7 +533,7 @@ impl Discovery<'_, '_> {
                     if self.filter.should_crawl(&normalized)
                         && self.robots.is_none_or(|r| r.is_allowed(&normalized))
                     {
-                        self.enqueue(normalized, parent)?;
+                        self.enqueue(normalized, parent + usize::from(self.max_depth.is_some()))?;
                     }
                 }
             }
@@ -910,13 +920,40 @@ pub fn crawl_with_renderer(
     callback: impl FnMut(Value),
 ) -> Result<CrawlOutcome> {
     crawl_with_journal(
-        start_url, options, fetcher, cancel, renderer, None, callback,
+        start_url,
+        (options, None),
+        fetcher,
+        cancel,
+        renderer,
+        None,
+        callback,
+    )
+}
+
+/// Limit scheduling to the selected depth in a linked crawl. Sitemap seeds start at zero.
+pub fn crawl_depth_limited(
+    start_url: &str,
+    options: &CrawlOptions,
+    max_depth: usize,
+    fetcher: Fetcher,
+    cancel: Arc<AtomicBool>,
+    renderer: Option<&PageRenderer<'_>>,
+    callback: impl FnMut(Value),
+) -> Result<CrawlOutcome> {
+    crawl_with_journal(
+        start_url,
+        (options, Some(max_depth)),
+        fetcher,
+        cancel,
+        renderer,
+        None,
+        callback,
     )
 }
 
 pub(crate) fn crawl_with_journal(
     start_url: &str,
-    options: &CrawlOptions,
+    scope: (&CrawlOptions, Option<usize>),
     fetcher: Fetcher,
     cancel: Arc<AtomicBool>,
     renderer: Option<&PageRenderer<'_>>,
@@ -925,7 +962,7 @@ pub(crate) fn crawl_with_journal(
 ) -> Result<CrawlOutcome> {
     let (outcome, _) = crawl_internal(
         start_url,
-        options,
+        scope,
         fetcher,
         cancel,
         renderer,
@@ -937,7 +974,7 @@ pub(crate) fn crawl_with_journal(
 
 pub(crate) fn crawl_journal_only(
     start_url: &str,
-    options: &CrawlOptions,
+    scope: (&CrawlOptions, Option<usize>),
     fetcher: Fetcher,
     cancel: Arc<AtomicBool>,
     renderer: Option<&PageRenderer<'_>>,
@@ -945,12 +982,12 @@ pub(crate) fn crawl_journal_only(
     callback: impl FnMut(Value),
 ) -> Result<(CrawlOutcome, JournalPages)> {
     anyhow::ensure!(
-        options.seed_urls.is_empty(),
+        scope.0.seed_urls.is_empty(),
         "Journal-only crawl requires site discovery mode"
     );
     let (outcome, pages) = crawl_internal(
         start_url,
-        options,
+        scope,
         fetcher,
         cancel,
         renderer,
@@ -965,7 +1002,7 @@ pub(crate) fn crawl_journal_only(
 
 pub(crate) fn crawl_with_page_spool(
     start_url: &str,
-    options: &CrawlOptions,
+    scope: (&CrawlOptions, Option<usize>),
     fetcher: Fetcher,
     cancel: Arc<AtomicBool>,
     renderer: Option<&PageRenderer<'_>>,
@@ -975,7 +1012,7 @@ pub(crate) fn crawl_with_page_spool(
     anyhow::ensure!(spool.is_empty(), "Captured page spool is already populated");
     let (outcome, _) = crawl_internal(
         start_url,
-        options,
+        scope,
         fetcher,
         cancel,
         renderer,
@@ -993,7 +1030,7 @@ enum CrawlPersistence<'a> {
 
 fn crawl_internal(
     start_url: &str,
-    options: &CrawlOptions,
+    (options, max_depth): (&CrawlOptions, Option<usize>),
     fetcher: Fetcher,
     cancel: Arc<AtomicBool>,
     renderer: Option<&PageRenderer<'_>>,
@@ -1019,6 +1056,22 @@ fn crawl_internal(
     let filter = UrlFilter::new(options.filter.clone())?;
     let entry = filter.normalize_url(start_url);
     let list = !options.seed_urls.is_empty();
+    let max_depth = match options.resume.as_ref().filter(|_| !list) {
+        Some(snapshot) => {
+            let saved = snapshot["maxDepth"].as_u64().map(|n| n as usize);
+            anyhow::ensure!(
+                max_depth.is_none() || max_depth == saved,
+                "The resumed crawl's maximum depth cannot change"
+            );
+            saved
+        }
+        None => max_depth.filter(|_| !list),
+    };
+    if max_depth.is_some_and(|depth| depth > MAX_CRAWL_PAGES) {
+        return Err(anyhow!(
+            "Maximum crawl depth must be between 0 and {MAX_CRAWL_PAGES}"
+        ));
+    }
     let discover_sitemaps = !list && options.discover_sitemaps;
     let discover_javascript = !list && renderer.is_some();
     let checkpoint = journal.is_none().then_some(options.resume.as_ref()).flatten().map(|snapshot| {
@@ -1118,6 +1171,7 @@ fn crawl_internal(
         journal
             .filter(|_| !list)
             .map(CrawlJournal::ready_connection),
+        max_depth.is_some(),
     )?;
     let mut visited = HashSet::new();
     let mut depths = HashMap::new();
@@ -1127,8 +1181,8 @@ fn crawl_internal(
     let mut records = vec![];
     let mut errors = vec![];
     let mut list_policies = HashMap::new();
-    let mut measured_discovery =
-        (discover_sitemaps || discover_javascript).then(MeasuredDiscovery::default);
+    let mut measured_discovery = (discover_sitemaps || discover_javascript || max_depth.is_some())
+        .then(MeasuredDiscovery::default);
     let mut restore_record = |record: Value| {
         let url = record["url"]
             .as_str()
@@ -1239,6 +1293,7 @@ fn crawl_internal(
             depth: &mut depths,
             sources: &mut sources,
             extra: &mut extra,
+            max_depth,
             use_html_base: discover_javascript,
         }
         .discover(context)?;
@@ -1403,6 +1458,7 @@ fn crawl_internal(
             depth: &mut depths,
             sources: &mut sources,
             extra: &mut extra,
+            max_depth,
             use_html_base: discover_javascript,
         };
         discovery.sitemap_urls(&previous_sitemap_urls)?;
@@ -1422,6 +1478,7 @@ fn crawl_internal(
     let (tx, rx) = mpsc::channel();
     let mut admission = crate::resource::CrawlAdmission::new(renderer.is_some());
     std::thread::scope(|scope| -> Result<()> {
+        let mut active_depth = None;
         loop {
             let stopping = cancel.load(Ordering::Relaxed);
             if stopping && (journal.is_none() || active == 0) {
@@ -1440,6 +1497,10 @@ fn crawl_internal(
                 && records.len() + active < options.max_pages
                 && admission.allows(active)
             {
+                let next_depth = queue.next_depth();
+                if active != 0 && next_depth != active_depth {
+                    break;
+                }
                 let Some((url, h)) = queue.pop_dispatchable(&hosts, host_limit)? else {
                     break;
                 };
@@ -1497,6 +1558,7 @@ fn crawl_internal(
                 let timeout = options.timeout_ms;
                 let deadline = options.deadline;
                 let global_delay = options.delay_ms;
+                active_depth = next_depth;
                 active += 1;
                 scope.spawn(move || {
                     match wait_turn(
@@ -1796,6 +1858,7 @@ fn crawl_internal(
                                     depth: &mut depths,
                                     sources: &mut sources,
                                     extra: &mut extra,
+                                    max_depth,
                                     use_html_base: discover_javascript,
                                 };
                                 discovery.discover(&context)?;
@@ -2012,6 +2075,9 @@ fn crawl_internal(
         .cloned()
         .unwrap_or_else(|| json!({}));
     let mut snapshot = json!({"id":id,"url":start_url,"project":project,"timestamp":crate::engine::now(),"config":config,"pages":null,"stats":{"totalPages":measured_pages,"duration":started.elapsed().as_millis()as u64,"errorCount":errors.len()},"_frontier":null,"_depthByUrl":depths,"_discoverySources":sources});
+    if let Some(depth) = max_depth {
+        snapshot["maxDepth"] = json!(depth);
+    }
     snapshot["_frontier"] = Value::Array(frontier.into_iter().map(Value::String).collect());
     if journal_pages.is_none() {
         snapshot["pages"] = Value::Array(snapshot_pages);
@@ -2033,6 +2099,7 @@ fn crawl_internal(
         let mut from_sitemap = DiscoveryCoverage::default();
         let mut from_javascript = DiscoveryCoverage::default();
         let mut states = serde_json::Map::new();
+        let mut depth_limited = 0usize;
         for (url, skip) in extra {
             let skip = skip.filter(|reason| *reason != "nofollow" || !visited.contains(&url));
             let was_measured = measured.urls.contains(&url);
@@ -2043,6 +2110,7 @@ fn crawl_internal(
                 None if attempted.contains_key(url.as_str()) => "fetch-failed",
                 None => "not-fetched",
             };
+            depth_limited += usize::from(state == "depth-limit");
             if skip.is_none() {
                 totals.record(was_measured);
                 for kind in &sources[&url] {
@@ -2056,6 +2124,9 @@ fn crawl_internal(
             states.insert(url, json!(state));
         }
         let mut coverage = serde_json::to_value(totals)?;
+        if max_depth.is_some() {
+            coverage["depthLimited"] = json!(depth_limited);
+        }
         coverage["bySource"] = json!({"sitemap":from_sitemap,"javascript":from_javascript});
         coverage["sitemap"] = json!({"enabled":discover_sitemaps,
             "complete":discover_sitemaps && inventory.complete,
@@ -2213,7 +2284,7 @@ mod journal_render_tests {
         };
         let result = crawl_journal_only(
             url.as_str(),
-            &options,
+            (&options, None),
             Fetcher::new(&url, 2_000).with_network_mode("open", vec![]),
             cancel.clone(),
             Some(&render),

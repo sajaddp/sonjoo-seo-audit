@@ -269,7 +269,7 @@ pub(crate) fn final_response_url<'a>(url: &'a Url, chain: &[Value]) -> std::borr
         .map_or(Cow::Borrowed(url), Cow::Owned)
 }
 
-fn discovery_base(document: &Html, url: &Url) -> Url {
+pub(crate) fn discovery_base(document: &Html, url: &Url) -> Url {
     static BASE: std::sync::LazyLock<Selector> =
         std::sync::LazyLock::new(|| Selector::parse("base[href]").unwrap());
     document
@@ -281,7 +281,10 @@ fn discovery_base(document: &Html, url: &Url) -> Url {
         .unwrap_or_else(|| url.clone())
 }
 
-fn discovery_links(document: &Html, base: Url) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
+pub(crate) fn discovery_links(
+    document: &Html,
+    base: Url,
+) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
     static ANCHORS: std::sync::LazyLock<Selector> =
         std::sync::LazyLock::new(|| Selector::parse("a[href]").unwrap());
     document.select(&ANCHORS).filter_map(move |link| {
@@ -611,9 +614,8 @@ impl Context {
         discovery_base(&self.document, &self.document_url())
     }
 
-    /// Resolve the rendered anchors against Chromium's base at the time of capture.
-    pub(crate) fn rendered_discovery_anchors(&self) -> Option<Vec<LinkInfo>> {
-        let html = self.rendered_html.as_ref()?;
+    pub(crate) fn rendered_document_url(&self) -> Option<std::borrow::Cow<'_, Url>> {
+        self.rendered_html.as_ref()?;
         let diagnostics = self.render_diagnostics.as_ref();
         let status = diagnostics
             .and_then(|value| value["documentStatus"].as_u64())
@@ -621,12 +623,29 @@ impl Context {
         if !(200..300).contains(&status) {
             return None;
         }
-        let raw_url = self.document_url();
-        let url = if let Some(value) = diagnostics.and_then(|value| value.get("documentUrl")) {
-            validate_url(value.as_str()?).ok()?
+        if let Some(value) = diagnostics.and_then(|value| value.get("documentUrl")) {
+            Some(std::borrow::Cow::Owned(validate_url(value.as_str()?).ok()?))
         } else {
-            raw_url.as_ref().clone()
-        };
+            Some(self.document_url())
+        }
+    }
+
+    pub(crate) fn trusted_mobile_layout(&self) -> Option<&Value> {
+        let layout = self.probes.as_ref()?.get("mobileLayout")?;
+        let status = layout["documentStatus"].as_u64()?;
+        if !(200..300).contains(&status) {
+            return None;
+        }
+        let url = Url::parse(layout["documentUrl"].as_str()?).ok()?;
+        (url.origin() == self.document_url().origin()).then_some(layout)
+    }
+
+    /// Resolve the rendered anchors against Chromium's base at the time of capture.
+    pub(crate) fn rendered_discovery_anchors(&self) -> Option<Vec<LinkInfo>> {
+        let html = self.rendered_html.as_ref()?;
+        let diagnostics = self.render_diagnostics.as_ref();
+        let raw_url = self.document_url();
+        let url = self.rendered_document_url()?;
         if url.host_str() != raw_url.host_str() {
             return None;
         }

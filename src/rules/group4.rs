@@ -1274,6 +1274,23 @@ fn js_field(c: &Context, selector: &str, attribute: &str) -> String {
     }
 }
 
+pub(crate) fn dom_robots_directives(doc: &Html) -> [bool; 2] {
+    let selector = Selector::parse("head meta[name=robots i],head meta[name=googlebot i]")
+        .expect("static selector");
+    let mut noindex = false;
+    let mut nofollow = false;
+    for token in doc
+        .select(&selector)
+        .filter_map(|meta| meta.value().attr("content"))
+        .flat_map(crate::engine::robots_directive_tokens)
+    {
+        let none = token.eq_ignore_ascii_case("none");
+        noindex |= none || token.eq_ignore_ascii_case("noindex");
+        nofollow |= none || token.eq_ignore_ascii_case("nofollow");
+    }
+    [noindex, nofollow]
+}
+
 fn javascript(c: &Context, out: &mut Vec<Value>) {
     let rendered = c
         .rendered_html
@@ -1390,24 +1407,8 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
  }
     let id = "js-noindex-mismatch";
     if let Some(r) = &rendered {
-        let directives = |doc: &Html| {
-            let selector = Selector::parse("head meta[name=robots i],head meta[name=googlebot i]")
-                .expect("static selector");
-            let mut noindex = false;
-            let mut nofollow = false;
-            for token in doc
-                .select(&selector)
-                .filter_map(|meta| meta.value().attr("content"))
-                .flat_map(crate::engine::robots_directive_tokens)
-            {
-                let none = token.eq_ignore_ascii_case("none");
-                noindex |= none || token.eq_ignore_ascii_case("noindex");
-                nofollow |= none || token.eq_ignore_ascii_case("nofollow");
-            }
-            [noindex, nofollow]
-        };
-        let raw = directives(&c.document);
-        let after = directives(&r.document);
+        let raw = dom_robots_directives(&c.document);
+        let after = dom_robots_directives(&r.document);
         let mut changes = Vec::new();
         for (key, removed, added) in [
             (
@@ -1882,7 +1883,8 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         } else {
             format!("{} list structure problem(s) found", issues.len())
         },
-        json!({"url":url,"issues":issues.iter().take(25).collect::<Vec<_>>(),"total":issues.len()}),
+        json!({"url":url,"issues":issues.iter().take(25).collect::<Vec<_>>(),"total":issues.len(),
+            "inspectedLists":c.count("ul,ol,dl,menu")}),
     ));
     let mut counts: Vec<(String, usize, bool)> = Vec::new();
     for e in c.select("[id]") {
@@ -2237,26 +2239,30 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         })
         .collect();
     out.push(emit("a11y-label-name-mismatch",if mismatched.is_empty(){"pass"}else{"warn"},if mismatched.is_empty(){"Accessible names contain their visible labels".into()}else{format!("{} control(s) have an accessible name that omits their visible text, breaking voice control",mismatched.len())},json!({"url":url,"mismatched":mismatched})));
-    let unnamed: Vec<_> = c
-        .select("button,[role=button],input[type=button],input[type=submit],input[type=reset]")
-        .iter()
-        .filter(|element| {
-            closest(**element, "[aria-hidden=true i],[hidden]").is_none()
-                && !has_name(c, **element, false)
-        })
-        .take(8)
-        .map(|e| {
-            e.value()
-                .attr("id")
-                .filter(|v| !v.is_empty())
-                .or_else(|| e.value().attr("class").filter(|v| !v.is_empty()))
-                .map(str::to_owned)
-                .unwrap_or_else(|| e.value().name().to_uppercase())
-        })
-        .collect();
-    out.push(if unnamed.is_empty(){pass("a11y-button-name","Buttons have accessible names, or the page has none",json!({"unnamed":[]}))}else{warn("a11y-button-name",format!("{} button(s) have no accessible name",unnamed.len()),json!({"unnamed":unnamed,"recommendation":"Give the button text, an aria-label, or an img alt. An icon alone is not a name."}))});
-    let missing: Vec<_> = c
-        .select("input[type=email],input[type=tel]")
+    let buttons =
+        c.select("button,[role=button],input[type=button],input[type=submit],input[type=reset]");
+    let mut inspected_buttons = 0;
+    let mut unnamed = Vec::new();
+    for element in buttons {
+        if closest(element, "[aria-hidden=true i],[hidden],[inert]").is_some() {
+            continue;
+        }
+        inspected_buttons += 1;
+        if unnamed.len() < 8 && !has_name(c, element, false) {
+            let e = element;
+            unnamed.push(
+                e.value()
+                    .attr("id")
+                    .filter(|v| !v.is_empty())
+                    .or_else(|| e.value().attr("class").filter(|v| !v.is_empty()))
+                    .map(str::to_owned)
+                    .unwrap_or_else(|| e.value().name().to_uppercase()),
+            );
+        }
+    }
+    out.push(if unnamed.is_empty(){pass("a11y-button-name","Buttons have accessible names, or the page has none",json!({"unnamed":[],"inspectedButtons":inspected_buttons}))}else{warn("a11y-button-name",format!("{} button(s) have no accessible name",unnamed.len()),json!({"unnamed":unnamed,"inspectedButtons":inspected_buttons,"recommendation":"Give the button text, an aria-label, or an img alt. An icon alone is not a name."}))});
+    let inputs = c.select("input[type=email],input[type=tel]");
+    let missing: Vec<_> = inputs
         .iter()
         .filter_map(|e| {
             let t = attr(*e, "type").to_lowercase();
@@ -2285,7 +2291,7 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
             }
         })
         .collect();
-    out.push(if missing.is_empty(){pass("a11y-autocomplete","Email and telephone inputs set autocomplete, or the page has none",json!({"missing":[]}))}else{warn("a11y-autocomplete",format!("{} email or telephone input(s) are missing the matching autocomplete token",missing.len()),json!({"missing":missing,"recommendation":"Set autocomplete=\"email\" on email fields and autocomplete=\"tel\" on telephone fields."}))});
+    out.push(if missing.is_empty(){pass("a11y-autocomplete","Email and telephone inputs set autocomplete, or the page has none",json!({"missing":[],"inspectedInputs":inputs.len()}))}else{warn("a11y-autocomplete",format!("{} email or telephone input(s) are missing the matching autocomplete token",missing.len()),json!({"missing":missing,"inspectedInputs":inputs.len(),"recommendation":"Set autocomplete=\"email\" on email fields and autocomplete=\"tel\" on telephone fields."}))});
     let lang = c.attr("html", "lang").map(|v| v.trim().to_lowercase());
     let xml = c.attr("html", "xml:lang").map(|v| v.trim().to_lowercase());
     out.push(if lang.as_deref().unwrap_or("").is_empty()||xml.as_deref().unwrap_or("").is_empty(){pass("a11y-xml-lang-mismatch","html does not set both lang and xml:lang",json!({"lang":lang,"xmlLang":xml}))}else if lang==xml{pass("a11y-xml-lang-mismatch",format!("lang and xml:lang are both {}",lang.as_deref().unwrap()),json!({"lang":lang,"xmlLang":xml}))}else{warn("a11y-xml-lang-mismatch",format!("lang=\"{}\" disagrees with xml:lang=\"{}\"",lang.as_deref().unwrap(),xml.as_deref().unwrap()),json!({"lang":lang,"xmlLang":xml,"recommendation":"Set lang and xml:lang to the same language tag, or drop xml:lang."}))});
@@ -2619,6 +2625,7 @@ fn axe_groups(c: &Context, out: &mut Vec<Value>) {
         .and_then(|p| p.get("axe"))
         .filter(|a| a["violations"].is_array());
     let static_ids = axe_static_ids();
+    let trusted_render = local_render_observation(c);
     for (key, area, ids) in groups {
         let id = format!("a11y-axe-{key}");
         let options = crate::config::read_rule_options(c, &id);
@@ -2671,6 +2678,11 @@ fn axe_groups(c: &Context, out: &mut Vec<Value>) {
             if !review.is_empty() {
                 verdict["details"]["review"] = json!(review);
             }
+            verdict["details"]["renderedEvidence"] = json!(if trusted_render {
+                rendered_check_evidence(axe, belongs_to_group, !violations.is_empty())
+            } else {
+                "unmeasured"
+            });
             out.push(verdict);
         } else {
             out.push(nm(
@@ -2772,6 +2784,36 @@ fn axe_verdict(id: &str, version: &str, area: &str, violations: &[&Value]) -> Va
         json!({"engine":format!("axe-core {version}"),"violations":findings}),
     )
 }
+fn local_render_observation(c: &Context) -> bool {
+    c.rendered_document_url()
+        .is_some_and(|url| url.origin() == c.document_url().origin())
+}
+fn rendered_check_evidence(
+    probe: &Value,
+    matches_rule: impl Fn(&str) -> bool,
+    has_violation: bool,
+) -> &'static str {
+    let includes = |key| {
+        probe[key]
+            .as_array()
+            .is_some_and(|ids| ids.iter().filter_map(Value::as_str).any(&matches_rule))
+    };
+    if has_violation {
+        "fail"
+    } else if probe["incomplete"].as_array().is_none_or(|rows| {
+        rows.iter()
+            .filter_map(|row| row["id"].as_str())
+            .any(&matches_rule)
+    }) {
+        "unmeasured"
+    } else if includes("passes") {
+        "pass"
+    } else if includes("inapplicable") {
+        "not-applicable"
+    } else {
+        "unmeasured"
+    }
+}
 fn static_axe(c: &Context, id: &str, axe_id: &str, area: &str) -> Option<Value> {
     let a = c.probes.as_ref()?.get("axe")?;
     let v: Vec<_> = a["violations"]
@@ -2779,17 +2821,20 @@ fn static_axe(c: &Context, id: &str, axe_id: &str, area: &str) -> Option<Value> 
         .iter()
         .filter(|v| v["id"] == axe_id)
         .collect();
-    Some(axe_verdict(
-        id,
-        a["version"].as_str().unwrap_or(""),
-        area,
-        &v,
-    ))
+    let mut result = axe_verdict(id, a["version"].as_str().unwrap_or(""), area, &v);
+    result["details"]["renderedEvidence"] = json!(if local_render_observation(c) {
+        rendered_check_evidence(a, |name| name == axe_id, !v.is_empty())
+    } else {
+        "unmeasured"
+    });
+    Some(result)
 }
 fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
     let id = "a11y-aria-labels";
     let mut missing = Vec::new();
     let mut checked = 0;
+    let mut additional = 0;
+    let mut unnamed_additional = 0;
     for e in c.select(concat!(
         "button,a[href],input:not([type=hidden]),select,textarea,",
         "[role=button],[role=link],[role=checkbox],[role=radio],",
@@ -2799,8 +2844,13 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
             continue;
         }
         checked += 1;
+        let tag = e.value().name();
+        let bare_widget = !matches!(tag, "button" | "input" | "select" | "textarea" | "a")
+            && !matches!(e.value().attr("role"), Some("button" | "link"))
+            && closest(e, "[inert]").is_none();
+        additional += usize::from(bare_widget);
         if !has_name(c, e, false) {
-            let tag = e.value().name();
+            unnamed_additional += usize::from(bare_widget);
             let role = e.value().attr("role");
             let reason = if let Some(role) = role {
                 format!("Elements with role=\"{role}\" need accessible names for screen readers")
@@ -2824,7 +2874,26 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
             missing.push(d)
         }
     }
-    out.push(if missing.is_empty(){pass(id,"All interactive elements have accessible names",json!({"checkedElements":checked}))}else{emit(id,if missing.len()>5{"fail"}else{"warn"},format!("Found {} interactive element(s) without accessible names",missing.len()),json!({"missingLabels":missing.iter().take(10).collect::<Vec<_>>(),"totalMissing":missing.len(),"checkedElements":checked}))});
+    let mut result = if missing.is_empty() {
+        pass(
+            id,
+            "All interactive elements have accessible names",
+            json!({"checkedElements":checked}),
+        )
+    } else {
+        emit(
+            id,
+            if missing.len() > 5 { "fail" } else { "warn" },
+            format!(
+                "Found {} interactive element(s) without accessible names",
+                missing.len()
+            ),
+            json!({"missingLabels":missing.iter().take(10).collect::<Vec<_>>(),"totalMissing":missing.len(),"checkedElements":checked}),
+        )
+    };
+    result["details"]["inspectedAdditionalControls"] = json!(additional);
+    result["details"]["unnamedAdditionalControls"] = json!(unnamed_additional);
+    out.push(result);
     let id = "a11y-form-labels";
     let mut unlabeled = Vec::new();
     let mut total = 0;
@@ -3029,7 +3098,36 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
             d["count"]
         )
     }));
-    out.push(if n==0{pass(id,"All links have descriptive text",json!({"totalLinks":total}))}else{let failed=n>5||generic.len()>3;emit(id,if failed{"fail"}else{"warn"},format!("Found {n} link text accessibility issue(s)"),json!({"genericLinks":generic.iter().take(if failed{10}else{usize::MAX}).collect::<Vec<_>>(),"duplicates":duplicates.iter().take(if failed{5}else{usize::MAX}).collect::<Vec<_>>(),"totalLinks":total,"issues":issues}))});
+    let mut result = if n == 0 {
+        pass(
+            id,
+            "All links have descriptive text",
+            json!({"totalLinks":total}),
+        )
+    } else {
+        let failed = n > 5 || generic.len() > 3;
+        emit(
+            id,
+            if failed { "fail" } else { "warn" },
+            format!("Found {n} link text accessibility issue(s)"),
+            json!({"genericLinks":generic.iter().take(if failed{10}else{usize::MAX}).collect::<Vec<_>>(),"duplicates":duplicates.iter().take(if failed{5}else{usize::MAX}).collect::<Vec<_>>(),"totalLinks":total,"issues":issues}),
+        )
+    };
+    if let Some((axe, violations)) = c
+        .probes
+        .as_ref()
+        .and_then(|probes| probes.get("axe"))
+        .and_then(|axe| Some((axe, axe["violations"].as_array()?)))
+        .filter(|_| local_render_observation(c))
+    {
+        let evidence = rendered_check_evidence(
+            axe,
+            |name| name == "link-name",
+            violations.iter().any(|entry| entry["id"] == "link-name"),
+        );
+        result["details"]["renderedEvidence"] = json!(evidence);
+    }
+    out.push(result);
     let id = "a11y-skip-link";
     let document = c.document_url();
     let link_base = source_link_base(c);
@@ -3567,7 +3665,53 @@ fn media_captions(c: &Context, out: &mut Vec<Value>) {
         }
     }
     let total = issues.len() + valid.len();
-    out.push(if total==0{pass("a11y-video-captions","No video or audio elements found on page",json!({"note":"If adding video content, include captions or transcripts"}))}else if issues.is_empty(){pass("a11y-video-captions","All video/audio elements have captions or transcripts",json!({"mediaWithCaptions":valid.len()}))}else{let failed=issues.len()>valid.len();emit("a11y-video-captions",if failed{"fail"}else{"warn"},format!("{} video/audio element(s) {} captions",issues.len(),if failed{"missing"}else{"may need"}),json!({"issues":issues.iter().take(if failed{10}else{usize::MAX}).collect::<Vec<_>>(),"totalMedia":total,"validMedia":valid.len()}))});
+    let mut result = if total == 0 {
+        pass(
+            "a11y-video-captions",
+            "No video or audio elements found on page",
+            json!({"note":"If adding video content, include captions or transcripts"}),
+        )
+    } else if issues.is_empty() {
+        pass(
+            "a11y-video-captions",
+            "All video/audio elements have captions or transcripts",
+            json!({"mediaWithCaptions":valid.len()}),
+        )
+    } else {
+        let failed = issues.len() > valid.len();
+        emit(
+            "a11y-video-captions",
+            if failed { "fail" } else { "warn" },
+            format!(
+                "{} video/audio element(s) {} captions",
+                issues.len(),
+                if failed { "missing" } else { "may need" }
+            ),
+            json!({"issues":issues.iter().take(if failed{10}else{usize::MAX}).collect::<Vec<_>>(),"totalMedia":total,"validMedia":valid.len()}),
+        )
+    };
+    if let Some(probe) = c
+        .probes
+        .as_ref()
+        .and_then(|probes| probes.get("captionAudio"))
+    {
+        if local_render_observation(c) {
+            let checked = probe["checked"].as_u64();
+            let missing = probe["missing"].as_u64();
+            let unknown = probe["unknown"].as_u64();
+            result["details"]["observedCaptionAvailability"] =
+                json!(match (checked, missing, unknown) {
+                    (Some(checked), Some(missing), Some(_))
+                        if missing > 0 && missing <= checked =>
+                        "fail",
+                    (Some(1..), Some(0), Some(0)) => "pass",
+                    (Some(0), Some(0), Some(0)) if total == 0 => "not-applicable",
+                    _ => "unmeasured",
+                });
+            result["details"]["observedCaptionAudio"] = probe.clone();
+        }
+    }
+    out.push(result);
 }
 fn viewport_directives(content: &str, semicolon: bool) -> HashMap<String, String> {
     content
@@ -3929,7 +4073,56 @@ fn horizontal_scroll(c: &Context, out: &mut Vec<Value>) {
         })
         .count();
     let failed = critical >= 3 || issues.len() >= 5;
-    out.push(if issues.is_empty(){pass(id,"No elements likely to cause horizontal scrolling detected",json!({"note":"Static analysis - test on actual mobile devices"}))}else{emit(id,if failed{"fail"}else{"warn"},if failed{format!("{} element(s) may overflow the screen sideways",issues.len())}else{format!("Found {} potential horizontal scroll issue(s)",issues.len())},json!({"issues":issues.iter().take(10).collect::<Vec<_>>(),"totalIssues":issues.len(),"recommendation":if failed{"Use max-width: 100% on images, overflow-x: auto on tables, responsive iframes"}else{"Add max-width: 100% to images, wrap tables in overflow containers"}}))});
+    let mut result = if issues.is_empty() {
+        pass(
+            id,
+            "No elements likely to cause horizontal scrolling detected",
+            json!({"note":"Static analysis - test on actual mobile devices"}),
+        )
+    } else {
+        emit(
+            id,
+            if failed { "fail" } else { "warn" },
+            if failed {
+                format!(
+                    "{} element(s) may overflow the screen sideways",
+                    issues.len()
+                )
+            } else {
+                format!(
+                    "Found {} potential horizontal scroll issue(s)",
+                    issues.len()
+                )
+            },
+            json!({"issues":issues.iter().take(10).collect::<Vec<_>>(),"totalIssues":issues.len(),"recommendation":if failed{"Use max-width: 100% on images, overflow-x: auto on tables, responsive iframes"}else{"Add max-width: 100% to images, wrap tables in overflow containers"}}),
+        )
+    };
+    if let Some(layout) = c.trusted_mobile_layout() {
+        if let (Some(viewport), Some(document), Some(clipped)) = (
+            layout["viewportWidth"].as_u64(),
+            layout["documentWidth"].as_u64(),
+            layout["clipped"].as_bool(),
+        ) {
+            let overflow = document > viewport;
+            if viewport > 0 && (!overflow || !clipped) {
+                let mut details = std::mem::take(&mut result["details"]);
+                details["staticStatus"] = std::mem::take(&mut result["status"]);
+                details["renderedOverflow"] = json!(overflow);
+                details["mobileLayout"] =
+                    json!({"viewportWidth":viewport,"documentWidth":document});
+                result = if overflow {
+                    fail(id, "The rendered document scrolls horizontally in the measured mobile viewport", details)
+                } else {
+                    pass(
+                        id,
+                        "No horizontal document overflow in the measured mobile viewport",
+                        details,
+                    )
+                };
+            }
+        }
+    }
+    out.push(result);
 }
 fn interstitials(c: &Context, out: &mut Vec<Value>) {
     let id = "mobile-interstitials";

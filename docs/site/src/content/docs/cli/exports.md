@@ -41,11 +41,11 @@ The CLI streams JSON into gzip. An audit written with `--output` is published af
 - `sonjoo analyze <crawl-id> --json` returns an analysis of stored pages and includes `scoringVersion` at the top level. Use the detailed saved report if you need the persisted audit metadata and run profile.
 - `sonjoo report <audit-id> --format json` returns saved-audit metadata and an inner `result` object. Look for findings under `result.categoryResults`.
 - `sonjoo report --list --format json` returns audit summaries. Use their `auditId` to load a detailed report.
-- `sonjoo report <audit-id> --format summary-json` returns compact schema version 1. Use `--format summary-v2-json` for compact schema version 2, which includes `scoringVersion`. Both formats also read exported full JSON audits through `--input`.
+- `sonjoo report <audit-id> --format summary-v3-json` returns the compact action-first summary with scoring version, score state, evidence bounds, and outcome counts. It emits the [same summary fields as MCP](../../ai/mcp/#start-the-audit-and-poll-its-state) at the top level. `summary-json` and `summary-v2-json` keep the existing version 1 and 2 shapes. All three formats can read a full JSON audit through `--input`.
 
 When processing JSON, check for an error object before reading findings. Keep `ruleId`, `status`, `message`, and the URL from `details.pageUrl` when available. For aggregated crawl findings, inspect the [coverage and drill-down evidence](../../guides/reports-and-coverage/).
 
-Check `run.scoringVersion` and `scoreReliability` before comparing live or saved scores. The `analyze` JSON output places `scoringVersion` and `scoringRulesSelected` at the top level. `scoringRulesSelected` indicates whether the selected scope contained a scoring construct. Use each row’s `scoringRole` and evidence to interpret diagnostic and advisory findings. Earlier scores and evidence remain tied to the model that produced them. [Scoring methodology](../../guides/scoring-methodology/)
+Check `run.scoringVersion` and `scoreReliability` before comparing live or saved scores. The `analyze` JSON output places the scoring identity and `scoringRulesSelected` at the top level. `scoringRulesSelected` indicates whether the selected scope contained a scoring construct. Use each row’s `scoringRole` and evidence to interpret diagnostic and advisory findings. Earlier scores and evidence remain tied to the model that produced them. [Scoring methodology](../../guides/scoring-methodology/)
 
 To see both shapes locally, start the [fixture](../../start/first-audit/#read-the-title-finding). Run these commands from an empty directory. They save one audit in an isolated history, read it back, and produce a separate HTML report.
 

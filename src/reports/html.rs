@@ -1,7 +1,8 @@
 //! Standalone HTML renders the same ordered evidence for archive and in-memory sources.
 use super::{
-    array, category_name, category_score_label, coverage, display, fix, is_evidence_only_category,
-    n, rule_metadata, s, score_label, scoring_version, severity, summary, xml,
+    array, category_name, category_score_label, coverage, display, displayed_score, fix,
+    is_evidence_only_category, n, role_label, rule_metadata, s, score_heading, scoring_version,
+    severity, summary, xml,
 };
 use anyhow::Result;
 use serde_json::Value;
@@ -211,16 +212,14 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
 </style></head><body><header>
 <div class="report-brand"><img src="data:image/png;base64,{mark}" width="32" height="32" alt=""><p>{name}</p></div>
 <h1>SEO Audit Report</h1><p class="address">{}</p>
-<dl class="metrics"><div class="score"><dt>Audit score</dt><dd>{}</dd></div>
+<dl class="metrics"><div class="score"><dt>{}</dt><dd>{}</dd></div>
 <div><dt>Pages checked</dt><dd>{pages}</dd></div>
 <div><dt>Failed rules</dt><dd>{failed}</dd></div><div><dt>Rules with warnings</dt><dd>{warned}</dd></div>
 <div><dt>Passed rules</dt><dd>{passed}</dd></div><div><dt>Rules not measured</dt><dd>{unmeasured}</dd></div></dl>
 "#,
         xml(url),
-        result["overallScore"].as_u64().map_or_else(
-            || score_label(result).into(),
-            |score| format!("{score} / 100")
-        ),
+        score_heading(result),
+        xml(&displayed_score(result)),
     )?;
     if let Some(version) = scoring_version(result) {
         write!(out, "<p>Scoring model {version}</p>")?;
@@ -285,7 +284,7 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
         }
         out.write_all(b"</ul></section>")?;
     }
-    let queue = array(&result["reportSummary"], "fixQueue");
+    let queue = summary::repair_queue(&result["reportSummary"]).unwrap_or_default();
     if !queue.is_empty() {
         out.write_all(b"<section><details><summary>Developer briefs</summary>")?;
         for row in queue {
@@ -357,6 +356,11 @@ fn write_row(row: &Value, focus: bool, out: &mut impl Write) -> Result<()> {
         .unwrap_or_else(|| rule_metadata(id, "name"));
     let name = if name.is_empty() { id } else { name };
     let (class, label) = match s(row, "status") {
+        _ if row["scoringRole"] == "not-applicable" => ("unmeasured", "Outside scoring scope"),
+        _ if row["scoringRole"] == "unknown-applicability" => {
+            ("unmeasured", "Unknown applicability")
+        }
+        _ if row["scoringRole"] == "unmeasured" => ("unmeasured", "Not measured"),
         _ if row["advisory"] == true && row["status"] != "not-measured" => {
             ("unmeasured", "Advisory")
         }
@@ -372,6 +376,11 @@ fn write_row(row: &Value, focus: bool, out: &mut impl Write) -> Result<()> {
         xml(name),
         xml(s(row, "message"))
     )?;
+    if matches!(s(row, "scoringRole"), "measured" | "diagnostic") {
+        if let Some(role) = role_label(row) {
+            write!(out, "<p>{role}</p>")?;
+        }
+    }
     if let Some(reason) = row["reason"].as_str() {
         write!(out, "<p>{}</p>", xml(reason))?;
     }
