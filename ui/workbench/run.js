@@ -301,7 +301,9 @@ export function renderSetup(main, { url }) {
     profileLink.hidden = !origin;
     if (website) profileLink.href = profileHref(website);
     profileSelect.replaceChildren(el('option', { value: '' }, 'Application defaults'));
-    if (frozenProfile?.origin === origin) profileSelect.add(new Option(frozenProfile.name, 'recorded'));
+    if (frozenProfile?.origin === origin) {
+      profileSelect.add(new Option(frozenProfile.name, 'recorded', false, selectedProfile === frozenProfile));
+    }
     profileSelect.disabled = profileLoading;
     profileStatus.textContent = origin ? 'Checking for saved crawl profiles…' : '';
     if (selectedProfile && selectedProfile.origin !== origin) applyProfile();

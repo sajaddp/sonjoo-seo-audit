@@ -221,10 +221,20 @@ try {
 
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.goto(base + baseline.path);
-  await main.getByRole('link', { name: 'Audit again', exact: true }).press('Enter');
-  await selectedProfile.locator('option[value="recorded"]').waitFor({ state: 'attached' });
-  assert.equal(await selectedProfile.inputValue(), 'recorded');
-  assert.equal(await limit.inputValue(), '3');
+  const profileResponse = Promise.withResolvers();
+  await page.route(/\/api\/profiles\?/, async (route) => {
+    await profileResponse.promise;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await main.getByRole('link', { name: 'Audit again', exact: true }).press('Enter');
+    await selectedProfile.locator('option[value="recorded"]').waitFor({ state: 'attached' });
+    assert.equal(await selectedProfile.inputValue(), 'recorded');
+    assert.equal(await limit.inputValue(), '3');
+  } finally {
+    profileResponse.resolve();
+  }
+  await selectedProfile.and(setup.locator('select:enabled')).waitFor();
   const repeat = await audit();
   assert.equal(repeat.submitted.sourceAuditId, baselineId);
   assert.equal(settings(repeat.report).sourceAuditId, baselineId);
