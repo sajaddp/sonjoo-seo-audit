@@ -2197,11 +2197,57 @@ fn technical_sitemap(
             _ => "Sitemap validation is incomplete",
         }
     }
+    let gap_summary = crate::sitemap::describe_sitemap_gaps(gaps);
+    let mut examples = Vec::new();
+    for kind in [
+        "fetch-failed",
+        "policy-blocked",
+        "partial-response",
+        "invalid",
+    ] {
+        let matching = || {
+            gaps.iter()
+                .filter(|gap| gap["kind"] == kind && gap["url"].is_string())
+        };
+        if let Some(gap) = matching()
+            .find(|gap| gap["status"].is_u64())
+            .or_else(|| matching().next())
+        {
+            let url = gap["url"].as_str().unwrap_or_default();
+            let label = match kind {
+                "policy-blocked" => "Blocked by crawl policy",
+                "partial-response" => "Partial response",
+                "invalid" => "Invalid XML",
+                _ => "Sitemap retrieval failed",
+            };
+            let status = gap["status"]
+                .as_u64()
+                .map(|code| format!(" (HTTP {code})"))
+                .unwrap_or_default();
+            examples.push(format!("{label}: {url}{status}"));
+        }
+    }
     let confirmed = gaps
         .iter()
         .filter(|issue| known_defect(issue))
         .chain(issues)
         .collect::<Vec<_>>();
+    let mut summary = Vec::new();
+    let mut issue_types = HashSet::new();
+    for issue in &confirmed {
+        if issue_types.insert(message(issue)) {
+            summary.push(message(issue).to_owned());
+        }
+    }
+    if !gap_summary.is_empty() {
+        summary.push(gap_summary);
+    }
+    summary.extend(examples);
+    let explanation = if summary.is_empty() {
+        String::new()
+    } else {
+        format!(". {}", summary.join(". "))
+    };
     let first = documents.first();
     let index = first.is_some_and(|doc| doc["isIndex"] == true);
     let count = first
@@ -2231,6 +2277,24 @@ fn technical_sitemap(
     if !gaps.is_empty() {
         details["sitemapGaps"] = json!(gaps.iter().take(10).collect::<Vec<_>>());
     }
+    let mut recommendations = Vec::new();
+    if !confirmed.is_empty() {
+        recommendations.push("Correct the reported sitemap XML or declaration issues.");
+    }
+    if gaps
+        .iter()
+        .any(|gap| gap["kind"] == "fetch-failed" || gap["kind"] == "partial-response")
+    {
+        recommendations.push("Restore complete responses for the listed sitemap URLs, or remove obsolete references.");
+    }
+    if gaps.iter().any(|gap| gap["kind"] == "policy-blocked") {
+        recommendations.push(
+            "Check whether the intended sitemap URLs should be accessible under the crawl policy.",
+        );
+    }
+    if !recommendations.is_empty() {
+        details["recommendation"] = json!(recommendations.join(" "));
+    }
     if inventory["complete"] == false {
         details["inventoryComplete"] = json!(false);
     }
@@ -2250,13 +2314,19 @@ fn technical_sitemap(
         }) {
             fail(
                 id,
-                format!("Sitemap validation confirmed {} issue(s)", confirmed.len()),
+                format!(
+                    "Sitemap validation confirmed {} issue(s){explanation}",
+                    confirmed.len()
+                ),
                 details,
             )
         } else if !confirmed.is_empty() {
             warn(
                 id,
-                format!("Sitemap validation found {} issue(s)", confirmed.len()),
+                format!(
+                    "Sitemap validation found {} issue(s){explanation}",
+                    confirmed.len()
+                ),
                 details,
             )
         } else if !documents.is_empty() && inventory["complete"] == true {
@@ -2272,7 +2342,7 @@ fn technical_sitemap(
             details["checkedUrls"] = json!([sitemap_url, robots_url]);
             not_measured(
                 id,
-                "Sitemap validation could not verify the complete inventory",
+                format!("Sitemap validation could not verify the complete inventory{explanation}"),
                 details,
                 "could-not-verify",
             )
@@ -3491,6 +3561,71 @@ fn page_is_observed(c: &Context, page: &Value) -> bool {
     page_response_is_observed(page) && c.peer_has_nonblank_html(page)
 }
 
+// A fetched destination does not make the URL that redirected to it eligible.
+fn original_response_status(page: &Value) -> Option<u64> {
+    let first = &page["redirectChain"][0];
+    if first.is_null() {
+        page["statusCode"].as_u64()
+    } else {
+        first["statusCode"]
+            .as_u64()
+            .or_else(|| first["status"].as_u64())
+    }
+}
+
+fn orphan_ineligibility(c: &Context, page: &Value) -> Option<(&'static str, &'static str)> {
+    let status = original_response_status(page);
+    if status.is_some_and(|code| matches!(code, 301 | 302 | 303 | 307 | 308)) {
+        return Some(("This URL redirects to another resource", "not-applicable"));
+    }
+    let Some(url) = page["url"].as_str() else {
+        return Some((
+            "The original URL is missing from the crawl evidence",
+            "could-not-verify",
+        ));
+    };
+    if page["blocked"] == true
+        || page["disallowed"] == true
+        || target_robots_permission(c, url) == Some(false)
+    {
+        return Some((
+            "This URL is excluded by the observed crawl policy",
+            "not-applicable",
+        ));
+    }
+    if status.is_some_and(|code| matches!(code, 204 | 401 | 403 | 404 | 410))
+        || observed_peer_noindex(c, page) == Some(true)
+    {
+        return Some((
+            "This URL is not independently indexable in the observed crawl",
+            "not-applicable",
+        ));
+    }
+    if !page_is_observed(c, page) || (!page["redirectChain"][0].is_null() && status.is_none()) {
+        return Some((
+            "The original URL could not be verified as an eligible document",
+            "could-not-verify",
+        ));
+    }
+    if page_can(c, page).is_some_and(|canonical| !same_resource(&canonical, url)) {
+        return Some((
+            "This URL declares a different canonical URL",
+            "not-applicable",
+        ));
+    }
+    None
+}
+
+pub(crate) fn orphan_url_ineligibility(c: &Context) -> Option<(&'static str, &'static str)> {
+    match find_page(c, c.url.as_str()) {
+        Some(page) => orphan_ineligibility(c, page),
+        None => Some((
+            "The original URL is missing from the crawl evidence",
+            "could-not-verify",
+        )),
+    }
+}
+
 fn find_page<'a>(c: &'a Context, url: &str) -> Option<&'a Value> {
     if let Some(cache) = c.crawl_links.as_ref().filter(|cache| cache.matches(c)) {
         let records = cache
@@ -3754,20 +3889,45 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     }
     let id = "crawl-sitemap-lastmod";
     o.push(if !invalid.is_empty() {
-        d["recommendation"] = json!("Use a W3C date or date-time, with a timezone if a time is present.");
+        d["recommendation"] =
+            json!("Use a W3C date or date-time, with a timezone if a time is present.");
         warn(id, format!("Invalid sitemap lastmod: {}", invalid[0]), d)
     } else if !future.is_empty() {
-        warn(id, format!("{} sitemap entr(ies) declare a <lastmod> in the future: {}", future.len(), future[0]), d)
+        warn(
+            id,
+            format!(
+                "{} sitemap entr(ies) declare a <lastmod> in the future: {}",
+                future.len(),
+                future[0]
+            ),
+            d,
+        )
     } else if c.sitemap_content.is_none() || incomplete {
-        not_measured(id, "Sitemap coverage is incomplete for checking lastmod values", d, "could-not-verify")
+        not_measured(
+            id,
+            "Sitemap coverage is incomplete for checking lastmod values",
+            d,
+            "could-not-verify",
+        )
     } else if dated == 0 && !entries.is_empty() {
         d["recommendation"] = json!("Add lastmod when it reflects genuine content changes.");
-        warn(id, format!("No sitemap entries declare optional lastmod values ({} URLs)", entries.len()), d)
-    } else if let Some((day, n)) = common.filter(|(_, n)| dated >= 10 && *n as f64 / dated as f64 >= 0.9) {
-        d["recommendation"] = json!("Verify the date reflects each URL's actual content changes.");
-        warn(id, format!("{n} of {dated} URLs share lastmod {day}. Check whether they actually changed on the same day."), d)
+        warn(
+            id,
+            format!(
+                "No sitemap entries declare optional lastmod values ({} URLs)",
+                entries.len()
+            ),
+            d,
+        )
     } else {
-        pass(id, format!("Checked sitemap lastmod dates ({dated}/{} URLs dated)", entries.len()), d)
+        pass(
+            id,
+            format!(
+                "Checked sitemap lastmod dates ({dated}/{} URLs dated)",
+                entries.len()
+            ),
+            d,
+        )
     });
     let modified = c
         .select("script[type='application/ld+json']")
@@ -4207,10 +4367,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
             canonicals_unavailable.push(u);
             continue;
         };
-        let status = p["redirectChain"][0]["statusCode"]
-            .as_u64()
-            .or_else(|| p["statusCode"].as_u64())
-            .filter(|status| *status > 0);
+        let status = original_response_status(p).filter(|status| *status > 0);
         checked += usize::from(status.is_some());
         match status {
             Some(s) if s >= 500 => errors5.push(json!({"url":u,"statusCode":s})),
@@ -4277,12 +4434,26 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
                 d["clientErrors"] = json!(errors4.iter().take(10).collect::<Vec<_>>());
                 d["redirects"] = json!(redirects.iter().take(10).collect::<Vec<_>>());
                 d["timedOutUrls"] = json!(timed.iter().take(10).collect::<Vec<_>>());
-                if !errors5.is_empty() || !errors4.is_empty() {
-                    d["recommendation"] = json!("Remove erroring URLs from the sitemap or fix the underlying responses.");
-                    fail(id, format!("{} sitemap URL(s) returned an error ({} 5xx, {} 4xx)", errors5.len()+errors4.len(),errors5.len(),errors4.len()), d)
-                } else if !redirects.is_empty() {
-                    d["recommendation"] = json!("List the intended final URL instead of the redirecting URL.");
-                    warn(id, format!("{} sitemap URL(s) redirect", redirects.len()), d)
+                let http_summary = |rows: &[Value], label: &str| {
+                    let example = &rows[0];
+                    format!("{} {label} (e.g. {} returned HTTP {})", rows.len(),
+                        example["url"].as_str().unwrap_or_default(),
+                        example["statusCode"])
+                };
+                if !errors5.is_empty() || !errors4.is_empty() || !redirects.is_empty() {
+                    let issues = [(&errors4, "client error(s)"), (&errors5, "server error(s)"), (&redirects, "redirect(s)")]
+                        .into_iter()
+                        .filter(|(rows, _)| !rows.is_empty())
+                        .map(|(rows, label)| http_summary(rows, label))
+                        .collect::<Vec<_>>().join("; ");
+                    let message = format!("Sitemap entries returned {issues}");
+                    let errors = !errors4.is_empty() || !errors5.is_empty();
+                    d["recommendation"] = json!(match (errors, redirects.is_empty()) {
+                        (true, false) => "Fix the erroring URLs or remove them from the sitemap. Replace redirecting entries with their intended final URLs.",
+                        (true, true) => "Fix the erroring URLs or remove them from the sitemap.",
+                        _ => "List the intended final URL instead of the redirecting URL.",
+                    });
+                    if errors { fail(id, message, d) } else { warn(id, message, d) }
                 } else if missing > 0 || !timed.is_empty() || incomplete {
                     not_measured(id, "HTTP status was not verified across the complete sitemap inventory", d, "could-not-verify")
                 } else {
@@ -4351,35 +4522,24 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
     let linked = |key: &str| links.incoming.contains_key(key);
     let reached =
         links.incoming.len() + usize::from(entry.as_deref().is_some_and(|key| !linked(key)));
-    let canonicalized = canonicals
-        .iter()
-        .filter_map(|row| row["url"].as_str())
-        .map(resource_key)
-        .collect::<HashSet<_>>();
     let mut seen_orphans = HashSet::new();
+    let mut eligible = 0;
     let mut orphans = Vec::new();
     let mut unknown = 0;
     let mut unverified = Vec::new();
     for url in urls {
         let key = resource_key(url);
-        if entry.as_ref() == Some(&key)
-            || linked(&key)
-            || canonicalized.contains(&key)
-            || !seen_orphans.insert(key.clone())
-        {
+        if entry.as_ref() == Some(&key) || !seen_orphans.insert(key.clone()) {
             continue;
         }
-        match find_page(c, url) {
-            Some(row)
-                if row["blocked"] == true
-                    || row["redirectChain"][0]["statusCode"]
-                        .as_u64()
-                        .is_some_and(|status| (300..400).contains(&status))
-                    || row["statusCode"]
-                        .as_u64()
-                        .is_some_and(|status| matches!(status, 404 | 410))
-                    || observed_peer_noindex(c, row) == Some(true) => {}
-            Some(row) if page_is_observed(c, row) && !graph_incomplete => orphans.push(key),
+        let eligibility = find_page(c, url).map(|page| orphan_ineligibility(c, page));
+        match eligibility {
+            Some(Some((_, "not-applicable"))) => {}
+            Some(None) if linked(&key) => eligible += 1,
+            Some(None) if !graph_incomplete => {
+                eligible += 1;
+                orphans.push(key);
+            }
             _ => {
                 unknown += 1;
                 if unverified.len() < 10 {
@@ -4396,6 +4556,8 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
         warn(id, format!("{} observed sitemap URL(s) have no observed followable inbound link in the audited crawl", orphans.len()), d)
     } else if incomplete || unknown > 0 {
         not_measured(id, "The sitemap inventory or inbound link evidence is incomplete", d, "could-not-verify")
+    } else if eligible == 0 {
+        not_measured(id, "No eligible sitemap URLs remain for orphan detection", d, "not-applicable")
     } else {
         pass(id, "No orphan sitemap URLs were found in the audited crawl", d)
     });
@@ -4787,7 +4949,7 @@ fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         .first()
         .and_then(|p| p["url"].as_str())
         .is_some_and(|u| same_resource(u, url));
-    o.push(if c.site_pages.is_empty(){not_measured(id,"Counting incoming links needs the site-wide crawl graph - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(label)=label{if entry{pass(id,"Crawl entry point",json!({"isPaginated":true,"matchedPattern":label}))}else if inbound.is_empty(){fail(id,format!("Paginated URL ({label}) has no incoming internal links"),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":0,"impact":"Without anchor links, crawlers may never reach this page and it receives no internal link equity.","recommendation":"Link to the pagination series from ordinary anchors (e.g. a pager in the body), not only rel=\"next\"/\"prev\" tags."}))}else{pass(id,format!("Paginated URL has {} incoming internal link(s)",inbound.len()),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":inbound.len()}))}}else{pass(id,"Page does not appear to be paginated",json!({"isPaginated":false}))});
+    o.push(if c.site_pages.is_empty(){not_measured(id,"Counting incoming links needs the site-wide crawl graph - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(label)=label{if entry{pass(id,"Crawl entry point",json!({"isPaginated":true,"matchedPattern":label}))}else if let Some((message, reason))=orphan_url_ineligibility(c){not_measured(id,message,json!({"isPaginated":true,"matchedPattern":label}),reason)}else if inbound.is_empty(){fail(id,format!("Paginated URL ({label}) has no incoming internal links"),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":0,"impact":"Without anchor links, crawlers may never reach this page and it receives no internal link equity.","recommendation":"Link to the pagination series from ordinary anchors (e.g. a pager in the body), not only rel=\"next\"/\"prev\" tags."}))}else{pass(id,format!("Paginated URL has {} incoming internal link(s)",inbound.len()),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":inbound.len()}))}}else{pass(id,"Page does not appear to be paginated",json!({"isPaginated":false}))});
     o.push(isolated_result(c, links));
 }
 fn page_nofollow(c: &Context, p: &Value) -> bool {
@@ -4823,6 +4985,14 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
         .is_some_and(|u| norm(u) == norm(url));
     if has_source(sources, "entry") || entry {
         return pass(id, "Crawl entry point", json!({"discoverySources":sources}));
+    }
+    if let Some((message, reason)) = orphan_url_ineligibility(c) {
+        return not_measured(
+            id,
+            message,
+            json!({"url":url,"discoverySources":sources}),
+            reason,
+        );
     }
     if !has_link_source(sources) {
         let via: Vec<_> = [

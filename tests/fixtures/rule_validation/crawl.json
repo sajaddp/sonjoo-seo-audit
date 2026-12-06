@@ -1436,7 +1436,7 @@
     },
     {
       "rule_id": "crawl-sitemap-lastmod",
-      "behavior": "Evaluate presence, date syntax, future dates and suspiciously uniform lastmod values.",
+      "behavior": "Check lastmod syntax and implausible future dates; record shared dates as neutral evidence.",
       "evidence": "Count of dated entries and offending dates.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -1487,15 +1487,15 @@
           ]
         }
       },
-      "policy": "A future date over one day after audit time warns. Among at least 10 dated entries, 90 percent with the same UTC date warns. Absence is optional hygiene advice.",
+      "policy": "A future date over one day after audit time warns. Shared dates do not establish inaccuracy. Absence is optional hygiene advice.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "64a9cfdb1d5a3ea8f4ed73fd8935aac9d6a35fc9e2feac706d88e237dc7bfde9",
-        "reviewer": "coverage_ci",
-        "date": "2026-11-26",
-        "note": "Reviewed the Sitemap protocol optional date and Sonjoo thresholds. Verified fixed-time date calculations, valid and malformed values, and the ten-entry and 90-percent uniformity cutoffs.",
+        "content_digest": "bd9fc7a764dce0bbcd7626e58688fbb6d6a2589d25564301f9e4a0d327b71143",
+        "reviewer": "Static implementation review",
+        "date": "2026-12-06",
+        "note": "Reviewed date syntax, optional presence and shared-date treatment against the protocol. Shared dates remain in the evidence without a warning.",
         "case_ids": [
           "crawl-sitemap-lastmod.at-limit",
           "crawl-sitemap-lastmod.bad-calendar-date",
@@ -1640,13 +1640,14 @@
         "fail"
       ],
       "review": {
-        "content_digest": "184de62ba442fb642fa369134c40cfd58db28735b42d2c7922409c0ead2004e5",
-        "reviewer": "coverage_ci",
-        "date": "2026-11-26",
-        "note": "Reviewed HTTP status families and source URL identity in the crawl. Terminal 200, redirect 301, 404 and 500, and absent or budget-limited crawl evidence have distinct labels.",
+        "content_digest": "a96e4cb4356b1d0689470ccaccfaa2c9656e140fd74422e19e3f1c3d2fe53b32",
+        "reviewer": "Static implementation review",
+        "date": "2026-12-06",
+        "note": "Reviewed original response handling and the mixed redirect and HTTP-error finding against the sitemap and HTTP guidance.",
         "case_ids": [
           "crawl-sitemap-non-200.no-crawl",
           "crawl-sitemap-non-200.outside-crawl-budget",
+          "crawl-sitemap-non-200.redirect-and-http-error",
           "crawl-sitemap-non-200.status-200",
           "crawl-sitemap-non-200.status-301",
           "crawl-sitemap-non-200.status-404",
@@ -6685,7 +6686,7 @@
         "now": 1767225600000
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/entryCount": 10,
           "/details/withLastmod": 10,
@@ -6748,7 +6749,7 @@
         "now": 1767225600000
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/entryCount": 10,
           "/details/withLastmod": 10,
@@ -6815,7 +6816,7 @@
         "now": 1767225600000
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/entryCount": 11,
           "/details/withLastmod": 11,
@@ -12198,6 +12199,106 @@
             "max": 1
           }
         }
+      },
+      "options": {
+        "max_pages": 5
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-non-200.redirect-and-http-error",
+      "rule_id": "crawl-sitemap-non-200",
+      "intent": "defect",
+      "scenario": "A redirect remains visible in the primary finding when another sitemap entry returns HTTP 404.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/manual\">A destination</a><a href=\"/missing\">Missing destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 301,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/landing"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/manual</loc></url><url><loc>{{origin}}/missing</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          },
+          "/landing": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/missing": {
+            "status": 404,
+            "body": "Not found"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/checkedCount": 2,
+          "/details/redirectCount": 1,
+          "/details/clientErrorCount": 1,
+          "/details/serverErrorCount": 0,
+          "/details/redirects": [
+            {
+              "url": "{{origin}}/manual",
+              "statusCode": 301
+            }
+          ],
+          "/details/clientErrors": [
+            {
+              "url": "{{origin}}/missing",
+              "statusCode": 404
+            }
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/manual": {
+            "min": 1
+          },
+          "/missing": {
+            "min": 1
+          }
+        },
+        "message_contains": "returned HTTP 301"
       },
       "options": {
         "max_pages": 5

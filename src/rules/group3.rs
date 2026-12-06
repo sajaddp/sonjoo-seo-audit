@@ -2244,12 +2244,16 @@ fn inbound(c: &Context) -> Vec<Value> {
     .len();
     let rule = "links-orphan-pages";
     let mut details = json!({"inboundLinkCount":from.len(),"outboundInternalLinkCount":outbound,"pagesCrawled":count,"linkedFrom":from.iter().take(5).collect::<Vec<_>>()});
-    r.push(if current == entry {
+    r.push(if let Some((message, reason)) = crate::rules::group1::orphan_url_ineligibility(c) {
+        not_measured(rule, message, details, reason)
+    } else if current == entry {
         pass(rule, "Crawl entry point - pages inside the crawl are not expected to link back to where it started", details)
     } else if count < 2 {
         not_measured(rule, "Only one page was crawled, which is too few to measure inbound linking", details, "")
-    } else if from.is_empty() && crate::rules::group1::noindex(c) {
-        not_measured(rule, "No incoming links were observed and the page declares noindex", details, "not-applicable")
+    } else if from.is_empty() && c.site_pages.first().is_some_and(|page| {
+        page["linkedGraphIncomplete"] == true && page["linkedGraphEntry"].is_string()
+    }) {
+        not_measured(rule, "No inbound links were observed in the incomplete crawl", details, "could-not-verify")
     } else {
         match from.len() {
             0 => {
@@ -4100,8 +4104,29 @@ mod tests {
         let findings = inbound(&c);
         assert_eq!(result(&findings, "links-depth")["details"]["depth"], 1);
         let inbound_links = result(&findings, "links-orphan-pages");
-        assert_eq!(inbound_links["status"], "warn");
+        assert_eq!(inbound_links["status"], "not-measured");
+        assert_eq!(inbound_links["reason"], "not-applicable");
         assert_eq!(inbound_links["details"]["linkedFrom"], json!([entry]));
+    }
+
+    #[test]
+    fn unlinked_redirect_source_is_not_an_orphan() {
+        let entry = "https://example.test/";
+        let alias = "https://example.test/old";
+        let mut c = Context::from_html(alias, "<p>Destination document</p>");
+        c.site_pages = vec![
+            json!({"url":entry,"html":"<p>Home</p>"}),
+            json!({"url":alias,"html":c.html,"statusCode":200,"redirectChain":[
+                {"url":alias,"statusCode":301},{"url":"https://example.test/new","statusCode":200}
+            ]}),
+        ]
+        .into();
+        let findings = inbound(&c);
+        let orphan = result(&findings, "links-orphan-pages");
+        assert_eq!(orphan["status"], "not-measured");
+        assert_eq!(orphan["reason"], "not-applicable");
+        assert_eq!(orphan["details"]["inboundLinkCount"], 0);
+        assert!(orphan["details"]["recommendation"].is_null());
     }
 
     #[test]

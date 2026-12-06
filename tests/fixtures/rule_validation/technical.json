@@ -255,10 +255,10 @@
       ],
       "policy": "The check validates sitemap XML structure and required locations. Malformed documents fail. Recoverable protocol issues warn. If documents are missing or unavailable, a valid sibling does not establish that the inventory is valid.",
       "review": {
-        "content_digest": "43379044095a6bf9ed581484458028252f27185d298a4c5b7913bffa94be860a",
-        "reviewer": "Independent sitemap standards reviewer",
+        "content_digest": "fd3b8c9da4cfde06a3b54338537d3e830c8fcd576fb4fe473792a29799052107",
+        "reviewer": "Static implementation review",
         "date": "2026-12-06",
-        "note": "Verified complete and partial inventory outcomes, per-document evidence, namespace handling, absolute locations and one download per document against the Sitemaps protocol.",
+        "note": "Reviewed namespace, absolute location, and incomplete-inventory expectations against the sitemap protocol, including the missing child URL and HTTP status in the primary finding.",
         "case_ids": [
           "technical-sitemap-valid.commented-markup",
           "technical-sitemap-valid.complete-index",
@@ -4940,7 +4940,8 @@
             "max": 1
           }
         },
-        "reason": "could-not-verify"
+        "reason": "could-not-verify",
+        "message_contains": "Sitemap retrieval failed: {{origin}}/child.xml (HTTP 404)"
       }
     },
     {
