@@ -499,7 +499,7 @@
     },
     {
       "id": "eeat-terms-of-service",
-      "html": "<button>Add to Cart</button>",
+      "html": "<html lang=en><button>Add to Cart</button>",
       "url": "https://example.com/page",
       "expected": {
         "ruleId": "eeat-terms-of-service",
