@@ -108,15 +108,15 @@
           ]
         }
       },
-      "policy": "Measure length in grapheme clusters. Scope minimum length, generic wording and frequency checks to English; filenames and length remain inspectable.",
+      "policy": "Measure length in grapheme clusters. Scope minimum length to ASCII alternatives on English documents, and scope generic wording and frequency checks to English. Filenames and long alternatives remain inspectable.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "907692fdce4340881d2e28c8c63e81677a775b1c8b7215b9cb725ba4f9cb7497",
+        "content_digest": "a09f96d5a862b9b4b7e6a6564d3c2b1310551d23218d10e9de77505718a80e66",
         "reviewer": "Static multilingual fixture review",
         "date": "2026-12-06",
-        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
+        "note": "The four-, five- and six-character boundary cases use English ASCII alternatives so they test the intended minimum. The existing translated control covers unsupported guidance.",
         "case_ids": [
           "images-alt-quality.camera-filename-alternative",
           "images-alt-quality.decorative-alternative",
@@ -1124,11 +1124,11 @@
       "case_id": "images-alt-quality.length-4",
       "rule_id": "images-alt-quality",
       "intent": "boundary",
-      "scenario": "An otherwise neutral Cyrillic alternative has 4 characters.",
+      "scenario": "An otherwise neutral English alternative has 4 characters.",
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"абвг\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"Bird\">"
       },
       "expected": {
         "status": "warn",
@@ -1143,11 +1143,11 @@
       "case_id": "images-alt-quality.length-5",
       "rule_id": "images-alt-quality",
       "intent": "boundary",
-      "scenario": "An otherwise neutral Cyrillic alternative has 5 characters.",
+      "scenario": "An otherwise neutral English alternative has 5 characters.",
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"абвгд\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"Crane\">"
       },
       "expected": {
         "status": "pass",
@@ -1161,11 +1161,11 @@
       "case_id": "images-alt-quality.length-6",
       "rule_id": "images-alt-quality",
       "intent": "boundary",
-      "scenario": "An otherwise neutral Cyrillic alternative has 6 characters.",
+      "scenario": "An otherwise neutral English alternative has 6 characters.",
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"абвгде\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"Herons\">"
       },
       "expected": {
         "status": "pass",

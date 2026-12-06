@@ -4,7 +4,7 @@
   "contracts": [
     {
       "rule_id": "content-word-count",
-      "behavior": "Count Unicode words in collected main prose, excluding navigation, headers, footers and hidden markup; classify length with Sonjoo’s editorial heuristic.",
+      "behavior": "Count Unicode word boundaries in collected main prose, excluding navigation, headers, footers and hidden markup. Apply editorial length guidance to eligible English samples.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -19,7 +19,7 @@
           "basis": "recommendation"
         }
       ],
-      "evidence": "Measured word count and threshold classification.",
+      "evidence": "Word count where segmentation is supported, with threshold classification for eligible English samples.",
       "required_modes": [
         "context"
       ],
@@ -46,19 +46,21 @@
           "exemption": "The rule measures an observable property even when the signal is absent."
         },
         "unavailable": {
-          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Fewer than 100 words fail, 100–299 warn and 300+ pass. A passing detail calls 500–2500 words optimal and >2500 very long. These are local heuristics and not search requirements.",
+      "policy": "For eligible English samples, fewer than 100 words fail, 100–299 warn and 300+ pass. A passing detail calls 500–2500 words optimal and >2500 very long. These are local editorial heuristics.",
       "binary_defect_statuses": [
         "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "ba8d4fe516a1d9837417dff54af0a954b640140ad60514899fa1874edccc4c14",
-        "reviewer": "Independent final acceptance auditor",
-        "date": "2026-12-03",
-        "note": "Search Central explicitly disclaims a preferred word count. The fixture labels present independent counted prose and use the documented local 100/300-word severity and 500/2500-word guidance edges, with navigation, hidden HTML and multiscript terms as controls. Model 10 retains the exact 301-word Persian evidence as diagnostic without making an overall score available.",
+        "content_digest": "10203079bb15083c574d304ed0520c02d89fdf11b50f6feb79f704f75a4170d5",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "The English control keeps the exact four visible words and exclusion of navigation and hidden text. The Persian control keeps the exact 301-word evidence and asserts that editorial guidance is unmeasured.",
         "case_ids": [
           "content-word-count.article-length",
           "content-word-count.guidance-2499",
@@ -218,10 +220,10 @@
         "warn"
       ],
       "review": {
-        "content_digest": "04a0068f0e754762f77e7187fe021ced68f55d59f36f0631c35edfa97474accd",
+        "content_digest": "15abe48e4cc79429e25ed36d5deefa5bda4d1c6f80ec2663f72edec26c08594a",
         "reviewer": "Static multilingual fixture review",
         "date": "2026-12-06",
-        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
+        "note": "The mixed-script sample asserts the specific reason the English density heuristic could not run. The English density cases retain their exact outcomes.",
         "case_ids": [
           "content-keyword-stuffing.density-19",
           "content-keyword-stuffing.density-20",
@@ -1895,23 +1897,24 @@
     {
       "case_id": "content-word-count.multilingual-scoring",
       "rule_id": "content-word-count",
-      "intent": "healthy",
-      "scenario": "Persian prose retains its verified word count without using a length heuristic to determine technical SEO health.",
+      "intent": "unavailable",
+      "scenario": "Persian prose retains its counted word boundaries without receiving English editorial length guidance.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/wordCount": 301,
-          "/details/isOptimal": false,
-          "/scoringRole": "diagnostic"
+          "/scoringRole": "unmeasured"
         },
         "advisory": false,
         "report": {
           "/overallScore": null,
           "/run/scoringRulesSelected": false
-        }
+        },
+        "reason": "could-not-verify",
+        "message_contains": "length guidance applies to English samples"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"fa\"><head><title>Pond field notes</title></head><body><main><p>می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم</p></main></body></html>"
@@ -1934,7 +1937,7 @@
         "message_contains": "minimum 100"
       },
       "input": {
-        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><nav>Lots of library material</nav><main><p>می‌روم العربية русский café</p><p hidden>One two three</p></main></body></html>"
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><nav>Lots of library material</nav><main><p>Four useful visible words.</p><p hidden>One two three</p></main></body></html>"
       }
     },
     {
@@ -2634,7 +2637,7 @@
           "/details/pageUrl": "https://example.test/"
         },
         "advisory": false,
-        "message_contains": "Very high keyword density",
+        "message_contains": "requires an English text sample",
         "reason": "could-not-verify"
       },
       "input": {

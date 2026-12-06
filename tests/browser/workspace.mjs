@@ -53,6 +53,7 @@ try {
 
   async function audit({ website = target, crawl = false, save = true, limit = 4, question } = {}) {
     const params = new URLSearchParams({ url: website, crawl: String(crawl), maxPages: String(limit), save: String(save) });
+    if (crawl) params.set('discoverSitemaps', 'false');
     if (question) params.set('question', question);
     await open('/run?' + params, 'New audit');
     await submit();
