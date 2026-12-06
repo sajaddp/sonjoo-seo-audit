@@ -4074,7 +4074,7 @@ mod tests {
     fn inbound_graph_counts_clicks_not_url_depth() {
         let mut c = Context::from_html("http://127.0.0.1:1/deep/nested/page", "<p>Page</p>");
         c.site_pages = vec![
-            json!({"url":"http://127.0.0.1:1/","html":"<main><a href='/deep/nested/page'>Detailed article</a></main>"}),
+            json!({"url":"http://127.0.0.1:1/","html":"<html lang=en><main><a href='/deep/nested/page'>Detailed article</a></main>"}),
             json!({"url":c.url.as_str(),"html":c.html}),
         ].into();
         let rows = inbound(&c);
@@ -4101,7 +4101,11 @@ mod tests {
             result(&rows, "links-orphan-pages")["details"]["inboundLinkCount"],
             1
         );
-        assert_eq!(result(&rows, "links-inbound-anchor-text")["status"], "pass");
+        let anchor = result(&rows, "links-inbound-anchor-text");
+        assert_eq!(anchor["status"], "not-measured");
+        assert_eq!(anchor["reason"], "could-not-verify");
+        assert_eq!(anchor["details"]["followedInboundCount"], 1);
+        assert_eq!(anchor["details"]["genericAnchorCount"], 0);
         c.url = Url::parse(sitemap).unwrap();
         assert_eq!(
             result(&inbound(&c), "links-depth")["status"],

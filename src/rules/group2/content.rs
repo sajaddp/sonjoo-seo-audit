@@ -1643,12 +1643,15 @@ mod unicode_tests {
 
     #[test]
     fn site_median_uses_the_same_word_boundaries() {
-        let mut ctx = Context::from_html("https://example.com/blog/own", "<p>می‌روم خانه</p>");
+        let mut ctx = Context::from_html(
+            "https://example.com/blog/own",
+            "<html lang=fa><p>می‌روم خانه</p>",
+        );
         ctx.site_pages = (0..4)
             .map(|i| {
                 json!({
                     "url":format!("https://example.com/blog/{i}"),
-                    "html":"<p>می‌روم</p><p>Привет мир café déjà</p>",
+                    "html":"<html lang=fa><p>می‌روم</p><p>Привет мир café déjà</p>",
                     "statusCode":200,
                 })
             })

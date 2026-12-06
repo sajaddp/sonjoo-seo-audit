@@ -927,7 +927,7 @@ mod tests {
             let url = "https://museum.example/guide";
             let context = Context::from_html(
                 url,
-                &format!("<title>Field notes</title><main>{body}</main>"),
+                &format!("<html lang=en><title>Field notes</title><main>{body}</main>"),
             );
             let mut config = default_config();
             config["rules"]["enable"] = json!([rule]);

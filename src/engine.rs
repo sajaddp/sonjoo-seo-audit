@@ -759,7 +759,7 @@ mod tests {
     fn advisory_rules_preserve_findings_without_changing_scores() {
         let url = "https://example.com/";
         let html = format!(
-            "<title>Field notes</title><main><h1>Field notes</h1><p>{}</p></main>",
+            "<html lang=en><title>Field notes</title><main><h1>Field notes</h1><p>{}</p></main>",
             "The field journal follows the seasonal growth of seedlings. ".repeat(80)
         );
         for crawl in [false, true] {

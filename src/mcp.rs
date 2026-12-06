@@ -1199,7 +1199,7 @@ mod tests {
         );
         assert_eq!(
             audit_limits(&json!({}), &config::default_config()),
-            (10, 3600, None)
+            (50, 3600, None)
         );
         let (pages, duration, warning) = audit_limits(&json!({"maxPages":1001}), &config);
         assert_eq!((pages, duration), (1000, 12));
