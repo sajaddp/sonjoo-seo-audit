@@ -1016,9 +1016,16 @@
         "complete": false,
         "gaps": [
           {
-            "kind": "invalid",
-            "url": "BASE/nested.xml"
+            "kind": "nested-index",
+            "url": "BASE/nested.xml",
+            "parent": "BASE/index.xml"
           }
+        ],
+        "issues": [
+          {"kind": "missing-namespace", "url": "BASE/index.xml"},
+          {"kind": "missing-namespace", "url": "BASE/a.xml"},
+          {"kind": "missing-namespace", "url": "BASE/nested.xml"},
+          {"kind": "missing-namespace", "url": "BASE/b.xml"}
         ]
       },
       "requests": [
@@ -1043,7 +1050,6 @@
         }
       },
       "expected": {
-        "content": "<html>Not a sitemap</html>",
         "urls": [],
         "entries": [],
         "sources": [
@@ -1062,7 +1068,8 @@
           },
           {
             "kind": "invalid",
-            "url": "BASE/invalid.xml"
+            "url": "BASE/invalid.xml",
+            "reason": "Expected well-formed sitemap XML with a urlset or sitemapindex root and the sitemap namespace"
           }
         ]
       },

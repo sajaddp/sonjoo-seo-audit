@@ -16245,19 +16245,21 @@
       "url": "https://example.com/",
       "expected": {
         "ruleId": "technical-soft-404",
-        "status": "fail",
-        "message": "Page returns 200 but appears to be a soft 404: title reads \"resource unavailable\", on a page of 4 words",
-        "score": 0,
+        "status": "not-measured",
+        "message": "A possible missing-page signal could not be corroborated",
+        "score": 50,
         "details": {
           "statusCode": 200,
-          "indicators": [
-            "title reads \"resource unavailable\""
-          ],
+          "wordCount": 5,
+          "contentSource": "response",
           "title": "Resource unavailable",
           "h1": "Real page",
-          "wordCount": 4,
-          "fix": "Return a proper 404 status code for pages that do not exist"
-        }
+          "indicators": [
+            "title reads \"resource unavailable\""
+          ]
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
       }
     },
     {
@@ -16271,19 +16273,21 @@
       "url": "https://example.com/",
       "expected": {
         "ruleId": "technical-soft-404",
-        "status": "fail",
-        "message": "Page returns 200 but appears to be a soft 404: the text says \"has vanished\", on a page of 4 words",
-        "score": 0,
+        "status": "not-measured",
+        "message": "A possible missing-page signal could not be corroborated",
+        "score": 50,
         "details": {
           "statusCode": 200,
-          "indicators": [
-            "the text says \"has vanished\""
-          ],
-          "title": "Normal page",
-          "h1": "(empty)",
           "wordCount": 4,
-          "fix": "Return a proper 404 status code for pages that do not exist"
-        }
+          "contentSource": "response",
+          "title": "Normal page",
+          "h1": "",
+          "indicators": [
+            "primary text says \"has vanished\""
+          ]
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
       }
     },
     {
@@ -16301,7 +16305,8 @@
         "score": 100,
         "details": {
           "statusCode": 200,
-          "wordCount": 20
+          "wordCount": 20,
+          "contentSource": "response"
         }
       }
     },
@@ -37446,15 +37451,18 @@
       },
       "expected": {
         "ruleId": "crawl-sitemap-cross-duplicates",
-        "status": "pass",
-        "message": "No URL is declared by more than one sitemap document (0 URLs tracked)",
-        "score": 100,
+        "status": "not-measured",
+        "message": "Not all sitemap source documents could be checked for duplication",
+        "score": 50,
         "details": {
           "sitemapUrlCount": 1,
           "trackedUrlCount": 0,
           "duplicateCount": 0,
-          "duplicateUrls": []
-        }
+          "duplicateUrls": [],
+          "uncheckedUrlCount": 1
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
       }
     },
     {
@@ -37554,11 +37562,12 @@
       },
       "expected": {
         "ruleId": "crawl-indexable-not-in-sitemap",
-        "status": "not-measured",
-        "message": "The sitemap could not be read in full (2 sitemaps were not read)",
-        "reason": "could-not-verify",
-        "score": 50,
-        "weight": 0
+        "status": "pass",
+        "message": "The page is listed in the sitemap",
+        "score": 100,
+        "details": {
+          "inventoryComplete": false
+        }
       }
     },
     {
@@ -37586,11 +37595,12 @@
       },
       "expected": {
         "ruleId": "crawl-indexable-not-in-sitemap",
-        "status": "not-measured",
-        "message": "The sitemap could not be read in full (1 sitemap could not be fetched)",
-        "reason": "could-not-verify",
-        "score": 50,
-        "weight": 0
+        "status": "pass",
+        "message": "The page is listed in the sitemap",
+        "score": 100,
+        "details": {
+          "inventoryComplete": false
+        }
       }
     },
     {
@@ -37699,7 +37709,7 @@
       "expected": {
         "ruleId": "crawl-sitemap-lastmod",
         "status": "pass",
-        "message": "Sitemap <lastmod> values look genuine (1/1 URLs dated)",
+        "message": "Checked sitemap lastmod dates (1/1 URLs dated)",
         "score": 100,
         "details": {
           "entryCount": 1,
@@ -37726,7 +37736,7 @@
       "expected": {
         "ruleId": "crawl-sitemap-lastmod",
         "status": "pass",
-        "message": "Sitemap <lastmod> values look genuine (1/1 URLs dated)",
+        "message": "Checked sitemap lastmod dates (1/1 URLs dated)",
         "score": 100,
         "details": {
           "entryCount": 1,
@@ -37753,7 +37763,7 @@
       "expected": {
         "ruleId": "crawl-sitemap-lastmod",
         "status": "pass",
-        "message": "Sitemap <lastmod> values look genuine (1/1 URLs dated)",
+        "message": "Checked sitemap lastmod dates (1/1 URLs dated)",
         "score": 100,
         "details": {
           "entryCount": 1,

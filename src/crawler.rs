@@ -1416,6 +1416,10 @@ fn crawl_internal(
             {
                 return Ok(false);
             }
+            // Metadata checks stay outside frontier pacing unless robots.txt requests a delay.
+            if !discover_sitemaps && crawl_delay == 0 {
+                return Ok(true);
+            }
             Ok(wait_turn(
                 Instant::now(),
                 &pacing,
@@ -1978,18 +1982,22 @@ fn crawl_internal(
         "",
         true,
     );
-    let inventory = if discover_sitemaps {
+    let mut inventory = if discover_sitemaps {
         early_sitemap.unwrap_or_default()
     } else if options.collect_sitemap {
         callback(json!({"activity":"Checking sitemap…"}));
-        sitemap::fetch_sitemap(
-            &fetcher,
-            effective_start.as_str(),
+        load_discovery_sitemap(
+            &effective_start,
             robots_resource.body.as_deref(),
+            robots.as_ref(),
+            crawl_delay,
         )?
     } else {
         Default::default()
     };
+    if options.collect_sitemap || discover_sitemaps {
+        sitemap::note_robots_status(&mut inventory, robots_resource.status);
+    }
     let shared_inventory = (journal_pages.is_none()
         && measured_pages > 0
         && (options.collect_sitemap || discover_sitemaps))

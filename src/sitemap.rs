@@ -1,4 +1,4 @@
-//! Bounded sitemap traversal and complete inventory evidence from the pinned reference.
+//! Bounded sitemap retrieval and shared validation evidence.
 use crate::context::{validate_url, BodyLimitExceeded, FetchedPage, Fetcher, RequestOptions};
 use anyhow::Result;
 use quick_xml::{
@@ -43,17 +43,16 @@ pub struct SitemapResult {
     #[serde(skip)]
     pub entry_sources: Vec<String>,
     pub gaps: Vec<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub issues: Vec<Value>,
 }
 static INDEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<sitemapindex[\s>]").unwrap());
-static URLSET: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<urlset[\s>]").unwrap());
 static URL_BLOCKS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<url[\s>].*?</url>").unwrap());
 static CHILD_BLOCKS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<sitemap[\s>].*?</sitemap>").unwrap());
 static LOC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<loc[^>]*>\s*(.*?)\s*</loc>").unwrap());
-static DECLARATIONS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?im)^\s*Sitemap:\s*(\S+)\s*$").unwrap());
 static TAGS: LazyLock<HashMap<&'static str, Regex>> = LazyLock::new(|| {
     ["loc", "lastmod", "changefreq", "priority"]
         .into_iter()
@@ -143,23 +142,32 @@ pub fn parse_sitemap_index(xml: &str) -> Vec<String> {
         .collect()
 }
 pub fn parse_sitemap_declarations(robots: &str) -> Vec<String> {
-    DECLARATIONS
-        .captures_iter(robots)
-        .map(|c| c[1].trim().to_owned())
+    robots
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .filter_map(|line| {
+            let (key, value) = line.split('#').next()?.split_once(':')?;
+            key.trim()
+                .eq_ignore_ascii_case("Sitemap")
+                .then(|| value.trim().to_owned())
+        })
         .collect()
 }
-fn fetch_document(fetcher: &Fetcher, url: &str, gaps: &mut Vec<Value>) -> Result<Option<String>> {
-    let response = fetcher.request(
-        url,
-        RequestOptions {
-            timeout_ms: Some(SITEMAP_TIMEOUT_MS),
-            max_bytes: MAX_SITEMAP_BYTES,
-            retry_rate_limits: false,
-            scheduled: false,
-            ..Default::default()
-        },
-    );
-    decode_document(fetcher, url, response, gaps, false)
+
+fn absolute_sitemap_url(raw: &str) -> Option<Url> {
+    let (scheme, rest) = raw.split_once("://")?;
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        || rest.starts_with('/')
+        || raw.contains('\\')
+        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return None;
+    }
+    validate_url(raw).ok()
+}
+
+pub(crate) fn sitemap_location(raw: &str) -> Option<Url> {
+    absolute_sitemap_url(raw).filter(|url| url.fragment().is_none())
 }
 
 fn decode_document(
@@ -167,7 +175,6 @@ fn decode_document(
     url: &str,
     response: Result<FetchedPage>,
     gaps: &mut Vec<Value>,
-    require_utf8: bool,
 ) -> Result<Option<String>> {
     let page = match response {
         Ok(page) => page,
@@ -182,10 +189,14 @@ fn decode_document(
                 gaps.push(json!({"kind":"too-large","url":url,"bytesAtLeast":exceeded.limit + 1}));
                 return Ok(None);
             }
-            gaps.push(json!({"kind":"fetch-failed","url":url}));
+            gaps.push(json!({"kind":"fetch-failed","url":url,"error":error.to_string()}));
             return Ok(None);
         }
     };
+    if page.status == 206 {
+        gaps.push(json!({"kind":"partial-response","url":url,"status":page.status}));
+        return Ok(None);
+    }
     if !(200..300).contains(&page.status) {
         gaps.push(json!({"kind":"fetch-failed","url":url,"status":page.status}));
         return Ok(None);
@@ -200,26 +211,35 @@ fn decode_document(
             return Ok(None);
         }
         if decoded.is_err() {
-            gaps.push(json!({"kind":"fetch-failed","url":url}));
+            gaps.push(json!({"kind":"invalid","url":url,"reason":"Invalid gzip stream"}));
             return Ok(None);
         }
-        return Ok(if require_utf8 {
-            match String::from_utf8(bytes) {
-                Ok(xml) => Some(xml),
-                Err(_) => {
-                    gaps.push(json!({"kind":"invalid","url":url}));
-                    None
-                }
+        return Ok(match String::from_utf8(bytes) {
+            Ok(xml) => Some(xml),
+            Err(_) => {
+                gaps.push(json!({"kind":"invalid","url":url,"reason":"Expected UTF-8"}));
+                None
             }
-        } else {
-            Some(String::from_utf8_lossy(&bytes).into_owned())
         });
     }
-    if require_utf8 && std::str::from_utf8(&page.bytes).is_err() {
-        gaps.push(json!({"kind":"invalid","url":url}));
+    if std::str::from_utf8(&page.bytes).is_err() {
+        gaps.push(json!({"kind":"invalid","url":url,"reason":"Expected UTF-8"}));
         return Ok(None);
     }
     Ok(Some(page.html))
+}
+
+#[derive(Default)]
+struct SitemapRequests {
+    attempted: usize,
+    requested: HashMap<Url, Option<Url>>,
+    memoize: bool,
+}
+
+enum SitemapFetch {
+    Document(String, Url),
+    PreviouslyRequested(Url),
+    Unavailable,
 }
 
 fn crawl_document(
@@ -227,12 +247,12 @@ fn crawl_document(
     url: &str,
     gaps: &mut Vec<Value>,
     deadline: Option<Instant>,
-    attempted: &mut usize,
+    requests: &mut SitemapRequests,
     allowed_document: &mut impl FnMut(&Url) -> Result<bool>,
-) -> Result<Option<String>> {
+) -> Result<SitemapFetch> {
     let Ok(mut current) = validate_url(url) else {
         gaps.push(json!({"kind":"invalid","url":url}));
-        return Ok(None);
+        return Ok(SitemapFetch::Unavailable);
     };
     let mut request_deadline = None;
     let mut seen = HashSet::new();
@@ -242,22 +262,32 @@ fn crawl_document(
         if !seen.insert(current.clone()) {
             break;
         }
+        if let Some(known_terminal) = requests.requested.get(&current) {
+            let Some(terminal) = known_terminal.clone() else {
+                return Ok(SitemapFetch::Unavailable);
+            };
+            for hop in seen {
+                requests.requested.insert(hop, Some(terminal.clone()));
+            }
+            return Ok(SitemapFetch::PreviouslyRequested(terminal));
+        }
         if deadline.is_some_and(|end| Instant::now() >= end) {
             gaps.push(json!({"kind":"deadline","url":url}));
-            return Ok(None);
+            return Ok(SitemapFetch::Unavailable);
         }
         let allowed = allowed_document(&current)?;
         if deadline.is_some_and(|end| Instant::now() >= end) {
             gaps.push(json!({"kind":"deadline","url":url}));
-            return Ok(None);
+            return Ok(SitemapFetch::Unavailable);
         }
         if !allowed {
             gaps.push(json!({"kind":"policy-blocked","url":url}));
-            return Ok(None);
+            return Ok(SitemapFetch::Unavailable);
         }
         if redirects == 0 {
-            *attempted += 1;
+            requests.attempted += 1;
         }
+        requests.requested.insert(current.clone(), None);
         let end = *request_deadline
             .get_or_insert_with(|| Instant::now() + Duration::from_millis(SITEMAP_TIMEOUT_MS));
         let response = fetcher.request(
@@ -267,7 +297,8 @@ fn crawl_document(
                 max_bytes: MAX_SITEMAP_BYTES,
                 follow_redirects: false,
                 retry_rate_limits: false,
-                memoize: false,
+                memoize: requests.memoize,
+                scheduled: !requests.memoize,
                 abandon_deadline: Some(deadline.map_or(end, |crawl_end| crawl_end.min(end))),
                 ..Default::default()
             },
@@ -275,7 +306,7 @@ fn crawl_document(
         anyhow::ensure!(!fetcher.cancelled(), "aborted: Audit cancelled");
         if deadline.is_some_and(|end| Instant::now() >= end) {
             gaps.push(json!({"kind":"deadline","url":url}));
-            return Ok(None);
+            return Ok(SitemapFetch::Unavailable);
         }
         let next = response
             .as_ref()
@@ -285,12 +316,20 @@ fn crawl_document(
             .and_then(|location| current.join(location).ok())
             .and_then(|target| validate_url(target.as_str()).ok());
         let Some(next) = next else {
-            return decode_document(fetcher, current.as_str(), response, gaps, true);
+            let Some(xml) = decode_document(fetcher, current.as_str(), response, gaps)? else {
+                return Ok(SitemapFetch::Unavailable);
+            };
+            // A later reference may reach an intermediate redirect hop rather
+            // than the document URL. Reuse the observed terminal identity.
+            for hop in seen {
+                requests.requested.insert(hop, Some(current.clone()));
+            }
+            return Ok(SitemapFetch::Document(xml, current));
         };
         current = next;
     }
     gaps.push(json!({"kind":"redirect-limit","url":url}));
-    Ok(None)
+    Ok(SitemapFetch::Unavailable)
 }
 
 #[derive(Default)]
@@ -300,6 +339,9 @@ struct SitemapDocument {
     children: Vec<String>,
     count: usize,
     invalid_locations: usize,
+    invalid_lastmod: usize,
+    invalid_elements: usize,
+    namespaced: bool,
 }
 
 fn append_field(field: Option<usize>, values: &mut [Option<String>; 4], text: &str) {
@@ -316,24 +358,41 @@ fn append_field(field: Option<usize>, values: &mut [Option<String>; 4], text: &s
 }
 
 impl SitemapDocument {
-    fn add_location(&mut self, values: &[Option<String>; 4]) {
+    fn add_location(&mut self, values: &[Option<String>; 4], field_seen: &[bool; 4]) {
         self.count += 1;
         let Some(loc) = values[0].as_deref().map(str::trim).filter(|loc| {
-            !loc.chars().any(|c| c.is_whitespace() || c.is_control()) && validate_url(loc).is_ok()
+            if self.is_index {
+                sitemap_location(loc).is_some()
+            } else {
+                absolute_sitemap_url(loc).is_some()
+            }
         }) else {
             self.invalid_locations += 1;
             return;
         };
         if self.is_index {
+            if field_seen[1]
+                && values[1]
+                    .as_deref()
+                    .and_then(|value| parse_lastmod(value.trim()))
+                    .is_none()
+            {
+                self.invalid_lastmod += 1;
+            }
             if self.children.len() < MAX_URLS {
                 self.children.push(loc.to_owned());
             }
         } else if self.entries.len() < MAX_URLS {
             let mut entry = json!({"loc":loc});
-            for (name, value) in ["lastmod", "changefreq"].into_iter().zip(&values[1..3]) {
-                if let Some(text) = value.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                    entry[name] = json!(text);
-                }
+            if field_seen[1] {
+                entry["lastmod"] = json!(values[1].as_deref().map(str::trim).unwrap_or(""));
+            }
+            if let Some(text) = values[2]
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                entry["changefreq"] = json!(text);
             }
             if let Some(priority) = values[3].as_deref().map(str::trim).and_then(priority_field) {
                 entry["priority"] = priority;
@@ -343,12 +402,37 @@ impl SitemapDocument {
     }
 }
 
-// XML that drives network requests must have a real sitemap root, entry and loc.
-// Keep the permissive legacy audit parser for runs that use only its evidence.
+fn valid_xml_text(text: &str) -> bool {
+    !text
+        .bytes()
+        .any(|byte| matches!(byte, 0..=8 | 11 | 12 | 14..=31))
+        && !text.contains(['\u{fffe}', '\u{ffff}'])
+}
+
+pub(crate) fn parse_lastmod(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    use chrono::{DateTime, NaiveDate, Utc};
+    if text.len() == 10 {
+        return NaiveDate::parse_from_str(text, "%Y-%m-%d")
+            .ok()
+            .filter(|date| date.format("%Y-%m-%d").to_string() == text)?
+            .and_hms_opt(0, 0, 0)
+            .map(|date| date.and_utc());
+    }
+    let timestamp = DateTime::parse_from_rfc3339(text).ok().or_else(|| {
+        // The W3C Datetime profile also permits a timezone-bearing time without seconds.
+        let (time, zone) = (text.get(..16)?, text.get(16..)?);
+        if !zone.starts_with(['Z', '+', '-']) {
+            return None;
+        }
+        DateTime::parse_from_rfc3339(&format!("{time}:00{zone}")).ok()
+    })?;
+    Some(timestamp.with_timezone(&Utc))
+}
+
 fn parse_discovery_xml(xml: &str, deadline: Option<Instant>) -> Option<SitemapDocument> {
     const SITEMAP_NS: Namespace<'_> = Namespace("http://www.sitemaps.org/schemas/sitemap/0.9");
     const FIELDS: [&str; 4] = ["loc", "lastmod", "changefreq", "priority"];
-    let mut reader = NsReader::from_str(xml);
+    let mut reader = NsReader::from_str(xml.trim_start_matches('\u{feff}'));
     reader.config_mut().check_comments = true;
     reader.config_mut().expand_empty_elements = true;
     let mut depth = 0usize;
@@ -363,26 +447,41 @@ fn parse_discovery_xml(xml: &str, deadline: Option<Instant>) -> Option<SitemapDo
         if deadline.is_some_and(|end| Instant::now() >= end) {
             return None;
         }
+        let position = reader.buffer_position();
         let (namespace, event) = reader.read_resolved_event().ok()?;
         if matches!(namespace, ResolveResult::Unknown(_)) {
             return None;
         }
         let namespaced = namespace == ResolveResult::Bound(SITEMAP_NS);
-        let sitemap_tag = if namespaced_root {
-            namespaced
-        } else {
-            namespace == ResolveResult::Unbound
-        };
+        let unbound = namespace == ResolveResult::Unbound;
+        let sitemap_tag = if namespaced_root { namespaced } else { unbound };
         match event {
             Event::Start(tag) => {
                 depth += 1;
-                if depth > 64 || tag.attributes().any(|attribute| attribute.is_err()) {
+                let mut expanded_names = HashSet::new();
+                if depth > 64
+                    || tag.attributes().any(|attribute| {
+                        let Ok(attribute) = attribute else {
+                            return true;
+                        };
+                        let (namespace, local) = reader.resolver().resolve_attribute(attribute.key);
+                        let namespace = match namespace {
+                            ResolveResult::Bound(value) => Some(value),
+                            ResolveResult::Unbound => None,
+                            ResolveResult::Unknown(_) => return true,
+                        };
+                        !expanded_names.insert((namespace, local))
+                            || !attribute
+                                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                .is_ok_and(|value| valid_xml_text(&value))
+                    })
+                {
                     return None;
                 }
                 let name = tag.local_name();
                 if depth == 1 {
                     if document.is_some()
-                        || (!namespaced && namespace != ResolveResult::Unbound)
+                        || (!namespaced && !unbound)
                         || !matches!(name.as_ref(), "urlset" | "sitemapindex")
                     {
                         return None;
@@ -390,24 +489,37 @@ fn parse_discovery_xml(xml: &str, deadline: Option<Instant>) -> Option<SitemapDo
                     namespaced_root = namespaced;
                     document = Some(SitemapDocument {
                         is_index: name.as_ref() == "sitemapindex",
+                        namespaced,
                         ..Default::default()
                     });
                 } else if depth == 2 {
                     let is_index = document.as_ref()?.is_index;
                     let entry_name = if is_index { "sitemap" } else { "url" };
                     entry = sitemap_tag && name.as_ref() == entry_name;
+                    if !entry && (sitemap_tag || name.as_ref() == entry_name) {
+                        document.as_mut()?.invalid_elements += 1;
+                    }
                     values = Default::default();
                     fields_seen = [false; 4];
-                } else if depth == 3 && sitemap_tag && entry {
-                    field = FIELDS
+                } else if depth == 3 && entry {
+                    let is_index = document.as_ref()?.is_index;
+                    let known_field = FIELDS
                         .iter()
                         .position(|name_bytes| *name_bytes == name.as_ref());
+                    field = known_field.filter(|slot| sitemap_tag && (!is_index || *slot < 2));
+                    if field.is_none() && (sitemap_tag || known_field == Some(0)) {
+                        document.as_mut()?.invalid_elements += 1;
+                    }
                     if let Some(slot) = field {
                         if fields_seen[slot] {
-                            return None;
+                            if slot != 0 {
+                                return None;
+                            }
+                            values[slot] = None;
+                        } else {
+                            fields_seen[slot] = true;
+                            values[slot] = Some(String::new());
                         }
-                        fields_seen[slot] = true;
-                        values[slot] = Some(String::new());
                     }
                 } else if field.is_some() {
                     return None;
@@ -417,20 +529,24 @@ fn parse_discovery_xml(xml: &str, deadline: Option<Instant>) -> Option<SitemapDo
                 if depth == 3 {
                     field = None;
                 } else if depth == 2 && entry {
-                    document.as_mut()?.add_location(&values);
+                    document.as_mut()?.add_location(&values, &fields_seen);
                     entry = false;
                 }
                 depth = depth.checked_sub(1)?;
             }
             Event::Text(text) => {
                 let text = text.xml10_content();
-                if depth == 0 && !text.trim().is_empty() {
+                if !valid_xml_text(&text) || (depth <= 2 && !text.trim().is_empty()) {
                     return None;
                 }
                 append_field(field, &mut values, &text);
             }
             Event::CData(text) if depth > 0 => {
-                append_field(field, &mut values, &text.xml10_content());
+                let text = text.xml10_content();
+                if !valid_xml_text(&text) || (depth <= 2 && !text.trim().is_empty()) {
+                    return None;
+                }
+                append_field(field, &mut values, &text);
             }
             Event::GeneralRef(reference) if depth > 0 => {
                 let mut character = [0; 4];
@@ -441,9 +557,12 @@ fn parse_discovery_xml(xml: &str, deadline: Option<Instant>) -> Option<SitemapDo
                     Some(_) => return None,
                     None => resolve_xml_entity(reference.as_ref())?,
                 };
+                if depth <= 2 && !text.trim().is_empty() {
+                    return None;
+                }
                 append_field(field, &mut values, text);
             }
-            Event::Decl(decl) if document.is_none() && !declaration => {
+            Event::Decl(decl) if position == 0 && document.is_none() && !declaration => {
                 if decl.version().ok()?.as_ref() != "1.0"
                     || decl
                         .encoding()
@@ -472,7 +591,13 @@ fn collect_entries(
     result
         .documents
         .push(json!({"url":source,"urlCount":count,"bytes":xml_bytes,"isIndex":false}));
-    for entry in entries {
+    let remaining = MAX_URLS - result.entries.len();
+    if entries.len() > remaining && !result.gaps.iter().any(|gap| gap["kind"] == "truncated") {
+        result
+            .gaps
+            .push(json!({"kind":"truncated","limit":MAX_URLS}));
+    }
+    for entry in entries.into_iter().take(remaining) {
         let loc = entry["loc"].as_str().unwrap_or("");
         let sources = source_by_loc
             .entry(loc.to_owned())
@@ -487,67 +612,67 @@ fn collect_entries(
     }
 }
 
-fn parse_document(
-    xml: &str,
-    scoped: bool,
-    root: bool,
-    deadline: Option<Instant>,
-) -> Option<SitemapDocument> {
-    let document = if scoped {
-        parse_discovery_xml(xml, deadline)?
-    } else if root && is_sitemap_index(xml) {
-        let children = parse_sitemap_index(xml);
-        SitemapDocument {
-            is_index: true,
-            count: children.len(),
-            children,
-            ..Default::default()
-        }
-    } else if URLSET.is_match(xml) {
-        let entries = parse_sitemap_entries(xml);
-        SitemapDocument {
-            count: entries.len(),
-            entries,
-            ..Default::default()
-        }
-    } else {
-        return None;
-    };
-    (root || !document.is_index).then_some(document)
-}
-
-fn report_location_issues(result: &mut SitemapResult, source: &str, document: &SitemapDocument) {
-    let count = document.invalid_locations;
-    if count > 0 {
+fn report_document_issues(result: &mut SitemapResult, url: &str, document: &SitemapDocument) {
+    if !document.namespaced {
+        result
+            .issues
+            .push(json!({"kind":"missing-namespace","url":url}));
+    }
+    if document.count == 0 {
+        result.issues.push(json!({"kind":"empty","url":url}));
+    }
+    if document.invalid_locations > 0 {
         result
             .gaps
-            .push(json!({"kind":"invalid-location","url":source,"count":count}));
+            .push(json!({"kind":"invalid-location","url":url,"count":document.invalid_locations}));
     }
-    if document.is_index && document.count - count > document.children.len() {
-        let unread = document.count - count - document.children.len();
+    if document.invalid_elements > 0 {
+        result
+            .gaps
+            .push(json!({"kind":"invalid-element","url":url,"count":document.invalid_elements}));
+    }
+    if document.invalid_lastmod > 0 {
+        result
+            .issues
+            .push(json!({"kind":"invalid-lastmod","url":url,"count":document.invalid_lastmod}));
+    }
+    if document.count > MAX_URLS {
+        result
+            .issues
+            .push(json!({"kind":"too-many-entries","url":url,"count":document.count}));
+    }
+    if document.is_index && document.count - document.invalid_locations > document.children.len() {
+        let unread = document.count - document.invalid_locations - document.children.len();
         result.skipped_sitemaps += unread;
         result
             .gaps
-            .push(json!({"kind":"unread","url":source,"count":unread}));
-    }
-    if !document.is_index && document.count - count > document.entries.len() {
-        result
-            .gaps
-            .push(json!({"kind":"truncated","limit":MAX_URLS}));
+            .push(json!({"kind":"unread","url":url,"count":unread}));
     }
 }
+
 pub fn fetch_sitemap(
     fetcher: &Fetcher,
     site_url: &str,
     robots: Option<&str>,
 ) -> Result<SitemapResult> {
-    fetch_inventory(site_url, robots, false, None, |url, gaps| {
-        fetch_document(fetcher, url, gaps)
+    let origin = validate_url(site_url)?.origin();
+    let policy =
+        robots.map(|body| crate::crawler::RobotsMatcher::new(body, crate::AUDIT_USER_AGENT));
+    let mut requests = SitemapRequests {
+        memoize: true,
+        ..Default::default()
+    };
+    fetch_inventory(site_url, robots, None, |url, gaps| {
+        crawl_document(fetcher, url, gaps, None, &mut requests, &mut |target| {
+            Ok(target.origin() == origin
+                && policy
+                    .as_ref()
+                    .is_none_or(|policy| policy.is_allowed(target.as_str())))
+        })
     })
 }
 
-/// Collect the sitemap once for both the crawl frontier and its rule evidence.
-/// The caller checks scope and robots policy before every document request.
+/// The caller checks scope, robots policy and crawl pacing before each document request.
 pub(crate) fn fetch_sitemap_for_crawl(
     fetcher: &Fetcher,
     site_url: &str,
@@ -555,189 +680,185 @@ pub(crate) fn fetch_sitemap_for_crawl(
     deadline: Option<Instant>,
     mut allowed_document: impl FnMut(&Url) -> Result<bool>,
 ) -> Result<SitemapResult> {
-    let mut attempted = 0;
-    let mut result = fetch_inventory(site_url, robots, true, deadline, |url, gaps| {
+    let mut requests = SitemapRequests::default();
+    let mut result = fetch_inventory(site_url, robots, deadline, |url, gaps| {
         crawl_document(
             fetcher,
             url,
             gaps,
             deadline,
-            &mut attempted,
+            &mut requests,
             &mut allowed_document,
         )
     })?;
-    result.documents_attempted = Some(attempted);
+    result.documents_attempted = Some(requests.attempted);
     Ok(result)
 }
 
-fn document_key(url: &str, scoped: bool) -> Cow<'_, str> {
-    if scoped {
-        if let Ok(mut parsed) = validate_url(url) {
-            parsed.set_fragment(None);
-            return Cow::Owned(parsed.into());
-        }
-    }
-    Cow::Borrowed(url)
+fn document_key(url: &str) -> Cow<'_, str> {
+    sitemap_location(url).map_or(Cow::Borrowed(url), |url| Cow::Owned(url.into()))
 }
 
 fn count_unread_documents<'a>(
     urls: impl Iterator<Item = &'a str>,
     seen: &HashSet<String>,
-    pending_roots: &HashSet<Cow<'_, str>>,
+    pending_roots: &HashSet<String>,
 ) -> usize {
-    urls.map(|url| document_key(url, true))
+    urls.map(document_key)
         .filter(|url| !seen.contains(url.as_ref()) && !pending_roots.contains(url.as_ref()))
         .collect::<HashSet<_>>()
         .len()
 }
 
-fn document_gap(url: &str, deadline: Option<Instant>) -> Value {
-    let kind = if deadline.is_some_and(|end| Instant::now() >= end) {
-        "deadline"
+fn document_gap(url: &str, xml: &str, deadline: Option<Instant>) -> Value {
+    if deadline.is_some_and(|end| Instant::now() >= end) {
+        return json!({"kind":"deadline","url":url});
+    }
+    // Text sitemap lists can be valid but this inventory parses XML sitemap documents.
+    if sitemap_location(
+        xml.lines()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or("")
+            .trim(),
+    )
+    .is_some()
+    {
+        return json!({"kind":"unsupported-format","url":url});
+    }
+    let xml = xml.trim_start_matches('\u{feff}').trim_start();
+    let reason = if xml.starts_with('<') {
+        "Expected well-formed sitemap XML with a urlset or sitemapindex root and the sitemap namespace"
     } else {
-        "invalid"
+        "Content does not appear to be valid XML"
     };
-    json!({"kind":kind,"url":url})
+    json!({"kind":"invalid","url":url,"reason":reason})
+}
+
+pub(crate) fn sitemap_absent(gap: &Value) -> bool {
+    gap["kind"] == "fetch-failed" && matches!(gap["status"].as_u64(), Some(404 | 410))
 }
 
 fn fetch_inventory(
     site_url: &str,
     robots: Option<&str>,
-    scoped: bool,
     deadline: Option<Instant>,
-    mut fetch_document: impl FnMut(&str, &mut Vec<Value>) -> Result<Option<String>>,
+    mut fetch_document: impl FnMut(&str, &mut Vec<Value>) -> Result<SitemapFetch>,
 ) -> Result<SitemapResult> {
-    let Ok(base) = Url::parse(site_url) else {
-        return Ok(Default::default());
-    };
-    let declarations = robots
-        .map(|body| {
-            if scoped {
-                body.lines()
-                    .filter_map(|line| {
-                        let (key, value) = line.split('#').next()?.split_once(':')?;
-                        let value = value.trim();
-                        (key.trim().eq_ignore_ascii_case("Sitemap") && !value.is_empty())
-                            .then(|| value.to_owned())
-                    })
-                    .collect()
-            } else {
-                parse_sitemap_declarations(body)
-            }
-        })
-        .unwrap_or_default();
-    let starts = if declarations.is_empty() {
-        vec![base.join("/sitemap.xml")?.to_string()]
-    } else {
-        declarations
-    };
-    let mut pending_roots = HashSet::new();
-    if scoped {
-        pending_roots.extend(starts.iter().map(|url| document_key(url, true)));
-    }
+    let base = validate_url(site_url)?;
+    let robots_url = base.join("/robots.txt")?;
+    let fallback = base.join("/sitemap.xml")?.to_string();
     let mut result = SitemapResult::default();
-    let mut source_by_loc = Map::new();
-    let mut seen = HashSet::new();
-    let mut budget = MAX_CHILD_SITEMAPS;
-    let mut roots = 0;
-    for (index, start) in starts.iter().enumerate() {
-        let key = document_key(start, scoped);
-        pending_roots.remove(key.as_ref());
-        if seen.contains(key.as_ref()) {
-            continue;
+    let mut pending_roots = HashSet::new();
+    let mut starts = Vec::new();
+    let mut invalid_declarations = 0;
+    let mut unresolved_declarations = 0;
+    for declaration in robots.into_iter().flat_map(parse_sitemap_declarations) {
+        let url = sitemap_location(&declaration).or_else(|| {
+            // Recover only relative paths on this origin. Authority and scheme
+            // changes belong to the explicit, validated HTTP(S) URL case.
+            let relative = !declaration.starts_with("//")
+                && !declaration.starts_with(['?', '#'])
+                && !declaration.contains('\\')
+                && !declaration.is_empty()
+                && !declaration
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control())
+                && Url::parse(&declaration).is_err();
+            let recovered = relative
+                .then(|| robots_url.join(&declaration).ok())
+                .flatten()
+                .filter(|url| url.origin() == base.origin())
+                .and_then(|url| sitemap_location(url.as_str()));
+            let value = Url::parse(&declaration)
+                .ok()
+                .filter(|url| !url.username().is_empty() || url.password().is_some())
+                .map_or_else(
+                    || declaration.chars().take(256).collect(),
+                    |_| "[credentials omitted]".to_owned(),
+                );
+            invalid_declarations += 1;
+            unresolved_declarations += usize::from(recovered.is_none());
+            if invalid_declarations <= MAX_ROOT_SITEMAPS {
+                result.issues.push(
+                    json!({"kind":"invalid-declaration","url":robots_url,"value":value,
+                    "recoveredUrl":recovered.as_ref().map(Url::as_str)}),
+                );
+            }
+            recovered
+        });
+        if let Some(url) = url {
+            if pending_roots.insert(url.to_string()) {
+                starts.push(url.into());
+            }
         }
-        if scoped && (roots >= MAX_ROOT_SITEMAPS || result.entries.len() >= MAX_URLS) {
+    }
+    if invalid_declarations > MAX_ROOT_SITEMAPS {
+        result
+            .issues
+            .push(json!({"kind":"invalid-declaration","url":robots_url,
+            "count":invalid_declarations - MAX_ROOT_SITEMAPS}));
+    }
+    if starts.is_empty() {
+        starts.push(fallback.clone());
+    }
+    let mut seen = HashSet::new();
+    let mut source_by_loc = Map::new();
+    let mut child_budget = MAX_CHILD_SITEMAPS;
+    let mut root_count = 0;
+    let mut root_index = 0;
+    let mut document_kinds = HashMap::new();
+    let mut referenced_roots = HashSet::new();
+    while root_index < starts.len() {
+        let start = &starts[root_index];
+        pending_roots.remove(start);
+        if root_count == MAX_ROOT_SITEMAPS || result.entries.len() >= MAX_URLS {
             let count = count_unread_documents(
-                starts[index..].iter().map(String::as_str),
+                starts[root_index..].iter().map(String::as_str),
                 &seen,
                 &HashSet::new(),
             );
-            result.skipped_sitemaps += count;
-            result
-                .gaps
-                .push(json!({"kind":"unread","url":start,"count":count}));
-            break;
-        }
-        if result.entries.len() >= MAX_URLS {
-            for unread in &starts[index..] {
-                if !seen.contains(unread) {
-                    result.gaps.push(json!({"kind":"unread","url":unread}));
-                }
+            if count > 0 {
+                result.skipped_sitemaps += count;
+                result
+                    .gaps
+                    .push(json!({"kind":"unread","url":start,"count":count}));
             }
             break;
         }
-        roots += 1;
-        seen.insert(key.into_owned());
-        let Some(xml) = fetch_document(start, &mut result.gaps)? else {
+        root_count += 1;
+        root_index += 1;
+        seen.insert(start.clone());
+        let SitemapFetch::Document(xml, destination) = fetch_document(start, &mut result.gaps)?
+        else {
+            if root_index == starts.len()
+                && !starts.contains(&fallback)
+                && result.sources.is_empty()
+                && !result.gaps.is_empty()
+                && result.gaps.iter().all(sitemap_absent)
+            {
+                starts.push(fallback.clone());
+            }
             continue;
         };
         result.sources.push(start.clone());
+        let destination = destination.as_str();
         let xml_bytes = xml.len();
-        let parsed = parse_document(&xml, scoped, true, deadline);
-        if result.content.is_none() && (!scoped || parsed.is_some()) {
+        let parsed = parse_discovery_xml(&xml, deadline);
+        if parsed.is_none() {
+            result.gaps.push(document_gap(start, &xml, deadline));
+        }
+        if result.content.is_none() && parsed.is_some() {
             result.content = Some(xml);
         }
         let Some(document) = parsed else {
-            result.gaps.push(document_gap(start, deadline));
             continue;
         };
-        if scoped {
-            report_location_issues(&mut result, start, &document);
+        report_document_issues(&mut result, start, &document);
+        document_kinds.insert(start.clone(), document.is_index);
+        if destination != start {
+            document_kinds.insert(destination.to_owned(), document.is_index);
         }
-        if document.is_index {
-            result.is_index = true;
-            result.documents.push(json!({
-                "url":start,"urlCount":0,"sitemapCount":document.count,"bytes":xml_bytes,"isIndex":true
-            }));
-            let mut children = document.children.into_iter();
-            while let Some(child) = children.next() {
-                let key = document_key(&child, scoped);
-                if seen.contains(key.as_ref()) {
-                    continue;
-                }
-                if budget == 0 || result.entries.len() >= MAX_URLS {
-                    if scoped {
-                        let count = count_unread_documents(
-                            std::iter::once(child.as_str())
-                                .chain(children.as_slice().iter().map(String::as_str)),
-                            &seen,
-                            &pending_roots,
-                        );
-                        if count > 0 {
-                            result.skipped_sitemaps += count;
-                            result
-                                .gaps
-                                .push(json!({"kind":"unread","url":start,"count":count}));
-                        }
-                        break;
-                    }
-                    result.skipped_sitemaps += 1;
-                    result.gaps.push(json!({"kind":"unread","url":child}));
-                    continue;
-                }
-                seen.insert(key.into_owned());
-                budget -= 1;
-                let Some(child_xml) = fetch_document(&child, &mut result.gaps)? else {
-                    continue;
-                };
-                result.sources.push(child.clone());
-                let Some(document) = parse_document(&child_xml, scoped, false, deadline) else {
-                    result.gaps.push(document_gap(&child, deadline));
-                    continue;
-                };
-                if scoped {
-                    report_location_issues(&mut result, &child, &document);
-                }
-                collect_entries(
-                    &mut result,
-                    &mut source_by_loc,
-                    &child,
-                    child_xml.len(),
-                    document.count,
-                    document.entries,
-                );
-            }
-        } else {
+        if !document.is_index {
             collect_entries(
                 &mut result,
                 &mut source_by_loc,
@@ -746,14 +867,124 @@ fn fetch_inventory(
                 document.count,
                 document.entries,
             );
+            continue;
+        }
+        if referenced_roots.contains(start) {
+            result.gaps.push(json!({"kind":"nested-index","url":start}));
+        }
+        result.is_index = true;
+        result.documents.push(json!({
+            "url":start,"urlCount":0,"sitemapCount":document.count,"bytes":xml_bytes,"isIndex":true
+        }));
+        let mut children = document.children.into_iter();
+        while let Some(child) = children.next() {
+            let key = document_key(&child);
+            if key.as_ref() == start || key.as_ref() == destination {
+                if !result
+                    .gaps
+                    .iter()
+                    .any(|gap| gap["kind"] == "circular-index" && gap["url"] == child)
+                {
+                    result
+                        .gaps
+                        .push(json!({"kind":"circular-index","url":child,"parent":start}));
+                }
+                continue;
+            }
+            if pending_roots.contains(key.as_ref()) {
+                referenced_roots.insert(key.into_owned());
+                continue;
+            }
+            if seen.contains(key.as_ref()) {
+                if document_kinds.get(key.as_ref()) == Some(&true) {
+                    result
+                        .gaps
+                        .push(json!({"kind":"nested-index","url":child,"parent":start}));
+                }
+                continue;
+            }
+            if child_budget == 0 || result.entries.len() >= MAX_URLS {
+                let count = count_unread_documents(
+                    std::iter::once(child.as_str())
+                        .chain(children.as_slice().iter().map(String::as_str)),
+                    &seen,
+                    &pending_roots,
+                );
+                if count > 0 {
+                    result.skipped_sitemaps += count;
+                    result
+                        .gaps
+                        .push(json!({"kind":"unread","url":start,"count":count}));
+                }
+                break;
+            }
+            seen.insert(key.into_owned());
+            child_budget -= 1;
+            let (xml, child_destination) = match fetch_document(&child, &mut result.gaps)? {
+                SitemapFetch::Document(xml, destination) => (xml, destination),
+                SitemapFetch::PreviouslyRequested(target) => {
+                    let target = target.as_str();
+                    let kind = if target == start || target == destination {
+                        Some("circular-index")
+                    } else if document_kinds.get(target) == Some(&true) {
+                        Some("nested-index")
+                    } else {
+                        None
+                    };
+                    if let Some(kind) = kind {
+                        result.gaps.push(
+                            json!({"kind":kind,"url":child,"parent":start,"redirectTarget":target}),
+                        );
+                    }
+                    continue;
+                }
+                SitemapFetch::Unavailable => continue,
+            };
+            result.sources.push(child.clone());
+            let Some(document) = parse_discovery_xml(&xml, deadline) else {
+                result.gaps.push(document_gap(&child, &xml, deadline));
+                continue;
+            };
+            report_document_issues(&mut result, &child, &document);
+            document_kinds.insert(child.clone(), document.is_index);
+            if child_destination.as_str() != child {
+                document_kinds.insert(child_destination.to_string(), document.is_index);
+            }
+            if document.is_index {
+                let circular = document.children.iter().any(|url| {
+                    let key = document_key(url);
+                    [start.as_str(), destination, child_destination.as_str()]
+                        .contains(&key.as_ref())
+                });
+                let kind = if circular {
+                    "circular-index"
+                } else {
+                    "nested-index"
+                };
+                result
+                    .gaps
+                    .push(json!({"kind":kind,"url":child,"parent":start}));
+                continue;
+            }
+            collect_entries(
+                &mut result,
+                &mut source_by_loc,
+                &child,
+                xml.len(),
+                document.count,
+                document.entries,
+            );
         }
     }
-    if result.entries.len() > MAX_URLS {
+    if !result.gaps.iter().any(|gap| gap["kind"] == "truncated")
+        && result
+            .documents
+            .iter()
+            .any(|doc| doc["urlCount"].as_u64().unwrap_or(0) > MAX_URLS as u64)
+    {
         result
             .gaps
             .push(json!({"kind":"truncated","limit":MAX_URLS}));
-        result.entries.truncate(MAX_URLS);
-        result.entry_sources.truncate(MAX_URLS);
     }
     let mut sources = Map::new();
     for entry in &result.entries {
@@ -769,17 +1000,48 @@ fn fetch_inventory(
         .filter_map(|entry| entry["loc"].as_str().map(str::to_owned))
         .collect();
     if !result.sources.is_empty() {
-        result.url_sources = Some(sources)
+        result.url_sources = Some(sources);
     }
-    result.complete = result.gaps.is_empty() && !result.sources.is_empty();
+    if unresolved_declarations > 0 {
+        result.gaps.push(json!({"kind":"unresolved-declaration","url":robots_url,"count":unresolved_declarations}));
+    }
+    result.complete = result.gaps.is_empty() && !result.documents.is_empty();
     Ok(result)
 }
+pub(crate) fn note_robots_status(inventory: &mut SitemapResult, status: Option<u16>) {
+    if !matches!(status, Some(200 | 404 | 410)) {
+        inventory.complete = false;
+        inventory
+            .gaps
+            .push(json!({"kind":"robots-unavailable","status":status}));
+    }
+}
+
 pub fn describe_sitemap_gaps(gaps: &[Value]) -> String {
     let mut parts = vec![];
     for (kind, suffix) in [
         ("fetch-failed", "could not be fetched"),
+        (
+            "partial-response",
+            "returned only a partial HTTP representation",
+        ),
         ("too-large", "exceeded the 50 MiB uncompressed byte limit"),
         ("invalid", "could not be parsed"),
+        (
+            "unsupported-format",
+            "are in a format this audit does not parse",
+        ),
+        (
+            "unresolved-declaration",
+            "could not be located from invalid robots.txt declarations",
+        ),
+        ("invalid-element", "contain unsupported sitemap structure"),
+        ("nested-index", "refer to nested sitemap indexes"),
+        ("circular-index", "contain circular sitemap references"),
+        (
+            "robots-unavailable",
+            "could not be fully discovered because robots.txt was unavailable",
+        ),
         ("unread", "were not read (limit reached)"),
         ("policy-blocked", "were skipped by crawl policy"),
         (
@@ -945,9 +1207,13 @@ mod discovery_tests {
             "<urlset><url><loc>https://example.test/a</loc></broken></urlset>",
             "<urlset><url><loc>https://example.test/a</loc></url>",
             "<urlset><url><loc>https://example.test/a&undefined;</loc></url></urlset>",
-            "<urlset><url><loc>https://example.test/a</loc><loc>https://example.test/b</loc></url></urlset>",
             "<urlset/><urlset/>",
             "<urlset/> trailing text",
+            "<urlset attr='&undefined;'/>",
+            "<urlset missing:annotation='x'/>",
+            "<urlset xmlns:a='urn:sample' xmlns:b='urn:sample' a:annotation='x' b:annotation='y'/>",
+            "<urlset>unstructured</urlset>",
+            "<urlset><url>unstructured</url></urlset>",
             "<urlset xmlns='urn:not-sitemap'/>",
             "<!DOCTYPE urlset><urlset/>",
             "<?xml version='1.0' encoding='UTF-16'?><urlset/>",
@@ -955,7 +1221,11 @@ mod discovery_tests {
             assert!(parse_discovery_xml(xml, None).is_none(), "{xml}");
         }
         assert!(parse_discovery_xml("<urlset/>", None).is_some());
-        assert!(parse_document("<sitemapindex/>", true, false, None).is_none());
+        assert!(
+            parse_discovery_xml("<sitemapindex/>", None)
+                .unwrap()
+                .is_index
+        );
     }
 
     #[test]
@@ -967,7 +1237,7 @@ mod discovery_tests {
             format!("https://example.test/{}", "a".repeat(2048)),
         ];
         let xml = format!(
-            "<urlset>{}<url><loc>https://example.test/ok</loc></url></urlset>",
+            "<urlset>{}<url><loc>https://example.test/ok#section</loc></url></urlset>",
             invalid
                 .iter()
                 .map(|loc| format!("<url><loc>{loc}</loc></url>"))
@@ -976,7 +1246,10 @@ mod discovery_tests {
         let document = parse_discovery_xml(&xml, None).unwrap();
         assert_eq!(document.count, 5);
         assert_eq!(document.invalid_locations, 4);
-        assert_eq!(document.entries, [json!({"loc":"https://example.test/ok"})]);
+        assert_eq!(
+            document.entries,
+            [json!({"loc":"https://example.test/ok#section"})]
+        );
     }
 
     #[test]
@@ -1040,9 +1313,9 @@ mod discovery_tests {
                 .collect::<String>()
         );
         let mut fetched = Vec::new();
-        let result = fetch_inventory(base, Some(&robots), true, None, |url, _| {
+        let result = fetch_inventory(base, Some(&robots), None, |url, _| {
             fetched.push(url.to_owned());
-            Ok(Some(if url.ends_with("/index.xml") {
+            let xml = if url.ends_with("/index.xml") {
                 format!(
                     "<sitemapindex>{}</sitemapindex>",
                     (0..12)
@@ -1053,7 +1326,8 @@ mod discovery_tests {
                 )
             } else {
                 "<urlset/>".to_owned()
-            }))
+            };
+            Ok(SitemapFetch::Document(xml, Url::parse(url).unwrap()))
         })
         .unwrap();
         assert_eq!(fetched.len(), MAX_CHILD_SITEMAPS + MAX_ROOT_SITEMAPS);

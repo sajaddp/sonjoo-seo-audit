@@ -202,8 +202,8 @@
     },
     {
       "rule_id": "technical-sitemap-valid",
-      "behavior": "Check the sitemap’s lexical root, sitemap namespace, entry markers and per-entry absolute locations.",
-      "evidence": "Sitemap URL, number of entries and structure issues.",
+      "behavior": "Validate the XML structure, namespace and absolute locations of the observed sitemap inventory and preserve confirmed defects when other documents cannot be verified.",
+      "evidence": "Sitemap URL, number of observed entries, structure issues and gaps in inventory.",
       "page_types": "Audited HTML pages and their relevant HTTP resources",
       "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
       "kinds": [
@@ -253,15 +253,17 @@
         "warn",
         "fail"
       ],
-      "policy": "This structural diagnostic does not perform full XML schema validation. A wrong root or missing entry set fails; localized structural issues with entries warn.",
+      "policy": "The check validates sitemap XML structure and required locations. Malformed documents fail. Recoverable protocol issues warn. If documents are missing or unavailable, a valid sibling does not establish that the inventory is valid.",
       "review": {
-        "content_digest": "1d7112cd49831a5cf629a1ef46ebf942dc743f7595cb88c6266a7be86c28566e",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Checked the Sitemaps protocol root, namespace and location shapes against lexical fixtures. Cases verify URL and index roots, namespace bindings, absolute and unique entry locations, lookalike markup, incomplete closure, alternate discovery and absent input.",
+        "content_digest": "43379044095a6bf9ed581484458028252f27185d298a4c5b7913bffa94be860a",
+        "reviewer": "Independent sitemap standards reviewer",
+        "date": "2026-12-06",
+        "note": "Verified complete and partial inventory outcomes, per-document evidence, namespace handling, absolute locations and one download per document against the Sitemaps protocol.",
         "case_ids": [
           "technical-sitemap-valid.commented-markup",
+          "technical-sitemap-valid.complete-index",
           "technical-sitemap-valid.lookalike-root-name",
+          "technical-sitemap-valid.malformed-child-alongside-valid-child",
           "technical-sitemap-valid.missing-root-close",
           "technical-sitemap-valid.multiple-locations",
           "technical-sitemap-valid.namespace-inside-attribute",
@@ -552,25 +554,38 @@
     },
     {
       "rule_id": "technical-soft-404",
-      "behavior": "Flag a 200 response whose short page content signals that the requested entity is missing.",
-      "evidence": "Status, observed indicator and word count.",
+      "behavior": "Identify HTTP 200 responses with corroborated missing-page signals in document identity and primary content.",
+      "evidence": "The response status, raw or rendered representation, observed title, primary heading and the specific missing-page signals.",
       "page_types": "Audited HTML pages and their relevant HTTP resources",
-      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "prerequisites": "An observed HTTP response and usable primary content, including a trustworthy document snapshot when rendering was requested.",
       "kinds": [
         "heuristic",
         "conditional"
       ],
       "sources": [
         {
-          "url": "https://developers.google.com/search/docs/crawling-indexing/http-network-errors#soft-404-errors",
+          "url": "https://developers.google.com/search/docs/crawling-indexing/troubleshoot-crawling-errors#soft-404-errors",
           "section": "Soft 404 errors",
           "basis": "recommendation",
           "reviewed": "2026-11-26"
+        },
+        {
+          "url": "https://html.spec.whatwg.org/multipage/grouping-content.html#the-main-element",
+          "section": "The main element",
+          "basis": "requirement",
+          "reviewed": "2026-12-06"
+        },
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15",
+          "section": "HTTP 200, 404 and 410",
+          "basis": "requirement",
+          "reviewed": "2026-12-06"
         }
       ],
       "required_modes": [
         "context",
-        "http"
+        "http",
+        "browser"
       ],
       "intents": {
         "healthy": {
@@ -586,36 +601,47 @@
         "boundary": {
           "outcomes": [
             "fail",
-            "pass"
+            "pass",
+            "not-measured"
           ]
         },
         "not-applicable": {
           "exemption": "The check applies to every page within the stated scope."
         },
         "unavailable": {
-          "exemption": "Without an HTTP response the collector reports a fetch error before this response-level rule runs. Absence of a declaration in an observed response remains observable."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Sonjoo defaults to fewer than 500 body words for title or heading matches and fewer than 100 for body phrase matches. Configurable phrase lists augment built-ins.",
+      "policy": "Prefer the main landmark, exclude page chrome and quoted examples, and require a page-directed primary statement with a matching title or H1, or corroborating error headings on an otherwise empty template. Configured phrase lists contribute eligible signals. The existing word ceilings apply only to uncertainty from isolated signals. Shortness alone is not a defect. The finding is a local heuristic and does not report an external indexing decision.",
       "binary_defect_statuses": [
         "fail"
       ],
       "review": {
-        "content_digest": "39f24aae8d12a16eb902193e309c9a5281dc574ef5503f33f5d76a62dca7f5a0",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Checked Google soft-404 guidance and the explicitly heuristic Sonjoo size cutoffs. Local healthy and missing pages establish the observed response status, and separate context fixtures assert both boundary bands, a proper 404 and a custom Persian phrase.",
+        "content_digest": "4ca5bc1f9ce27b6204ecb53316bae4556b2812f68da97a37d756def0be8dfded",
+        "reviewer": "final_review",
+        "date": "2026-12-06",
+        "note": "Independently reviewed the response-level distinction, primary-content signals, retained isolated title and word-boundary cases, localized overrides, and browser error and recovery fixtures.",
         "case_ids": [
           "technical-soft-404.article",
           "technical-soft-404.body-100",
           "technical-soft-404.body-101",
           "technical-soft-404.body-99",
+          "technical-soft-404.boilerplate",
+          "technical-soft-404.browser-error",
+          "technical-soft-404.browser-recovers",
+          "technical-soft-404.corroborated-missing-with-200",
           "technical-soft-404.custom-persian",
+          "technical-soft-404.custom-persian-corroborated",
+          "technical-soft-404.gone-status",
           "technical-soft-404.missing-with-200",
           "technical-soft-404.proper-status",
+          "technical-soft-404.short-faq",
           "technical-soft-404.title-499",
           "technical-soft-404.title-500",
-          "technical-soft-404.title-501"
+          "technical-soft-404.title-501",
+          "technical-soft-404.unresolved-empty-document"
         ]
       }
     },
@@ -1862,13 +1888,12 @@
         }
       },
       "expected": {
-        "status": "warn",
+        "status": "fail",
         "evidence": {
-          "/details/url": "{{origin}}/sitemap.xml",
-          "/details/urlCount": 1,
-          "/details/issues": [
-            "Missing closing </urlset> tag"
-          ]
+          "/details/issues/0": "Expected well-formed sitemap XML with a urlset or sitemapindex root and the sitemap namespace",
+          "/details/issueExamples/0/kind": "invalid",
+          "/details/issueExamples/0/url": "{{origin}}/sitemap.xml",
+          "/details/inventoryComplete": false
         },
         "advisory": false,
         "requests": {
@@ -2389,8 +2414,8 @@
     {
       "case_id": "technical-soft-404.missing-with-200",
       "rule_id": "technical-soft-404",
-      "intent": "defect",
-      "scenario": "The missing product response returns 200 and has a dedicated error title.",
+      "intent": "boundary",
+      "scenario": "An error-like title alone cannot distinguish a missing product from a healthy response with misleading metadata.",
       "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
       "mode": "http",
       "input": {
@@ -2408,10 +2433,46 @@
         }
       },
       "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/title": "Page not found",
+          "/details/contentSource": "response",
+          "/details/indicators": [
+            "title reads \"page not found\""
+          ]
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "technical-soft-404.corroborated-missing-with-200",
+      "rule_id": "technical-soft-404",
+      "intent": "defect",
+      "scenario": "A missing product responds with 200 and corroborating missing-page statements in the document title and primary content.",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Page not found</title></head><body><main><p>The requested page could not be found.</p><a href='/'>Check the catalog.</a></main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
         "status": "fail",
         "evidence": {
           "/details/statusCode": 200,
-          "/details/title": "Page not found"
+          "/details/title": "Page not found",
+          "/details/contentSource": "response"
         },
         "advisory": false
       }
@@ -2446,7 +2507,7 @@
         "html": "<!doctype html><html lang=\"en\"><head><title>Repair catalog</title></head><body><p>item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item not found</p></body></html>"
       },
       "expected": {
-        "status": "fail",
+        "status": "pass",
         "evidence": {
           "/details/wordCount": 99,
           "/details/statusCode": 200
@@ -2503,12 +2564,16 @@
         "html": "<!doctype html><html lang=\"en\"><head><title>Page not found</title></head><body><p>item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item item</p></body></html>"
       },
       "expected": {
-        "status": "fail",
+        "status": "not-measured",
         "evidence": {
           "/details/wordCount": 499,
-          "/details/statusCode": 200
+          "/details/statusCode": 200,
+          "/details/indicators": [
+            "title reads \"page not found\""
+          ]
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       }
     },
     {
@@ -2553,21 +2618,22 @@
       "case_id": "technical-soft-404.custom-persian",
       "rule_id": "technical-soft-404",
       "intent": "boundary",
-      "scenario": "Recognize a site-specific Persian missing-page heading only after an explicit phrase override.",
+      "scenario": "A custom Persian title supplies an isolated signal. Unrelated primary prose does not corroborate the title.",
       "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
       "mode": "context",
       "input": {
         "html": "<!doctype html><html lang=\"en\"><head><title>یافت نشد</title></head><body><p>بازگشت به صفحه اصلی</p></body></html>"
       },
       "expected": {
-        "status": "fail",
+        "status": "not-measured",
         "evidence": {
           "/details/title": "یافت نشد",
           "/details/indicators": [
             "title reads \"یافت نشد\""
           ]
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       },
       "config": {
         "rule_options": {
@@ -2577,6 +2643,187 @@
             ]
           }
         }
+      }
+    },
+    {
+      "case_id": "technical-soft-404.short-faq",
+      "rule_id": "technical-soft-404",
+      "intent": "healthy",
+      "scenario": "A short FAQ uses error-related language about a receipt, not the current page.",
+      "prerequisites": "An observed HTTP response and usable primary content, including a trustworthy document snapshot when rendering was requested.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><title>Billing FAQ</title><main><h1>Billing FAQ</h1><p>What if my receipt does not exist? Call the billing team.</p></main>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/contentSource": "response"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.boilerplate",
+      "rule_id": "technical-soft-404",
+      "intent": "healthy",
+      "scenario": "Hidden markup, a site banner, quoted examples and the footer mention missing pages while the main document is healthy.",
+      "prerequisites": "An observed HTTP response and usable primary content, including a trustworthy document snapshot when rendering was requested.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><title>Contact</title><header><h1>Not found</h1></header><main><h1>Contact</h1><p>Call our team.</p><p hidden>The requested page could not be found.</p><blockquote>This page does not exist.</blockquote></main><footer>This page does not exist.</footer>"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/contentSource": "response"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.gone-status",
+      "rule_id": "technical-soft-404",
+      "intent": "healthy",
+      "scenario": "The response communicates permanent removal with HTTP 410.",
+      "prerequisites": "An observed HTTP response and usable primary content, including a trustworthy document snapshot when rendering was requested.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><title>Page removed</title><h1>Page removed</h1>",
+        "status": 410
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 410
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.unresolved-empty-document",
+      "rule_id": "technical-soft-404",
+      "intent": "unavailable",
+      "scenario": "An empty shell has no primary evidence to distinguish delayed content from a missing response.",
+      "prerequisites": "An observed HTTP response and usable primary content, including a trustworthy document snapshot when rendering was requested.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><title>Catalog</title><main></main><script>window.pending=true</script>"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/contentSource": "response"
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "technical-soft-404.custom-persian-corroborated",
+      "rule_id": "technical-soft-404",
+      "intent": "boundary",
+      "scenario": "Explicit language options identify matching localized title and page-directed primary text.",
+      "prerequisites": "An observed HTTP response and usable primary content, including a trustworthy document snapshot when rendering was requested.",
+      "mode": "context",
+      "input": {
+        "html": "<!doctype html><title>یافت نشد</title><main><p>صفحه درخواستی یافت نشد.</p></main>"
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/contentSource": "response",
+          "/details/indicators": [
+            "title reads \"یافت نشد\"",
+            "primary text says \"صفحه درخواستی یافت نشد\""
+          ]
+        },
+        "advisory": false
+      },
+      "config": {
+        "rule_options": {
+          "technical-soft-404": {
+            "extra_title_phrases": [
+              "یافت نشد"
+            ],
+            "extra_body_phrases": [
+              "صفحه درخواستی یافت نشد"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-soft-404.browser-error",
+      "rule_id": "technical-soft-404",
+      "intent": "defect",
+      "scenario": "JavaScript replaces a loading shell with a missing-page view but leaves the HTTP response at 200.",
+      "prerequisites": "An observed HTTP response and usable primary content, including a trustworthy document snapshot when rendering was requested.",
+      "mode": "browser",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><title>Catalog</title><main>Loading the catalog.</main><script>document.querySelector('main').innerHTML='<h1>Page not found</h1><p>This page does not exist.</p>'</script>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/contentSource": "rendered",
+          "/details/h1": "Page not found"
+        },
+        "advisory": false
+      },
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "technical-soft-404.browser-recovers",
+      "rule_id": "technical-soft-404",
+      "intent": "healthy",
+      "scenario": "JavaScript replaces the provisional server fallback copy with a working contact view.",
+      "prerequisites": "An observed HTTP response and usable primary content, including a trustworthy document snapshot when rendering was requested.",
+      "mode": "browser",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><title>Page not found</title><main><h1>Page not found</h1><p>This page does not exist.</p></main><script>document.title='Contact';document.querySelector('main').innerHTML='<h1>Contact</h1><p>Call our team.</p>'</script>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/statusCode": 200,
+          "/details/contentSource": "rendered"
+        },
+        "advisory": false
+      },
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
       }
     },
     {
@@ -4443,7 +4690,10 @@
       "expected": {
         "status": "fail",
         "evidence": {
-          "/details/issues/0": "Content does not appear to be valid XML"
+          "/details/issues/0": "Expected well-formed sitemap XML with a urlset or sitemapindex root and the sitemap namespace",
+          "/details/issueExamples/0/kind": "invalid",
+          "/details/issueExamples/0/url": "{{origin}}/sitemap.xml",
+          "/details/inventoryComplete": false
         },
         "advisory": false,
         "requests": {
@@ -4487,7 +4737,10 @@
       "expected": {
         "status": "fail",
         "evidence": {
-          "/details/issues/0": "Missing <urlset> or <sitemapindex> root element"
+          "/details/issues/0": "Expected well-formed sitemap XML with a urlset or sitemapindex root and the sitemap namespace",
+          "/details/issueExamples/0/kind": "invalid",
+          "/details/issueExamples/0/url": "{{origin}}/sitemap.xml",
+          "/details/inventoryComplete": false
         },
         "advisory": false,
         "requests": {
@@ -4529,11 +4782,12 @@
         }
       },
       "expected": {
-        "status": "warn",
+        "status": "fail",
         "evidence": {
-          "/details/isSitemapIndex": false,
-          "/details/urlCount": 1,
-          "/details/issues/0": "Missing sitemap namespace (xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\")"
+          "/details/issues/0": "Expected well-formed sitemap XML with a urlset or sitemapindex root and the sitemap namespace",
+          "/details/issueExamples/0/kind": "invalid",
+          "/details/issueExamples/0/url": "{{origin}}/sitemap.xml",
+          "/details/inventoryComplete": false
         },
         "advisory": false,
         "requests": {
@@ -4578,7 +4832,8 @@
         "status": "warn",
         "evidence": {
           "/details/urlCount": 1,
-          "/details/issues/0": "Expected one absolute HTTP or HTTPS <loc> per <url> entry"
+          "/details/issues/0": "Expected one absolute HTTP or HTTPS <loc> per sitemap entry",
+          "/details/issueExamples/0/kind": "invalid-location"
         },
         "advisory": false,
         "requests": {
@@ -4623,7 +4878,8 @@
         "status": "warn",
         "evidence": {
           "/details/urlCount": 1,
-          "/details/issues/0": "Expected one absolute HTTP or HTTPS <loc> per <url> entry"
+          "/details/issues/0": "Expected one absolute HTTP or HTTPS <loc> per sitemap entry",
+          "/details/issueExamples/0/kind": "invalid-location"
         },
         "advisory": false,
         "requests": {
@@ -4636,8 +4892,8 @@
     {
       "case_id": "technical-sitemap-valid.sitemap-index",
       "rule_id": "technical-sitemap-valid",
-      "intent": "boundary",
-      "scenario": "Check root, associated namespace and location-entry evidence using controlled XML markup.",
+      "intent": "unavailable",
+      "scenario": "The sitemap index is valid but its declared child returns 404, leaving inventory validation incomplete.",
       "mode": "http",
       "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
       "input": {
@@ -4665,17 +4921,26 @@
         }
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/isSitemapIndex": true,
-          "/details/urlCount": 1
+          "/details/urlCount": 1,
+          "/details/inventoryComplete": false,
+          "/details/sitemapGaps/0/kind": "fetch-failed",
+          "/details/sitemapGaps/0/status": 404,
+          "/details/sitemapGaps/0/url": "{{origin}}/child.xml"
         },
         "advisory": false,
         "requests": {
           "/sitemap.xml": {
             "min": 1
+          },
+          "/child.xml": {
+            "min": 1,
+            "max": 1
           }
-        }
+        },
+        "reason": "could-not-verify"
       }
     },
     {
@@ -5057,7 +5322,10 @@
       "expected": {
         "status": "fail",
         "evidence": {
-          "/details/issues/0": "Missing <urlset> or <sitemapindex> root element"
+          "/details/issues/0": "Expected well-formed sitemap XML with a urlset or sitemapindex root and the sitemap namespace",
+          "/details/issueExamples/0/kind": "invalid",
+          "/details/issueExamples/0/url": "{{origin}}/sitemap.xml",
+          "/details/inventoryComplete": false
         },
         "advisory": false,
         "requests": {
@@ -5145,7 +5413,8 @@
       "expected": {
         "status": "warn",
         "evidence": {
-          "/details/issues/0": "Expected one absolute HTTP or HTTPS <loc> per <url> entry"
+          "/details/issues/0": "Expected one absolute HTTP or HTTPS <loc> per sitemap entry",
+          "/details/issueExamples/0/kind": "invalid-location"
         },
         "advisory": false,
         "requests": {
@@ -5158,8 +5427,8 @@
     {
       "case_id": "technical-sitemap-valid.second-declared-location",
       "rule_id": "technical-sitemap-valid",
-      "intent": "boundary",
-      "scenario": "The first declared sitemap returns 404. The second declared valid XML source remains usable.",
+      "intent": "unavailable",
+      "scenario": "The first declared sitemap returns 404. The second sitemap remains usable, with partial validation of the declared inventory.",
       "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
       "mode": "http",
       "input": {
@@ -5196,11 +5465,14 @@
         }
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/url": "{{origin}}/live.xml",
           "/details/isSitemapIndex": false,
-          "/details/urlCount": 1
+          "/details/urlCount": 1,
+          "/details/inventoryComplete": false,
+          "/details/sitemapGaps/0/kind": "fetch-failed",
+          "/details/sitemapGaps/0/status": 404
         },
         "advisory": false,
         "requests": {
@@ -5213,7 +5485,8 @@
           "/live.xml": {
             "min": 1
           }
-        }
+        },
+        "reason": "could-not-verify"
       }
     },
     {
@@ -5256,6 +5529,157 @@
         "advisory": false,
         "requests": {
           "/seo-audit-test-nonexistent-page-*": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.complete-index",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "healthy",
+      "scenario": "A sitemap index declares two valid XML child documents. Each must be fetched exactly once.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><sitemap><loc>{{origin}}/child.xml</loc></sitemap><sitemap><loc>{{origin}}/another.xml</loc></sitemap></sitemapindex>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          },
+          "/child.xml": {
+            "status": 200,
+            "body": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/child</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          },
+          "/another.xml": {
+            "status": 200,
+            "body": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/another</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/isSitemapIndex": true,
+          "/details/urlCount": 2
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1,
+            "max": 1
+          },
+          "/child.xml": {
+            "min": 1,
+            "max": 1
+          },
+          "/another.xml": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "technical-sitemap-valid.malformed-child-alongside-valid-child",
+      "rule_id": "technical-sitemap-valid",
+      "intent": "defect",
+      "scenario": "The root and first child are valid XML. A malformed second child is reported at its own URL while the valid child remains usable.",
+      "mode": "http",
+      "prerequisites": "A fixture page and the relevant raw response or collected measurement are available.",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Workshop</title></head><body><main>Repair guides</main></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<sitemapindex xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><sitemap><loc>{{origin}}/child.xml</loc></sitemap><sitemap><loc>{{origin}}/another.xml</loc></sitemap></sitemapindex>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          },
+          "/child.xml": {
+            "status": 200,
+            "body": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/child</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          },
+          "/another.xml": {
+            "status": 200,
+            "body": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/isSitemapIndex": true,
+          "/details/urlCount": 2,
+          "/details/inventoryComplete": false,
+          "/details/issueExamples/0/kind": "invalid",
+          "/details/issueExamples/0/url": "{{origin}}/another.xml"
+        },
+        "advisory": false,
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1,
+            "max": 1
+          },
+          "/child.xml": {
+            "min": 1,
+            "max": 1
+          },
+          "/another.xml": {
             "min": 1,
             "max": 1
           }

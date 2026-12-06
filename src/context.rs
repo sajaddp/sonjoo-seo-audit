@@ -259,6 +259,29 @@ pub fn normalize_whitespace(value: &str) -> String {
     });
     SPACE.replace_all(value, " ").trim_matches(' ').to_owned()
 }
+
+fn html_title_elements(document: &Html) -> impl Iterator<Item = ElementRef<'_>> {
+    const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
+    static TITLES: std::sync::LazyLock<Selector> =
+        std::sync::LazyLock::new(|| Selector::parse("title").unwrap());
+    document.select(&TITLES).filter(|title| {
+        title.value().name.ns.as_ref() == HTML_NAMESPACE
+            && !title
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .any(|ancestor| {
+                    ancestor.value().name.ns.as_ref() == HTML_NAMESPACE
+                        && ancestor.value().name() == "template"
+                })
+    })
+}
+
+pub(crate) fn document_title(document: &Html) -> Option<String> {
+    html_title_elements(document)
+        .next()
+        .map(|title| title.text().collect::<String>().trim().to_owned())
+}
+
 pub(crate) fn final_response_url<'a>(url: &'a Url, chain: &[Value]) -> std::borrow::Cow<'a, Url> {
     use std::borrow::Cow;
     chain
@@ -382,6 +405,7 @@ pub struct Context {
     pub(crate) crawl_bodies: Option<Arc<CrawlBodies>>,
     pub(crate) crawl_body_ordinal: Option<usize>,
     pub rendered_html: Option<String>,
+    pub(crate) expects_rendered_document: bool,
     pub(crate) crawl_rendered_links: Option<Vec<LinkInfo>>,
     pub mobile_html: Option<String>,
     pub cwv: Option<Value>,
@@ -501,6 +525,7 @@ impl Context {
             crawl_bodies: None,
             crawl_body_ordinal: None,
             rendered_html: None,
+            expects_rendered_document: false,
             crawl_rendered_links: None,
             mobile_html: None,
             cwv: None,
@@ -750,22 +775,10 @@ impl Context {
             .unwrap_or_default()
     }
     pub(crate) fn html_title_elements(&self) -> impl Iterator<Item = ElementRef<'_>> {
-        const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
-        self.select("title").into_iter().filter(|title| {
-            title.value().name.ns.as_ref() == HTML_NAMESPACE
-                && !title
-                    .ancestors()
-                    .filter_map(ElementRef::wrap)
-                    .any(|ancestor| {
-                        ancestor.value().name.ns.as_ref() == HTML_NAMESPACE
-                            && ancestor.value().name() == "template"
-                    })
-        })
+        html_title_elements(&self.document)
     }
     pub fn document_title(&self) -> Option<String> {
-        self.html_title_elements()
-            .next()
-            .map(|title| title.text().collect::<String>().trim().to_owned())
+        document_title(&self.document)
     }
     pub fn attr(&self, s: &str, n: &str) -> Option<String> {
         self.select(s)
