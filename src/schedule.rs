@@ -231,6 +231,7 @@ fn frozen_options(url: String, profile: &Value) -> Result<AuditOptions> {
     let mut options = AuditOptions {
         url,
         crawl: true,
+        max_pages: 10, // Historical fallback for schedules without a recorded budget.
         ..AuditOptions::default()
     };
     if profile["effectiveOptions"].is_object() {
@@ -354,14 +355,18 @@ fn profile_settings(
 }
 
 fn frozen_config(raw: Option<&str>) -> Result<Value> {
-    let Some(raw) = raw else {
-        return Ok(config::default_config());
-    };
-    let mut saved: Value = serde_json::from_str(raw)?;
+    let mut saved: Value = raw
+        .map(serde_json::from_str)
+        .transpose()?
+        .unwrap_or_else(|| json!({}));
     if let Some(fields) = saved.as_object_mut() {
         fields.remove("_runtime");
     }
-    Ok(config::merge_configs(&config::default_config(), &saved))
+    let mut config = config::merge_configs(&config::default_config(), &saved);
+    if saved["crawler"]["discover_sitemaps"].is_null() {
+        config["crawler"]["discover_sitemaps"] = json!(false);
+    }
+    Ok(config)
 }
 
 pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateOutcome> {
@@ -857,6 +862,8 @@ mod tests {
         // These synthetic archives predate the score-reliability fields.
         let mut run = AuditOptions {
             crawl: true,
+            max_pages: 10,
+            measure_cwv: false,
             ..AuditOptions::default()
         }
         .profile();

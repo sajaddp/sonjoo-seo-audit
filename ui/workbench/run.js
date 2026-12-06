@@ -96,6 +96,7 @@ export function renderSetup(main, { url }) {
   let mode = restoreList ? 'list' : modes.some(([id]) => id === requestedMode) ? requestedMode
     : query.get('crawl') === 'false' ? 'single' : 'crawl';
   let capabilities;
+  let defaults;
   let wantsChromium = query.get('render') === 'true';
   let findingInfo = true;
   let restoring = restoreList || restoreRun || restoreAudit;
@@ -129,7 +130,7 @@ export function renderSetup(main, { url }) {
   const inputList = labelInput('URLs, one per line', textarea, 'Use full HTTP or HTTPS addresses. The result records invalid rows.');
   const listFields = el('div', { class: 'run-list-fields' }, inputList,
     el('div', { class: 'run-file-row' }, labelInput('Upload CSV', file, 'A column named URL can be used alongside other columns.'), removeFile));
-  const maxPages = rangeInput('audit-page-limit', 1, 1000, 10);
+  const maxPages = rangeInput('audit-page-limit', 1, 1000);
   const step = (direction, label, sign) => el('button', { type: 'button', class: 'button',
     'aria-label': label, onClick: (event) => {
       if (event.currentTarget.getAttribute('aria-disabled') === 'true') return;
@@ -256,21 +257,21 @@ export function renderSetup(main, { url }) {
       mode = profile ? profileScope(values) : initialMode;
       form.querySelector(`input[name="audit-mode"][value="${mode}"]`).checked = true;
     });
-    for (const [field, key, initial] of [[maxPages, 'maxPages', 10], [concurrency, 'concurrency', 3],
+    for (const [field, key, initial] of [[maxPages, 'maxPages', defaults?.maxPages ?? ''], [concurrency, 'concurrency', 3],
       [timeout, 'timeout', 30000], [maxDuration, 'maxDuration', ''], [question, 'question', ''], [textarea, 'urlList', '']]) {
       apply(key, (value) => { field.value = value ?? initial; });
     }
     apply('maxDepth', (value) => {
       maxDepth.value = (Object.hasOwn(values, 'maxDepth') ? value : profile?.config?.crawler?.max_depth) ?? '';
     });
-    for (const [field, key, initial] of [[sitemaps.input, 'discoverSitemaps', false],
+    for (const [field, key, initial] of [[sitemaps.input, 'discoverSitemaps', defaults?.discoverSitemaps ?? false],
       [mobile.input, 'mobile', false], [interaction.input, 'simulateInteraction', false], [save.input, 'save', true]]) {
       apply(key, (value) => { field.checked = value ?? initial; });
     }
     apply('measureCwv', () => {
-      wantsChromium = profileRendering(values);
-      chromium.input.checked = wantsChromium && (findingInfo || !chromium.input.disabled);
-      if (!findingInfo) setMessage(infoError, wantsChromium && chromium.input.disabled ? 'Chromium rendering is unavailable. This audit will use HTTP responses.' : '');
+      wantsChromium = profileRendering(values, defaults?.measureCwv);
+      chromium.input.checked = wantsChromium;
+      if (!findingInfo) setMessage(infoError, wantsChromium && capabilities?.browserRender === false ? 'Chromium rendering is unavailable. This audit will use HTTP responses.' : '');
     });
     showConfiguration(profile?.config, values.categories);
     if (profileRendering(values) || sitemaps.input.checked || maxDepth.value !== '') options.open = true;
@@ -389,7 +390,7 @@ export function renderSetup(main, { url }) {
     extractionPlan.hidden = extractionCount === 0;
     extractionSummary.textContent = `${extractionCount} ${extractionCount === 1 ? 'rule' : 'rules'}`;
     review.querySelector('.run-temporary').hidden = save.input.checked;
-    submit.disabled = starting || restoring || profileLoading || profileFailed || Boolean(activeRun) || (findingInfo && wantsChromium);
+    submit.disabled = starting || restoring || profileLoading || profileFailed || Boolean(activeRun) || findingInfo || !defaults;
     submit.textContent = starting ? 'Starting…' : 'Run audit';
   }
 
@@ -546,7 +547,7 @@ export function renderSetup(main, { url }) {
     form.querySelector(`input[name="audit-mode"][value="${mode}"]`).checked = true;
     targetUrl.value = args.url ?? run.url ?? '';
     textarea.value = args.seedUrls?.join('\n') ?? '';
-    maxPages.value = args.maxPages ?? 10;
+    maxPages.value = args.maxPages ?? defaults?.maxPages ?? '';
     concurrency.value = args.concurrency ?? 3;
     timeout.value = args.timeout ?? 30000;
     maxDuration.value = args.maxDuration ?? '';
@@ -568,17 +569,28 @@ export function renderSetup(main, { url }) {
     try {
       const info = await getInfo();
       capabilities = info.capabilities ?? {};
-      chromium.input.disabled = capabilities.browserRender !== true;
-      chromium.input.checked = !chromium.input.disabled && wantsChromium;
-      browserHelp.hidden = !chromium.input.disabled;
-      browserHelp.textContent = 'Chromium is unavailable. HTTP checks are ready to run.';
-      setMessage(infoError, wantsChromium && chromium.input.disabled ? 'Chromium rendering is unavailable.' : '');
+      defaults = info.auditDefaults;
+      chromium.input.disabled = false;
+      if (!restoreRun && !restoreAudit) {
+        const values = selectedProfile?.options ?? {};
+        if (!manual.has('maxPages')) maxPages.value = values.maxPages ?? defaults.maxPages;
+        if (!manual.has('discoverSitemaps')) {
+          sitemaps.input.checked = values.discoverSitemaps ?? defaults.discoverSitemaps;
+        }
+        if (!manual.has('measureCwv')) {
+          wantsChromium = profileRendering(values, defaults.measureCwv);
+        }
+      }
+      chromium.input.checked = wantsChromium;
+      browserHelp.hidden = capabilities.browserRender === true;
+      browserHelp.textContent = 'Chromium is unavailable. HTTP checks can still run; browser evidence will be unavailable.';
+      setMessage(infoError, wantsChromium && capabilities?.browserRender === false ? 'Chromium rendering is unavailable.' : '');
     } catch {
       chromium.input.checked = false;
       browserHelp.textContent = 'Chromium availability could not be determined.';
       const retry = el('button', { type: 'button', class: 'button' }, 'Retry loading settings');
       retry.addEventListener('click', () => { retry.disabled = true; loadOptions(); });
-      setMessage(infoError, 'Chromium settings could not be loaded. HTTP checks are available.', retry);
+      setMessage(infoError, 'Audit defaults could not be loaded.', retry);
     } finally {
       findingInfo = false;
       sync();
@@ -592,7 +604,10 @@ export function renderSetup(main, { url }) {
       if (!settings) throw new Error('This audit does not contain recorded settings.');
       targetUrl.value = settings.url ?? audit.startUrl ?? result.url;
       const origin = new URL(targetUrl.value).origin;
-      const options = { ...settings, urlList: settings.seedUrls?.length ? settings.seedUrls.join('\n') : settings.urlList };
+      const options = { ...settings, measureCwv: settings.measureCwv ?? false,
+        discoverSitemaps: settings.discoverSitemaps ?? result?.run?.discoverSitemaps
+          ?? audit.run.effectiveConfig?.crawler?.discover_sitemaps ?? false,
+        urlList: settings.seedUrls?.length ? settings.seedUrls.join('\n') : settings.urlList };
       frozenProfile = { sourceAuditId, origin, name: 'Recorded audit settings', options,
         config: audit.run.effectiveConfig };
       applyProfile(frozenProfile);

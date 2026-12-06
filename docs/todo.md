@@ -39,7 +39,7 @@ coverage reporting.
   crawl and audit entry points with the existing engine ceiling of 10,000
   pages: CLI crawl and audit flags, TOML configuration, Dashboard, HTTP API,
   MCP, and Rust library. Apply the same page-budget policy to saved profiles,
-  scheduled runs, and replayed settings. Keep the default at 10 pages and
+  scheduled runs, and replayed settings. Preserve the configured default and
   derive shared limits and defaults from one authoritative contract; avoid
   duplicated hard-coded ceilings in validation, tool schemas and the UI.
   Accept explicitly requested budgets through 10,000 without silently

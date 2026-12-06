@@ -388,6 +388,102 @@
           }
         }
       ]
+    },
+    {
+      "cases": [
+        "aria"
+      ],
+      "expected": [
+        {
+          "ruleId": "a11y-link-text",
+          "status": "warn",
+          "message": "Found 1 link text accessibility issue(s)",
+          "score": 50,
+          "details": {
+            "genericLinks": [
+              {
+                "text": "Link",
+                "href": "/a",
+                "issue": "Generic link text - not descriptive"
+              }
+            ],
+            "duplicates": [],
+            "totalLinks": 2,
+            "issues": [
+              "\"Link\" - Generic link text - not descriptive"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "cases": [
+        "links"
+      ],
+      "expected": [
+        {
+          "ruleId": "a11y-link-text",
+          "status": "warn",
+          "message": "Found 2 link text accessibility issue(s)",
+          "score": 50,
+          "details": {
+            "genericLinks": [
+              {
+                "text": "https://example.com/three",
+                "href": "/three",
+                "issue": "URL used as link text"
+              }
+            ],
+            "duplicates": [
+              {
+                "text": "read more",
+                "count": 2
+              }
+            ],
+            "totalLinks": 6,
+            "issues": [
+              "\"https://example.com/three\" - URL used as link text",
+              "\"read more\" used 2 times for different destinations"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "cases": [
+        "javascript",
+        "valid-controls",
+        "captioned-media",
+        "focus-visible"
+      ],
+      "expected": [
+        {
+          "ruleId": "a11y-link-text",
+          "status": "pass",
+          "message": "No empty link names or supported structural issues found; localized wording was not assessed",
+          "score": 100,
+          "details": {
+            "totalLinks": 1
+          }
+        }
+      ]
+    },
+    {
+      "cases": [
+        "mobile-parity-clean",
+        "mobile-parity-delta"
+      ],
+      "expected": [
+        {
+          "ruleId": "a11y-link-text",
+          "status": "pass",
+          "message": "No empty link names or supported structural issues found; localized wording was not assessed",
+          "score": 100,
+          "details": {
+            "totalLinks": 15
+          }
+        }
+      ]
     }
   ]
 }

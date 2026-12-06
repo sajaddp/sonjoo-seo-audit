@@ -16,11 +16,13 @@ sonjoo audit 'https://example.com/' --crawl --max-pages 30 \
 | --- | --- | --- |
 | Titles, descriptions, and headings | Missing or multiple title and description tags, rough length and pixel-width issues, headings that are absent, duplicated, too long, or out of sequence, and metadata patterns across pages. | [Title presence](../rules/core/#core-title-present), [title pixel width](../rules/content/#content-title-pixel-width), [heading hierarchy](../rules/content/#content-heading-hierarchy) |
 | Content quality signals | Main-content word counts, frequent terms, text-to-HTML ratio, stale copyright years, conflicting content dates, placeholder text, and hidden text or unrendered markup indicators. | [Word count](../rules/content/#content-word-count), [repeated terms](../rules/content/#content-keyword-stuffing), [date agreement](../rules/content/#content-date-agreement) |
-| Readability | Flesch Reading Ease for main content when the document declares English and has at least 50 words. Review the reading level against the intended audience. | [Reading level](../rules/content/#content-reading-level) |
+| Readability | Flesch Reading Ease for an English main-content sample with a matching language declaration and at least 50 words. Review the reading level against the intended audience. | [Reading level](../rules/content/#content-reading-level) |
 | Cross-page content | Exact and near-duplicate content, duplicate H1s or metadata, and content that is short relative to other crawled pages. A useful comparison needs enough representative pages. | [Exact duplicates](../rules/content/#content-duplicate-exact), [near duplicates](../rules/content/#content-duplicate-near), [thin content relative to site](../rules/content/#content-thin-vs-site) |
 | HTML structure | Selected document-level problems including doctype, charset, invalid head content, placement of metadata, a malformed base URL, and basic body structure. | [HTML structure rules](../rules/htmlval/), [base URL](../rules/htmlval/#htmlval-base-url) |
 
 Use these signals to choose pages for editorial or template review. Estimated snippet width does not predict exactly how a search engine will display a title or description. Repetition heuristics do not measure search demand or establish intent.
+
+Title and heading checks preserve the original characters and compare canonically equivalent spellings where relevant. The built-in snippet-width estimate applies to ASCII text. English length, stopword, and density guidance requires an applicable English sample. Text that needs dictionary-based word segmentation can leave word counts, word-based similarity, and local answer matching unmeasured. Structural findings remain available. [Unicode text segmentation](https://www.unicode.org/reports/tr29/)
 
 ## Link health and site architecture
 

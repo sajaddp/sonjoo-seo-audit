@@ -365,19 +365,20 @@
           "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
         }
       },
-      "policy": "Sonjoo reports this as a compatibility heuristic. Internationalized URLs with valid UTF-8 percent escapes are legitimate and supported.",
+      "policy": "Valid UTF-8 escapes are accepted regardless of script. The check warns when a path contains malformed escapes or cannot be decoded as UTF-8.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "643c1f3362d805bdcb81f3dab445d8c3b4b71b57ce610267663c2226f661698f",
-        "reviewer": "Integration review",
-        "date": "2026-11-26",
-        "note": "Checked the decoded path evidence for Persian ZWNJ, Arabic, Cyrillic and accented Latin, plus ASCII and malformed-escape controls. UTF-8 URL validity and editorial compatibility are distinct.",
+        "content_digest": "3e904d5f72f6ef75c42f7c42c8b80e99e9c0f5a93829c0c0ff07606ae0be4ec1",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
         "case_ids": [
           "url-non-ascii.arabic",
           "url-non-ascii.ascii",
           "url-non-ascii.cyrillic",
+          "url-non-ascii.invalid-utf8",
           "url-non-ascii.latin",
           "url-non-ascii.malformed",
           "url-non-ascii.persian"
@@ -873,15 +874,15 @@
           "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
         }
       },
-      "policy": "Sonjoo warns when the English stop-word share exceeds 40 percent. Natural phrases such as how-to are exempted from the stop-word count.",
+      "policy": "The stop-word ratio is a finite English editorial heuristic for ASCII paths on a page declared English. It does not modify URL identity.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "6f2c3c7d9cc0f0c041e8036a15357e23c52cecb7fa64377b5f792304f91ac48b",
-        "reviewer": "Integration review",
-        "date": "2026-11-26",
-        "note": "Independently counted stop-word share below, at and above the 40 percent cutoff and checked the how-to phrase exemption.",
+        "content_digest": "cab638d9f13e7dc48be179ab6c365af0ba101b656578de93c99af0acb48dadb7",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
         "case_ids": [
           "url-stop-words.above",
           "url-stop-words.below",
@@ -1230,15 +1231,15 @@
     {
       "case_id": "url-non-ascii.persian",
       "rule_id": "url-non-ascii",
-      "intent": "defect",
-      "scenario": "Use valid percent-encoded persian path text; the signal is compatibility advice.",
+      "intent": "healthy",
+      "scenario": "Observe a correctly encoded persian path without treating it as a defect.",
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
         "url": "https://example.test/نیم‌فاصله"
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/decodedPath": "/نیم‌فاصله",
           "/details/nonAsciiCount": 9
@@ -1249,15 +1250,15 @@
     {
       "case_id": "url-non-ascii.arabic",
       "rule_id": "url-non-ascii",
-      "intent": "defect",
-      "scenario": "Use valid percent-encoded arabic path text; the signal is compatibility advice.",
+      "intent": "healthy",
+      "scenario": "Observe a correctly encoded arabic path without treating it as a defect.",
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
         "url": "https://example.test/دليل"
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/decodedPath": "/دليل",
           "/details/nonAsciiCount": 4
@@ -1268,15 +1269,15 @@
     {
       "case_id": "url-non-ascii.cyrillic",
       "rule_id": "url-non-ascii",
-      "intent": "defect",
-      "scenario": "Use valid percent-encoded cyrillic path text; the signal is compatibility advice.",
+      "intent": "healthy",
+      "scenario": "Observe a correctly encoded cyrillic path without treating it as a defect.",
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
         "url": "https://example.test/ремонт"
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/decodedPath": "/ремонт",
           "/details/nonAsciiCount": 6
@@ -1287,15 +1288,15 @@
     {
       "case_id": "url-non-ascii.latin",
       "rule_id": "url-non-ascii",
-      "intent": "defect",
-      "scenario": "Use valid percent-encoded latin path text; the signal is compatibility advice.",
+      "intent": "healthy",
+      "scenario": "Observe a correctly encoded latin path without treating it as a defect.",
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
         "url": "https://example.test/café"
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/decodedPath": "/café",
           "/details/nonAsciiCount": 1
@@ -1320,6 +1321,25 @@
         },
         "advisory": false,
         "message_contains": "malformed"
+      }
+    },
+    {
+      "case_id": "url-non-ascii.invalid-utf8",
+      "rule_id": "url-non-ascii",
+      "intent": "defect",
+      "scenario": "The serialized URL contains a valid percent escape for a byte that cannot be decoded as UTF-8.",
+      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/bad%FF"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/path": "/bad%FF"
+        },
+        "advisory": false,
+        "message_contains": "invalid UTF-8"
       }
     },
     {
@@ -1848,7 +1868,8 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/bicycle-chain"
+        "url": "https://example.test/bicycle-chain",
+        "html": "<html lang=\"en\">"
       },
       "expected": {
         "status": "pass",
@@ -1867,7 +1888,8 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/the-bicycle-chain-repair-guide"
+        "url": "https://example.test/the-bicycle-chain-repair-guide",
+        "html": "<html lang=\"en\">"
       },
       "expected": {
         "status": "pass",
@@ -1886,7 +1908,8 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/the-bicycle-and-chain-repair"
+        "url": "https://example.test/the-bicycle-and-chain-repair",
+        "html": "<html lang=\"en\">"
       },
       "expected": {
         "status": "pass",
@@ -1905,7 +1928,8 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/the-and-a-bicycle-chain"
+        "url": "https://example.test/the-and-a-bicycle-chain",
+        "html": "<html lang=\"en\">"
       },
       "expected": {
         "status": "warn",
@@ -1924,7 +1948,8 @@
       "prerequisites": "The entry URL has been parsed. No network data is required.",
       "mode": "context",
       "input": {
-        "url": "https://example.test/how-to-repair-bicycle-chain"
+        "url": "https://example.test/how-to-repair-bicycle-chain",
+        "html": "<html lang=\"en\">"
       },
       "expected": {
         "status": "pass",

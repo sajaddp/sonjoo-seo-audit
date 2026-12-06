@@ -12,7 +12,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | Method | Path | Use |
 | --- | --- | --- |
 | `GET` | `/api` | List API methods and paths. |
-| `GET` | `/api/info` | Read version, rule count, category IDs and weights, and runtime capabilities. |
+| `GET` | `/api/info` | Read version, rule count, category IDs and weights, runtime capabilities, and built-in `auditDefaults` (`maxPages`, `discoverSitemaps`, `measureCwv`). |
 | `GET` | `/api/rules` | List rule identifiers and names for profile configuration. |
 | `POST` | `/api/runs` | Start an audit. Returns `202` with `runId`, the initial `run` state, and `Location: /api/runs/current`. |
 | `GET` | `/api/runs/current` | Get the active run, or `{ "run": null }` when idle. |
@@ -90,15 +90,15 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | `url` | Absolute HTTP(S) URL without credentials, up to 2,048 bytes. Required unless using `urlList`. |
 | `urlList`, `listFormat` | Up to 1,000 input rows of URL list text with `listFormat: "text"` by default or `"csv"`. Each seed must be an absolute HTTP(S) URL without credentials and at most 2,048 bytes. List mode enables crawl and uses the valid, distinct seeds as its page budget. |
 | `crawl` | Browse linked pages. Defaults to `false`. |
-| `discoverSitemaps` | Add eligible URLs from XML sitemaps. Defaults to `false` and requires a website crawl to enable. |
-| `maxPages` | Crawl page budget. Integer `1–1000`, default `10`. |
+| `discoverSitemaps` | Add eligible URLs from XML sitemaps. Enabled by default for linked website crawls. Set `false` to disable discovery. |
+| `maxPages` | Crawl page budget. Integer `1–1000`, default `50`. |
 | `maxDepth` | Optional link-following limit. Integer `0–10000`. Use `0` to follow no links or `null` to clear an inherited limit. Applies to a linked crawl. |
 | `concurrency` | Parallel crawl fetch limit. Integer `1–20`, default `3`. |
 | `timeout` | Request timeout in milliseconds. Integer `1000–120000`, default `30000`. |
 | `maxDuration` | Optional crawl collection budget in seconds. Integer `10–3600`. Report processing can continue after collection stops. |
 | `categories` | Array of category IDs. Omitting it or supplying an empty array selects all categories. |
 | `question` | Optional question of 1–500 characters for matching a passage on the entry page. |
-| `measureCwv` | Enable supported browser rendering and lab measurements. A website crawl also follows eligible links found through rendering. If omitted, a `true` value for `mobile` or `simulateInteraction` enables it automatically. Explicit `false` disables browser capture. |
+| `measureCwv` | Enable supported browser rendering and lab measurements. A website crawl also follows eligible links found through rendering. Defaults to `true`. Explicit `false` disables browser capture. |
 | `mobile`, `simulateInteraction` | Mobile emulation and simulated interaction for rendered single-page audits. Each defaults to `false`. Crawl mode clears both flags. |
 | `save` | Save the report in history. Defaults to `true`. |
 | `staging` | Mark the run as a staging audit. Defaults to `false`. |

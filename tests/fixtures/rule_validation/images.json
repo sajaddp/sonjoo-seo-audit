@@ -103,21 +103,24 @@
           ]
         },
         "unavailable": {
-          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Minimum five and maximum 125 UTF-16 code units, with generic/filename patterns and more than three repetitions of a word in a sequence of more than five words. These are triage signals.",
+      "policy": "Measure length in grapheme clusters. Scope minimum length to ASCII alternatives on English documents, and scope generic wording and frequency checks to English. Filenames and long alternatives remain inspectable.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "9d1a215ecca446302240b2dffa093988643dc6f33c237f3a19a0f71fa8ebc763",
-        "reviewer": "Independent content and standards reviewer",
-        "date": "2026-11-26",
-        "note": "Reviewed descriptive alternative guidance and exercised the local numeric thresholds, Persian text, filename pattern, empty alternative and repeated-word boundaries separately.",
+        "content_digest": "a09f96d5a862b9b4b7e6a6564d3c2b1310551d23218d10e9de77505718a80e66",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "The four-, five- and six-character boundary cases use English ASCII alternatives so they test the intended minimum. The existing translated control covers unsupported guidance.",
         "case_ids": [
           "images-alt-quality.camera-filename-alternative",
           "images-alt-quality.decorative-alternative",
+          "images-alt-quality.english-description",
           "images-alt-quality.generic",
           "images-alt-quality.length-124",
           "images-alt-quality.length-125",
@@ -1062,14 +1065,14 @@
       }
     },
     {
-      "case_id": "images-alt-quality.translated-description",
+      "case_id": "images-alt-quality.english-description",
       "rule_id": "images-alt-quality",
       "intent": "healthy",
-      "scenario": "Meaningful Persian text with a ZWNJ is preserved.",
+      "scenario": "An English image alternative describes a concrete activity without generic wording.",
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"میوه‌های تازه در بازار\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"Children picking ripe peaches\">"
       },
       "expected": {
         "status": "pass",
@@ -1080,6 +1083,25 @@
       }
     },
     {
+      "case_id": "images-alt-quality.translated-description",
+      "rule_id": "images-alt-quality",
+      "intent": "unavailable",
+      "scenario": "Meaningful Persian text with a ZWNJ is preserved.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<html lang=\"fa\"><img src=\"/market.webp\" alt=\"میوه‌های تازه در بازار\">"
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
+        },
+        "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
       "case_id": "images-alt-quality.generic",
       "rule_id": "images-alt-quality",
       "intent": "defect",
@@ -1087,7 +1109,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"photo\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"photo\">"
       },
       "expected": {
         "status": "warn",
@@ -1102,11 +1124,11 @@
       "case_id": "images-alt-quality.length-4",
       "rule_id": "images-alt-quality",
       "intent": "boundary",
-      "scenario": "An otherwise neutral Cyrillic alternative has 4 characters.",
+      "scenario": "An otherwise neutral English alternative has 4 characters.",
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"абвг\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"Bird\">"
       },
       "expected": {
         "status": "warn",
@@ -1121,11 +1143,11 @@
       "case_id": "images-alt-quality.length-5",
       "rule_id": "images-alt-quality",
       "intent": "boundary",
-      "scenario": "An otherwise neutral Cyrillic alternative has 5 characters.",
+      "scenario": "An otherwise neutral English alternative has 5 characters.",
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"абвгд\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"Crane\">"
       },
       "expected": {
         "status": "pass",
@@ -1139,11 +1161,11 @@
       "case_id": "images-alt-quality.length-6",
       "rule_id": "images-alt-quality",
       "intent": "boundary",
-      "scenario": "An otherwise neutral Cyrillic alternative has 6 characters.",
+      "scenario": "An otherwise neutral English alternative has 6 characters.",
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"абвгде\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"Herons\">"
       },
       "expected": {
         "status": "pass",
@@ -1161,7 +1183,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"абвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабв\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"абвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабв\">"
       },
       "expected": {
         "status": "pass",
@@ -1179,7 +1201,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"абвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвг\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"абвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвг\">"
       },
       "expected": {
         "status": "pass",
@@ -1197,7 +1219,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"абвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгд\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"абвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгдежзийћабвгд\">"
       },
       "expected": {
         "status": "warn",
@@ -1216,7 +1238,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" >"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" >"
       },
       "expected": {
         "status": "pass",
@@ -1234,7 +1256,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"\">"
       },
       "expected": {
         "status": "pass",
@@ -4004,7 +4026,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"IMG_1234\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"IMG_1234\">"
       },
       "expected": {
         "status": "warn",
@@ -4023,7 +4045,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"pear pear pear pear ripe\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"pear pear pear pear ripe\">"
       },
       "expected": {
         "status": "pass",
@@ -4041,7 +4063,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"pear pear pear ripe round market\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"pear pear pear ripe round market\">"
       },
       "expected": {
         "status": "pass",
@@ -4059,7 +4081,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"pear pear pear pear ripe round\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"pear pear pear pear ripe round\">"
       },
       "expected": {
         "status": "warn",
@@ -4078,7 +4100,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"pear pear pear pear pear ripe\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"pear pear pear pear pear ripe\">"
       },
       "expected": {
         "status": "warn",
@@ -4097,7 +4119,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<img src=\"/market.webp\" alt=\"pear pear pear pear ripe round market\">"
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"pear pear pear pear ripe round market\">"
       },
       "expected": {
         "status": "warn",

@@ -112,6 +112,7 @@ def check_evidence_responses(base, token, target):
     def run(save, categories, rules):
         started = api("/runs", status=202, payload={
             "url": target, "save": save, "categories": categories,
+            "measureCwv": False,
             "config": {"rules": {"enable": rules}},
         })
         path = f"/runs/{started['runId']}"

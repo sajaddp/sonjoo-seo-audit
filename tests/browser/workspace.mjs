@@ -53,6 +53,7 @@ try {
 
   async function audit({ website = target, crawl = false, save = true, limit = 4, question } = {}) {
     const params = new URLSearchParams({ url: website, crawl: String(crawl), maxPages: String(limit), save: String(save) });
+    if (crawl) params.set('discoverSitemaps', 'false');
     if (question) params.set('question', question);
     await open('/run?' + params, 'New audit');
     await submit();
@@ -69,10 +70,11 @@ try {
   const websiteField = main.getByLabel('Website URL');
   assert.equal(await websiteField.inputValue(), 'ftp://example.com');
   const limit = main.getByRole('spinbutton', { name: 'Page limit', exact: true });
+  await page.waitForFunction(() => document.getElementById('audit-page-limit')?.value === '50');
   await main.getByRole('button', { name: 'Increase page limit', exact: true }).click();
-  assert.equal(await limit.inputValue(), '11');
+  assert.equal(await limit.inputValue(), '51');
   await main.getByRole('button', { name: 'Decrease page limit', exact: true }).click();
-  assert.equal(await limit.inputValue(), '10');
+  assert.equal(await limit.inputValue(), '50');
   await websiteField.fill('/relative-path');
   await main.getByRole('button', { name: 'Run audit' }).click();
   await page.waitForFunction(() => document.getElementById('audit-input-error')?.getClientRects().length > 0);

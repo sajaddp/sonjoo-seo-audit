@@ -23,6 +23,8 @@ try {
     const url = new URL(`/${mode}/`, fixture).href;
     const response = await page.request.post(`${base}/api/runs`, { data: {
       url, crawl: true, maxPages: 10, save: true,
+      // The fixture sitemap lists every scenario. Keep each scoring population separate.
+      discoverSitemaps: false, measureCwv: false,
       config: { external_links: { enabled: false } },
     } });
     assert.equal(response.status(), 202, await response.text());

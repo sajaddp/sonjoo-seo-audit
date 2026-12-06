@@ -70,6 +70,8 @@ impl Worker {
         let opts = engine::AuditOptions {
             url: url.into(),
             crawl: true,
+            // The fixture oracle measures a link-discovered population.
+            discover_sitemaps: Some(false),
             max_pages: self.pages,
             concurrency: self.concurrency,
             timeout: if self.scenario == "mixed" {

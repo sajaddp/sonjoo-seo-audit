@@ -898,7 +898,7 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
         serde_json::from_value(merged).map_err(|e| Box::new(option_error(e)))?
     };
     if !raw.contains_key("measureCwv") {
-        opts.measure_cwv = opts.mobile || opts.simulate_interaction;
+        opts.measure_cwv = crate::config::DEFAULT_AUDIT_RENDER;
     }
     if !opts.measure_cwv || opts.crawl {
         opts.mobile = false;
@@ -1106,6 +1106,7 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
             .filter(|(key, value)| RUN_OPTIONS.contains(&key.as_str()) && !value.is_null())
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
+        settings.entry("measureCwv").or_insert(json!(false));
         if let Some(seeds) = recorded
             .get("seedUrls")
             .and_then(Value::as_array)
@@ -2822,7 +2823,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         if method == "GET" && path == "/api/info" {
             return good(
-                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::registry().len(),"categoryCount":20,"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
+                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::registry().len(),"categoryCount":20,"auditDefaults":{"maxPages":crate::config::DEFAULT_AUDIT_MAX_PAGES,"measureCwv":crate::config::DEFAULT_AUDIT_RENDER,"discoverSitemaps":crate::config::DEFAULT_AUDIT_DISCOVER_SITEMAPS},"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
             );
         }
         if method == "GET" && path == "/api/rules" {
@@ -3869,7 +3870,8 @@ mod tests {
             resolve_dashboard_run(&store, &json!({"url":"https://example.test:8443/other"}))
                 .unwrap();
         assert!(other.site_profile.is_none());
-        assert_eq!(other.options.max_pages, 10);
+        assert_eq!(other.options.max_pages, 50);
+        assert!(other.options.measure_cwv);
         let rejected = resolve_dashboard_run(
             &store,
             &json!({"url":"https://example.test:8443/",

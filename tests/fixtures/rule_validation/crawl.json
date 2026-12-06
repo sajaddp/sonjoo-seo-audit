@@ -1332,7 +1332,9 @@
           ]
         },
         "not-applicable": {
-          "exemption": "The check applies to every page within the stated scope."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "outcomes": [
@@ -1340,19 +1342,21 @@
           ]
         }
       },
-      "policy": "The finding concerns the observed crawl graph, which may omit other parts of the site. The crawl entry is exempt.",
+      "policy": "A warning requires an observed eligible sitemap destination, no incoming crawlable anchor and enough link evidence within the audited scope. Verified links remain evidence even when the crawl or sitemap is incomplete. The crawl entry is exempt.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "e655d5c8306069bb01992ce2debac1249878720588c90d00f882198900510826",
-        "reviewer": "Independent crawl standards reviewer",
-        "date": "2026-11-26",
-        "note": "Checked Google crawlable-link guidance and the scoped definition of site inbound links. Sitemap seeds and a page's own self-anchor do not establish an inbound site link.",
+        "content_digest": "1a0f74b654061c5ed9ca91d7c995cf244cb60a8f2daf34802e17d2783b42261a",
+        "reviewer": "Independent sitemap standards reviewer",
+        "date": "2026-12-06",
+        "note": "Verified existing observed inbound-link cases plus intentionally incomplete crawl evidence and confirmed absence of an applicable sitemap population.",
         "case_ids": [
           "crawl-sitemap-orphan-urls.canonical-and-sitemap",
+          "crawl-sitemap-orphan-urls.incomplete-graph",
           "crawl-sitemap-orphan-urls.linked",
           "crawl-sitemap-orphan-urls.no-crawl",
+          "crawl-sitemap-orphan-urls.no-sitemap",
           "crawl-sitemap-orphan-urls.self-link-only"
         ]
       }
@@ -1432,7 +1436,7 @@
     },
     {
       "rule_id": "crawl-sitemap-lastmod",
-      "behavior": "Evaluate presence, date syntax, future dates and suspiciously uniform lastmod values.",
+      "behavior": "Check lastmod syntax and implausible future dates; record shared dates as neutral evidence.",
       "evidence": "Count of dated entries and offending dates.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
@@ -1483,15 +1487,15 @@
           ]
         }
       },
-      "policy": "A future date over one day after audit time warns. Among at least 10 dated entries, 90 percent with the same UTC date warns. Absence is optional hygiene advice.",
+      "policy": "A future date over one day after audit time warns. Shared dates do not establish inaccuracy. Absence is optional hygiene advice.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "64a9cfdb1d5a3ea8f4ed73fd8935aac9d6a35fc9e2feac706d88e237dc7bfde9",
-        "reviewer": "coverage_ci",
-        "date": "2026-11-26",
-        "note": "Reviewed the Sitemap protocol optional date and Sonjoo thresholds. Verified fixed-time date calculations, valid and malformed values, and the ten-entry and 90-percent uniformity cutoffs.",
+        "content_digest": "2ecf371b75d3caec8f6c0b6eed8b63d8d8f1e0ae76c329ba7f730e536d5b0091",
+        "reviewer": "Static implementation review",
+        "date": "2026-12-06",
+        "note": "Reviewed date syntax, optional presence and shared-date treatment against the protocol. Shared dates remain in the evidence without a warning.",
         "case_ids": [
           "crawl-sitemap-lastmod.at-limit",
           "crawl-sitemap-lastmod.bad-calendar-date",
@@ -1504,6 +1508,7 @@
           "crawl-sitemap-lastmod.uniform-8-of-10",
           "crawl-sitemap-lastmod.uniform-9-of-10",
           "crawl-sitemap-lastmod.uniform-9-of-9",
+          "crawl-sitemap-lastmod.uniform-with-invalid-date",
           "crawl-sitemap-lastmod.valid"
         ]
       }
@@ -1636,13 +1641,14 @@
         "fail"
       ],
       "review": {
-        "content_digest": "184de62ba442fb642fa369134c40cfd58db28735b42d2c7922409c0ead2004e5",
-        "reviewer": "coverage_ci",
-        "date": "2026-11-26",
-        "note": "Reviewed HTTP status families and source URL identity in the crawl. Terminal 200, redirect 301, 404 and 500, and absent or budget-limited crawl evidence have distinct labels.",
+        "content_digest": "a96e4cb4356b1d0689470ccaccfaa2c9656e140fd74422e19e3f1c3d2fe53b32",
+        "reviewer": "Static implementation review",
+        "date": "2026-12-06",
+        "note": "Reviewed original response handling and the mixed redirect and HTTP-error finding against the sitemap and HTTP guidance.",
         "case_ids": [
           "crawl-sitemap-non-200.no-crawl",
           "crawl-sitemap-non-200.outside-crawl-budget",
+          "crawl-sitemap-non-200.redirect-and-http-error",
           "crawl-sitemap-non-200.status-200",
           "crawl-sitemap-non-200.status-301",
           "crawl-sitemap-non-200.status-404",
@@ -6681,7 +6687,7 @@
         "now": 1767225600000
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/entryCount": 10,
           "/details/withLastmod": 10,
@@ -6744,11 +6750,77 @@
         "now": 1767225600000
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/entryCount": 10,
           "/details/withLastmod": 10,
           "/details/mostCommonDateCount": 10
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-lastmod.uniform-with-invalid-date",
+      "rule_id": "crawl-sitemap-lastmod",
+      "intent": "boundary",
+      "scenario": "Shared valid dates remain neutral while one impossible calendar date still triggers a warning.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "sitemap_entries": [
+          {
+            "loc": "https://example.test/article-0",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-1",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-2",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-3",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-4",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-5",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-6",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-7",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-8",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-9",
+            "lastmod": "2025-02-30"
+          }
+        ],
+        "sitemap_content": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>https://example.test/article-0</loc></url><url><loc>https://example.test/article-1</loc></url><url><loc>https://example.test/article-2</loc></url><url><loc>https://example.test/article-3</loc></url><url><loc>https://example.test/article-4</loc></url><url><loc>https://example.test/article-5</loc></url><url><loc>https://example.test/article-6</loc></url><url><loc>https://example.test/article-7</loc></url><url><loc>https://example.test/article-8</loc></url><url><loc>https://example.test/article-9</loc></url></urlset>",
+        "now": 1767225600000
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/entryCount": 10,
+          "/details/withLastmod": 10,
+          "/details/mostCommonDateCount": 9,
+          "/details/invalidDates": [
+            "https://example.test/article-9 (2025-02-30)"
+          ]
         },
         "advisory": false
       }
@@ -6811,7 +6883,7 @@
         "now": 1767225600000
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/entryCount": 11,
           "/details/withLastmod": 11,
@@ -12047,6 +12119,256 @@
           "/details/canonicals": 2
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-orphan-urls.incomplete-graph",
+      "rule_id": "crawl-sitemap-orphan-urls",
+      "intent": "unavailable",
+      "scenario": "A one-page crawl cannot measure the sitemap destination or exclude inbound links from unvisited pages.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><link rel=\"canonical\" href=\"/manual\"></head><body></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/manual</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "reason": "could-not-verify",
+        "advisory": false,
+        "evidence": {
+          "/details/sitemapUrlCount": 1,
+          "/details/orphanCount": 0,
+          "/details/unverifiedUrlCount": 1,
+          "/details/unverifiedUrls": [
+            "{{origin}}/manual"
+          ],
+          "/details/crawlGraphComplete": false
+        },
+        "requests": {
+          "/manual": {
+            "max": 0
+          },
+          "/sitemap.xml": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 1
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-orphan-urls.no-sitemap",
+      "rule_id": "crawl-sitemap-orphan-urls",
+      "intent": "not-applicable",
+      "scenario": "The linked crawl completes and the conventional sitemap returns 404. There are no sitemap URLs to assess for orphaning.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/manual\">A destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 404,
+            "body": "Not found",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "reason": "not-applicable",
+        "advisory": false,
+        "evidence": {
+          "/details/sitemapUrlCount": 0
+        },
+        "requests": {
+          "/manual": {
+            "min": 1
+          },
+          "/sitemap.xml": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 5
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-non-200.redirect-and-http-error",
+      "rule_id": "crawl-sitemap-non-200",
+      "intent": "defect",
+      "scenario": "A redirect remains visible in the primary finding when another sitemap entry returns HTTP 404.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head></head><body><a href=\"/manual\">A destination</a><a href=\"/missing\">Missing destination</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/manual": {
+            "status": 301,
+            "body": "",
+            "headers": [
+              [
+                "Location",
+                "/landing"
+              ]
+            ]
+          },
+          "/robots.txt": {
+            "status": 200,
+            "body": "User-agent: *\nDisallow:\n",
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ]
+          },
+          "/sitemap.xml": {
+            "status": 200,
+            "body": "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/manual</loc></url><url><loc>{{origin}}/missing</loc></url></urlset>",
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ]
+          },
+          "/landing": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Bicycle workshop</title></head><body><h1>Service and repairs</h1></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/missing": {
+            "status": 404,
+            "body": "Not found"
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/checkedCount": 2,
+          "/details/redirectCount": 1,
+          "/details/clientErrorCount": 1,
+          "/details/serverErrorCount": 0,
+          "/details/redirects": [
+            {
+              "url": "{{origin}}/manual",
+              "statusCode": 301
+            }
+          ],
+          "/details/clientErrors": [
+            {
+              "url": "{{origin}}/missing",
+              "statusCode": 404
+            }
+          ]
+        },
+        "advisory": false,
+        "requests": {
+          "/manual": {
+            "min": 1
+          },
+          "/missing": {
+            "min": 1
+          }
+        },
+        "message_contains": "returned HTTP 301"
+      },
+      "options": {
+        "max_pages": 5
       }
     }
   ],

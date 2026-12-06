@@ -80,7 +80,26 @@ Run an authorized page audit and write a compressed JSON report without saving t
 sonjoo audit https://example.com/ --no-save --fail-under 0 --format json.gz --output audit.json.gz
 ```
 
-For a website crawl, add `--crawl --max-pages 10`. Use `--discover-sitemaps` to include eligible URLs from XML sitemaps and `--render` to collect browser evidence and discover JavaScript-rendered links with a supported Chromium installation.
+Need a quick look at a website? A linked crawl collects up to 50 pages by default. It follows internal links, queues eligible XML sitemap URLs, and uses Chromium to discover JavaScript links and collect browser and lab performance evidence. Rendering requires a supported local Chromium installation. If Chromium is unavailable, Sonjoo continues with HTTP checks and reports unavailable browser measurements.
+
+```sh
+sonjoo audit https://example.com/ --crawl --no-save --fail-under 0
+```
+
+For a lightweight static crawl, turn off rendering and sitemap-driven discovery:
+
+```sh
+sonjoo audit https://example.com/ --crawl --no-render --no-discover-sitemaps --no-save --fail-under 0
+```
+
+When you need a more comprehensive website audit, expand the crawl scope:
+
+```sh
+sonjoo audit https://example.com/ --crawl --max-pages 1000 --max-depth 10000 \
+  --no-save --fail-under 0
+```
+
+These website audit examples select the same rules under the default rule configuration, but the evidence and coverage can differ. The `--max-pages` audit flag supports up to 1,000 pages; for larger audits, omit that flag and configure `crawler.max_pages` in TOML (up to 10,000). Review **Rule coverage** before interpreting findings or comparing scores, especially when crawl limits or unavailable measurements leave part of the site unmeasured.
 
 For automation, configure score, coverage, and required-rule gates. The zero score threshold in the first-audit example lets you collect evidence without requiring a minimum score; configure appropriate thresholds for production CI.
 

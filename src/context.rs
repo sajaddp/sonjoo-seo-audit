@@ -259,6 +259,76 @@ pub fn normalize_whitespace(value: &str) -> String {
     });
     SPACE.replace_all(value, " ").trim_matches(' ').to_owned()
 }
+
+pub(crate) fn declared_language(element: ElementRef<'_>) -> Option<icu_locale::LanguageIdentifier> {
+    std::iter::once(element)
+        .chain(element.ancestors().filter_map(ElementRef::wrap))
+        .find_map(|e| {
+            e.value()
+                .attr("lang")
+                .or_else(|| e.value().attr("xml:lang"))
+        })
+        .filter(|tag| !tag.contains('_'))
+        .and_then(|tag| tag.trim().parse::<icu_locale::Locale>().ok())
+        .map(|locale| locale.id)
+        .filter(|id| !matches!(id.language.as_str(), "und" | "mul" | "zxx"))
+}
+
+pub(crate) fn document_language(document: &Html) -> Option<icu_locale::LanguageIdentifier> {
+    declared_language(document.root_element())
+}
+
+// UAX #29 default boundaries are not dictionary-based word segmentation.
+pub(crate) fn needs_word_dictionary(text: &str) -> bool {
+    !text.is_ascii()
+        && crate::rules::compiled_regex(
+            r"[\p{Han}\p{Hiragana}\p{Katakana}\p{Thai}\p{Lao}\p{Khmer}\p{Myanmar}]",
+        )
+        .is_match(text)
+}
+
+pub(crate) fn fold_text(value: &str) -> String {
+    if value.is_ascii() {
+        return value.to_ascii_lowercase();
+    }
+    icu_normalizer::ComposingNormalizerBorrowed::new_nfc()
+        .normalize(&value.to_lowercase())
+        .into_owned()
+}
+
+pub(crate) fn english_document(document: &Html) -> bool {
+    static LANG: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+        Selector::parse(r"body [lang], body [xml\:lang], body[lang], body[xml\:lang]").unwrap()
+    });
+    document_language(document).is_some_and(|id| id.language.as_str() == "en")
+        && document.select(&LANG).all(|e| {
+            declared_language(e).is_some_and(|id| id.language.as_str() == "en")
+                || e.text().all(|text| !text.chars().any(char::is_alphabetic))
+        })
+}
+
+fn html_title_elements(document: &Html) -> impl Iterator<Item = ElementRef<'_>> {
+    const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
+    static TITLES: std::sync::LazyLock<Selector> =
+        std::sync::LazyLock::new(|| Selector::parse("title").unwrap());
+    document.select(&TITLES).filter(|title| {
+        title.value().name.ns.as_ref() == HTML_NAMESPACE
+            && !title
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .any(|ancestor| {
+                    ancestor.value().name.ns.as_ref() == HTML_NAMESPACE
+                        && ancestor.value().name() == "template"
+                })
+    })
+}
+
+pub(crate) fn document_title(document: &Html) -> Option<String> {
+    html_title_elements(document)
+        .next()
+        .map(|title| title.text().collect::<String>().trim().to_owned())
+}
+
 pub(crate) fn final_response_url<'a>(url: &'a Url, chain: &[Value]) -> std::borrow::Cow<'a, Url> {
     use std::borrow::Cow;
     chain
@@ -382,6 +452,7 @@ pub struct Context {
     pub(crate) crawl_bodies: Option<Arc<CrawlBodies>>,
     pub(crate) crawl_body_ordinal: Option<usize>,
     pub rendered_html: Option<String>,
+    pub(crate) expects_rendered_document: bool,
     pub(crate) crawl_rendered_links: Option<Vec<LinkInfo>>,
     pub mobile_html: Option<String>,
     pub cwv: Option<Value>,
@@ -501,6 +572,7 @@ impl Context {
             crawl_bodies: None,
             crawl_body_ordinal: None,
             rendered_html: None,
+            expects_rendered_document: false,
             crawl_rendered_links: None,
             mobile_html: None,
             cwv: None,
@@ -750,22 +822,10 @@ impl Context {
             .unwrap_or_default()
     }
     pub(crate) fn html_title_elements(&self) -> impl Iterator<Item = ElementRef<'_>> {
-        const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
-        self.select("title").into_iter().filter(|title| {
-            title.value().name.ns.as_ref() == HTML_NAMESPACE
-                && !title
-                    .ancestors()
-                    .filter_map(ElementRef::wrap)
-                    .any(|ancestor| {
-                        ancestor.value().name.ns.as_ref() == HTML_NAMESPACE
-                            && ancestor.value().name() == "template"
-                    })
-        })
+        html_title_elements(&self.document)
     }
     pub fn document_title(&self) -> Option<String> {
-        self.html_title_elements()
-            .next()
-            .map(|title| title.text().collect::<String>().trim().to_owned())
+        document_title(&self.document)
     }
     pub fn attr(&self, s: &str, n: &str) -> Option<String> {
         self.select(s)
@@ -798,24 +858,33 @@ impl Context {
         self.visible_text(&EXCLUDED, false)
     }
     pub(crate) fn main_text_with_block_boundaries(&self) -> String {
-        static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
-            Selector::parse(
-            "script,style,noscript,template,nav,footer,header,aside,[hidden],[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar"
-        ).unwrap()
-        });
-        self.text_with_block_boundaries(&EXCLUDED)
+        Self::main_text_from_document(&self.document)
     }
     pub(crate) fn text_with_block_boundaries(&self, excluded: &Selector) -> String {
         self.visible_text(excluded, true)
     }
     fn visible_text(&self, excluded: &Selector, break_blocks: bool) -> String {
+        Self::visible_document_text(&self.document, excluded, break_blocks)
+    }
+    pub(crate) fn main_text_from_document(document: &Html) -> String {
+        static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+            Selector::parse(
+            "script,style,noscript,template,nav,footer,header,aside,[hidden],[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar"
+        ).unwrap()
+        });
+        Self::visible_document_text(document, &EXCLUDED, true)
+    }
+
+    fn visible_document_text(document: &Html, excluded: &Selector, break_blocks: bool) -> String {
         static BLOCKS: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
             Selector::parse(
             "address,article,aside,blockquote,caption,dd,details,div,dt,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,li,main,nav,p,pre,section,summary,td,th"
         ).unwrap()
         });
+        static BODY: std::sync::LazyLock<Selector> =
+            std::sync::LazyLock::new(|| Selector::parse("body").unwrap());
         let mut out = String::new();
-        for body in self.select("body") {
+        for body in document.select(&BODY) {
             if break_blocks
                 && (body.value().attr("hidden").is_some()
                     || body.value().attr("aria-hidden") == Some("true"))

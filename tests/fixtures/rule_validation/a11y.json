@@ -333,10 +333,10 @@
         }
       },
       "review": {
-        "content_digest": "c1c38f32ef501eababb6fb2e36ef1adfbc58a85a0da91876ffa08c071e34ea40",
-        "reviewer": "Technical contract reviewer",
-        "date": "2026-11-26",
-        "note": "The generic-label and distinct-target fixtures independently bracket both Sonjoo warning thresholds. Referenced accessible names and query-distinct destinations are explicit.",
+        "content_digest": "ceaf9c151d14185205350933b41b3321d2de99545878dcf9206d0584ab01ec3b",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "The exact evidence preserves the original label casing. The generic-label thresholds and distinct-destination cases are unchanged.",
         "case_ids": [
           "a11y-link-text.control",
           "a11y-link-text.descriptive-multi-reference",
@@ -3888,7 +3888,7 @@
         "status": "warn",
         "advisory": false,
         "evidence": {
-          "/details/genericLinks/0/text": "click here"
+          "/details/genericLinks/0/text": "Click here"
         }
       },
       "input": {

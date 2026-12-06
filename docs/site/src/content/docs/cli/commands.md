@@ -15,13 +15,13 @@ sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --f
 
 | Option | Behavior |
 | --- | --- |
-| `--crawl`, `--max-pages N` | Follow internal links. The flag accepts 1–1,000 pages. With the flag omitted, `crawler.max_pages` can set up to 10,000 pages and defaults to 10. |
+| `--crawl`, `--max-pages N` | Follow internal links. The flag accepts 1–1,000 pages. With the flag omitted, `crawler.max_pages` can set up to 10,000 pages and defaults to 50. |
 | `--max-depth N` | Limit link following during a linked crawl. Accepts 0–10,000. The entry starts at depth 0. Omit the flag to use `crawler.max_depth`. |
-| `--discover-sitemaps` | With `--crawl`, discover additional URLs from XML sitemaps in the crawl origin. |
+| `--discover-sitemaps`, `--no-discover-sitemaps` | Enable or disable discovery of additional XML sitemap URLs in the crawl origin. Enabled by default for `--crawl`. |
 | `--concurrency N`, `--timeout MS` | Set crawler concurrency (default 3, range 1–20) and request timeout (default 30,000 ms, flag range 1,000–120,000 ms). Without `--timeout`, the TOML setting `crawler.timeout_ms` can be as high as 300,000 ms. |
 | `--max-duration SECONDS` | Set a crawl collection budget of 1–86,400 seconds. The default CLI configuration has no duration limit. |
 | `--categories ID,ID` | Select categories by comma-separated ID. If omitted, select all categories, subject to the effective rule configuration. |
-| `--render`, `--cwv` | Use Chromium for rendering and lab measurements. Linked crawls also discover additional anchors after JavaScript runs. |
+| `--render`, `--cwv`, `--no-render` | Chromium rendering and lab measurements are requested by default. Linked crawls also discover additional anchors after JavaScript runs. Use `--no-render` for HTTP-only collection. |
 | `--mobile`, `--simulate-interaction` | Enable rendering. The mobile profile and interaction simulation apply to single-page audits. |
 | `--question TEXT` | Look for an answer passage on the entry page with local text matching. The CLI trims leading and trailing whitespace and requires 1–500 characters. |
 | `--format FORMAT`, `--json`, `--output FILE` | Select and write an [export](../exports/). |
@@ -35,7 +35,7 @@ sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --f
 
 ## Crawl and analyze
 
-- `sonjoo crawl <url> [--max-pages N] [--max-depth N] [--discover-sitemaps] [--render] [--output DIRECTORY]` fetches and stores snapshots for up to 10,000 pages. `--output` selects a directory, and the command prints a crawl ID.
+- `sonjoo crawl <url> [--max-pages N] [--max-depth N] [--output DIRECTORY]` fetches and stores snapshots for up to 10,000 pages. Use `--no-discover-sitemaps` or `--no-render` to opt out of those defaults. `--output` selects a directory, and the command prints a crawl ID.
 - `sonjoo crawl --resume <crawl-id> [--max-pages N] [--output DIRECTORY]` continues fetching with the saved settings. The optional page limit can stay the same or increase.
 - `sonjoo analyze <crawl-id>` or `sonjoo analyze --latest` evaluates saved snapshots from the working directory. Use `--json` for machine output, `--save` or `--no-save` to override history, `--categories` and `--config` to select checks, and `--fail-under` to set the score gate. Use `--staging` to treat pages blocked by recorded robots or `noindex` directives as outside public search eligibility. See [snapshot limitations](../../guides/audit-and-crawl/#rerun-rules-on-the-latest-snapshot).
 
@@ -74,7 +74,7 @@ The rule detail includes its stable ID, category, weight, description and fix gu
 | Command | Purpose |
 | --- | --- |
 | `sonjoo serve --no-open --port 7360` | Start the local dashboard and API on loopback. The default port is 7360. Use `--port 0` to select a free port. |
-| `sonjoo serve --audit URL` | Start the server with a website audit. Combine with `--crawl`, `--discover-sitemaps` for linked crawls, `--max-pages`, `--categories`, `--cwv`, `--mobile`, or `--simulate-interaction` as needed. These flags require `--audit`. |
+| `sonjoo serve --audit URL` | Start the server with an audit. Use `--crawl` for a website crawl, `--no-discover-sitemaps` to skip sitemap-driven discovery in a crawl, or `--no-render` for HTTP-only collection. The initial audit also accepts `--max-pages`, `--categories`, `--cwv`, `--mobile` and `--simulate-interaction`. |
 | `sonjoo desktop`, `sonjoo desktop status`, `sonjoo desktop stop` | Open the dashboard in the default browser, show the desktop server's URL, or stop the server started by the desktop launcher. |
 | `sonjoo mcp` | Run the [MCP server](../../ai/mcp/) as a subprocess started by a local agent client over standard input and output. |
 | `sonjoo self doctor` | Check the engine, local history database, and Chromium availability. |

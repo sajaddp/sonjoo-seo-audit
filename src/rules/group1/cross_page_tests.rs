@@ -137,7 +137,11 @@ fn sitemap_caches_fall_back_for_different_document_origins_and_url_filters() {
     ];
     let mut rows = Vec::new();
     sitemap_cross(&page, &graph, &mut rows);
-    assert_eq!(by_id(&rows, "crawl-sitemap-disallowed")["status"], "pass");
+    let disallowed = by_id(&rows, "crawl-sitemap-disallowed");
+    // The policy for the redirected document origin cannot prove that the
+    // original origin allows the separately listed sitemap URL.
+    assert_eq!(disallowed["status"], "not-measured");
+    assert_eq!(disallowed["details"]["uncheckedRobotsCount"], 1);
 }
 
 #[test]

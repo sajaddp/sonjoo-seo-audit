@@ -325,11 +325,12 @@ fn structure(ctx: &Context) -> Value {
     let mut heading_levels = heading_order.clone();
     heading_levels.sort_unstable();
     heading_levels.dedup();
-    let paragraph_words: usize = ctx
-        .select("p")
-        .iter()
-        .map(|element| text(*element).split_whitespace().count())
-        .sum();
+    use unicode_segmentation::UnicodeSegmentation;
+    let paragraph_words = ctx.select("p").into_iter().try_fold(0, |count, element| {
+        let paragraph = text(element);
+        (!crate::context::needs_word_dictionary(&paragraph))
+            .then(|| count + paragraph.unicode_words().count())
+    });
     let main_count = ctx.count("main,[role=main]");
     let article_count = ctx.count("article");
     let lists = ctx.count("ul,ol,dl") > 0;
@@ -731,10 +732,11 @@ fn primary_entity<'a>(nodes: &[&'a Value], page: &url::Url) -> Option<&'a Value>
 }
 
 fn visible_words(input: &str) -> Vec<String> {
-    use icu_normalizer::ComposingNormalizerBorrowed;
     use unicode_segmentation::UnicodeSegmentation;
-    let normalized = ComposingNormalizerBorrowed::new_nfc().normalize(input);
-    normalized.unicode_words().map(str::to_lowercase).collect()
+    crate::context::fold_text(input)
+        .unicode_words()
+        .map(str::to_owned)
+        .collect()
 }
 
 fn contains_visible_phrase(words: &[String], value: &str) -> bool {
@@ -771,7 +773,9 @@ fn schema_drift(ctx: &Context) -> Value {
         "script,style,noscript,template,[hidden],[aria-hidden=true],nav,footer,aside,svg",
     )
     .unwrap();
-    let body = visible_words(&doc.text_with_block_boundaries(&excluded));
+    let body_text = doc.text_with_block_boundaries(&excluded);
+    let segmentation_limited = crate::context::needs_word_dictionary(&body_text);
+    let body = visible_words(&body_text);
     let mut headings = doc
         .select("main h1,article h1,[role=main] h1")
         .into_iter()
@@ -840,11 +844,27 @@ fn schema_drift(ctx: &Context) -> Value {
         .iter()
         .map(|(field, _)| field)
         .collect::<Vec<_>>());
+    let (unverified, drift): (Vec<_>, Vec<_>) = drift.into_iter().partition(|(_, value)| {
+        segmentation_limited || crate::context::needs_word_dictionary(value)
+    });
+    if !unverified.is_empty() {
+        details["unverifiedFields"] = json!(unverified
+            .iter()
+            .map(|(field, _)| field)
+            .collect::<Vec<_>>());
+    }
     details["driftFields"] = json!(drift
         .iter()
         .map(|(field, value)| json!({"field":field,"schemaValue":short(value,100)}))
         .collect::<Vec<_>>());
-    if drift.is_empty() {
+    if drift.is_empty() && !unverified.is_empty() {
+        not_measured(
+            ID,
+            "Some primary JSON-LD fields could not be compared with reliable word boundaries",
+            details,
+            "could-not-verify",
+        )
+    } else if drift.is_empty() {
         pass(
             ID,
             "Primary JSON-LD entity matches the visible page content",

@@ -259,6 +259,9 @@ fn configuration(
     config["rules"]["enable"] = json!(targets);
     // Keep cache and scheduler state local to this run, and DNS/HTTP within its fixture origin.
     config["external_links"]["cache_ttl_days"] = json!(0);
+    if primary.case.config["crawler"]["discover_sitemaps"].is_null() {
+        config["crawler"]["discover_sitemaps"] = json!(false);
+    }
     config["crawler"]["delay_ms"] = json!(0);
     config["crawler"]["per_host_delay_ms"] = json!(0);
     config["_runtime"]["network"]["allowedOrigins"] = json!(origins);

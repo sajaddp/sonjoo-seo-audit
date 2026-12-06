@@ -434,7 +434,7 @@ fn audit_limits(args: &Value, config: &Value) -> (usize, u64, Option<String>) {
     let requested = args["maxPages"]
         .as_f64()
         .or_else(|| crawler["max_pages"].as_f64().map(f64::ceil))
-        .unwrap_or(10.);
+        .unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES as f64);
     let pages = requested.clamp(1., 1000.);
     let warning =
         (requested != pages).then(|| format!("maxPages {requested} was clamped to {pages}"));
@@ -790,21 +790,18 @@ impl Service {
                 config["_runtime"]["network"] =
                     json!({"mode":mode,"allowHosts":self.options.allow_hosts});
                 let opts = AuditOptions {
-                    url: url.to_string(),
                     crawl: args["crawl"] == true,
                     discover_sitemaps: args["discoverSitemaps"].as_bool(),
                     max_pages,
                     categories: cats,
-                    measure_cwv: args["render"] == true,
-                    concurrency: config["crawler"]["concurrency"]
-                        .as_f64()
-                        .unwrap_or(3.)
-                        .ceil() as usize,
-                    timeout: config["crawler"]["timeout_ms"].as_f64().unwrap_or(30000.) as u64,
+                    measure_cwv: self.options.allow_private
+                        && args["render"]
+                            .as_bool()
+                            .unwrap_or_else(|| config::audit_render(&config)),
                     max_duration: (args["crawl"] == true).then_some(duration),
                     ignore_crawl_delay: args["respectCrawlDelay"] == false,
                     save,
-                    ..Default::default()
+                    ..AuditOptions::from_config(url.to_string(), &config)
                 };
                 let id = storage::id();
                 let cancel = Arc::new(AtomicBool::new(false));
@@ -1202,7 +1199,7 @@ mod tests {
         );
         assert_eq!(
             audit_limits(&json!({}), &config::default_config()),
-            (10, 3600, None)
+            (50, 3600, None)
         );
         let (pages, duration, warning) = audit_limits(&json!({"maxPages":1001}), &config);
         assert_eq!((pages, duration), (1000, 12));

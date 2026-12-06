@@ -158,11 +158,11 @@ Set `crawl: true` and choose limits that fit the site you are authorized to craw
 }
 ```
 
-For page count, Sonjoo uses `maxPages` when supplied and otherwise reads `[crawler].max_pages`. The default configuration uses 10 pages. MCP limits the effective count to 1–1,000 pages and reports a warning when it adjusts the requested or configured count.
+For page count, Sonjoo uses `maxPages` when supplied and otherwise reads `[crawler].max_pages`. The default configuration uses 50 pages. MCP limits the effective count to 1–1,000 pages and reports a warning when it adjusts the requested or configured count.
 
 Use `maxDepth` (0–10,000) during a linked crawl to cap link following from the entry page or a sitemap seed. With `maxDepth` omitted, Sonjoo uses `[crawler].max_depth` if set. The link-following limit does not raise the page budget.
 
-Set `discoverSitemaps: true` to queue eligible sitemap URLs with the same crawl limits. With rendering enabled, a linked crawl also looks for anchors added by JavaScript. Read `summary.coverage.discovery` for eligible, measured, and unmeasured URL counts when either source is active.
+Linked crawls queue eligible sitemap URLs by default. Set `discoverSitemaps: false` to skip sitemap-driven expansion. With rendering enabled, a linked crawl also looks for anchors added by JavaScript. Read `summary.coverage.discovery` for eligible, measured, and unmeasured URL counts when either source is active.
 
 For time, Sonjoo uses `maxDurationS` when supplied, then a positive `[crawler].max_duration_s`, then 3,600 seconds. `maxDurationS` accepts 1–86,400 seconds. This budget applies to crawl collection. The project request timeout applies to page requests. Set a client-side polling deadline for the whole workflow.
 
@@ -170,7 +170,7 @@ For time, Sonjoo uses `maxDurationS` when supplied, then a positive `[crawler].m
 
 The default server policy permits public destinations. For a trusted local test site, use an exact `--allow-host host:port` entry as shown in the fixture example. A narrowly allowed host still uses the normal HTTP fetch path.
 
-For browser rendering, use the [local CLI with Chromium](../../start/install/#enable-browser-measurements), then give the agent the [report export](../review-reports/). MCP browser rendering returns `render-unavailable` under the default registration, including registrations with an exact `--allow-host`. Enabling `--allow-private` changes the policy for all private destinations as well as browser rendering.
+For browser rendering, use the [local CLI with Chromium](../../start/install/#enable-browser-measurements), then give the agent the [report export](../review-reports/). Under the default registration, omitted `render` uses HTTP responses and an explicit `render: true` returns `render-unavailable`. This also applies with an exact `--allow-host`. Where the server policy permits rendering, it follows `crawler.render` (enabled by default) unless explicitly overridden. Enabling `--allow-private` changes the policy for all private destinations as well as browser rendering.
 
 ## Diagnose common MCP errors
 

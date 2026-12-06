@@ -983,7 +983,22 @@
           "found": []
         }
       }
-    ]
+    ],
+    "model10Expected": {
+      "links-anchor-text": {
+        "ruleId": "links-anchor-text",
+        "status": "not-measured",
+        "message": "No anchors to evaluate",
+        "score": 50,
+        "details": {
+          "issueCount": 0,
+          "totalLinks": 0,
+          "issues": []
+        },
+        "weight": 0,
+        "reason": "not-applicable"
+      }
+    }
   },
   {
     "spec": {
@@ -2017,7 +2032,22 @@
           "found": []
         }
       }
-    ]
+    ],
+    "model10Expected": {
+      "links-anchor-text": {
+        "ruleId": "links-anchor-text",
+        "status": "not-measured",
+        "message": "No anchors to evaluate",
+        "score": 50,
+        "details": {
+          "issueCount": 0,
+          "totalLinks": 0,
+          "issues": []
+        },
+        "weight": 0,
+        "reason": "not-applicable"
+      }
+    }
   },
   {
     "spec": {
@@ -3120,7 +3150,33 @@
           "found": []
         }
       }
-    ]
+    ],
+    "model10Expected": {
+      "links-anchor-text": {
+        "ruleId": "links-anchor-text",
+        "status": "not-measured",
+        "message": "No anchors to evaluate",
+        "score": 50,
+        "details": {
+          "issueCount": 0,
+          "totalLinks": 0,
+          "issues": []
+        },
+        "weight": 0,
+        "reason": "not-applicable"
+      },
+      "images-alt-quality": {
+        "ruleId": "images-alt-quality",
+        "status": "not-measured",
+        "message": "The available alt-text wording heuristic requires English; presence and length are reported separately",
+        "score": 50,
+        "details": {
+          "totalImagesWithAlt": 1
+        },
+        "weight": 0,
+        "reason": "could-not-verify"
+      }
+    }
   },
   {
     "spec": {
@@ -4299,6 +4355,19 @@
           "sessionCookieIdentification": "name-heuristic",
           "httpOnlyNote": "Cookie names cannot establish authentication purpose. Check whether each cookie carries a session identifier or supports a client-readable token."
         }
+      },
+      "links-anchor-text": {
+        "ruleId": "links-anchor-text",
+        "status": "not-measured",
+        "message": "No anchors to evaluate",
+        "score": 50,
+        "details": {
+          "issueCount": 0,
+          "totalLinks": 0,
+          "issues": []
+        },
+        "weight": 0,
+        "reason": "not-applicable"
       }
     }
   },
@@ -5440,7 +5509,22 @@
           "found": []
         }
       }
-    ]
+    ],
+    "model10Expected": {
+      "links-anchor-text": {
+        "ruleId": "links-anchor-text",
+        "status": "not-measured",
+        "message": "No anchors to evaluate",
+        "score": 50,
+        "details": {
+          "issueCount": 0,
+          "totalLinks": 0,
+          "issues": []
+        },
+        "weight": 0,
+        "reason": "not-applicable"
+      }
+    }
   },
   {
     "spec": {
@@ -6482,7 +6566,22 @@
           "found": []
         }
       }
-    ]
+    ],
+    "model10Expected": {
+      "links-anchor-text": {
+        "ruleId": "links-anchor-text",
+        "status": "not-measured",
+        "message": "No anchors to evaluate",
+        "score": 50,
+        "details": {
+          "issueCount": 0,
+          "totalLinks": 0,
+          "issues": []
+        },
+        "weight": 0,
+        "reason": "not-applicable"
+      }
+    }
   },
   {
     "spec": {
@@ -7468,6 +7567,21 @@
           "found": []
         }
       }
-    ]
+    ],
+    "model10Expected": {
+      "links-anchor-text": {
+        "ruleId": "links-anchor-text",
+        "status": "not-measured",
+        "message": "No anchors to evaluate",
+        "score": 50,
+        "details": {
+          "issueCount": 0,
+          "totalLinks": 0,
+          "issues": []
+        },
+        "weight": 0,
+        "reason": "not-applicable"
+      }
+    }
   }
 ]

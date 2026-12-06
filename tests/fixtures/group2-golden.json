@@ -499,7 +499,7 @@
     },
     {
       "id": "eeat-terms-of-service",
-      "html": "<button>Add to Cart</button>",
+      "html": "<html lang=en><button>Add to Cart</button>",
       "url": "https://example.com/page",
       "expected": {
         "ruleId": "eeat-terms-of-service",
@@ -569,7 +569,7 @@
     },
     {
       "id": "eeat-affiliate-disclosure",
-      "html": "<a href=\"https://www.amazon.com/product?tag=affiliate\">Buy</a>",
+      "html": "<html lang=en><a href=\"https://www.amazon.com/product?tag=affiliate\">Buy</a>",
       "url": "https://example.com/page",
       "expected": {
         "ruleId": "eeat-affiliate-disclosure",
@@ -724,7 +724,7 @@
     },
     {
       "id": "eeat-ymyl-detection",
-      "html": "<main>Doctors treat medical conditions in a hospital. Health symptoms need treatment. A physician can diagnose a disease.</main>",
+      "html": "<html lang=en><main>Doctors treat medical conditions in a hospital. Health symptoms need treatment. A physician can diagnose a disease.</main>",
       "url": "https://example.com/page",
       "expected": {
         "ruleId": "eeat-ymyl-detection",
@@ -766,7 +766,7 @@
     },
     {
       "id": "eeat-disclaimers",
-      "html": "<main>Doctors treat medical conditions in a hospital. Health symptoms need treatment. A physician can diagnose a disease.</main>",
+      "html": "<html lang=en><main>Doctors treat medical conditions in a hospital. Health symptoms need treatment. A physician can diagnose a disease.</main>",
       "url": "https://example.com/page",
       "expected": {
         "ruleId": "eeat-disclaimers",
@@ -792,7 +792,7 @@
     },
     {
       "id": "eeat-disclaimers",
-      "html": "<main>Doctors treat medical conditions in a hospital. Health symptoms need treatment. A physician can diagnose a disease.</main><small>This is not medical advice. Consult your doctor.</small>",
+      "html": "<html lang=en><main>Doctors treat medical conditions in a hospital. Health symptoms need treatment. A physician can diagnose a disease.</main><small>This is not medical advice. Consult your doctor.</small>",
       "url": "https://example.com/page",
       "expected": {
         "ruleId": "eeat-disclaimers",

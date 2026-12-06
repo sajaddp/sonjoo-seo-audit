@@ -4,7 +4,7 @@
   "contracts": [
     {
       "rule_id": "content-word-count",
-      "behavior": "Count Unicode words in collected main prose, excluding navigation, headers, footers and hidden markup; classify length with Sonjoo’s editorial heuristic.",
+      "behavior": "Count Unicode word boundaries in collected main prose, excluding navigation, headers, footers and hidden markup. Apply editorial length guidance to eligible English samples.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -19,7 +19,7 @@
           "basis": "recommendation"
         }
       ],
-      "evidence": "Measured word count and threshold classification.",
+      "evidence": "Word count where segmentation is supported, with threshold classification for eligible English samples.",
       "required_modes": [
         "context"
       ],
@@ -46,19 +46,21 @@
           "exemption": "The rule measures an observable property even when the signal is absent."
         },
         "unavailable": {
-          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Fewer than 100 words fail, 100–299 warn and 300+ pass. A passing detail calls 500–2500 words optimal and >2500 very long. These are local heuristics and not search requirements.",
+      "policy": "For eligible English samples, fewer than 100 words fail, 100–299 warn and 300+ pass. A passing detail calls 500–2500 words optimal and >2500 very long. These are local editorial heuristics.",
       "binary_defect_statuses": [
         "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "ba8d4fe516a1d9837417dff54af0a954b640140ad60514899fa1874edccc4c14",
-        "reviewer": "Independent final acceptance auditor",
-        "date": "2026-12-03",
-        "note": "Search Central explicitly disclaims a preferred word count. The fixture labels present independent counted prose and use the documented local 100/300-word severity and 500/2500-word guidance edges, with navigation, hidden HTML and multiscript terms as controls. Model 10 retains the exact 301-word Persian evidence as diagnostic without making an overall score available.",
+        "content_digest": "10203079bb15083c574d304ed0520c02d89fdf11b50f6feb79f704f75a4170d5",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "The English control keeps the exact four visible words and exclusion of navigation and hidden text. The Persian control keeps the exact 301-word evidence and asserts that editorial guidance is unmeasured.",
         "case_ids": [
           "content-word-count.article-length",
           "content-word-count.guidance-2499",
@@ -198,27 +200,30 @@
         "boundary": {
           "outcomes": [
             "pass",
-            "warn"
+            "warn",
+            "not-measured"
           ]
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
-          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Min 200 content words and 5 occurrences. Terms at >=10% can warn singly; the primary term’s soft allowance is 8%, while other terms reach their soft threshold at 4%; three soft hits trigger a warning. Concern is heuristic, not spam proof.",
+      "policy": "The existing English stopword and density heuristic requires an English sample and at least 200 content words. Repetition is a review signal.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "5f9f543e284799ee3cf1cbaf9707d0209ca9d6f1ffe1048a6af2fca3f2d6fe02",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The source distinguishes repeated search terms from legitimate use. Independently countable tokens exercise the local 200-word minimum, the 10% severe threshold, the 8% primary and 4% secondary soft thresholds, and the three-soft-hit policy. Persian ZWNJ is a concrete regression control.",
+        "content_digest": "15abe48e4cc79429e25ed36d5deefa5bda4d1c6f80ec2663f72edec26c08594a",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "The mixed-script sample asserts the specific reason the English density heuristic could not run. The English density cases retain their exact outcomes.",
         "case_ids": [
           "content-keyword-stuffing.density-19",
           "content-keyword-stuffing.density-20",
@@ -1232,7 +1237,7 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -1247,10 +1252,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "497dee84fc235d6cfd06cdd2a332d7bbc1470ced29c3d6371856b6c2d95c5e81",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Known shingle-set intersections define the Jaccard cases. Both strict policy transitions and configured thresholds are exercised, with repeated content, dissimilar text, excluded peers and explicit eligibility overrides.",
+        "content_digest": "5c3e5e0bd7eec8f285d78eb4a2a8a2d6f8f3d2e8fd29f7285215e50412cfcd77",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
         "case_ids": [
           "content-duplicate-near.different-documents",
           "content-duplicate-near.moderately-similar",
@@ -1892,23 +1897,24 @@
     {
       "case_id": "content-word-count.multilingual-scoring",
       "rule_id": "content-word-count",
-      "intent": "healthy",
-      "scenario": "Persian prose retains its verified word count without using a length heuristic to determine technical SEO health.",
+      "intent": "unavailable",
+      "scenario": "Persian prose retains its counted word boundaries without receiving English editorial length guidance.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/wordCount": 301,
-          "/details/isOptimal": false,
-          "/scoringRole": "diagnostic"
+          "/scoringRole": "unmeasured"
         },
         "advisory": false,
         "report": {
           "/overallScore": null,
           "/run/scoringRulesSelected": false
-        }
+        },
+        "reason": "could-not-verify",
+        "message_contains": "length guidance applies to English samples"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"fa\"><head><title>Pond field notes</title></head><body><main><p>می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم</p></main></body></html>"
@@ -1931,7 +1937,7 @@
         "message_contains": "minimum 100"
       },
       "input": {
-        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><nav>Lots of library material</nav><main><p>می‌روم العربية русский café</p><p hidden>One two three</p></main></body></html>"
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><nav>Lots of library material</nav><main><p>Four useful visible words.</p><p hidden>One two three</p></main></body></html>"
       }
     },
     {
@@ -2621,21 +2627,18 @@
     {
       "case_id": "content-keyword-stuffing.multiscript-stuffing",
       "rule_id": "content-keyword-stuffing",
-      "intent": "defect",
-      "scenario": "Twenty repeated Persian tokens in a 200-word eligible sample produce a 10% density.",
+      "intent": "unavailable",
+      "scenario": "The English density heuristic cannot establish keyword stuffing in a mixed-script sample.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
-          "/details/pageUrl": "https://example.test/",
-          "/details/contentWords": 200,
-          "/details/topOffenders/0/word": "می‌روم",
-          "/details/topOffenders/0/count": 20,
-          "/details/topOffenders/0/density": 10.0
+          "/details/pageUrl": "https://example.test/"
         },
         "advisory": false,
-        "message_contains": "Very high keyword density"
+        "message_contains": "requires an English text sample",
+        "reason": "could-not-verify"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><p>می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم marshaa marshab marshac marshad marshae marshaf marshag marshah marshai marshaj marshak marshal marsham marshan marshao marshap marshaq marshar marshas marshat marshau marshav marshaw marshax marshay marshaz marshba marshbb marshbc marshbd marshbe marshbf marshbg marshbh marshbi marshbj marshbk marshbl marshbm marshbn marshbo marshbp marshbq marshbr marshbs marshbt marshbu marshbv marshbw marshbx marshby marshbz marshca marshcb marshcc marshcd marshce marshcf marshcg marshch marshci marshcj marshck marshcl marshcm marshcn marshco marshcp marshcq marshcr marshcs marshct marshcu marshcv marshcw marshcx marshcy marshcz marshda marshdb marshdc marshdd marshde marshdf marshdg marshdh marshdi marshdj marshdk marshdl marshdm marshdn marshdo marshdp marshdq marshdr marshds marshdt marshdu marshdv marshdw marshdx marshdy marshdz marshea marsheb marshec marshed marshee marshef marsheg marsheh marshei marshej marshek marshel marshem marshen marsheo marshep marsheq marsher marshes marshet marsheu marshev marshew marshex marshey marshez marshfa marshfb marshfc marshfd marshfe marshff marshfg marshfh marshfi marshfj marshfk marshfl marshfm marshfn marshfo marshfp marshfq marshfr marshfs marshft marshfu marshfv marshfw marshfx marshfy marshfz marshga marshgb marshgc marshgd marshge marshgf marshgg marshgh marshgi marshgj marshgk marshgl marshgm marshgn marshgo marshgp marshgq marshgr marshgs marshgt marshgu marshgv marshgw marshgx</p></main></body></html>"
@@ -2649,13 +2652,14 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/contentWords": 199,
           "/details/skipped": true
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><p>dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly marshaa marshab marshac marshad marshae marshaf marshag marshah marshai marshaj marshak marshal marsham marshan marshao marshap marshaq marshar marshas marshat marshau marshav marshaw marshax marshay marshaz marshba marshbb marshbc marshbd marshbe marshbf marshbg marshbh marshbi marshbj marshbk marshbl marshbm marshbn marshbo marshbp marshbq marshbr marshbs marshbt marshbu marshbv marshbw marshbx marshby marshbz marshca marshcb marshcc marshcd marshce marshcf marshcg marshch marshci marshcj marshck marshcl marshcm marshcn marshco marshcp marshcq marshcr marshcs marshct marshcu marshcv marshcw marshcx marshcy marshcz marshda marshdb marshdc marshdd marshde marshdf marshdg marshdh marshdi marshdj marshdk marshdl marshdm marshdn marshdo marshdp marshdq marshdr marshds marshdt marshdu marshdv marshdw marshdx marshdy marshdz marshea marsheb marshec marshed marshee marshef marsheg marsheh marshei marshej marshek marshel marshem marshen marsheo marshep marsheq marsher marshes marshet marsheu marshev marshew marshex marshey marshez marshfa marshfb marshfc marshfd marshfe marshff marshfg marshfh marshfi marshfj marshfk marshfl marshfm marshfn marshfo marshfp marshfq marshfr marshfs marshft marshfu marshfv marshfw marshfx marshfy marshfz marshga marshgb marshgc marshgd marshge marshgf marshgg marshgh marshgi marshgj marshgk marshgl marshgm marshgn marshgo marshgp marshgq marshgr</p></main></body></html>"
@@ -2910,12 +2914,13 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/skipped": true
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "fixture": "short"
     },
@@ -6031,12 +6036,13 @@
       "mode": "crawl",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/reason": "skipped"
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       },
       "input": {
         "routes": {

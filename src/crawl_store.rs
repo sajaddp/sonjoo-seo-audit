@@ -389,6 +389,7 @@ fn stored_options(v: &Value, page_count: Option<usize>) -> Result<AuditOptions> 
                 .into(),
             crawl: true,
             max_pages: page_count.unwrap_or(10).max(1),
+            measure_cwv: false,
             ..Default::default()
         }
     };

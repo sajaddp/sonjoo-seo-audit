@@ -313,6 +313,7 @@ fn capped_sitemap_discovery_keeps_its_frontier_and_sources_across_journal_resume
         crawl: true,
         discover_sitemaps: Some(true),
         max_pages: 1,
+        measure_cwv: false,
         ..Default::default()
     };
     let directory = tempfile::tempdir().unwrap();
@@ -406,6 +407,7 @@ fn deadline_during_sitemap_discovery_keeps_historical_sources_across_repeated_re
         crawl: true,
         discover_sitemaps: Some(true),
         max_duration: Some(1),
+        measure_cwv: false,
         ..Default::default()
     };
     let directory = tempfile::tempdir().unwrap();
@@ -902,6 +904,8 @@ fn canonical_checks_use_observed_http_evidence_without_an_html_body() {
                 url: entry.clone(),
                 crawl: true,
                 max_pages: 2,
+                discover_sitemaps: Some(false),
+                measure_cwv: false,
                 save: false,
                 ..Default::default()
             },
@@ -1006,6 +1010,7 @@ fn noindex_scope_resets_between_http_header_fields_and_survives_replay() {
     ] {
         let options = engine::AuditOptions {
             url: site.url(route),
+            measure_cwv: false,
             save: false,
             ..Default::default()
         };
@@ -1017,6 +1022,8 @@ fn noindex_scope_resets_between_http_header_fields_and_survives_replay() {
         url: site.url("/"),
         crawl: true,
         max_pages: 1,
+        discover_sitemaps: Some(false),
+        measure_cwv: false,
         save: false,
         ..Default::default()
     };
@@ -1050,6 +1057,8 @@ fn audit_reports_live_crawl_counts_and_retry_events_separately() {
             url: site.url("/"),
             crawl: true,
             max_pages: 2,
+            discover_sitemaps: Some(false),
+            measure_cwv: false,
             categories: vec!["core".into()],
             ..Default::default()
         },
@@ -1093,6 +1102,7 @@ fn list_audits_measure_only_successful_html_and_keep_excluded_urls_in_the_invent
                 crawl: true,
                 max_pages: seeds.len(),
                 seed_urls: seeds,
+                measure_cwv: false,
                 categories: vec!["core".into()],
                 ..Default::default()
             },
@@ -1307,11 +1317,152 @@ fn sitemap_indexes_gzip_duplicates_and_unread_children_are_accounted() {
         10
     );
     assert_eq!(
-        result.gaps.iter().filter(|g| g["kind"] == "unread").count(),
+        result
+            .gaps
+            .iter()
+            .filter(|g| g["kind"] == "unread")
+            .map(|gap| gap["count"].as_u64().unwrap_or(1))
+            .sum::<u64>(),
         2
     );
     assert!(!result.complete);
 }
+#[test]
+fn sitemap_validation_keeps_verified_children_and_does_not_expand_the_default_crawl() {
+    for discover_sitemaps in [false, true] {
+        let site = Server::new(|r| {
+            let origin = format!("http://{}", r.headers["host"]);
+            let ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
+            match r.path.as_str() {
+                "/" | "/listed" => Response::html("<title>Healthy fixture</title><p>Useful information</p>"),
+                "/robots.txt" => Response::new(200, format!(
+                    "User-agent: *\nDisallow: /denied.xml\nSitemap: /index.xml # relative\nSitemap: {origin}/index.xml\n"
+                )),
+                "/index.xml" => Response::new(301, "").header("Location", "/first-hop.xml"),
+                "/first-hop.xml" => Response::new(302, "").header("Location", "/index-terminal.xml"),
+                "/index-terminal.xml" => Response::new(200, format!(
+                    "<sitemapindex xmlns='{ns}'>{}</sitemapindex>",
+                    ["/index.xml", "/loop.xml", "/via-redirect.xml", "/healthy.xml", "/bad.xml", "/denied.xml", "/offline.xml", "/partial.xml"]
+                        .iter().map(|path| format!("<sitemap><loc>{origin}{path}</loc></sitemap>")).collect::<String>()
+                )),
+                "/loop.xml" => Response::new(301, "").header("Location", "/first-hop.xml"),
+                "/via-redirect.xml" => Response::new(302, "").header("Location", "/healthy.xml"),
+                "/healthy.xml" => Response::new(200, format!(
+                    "<urlset xmlns='{ns}'><url><loc>{origin}/listed</loc><lastmod>2025-01-02T03:04+00:00</lastmod></url></urlset>"
+                )),
+                "/bad.xml" => Response::new(200, format!(
+                    "<urlset xmlns='{ns}'><url><loc>{origin}/bogus</loc></url>"
+                )),
+                "/offline.xml" => Response::new(503, ""),
+                "/partial.xml" => Response::new(206, format!(
+                    "<urlset xmlns='{ns}'><url><loc>{origin}/partial-url</loc></url></urlset>"
+                )).header("Content-Range", "bytes 0-127/256"),
+                _ => Response::new(404, ""),
+            }
+        });
+        let result = crawl(
+            &site,
+            CrawlOptions {
+                collect_sitemap: true,
+                discover_sitemaps,
+                ..crawl_options()
+            },
+        );
+        let sitemap = result.sitemap;
+        assert_eq!(sitemap.urls, [site.url("/listed")]);
+        assert!(!sitemap.complete);
+        assert!(sitemap
+            .issues
+            .iter()
+            .any(|issue| issue["kind"] == "invalid-declaration"
+                && issue["recoveredUrl"] == site.url("/index.xml")));
+        for (kind, path) in [
+            ("circular-index", "/index.xml"),
+            ("invalid", "/bad.xml"),
+            ("policy-blocked", "/denied.xml"),
+            ("fetch-failed", "/offline.xml"),
+            ("partial-response", "/partial.xml"),
+        ] {
+            assert!(
+                sitemap
+                    .gaps
+                    .iter()
+                    .any(|gap| gap["kind"] == kind && gap["url"] == site.url(path)),
+                "{kind} {path}: {:?}",
+                sitemap.gaps
+            );
+        }
+        assert!(sitemap
+            .gaps
+            .iter()
+            .any(|gap| gap["kind"] == "circular-index"
+                && gap["url"] == site.url("/loop.xml")
+                && gap["redirectTarget"] == site.url("/index-terminal.xml")));
+        assert_eq!(site.count("/index.xml"), 1);
+        assert_eq!(site.count("/first-hop.xml"), 1);
+        assert_eq!(site.count("/index-terminal.xml"), 1);
+        assert_eq!(site.count("/loop.xml"), 1);
+        assert_eq!(site.count("/healthy.xml"), 1);
+        assert_eq!(site.count("/via-redirect.xml"), 1);
+        assert_eq!(site.count("/sitemap.xml"), 0);
+        assert_eq!(site.count("/denied.xml"), 0);
+        assert_eq!(site.count("/bogus"), 0);
+        assert_eq!(site.count("/partial.xml"), 1);
+        assert_eq!(site.count("/partial-url"), 0);
+        assert_eq!(site.count("/listed"), usize::from(discover_sitemaps));
+    }
+}
+
+#[test]
+fn fallback_sitemap_does_not_validate_a_missing_relative_declaration() {
+    let site = Server::new(|r| {
+        match r.path.as_str() {
+        "/sitemap.xml" => Response::new(200, format!(
+            "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://{}/</loc></url></urlset>",
+            r.headers["host"]
+        )),
+        _ => Response::new(404, ""),
+    }
+    });
+    let result = sitemap::fetch_sitemap(
+        &fetcher(&site),
+        &site.url("/"),
+        Some("Sitemap: /missing.xml"),
+    )
+    .unwrap();
+    assert_eq!(result.urls, [site.url("/")]);
+    assert!(!result.complete);
+    assert_eq!(site.count("/missing.xml"), 1);
+    assert_eq!(site.count("/sitemap.xml"), 1);
+    assert_eq!(result.issues[0]["kind"], "invalid-declaration");
+    assert_eq!(result.gaps[0]["status"], 404);
+}
+
+#[test]
+fn unresolvable_sitemap_declaration_keeps_conventional_inventory_incomplete() {
+    let site = Server::new(|r| {
+        match r.path.as_str() {
+        "/sitemap.xml" => Response::new(200, format!(
+            "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://{}/</loc></url></urlset>",
+            r.headers["host"]
+        )),
+        _ => Response::new(404, ""),
+    }
+    });
+    let result = sitemap::fetch_sitemap(
+        &fetcher(&site),
+        &site.url("/"),
+        Some("Sitemap: //other.example/map.xml"),
+    )
+    .unwrap();
+    assert_eq!(result.urls, [site.url("/")]);
+    assert!(!result.complete);
+    assert_eq!(result.issues[0]["kind"], "invalid-declaration");
+    assert_eq!(result.gaps[0]["kind"], "unresolved-declaration");
+    assert_eq!(site.count("/sitemap.xml"), 1);
+    assert_eq!(site.requests.lock().unwrap().len(), 1);
+}
+
 #[test]
 fn sitemap_declarations_replace_default_and_report_fetch_failures() {
     let site = Server::new(|_| Response::new(503, "").header("Retry-After", "0"));
@@ -1778,6 +1929,7 @@ fn selected_rules_do_not_issue_disabled_network_probes() {
         let options = AuditOptions {
             url: server.url("/"),
             timeout: 1000,
+            measure_cwv: false,
             save: false,
             ..Default::default()
         };
@@ -1830,6 +1982,7 @@ fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_reques
     let options = AuditOptions {
         url: server.url("/"),
         timeout: 1000,
+        measure_cwv: false,
         save: false,
         ..Default::default()
     };
@@ -1900,6 +2053,8 @@ fn fractional_timeout_keeps_robots_protection_and_capacity_rounding() {
         max_pages: 2,
         concurrency: 2,
         timeout: 1000,
+        discover_sitemaps: Some(false),
+        measure_cwv: false,
         save: false,
         ..Default::default()
     };
@@ -2012,6 +2167,8 @@ fn interrupted_large_crawl_resumes_without_refetching_completed_pages() {
         crawl: true,
         max_pages: PAGE_COUNT,
         concurrency: 3,
+        discover_sitemaps: Some(false),
+        measure_cwv: false,
         ..Default::default()
     };
     let settings = config::merge_configs(

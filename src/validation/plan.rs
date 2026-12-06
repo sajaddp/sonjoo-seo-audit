@@ -369,6 +369,7 @@ mod tests {
         let mut run = AuditOptions {
             crawl: mode != "single",
             max_pages: 30,
+            measure_cwv: false,
             ..AuditOptions::default()
         }
         .profile();

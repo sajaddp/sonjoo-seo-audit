@@ -58,7 +58,7 @@ If **Open Anyway** is unavailable for an unverified developer or notarization al
 
 A regular audit works without Chromium. For rendered-page checks and lab measurements, install Chromium or Chrome. If Doctor cannot find it, set `SONJOO_CHROMIUM` to the full path of the executable before starting Sonjoo. In PowerShell, set it with `$env:SONJOO_CHROMIUM = 'C:\path\to\chrome.exe'`. Run Doctor again to check the path.
 
-Run an audit with `--render` or enable **Render with Chromium** in the dashboard when you need rendered content and lab measurements. See [what an unmeasured rule means](../../guides/reports-and-coverage/#why-was-a-rule-not-measured).
+Audits request rendered content and lab measurements by default. If Chromium is unavailable, HTTP checks still run and browser measurements are unavailable. Use `--no-render` or clear **Render with Chromium** for HTTP-only checks. See [what an unmeasured rule means](../../guides/reports-and-coverage/#why-was-a-rule-not-measured).
 
 ## Open the dashboard
 

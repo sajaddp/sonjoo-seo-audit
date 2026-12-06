@@ -373,16 +373,20 @@ fn collect_pages_impl(
     context.now = Some(started_at);
     context.collect_tls = true;
     progress(json!({"activity":"Checking robots.txt…"}));
-    let robots = context.fetch_url(url.join("/robots.txt")?.as_str()).ok();
+    let effective = context.document_url().into_owned();
+    let robots = context
+        .fetch_url(effective.join("/robots.txt")?.as_str())
+        .ok();
     context.robots_response_status = robots.as_ref().map(|page| page.status);
     context.robots_txt = robots.filter(|p| p.status == 200).map(|p| p.html);
     aborted(&cancel)?;
     progress(json!({"activity":"Checking sitemap…"}));
-    let sitemap = crate::sitemap::fetch_sitemap(
+    let mut sitemap = crate::sitemap::fetch_sitemap(
         &context.fetcher,
-        url.as_str(),
+        effective.as_str(),
         context.robots_txt.as_deref(),
     )?;
+    crate::sitemap::note_robots_status(&mut sitemap, context.robots_response_status);
     let sitemap = crate::sitemap::share_inventory(sitemap);
     crate::sitemap::apply_inventory(&mut context, &sitemap);
     Ok((
@@ -779,12 +783,36 @@ fn analyze_contexts_with_rows(
             }
         }
         if let Some(first) = site.first_mut() {
+            let filters =
+                crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]);
+            first["linkedGraphIncomplete"] = json!(
+                list_mode
+                    || !filters.include.is_empty()
+                    || !filters.exclude.is_empty()
+                    || failures > 0
+                    || crawl_report["stoppedByDeadline"] == true
+                    || crawl_report["notFetched"]
+                        .as_array()
+                        .is_some_and(|urls| !urls.is_empty())
+                    || crawl_report["discovery"]["depthLimited"]
+                        .as_u64()
+                        .unwrap_or(0)
+                        > 0
+                    || crawl_report["discovery"]["javascript"]["pagesUnmeasured"]
+                        .as_u64()
+                        .unwrap_or(0)
+                        > 0
+                    || crawl_snapshot
+                        .as_ref()
+                        .and_then(|snapshot| snapshot["_frontier"].as_array())
+                        .is_some_and(|urls| !urls.is_empty())
+            );
             first["linkedGraphEntry"] = if list_mode {
                 Value::Null
             } else {
                 json!(crate::url_filter::UrlFilter::normalize_with_options(
                     url.as_str(),
-                    &crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]),
+                    &filters,
                 ))
             };
         }
@@ -824,6 +852,7 @@ fn analyze_contexts_with_rows(
             );
             // Only the current page needs the rule selection during evaluation.
             page.active_rule_ids = active_ids.take();
+            page.expects_rendered_document = opts.measure_cwv;
             let mut rows = run_rules(
                 page,
                 opts,
@@ -982,14 +1011,23 @@ fn analyze_contexts_with_rows(
     }
     scoring.publish(&mut result);
     for index in 0..pages.len() {
-        let complete = pages.with_context(index, |page| {
-            page.sitemap_inventory
-                .as_deref()?
-                .get("complete")?
-                .as_bool()
+        let evidence = pages.with_context(index, |page| {
+            let inventory = page.sitemap_inventory.as_deref()?;
+            let gaps = inventory["gaps"].as_array().filter(|gaps| {
+                !gaps.is_empty()
+                    && !(gaps.len() == 1
+                        && crate::sitemap::sitemap_absent(&gaps[0])
+                        && page.robots_txt.as_deref().is_none_or(|body| {
+                            crate::sitemap::parse_sitemap_declarations(body).is_empty()
+                        }))
+            });
+            Some((inventory["complete"].as_bool()?, gaps.cloned()))
         })?;
-        if let Some(complete) = complete {
+        if let Some((complete, gaps)) = evidence {
             result["coverage"]["sitemapComplete"] = json!(complete);
+            if let Some(gaps) = gaps {
+                result["coverage"]["sitemapGaps"] = Value::Array(gaps);
+            }
             break;
         }
     }

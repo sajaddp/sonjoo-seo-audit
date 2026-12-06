@@ -29,7 +29,7 @@ export async function loadCrawlProfiles(url) {
 
 export const profileLabel = (profile) => profile.isDefault ? `${profile.name} (site default)` : profile.name;
 export const profileScope = (options = {}) => options.urlList ? 'list' : options.crawl === true ? 'crawl' : 'single';
-export const profileRendering = (options = {}) => options.measureCwv ?? Boolean(options.mobile || options.simulateInteraction);
+export const profileRendering = (options = {}, fallback = false) => options.measureCwv ?? Boolean(options.mobile || options.simulateInteraction || fallback);
 
 const field = (label, input, hint) => el('label', { class: 'field profile-field' },
   el('span', { class: 'label' }, label), input, hint && el('small', { class: 'muted' }, hint));
@@ -186,7 +186,7 @@ export function auditConfigurationFields(config = {}, selected = [], { temporary
   };
 }
 
-function profileEditor(site, profile, onSave, onCancel) {
+function profileEditor(site, profile, defaults, onSave, onCancel) {
   const current = profile?.options ?? {};
   const config = profile?.config ?? {};
   const crawler = config.crawler ?? {};
@@ -198,8 +198,8 @@ function profileEditor(site, profile, onSave, onCancel) {
   const list = el('textarea', { rows: 4, spellcheck: 'false' }, current.urlList ?? '');
   const listLabel = field('URLs, one per line', list, 'Every URL must use the same scheme, host, and port as the profile.');
   const preferred = checkbox('Use as the site default', profile?.isDefault ?? false);
-  const rendering = checkbox('Render with Chromium', profileRendering(current));
-  const sitemaps = checkbox('Discover URLs from XML sitemaps', current.discoverSitemaps === true);
+  const rendering = checkbox('Render with Chromium', profileRendering(current, defaults.measureCwv));
+  const sitemaps = checkbox('Discover URLs from XML sitemaps', current.discoverSitemaps ?? defaults.discoverSitemaps);
   const mobile = checkbox('Mobile parity', current.mobile === true);
   const interaction = checkbox('Simulate interaction', current.simulateInteraction === true);
   const staging = checkbox('Staging mode', current.staging === true);
@@ -207,7 +207,7 @@ function profileEditor(site, profile, onSave, onCancel) {
   const external = checkbox('Check external links', config.external_links?.enabled !== false);
 
   const numeric = (min, max, value = '') => el('input', { type: 'number', min, max, step: 1, inputmode: 'numeric', value });
-  const maxPages = numeric(1, 1000, current.maxPages ?? 10);
+  const maxPages = numeric(1, 1000, current.maxPages ?? defaults.maxPages);
   const maxDepth = numeric(0, 10000, current.maxDepth ?? '');
   const depthField = field('Crawl depth limit', maxDepth,
     '0 collects only starting URLs. Sitemaps can supply more starting URLs. Leave blank to inherit the configured limit.');
@@ -334,6 +334,7 @@ export function renderCrawlProfiles(initialUrl = '') {
   let serial = 0;
   let site;
   let profiles = [];
+  let defaults;
 
   function display(focus = false) {
     const create = action('New crawl profile', () => edit());
@@ -341,7 +342,7 @@ export function renderCrawlProfiles(initialUrl = '') {
     const rows = profiles.map((profile) => {
       const scope = { list: 'URL list', single: 'Single page', crawl: 'Website crawl' }[profileScope(profile.options)];
       const count = profile.config?.custom?.extract?.length ?? 0;
-      const collection = profileRendering(profile.options) ? 'Chromium' : 'HTTP responses';
+      const collection = profileRendering(profile.options, defaults.measureCwv) ? 'Chromium' : 'HTTP responses';
       const editButton = action('Edit', () => edit(profile));
       editButton.setAttribute('aria-label', `Edit ${profile.name}`);
       const use = el('a', { class: 'button', href: '/run?' + new URLSearchParams({ url: profile.url, profileId: profile.id }),
@@ -359,7 +360,7 @@ export function renderCrawlProfiles(initialUrl = '') {
 
   function edit(profile) {
     const cancel = () => display(true);
-    const form = profileEditor(site, profile, async () => {
+    const form = profileEditor(site, profile, defaults, async () => {
       status.textContent = 'Crawl profile saved.';
       await load(site, true, true);
     }, cancel);
@@ -380,6 +381,7 @@ export function renderCrawlProfiles(initialUrl = '') {
     if (!keepStatus) status.textContent = 'Loading crawl profiles…';
     content.setAttribute('aria-busy', 'true');
     try {
+      defaults ??= (await getInfo()).auditDefaults;
       const records = await loadCrawlProfiles(selected);
       if (token !== serial) return;
       site = selected;

@@ -515,6 +515,18 @@
           },
           "weight": 0,
           "reason": "not-applicable"
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/page",
+            "path": "/page"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         }
       }
     },
@@ -1055,6 +1067,18 @@
             "isAbsolute": true,
             "source": "html"
           }
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/page",
+            "path": "/page"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         }
       }
     },
@@ -1665,6 +1689,18 @@
             "impact": "Conflicting canonical URLs may cause search engines to ignore the canonical instruction entirely",
             "recommendation": "Keep a single <link rel=\"canonical\"> element pointing at the correct URL"
           }
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/Page",
+            "path": "/Page"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         }
       }
     },
@@ -2245,6 +2281,30 @@
           },
           "weight": 0,
           "reason": "not-applicable"
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/page",
+            "path": "/page"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
+        },
+        "core-title-length": {
+          "ruleId": "core-title-length",
+          "status": "warn",
+          "message": "Title is too short (20 characters). Recommended: 30-60 characters",
+          "score": 50,
+          "details": {
+            "length": 20,
+            "minLength": 30,
+            "maxLength": 60,
+            "title": "🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀🦀"
+          }
         }
       }
     },
@@ -2820,6 +2880,18 @@
           },
           "weight": 0,
           "reason": "not-applicable"
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/a//a_A?sid=abc&x=1&x=2",
+            "path": "/a//a_A"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         }
       }
     },
@@ -3385,6 +3457,18 @@
           },
           "weight": 0,
           "reason": "not-applicable"
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/search?q=rust&utm_source=mail&fbclid=test&a=1&b=2&c=3&d=4",
+            "path": "/search"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         }
       }
     },
@@ -3936,6 +4020,36 @@
           },
           "weight": 0,
           "reason": "not-applicable"
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/%D8%B3%D9%84%D8%A7%D9%85%20world",
+            "path": "/%D8%B3%D9%84%D8%A7%D9%85%20world"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
+        },
+        "url-non-ascii": {
+          "ruleId": "url-non-ascii",
+          "status": "pass",
+          "message": "URL path contains valid percent-encoded Unicode",
+          "score": 100,
+          "details": {
+            "url": "https://example.com/%D8%B3%D9%84%D8%A7%D9%85%20world",
+            "path": "/%D8%B3%D9%84%D8%A7%D9%85%20world",
+            "decodedPath": "/سلام world",
+            "nonAsciiCharacters": [
+              "س",
+              "ل",
+              "ا",
+              "م"
+            ],
+            "nonAsciiCount": 4
+          }
         }
       }
     },
@@ -4459,6 +4573,18 @@
           },
           "weight": 0,
           "reason": "not-applicable"
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/the-best-of-the-world-and-all-of-the-time",
+            "path": "/the-best-of-the-world-and-all-of-the-time"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         }
       }
     },
@@ -5006,6 +5132,18 @@
           },
           "weight": 0,
           "reason": "not-applicable"
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/index.php?p=123",
+            "path": "/index.php"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         }
       }
     },
@@ -5591,6 +5729,18 @@
           },
           "weight": 0,
           "reason": "not-applicable"
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/page",
+            "path": "/page"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         }
       }
     },
@@ -6139,6 +6289,18 @@
           },
           "weight": 0,
           "reason": "not-applicable"
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/page",
+            "path": "/page"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         }
       }
     },
@@ -6693,6 +6855,18 @@
           },
           "weight": 0,
           "reason": "not-applicable"
+        },
+        "url-stop-words": {
+          "ruleId": "url-stop-words",
+          "status": "not-measured",
+          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "score": 50,
+          "details": {
+            "url": "https://example.com/page",
+            "path": "/page"
+          },
+          "weight": 0,
+          "reason": "could-not-verify"
         }
       }
     }

@@ -154,6 +154,8 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
             url: server.url("/"),
             crawl: true,
             max_pages: 10,
+            measure_cwv: false,
+            discover_sitemaps: Some(false),
             concurrency: 1,
             ..Default::default()
         },
@@ -362,7 +364,11 @@ fn one_site_criteria_keep_their_weight_when_page_count_grows() {
     };
     let one = analyze(&entry, documents(1), false, &config);
     let nine = analyze(&entry, documents(9), false, &config);
-    assert!(server.count("/robots.txt") > 0);
+    assert_eq!(
+        server.count("/robots.txt"),
+        0,
+        "reuse captured robots policy"
+    );
     for report in [&one, &nine] {
         // Document type is weight 7 and robots syntax is weight 3.
         near(&category(report, "technical")["scoreExact"], 70.0);
