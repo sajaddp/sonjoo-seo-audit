@@ -154,6 +154,8 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
             url: server.url("/"),
             crawl: true,
             max_pages: 10,
+            measure_cwv: false,
+            discover_sitemaps: Some(false),
             concurrency: 1,
             ..Default::default()
         },

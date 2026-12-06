@@ -71,13 +71,14 @@ Run `sonjoo config show --json` from an empty project with an empty `SONJOO_HOME
 | Setting | Built-in value | What it controls |
 | --- | --- | --- |
 | `project.name`, `project.domains` | Empty | Optional project label and domain list. Use `crawler.include` and `crawler.exclude` to constrain discovery. |
-| `crawler.max_pages` | `10` | Linked-page budget. TOML accepts 1–10,000. The `audit --max-pages` flag accepts 1–1,000, and the `crawl --max-pages` flag accepts 1–10,000. |
+| `crawler.max_pages` | `50` | Linked-page budget. TOML accepts 1–10,000. The `audit --max-pages` flag accepts 1–1,000, and the `crawl --max-pages` flag accepts 1–10,000. |
 | `crawler.max_depth` | Unset | Optional link-following limit, from 0 to 10,000. Applies to linked crawls. The page budget still applies. |
 | `crawler.concurrency`, `crawler.per_host_concurrency` | `3`, `2` | Global and per-host crawl concurrency limits. Accepted ranges are 1–20 and 1–5. |
 | `crawler.delay_ms`, `crawler.per_host_delay_ms` | `100`, `200` | Global and per-host crawl pacing in milliseconds. Each accepts 0–60,000. |
 | `crawler.timeout_ms` | `30000` | Request timeout in milliseconds. TOML accepts 1,000–300,000. The `audit --timeout` flag accepts 1,000–120,000. |
 | `crawler.max_duration_s` | `0` | Enables a collection time budget when positive for `audit --crawl` or `crawl`. Set whole seconds up to 86,400. `0` leaves the CLI crawl unbounded by time. MCP applies its own fallback. |
-| `crawler.discover_sitemaps` | `false` | Queue eligible URLs from XML sitemaps in linked website crawls. The CLI flag `--discover-sitemaps` also enables it. |
+| `crawler.discover_sitemaps` | `true` | Queue eligible XML sitemap URLs in linked crawls. Override with `--discover-sitemaps` or `--no-discover-sitemaps`. |
+| `crawler.render` | `true` | Request Chromium rendering and browser evidence. Override with `--render` or `--no-render`. |
 | `crawler.max_retry_after_ms` | `120000` | Maximum accepted `Retry-After` wait for the crawl, in milliseconds. Accepted range is 0–600,000. |
 | `crawler.include`, `crawler.exclude` | Empty lists | Match newly discovered paths. An exclusion wins when both match. |
 | `crawler.allow_query_params`, `crawler.drop_query_prefixes` | Empty allowlist, tracking prefixes `utm_`, `gclid`, `fbclid`, `mc_`, `_ga` | Choose which query parameters are retained during crawl URL normalization. An explicit allowlist takes precedence. |

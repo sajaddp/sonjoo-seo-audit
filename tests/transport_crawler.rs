@@ -313,6 +313,7 @@ fn capped_sitemap_discovery_keeps_its_frontier_and_sources_across_journal_resume
         crawl: true,
         discover_sitemaps: Some(true),
         max_pages: 1,
+        measure_cwv: false,
         ..Default::default()
     };
     let directory = tempfile::tempdir().unwrap();
@@ -406,6 +407,7 @@ fn deadline_during_sitemap_discovery_keeps_historical_sources_across_repeated_re
         crawl: true,
         discover_sitemaps: Some(true),
         max_duration: Some(1),
+        measure_cwv: false,
         ..Default::default()
     };
     let directory = tempfile::tempdir().unwrap();
@@ -902,6 +904,8 @@ fn canonical_checks_use_observed_http_evidence_without_an_html_body() {
                 url: entry.clone(),
                 crawl: true,
                 max_pages: 2,
+                discover_sitemaps: Some(false),
+                measure_cwv: false,
                 save: false,
                 ..Default::default()
             },
@@ -1006,6 +1010,7 @@ fn noindex_scope_resets_between_http_header_fields_and_survives_replay() {
     ] {
         let options = engine::AuditOptions {
             url: site.url(route),
+            measure_cwv: false,
             save: false,
             ..Default::default()
         };
@@ -1017,6 +1022,8 @@ fn noindex_scope_resets_between_http_header_fields_and_survives_replay() {
         url: site.url("/"),
         crawl: true,
         max_pages: 1,
+        discover_sitemaps: Some(false),
+        measure_cwv: false,
         save: false,
         ..Default::default()
     };
@@ -1050,6 +1057,8 @@ fn audit_reports_live_crawl_counts_and_retry_events_separately() {
             url: site.url("/"),
             crawl: true,
             max_pages: 2,
+            discover_sitemaps: Some(false),
+            measure_cwv: false,
             categories: vec!["core".into()],
             ..Default::default()
         },
@@ -1093,6 +1102,7 @@ fn list_audits_measure_only_successful_html_and_keep_excluded_urls_in_the_invent
                 crawl: true,
                 max_pages: seeds.len(),
                 seed_urls: seeds,
+                measure_cwv: false,
                 categories: vec!["core".into()],
                 ..Default::default()
             },
@@ -1919,6 +1929,7 @@ fn selected_rules_do_not_issue_disabled_network_probes() {
         let options = AuditOptions {
             url: server.url("/"),
             timeout: 1000,
+            measure_cwv: false,
             save: false,
             ..Default::default()
         };
@@ -1971,6 +1982,7 @@ fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_reques
     let options = AuditOptions {
         url: server.url("/"),
         timeout: 1000,
+        measure_cwv: false,
         save: false,
         ..Default::default()
     };
@@ -2041,6 +2053,8 @@ fn fractional_timeout_keeps_robots_protection_and_capacity_rounding() {
         max_pages: 2,
         concurrency: 2,
         timeout: 1000,
+        discover_sitemaps: Some(false),
+        measure_cwv: false,
         save: false,
         ..Default::default()
     };
@@ -2153,6 +2167,8 @@ fn interrupted_large_crawl_resumes_without_refetching_completed_pages() {
         crawl: true,
         max_pages: PAGE_COUNT,
         concurrency: 3,
+        discover_sitemaps: Some(false),
+        measure_cwv: false,
         ..Default::default()
     };
     let settings = config::merge_configs(

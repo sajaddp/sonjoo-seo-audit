@@ -1,4 +1,5 @@
 use crate::{
+    config,
     context::{validate_url, Context, Fetcher},
     rules,
 };
@@ -186,6 +187,7 @@ pub struct AuditOptions {
     pub max_pages: usize,
     pub concurrency: usize,
     pub timeout: u64,
+    #[serde(default)]
     pub measure_cwv: bool,
     pub mobile: bool,
     pub simulate_interaction: bool,
@@ -205,10 +207,10 @@ impl Default for AuditOptions {
             invalid_seeds: vec![],
             crawl: false,
             discover_sitemaps: None,
-            max_pages: 10,
+            max_pages: crate::config::DEFAULT_AUDIT_MAX_PAGES,
             concurrency: 3,
             timeout: 30000,
-            measure_cwv: false,
+            measure_cwv: crate::config::DEFAULT_AUDIT_RENDER,
             mobile: false,
             simulate_interaction: false,
             categories: vec![],
@@ -221,6 +223,24 @@ impl Default for AuditOptions {
     }
 }
 impl AuditOptions {
+    /// Build fresh audit options using the effective project configuration.
+    pub fn from_config(url: String, config: &Value) -> Self {
+        Self {
+            url,
+            max_pages: config["crawler"]["max_pages"]
+                .as_f64()
+                .unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES as f64)
+                .ceil() as usize,
+            concurrency: config["crawler"]["concurrency"]
+                .as_f64()
+                .unwrap_or(3.)
+                .ceil() as usize,
+            timeout: config["crawler"]["timeout_ms"].as_f64().unwrap_or(30000.) as u64,
+            save: config["output"]["save"] != false,
+            measure_cwv: config::audit_render(config),
+            ..Default::default()
+        }
+    }
     pub fn validate(&self) -> Result<()> {
         validate_url(&self.url)?;
         if self.discover_sitemaps == Some(true) && (!self.crawl || !self.seed_urls.is_empty()) {
@@ -298,13 +318,14 @@ impl AuditOptions {
 }
 #[cfg(test)]
 #[test]
-fn sitemap_discovery_is_opt_in_for_linked_crawls_and_overrides_project_defaults() {
+fn sitemap_discovery_defaults_on_for_linked_crawls_and_respects_overrides() {
     let mut options = AuditOptions {
         url: "https://example.com/".into(),
         crawl: true,
         ..Default::default()
     };
-    assert!(!options.sitemap_discovery_enabled(&crate::config::default_config()));
+    assert!(options.sitemap_discovery_enabled(&crate::config::default_config()));
+    assert!(!options.sitemap_discovery_enabled(&json!({"crawler":{"discover_sitemaps":false}})));
     let config = json!({"crawler":{"discover_sitemaps":true}});
     assert!(options.sitemap_discovery_enabled(&config));
     options.discover_sitemaps = Some(false);

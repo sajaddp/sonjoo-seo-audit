@@ -20,11 +20,11 @@
         },
         "discoverSitemaps": {
           "type": "boolean",
-          "description": "Discover additional crawl URLs from XML sitemaps. Requires crawl: true to enable. Defaults to crawler.discover_sitemaps."
+          "description": "Discover additional crawl URLs from XML sitemaps. Requires crawl: true to enable. Defaults to crawler.discover_sitemaps (enabled unless configured otherwise). Set false to disable."
         },
         "maxPages": {
           "type": "integer",
-          "description": "Crawl page limit. Defaults to the configured crawler.max_pages and is clamped to 1\u20131,000."
+          "description": "Crawl page limit. Defaults to the configured crawler.max_pages (50 by default) and is clamped to 1\u20131,000."
         },
         "maxDepth": {
           "type": "integer",
@@ -34,7 +34,7 @@
         },
         "render": {
           "type": "boolean",
-          "description": "Render with Chromium and discover JavaScript links during crawls when the server permits private destinations."
+          "description": "Render with Chromium and discover JavaScript links during crawls. Defaults to crawler.render (enabled) where the server permits rendering. Set false for HTTP-only collection."
         },
         "categories": {
           "type": "array",

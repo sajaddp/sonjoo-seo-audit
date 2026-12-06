@@ -191,7 +191,7 @@ def main():
                 path = output / f"{name}.json"
                 path.unlink(missing_ok=True)
                 code, document = run_tool(
-                    [str(binary), "audit", url, "--format", "json", "--no-save",
+                    [str(binary), "audit", url, "--format", "json", "--no-save", "--no-render",
                      "--fail-under", "0", "--config", str(config), "-o", str(path)],
                     temporary, environment, path,
                 )

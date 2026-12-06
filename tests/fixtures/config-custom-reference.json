@@ -6,7 +6,9 @@
       "domains": []
     },
     "crawler": {
-      "max_pages": 10,
+      "max_pages": 50,
+      "discover_sitemaps": true,
+      "render": true,
       "delay_ms": 100,
       "timeout_ms": 30000,
       "concurrency": 3,

@@ -32,7 +32,7 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
             f'disable = {json.dumps(list(disable))}\n', encoding='utf-8',
         )
         output = cli([
-            'audit', url, '--config', str(config), '--no-save', '--timeout', '5000', '--fail-under', '0',
+            'audit', url, '--no-render', '--config', str(config), '--no-save', '--timeout', '5000', '--fail-under', '0',
             '--format', fmt,
         ]).stdout
         return json.loads(output) if fmt == 'json' else output
@@ -93,10 +93,10 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert f'{catalog_size} catalog rules · 2 selected · 1 measured results' in html
 
     live = json.loads(cli([
-        'audit', defect, '--crawl', '--max-pages', '1', '--config', str(config),
+        'audit', defect, '--crawl', '--no-render', '--no-discover-sitemaps', '--max-pages', '1', '--config', str(config),
         '--no-save', '--fail-under', '0', '--format', 'json',
     ]).stdout)
-    cli(['crawl', defect, '--max-pages', '1'])
+    cli(['crawl', defect, '--max-pages', '1', '--no-render', '--no-discover-sitemaps'])
     replayed = json.loads(cli([
         'analyze', '--latest', '--json', '--config', str(config), '--no-save', '--fail-under', '0',
     ]).stdout)
@@ -117,7 +117,7 @@ def verify_discovery_cli(cli, workdir, target):
         encoding='utf-8',
     )
     run = cli([
-        'audit', target, '--crawl', '--categories', 'core', '--config', str(profile),
+        'audit', target, '--crawl', '--no-render', '--categories', 'core', '--config', str(profile),
         '--no-save', '--fail-under', '0', '--format', 'json',
     ])
     configured = json.loads(run.stdout)

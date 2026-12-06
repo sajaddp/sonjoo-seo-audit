@@ -20,7 +20,7 @@ Use [`--format` and `--output`](../../cli/exports/) for console text, JSON, HTML
 
 ## Choose crawl limits and browser settings
 
-An audit crawl defaults to 10 pages, 3 concurrent fetches, and a 30-second request timeout. `audit --max-pages` accepts 1–1,000. A project setting or the standalone `crawl --max-pages` can allow up to 10,000. `audit --max-duration` accepts 1–86,400 seconds for crawl collection. Without a positive setting or an explicit duration flag, a CLI crawl audit has no overall collection deadline. For `audit`, `--concurrency` accepts 1–20 and `--timeout` accepts 1,000–120,000 milliseconds. The project `crawler.timeout_ms` can accept up to 300,000 milliseconds.
+An audit crawl defaults to 50 pages, 3 concurrent fetches, and a 30-second request timeout. `audit --max-pages` accepts 1–1,000. A project setting or the standalone `crawl --max-pages` can allow up to 10,000. `audit --max-duration` accepts 1–86,400 seconds for crawl collection. Without a positive setting or an explicit duration flag, a CLI crawl audit has no overall collection deadline. For `audit`, `--concurrency` accepts 1–20 and `--timeout` accepts 1,000–120,000 milliseconds. The project `crawler.timeout_ms` can accept up to 300,000 milliseconds.
 
 Use `--render` or `--cwv` for browser evidence. `--mobile` and `--simulate-interaction` also enable rendering and apply their specialized profiles to single-page audits. Browser checks require an installed compatible Chromium or Chrome executable. [Audit and crawl modes](../../guides/audit-and-crawl/) · [Enable browser measurements](../../start/install/#enable-browser-measurements)
 

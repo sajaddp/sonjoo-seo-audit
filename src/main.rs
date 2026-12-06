@@ -80,6 +80,9 @@ struct AuditArgs {
     /// Discover additional crawl URLs from XML sitemaps.
     #[arg(long, requires = "crawl")]
     discover_sitemaps: bool,
+    /// Disable sitemap-driven URL discovery.
+    #[arg(long, requires = "crawl", conflicts_with = "discover_sitemaps")]
+    no_discover_sitemaps: bool,
     #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
     max_pages: Option<u16>,
     /// Limit linked crawl scheduling depth (zero schedules only seeds).
@@ -94,6 +97,9 @@ struct AuditArgs {
     /// Render with Chromium and discover JavaScript links during crawls.
     #[arg(long)]
     render: bool,
+    /// Audit HTTP responses without Chromium.
+    #[arg(long, conflicts_with_all = ["render", "cwv", "mobile", "simulate_interaction"])]
+    no_render: bool,
     #[arg(long)]
     mobile: bool,
     #[arg(long)]
@@ -169,9 +175,15 @@ enum Commands {
         /// Discover additional crawl URLs from XML sitemaps.
         #[arg(long, conflicts_with = "resume")]
         discover_sitemaps: bool,
+        /// Disable sitemap-driven URL discovery.
+        #[arg(long, conflicts_with_all = ["resume", "discover_sitemaps"])]
+        no_discover_sitemaps: bool,
         /// Render with Chromium to discover JavaScript links.
         #[arg(long, conflicts_with = "resume")]
         render: bool,
+        /// Collect HTTP responses without Chromium.
+        #[arg(long, conflicts_with_all = ["resume", "render"])]
+        no_render: bool,
         #[arg(long)]
         output: Option<PathBuf>,
         #[arg(short = 'v', long)]
@@ -223,6 +235,12 @@ enum Commands {
         /// Discover additional crawl URLs from XML sitemaps.
         #[arg(long, requires_all = ["audit", "crawl"])]
         discover_sitemaps: bool,
+        /// Disable sitemap-driven URL discovery.
+        #[arg(long, requires_all = ["audit", "crawl"], conflicts_with = "discover_sitemaps")]
+        no_discover_sitemaps: bool,
+        /// Audit HTTP responses without Chromium.
+        #[arg(long, requires = "audit", conflicts_with_all = ["cwv", "mobile", "simulate_interaction"])]
+        no_render: bool,
         #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
         max_pages: Option<u16>,
         /// Limit linked crawl scheduling depth (zero schedules only seeds).
@@ -366,22 +384,10 @@ fn loaded(path: Option<&Path>, cli: &Value, cats: &[String]) -> Result<config::L
     }
     Ok(loaded)
 }
-fn audit_options(url: String, config: &Value) -> AuditOptions {
-    AuditOptions {
-        url,
-        max_pages: config["crawler"]["max_pages"]
-            .as_f64()
-            .unwrap_or(10.)
-            .ceil() as usize,
-        concurrency: config["crawler"]["concurrency"]
-            .as_f64()
-            .unwrap_or(3.)
-            .ceil() as usize,
-        timeout: config["crawler"]["timeout_ms"].as_f64().unwrap_or(30000.) as u64,
-        save: config["output"]["save"] != false,
-        ..Default::default()
-    }
+fn sitemap_override(enable: bool, disable: bool) -> Option<bool> {
+    (enable || disable).then_some(enable)
 }
+
 fn resolve_browser_render(
     cwv: bool,
     render: bool,
@@ -677,13 +683,17 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let loaded = loaded(a.config.as_deref(), &overrides, &cats)?;
             let config_path = loaded.config_path;
             let mut config = loaded.config;
-            let mut opts = audit_options(a.url, &config);
+            let mut opts = AuditOptions::from_config(a.url, &config);
             opts.question = a.question.map(|q| q.trim().to_owned());
             opts.crawl = a.crawl;
-            opts.discover_sitemaps = a.discover_sitemaps.then_some(true);
+            opts.discover_sitemaps = sitemap_override(a.discover_sitemaps, a.no_discover_sitemaps);
             opts.categories = cats;
-            let (measure, mobile, simulate) =
-                resolve_browser_render(a.cwv, a.render, a.mobile, a.simulate_interaction);
+            let (measure, mobile, simulate) = resolve_browser_render(
+                a.cwv,
+                a.render || (!a.no_render && opts.measure_cwv),
+                a.mobile,
+                a.simulate_interaction,
+            );
             opts.measure_cwv = measure;
             opts.mobile = mobile;
             opts.simulate_interaction = simulate;
@@ -867,7 +877,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             max_pages,
             max_depth,
             discover_sitemaps,
+            no_discover_sitemaps,
             render,
+            no_render,
             output,
             verbose,
         } => {
@@ -897,10 +909,10 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 }
                 let config = loaded(None, &overrides, &[])?.config;
                 let url = sonjoo::context::validate_url(&url.expect("URL required by CLI"))?;
-                let mut opts = audit_options(url.into(), &config);
+                let mut opts = AuditOptions::from_config(url.into(), &config);
                 opts.crawl = true;
-                opts.discover_sitemaps = discover_sitemaps.then_some(true);
-                opts.measure_cwv = render;
+                opts.discover_sitemaps = sitemap_override(discover_sitemaps, no_discover_sitemaps);
+                opts.measure_cwv = render || (!no_render && opts.measure_cwv);
                 opts.validate()?;
                 let journal = crawl_store::CrawlJournal::create(output, &opts, &config)?;
                 (journal, opts, config)
@@ -1082,6 +1094,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             audit,
             crawl,
             discover_sitemaps,
+            no_discover_sitemaps,
+            no_render,
             max_pages,
             max_depth,
             cwv,
@@ -1101,13 +1115,19 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 bail!("Audit options require --audit <url>")
             }
             let initial = audit.map(|url| {
-                let (measure_cwv, mobile, simulate_interaction) =
-                    resolve_browser_render(cwv, false, mobile, simulate_interaction);
+                let (measure_cwv, mobile, simulate_interaction) = resolve_browser_render(
+                    cwv,
+                    !no_render && AuditOptions::default().measure_cwv,
+                    mobile,
+                    simulate_interaction,
+                );
                 AuditOptions {
                     url,
                     crawl,
-                    discover_sitemaps: discover_sitemaps.then_some(true),
-                    max_pages: max_pages.unwrap_or(10) as usize,
+                    discover_sitemaps: sitemap_override(discover_sitemaps, no_discover_sitemaps),
+                    max_pages: max_pages
+                        .map(usize::from)
+                        .unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES),
                     measure_cwv,
                     categories: cats,
                     mobile,
@@ -2221,16 +2241,59 @@ mod interface_tests {
                 ..
             }
         ));
-        for flag in ["--discover-sitemaps", "--render"] {
+        for flag in [
+            "--discover-sitemaps",
+            "--no-discover-sitemaps",
+            "--render",
+            "--no-render",
+        ] {
             assert!(
                 Cli::try_parse_from(["sonjoo", "crawl", "--resume", "saved-id", flag]).is_err()
             );
         }
     }
     #[test]
+    fn fresh_audit_defaults_and_static_override() {
+        let config = config::default_config();
+        let opts = AuditOptions::from_config("https://example.com/".into(), &config);
+        assert_eq!(opts.max_pages, 50);
+        assert!(opts.measure_cwv);
+        let Cli {
+            command: Commands::Audit(a),
+        } = Cli::try_parse_from([
+            "sonjoo",
+            "audit",
+            "https://example.com/",
+            "--crawl",
+            "--no-render",
+            "--no-discover-sitemaps",
+        ])
+        .unwrap()
+        else {
+            panic!("audit")
+        };
+        assert_eq!(
+            sitemap_override(a.discover_sitemaps, a.no_discover_sitemaps),
+            Some(false)
+        );
+        assert_eq!(
+            resolve_browser_render(
+                a.cwv,
+                a.render || (!a.no_render && opts.measure_cwv),
+                a.mobile,
+                a.simulate_interaction
+            ),
+            (false, false, false)
+        );
+        let config = json!({"crawler":{"render":false,"max_pages":7}});
+        let opts = AuditOptions::from_config("https://example.com/".into(), &config);
+        assert_eq!(opts.max_pages, 7);
+        assert!(!opts.measure_cwv);
+    }
+    #[test]
     fn fractional_config_capacities() {
         let config = json!({"crawler":{"max_pages":1.5,"concurrency":1.5,"timeout_ms":1000.5},"output":{"save":false}});
-        let opts = audit_options("https://example.com/".into(), &config);
+        let opts = AuditOptions::from_config("https://example.com/".into(), &config);
         assert_eq!(
             (opts.max_pages, opts.concurrency, opts.timeout),
             (2, 2, 1000)

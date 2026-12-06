@@ -59,8 +59,12 @@ try {
   await main.getByRole('radio', { name: 'URL list', exact: true }).check();
   assert.equal(await sitemaps.isVisible(), false, 'Imported URLs keep explicit list scope');
   await main.getByRole('radio', { name: 'Website crawl', exact: true }).check();
-  assert.equal(await sitemaps.isChecked(), false);
-  assert.equal(await render.isChecked(), false);
+  await page.waitForFunction(() => document.getElementById('audit-page-limit')?.value === '50');
+  assert.equal(await limit.inputValue(), '50');
+  assert.equal(await sitemaps.isChecked(), true);
+  assert.equal(await render.isChecked(), true);
+  await sitemaps.uncheck();
+  await render.uncheck();
   await limit.fill('10');
   const baseline = await submit({ enabled: false, pageLimit: 10 });
   assert.deepEqual(baseline.result.coverage.pages.sort(), [target, staticUrl].sort());

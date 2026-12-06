@@ -11,7 +11,7 @@ Use `sonjoo audit` to collect findings immediately. Add `--crawl` to follow inte
 | Inspect a bounded set of linked pages | `sonjoo audit <url> --crawl --max-pages 50` | Crawl findings, URL evidence, and page and rule coverage |
 | Resume fetching or reevaluate a snapshot | `sonjoo crawl <url> --max-pages 2000`, then `sonjoo analyze <crawl-id>` | Stored crawl and a report you can regenerate |
 
-The `--max-pages` flag accepts up to 1,000 pages with `audit --crawl` and up to 10,000 pages with `crawl`. Both read `crawler.max_pages` when the flag is omitted. That setting defaults to 10 and accepts up to 10,000. The dashboard also supports auditing a fixed URL list. See [MCP crawl limits](../../ai/mcp/#bound-a-crawl) when running through an agent.
+The `--max-pages` flag accepts up to 1,000 pages with `audit --crawl` and up to 10,000 pages with `crawl`. Both read `crawler.max_pages` when the flag is omitted. That setting defaults to 50 and accepts up to 10,000. The dashboard also supports auditing a fixed URL list. See [MCP crawl limits](../../ai/mcp/#bound-a-crawl) when running through an agent.
 
 ## Run a bounded crawl
 
