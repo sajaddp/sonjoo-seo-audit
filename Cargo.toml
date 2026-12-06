@@ -1,6 +1,6 @@
 [package]
 name = "sonjoo"
-version = "1.4.0"
+version = "1.5.0"
 edition = "2021"
 description = "Local website audits for technical SEO, trust evidence, and AI search signals"
 license = "MIT"
