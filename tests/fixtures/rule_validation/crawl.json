@@ -1492,7 +1492,7 @@
         "warn"
       ],
       "review": {
-        "content_digest": "bd9fc7a764dce0bbcd7626e58688fbb6d6a2589d25564301f9e4a0d327b71143",
+        "content_digest": "2ecf371b75d3caec8f6c0b6eed8b63d8d8f1e0ae76c329ba7f730e536d5b0091",
         "reviewer": "Static implementation review",
         "date": "2026-12-06",
         "note": "Reviewed date syntax, optional presence and shared-date treatment against the protocol. Shared dates remain in the evidence without a warning.",
@@ -1508,6 +1508,7 @@
           "crawl-sitemap-lastmod.uniform-8-of-10",
           "crawl-sitemap-lastmod.uniform-9-of-10",
           "crawl-sitemap-lastmod.uniform-9-of-9",
+          "crawl-sitemap-lastmod.uniform-with-invalid-date",
           "crawl-sitemap-lastmod.valid"
         ]
       }
@@ -6754,6 +6755,72 @@
           "/details/entryCount": 10,
           "/details/withLastmod": 10,
           "/details/mostCommonDateCount": 10
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-sitemap-lastmod.uniform-with-invalid-date",
+      "rule_id": "crawl-sitemap-lastmod",
+      "intent": "boundary",
+      "scenario": "Shared valid dates remain neutral while one impossible calendar date still triggers a warning.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "sitemap_entries": [
+          {
+            "loc": "https://example.test/article-0",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-1",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-2",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-3",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-4",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-5",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-6",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-7",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-8",
+            "lastmod": "2025-12-31"
+          },
+          {
+            "loc": "https://example.test/article-9",
+            "lastmod": "2025-02-30"
+          }
+        ],
+        "sitemap_content": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>https://example.test/article-0</loc></url><url><loc>https://example.test/article-1</loc></url><url><loc>https://example.test/article-2</loc></url><url><loc>https://example.test/article-3</loc></url><url><loc>https://example.test/article-4</loc></url><url><loc>https://example.test/article-5</loc></url><url><loc>https://example.test/article-6</loc></url><url><loc>https://example.test/article-7</loc></url><url><loc>https://example.test/article-8</loc></url><url><loc>https://example.test/article-9</loc></url></urlset>",
+        "now": 1767225600000
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/entryCount": 10,
+          "/details/withLastmod": 10,
+          "/details/mostCommonDateCount": 9,
+          "/details/invalidDates": [
+            "https://example.test/article-9 (2025-02-30)"
+          ]
         },
         "advisory": false
       }
