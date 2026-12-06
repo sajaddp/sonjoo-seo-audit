@@ -5,6 +5,7 @@ use scraper::{ElementRef, Selector};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use unicode_segmentation::UnicodeSegmentation;
 use url::Url;
 
 fn re(p: &str, s: &str) -> bool {
@@ -351,52 +352,58 @@ fn images(c: &Context) -> Vec<Value> {
         }
         r.push(if poor.is_empty(){pass("images-filename-quality",format!("All {total} image(s) have descriptive filenames"),json!({"totalImages":total}))}else{warn("images-filename-quality",format!("Found {} image(s) with non-descriptive filenames ({:.1}%)",poor.len(),poor.len()as f64/total as f64*100.),json!({"poorFilenameCount":poor.len(),"totalImages":total,"images":poor.iter().take(10).collect::<Vec<_>>(),"suggestion":"Use descriptive filenames like \"red-running-shoes.jpg\" instead of \"IMG_001.jpg\""}))});
     }
+    let english = crate::context::english_document(&c.document);
     let withalt: Vec<_> = imgs.iter().filter(|i| i.has_alt).collect();
     let mut issues = vec![];
     for i in &withalt {
-        let alt = i.alt.trim().to_lowercase();
+        let alt = crate::context::fold_text(i.alt.trim());
         if alt.is_empty() {
             continue;
         }
-        let l = len(&alt);
+        let l = alt.graphemes(true).count();
         let mut shown = i.alt.clone();
-        let issue = if l < 5 {
+        let issue = if english && alt.is_ascii() && l < 5 {
             format!("Alt text too short ({l} chars, minimum 5)")
         } else if l > 125 {
             shown = format!("{}...", cut(&i.alt, 50));
             format!("Alt text too long ({l} chars, recommended max 125)")
-        } else if [
-            "image",
-            "picture",
-            "photo",
-            "img",
-            "pic",
-            "graphic",
-            "icon",
-            "logo",
-            "banner",
-            "untitled",
-            "screenshot",
-            "screen shot",
-            "placeholder",
-            "test",
-            "undefined",
-            "null",
-            "none",
-            "blank",
-            "spacer",
-            ".",
-            "-",
-            "_",
-        ]
-        .iter()
-        .any(|s| alt == *s || alt.starts_with(&format!("{s} ")))
+        } else if english
+            && [
+                "image",
+                "picture",
+                "photo",
+                "img",
+                "pic",
+                "graphic",
+                "icon",
+                "logo",
+                "banner",
+                "untitled",
+                "screenshot",
+                "screen shot",
+                "placeholder",
+                "test",
+                "undefined",
+                "null",
+                "none",
+                "blank",
+                "spacer",
+                ".",
+                "-",
+                "_",
+            ]
+            .iter()
+            .any(|s| alt == *s || alt.starts_with(&format!("{s} ")))
         {
             "Generic or non-descriptive alt text".into()
         } else if re(r"(?i)^(img|dsc|pic|photo|image|screenshot)[_-]?\d+", &alt) {
             "Alt text appears to be a file name".into()
         } else {
-            let words: Vec<_> = alt.split_whitespace().collect();
+            let words: Vec<_> = if english {
+                alt.unicode_words().collect()
+            } else {
+                Vec::new()
+            };
             let mut counts = HashMap::new();
             for w in &words {
                 if len(w) > 2 {
@@ -413,12 +420,12 @@ fn images(c: &Context) -> Vec<Value> {
             issues.push(json!({"src":i.src,"alt":shown,"issue":issue}));
         }
     }
-    r.push(if withalt.is_empty(){pass("images-alt-quality","No images with alt attributes to evaluate",json!({"imageCount":0}))}else if issues.is_empty(){pass("images-alt-quality",format!("All {} image(s) have quality alt text",withalt.len()),json!({"totalImagesWithAlt":withalt.len()}))}else{warn("images-alt-quality",format!("Found {} image(s) with low-quality alt text ({:.1}% of images with alt)",issues.len(),issues.len()as f64/withalt.len()as f64*100.),json!({"issueCount":issues.len(),"totalImagesWithAlt":withalt.len(),"issues":issues.iter().take(10).collect::<Vec<_>>(),"suggestion":"Write descriptive alt text that explains the content and context of each image"}))});
+    r.push(if withalt.is_empty(){pass("images-alt-quality","No images with alt attributes to evaluate",json!({"imageCount":0}))}else if issues.is_empty() && !english && withalt.iter().any(|i| !i.alt.trim().is_empty()){not_measured("images-alt-quality","The available alt-text wording heuristic requires English; presence and length are reported separately",json!({"totalImagesWithAlt":withalt.len()}),"could-not-verify")}else if issues.is_empty(){pass("images-alt-quality",format!("No supported quality indicators flagged among {} image(s) with alt attributes",withalt.len()),json!({"totalImagesWithAlt":withalt.len()}))}else{warn("images-alt-quality",format!("Found {} image(s) with low-quality alt text ({:.1}% of images with alt)",issues.len(),issues.len()as f64/withalt.len()as f64*100.),json!({"issueCount":issues.len(),"totalImagesWithAlt":withalt.len(),"issues":issues.iter().take(10).collect::<Vec<_>>(),"suggestion":"Write descriptive alt text that explains the content and context of each image"}))});
     let withtext: Vec<_> = withalt
         .iter()
         .filter(|i| !i.alt.trim().is_empty())
         .collect();
-    let long:Vec<_>=withtext.iter().filter(|i|len(i.alt.trim())>125).map(|i|json!({"src":i.src,"alt":format!("{}...",cut(&i.alt,60)),"length":len(i.alt.trim()),"severity":if len(i.alt.trim())>250{"excessive"}else{"long"}})).collect();
+    let long:Vec<_>=withtext.iter().filter(|i|i.alt.trim().graphemes(true).count()>125).map(|i|json!({"src":i.src,"alt":format!("{}...",i.alt.graphemes(true).take(60).collect::<String>()),"length":i.alt.trim().graphemes(true).count(),"severity":if i.alt.trim().graphemes(true).count()>250{"excessive"}else{"long"}})).collect();
     let excessive = long.iter().filter(|v| v["severity"] == "excessive").count();
     r.push(if withtext.is_empty(){pass("images-alt-length","No images with alt text to evaluate for length",json!({"imageCount":0}))}else if long.is_empty(){pass("images-alt-length",format!("All {} image(s) have alt text within the recommended length (125 chars)",withtext.len()),json!({"totalImagesWithAlt":withtext.len(),"maxRecommended":125}))}else if excessive>0{fail("images-alt-length",format!("Found {excessive} image(s) with excessively long alt text (over 250 chars)"),json!({"totalImagesWithAlt":withtext.len(),"excessiveCount":excessive,"longCount":long.len()-excessive,"issues":long.iter().take(10).collect::<Vec<_>>(),"recommendation":"Keep alt text concise and provide extra detail in a visible description or figcaption"}))}else{warn("images-alt-length",format!("Found {} image(s) with long alt text (125-250 chars)",long.len()),json!({"totalImagesWithAlt":withtext.len(),"longCount":long.len(),"issues":long.iter().take(10).collect::<Vec<_>>(),"recommendation":"Aim for alt text under 125 characters for optimal screen reader and SEO performance"}))});
     let all_figures = c.select("figure");
@@ -1405,13 +1412,13 @@ const GENERIC_ANCHORS: [&str; 15] = [
     "continue",
     "details",
 ];
-fn anchor_generic(s: &str) -> bool {
-    let t = s.trim().to_lowercase();
+fn anchor_generic(s: &str, english: bool) -> bool {
+    let t = s.trim();
     t.is_empty()
-        || len(&t) < 2
-        || GENERIC_ANCHORS
-            .iter()
-            .any(|p| t == *p || t == format!("{p}..."))
+        || english
+            && GENERIC_ANCHORS
+                .iter()
+                .any(|p| t.trim_end_matches('.').eq_ignore_ascii_case(p))
 }
 fn uniq(xs: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut out = vec![];
@@ -1546,23 +1553,31 @@ fn links(c: &Context) -> Vec<Value> {
         }
     }
     r.push(if issues.is_empty(){pass("links-nofollow-appropriate","Nofollow attributes appear to be used appropriately",json!({"totalLinks":total,"externalNofollow":external.iter().filter(|l|l.is_no_follow).count(),"internalNofollow":internal.iter().filter(|l|l.is_no_follow).count()}))}else{warn("links-nofollow-appropriate",format!("Found {} link(s) with potentially inappropriate nofollow usage",issues.len()),json!({"issueCount":issues.len(),"issues":issues.iter().take(10).collect::<Vec<_>>(),"suggestion":"Review nofollow usage: use for sponsored/UGC external links, avoid on internal navigation links"}))});
+    let english = crate::context::english_document(&c.document);
     let mut issues = vec![];
     for l in ls {
-        let t = l.text.trim().to_lowercase();
-        let issue = if t.is_empty() {
-            Some("Empty anchor text")
-        } else if len(&t) < 2 {
-            Some("Anchor text too short")
-        } else if anchor_generic(&t) {
-            Some("Non-descriptive anchor text")
-        } else {
-            None
-        };
-        if let Some(issue) = issue {
+        if anchor_generic(&l.text, english) {
+            let issue = if l.text.trim().is_empty() {
+                "Empty anchor text"
+            } else {
+                "Non-descriptive anchor text"
+            };
             issues.push(json!({"href":l.href,"text":l.text,"issue":issue}));
         }
     }
-    r.push(if issues.is_empty(){pass("links-anchor-text",format!("All {total} link(s) have descriptive anchor text"),json!({"totalLinks":total}))}else{warn("links-anchor-text",format!("Found {} link(s) with non-descriptive anchor text ({:.1}% of all links)",issues.len(),issues.len()as f64/total as f64*100.),json!({"issueCount":issues.len(),"totalLinks":total,"issues":issues.iter().take(10).collect::<Vec<_>>(),"suggestion":"Use descriptive anchor text that tells users and search engines what the linked page is about"}))});
+    let id = "links-anchor-text";
+    let details = json!({"issueCount":issues.len(),"totalLinks":total,"issues":issues.iter().take(10).collect::<Vec<_>>()});
+    r.push(if !issues.is_empty() {
+        let mut details = details;
+        details["suggestion"] = json!("Use descriptive anchor text that tells users and search engines what the linked page is about");
+        warn(id, format!("Found {} empty or generic anchor(s)", issues.len()), details)
+    } else if total == 0 {
+        not_measured(id, "No anchors to evaluate", details, "not-applicable")
+    } else if !english {
+        not_measured(id, "No empty anchors found; generic wording could not be assessed for this document", details, "could-not-verify")
+    } else {
+        pass(id, "No empty anchors or supported generic labels found", details)
+    });
     let outgoing = internal
         .iter()
         .filter(|l| {
@@ -2109,17 +2124,37 @@ impl InboundGraph {
                 }
             };
             if let Some(links) = p["crawlLinks"].as_array() {
+                // Rendered-only anchors do not carry language metadata. Use
+                // the source DOM when the same destination and label appeared there.
+                let mut english_anchors = HashMap::<String, HashSet<String>>::new();
+                if c.rule_enabled("links-inbound-anchor-text") {
+                    for (url, link) in crate::context::discovery_links(
+                        &doc,
+                        crate::context::discovery_base(&doc, &base),
+                    ) {
+                        if crate::context::declared_language(link)
+                            .is_some_and(|id| id.language.as_str() == "en")
+                        {
+                            english_anchors
+                                .entry(url.into())
+                                .or_default()
+                                .insert(cut(&anchor_text(link), 200));
+                        }
+                    }
+                }
                 for link in links {
-                    let Some(url) = link["href"]
-                        .as_str()
-                        .and_then(|href| crate::context::validate_url(href).ok())
-                    else {
+                    let Some(href) = link["href"].as_str() else {
+                        continue;
+                    };
+                    let Ok(url) = crate::context::validate_url(href) else {
                         continue;
                     };
                     add_edge(url, &|| {
+                        let label = link["text"].as_str().unwrap_or("");
                         json!({
                                 "from":effective,"anchor":link["text"],"nofollow":link["isNoFollow"],
-                                "chrome":link["inChrome"],"canonicalized":canon_away
+                                "chrome":link["inChrome"],"canonicalized":canon_away,
+                                "englishSource":english_anchors.get(href).is_some_and(|labels| labels.contains(label))
                         })
                     });
                 }
@@ -2130,7 +2165,7 @@ impl InboundGraph {
             {
                 add_edge(
                     url,
-                    &|| json!({"from":effective,"anchor":cut(&anchor_text(link),200),"nofollow":has_link_rel(link, "nofollow"),"chrome":link.ancestors().filter_map(ElementRef::wrap).any(|a|["nav","header","footer"].contains(&a.value().name())||[Some("navigation"),Some("banner"),Some("contentinfo")].contains(&a.value().attr("role"))),"canonicalized":canon_away}),
+                    &|| json!({"from":effective,"anchor":cut(&anchor_text(link),200),"nofollow":has_link_rel(link, "nofollow"),"chrome":link.ancestors().filter_map(ElementRef::wrap).any(|a|["nav","header","footer"].contains(&a.value().name())||[Some("navigation"),Some("banner"),Some("contentinfo")].contains(&a.value().attr("role"))),"canonicalized":canon_away,"englishSource":crate::context::declared_language(link).is_some_and(|id| id.language.as_str() == "en")}),
                 );
             }
         }
@@ -2306,10 +2341,22 @@ fn inbound(c: &Context) -> Vec<Value> {
                 }
                 let generic: Vec<_> = followed
                     .iter()
-                    .filter(|v| anchor_generic(v["anchor"].as_str().unwrap_or("")))
+                    .filter(|v| {
+                        anchor_generic(
+                            v["anchor"].as_str().unwrap_or(""),
+                            v["englishSource"] == true,
+                        )
+                    })
                     .collect();
                 let mut d = json!({"followedInboundCount":followed.len(),"genericAnchorCount":generic.len(),"genericAnchors":generic.iter().take(5).map(|v|json!({"from":v["from"],"anchor":v["anchor"]})).collect::<Vec<_>>()});
-                r.push(if generic.len()==followed.len(){d["suggestion"]=json!("Ask for descriptive anchor text on internal links pointing here - it tells search engines what this page is about");warn(id,format!("All {} followed inbound internal link(s) use generic anchor text",followed.len()),d)}else{pass(id,format!("{} of {} followed inbound internal link(s) use descriptive anchor text",followed.len()-generic.len(),followed.len()),d)});
+                r.push(if generic.len() == followed.len() {
+                    d["suggestion"] = json!("Use descriptive anchor text on the internal links pointing here.");
+                    warn(id, format!("All {} followed inbound links have empty or generic anchors", followed.len()), d)
+                } else if followed.iter().any(|v| v["englishSource"] != true) {
+                    not_measured(id, "Some inbound anchor wording could not be assessed from the source language evidence", d, "could-not-verify")
+                } else {
+                    pass(id, format!("{} of {} followed inbound links have no supported generic wording indicators", followed.len() - generic.len(), followed.len()), d)
+                });
             }
         }
     }
@@ -3874,7 +3921,7 @@ mod tests {
     }
     #[test]
     fn alt_missing_empty_generic_and_excessive_stay_distinct() {
-        let c=ctx(&format!("<img src='photo.jpg'><img src='decorative.svg' alt=''><img src='hero.jpg' alt='photo'><img src='long.webp' alt='{}'>","a".repeat(251)));
+        let c=ctx(&format!("<html lang=en><img src='photo.jpg'><img src='decorative.svg' alt=''><img src='hero.jpg' alt='photo'><img src='long.webp' alt='{}'>","a".repeat(251)));
         let rows = images(&c);
         assert_eq!(
             result(&rows, "images-alt-present")["details"]["missingCount"],

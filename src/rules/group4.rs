@@ -60,7 +60,7 @@ fn has(el: ElementRef<'_>, name: &str) -> bool {
 }
 fn normalize(s: &str) -> String {
     re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
-        .replace_all(&s.to_lowercase(), " ")
+        .replace_all(&crate::context::fold_text(s), " ")
         .trim()
         .to_owned()
 }
@@ -1159,11 +1159,26 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
     let id = "i18n-hreflang-lang-mismatch";
     let html_lang = c
         .attr("html", "lang")
+        .or_else(|| c.attr("html", "xml:lang"))
         .unwrap_or_default()
         .trim()
-        .to_lowercase();
+        .to_ascii_lowercase();
     let document = c.document_url();
-    let primary = html_lang.split('-').next();
+    let declared =
+        crate::context::document_language(&c.document).filter(|_| language_tag(&html_lang, false));
+    let primary = declared.as_ref().map(|id| id.language.as_str());
+    let scripts_conflict = |language: &str| {
+        declared
+            .as_ref()
+            .and_then(|id| id.script)
+            .is_some_and(|script| {
+                language
+                    .parse::<icu_locale::LanguageIdentifier>()
+                    .ok()
+                    .and_then(|id| id.script)
+                    .is_some_and(|target| target != script)
+            })
+    };
     let mut self_languages = tags
         .iter()
         .filter(|(l, h)| {
@@ -1180,7 +1195,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
         .rev();
     let self_lang = self_languages
         .clone()
-        .find(|l| l.split('-').next() != primary)
+        .find(|l| l.split('-').next() != primary || scripts_conflict(l))
         .or_else(|| self_languages.next());
     out.push(if count == 0 {
         let details = json!({"hasHreflang":header_hreflang});
@@ -1189,17 +1204,18 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
         } else {
             nm(id, "No HTML hreflang annotations to compare", details, "not-applicable")
         }
-    } else if let Some(language) = self_lang.as_ref().filter(|_| language_tag(&html_lang, false)) {
-        let html_primary = html_lang.split('-').next().unwrap();
+    } else if let Some((language, html_primary)) = self_lang.as_ref().zip(primary) {
         let hreflang_primary = language.split('-').next().unwrap();
-        if html_primary == hreflang_primary {
+        if html_primary == hreflang_primary && !scripts_conflict(language) {
             pass(id, format!("HTML lang \"{html_lang}\" matches hreflang self-reference \"{language}\""),
                 json!({"htmlLang":html_lang,"hreflangLang":language,"primaryLanguage":html_primary,"match":true}))
         } else {
             warn(id, format!("HTML lang \"{html_lang}\" does not match hreflang self-reference \"{language}\""),
                 json!({"htmlLang":html_lang,"hreflangLang":language,"langPrimary":html_primary,
                     "hreflangPrimary":hreflang_primary,"match":false,
-                    "recommendation":"Ensure the html lang attribute and hreflang self-reference use the same primary language code"}))
+                    "recommendation":if html_primary == hreflang_primary {
+                        "Ensure the html lang attribute and hreflang self-reference agree on the explicitly declared script"
+                    } else { "Ensure the html lang attribute and hreflang self-reference use the same primary language code" }}))
         }
     } else {
         nm(id, "The page needs a valid HTML lang and a hreflang self-reference to compare",
@@ -2993,6 +3009,7 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
     let mut generic = Vec::new();
     let mut links: Vec<(String, Vec<String>)> = Vec::new();
     let mut total = 0;
+    let mut wording_unverified = false;
     for e in c.select("a[href]") {
         let h = attr(e, "href");
         if h.starts_with('#') || h.starts_with("javascript:") {
@@ -3016,14 +3033,20 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
                 .map(|e| text(*e))
                 .unwrap_or_default()
         }
-        let t = t.trim().to_lowercase();
-        if len(&t) < 2 {
+        let t = t.trim();
+        if t.is_empty() {
             if aria.trim().is_empty() {
-                generic.push(json!({"text":if t.is_empty(){"(empty)"}else{&t},"href":short(&h,50),"issue":"Link text too short or empty"}))
+                generic.push(
+                    json!({"text":"(empty)","href":short(&h,50),"issue":"Link text is empty"}),
+                )
             }
             continue;
         }
-        let compact = t.split_whitespace().collect::<String>();
+        let english =
+            crate::context::declared_language(e).is_some_and(|id| id.language.as_str() == "en");
+        wording_unverified |= !english && aria.trim().is_empty();
+        let key = crate::context::fold_text(t);
+        let compact = key.split_whitespace().collect::<String>();
         if [
             "clickhere",
             "here",
@@ -3045,20 +3068,21 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
         ]
         .contains(&compact.as_str())
             && aria.trim().is_empty()
+            && english
         {
             generic.push(
                 json!({"text":t,"href":short(&h,50),"issue":"Generic link text - not descriptive"}),
             )
         }
-        if re(r"(?i)^https?://|^www\.").is_match(&t) {
+        if re(r"(?i)^https?://|^www\.").is_match(t) {
             generic.push(
-                json!({"text":short(&t,40),"href":short(&h,50),"issue":"URL used as link text"}),
+                json!({"text":short(t,40),"href":short(&h,50),"issue":"URL used as link text"}),
             )
         }
-        if let Some((_, v)) = links.iter_mut().find(|(k, _)| k == &t) {
+        if let Some((_, v)) = links.iter_mut().find(|(k, _)| k == &key) {
             v.push(h)
         } else {
-            links.push((t, vec![h]))
+            links.push((key, vec![h]))
         }
     }
     let duplicates: Vec<_> = links
@@ -3101,7 +3125,11 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
     let mut result = if n == 0 {
         pass(
             id,
-            "All links have descriptive text",
+            if wording_unverified {
+                "No empty link names or supported structural issues found; localized wording was not assessed"
+            } else {
+                "All links have descriptive text"
+            },
             json!({"totalLinks":total}),
         )
     } else {
@@ -3134,6 +3162,7 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
     let pat = re(
         r"(?i)skip\s*(to)?\s*(main)?\s*content|skip\s*(to)?\s*navigation|skip\s*nav|skip\s*to\s*main|jump\s*to\s*content|jump\s*to\s*main|go\s*to\s*(main)?\s*content",
     );
+    let main_targets = c.select("main[id],[role=main][id]");
     let mut skip = None;
     for e in c.select("a[href^=\"#\"]").into_iter().take(15) {
         if closest(e, "[aria-hidden=true i],[hidden],[inert]").is_some()
@@ -3147,8 +3176,20 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
         let h = attr(e, "href");
         let t = text(e).to_lowercase();
         let aria = attr(e, "aria-label").to_lowercase();
+        let fragment = link_base
+            .join(&h)
+            .ok()
+            .filter(|target| same_document(target, &document))
+            .and_then(|target| crate::rules::group1::percent_decode(target.fragment()?));
         if pat.is_match(&t)
             || pat.is_match(&aria)
+            || (closest(e, "main,[role=main],footer,[role=contentinfo]").is_none()
+                && fragment.as_deref().is_some_and(|id| {
+                    !id.is_empty()
+                        && main_targets
+                            .iter()
+                            .any(|target| target.value().attr("id") == Some(id))
+                }))
             || [
                 "#main",
                 "#main-content",
@@ -3160,19 +3201,12 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
             ]
             .contains(&h.to_lowercase().as_str())
         {
-            let found = link_base.join(&h).is_ok_and(|target| {
-                same_document(&target, &document)
-                    && target
-                        .fragment()
-                        .and_then(crate::rules::group1::percent_decode)
-                        .is_some_and(|fragment| {
-                            !fragment.is_empty()
-                                && c.select("[id]").iter().any(|target| {
-                                    target.value().attr("id") == Some(fragment.as_str())
-                                        && closest(*target, "[aria-hidden=true i],[hidden],[inert]")
-                                            .is_none()
-                                })
-                        })
+            let found = fragment.as_deref().is_some_and(|id| {
+                !id.is_empty()
+                    && c.select("[id]").iter().any(|target| {
+                        target.value().attr("id") == Some(id)
+                            && closest(*target, "[aria-hidden=true i],[hidden],[inert]").is_none()
+                    })
             });
             if found {
                 let style = attr(e, "style");

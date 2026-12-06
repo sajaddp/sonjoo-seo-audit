@@ -1,6 +1,6 @@
 //! Deterministic MinHash and locality-sensitive hashing for page similarity.
 use regex::Regex;
-use scraper::{ElementRef, Html, Selector};
+use scraper::Html;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -51,9 +51,12 @@ fn mix(value: u32, seed: u32) -> u32 {
 }
 pub fn shingle_text(text: &str) -> Vec<u32> {
     static WORDS: OnceLock<Regex> = OnceLock::new();
-    let lower = text.to_lowercase();
+    if crate::context::needs_word_dictionary(text) {
+        return Vec::new();
+    }
+    let lower = crate::context::fold_text(text);
     let words = WORDS
-        .get_or_init(|| Regex::new(r"[\p{L}\p{N}]+").unwrap())
+        .get_or_init(|| Regex::new(r"[\p{L}\p{N}][\p{L}\p{N}\p{M}\u{200c}\u{200d}]*").unwrap())
         .find_iter(&lower)
         .take(500)
         .map(|m| m.as_str())
@@ -221,26 +224,10 @@ pub fn find_near_duplicates(
 }
 pub fn shingles_for_html(html: &str) -> Vec<u32> {
     let doc = Html::parse_document(html);
-    let body = Selector::parse("body").unwrap();
-    let exclude=Selector::parse("script,style,noscript,nav,footer,header,aside,[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar").unwrap();
-    let mut text = String::new();
-    for element in doc.select(&body) {
-        for node in element.descendants() {
-            if let Some(t) = node.value().as_text() {
-                if !node
-                    .ancestors()
-                    .filter_map(ElementRef::wrap)
-                    .any(|e| e.value().name() != "body" && exclude.matches(&e))
-                {
-                    text.push_str(t);
-                }
-            }
-        }
-    }
-    let text = text.trim();
+    let text = crate::context::Context::main_text_from_document(&doc);
     if text.encode_utf16().count() < 100 {
         vec![]
     } else {
-        shingle_text(text)
+        shingle_text(&text)
     }
 }

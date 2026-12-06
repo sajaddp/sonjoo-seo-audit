@@ -9,6 +9,7 @@ use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex, OnceLock, Weak},
 };
+use unicode_segmentation::UnicodeSegmentation;
 use url::Url;
 
 const HTML_CANONICAL_SELECTOR: &str = "head link[rel~=canonical i]";
@@ -246,7 +247,7 @@ fn core(c: &Context, o: &mut Vec<Value>) {
             json!({"found":true,"title":title}),
         )
     });
-    let len = jslen(title);
+    let len = title.graphemes(true).count();
     o.push(if document_title.is_none() {
         fail(
             "core-title-length",
@@ -258,6 +259,13 @@ fn core(c: &Context, o: &mut Vec<Value>) {
             "core-title-length",
             "Title tag exists but is empty",
             json!({"found":true,"length":0}),
+        )
+    } else if crate::context::needs_word_dictionary(title) {
+        not_measured(
+            "core-title-length",
+            "Recorded the title length; the built-in character range is not calibrated for this text",
+            json!({"length":len,"title":title}),
+            "could-not-verify",
         )
     } else {
         let d = json!({"length":len,"minLength":30,"maxLength":60,"title":title});
@@ -330,11 +338,15 @@ fn core(c: &Context, o: &mut Vec<Value>) {
         .unwrap_or_default()
         .trim()
         .to_string();
-    let dl = jslen(&description);
+    let dl = description.graphemes(true).count();
     let options = crate::config::read_rule_options(c, "core-description-length");
     let min = options["min_length"].as_f64().unwrap_or(120.);
     let max = options["max_length"].as_f64().unwrap_or(160.);
-    o.push(if c.count("meta[name=description]")==0 {warn("core-description-length","No <meta name=\"description\"> tag found in the document",json!({"found":false}))}else if description.is_empty(){warn("core-description-length","Meta description tag exists but has no content",json!({"found":true,"length":0}))}else{let d=json!({"length":dl,"minLength":options["min_length"],"maxLength":options["max_length"],"description":description});if (dl as f64)<min{warn("core-description-length",format!("Meta description is too short ({dl} characters). Recommended: {min}-{max} characters"),d)}else if dl as f64>max{warn("core-description-length",format!("Meta description is too long ({dl} characters). Recommended: {min}-{max} characters"),d)}else{pass("core-description-length",format!("Meta description length is optimal ({dl} characters)"),d)}});
+    o.push(if c.count("meta[name=description]")==0 {warn("core-description-length","No <meta name=\"description\"> tag found in the document",json!({"found":false}))}else if description.is_empty(){warn("core-description-length","Meta description tag exists but has no content",json!({"found":true,"length":0}))}else if min == 120. && max == 160. && crate::context::needs_word_dictionary(&description) {
+        not_measured("core-description-length",
+            "Recorded the description length; the built-in character range is not calibrated for this text",
+            json!({"length":dl,"description":description}), "could-not-verify")
+    }else{let d=json!({"length":dl,"minLength":options["min_length"],"maxLength":options["max_length"],"description":description});if (dl as f64)<min{warn("core-description-length",format!("Meta description is too short ({dl} characters). Recommended: {min}-{max} characters"),d)}else if dl as f64>max{warn("core-description-length",format!("Meta description is too long ({dl} characters). Recommended: {min}-{max} characters"),d)}else{pass("core-description-length",format!("Meta description length is optimal ({dl} characters)"),d)}});
     let h1s: Vec<_> = c.select("h1").iter().map(txt).collect();
     let n = h1s.len();
     let h1 = h1s.first().cloned().unwrap_or_default();
@@ -1122,7 +1134,7 @@ fn title_unique(c: &Context, title: &str) -> Value {
             "not-compared",
         );
     }
-    let key = |s: &str| re(r"\s+").replace_all(s, " ").trim().to_lowercase();
+    let key = |s: &str| crate::context::fold_text(re(r"\s+").replace_all(s, " ").trim());
     let dup = crate::config::matching_crawl_urls(c, id, &key(title), |page| {
         page["title"].as_str().map(key)
     })
@@ -1202,7 +1214,19 @@ fn url_rules(c: &Context, o: &mut Vec<Value>) {
     let n = path.matches('_').count();
     o.push(if n==0{pass("url-underscores",if path=="/"||path.is_empty(){"Root path has no underscores"}else{"URL path uses no underscores"},json!({"url":url,"path":path}))}else{warn("url-underscores",format!("URL path contains {n} underscore(s); use hyphens instead"),json!({"url":url,"path":path,"underscoreCount":n,"fix":format!("Replace underscores with hyphens: {}",path.replace('_',"-"))}))});
     let decoded = percent_decode(path);
-    o.push(if let Some(dp)=&decoded{let count=dp.chars().filter(|ch|*ch<' '||*ch>'~').count();let chars=unique(dp.chars().filter(|ch|*ch<' '||*ch>'~').map(|c|c.to_string()).collect());if count==0{pass("url-non-ascii","URL path contains only ASCII characters",json!({"url":url,"path":path}))}else{warn("url-non-ascii",format!("URL path contains {count} non-ASCII character(s): {}",chars.join(", ")),json!({"url":url,"path":path,"decodedPath":dp,"nonAsciiCharacters":chars,"nonAsciiCount":count,"fix":"Keep internationalized URLs consistently UTF-8 percent-encoded and use ASCII slugs when required by a consuming system"}))}}else{warn("url-non-ascii","URL contains malformed percent-encoding",json!({"url":url,"path":path}))});
+    o.push(match &decoded {
+        Some(decoded_path) if decoded_path.is_ascii() => pass(
+            "url-non-ascii", "URL path contains only ASCII characters", json!({"url":url,"path":path}),
+        ),
+        Some(decoded_path) => {
+            let characters = unique(decoded_path.chars().filter(|ch| !ch.is_ascii())
+                .map(|ch| ch.to_string()).collect());
+            pass("url-non-ascii", "URL path contains valid percent-encoded Unicode",
+                json!({"url":url,"path":path,"decodedPath":decoded_path,"nonAsciiCharacters":characters,
+                    "nonAsciiCount":decoded_path.chars().filter(|ch| !ch.is_ascii()).count()}))
+        }
+        None => warn("url-non-ascii", "URL path contains malformed escapes or invalid UTF-8", json!({"url":url,"path":path})),
+    });
     let has_encoded_spaces = full.contains("%20");
     let has_decoded_path_spaces = decoded.as_ref().is_some_and(|path| path.contains(' '));
     o.push(if has_encoded_spaces || has_decoded_path_spaces {
@@ -1384,10 +1408,15 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
                 let Some(segment) = percent_decode(segment) else {
                     return false;
                 };
-                segment.chars().count() >= 3
+                (segment.chars().count() >= 3
+                    || (!segment.is_ascii() && segment.chars().any(char::is_alphabetic)))
                     && !re(r"^\d+$").is_match(&segment)
                     && !re(r"(?i)^[0-9a-f]{8,}$").is_match(&segment)
-                    && re(r"\p{L}{2,}").is_match(&segment)
+                    && (if segment.is_ascii() {
+                        re(r"\p{L}{2,}").is_match(&segment)
+                    } else {
+                        segment.chars().any(char::is_alphabetic)
+                    })
             }));
     let d = json!({"url":url,"path":path,"slugSegments":slugs,"hasDescriptiveSlug":descriptive,"isGeneric":generic,"isDynamic":dynamic});
     o.push(if dynamic {
@@ -1415,6 +1444,17 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
             d,
         )
     });
+    if !crate::context::english_document(&c.document)
+        || !percent_decode(path).is_some_and(|decoded| decoded.is_ascii())
+    {
+        o.push(not_measured(
+            "url-stop-words",
+            "The available stop-word heuristic requires an English page and an ASCII slug",
+            json!({"url":url,"path":path}),
+            "could-not-verify",
+        ));
+        return;
+    }
     let stop="a an the about above after at before below between by for from in into of on to under with without and but or nor so yet i me my you your he she it its we our they their this that these those which who whom is are was were be been being have has had do does did can could will would should just only also very really now then here there when where why how all each every both few more most other some any no not";
     let mut words = Vec::new();
     for segment in path.split('/').filter(|s| !s.is_empty()) {
@@ -1594,7 +1634,11 @@ fn technical(c: &Context, o: &mut Vec<Value>) {
             .as_deref()
             .unwrap_or(path)
             .chars()
-            .filter(|ch| !ch.is_alphanumeric() && !"-_./\u{200c}\u{200d}".contains(*ch))
+            .filter(|ch| {
+                !ch.is_alphanumeric()
+                    && !"-_./\u{200c}\u{200d}".contains(*ch)
+                    && !re(r"^\p{M}$").is_match(ch.encode_utf8(&mut [0; 4]))
+            })
             .map(|ch| ch.to_string())
             .collect(),
     );
@@ -1640,6 +1684,42 @@ fn technical(c: &Context, o: &mut Vec<Value>) {
     soft404(c, o);
     technical_network(c, o);
 }
+// Common literal error-page headings and opening sentences. These are
+// evidence cues, never a classification in isolation.
+const SOFT_404_PHRASES: &[(&str, &str, &str)] = &[
+    ("fa", "صفحه یافت نشد", "صفحه مورد نظر یافت نشد"),
+    ("ar", "الصفحة غير موجودة", "الصفحة المطلوبة غير موجودة"),
+    ("he", "הדף לא נמצא", "הדף המבוקש לא נמצא"),
+    (
+        "de",
+        "seite nicht gefunden",
+        "die angeforderte seite wurde nicht gefunden",
+    ),
+    ("fr", "page introuvable", "la page demandée est introuvable"),
+    (
+        "es",
+        "página no encontrada",
+        "no se ha encontrado la página solicitada",
+    ),
+    (
+        "pt",
+        "página não encontrada",
+        "a página solicitada não foi encontrada",
+    ),
+    (
+        "ru",
+        "страница не найдена",
+        "запрошенная страница не найдена",
+    ),
+    ("tr", "sayfa bulunamadı", "aradığınız sayfa bulunamadı"),
+    ("zh", "页面未找到", "您请求的页面不存在"),
+    (
+        "ja",
+        "ページが見つかりません",
+        "お探しのページが見つかりません",
+    ),
+];
+
 fn soft404(c: &Context, o: &mut Vec<Value>) {
     const ID: &str = "technical-soft-404";
     if !c.rule_enabled(ID) {
@@ -1690,9 +1770,18 @@ fn soft404(c: &Context, o: &mut Vec<Value>) {
         "response"
     };
 
+    let language = crate::context::document_language(document);
+    let primary_language = language.as_ref().map(|id| id.language.as_str());
+    let mut supports_language = primary_language == Some("en")
+        || SOFT_404_PHRASES
+            .iter()
+            .any(|(code, _, _)| primary_language == Some(*code));
     let (h1, body, has_other_content, heading_offset) = soft404_primary_content(document);
-    let words = h1.split_whitespace().count() + body.split_whitespace().count();
-    let mut details = json!({"statusCode":status,"wordCount":words,"contentSource":source});
+    let words = (!crate::context::needs_word_dictionary(&h1)
+        && !crate::context::needs_word_dictionary(&body))
+    .then(|| h1.unicode_words().count() + body.unicode_words().count());
+    let mut details = json!({"statusCode":status,"wordCount":words,"contentSource":source,
+        "documentLanguage":primary_language});
     if !has_other_content && h1.is_empty() {
         o.push(not_measured(
             ID,
@@ -1721,18 +1810,34 @@ fn soft404(c: &Context, o: &mut Vec<Value>) {
         ))
         .expect("valid missing-page expression")
     });
-    let body_signal = MISSING_PAGE
-        .find(&normalized_body)
-        .map(|hit| hit.as_str().to_owned())
+    let opening_signal = |opening: &str| {
+        MISSING_PAGE
+            .find(opening)
+            .map(|hit| hit.as_str().to_owned())
+            .or_else(|| {
+                SOFT_404_PHRASES.iter().find_map(|(_, heading, body)| {
+                    [*body, *heading]
+                        .into_iter()
+                        .find(|phrase| {
+                            opening.strip_prefix(*phrase).is_some_and(|rest| {
+                                rest.is_empty()
+                                    || rest.starts_with([
+                                        '.', '!', '?', ':', '،', '؟', '。', '！', '？',
+                                    ])
+                            })
+                        })
+                        .map(str::to_owned)
+                })
+            })
+    };
+    let body_signal = opening_signal(&normalized_body)
         .or_else(|| {
             // Breadcrumbs or introductory chrome can precede an error H1.
             // Check the first prose following that heading as a separate cue.
             let offset = heading_offset
                 .filter(|&offset| h1_signal.is_some() && !body[..offset].trim().is_empty())?;
             let after_heading = soft404_normalize(&body[offset..]);
-            MISSING_PAGE
-                .find(&after_heading)
-                .map(|hit| hit.as_str().to_owned())
+            opening_signal(&after_heading)
         })
         .or_else(|| {
             opts["extra_body_phrases"]
@@ -1743,7 +1848,11 @@ fn soft404(c: &Context, o: &mut Vec<Value>) {
                 .map(soft404_normalize)
                 .filter(|phrase| !phrase.is_empty())
                 .find(|phrase| {
-                    let is_word = |ch: char| ch.is_alphanumeric();
+                    let is_word = |ch: char| {
+                        ch.is_alphanumeric()
+                            || matches!(ch, '\u{200c}' | '\u{200d}')
+                            || re(r"^\p{M}$").is_match(ch.encode_utf8(&mut [0; 4]))
+                    };
                     normalized_body
                         .match_indices(phrase.as_str())
                         .any(|(start, hit)| {
@@ -1766,13 +1875,18 @@ fn soft404(c: &Context, o: &mut Vec<Value>) {
         && title_signal
             .as_ref()
             .zip(h1_signal.as_ref())
-            .is_some_and(|(title, h1)| title != h1 || title.contains("page"));
+            .is_some_and(|(title, h1)| title != h1);
     let confirmed = body_signal.is_some() && heading_signal || error_template;
     // The existing word ceilings qualify uncertainty, never a defect.
-    let isolated_heading =
-        heading_signal && (words as f64) < opts["min_words"].as_f64().unwrap_or(500.);
-    let isolated_body =
-        body_signal.is_some() && (words as f64) < opts["min_words_body"].as_f64().unwrap_or(100.);
+    let below_ceiling = |key: &str, fallback| {
+        words.is_none_or(|n| (n as f64) < opts[key].as_f64().unwrap_or(fallback))
+    };
+    let isolated_heading = heading_signal && below_ceiling("min_words", 500.);
+    let isolated_body = body_signal.is_some() && below_ceiling("min_words_body", 100.);
+    if primary_language == Some("en") {
+        supports_language = crate::context::english_document(document)
+            && !crate::context::needs_word_dictionary(&body);
+    }
     o.push(if confirmed || isolated_heading || isolated_body {
         let indicators: Vec<_> = [
             ("title reads", &title_signal),
@@ -1796,17 +1910,27 @@ fn soft404(c: &Context, o: &mut Vec<Value>) {
                 "could-not-verify",
             )
         }
+    } else if supports_language {
+        pass(ID, "No supported missing-page pattern was detected", details)
     } else {
-        pass(ID, "Page does not appear to be a soft 404", details)
+        not_measured(
+            ID,
+            "No corroborated missing-page pattern was found; the language of the primary content could not be assessed reliably",
+            details,
+            "could-not-verify",
+        )
     });
 }
 
 fn soft404_normalize(text: &str) -> String {
-    crate::context::normalize_whitespace(&text.chars().take(10_000).collect::<String>())
-        .to_lowercase()
-        .replace(['\u{2018}', '\u{2019}', '\u{02bc}'], "'")
-        .trim_end_matches([' ', '.', '!', '?', '\u{2026}', ':', ';', ','])
-        .to_owned()
+    crate::context::fold_text(&crate::context::normalize_whitespace(
+        &text.chars().take(10_000).collect::<String>(),
+    ))
+    .replace(['\u{2018}', '\u{2019}', '\u{02bc}'], "'")
+    .trim_end_matches([
+        ' ', '.', '!', '?', '\u{2026}', ':', ';', ',', '؟', '。', '！', '？',
+    ])
+    .to_owned()
 }
 
 fn soft404_heading_signal(text: &str, extra: &Value) -> Option<String> {
@@ -1830,6 +1954,9 @@ fn soft404_heading_signal(text: &str, extra: &Value) -> Option<String> {
                     "oops! that page can't be found",
                 ]
                 .contains(&segment.as_str())
+                    || SOFT_404_PHRASES
+                        .iter()
+                        .any(|(_, heading, _)| *heading == segment.as_str())
                     || extra
                         .as_array()
                         .into_iter()
@@ -2535,12 +2662,27 @@ fn technical_network(c: &Context, o: &mut Vec<Value>) {
             Ok(r)=>{let s=r.redirect_chain.first().and_then(|p|p["statusCode"].as_u64()).unwrap_or(r.status as u64);if matches!(s, 401 | 403) || u16::try_from(s).is_ok_and(probe_unavailable) {
                 not_measured("technical-404-page", format!("Could not verify the not-found response (HTTP {s})"),
                     json!({"testUrl":test_url,"statusCode":s}), "could-not-verify")
-            } else if s==200{fail("technical-404-page","Non-existent page returned 200 instead of 404 (soft 404 issue)",json!({"testUrl":test_url,"statusCode":s,"issue":"Soft 404 - returns 200 for non-existent pages"}))}else if (300..400).contains(&s){warn("technical-404-page",format!("Non-existent page redirects ({s}) instead of returning 404"),json!({"testUrl":test_url,"statusCode":s,"issue":"Redirect on 404 - may cause crawl issues"}))}else if s!=404{warn("technical-404-page",format!("Non-existent page returned {s} instead of 404"),json!({"testUrl":test_url,"statusCode":s}))}else{let lower=r.html.to_lowercase();let navigation=re(r#"(?i)<(nav|header|footer)[\s>]|class=["'][^"']*(nav|menu)"#).is_match(&r.html);let substantial=jslen(re(r"\s+").replace_all(&re("<[^>]*>").replace_all(&r.html," ")," ").trim())>500;let helpful=["nav","menu","header","footer","search","home","homepage","go back","return","sorry","oops","looking for","help","contact"].iter().filter(|s|lower.contains(**s)).count();let default=["apache","not found","the requested url","was not found on this server","nginx","internet information services","iis","error 404","404 error","404 not found","page not found","file not found","not found"].iter().any(|s|lower.contains(s));let custom=(navigation||substantial||helpful>=3)&&!(default&&!navigation&&!substantial);let mut indicators=Vec::new();let mut issues:Vec<String>=Vec::new();if navigation{indicators.push("Has navigation elements".into());}else{issues.push("Missing navigation elements".into());}
+            } else if s==200{fail("technical-404-page","Non-existent page returned 200 instead of 404 (soft 404 issue)",json!({"testUrl":test_url,"statusCode":s,"issue":"Soft 404 - returns 200 for non-existent pages"}))}else if (300..400).contains(&s){warn("technical-404-page",format!("Non-existent page redirects ({s}) instead of returning 404"),json!({"testUrl":test_url,"statusCode":s,"issue":"Redirect on 404 - may cause crawl issues"}))}else if s!=404{warn("technical-404-page",format!("Non-existent page returned {s} instead of 404"),json!({"testUrl":test_url,"statusCode":s}))}else{
+let lower=r.html.to_lowercase();
+let navigation=re(r#"(?i)<(nav|header|footer)[\s>]|class=["'][^"']*(nav|menu)"#).is_match(&r.html);let error_document = scraper::Html::parse_document(&r.html);
+let english = crate::context::english_document(&error_document);
+let known_server_text = lower.contains("the requested url was not found on this server");
+if !english && !known_server_text {
+    let details = json!({"testUrl":test_url,"statusCode":s,"hasNavigation":navigation});
+    if navigation {
+        pass("technical-404-page", "The observed HTTP 404 response provides navigation", details)
+    } else {
+        not_measured("technical-404-page",
+            "HTTP 404 is correct; localized error-page content could not be assessed",
+            details, "could-not-verify")
+    }
+} else {
+let substantial=jslen(re(r"\s+").replace_all(&re("<[^>]*>").replace_all(&r.html," ")," ").trim())>500;let helpful=["nav","menu","header","footer","search","home","homepage","go back","return","sorry","oops","looking for","help","contact"].iter().filter(|s|lower.contains(**s)).count();let default=["apache","not found","the requested url","was not found on this server","nginx","internet information services","iis","error 404","404 error","404 not found","page not found","file not found","not found"].iter().any(|s|lower.contains(s));let custom=(navigation||substantial||helpful>=3)&&!(default&&!navigation&&!substantial);let mut indicators=Vec::new();let mut issues:Vec<String>=Vec::new();if navigation{indicators.push("Has navigation elements".into());}else{issues.push("Missing navigation elements".into());}
 if substantial{indicators.push("Has substantial content".into());}else{issues.push("Limited content on error page".into());}
 if helpful>=3{indicators.push(format!("Has {helpful} helpful content indicators"));}
 if re(r"(?i)<title[^>]*>[^<]+</title>").is_match(&r.html){indicators.push("Has title tag".into());}
 if default&&!navigation&&!substantial{issues.push("Appears to be a default server error page".into());}
-if helpful<2{issues.push("Missing helpful content (search, suggestions, contact info)".into());}let d=json!({"testUrl":test_url,"statusCode":s,"isCustom":custom,"hasNavigation":navigation,"hasHelpfulContent":helpful>=2,"indicators":indicators,"issues":issues});if custom{pass("technical-404-page","Site has a custom 404 page with proper navigation and content",d)}else if navigation||helpful>=2{warn("technical-404-page","404 page exists but could be improved",d)}else{fail("technical-404-page","404 page appears to be a default server error page",d)}}}});
+if helpful<2{issues.push("Missing helpful content (search, suggestions, contact info)".into());}let d=json!({"testUrl":test_url,"statusCode":s,"isCustom":custom,"hasNavigation":navigation,"hasHelpfulContent":helpful>=2,"indicators":indicators,"issues":issues});if custom{pass("technical-404-page","Site has a custom 404 page with proper navigation and content",d)}else if navigation||helpful>=2{warn("technical-404-page","404 page exists but could be improved",d)}else{fail("technical-404-page","404 page appears to be a default server error page",d)}}}}});
     }
     if c.rule_enabled("technical-amp-pairing") {
         o.push(amp_pairing(c));
@@ -5585,13 +5727,25 @@ mod tests {
     }
 
     #[test]
-    fn title_length_counts_utf16() {
+    fn title_length_counts_graphemes() {
         let title = "🦀".repeat(20);
         let c = Context::from_html("https://example.com/", &format!("<title>{title}</title>"));
         let mut o = vec![];
         core(&c, &mut o);
-        assert_eq!(get(&o, "core-title-length")["details"]["length"], 40);
-        assert_eq!(get(&o, "core-title-length")["status"], "pass");
+        assert_eq!(get(&o, "core-title-length")["details"]["length"], 20);
+        assert_eq!(get(&o, "core-title-length")["status"], "warn");
+    }
+
+    #[test]
+    fn unicode_text_equivalence_does_not_change_url_identity() {
+        let composed = Url::parse("https://例.example/café").unwrap();
+        let decomposed = Url::parse("https://例.example/café").unwrap();
+        assert_eq!(composed.host_str(), decomposed.host_str());
+        assert!(!same_page(&composed, &decomposed));
+        assert_eq!(
+            crate::context::fold_text("café"),
+            crate::context::fold_text("café")
+        );
     }
     #[test]
     fn robots_conflict_and_bot_scope() {
@@ -5640,7 +5794,7 @@ mod tests {
             "primary text says \"the requested page could not be found\""
         );
         let article = format!(
-            "<title>How to fix 404 errors</title><p>{}</p>",
+            "<html lang=en><title>How to fix 404 errors</title><p>{}</p>",
             "word ".repeat(300)
         );
         let c = Context::from_html("https://example.com/", &article);
@@ -5659,7 +5813,7 @@ mod tests {
             "<title>Orders</title><header><h1>Not found</h1></header><nav>Page not found</nav><main><h1>Orders</h1><p>Track deliveries.</p><div hidden>The requested page could not be found.</div></main><footer>This page does not exist.</footer>",
             "<title>Guide</title><main><h1>Examples</h1><pre>This page does not exist.</pre></main>",
         ] {
-            let c = Context::from_html("https://example.com/", html);
+            let c = Context::from_html("https://example.com/", &format!("<html lang=en>{html}"));
             let mut out = vec![];
             soft404(&c, &mut out);
             let result = get(&out, "technical-soft-404");
@@ -5716,6 +5870,89 @@ mod tests {
         );
         assert_eq!(assess(&c)["status"], "not-measured");
     }
+    #[test]
+    fn multilingual_missing_pages_require_the_same_corroboration() {
+        let cases = [
+            (
+                "en",
+                "Page not found",
+                "The requested page could not be found.",
+            ),
+            ("fa", "صفحه یافت نشد", "صفحه مورد نظر یافت نشد."),
+            ("ar", "الصفحة غير موجودة", "الصفحة المطلوبة غير موجودة."),
+            ("he", "הדף לא נמצא", "הדף המבוקש לא נמצא."),
+            (
+                "de",
+                "Seite nicht gefunden",
+                "Die angeforderte Seite wurde nicht gefunden.",
+            ),
+            (
+                "fr",
+                "Page introuvable",
+                "La page demandée est introuvable.",
+            ),
+            (
+                "es",
+                "Página no encontrada",
+                "No se ha encontrado la página solicitada.",
+            ),
+            (
+                "pt",
+                "Página não encontrada",
+                "A página solicitada não foi encontrada.",
+            ),
+            (
+                "ru",
+                "Страница не найдена",
+                "Запрошенная страница не найдена.",
+            ),
+            ("tr", "Sayfa bulunamadı", "Aradığınız sayfa bulunamadı."),
+            ("zh-Hans", "页面未找到", "您请求的页面不存在。"),
+            (
+                "ja",
+                "ページが見つかりません",
+                "お探しのページが見つかりません。",
+            ),
+        ];
+        for (lang, heading, body) in cases {
+            let html = format!("<html lang='{lang}'><title>404 | Store</title><main><h1>{heading}</h1><p>{body}</p></main>");
+            let mut context = Context::from_html("https://example.com/", &html);
+            let mut out = vec![];
+            soft404(&context, &mut out);
+            assert_eq!(out[0]["status"], "fail", "{lang}: {}", out[0]);
+
+            context.rendered_html = Some(format!(
+                "<html lang='{lang}'><title>Catalogue</title><main><p>✓</p></main><footer>{heading}</footer>"
+            ));
+            out.clear();
+            soft404(&context, &mut out);
+            assert_eq!(out[0]["status"], "pass", "{lang}: {}", out[0]);
+            assert_eq!(out[0]["details"]["contentSource"], "rendered");
+        }
+    }
+
+    #[test]
+    fn unsupported_language_is_not_evidence_of_a_healthy_200() {
+        for (lang, label) in [
+            ("lang=hi", "संपर्क"),
+            ("lang=bn", "যোগাযোগ"),
+            ("lang=ko", "연락처"),
+            ("lang=th", "ติดต่อเรา"),
+            ("", "Contact"),
+            ("lang=en_US", "Contact"),
+            ("lang=en", "<span lang=th>ติดต่อเรา</span>"),
+        ] {
+            let context = Context::from_html(
+                "https://example.com/",
+                &format!("<html {lang}><title>Catalogue</title><main><p>{label}</p></main>"),
+            );
+            let mut out = vec![];
+            soft404(&context, &mut out);
+            assert_eq!(out[0]["status"], "not-measured", "{lang}: {}", out[0]);
+            assert_eq!(out[0]["reason"], "could-not-verify");
+        }
+    }
+
     #[test]
     fn canonical_chain_loop_and_unfetched() {
         let mut c = Context::from_html("https://example.com/a", "<link rel=canonical href='/b'>");

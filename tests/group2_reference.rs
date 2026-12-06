@@ -112,7 +112,10 @@ fn invalid_headings_and_scoring_boundaries() {
         "warn"
     );
     let words = (0..100).map(|_| "word").collect::<Vec<_>>().join(" ");
-    let r = result(&format!("<p>{words}</p>"), "content-word-count");
+    let r = result(
+        &format!("<html lang=en><p>{words}</p>"),
+        "content-word-count",
+    );
     assert_eq!(r["status"], "warn");
     assert_eq!(r["details"]["wordCount"], 100);
 }
@@ -120,7 +123,7 @@ fn invalid_headings_and_scoring_boundaries() {
 fn legal_tracking_without_consent_warns() {
     assert_eq!(
         result(
-            "<script src='https://x.test/analytics.js'></script>",
+            "<html lang=en><script src='https://x.test/analytics.js'></script>",
             "legal-cookie-consent"
         )["status"],
         "warn"

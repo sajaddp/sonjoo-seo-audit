@@ -6,6 +6,7 @@ use regex::Regex;
 use scraper::{ElementRef, Selector};
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use unicode_segmentation::UnicodeSegmentation;
 mod content;
 mod eeat;
 mod geo;
@@ -65,21 +66,21 @@ fn length(s: &str) -> usize {
     s.encode_utf16().count()
 }
 fn truncate(s: &str, n: usize) -> String {
-    let chars: Vec<u16> = s.encode_utf16().collect();
-    String::from_utf16_lossy(&chars[..chars.len().min(n)])
+    s.graphemes(true).take(n).collect()
 }
 fn short(s: &str, n: usize) -> String {
     format!(
         "{}{}",
         truncate(s, n),
-        if length(s) > n { "..." } else { "" }
+        if s.graphemes(true).nth(n).is_some() {
+            "..."
+        } else {
+            ""
+        }
     )
 }
 fn normalize(s: &str) -> String {
-    s.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+    crate::context::fold_text(&crate::context::normalize_whitespace(s))
 }
 fn present(v: &Value) -> bool {
     match v {

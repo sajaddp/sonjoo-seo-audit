@@ -25,8 +25,19 @@ fn pixel_width(s: &str) -> u64 {
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let main = ctx.main_text_with_block_boundaries();
     let n = main.unicode_words().count();
+    let english = english_sample(ctx, &main);
+    let dictionary = crate::context::needs_word_dictionary(&main);
     let mut d = json!({"wordCount":n,"thresholds":{"fail":100,"warn":300,"optimal":{"min":500,"max":2500}}});
-    let count = if n < 100 {
+    let count = if dictionary {
+        word_segmentation_unavailable("content-word-count")
+    } else if !english {
+        not_measured(
+            "content-word-count",
+            "Recorded word boundaries. The built-in length guidance applies to English samples.",
+            json!({"wordCount":n}),
+            "could-not-verify",
+        )
+    } else if n < 100 {
         d["impact"] =
             json!("Pages with very little content rarely rank well and may be seen as low quality");
         d["recommendation"] = json!(
@@ -65,9 +76,13 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     };
     let mut out = vec![
         count,
-        reading(ctx, &main),
-        keywords(&main),
-        article_links(ctx, n),
+        reading(ctx, &main, english),
+        keywords(&main, english),
+        if dictionary {
+            word_segmentation_unavailable("content-article-links")
+        } else {
+            article_links(ctx, n)
+        },
         broken_html(ctx),
         meta_body(ctx),
         mime(ctx),
@@ -122,29 +137,35 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     });
     let short_count = headings
         .iter()
-        .filter(|(_, s)| length(s) > 0 && length(s) < 10)
+        .filter(|(_, s)| s.graphemes(true).count() > 0 && s.graphemes(true).count() < 10)
         .count();
-    let long_count = headings.iter().filter(|(_, s)| length(s) > 70).count();
-    out.push(if headings.is_empty(){pass("content-heading-length","No headings found to check",json!({"headingCount":0}))}else if short_count+long_count>0{let mut parts=vec![];if short_count>0{parts.push(format!("{short_count} too short (<10 chars)"))}
-if long_count>0{parts.push(format!("{long_count} too long (>70 chars)"))}warn("content-heading-length",format!("Heading length issues: {}",parts.join(", ")),json!({"headingCount":headings.len(),"issueCount":short_count+long_count,"tooShort":short_count,"tooLong":long_count,"issues":headings.iter().filter(|(_,s)|(!s.is_empty()&&length(s)<10)||length(s)>70).map(|(l,s)|json!({"level":l,"text":short(s,80),"length":length(s),"issue":if length(s)<10{"too-short"}else{"too-long"}})).collect::<Vec<_>>(),"minLength":10,"maxLength":70}))}else{pass("content-heading-length",format!("All {} headings have appropriate length",headings.len()),json!({"headingCount":headings.len(),"minLength":10,"maxLength":70}))});
-    let mut unique: Vec<(String, Vec<u64>)> = vec![];
+    let long_count = headings
+        .iter()
+        .filter(|(_, s)| s.graphemes(true).count() > 70)
+        .count();
+    out.push(if headings.is_empty(){pass("content-heading-length","No headings found to check",json!({"headingCount":0}))}else if headings.iter().any(|(_, text)| crate::context::needs_word_dictionary(text)) {
+        not_measured("content-heading-length", "The built-in heading length range is not calibrated for this text",
+            json!({"headingCount":headings.len()}), "could-not-verify")
+    } else if short_count+long_count>0{let mut parts=vec![];if short_count>0{parts.push(format!("{short_count} too short (<10 chars)"))}
+if long_count>0{parts.push(format!("{long_count} too long (>70 chars)"))}warn("content-heading-length",format!("Heading length issues: {}",parts.join(", ")),json!({"headingCount":headings.len(),"issueCount":short_count+long_count,"tooShort":short_count,"tooLong":long_count,"issues":headings.iter().filter(|(_,s)|(!s.is_empty()&&s.graphemes(true).count()<10)||s.graphemes(true).count()>70).map(|(l,s)|json!({"level":l,"text":short(s,80),"length":s.graphemes(true).count(),"issue":if s.graphemes(true).count()<10{"too-short"}else{"too-long"}})).collect::<Vec<_>>(),"minLength":10,"maxLength":70}))}else{pass("content-heading-length",format!("All {} headings have appropriate length",headings.len()),json!({"headingCount":headings.len(),"minLength":10,"maxLength":70}))});
+    let mut unique: Vec<(String, &str, Vec<u64>)> = vec![];
     for (l, s) in &headings {
-        let s = s.to_lowercase();
-        if s.is_empty() {
+        let key = normalize(s);
+        if key.is_empty() {
             continue;
         }
-        if let Some((_, levels)) = unique.iter_mut().find(|(k, _)| k == &s) {
+        if let Some((_, _, levels)) = unique.iter_mut().find(|(k, _, _)| k == &key) {
             levels.push(*l)
         } else {
-            unique.push((s, vec![*l]))
+            unique.push((key, s, vec![*l]))
         }
     }
     let duplicates: Vec<_> = unique
         .iter()
-        .filter(|(_, v)| v.len() > 1)
-        .map(|(s, v)| json!({"text":short(s,50),"count":v.len(),"levels":v}))
+        .filter(|(_, _, v)| v.len() > 1)
+        .map(|(key, original, v)| json!({"text":short(key,50),"originalText":short(original,50),"count":v.len(),"levels":v}))
         .collect();
-    out.push(if unique.is_empty(){pass("content-heading-unique","No headings found to check",json!({"headingCount":0}))}else if !duplicates.is_empty(){let total:usize=unique.iter().filter(|(_,v)|v.len()>1).map(|(_,v)|v.len()).sum();warn("content-heading-unique",format!("Found {} duplicate heading text(s) ({total} total occurrences)",duplicates.len()),json!({"uniqueHeadings":unique.len(),"duplicateCount":duplicates.len(),"duplicates":duplicates}))}else{pass("content-heading-unique",format!("All {} headings have unique content",unique.len()),json!({"uniqueHeadings":unique.len(),"duplicateCount":0}))});
+    out.push(if unique.is_empty(){pass("content-heading-unique","No headings found to check",json!({"headingCount":0}))}else if !duplicates.is_empty(){let total:usize=unique.iter().filter(|(_,_,v)|v.len()>1).map(|(_,_,v)|v.len()).sum();warn("content-heading-unique",format!("Found {} duplicate heading text(s) ({total} total occurrences)",duplicates.len()),json!({"uniqueHeadings":unique.len(),"duplicateCount":duplicates.len(),"duplicates":duplicates}))}else{pass("content-heading-unique",format!("All {} headings have unique content",unique.len()),json!({"uniqueHeadings":unique.len(),"duplicateCount":0}))});
     out.push(ratio(ctx));
     let title = ctx.text("title:not(svg title)");
     let h1 = ctx.text("h1");
@@ -192,8 +213,17 @@ fn widths(title: &str, desc: &str) -> Vec<Value> {
             ));
             continue;
         }
+        if !text.is_ascii() {
+            out.push(not_measured(
+                id,
+                "The character-width estimate is limited to ASCII text",
+                json!({field:text,"characterCount":text.graphemes(true).count()}),
+                "could-not-verify",
+            ));
+            continue;
+        }
         let width = pixel_width(text);
-        let mut d = json!({field:text,"estimatedWidth":width,"characterCount":length(text),"thresholds":{"good":good,"warn":warn_width}});
+        let mut d = json!({field:text,"estimatedWidth":width,"characterCount":text.graphemes(true).count(),"thresholds":{"good":good,"warn":warn_width}});
         out.push(if width>warn_width{d["impact"]=json!(if field=="title"{"Long titles may display partially depending on the search query and device"}else{"Long descriptions may display partially depending on the search query and device"});d["recommendation"]=json!(if field=="title"{"Shorten the title to fit within 580px. Move the most important keywords to the beginning."}else{"Shorten the description to fit within 920px (~155 characters). Place the most compelling information first."});fail(id,format!("{label} exceeds Sonjoo’s estimated width budget: {width}px (target {good}px)"),d)}else if width>good{d["impact"]=json!(if field=="title"{"Title is borderline and may be truncated depending on the exact font rendering"}else{"Description is borderline and may be truncated depending on exact font rendering"});d["recommendation"]=json!(if field=="title"{"Consider trimming a few characters to ensure the title displays fully in search results"}else{"Consider trimming a few characters to ensure the description displays fully in search results"});warn(id,format!("{label} may be truncated in SERP: estimated {width}px (max ~{good}px)"),d)}else{pass(id,format!("{label} meets Sonjoo’s estimated width budget: {width}px"),d)});
     }
     out
@@ -219,22 +249,30 @@ fn syllables(w: &str) -> usize {
     }
     (re("[aeiouy]+").find_iter(p).count() + usize::from(consonant_le)).max(1)
 }
-fn reading(ctx: &Context, main: &str) -> Value {
+fn word_segmentation_unavailable(id: &str) -> Value {
+    not_measured(
+        id,
+        "Reliable word counts require language-specific segmentation for this text",
+        Value::Null,
+        "could-not-verify",
+    )
+}
+
+fn english_sample(ctx: &Context, text: &str) -> bool {
+    crate::context::english_document(&ctx.document) && !re(r"[\p{L}&&\P{Latin}]").is_match(text)
+}
+
+fn reading(ctx: &Context, main: &str, english: bool) -> Value {
     let language = ctx
         .attr("html", "lang")
         .or_else(|| ctx.attr("html", "xml:lang"));
-    let parsed_language = language
-        .as_deref()
-        .and_then(|tag| tag.trim().parse::<icu_locale::LanguageIdentifier>().ok());
-    if !parsed_language
-        .as_ref()
-        .is_some_and(|tag| tag.language.as_str() == "en")
-    {
+    let parsed_language = crate::context::document_language(&ctx.document);
+    if !english {
         return not_measured(
             "content-reading-level",
-            "Flesch Reading Ease requires an English language declaration",
+            "Flesch Reading Ease requires an English text sample with a matching language declaration",
             json!({"language":language,"method":"Flesch Reading Ease"}),
-            if parsed_language.is_some() {
+            if parsed_language.is_some_and(|id| id.language.as_str() != "en") {
                 "not-applicable"
             } else {
                 "could-not-verify"
@@ -326,7 +364,15 @@ fn reading(ctx: &Context, main: &str) -> Value {
         )
     }
 }
-fn keywords(main: &str) -> Value {
+fn keywords(main: &str, english: bool) -> Value {
+    if !english {
+        return not_measured(
+            "content-keyword-stuffing",
+            "The available keyword-density heuristic requires an English text sample",
+            Value::Null,
+            "could-not-verify",
+        );
+    }
     let stripped = re(r"(?i)\b[^\s@]+@[^\s@]+\.\p{L}{2,}\b").replace_all(main, " ");
     let stripped=re(r"(?i)\bhttps?://\S+|\bwww\.\S+|\b[\p{L}\p{N}][\p{L}\p{N}-]*(?:\.[\p{L}\p{N}-]+)*\.(?:com|org|net|io|co|ai|app|dev|tv|me|info|biz|edu|gov|mil|int|eu|uk|de|fr|es|it|nl|ru|jp|cn|br|in|au|ca|ch|se|no|fi|dk|pl|tr|ir|рф|ایران)\b(?:/\S*)?").replace_all(&stripped," ");
     static STOP: LazyLock<HashSet<String>> = LazyLock::new(|| {
@@ -348,10 +394,11 @@ fn keywords(main: &str) -> Value {
         }
     }
     if n < 200 {
-        return pass(
+        return not_measured(
             "content-keyword-stuffing",
             format!("Content too short for keyword analysis ({n} content words)"),
             json!({"totalWords":total,"contentWords":n,"skipped":true,"reason":"Minimum 200 content words required. Below this, keyword density is dominated by sample size rather than by word choice."}),
+            "not-applicable",
         );
     }
     let mut freq: Vec<_> = counts.into_iter().collect();
@@ -480,8 +527,8 @@ fn article_links(ctx: &Context, words: usize) -> Value {
     }
 }
 fn ratio(ctx: &Context) -> Value {
-    let html = length(&ctx.html);
-    let text = length(&ctx.body_text());
+    let html = ctx.html.encode_utf16().count();
+    let text = ctx.body_text().encode_utf16().count();
     if html == 0 {
         return fail(
             "content-text-html-ratio",
@@ -492,7 +539,7 @@ fn ratio(ctx: &Context) -> Value {
     let ratio = text as f64 / html as f64 * 100.;
     let rounded = (ratio * 10.).round() / 10.;
     let mut d = json!({"textLength":text,"htmlLength":html,"ratio":rounded,"thresholds":{"good":25,"low":10}});
-    let message = format!("{rounded}% ({text} text bytes / {html} HTML bytes)");
+    let message = format!("{rounded}% ({text} text / {html} HTML UTF-16 code units)");
     if ratio < 10. {
         d["impact"]=json!("Extremely low text ratio suggests too much code and too little content for search engines to index");
         d["recommendation"]=json!("Reduce unnecessary markup, inline styles, and scripts. Add more meaningful text content.");
@@ -1037,9 +1084,11 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
     if ctx.site_pages.is_empty() {
         for(id,msg)in [("content-duplicate-exact","Duplicate content detection needs other pages to compare against - run with --crawl"),("content-duplicate-near","Near-duplicate detection needs other pages to compare against - run with --crawl"),("content-duplicate-h1","Cross-page H1 comparison needs the crawl page inventory - run with --crawl to build it")]{out.push(not_measured(id,msg,Value::Null,"needs-crawl"));}
     } else {
-        let main = ctx.body_text();
+        let nfc = ComposingNormalizerBorrowed::new_nfc();
+        let body = ctx.body_text();
+        let main = nfc.normalize(&body);
         let mut d = json!({"url":ctx.url.as_str()});
-        if main.len() < 50 {
+        if main.graphemes(true).take(50).count() < 50 {
             d["reason"] = json!("skipped");
             out.push(not_measured(
                 "content-duplicate-exact",
@@ -1048,7 +1097,9 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
                 "not-compared",
             ));
         } else {
-            let urls = other_pages(ctx, "content-duplicate-exact", &main, Context::body_text);
+            let urls = other_pages(ctx, "content-duplicate-exact", &main, |page| {
+                nfc.normalize(&page.body_text()).into_owned()
+            });
             if urls.is_empty() {
                 out.push(pass(
                     "content-duplicate-exact",
@@ -1082,7 +1133,10 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
                 "not-applicable",
             ));
         } else {
-            let urls = other_pages(ctx, "content-duplicate-h1", &h1, |p| p.text("h1"));
+            let nfc = ComposingNormalizerBorrowed::new_nfc();
+            let urls = other_pages(ctx, "content-duplicate-h1", &nfc.normalize(&h1), |p| {
+                nfc.normalize(&p.text("h1")).into_owned()
+            });
             let mut d = json!({"url":ctx.url.as_str(),"h1":h1,"pagesCrawled":ctx.site_pages.len()});
             if !urls.is_empty() {
                 d["duplicateCount"] = json!(urls.len());
@@ -1196,10 +1250,11 @@ fn near(ctx: &Context) -> Value {
             })
     };
     if shingles(own).len() < 5 {
-        return pass(
+        return not_measured(
             id,
             "Page has insufficient content for near-duplicate detection",
             json!({"url":ctx.url,"reason":"skipped"}),
+            "could-not-verify",
         );
     }
     let build = || {
@@ -1281,7 +1336,11 @@ fn near(ctx: &Context) -> Value {
             )
         }
     } else {
-        pass(id, "Content is sufficiently unique", details)
+        pass(
+            id,
+            "No near-duplicate matches among pages with comparable text",
+            details,
+        )
     }
 }
 fn page_kind(ctx: &Context) -> &'static str {
@@ -1316,10 +1375,23 @@ fn thin_site(ctx: &Context) -> Value {
         );
     }
     let kind = page_kind(ctx);
-    let words = ctx
-        .main_text_with_block_boundaries()
-        .unicode_words()
-        .count();
+    let text = ctx.main_text_with_block_boundaries();
+    if crate::context::needs_word_dictionary(&text) {
+        return word_segmentation_unavailable("content-thin-vs-site");
+    }
+    let cohort = |page: &Context| {
+        let lang = crate::context::document_language(&page.document)?;
+        Some(format!("{}:{}", page_kind(page), lang.language.as_str()))
+    };
+    let Some(key) = cohort(ctx) else {
+        return not_measured(
+            "content-thin-vs-site",
+            "A declared language is needed to compare similar pages",
+            Value::Null,
+            "could-not-verify",
+        );
+    };
+    let words = text.unicode_words().count();
     let (samples, typical) = {
         let mut cache = ctx
             .site_analysis_cache
@@ -1341,11 +1413,15 @@ fn thin_site(ctx: &Context) -> Value {
                     };
                     let page =
                         Context::from_html(p["url"].as_str().unwrap_or(ctx.url.as_str()), &html);
-                    cohorts.entry(page_kind(&page)).or_default().push(
-                        page.main_text_with_block_boundaries()
-                            .unicode_words()
-                            .count(),
-                    );
+                    if let Some(key) = cohort(&page) {
+                        let text = page.main_text_with_block_boundaries();
+                        if !crate::context::needs_word_dictionary(&text) {
+                            cohorts
+                                .entry(key)
+                                .or_default()
+                                .push(text.unicode_words().count());
+                        }
+                    }
                 }
                 serde_json::to_value(
                     cohorts
@@ -1363,8 +1439,8 @@ fn thin_site(ctx: &Context) -> Value {
                 .expect("finite word counts")
             });
         (
-            analysis[kind][0].as_u64().unwrap_or_default(),
-            analysis[kind][1].as_f64().unwrap_or_default(),
+            analysis[key.as_str()][0].as_u64().unwrap_or_default(),
+            analysis[key.as_str()][1].as_f64().unwrap_or_default(),
         )
     };
     if samples < 4 {
@@ -1512,14 +1588,14 @@ mod unicode_tests {
         let rules = run(&ctx);
         let rule = |id: &str| rules.iter().find(|row| row["ruleId"] == id).unwrap();
         assert_eq!(rule("content-word-count")["details"]["wordCount"], 6);
-        assert_eq!(rule("content-keyword-stuffing")["details"]["totalWords"], 6);
+        assert_eq!(rule("content-keyword-stuffing")["status"], "not-measured");
         assert_eq!(rule("content-reading-level")["reason"], "not-applicable");
     }
 
     #[test]
     fn canonical_spellings_share_a_keyword_count() {
         let text = "CAFÉ café Привет می‌روم ".repeat(75);
-        let details = keywords(&text)["details"].clone();
+        let details = keywords(&text, true)["details"].clone();
         assert_eq!(details["totalWords"], 300);
         assert_eq!(details["topicTerm"], "café");
         assert_eq!(details["topicTermCount"], 150);
@@ -1532,19 +1608,20 @@ mod unicode_tests {
 
     #[test]
     fn readability_requires_english_and_enough_words() {
+        let assess = |ctx: &Context, text: &str| reading(ctx, text, english_sample(ctx, text));
         let page =
             |lang: &str| Context::from_html("https://example.com/", &format!("<html {lang}>"));
         let sample = "The street is busy. I will go home tonight. ".repeat(12);
-        assert!(reading(&page("lang=en-GB"), &sample)["details"]["score"].is_number());
+        assert!(assess(&page("lang=en-GB"), &sample)["details"]["score"].is_number());
         assert_eq!(
-            reading(&page("lang=en"), "Too short.")["status"],
+            assess(&page("lang=en"), "Too short.")["status"],
             "not-measured"
         );
         assert_eq!(
-            reading(&page("lang=ru"), &sample)["reason"],
+            assess(&page("lang=ru"), &sample)["reason"],
             "not-applicable"
         );
-        assert_eq!(reading(&page(""), &sample)["reason"], "could-not-verify");
+        assert_eq!(assess(&page(""), &sample)["reason"], "could-not-verify");
     }
 
     #[test]

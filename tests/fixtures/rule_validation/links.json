@@ -302,18 +302,20 @@
           "exemption": "The signal is defined for all audited documents, including documents with no matching elements."
         },
         "unavailable": {
-          "exemption": "The required evidence is the supplied HTML or response header fields. A missing document prevents the page audit upstream."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Two-character minimum and a finite English generic-label list are only review signals. For image links, use the image alternative as anchor text.",
+      "policy": "Empty labels are checkable in any language. The finite generic-label list applies to English. A short nonempty label alone is not a defect.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "7f94c3751e0b72c05620f51b41c5c8941f225cb5de9e82106038662143498c8d",
-        "reviewer": "Independent content and standards reviewer",
-        "date": "2026-11-26",
-        "note": "Reviewed Google anchor-text guidance, including image alternatives. Verified the short-text boundaries and Persian, Arabic and Cyrillic-independent fixtures are based on concrete labels.",
+        "content_digest": "3b48a31d5ecda1b673fd6b90072d84532d425b5fdc5063072cdbe0d437d2f222",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
         "case_ids": [
           "links-anchor-text.generic-anchor",
           "links-anchor-text.image-alternative",
@@ -1513,9 +1515,9 @@
       ],
       "review": {
         "content_digest": "8fb939c5fd3f602fff366f2bdd11ce36a31cd316892ddc4f47f0b98271c42890",
-        "reviewer": "Independent content and standards reviewer",
-        "date": "2026-11-26",
-        "note": "Reviewed qualification and anchor text guidance; fixtures distinguish all generic followed labels from an independent specific inbound anchor.",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
         "case_ids": [
           "links-inbound-anchor-text.all-generic",
           "links-inbound-anchor-text.descriptive-followed-label",
@@ -2503,7 +2505,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<a href=\"/market\"><img src=\"/market.webp\" alt=\"Fresh pears for sale\"></a>"
+        "html": "<html lang=\"en\"><a href=\"/market\"><img src=\"/market.webp\" alt=\"Fresh pears for sale\"></a>"
       },
       "expected": {
         "status": "pass",
@@ -2516,19 +2518,20 @@
     {
       "case_id": "links-anchor-text.translated-anchor",
       "rule_id": "links-anchor-text",
-      "intent": "healthy",
+      "intent": "unavailable",
       "scenario": "Descriptive Persian anchor text contains ZWNJ and meaningful words.",
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<a href=\"/market\">ساعت‌های کار بازار</a>"
+        "html": "<html lang=\"fa\"><a href=\"/market\">ساعت‌های کار بازار</a>"
       },
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/totalLinks": 1
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       }
     },
     {
@@ -2539,7 +2542,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<a href=\"/market\">click here</a>"
+        "html": "<html lang=\"en\"><a href=\"/market\">click here</a>"
       },
       "expected": {
         "status": "warn",
@@ -2558,7 +2561,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<a href=\"/market\"></a>"
+        "html": "<html lang=\"en\"><a href=\"/market\"></a>"
       },
       "expected": {
         "status": "warn",
@@ -2573,17 +2576,17 @@
       "case_id": "links-anchor-text.text-1-233",
       "rule_id": "links-anchor-text",
       "intent": "boundary",
-      "scenario": "Non-generic text covers empty and short character edges.",
+      "scenario": "A single nonempty grapheme is not sufficient evidence of a generic anchor.",
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<a href=\"/market\">é</a>"
+        "html": "<html lang=\"en\"><a href=\"/market\">é</a>"
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/totalLinks": 1,
-          "/details/issueCount": 1
+          "/details/issueCount": 0
         },
         "advisory": false
       }
@@ -2596,7 +2599,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<a href=\"/market\">缶詰</a>"
+        "html": "<html lang=\"en\"><a href=\"/market\">缶詰</a>"
       },
       "expected": {
         "status": "pass",
@@ -2614,7 +2617,7 @@
       "mode": "context",
       "prerequisites": "A document collected for audit",
       "input": {
-        "html": "<a href=\"/market\">تفاح</a>"
+        "html": "<html lang=\"en\"><a href=\"/market\">تفاح</a>"
       },
       "expected": {
         "status": "pass",

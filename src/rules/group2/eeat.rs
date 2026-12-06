@@ -44,7 +44,13 @@ fn links_matching(ctx: &Context, file: &str, key: &str, about: bool) -> Vec<Valu
                 e.value().attr("title").unwrap_or("")
             )
         };
-        if first_match(&pats["linkText"], &combined).is_some()
+        let rel = match key {
+            "PRIVACY_PATTERNS" => Some("privacy-policy"),
+            "TOS_PATTERNS" => Some("terms-of-service"),
+            _ => None,
+        };
+        if rel.is_some_and(|token| crate::context::has_link_rel(e, token))
+            || first_match(&pats["linkText"], &combined).is_some()
             || first_match(&pats["urlPaths"], href).is_some()
             || strings(&pats["urls"])
                 .iter()
@@ -64,6 +70,7 @@ fn internal_about_destination(ctx: &Context, href: &str) -> bool {
             .is_some_and(|target| target.origin() == url.origin())
 }
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
+    let english = crate::context::english_document(&ctx.document);
     let mut about = links_matching(ctx, "eeat/about-page.ts", "ABOUT_PATTERNS", true);
     if about.is_empty() {
         for e in ctx.select("nav a,header a,[role=navigation] a") {
@@ -176,7 +183,11 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     out.push(editorial(ctx));
     out.push(physical(ctx));
     out.push(trust(ctx));
-    let ymyl = detect_ymyl(ctx);
+    let ymyl = if english {
+        detect_ymyl(ctx)
+    } else {
+        Value::Null
+    };
     let topics = strings(&ymyl["categories"]);
     let message = if topics.is_empty() {
         "No candidate YMYL topic matched the keyword screen".to_owned()
@@ -186,13 +197,25 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             topics.join(", ")
         )
     };
-    out.push(pass(
+    out.push(if english { pass(
         "eeat-ymyl-detection",
         message,
         json!({"isYMYL":ymyl["isYMYL"],"categories":topics,"categoryDetails":ymyl["details"],
             "manualReview":"This English keyword screen suggests topics to review. Assess the page's purpose, claims, and potential for harm in context."}),
-    ));
-    out.push(disclaimers(ctx, &ymyl));
+    ) } else {
+        not_measured("eeat-ymyl-detection", "The available YMYL keyword screen requires English", Value::Null, "could-not-verify")
+    });
+    let disclosure = disclaimers(ctx, &ymyl);
+    out.push(if !english && disclosure["status"] == "not-measured" {
+        not_measured(
+            "eeat-disclaimers",
+            "Disclosure wording could not be assessed for this document",
+            disclosure["details"].clone(),
+            "could-not-verify",
+        )
+    } else {
+        disclosure
+    });
     let local = !by_type(
         &items(ctx),
         &[
@@ -225,6 +248,37 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         )
     });
     out.push(nap(ctx));
+    if !english {
+        for row in &mut out {
+            let Some(id) = row["ruleId"].as_str() else {
+                continue;
+            };
+            if row["status"] == "warn"
+                && matches!(
+                    id,
+                    "eeat-about-page"
+                        | "eeat-contact-page"
+                        | "eeat-privacy-policy"
+                        | "eeat-terms-of-service"
+                        | "eeat-editorial-policy"
+                        | "eeat-author-byline"
+                        | "eeat-physical-address"
+                        | "eeat-affiliate-disclosure"
+                )
+            {
+                let mut details = row["details"].clone();
+                if let Some(fields) = details.as_object_mut() {
+                    fields.remove("recommendation");
+                }
+                *row = not_measured(
+                    id,
+                    "No supported evidence was detected; localized signals may still be present",
+                    details,
+                    "could-not-verify",
+                );
+            }
+        }
+    }
     out
 }
 fn page_type(ctx: &Context) -> &'static str {
@@ -1310,7 +1364,7 @@ pub(super) fn cookie(ctx: &Context) -> Value {
     }
     if ctx.select("script:not([src])").iter().any(|e| {
         let s = e.inner_html();
-        length(&s) < 50000
+        s.encode_utf16().count() < 50000
             && re("(?i)cookie.?consent|gdpr.?consent|accept.?cookies|cookie.?banner").is_match(&s)
     }) {
         detected.push("Inline consent script".to_owned())
@@ -1319,6 +1373,14 @@ pub(super) fn cookie(ctx: &Context) -> Value {
     detected.retain(|s| seen.insert(s.clone()));
     let n = detected.len();
     let mut result = if n>0{pass("legal-cookie-consent",format!("Cookie consent mechanism detected ({n} indicator{})",if n>1{"s"}else{""}),json!({"detected":detected.iter().take(5).collect::<Vec<_>>(),"hasConsent":true}))}else if ctx.count("script[src*=googletagmanager],script[src*=google-analytics],script[src*=analytics],script[src*=facebook],script[src*=hotjar],script[src*=mixpanel]")>0{warn("legal-cookie-consent","No cookie consent mechanism detected (tracking scripts present)",json!({"hasConsent":false,"hasTracking":true,"issues":["Tracking scripts detected but no cookie consent mechanism found"]}))}else{pass("legal-cookie-consent","No cookie consent mechanism detected (may not be required if no tracking cookies used)",json!({"hasConsent":false,"hasTracking":false}))};
+    if result["status"] == "warn" && !crate::context::english_document(&ctx.document) {
+        result = not_measured(
+            "legal-cookie-consent",
+            "Tracking indicators were observed; localized consent controls could not be verified",
+            json!({"hasTracking":true}),
+            "could-not-verify",
+        );
+    }
     // A native dialog submission exposes a choice in the document. Its
     // presence cannot establish whether the website honors the decision.
     let choices = ctx.select("dialog[open][aria-label]")

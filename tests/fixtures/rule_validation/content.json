@@ -198,27 +198,30 @@
         "boundary": {
           "outcomes": [
             "pass",
-            "warn"
+            "warn",
+            "not-measured"
           ]
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
-          "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "Min 200 content words and 5 occurrences. Terms at >=10% can warn singly; the primary term’s soft allowance is 8%, while other terms reach their soft threshold at 4%; three soft hits trigger a warning. Concern is heuristic, not spam proof.",
+      "policy": "The existing English stopword and density heuristic requires an English sample and at least 200 content words. Repetition is a review signal.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "5f9f543e284799ee3cf1cbaf9707d0209ca9d6f1ffe1048a6af2fca3f2d6fe02",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "The source distinguishes repeated search terms from legitimate use. Independently countable tokens exercise the local 200-word minimum, the 10% severe threshold, the 8% primary and 4% secondary soft thresholds, and the three-soft-hit policy. Persian ZWNJ is a concrete regression control.",
+        "content_digest": "04a0068f0e754762f77e7187fe021ced68f55d59f36f0631c35edfa97474accd",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
         "case_ids": [
           "content-keyword-stuffing.density-19",
           "content-keyword-stuffing.density-20",
@@ -1232,7 +1235,7 @@
         },
         "not-applicable": {
           "outcomes": [
-            "pass"
+            "not-measured"
           ]
         },
         "unavailable": {
@@ -1247,10 +1250,10 @@
         "fail"
       ],
       "review": {
-        "content_digest": "497dee84fc235d6cfd06cdd2a332d7bbc1470ced29c3d6371856b6c2d95c5e81",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Known shingle-set intersections define the Jaccard cases. Both strict policy transitions and configured thresholds are exercised, with repeated content, dissimilar text, excluded peers and explicit eligibility overrides.",
+        "content_digest": "5c3e5e0bd7eec8f285d78eb4a2a8a2d6f8f3d2e8fd29f7285215e50412cfcd77",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
         "case_ids": [
           "content-duplicate-near.different-documents",
           "content-duplicate-near.moderately-similar",
@@ -2621,21 +2624,18 @@
     {
       "case_id": "content-keyword-stuffing.multiscript-stuffing",
       "rule_id": "content-keyword-stuffing",
-      "intent": "defect",
-      "scenario": "Twenty repeated Persian tokens in a 200-word eligible sample produce a 10% density.",
+      "intent": "unavailable",
+      "scenario": "The English density heuristic cannot establish keyword stuffing in a mixed-script sample.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "not-measured",
         "evidence": {
-          "/details/pageUrl": "https://example.test/",
-          "/details/contentWords": 200,
-          "/details/topOffenders/0/word": "می‌روم",
-          "/details/topOffenders/0/count": 20,
-          "/details/topOffenders/0/density": 10.0
+          "/details/pageUrl": "https://example.test/"
         },
         "advisory": false,
-        "message_contains": "Very high keyword density"
+        "message_contains": "Very high keyword density",
+        "reason": "could-not-verify"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><p>می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم می‌روم marshaa marshab marshac marshad marshae marshaf marshag marshah marshai marshaj marshak marshal marsham marshan marshao marshap marshaq marshar marshas marshat marshau marshav marshaw marshax marshay marshaz marshba marshbb marshbc marshbd marshbe marshbf marshbg marshbh marshbi marshbj marshbk marshbl marshbm marshbn marshbo marshbp marshbq marshbr marshbs marshbt marshbu marshbv marshbw marshbx marshby marshbz marshca marshcb marshcc marshcd marshce marshcf marshcg marshch marshci marshcj marshck marshcl marshcm marshcn marshco marshcp marshcq marshcr marshcs marshct marshcu marshcv marshcw marshcx marshcy marshcz marshda marshdb marshdc marshdd marshde marshdf marshdg marshdh marshdi marshdj marshdk marshdl marshdm marshdn marshdo marshdp marshdq marshdr marshds marshdt marshdu marshdv marshdw marshdx marshdy marshdz marshea marsheb marshec marshed marshee marshef marsheg marsheh marshei marshej marshek marshel marshem marshen marsheo marshep marsheq marsher marshes marshet marsheu marshev marshew marshex marshey marshez marshfa marshfb marshfc marshfd marshfe marshff marshfg marshfh marshfi marshfj marshfk marshfl marshfm marshfn marshfo marshfp marshfq marshfr marshfs marshft marshfu marshfv marshfw marshfx marshfy marshfz marshga marshgb marshgc marshgd marshge marshgf marshgg marshgh marshgi marshgj marshgk marshgl marshgm marshgn marshgo marshgp marshgq marshgr marshgs marshgt marshgu marshgv marshgw marshgx</p></main></body></html>"
@@ -2649,13 +2649,14 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/contentWords": 199,
           "/details/skipped": true
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "input": {
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond field notes</title></head><body><main><p>dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly dragonfly marshaa marshab marshac marshad marshae marshaf marshag marshah marshai marshaj marshak marshal marsham marshan marshao marshap marshaq marshar marshas marshat marshau marshav marshaw marshax marshay marshaz marshba marshbb marshbc marshbd marshbe marshbf marshbg marshbh marshbi marshbj marshbk marshbl marshbm marshbn marshbo marshbp marshbq marshbr marshbs marshbt marshbu marshbv marshbw marshbx marshby marshbz marshca marshcb marshcc marshcd marshce marshcf marshcg marshch marshci marshcj marshck marshcl marshcm marshcn marshco marshcp marshcq marshcr marshcs marshct marshcu marshcv marshcw marshcx marshcy marshcz marshda marshdb marshdc marshdd marshde marshdf marshdg marshdh marshdi marshdj marshdk marshdl marshdm marshdn marshdo marshdp marshdq marshdr marshds marshdt marshdu marshdv marshdw marshdx marshdy marshdz marshea marsheb marshec marshed marshee marshef marsheg marsheh marshei marshej marshek marshel marshem marshen marsheo marshep marsheq marsher marshes marshet marsheu marshev marshew marshex marshey marshez marshfa marshfb marshfc marshfd marshfe marshff marshfg marshfh marshfi marshfj marshfk marshfl marshfm marshfn marshfo marshfp marshfq marshfr marshfs marshft marshfu marshfv marshfw marshfx marshfy marshfz marshga marshgb marshgc marshgd marshge marshgf marshgg marshgh marshgi marshgj marshgk marshgl marshgm marshgn marshgo marshgp marshgq marshgr</p></main></body></html>"
@@ -2910,12 +2911,13 @@
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/skipped": true
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "fixture": "short"
     },
@@ -6031,12 +6033,13 @@
       "mode": "crawl",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/reason": "skipped"
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "could-not-verify"
       },
       "input": {
         "routes": {

@@ -118,16 +118,16 @@
           "exemption": "Successful audit collection supplies the parsed HTML and headers. A missing declaration is an observable input, and a missing response is a collection error before this rule runs."
         }
       },
-      "policy": "The default inclusive range is 30–60 UTF-16 code units. Google may truncate snippets or titles for device width and does not mandate this range.",
+      "policy": "The default inclusive range is 30–60 Unicode grapheme clusters. Google may truncate snippets or titles for device width and does not mandate this range.",
       "binary_defect_statuses": [
         "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "dd10073977d01b1eb059976aba8ff1ab993e943013a5e221230c7d20eeb662cf",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Checked Google’s descriptive-title guidance and the separate Sonjoo 30–60 UTF-16 policy. Cases distinguish all adjacent limits, blank or absent titles, and a supplementary code point counted as two code units.",
+        "content_digest": "c69927698b92c32a413b86db0153051877365df81b7f390a0b77fe2c6576f798",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "The supplementary character fixture counts one grapheme. The existing ASCII boundary cases retain their expectations. Runtime verification is pending.",
         "case_ids": [
           "core-title-length.above-maximum",
           "core-title-length.above-minimum",
@@ -186,16 +186,16 @@
           "exemption": "Successful audit collection supplies the parsed HTML and headers. A missing declaration is an observable input, and a missing response is a collection error before this rule runs."
         }
       },
-      "policy": "The default inclusive range is 120–160 UTF-16 code units. Google may truncate snippets or titles for device width and does not mandate this range.",
+      "policy": "The default inclusive range is 120–160 Unicode grapheme clusters. Google may truncate snippets or titles for device width and does not mandate this range.",
       "binary_defect_statuses": [
         "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "e7424e268210783b1fe672825d4ec2f4e253b64e8df2754c617b444a1e353334",
-        "reviewer": "browser_rules",
-        "date": "2026-11-26",
-        "note": "Checked Google’s meta-description guidance against the separate Sonjoo width-independent budget. Cases cover both UTF-16 boundaries, a supplementary code point, empty or missing metadata, and a configured alternate budget.",
+        "content_digest": "fdc4717557bc2486992ed538423f1e06c138818ce86cca398348a2d84ad2e52d",
+        "reviewer": "Static multilingual fixture review",
+        "date": "2026-12-06",
+        "note": "The supplementary character fixture counts one grapheme. The existing ASCII boundary cases retain their expectations. Runtime verification is pending.",
         "case_ids": [
           "core-description-length.above-maximum",
           "core-description-length.above-minimum",
@@ -4013,17 +4013,17 @@
       "case_id": "core-title-length.supplementary-code-point",
       "rule_id": "core-title-length",
       "intent": "boundary",
-      "scenario": "Use a supplementary Unicode character worth two UTF-16 units to meet the lower limit.",
+      "scenario": "The supplementary bicycle emoji occupies one grapheme cluster at the lower length boundary.",
       "prerequisites": "A parsed response body is available",
       "mode": "context",
       "input": {
         "html": "<title>aaaaaaaaaaaaaaaaaaaaaaaaaaaa🚲</title>"
       },
       "expected": {
-        "status": "pass",
+        "status": "warn",
         "advisory": false,
         "evidence": {
-          "/details/length": 30
+          "/details/length": 29
         }
       }
     },
@@ -4031,17 +4031,17 @@
       "case_id": "core-description-length.supplementary-code-point",
       "rule_id": "core-description-length",
       "intent": "boundary",
-      "scenario": "Use a supplementary Unicode character worth two UTF-16 units to meet the lower limit.",
+      "scenario": "The supplementary bicycle emoji occupies one grapheme cluster at the lower length boundary.",
       "prerequisites": "A parsed response body is available",
       "mode": "context",
       "input": {
         "html": "<meta name=\"description\" content=\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa🚲\">"
       },
       "expected": {
-        "status": "pass",
+        "status": "warn",
         "advisory": false,
         "evidence": {
-          "/details/length": 120
+          "/details/length": 119
         }
       }
     },

@@ -2,40 +2,15 @@ use crate::context::{normalize_whitespace, validate_url, Context};
 use scraper::{ElementRef, Html, Selector};
 use serde_json::{json, Value};
 use std::collections::HashSet;
+use unicode_segmentation::UnicodeSegmentation;
 
-fn terms(text: &str) -> Vec<String> {
-    const COMMON: &[&str] = &[
-        "a",
-        "an",
-        "and",
-        "are",
-        "can",
-        "did",
-        "do",
-        "does",
-        "for",
-        "how",
-        "i",
-        "in",
-        "is",
-        "its",
-        "it",
-        "of",
-        "on",
-        "or",
-        "the",
-        "to",
-        "was",
-        "what",
-        "when",
-        "where",
-        "which",
-        "who",
-        "why",
-        "will",
-        "with",
-        "you",
-        "your",
+fn terms(text: &str, language: &str) -> Vec<String> {
+    const ENGLISH: &[&str] = &[
+        "a", "an", "and", "are", "can", "did", "do", "does", "for", "how", "i", "in", "is", "its",
+        "it", "of", "on", "or", "the", "to", "was", "what", "when", "where", "which", "who", "why",
+        "will", "with", "you", "your",
+    ];
+    const PERSIAN: &[&str] = &[
         "از",
         "است",
         "به",
@@ -50,10 +25,22 @@ fn terms(text: &str) -> Vec<String> {
         "کدام",
         "آیا",
     ];
-    let text = text.to_lowercase().replace('ي', "ی").replace('ك', "ک");
+    let mut text = if language == "tr" || language == "az" {
+        crate::context::fold_text(&text.replace('I', "ı").replace('İ', "i"))
+    } else {
+        crate::context::fold_text(text)
+    };
+    let stop = match language {
+        "en" => ENGLISH,
+        "fa" => {
+            text = text.replace('ي', "ی").replace('ك', "ک");
+            PERSIAN
+        }
+        _ => &[],
+    };
     let mut seen = HashSet::new();
-    text.split(|c: char| !c.is_alphanumeric() && c != '\u{200c}')
-        .filter(|t| !t.is_empty() && !COMMON.contains(t) && seen.insert(*t))
+    text.unicode_words()
+        .filter(|t| !stop.contains(t) && seen.insert(*t))
         .map(str::to_owned)
         .collect()
 }
@@ -72,11 +59,19 @@ pub(super) fn assess(question: &str, page_url: &str, page: Option<&Context>) -> 
     let blocks = Selector::parse("h1,h2,h3,h4,h5,h6,summary,dt,p,dd,li,blockquote").unwrap();
     let invisible = Selector::parse("nav,footer,aside,script,style,noscript,template,[hidden],[aria-hidden=true],[role=navigation],[role=banner],[role=contentinfo],body > header").unwrap();
     let anchor = Selector::parse("a[href]").unwrap();
-    let wanted = terms(question);
-    let compound = question.matches(['?', '؟']).count() > 1
-        || question
-            .split_whitespace()
-            .any(|word| ["and", "or", "و", "یا"].contains(&word));
+    let language = crate::context::document_language(document);
+    let primary_language = language.as_ref().map_or("", |id| id.language.as_str());
+    if crate::context::needs_word_dictionary(question) {
+        report["reason"] = json!("Reliable word segmentation is unavailable for this question.");
+        return report;
+    }
+    let wanted = terms(question, primary_language);
+    let compound = question.matches(['?', '؟', '？']).count() > 1
+        || question.unicode_words().any(|word| match primary_language {
+            "en" => ["and", "or"].contains(&word),
+            "fa" => ["و", "یا"].contains(&word),
+            _ => false,
+        });
     let mut question_heading = false;
     let mut saw_text = false;
     let mut best = None;
@@ -94,15 +89,23 @@ pub(super) fn assess(question: &str, page_url: &str, page: Option<&Context>) -> 
         if quote.is_empty() {
             continue;
         }
+        let language = crate::context::declared_language(element);
+        let passage_language = language.as_ref().map_or("", |id| id.language.as_str());
+        if crate::context::needs_word_dictionary(&quote) {
+            question_heading = false;
+            saw_text = true;
+            continue;
+        }
         let tag = element.value().name();
         if tag.starts_with('h') || matches!(tag, "dt" | "summary") {
-            question_heading = terms(&quote) == wanted;
+            question_heading =
+                passage_language == primary_language && terms(&quote, passage_language) == wanted;
             continue;
         }
         saw_text = true;
         let follows_question = std::mem::take(&mut question_heading);
-        let passage: String = quote.chars().take(800).collect();
-        let evidence = terms(&passage);
+        let passage: String = quote.graphemes(true).take(800).collect();
+        let evidence = terms(&passage, passage_language);
         if wanted.is_empty() || evidence.iter().all(|term| wanted.contains(term)) {
             continue;
         }
@@ -110,9 +113,11 @@ pub(super) fn assess(question: &str, page_url: &str, page: Option<&Context>) -> 
         let short_answer = follows_question
             && !compound
             && (passage.chars().next().is_some_and(char::is_numeric)
-                || evidence
-                    .first()
-                    .is_some_and(|word| ["yes", "no", "بله", "خیر"].contains(&word.as_str())));
+                || evidence.first().is_some_and(|word| match passage_language {
+                    "en" => matches!(word.as_str(), "yes" | "no"),
+                    "fa" => matches!(word.as_str(), "بله" | "خیر"),
+                    _ => false,
+                }));
         let missing: Vec<_> = wanted
             .iter()
             .filter(|term| !short_answer && !evidence.contains(term))
@@ -158,9 +163,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn local_matching_respects_language_and_canonical_spelling() {
+        assert_eq!(terms("CAFÉ café", "fr"), ["café"]);
+        assert_eq!(terms("in der Stadt", "de"), ["in", "der", "stadt"]);
+        assert_eq!(terms("كتاب", "ar"), ["كتاب"]);
+        assert_eq!(terms("كليد و کلید", "fa"), ["کلید"]);
+        assert_eq!(terms("IŞIK ışık", "tr"), ["ışık"]);
+
+        let url = "https://example.com/";
+        let page = Context::from_html(url, "<html lang=zh-Hans><main><p>服务时间如下。</p></main>");
+        let result = assess("什么时候营业？", url, Some(&page));
+        assert_eq!(result["state"], "unavailable");
+        assert!(result["passage"].is_null());
+    }
+
+    #[test]
     fn only_visible_evidence_contributes_to_an_answer() {
         let url = "https://example.com/returns";
-        let page = Context::from_html(url, "<h2>What is the return window?</h2><p>30 days after delivery.</p><p hidden>Customers pay return shipping.</p><p>The return window starts on delivery.</p>");
+        let page = Context::from_html(url, "<html lang=en><h2>What is the return window?</h2><p>30 days after delivery.</p><p hidden>Customers pay return shipping.</p><p>The return window starts on delivery.</p>");
         let complete = assess("What is the return window?", url, Some(&page));
         assert_eq!(complete["state"], "answer-found");
         let partial = assess(

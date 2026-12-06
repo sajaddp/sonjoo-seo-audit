@@ -614,15 +614,15 @@
           ]
         }
       },
-      "policy": "Prefer the main landmark, exclude page chrome and quoted examples, and require a page-directed primary statement with a matching title or H1, or corroborating error headings on an otherwise empty template. Configured phrase lists contribute eligible signals. The existing word ceilings apply only to uncertainty from isolated signals. Shortness alone is not a defect. The finding is a local heuristic and does not report an external indexing decision.",
+      "policy": "An HTTP 200 needs corroborated missing-page cues in the primary document. Supported language phrases and custom phrases supply cues. An unsupported or unverified language without corroboration is unmeasured.",
       "binary_defect_statuses": [
         "fail"
       ],
       "review": {
-        "content_digest": "4ca5bc1f9ce27b6204ecb53316bae4556b2812f68da97a37d756def0be8dfded",
-        "reviewer": "final_review",
+        "content_digest": "912ea92b9271de03d4b11f0ef738932030a889f53d7b60797beb5637322be6d6",
+        "reviewer": "Static multilingual fixture review",
         "date": "2026-12-06",
-        "note": "Independently reviewed the response-level distinction, primary-content signals, retained isolated title and word-boundary cases, localized overrides, and browser error and recovery fixtures.",
+        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
         "case_ids": [
           "technical-soft-404.article",
           "technical-soft-404.body-100",
@@ -2653,7 +2653,7 @@
       "prerequisites": "An observed HTTP response and usable primary content, including a trustworthy document snapshot when rendering was requested.",
       "mode": "context",
       "input": {
-        "html": "<!doctype html><title>Billing FAQ</title><main><h1>Billing FAQ</h1><p>What if my receipt does not exist? Call the billing team.</p></main>"
+        "html": "<!doctype html><html lang=\"en\"><title>Billing FAQ</title><main><h1>Billing FAQ</h1><p>What if my receipt does not exist? Call the billing team.</p></main>"
       },
       "expected": {
         "status": "pass",
@@ -2672,7 +2672,7 @@
       "prerequisites": "An observed HTTP response and usable primary content, including a trustworthy document snapshot when rendering was requested.",
       "mode": "context",
       "input": {
-        "html": "<!doctype html><title>Contact</title><header><h1>Not found</h1></header><main><h1>Contact</h1><p>Call our team.</p><p hidden>The requested page could not be found.</p><blockquote>This page does not exist.</blockquote></main><footer>This page does not exist.</footer>"
+        "html": "<!doctype html><html lang=\"en\"><title>Contact</title><header><h1>Not found</h1></header><main><h1>Contact</h1><p>Call our team.</p><p hidden>The requested page could not be found.</p><blockquote>This page does not exist.</blockquote></main><footer>This page does not exist.</footer>"
       },
       "expected": {
         "status": "pass",
@@ -2803,7 +2803,7 @@
         "routes": {
           "/": {
             "status": 200,
-            "body": "<!doctype html><title>Page not found</title><main><h1>Page not found</h1><p>This page does not exist.</p></main><script>document.title='Contact';document.querySelector('main').innerHTML='<h1>Contact</h1><p>Call our team.</p>'</script>",
+            "body": "<!doctype html><html lang=\"en\"><title>Page not found</title><main><h1>Page not found</h1><p>This page does not exist.</p></main><script>document.title='Contact';document.querySelector('main').innerHTML='<h1>Contact</h1><p>Call our team.</p>'</script>",
             "headers": [
               [
                 "Content-Type",
