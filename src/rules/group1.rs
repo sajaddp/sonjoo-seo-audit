@@ -5850,6 +5850,13 @@ mod tests {
             json!({"url":"https://example.com/isolated","html":"<a href='/target'>Target</a>","discoverySources":["canonical"]}),
             json!({"url":"https://example.com/target","html":"","discoverySources":["link"]}),
         ].into();
+        let unknown = isolated_result(&c, &crawl_links(&c));
+        assert_eq!(unknown["status"], "not-measured");
+        assert_eq!(unknown["reason"], "could-not-verify");
+
+        let target = &mut Arc::make_mut(&mut c.site_pages)[2];
+        target["statusCode"] = json!(200);
+        target["html"] = json!("<title>Target</title><p>Observed target content</p>");
         c.crawl_links = Some(Arc::new(CrawlLinksCache::new(&c.site_pages)));
         let cached = crawl_links(&c);
         assert!(Arc::ptr_eq(&cached, &crawl_links(&c)));
