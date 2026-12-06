@@ -16254,6 +16254,7 @@
           "statusCode": 200,
           "wordCount": 5,
           "contentSource": "response",
+          "documentLanguage": null,
           "title": "Resource unavailable",
           "h1": "Real page",
           "indicators": [
@@ -16282,6 +16283,7 @@
           "statusCode": 200,
           "wordCount": 4,
           "contentSource": "response",
+          "documentLanguage": null,
           "title": "Normal page",
           "h1": "",
           "indicators": [
@@ -16294,7 +16296,7 @@
     },
     {
       "id": "technical-soft-404",
-      "html": "<title>404</title><p>word word word word word word word word word word word word word word word word word word word word </p>",
+      "html": "<html lang=en><title>404</title><p>word word word word word word word word word word word word word word word word word word word word </p>",
       "options": {
         "min_words": 10,
         "min_words_body": 10
@@ -16303,12 +16305,13 @@
       "expected": {
         "ruleId": "technical-soft-404",
         "status": "pass",
-        "message": "Page does not appear to be a soft 404",
+        "message": "No supported missing-page pattern was detected",
         "score": 100,
         "details": {
           "statusCode": 200,
           "wordCount": 20,
-          "contentSource": "response"
+          "contentSource": "response",
+          "documentLanguage": "en"
         }
       }
     },
@@ -30454,7 +30457,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -30625,7 +30628,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -31173,7 +31176,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -31346,7 +31349,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -31899,7 +31902,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -32262,7 +32265,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -32624,7 +32627,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -32795,7 +32798,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -32966,7 +32969,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -33137,7 +33140,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -33309,7 +33312,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -33482,7 +33485,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",
@@ -33655,7 +33658,7 @@
       "expected": {
         "ruleId": "content-duplicate-near",
         "status": "pass",
-        "message": "Content is sufficiently unique",
+        "message": "No near-duplicate matches among pages with comparable text",
         "score": 100,
         "details": {
           "url": "https://example.com/start",

@@ -113,13 +113,14 @@
         "warn"
       ],
       "review": {
-        "content_digest": "6efe82206fc9d7b19f03c8bcfc56b6a8724bf533100f954b604b12babbf6d7a5",
+        "content_digest": "907692fdce4340881d2e28c8c63e81677a775b1c8b7215b9cb725ba4f9cb7497",
         "reviewer": "Static multilingual fixture review",
         "date": "2026-12-06",
         "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
         "case_ids": [
           "images-alt-quality.camera-filename-alternative",
           "images-alt-quality.decorative-alternative",
+          "images-alt-quality.english-description",
           "images-alt-quality.generic",
           "images-alt-quality.length-124",
           "images-alt-quality.length-125",
@@ -1059,6 +1060,24 @@
         "status": "pass",
         "evidence": {
           "/details/imageCount": 0
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "images-alt-quality.english-description",
+      "rule_id": "images-alt-quality",
+      "intent": "healthy",
+      "scenario": "An English image alternative describes a concrete activity without generic wording.",
+      "mode": "context",
+      "prerequisites": "A document collected for audit",
+      "input": {
+        "html": "<html lang=\"en\"><img src=\"/market.webp\" alt=\"Children picking ripe peaches\">"
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalImagesWithAlt": 1
         },
         "advisory": false
       }
