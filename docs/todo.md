@@ -88,6 +88,59 @@ coverage reporting.
   rendering through MCP only when browser network restrictions can be
   enforced independently of private-destination permission; do not require
   weakening the existing protections to enable rendering.
+- [ ] **Per-crawler response comparison.** Add an opt-in, bounded
+  diagnostic that requests selected, user-authorized public URLs with
+  configured crawler User-Agents and compares each response with a normal
+  browser request. Capture status, every redirect hop, selected headers and
+  raw response evidence to identify crawler-specific blocking, challenges,
+  redirects, content removal or injection. Separate robots.txt eligibility
+  from observed HTTP behavior; respect robots policy by default and require
+  explicit authorization for any diagnostic override. Label User-Agent
+  simulation clearly: it does not verify crawler IP identity or prove how an
+  actual crawler fetched the URL. Bound hosts, requests, concurrency, response
+  sizes and timeouts; reuse existing network safeguards and never expose
+  credentials or unrestricted private-network access.
+- [ ] **Raw-versus-rendered content provenance.** Compare the initial HTTP
+  response with the bounded Chromium-rendered document. Identify important
+  text and sections that are added, removed or replaced after JavaScript
+  execution, including content populated from APIs and content inside
+  iframes. Preserve the source URL and frame context for each observation.
+  Distinguish client-rendered content from content present in the original
+  response; do not infer server-side rendering from text ratios or the
+  presence of some matching text alone. Treat rendering differences as
+  evidence, not automatically as SEO defects, and avoid false positives from
+  normal hydration, asynchronous widgets and optional content.
+- [ ] **Robots.txt parser compatibility and directive diagnostics.** Improve
+  matching and reporting for named crawler groups, malformed or near-match
+  User-Agent tokens, site-wide disallow rules and groups containing only
+  non-standard extensions such as `Crawl-delay`. Preserve the raw directive,
+  line, matched group and effective interpretation; disclose ambiguity where
+  consumers may interpret extensions differently. Identify misspelled
+  crawler tokens without treating them as aliases. Report unsupported
+  directives such as `Noindex:` as ineffective for Google indexing rather
+  than as an index-control mechanism. Keep robots access decisions separate
+  from observed HTTP responses and actual indexing status.
+- [ ] **Machine-readable references and URL-variant validation.** Validate
+  bounded links declared in `llms.txt` and Schema.org `sameAs` properties,
+  retaining the source document, property and destination response evidence.
+  Detect review markup that appears self-serving under applicable search
+  appearance policies as an advisory, not as a JSON-LD syntax error. Identify
+  potentially duplicate URL variants such as paths with and without a
+  trailing slash by comparing canonical declarations, redirects, content
+  and internal references; do not classify two HTTP 200 responses as
+  duplicates without corroborating evidence. Reuse existing URL identity,
+  request limits and safe external-link handling.
+- [ ] **Cross-source consistency and complete redirect evidence.** Report
+  conflicting robots directives across multiple meta tags and relevant HTTP
+  headers, showing each source and value. Compare structured-data values
+  such as telephone numbers and Organization names with visible page
+  evidence, retaining both values and their locations without assuming that
+  every difference is invalid (for example, multiple legitimate offices).
+  Preserve every redirect hop, status and Location value instead of
+  summarizing a multi-hop chain as a single successful redirect. Identify
+  likely staging or development hosts linked from production pages as
+  evidence-backed advisories, not merely as broken external links. Keep
+  uncertain relationships explicitly qualified.
 - [ ] **Local URL evidence import.** Extend existing CSV/list handling to
   import supplemental per-URL evidence and metrics into saved crawl
   inventories without forcing an audit or external account. Reuse the
@@ -126,10 +179,11 @@ coverage reporting.
   reasons. Keep safe defaults and stable behavior on healthy sites.
   Avoid blind retries, aggressive probing or new parallel scheduling logic.
 - [ ] **Rendering controls.** Extend existing Chromium rendering with
-  configurable resource blocking, bounded readiness/wait conditions and
-  original-versus-rendered HTML diagnostics. Report blocked resources,
-  timeouts and incomplete captures; preserve the default render profile and
-  distinguish altered profiles from comparable lab measurements.
+  configurable resource blocking and bounded readiness/wait conditions.
+  Report blocked resources, timeouts and incomplete captures; preserve the
+  default render profile and distinguish altered profiles from comparable
+  lab measurements. Build on the raw-versus-rendered content provenance
+  work rather than introducing a second rendering-diagnostics pipeline.
 - [ ] **Advanced extraction extensions.** After the core extraction work,
   add opt-in, strictly isolated custom JavaScript extraction and useful
   value transformations where verified demand justifies them. Use the
@@ -230,6 +284,18 @@ normal Sonjoo use or transmit audit data without explicit consent.
   missing, unmatched, thresholded and permission-limited data. Use the
   evidence to prioritize repairs, not to change technical SEO scores.
   See [Analytics Data API dimensions and metrics](https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema).
+
+## P3 — Optional security and machine-readable web diagnostics
+
+- [ ] **Security disclosure file validation.** Check the HTTPS
+  `/.well-known/security.txt` resource against RFC 9116, including its
+  required `Contact` and `Expires` fields, expiration value, UTF-8 plain-text
+  representation and applicable content type. Preserve response and field
+  evidence, and distinguish a missing file from a malformed or expired one.
+  Report absence as an advisory and validation defects as security
+  configuration findings. Keep this capability evidence-only: it must not
+  affect SEO, AEO or GEO scores, and absence must never be presented as an
+  SEO defect. Reuse existing bounded request, redirect and network safeguards.
 
 ## P4 — Optional delivery and specialist extensions
 
