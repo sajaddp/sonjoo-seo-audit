@@ -1693,6 +1693,80 @@
           "security-brand-impersonation.unrelated-suffix"
         ]
       }
+    },
+    {
+      "rule_id": "security-security-txt",
+      "behavior": "Observe HTTPS security.txt disclosure evidence at the well-known location once per audited HTTPS origin.",
+      "page_types": "Live HTTPS origins with an observed robots policy where required.",
+      "prerequisites": "The local network policy permits a bounded request to the audited origin.",
+      "kinds": [
+        "objective",
+        "conditional",
+        "advisory"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9116.html",
+          "section": "Sections 2–5: syntax, retrieval, and trust",
+          "reviewed": "2026-12-08",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Terminal status and Content-Type, redirect observations, raw bounded response, and field syntax.",
+      "required_modes": [
+        "http",
+        "crawl"
+      ],
+      "policy": "Advisory only. Follow bounded same-origin HTTPS redirects and record other destinations without fetching them. Record declared field URLs without requests. Cleartext signatures permit field inspection without an authenticity verdict.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured",
+            "warn"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "review": {
+        "content_digest": "974a1b22f01fdd0080c5358b7e5f69b4ca826aee10a6ede440a1fca5b24373c9",
+        "reviewer": "RFC 9116 fixture review",
+        "date": "2026-12-08",
+        "note": "The cases exercise required fields, UTF-8 media type, expiry, HTTPS and origin boundaries, robots policy and HTTPS origin deduplication.",
+        "case_ids": [
+          "security-security-txt.cross-origin-redirect",
+          "security-security-txt.expired",
+          "security-security-txt.http-origin",
+          "security-security-txt.inaccessible",
+          "security-security-txt.insecure-redirect",
+          "security-security-txt.malformed",
+          "security-security-txt.missing",
+          "security-security-txt.one-request-per-origin",
+          "security-security-txt.robots-blocked",
+          "security-security-txt.same-origin-redirect"
+        ]
+      }
     }
   ],
   "fixtures": {},
@@ -5146,6 +5220,507 @@
             "min": 1
           }
         }
+      }
+    },
+    {
+      "case_id": "security-security-txt.one-request-per-origin",
+      "rule_id": "security-security-txt",
+      "intent": "healthy",
+      "mode": "crawl",
+      "scenario": "A two-page crawl checks the UTF-8 disclosure once for the observed HTTPS origin.",
+      "prerequisites": "A loopback document and its recorded robots policy.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Home</title><a href=\"/second\">Second</a>"
+          },
+          "/second": {
+            "body": "<!doctype html><title>Security disclosure fixture</title><p>Home</p>"
+          },
+          "/.well-known/security.txt": {
+            "status": 200,
+            "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+            "body": "Contact: mailto:team@example.test\nExpires: 2090-01-01T00:00:00Z\nCanonical: {{origin}}/.well-known/security.txt\nPolicy: {{origin}}/unvisited.txt\n"
+          },
+          "/unvisited.txt": {
+            "status": 200,
+            "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+            "body": "Contact: mailto:team@example.test\nExpires: 2090-01-01T00:00:00Z\n"
+          }
+        },
+        "tls": "tls13-http1"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/state": "valid",
+          "/weight": 0,
+          "/score": null,
+          "/scoringRole": "advisory",
+          "/details/fields/0/value": "mailto:team@example.test",
+          "/details/fields/1/value": "2090-01-01T00:00:00Z",
+          "/details/canonicalMatches": true
+        },
+        "report": {
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false,
+          "/crawledPages": 2
+        },
+        "requests": {
+          "/.well-known/security.txt": {
+            "min": 1,
+            "max": 1
+          },
+          "/unvisited.txt": {
+            "min": 0,
+            "max": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-security-txt.missing",
+      "rule_id": "security-security-txt",
+      "intent": "not-applicable",
+      "mode": "http",
+      "scenario": "The well-known path returns HTTP 404. The root fallback is never probed.",
+      "prerequisites": "A loopback document and its recorded robots policy.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Security disclosure fixture</title><p>Home</p>"
+          },
+          "/.well-known/security.txt": {
+            "status": 404,
+            "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+            "body": ""
+          },
+          "/security.txt": {
+            "status": 200,
+            "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+            "body": "Contact: mailto:team@example.test\nExpires: 2090-01-01T00:00:00Z\n"
+          }
+        },
+        "tls": "tls13-http1"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/state": "missing",
+          "/weight": 0,
+          "/score": null,
+          "/scoringRole": "advisory",
+          "/details/statusCode": 404
+        },
+        "report": {
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false
+        },
+        "requests": {
+          "/.well-known/security.txt": {
+            "min": 1,
+            "max": 1
+          },
+          "/security.txt": {
+            "min": 0,
+            "max": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-security-txt.expired",
+      "rule_id": "security-security-txt",
+      "intent": "defect",
+      "mode": "http",
+      "scenario": "A syntactically valid expiry in the past leaves stale contact instructions.",
+      "prerequisites": "A loopback document and its recorded robots policy.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Security disclosure fixture</title><p>Home</p>"
+          },
+          "/.well-known/security.txt": {
+            "status": 200,
+            "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+            "body": "Contact: mailto:team@example.test\nExpires: 2000-01-01T00:00:00Z\n"
+          }
+        },
+        "tls": "tls13-http1"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/state": "expired",
+          "/weight": 0,
+          "/score": null,
+          "/scoringRole": "advisory",
+          "/details/expired": true
+        },
+        "report": {
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false
+        },
+        "requests": {
+          "/.well-known/security.txt": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-security-txt.malformed",
+      "rule_id": "security-security-txt",
+      "intent": "defect",
+      "mode": "http",
+      "scenario": "A response uses an HTML media type and lacks both required fields.",
+      "prerequisites": "A loopback document and its recorded robots policy.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Security disclosure fixture</title><p>Home</p>"
+          },
+          "/.well-known/security.txt": {
+            "status": 200,
+            "headers": [["Content-Type", "text/html; charset=utf-8"]],
+            "body": "<html>Unexpected representation</html>\n"
+          }
+        },
+        "tls": "tls13-http1"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/state": "malformed",
+          "/weight": 0,
+          "/score": null,
+          "/scoringRole": "advisory",
+          "/details/issues": [
+            "expected text/plain with charset=utf-8",
+            "at least one Contact field is required",
+            "exactly one Expires field is required",
+            "one or more field lines are malformed"
+          ]
+        },
+        "report": {
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false
+        },
+        "requests": {
+          "/.well-known/security.txt": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-security-txt.same-origin-redirect",
+      "rule_id": "security-security-txt",
+      "intent": "boundary",
+      "mode": "http",
+      "scenario": "The bounded request follows an HTTPS redirect within the observed origin.",
+      "prerequisites": "A loopback document and its recorded robots policy.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Security disclosure fixture</title><p>Home</p>"
+          },
+          "/.well-known/security.txt": {
+            "status": 307,
+            "headers": [["Location", "/disclosure.txt"]]
+          },
+          "/disclosure.txt": {
+            "status": 200,
+            "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+            "body": "Contact: mailto:team@example.test\nExpires: 2090-01-01T00:00:00Z\nCanonical: {{origin}}/disclosure.txt\n"
+          }
+        },
+        "tls": "tls13-http1"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/state": "valid",
+          "/weight": 0,
+          "/score": null,
+          "/scoringRole": "advisory",
+          "/details/redirectChain/0/statusCode": 307,
+          "/details/redirectChain/1/statusCode": 200,
+          "/details/canonicalMatches": true
+        },
+        "report": {
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false
+        },
+        "requests": {
+          "/.well-known/security.txt": {
+            "min": 1,
+            "max": 1
+          },
+          "/disclosure.txt": {
+            "min": 1,
+            "max": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-security-txt.cross-origin-redirect",
+      "rule_id": "security-security-txt",
+      "intent": "unavailable",
+      "mode": "http",
+      "scenario": "The well-known path redirects to another HTTPS origin, which stays outside the probe scope.",
+      "prerequisites": "A loopback document and its recorded robots policy.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Security disclosure fixture</title><p>Home</p>"
+          },
+          "/.well-known/security.txt": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "https://127.0.0.1:1/disclosure.txt"
+              ]
+            ]
+          },
+          "/disclosure.txt": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain; charset=utf-8"
+              ]
+            ],
+            "body": "Contact: mailto:team@example.test\nExpires: 2090-01-01T00:00:00Z\n"
+          }
+        },
+        "tls": "tls13-http1"
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/state": "unmeasured",
+          "/weight": 0,
+          "/score": null,
+          "/scoringRole": "advisory",
+          "/details/redirectChain/0/statusCode": 301
+        },
+        "report": {
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false
+        },
+        "requests": {
+          "/.well-known/security.txt": {
+            "min": 1,
+            "max": 1
+          },
+          "/disclosure.txt": {
+            "min": 0,
+            "max": 0
+          }
+        },
+        "reason": "could-not-verify",
+        "message_contains": "leaves the audited origin"
+      }
+    },
+    {
+      "case_id": "security-security-txt.insecure-redirect",
+      "rule_id": "security-security-txt",
+      "intent": "defect",
+      "mode": "http",
+      "scenario": "A downgrade from HTTPS is recorded before any request to the insecure location.",
+      "prerequisites": "A loopback document and its recorded robots policy.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Security disclosure fixture</title><p>Home</p>"
+          },
+          "/.well-known/security.txt": {
+            "status": 301,
+            "headers": [["Location", "http://127.0.0.1:{{port}}/disclosure.txt"]]
+          },
+          "/disclosure.txt": {
+            "status": 200,
+            "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+            "body": "Contact: mailto:team@example.test\nExpires: 2090-01-01T00:00:00Z\n"
+          }
+        },
+        "tls": "tls13-http1"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/state": "insecure-redirect",
+          "/weight": 0,
+          "/score": null,
+          "/scoringRole": "advisory",
+          "/details/redirectChain/0/statusCode": 301
+        },
+        "report": {
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false
+        },
+        "requests": {
+          "/.well-known/security.txt": {
+            "min": 1,
+            "max": 1
+          },
+          "/disclosure.txt": {
+            "min": 0,
+            "max": 0
+          }
+        }
+      }
+    },
+    {
+      "case_id": "security-security-txt.robots-blocked",
+      "rule_id": "security-security-txt",
+      "intent": "unavailable",
+      "mode": "http",
+      "scenario": "The observed robots policy disallows fetching the file.",
+      "prerequisites": "A loopback document and its recorded robots policy.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Security disclosure fixture</title><p>Home</p>"
+          },
+          "/robots.txt": {
+            "body": "User-agent: *\nDisallow: /.well-known/security.txt\n",
+            "headers": [["Content-Type", "text/plain"]]
+          },
+          "/.well-known/security.txt": {
+            "status": 200,
+            "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+            "body": "Contact: mailto:team@example.test\nExpires: 2090-01-01T00:00:00Z\n"
+          }
+        },
+        "tls": "tls13-http1"
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/state": "robots-disallowed",
+          "/weight": 0,
+          "/score": null,
+          "/scoringRole": "advisory"
+        },
+        "report": {
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false
+        },
+        "requests": {
+          "/.well-known/security.txt": {
+            "min": 0,
+            "max": 0
+          }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "security-security-txt.http-origin",
+      "rule_id": "security-security-txt",
+      "intent": "not-applicable",
+      "mode": "http",
+      "scenario": "An HTTP-only observation cannot establish an HTTPS disclosure file.",
+      "prerequisites": "A loopback document and its recorded robots policy.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Security disclosure fixture</title><p>Home</p>"
+          },
+          "/.well-known/security.txt": {
+            "status": 200,
+            "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+            "body": "Contact: mailto:team@example.test\nExpires: 2090-01-01T00:00:00Z\n"
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/state": "unmeasured",
+          "/weight": 0,
+          "/score": null,
+          "/scoringRole": "advisory"
+        },
+        "report": {
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false
+        },
+        "requests": {
+          "/.well-known/security.txt": {
+            "min": 0,
+            "max": 0
+          }
+        },
+        "reason": "not-applicable"
+      }
+    },
+    {
+      "case_id": "security-security-txt.inaccessible",
+      "rule_id": "security-security-txt",
+      "intent": "unavailable",
+      "mode": "http",
+      "scenario": "An HTTP 503 produces unavailable evidence and no automatic retry.",
+      "prerequisites": "A loopback document and its recorded robots policy.",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "body": "<!doctype html><title>Security disclosure fixture</title><p>Home</p>"
+          },
+          "/.well-known/security.txt": {
+            "status": 503,
+            "headers": [["Content-Type", "text/plain; charset=utf-8"]],
+            "body": ""
+          }
+        },
+        "tls": "tls13-http1"
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/state": "inaccessible",
+          "/weight": 0,
+          "/score": null,
+          "/scoringRole": "advisory",
+          "/details/statusCode": 503
+        },
+        "report": {
+          "/overallScore": null,
+          "/run/scoringRulesSelected": false
+        },
+        "requests": {
+          "/.well-known/security.txt": {
+            "min": 1,
+            "max": 1
+          }
+        },
+        "reason": "could-not-verify"
       }
     }
   ]

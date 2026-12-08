@@ -195,6 +195,7 @@ Weights `10, 7, 3, 1, 0` express local audit priorities. FCP, LCP and CLS use th
 | `security-sri` | 0 → 0 | Evidence only | Check that static cross-origin scripts and stylesheets declare an integrity attribute. A defect needs context, intent or manual verification beyond the captured clue. |
 | `security-obfuscated-script` | 0 → 0 | Evidence only | Flag inline script that combines an opaque character distribution with decode or evaluation markers. A defect needs context, intent or manual verification beyond the captured clue. |
 | `security-brand-impersonation` | 0 → 0 | Evidence only | Review explicit third-party sign-in labels paired with an unexpected destination host. A defect needs context, intent or manual verification beyond the captured clue. |
+| `security-security-txt` | 0 → 0 | Evidence only | Inspect the observed HTTPS disclosure file against [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116). Disclosure file availability and validity supply configuration evidence and have zero impact on scoring and audit gates. |
 
 ## schema
 
@@ -539,10 +540,10 @@ Weights `10, 7, 3, 1, 0` express local audit priorities. FCP, LCP and CLS use th
 | `js-title-modified` | 0 → 0 | Evidence only | Compare the document's title before and after JavaScript; report a change without making a claim about indexing. This reported symptom overlaps a better-supported or scope-specific criterion. Keep it visible without assigning another budget. |
 | `js-description-modified` | 0 → 0 | Evidence only | Compare the document's meta description before and after JavaScript; report a change without making a claim about indexing. This reported symptom overlaps a better-supported or scope-specific criterion. Keep it visible without assigning another budget. |
 | `js-h1-modified` | 0 → 0 | Evidence only | Compare the document's H1 before and after JavaScript; report a change without making a claim about indexing. This reported symptom overlaps a better-supported or scope-specific criterion. Keep it visible without assigning another budget. |
-| `js-rendered-content` | 0 → 0 | Evidence only | Flag material dependence on JavaScript to populate readable text. This sample does not establish target suitability, purpose or complete feature behavior. |
+| `js-rendered-content` | 0 → 0 | Evidence only | Compare bounded primary-text samples from the response and rendered DOM. Report observed additions, removals and frame evidence without treating client-rendered content as a defect. |
 | `js-rendered-links` | 0 → 0 | Evidence only | Flag a page whose JavaScript adds most of its anchor elements. This sample does not establish target suitability, purpose or complete feature behavior. |
 | `js-blocked-resources` | 0 → 3 | `js/resource-crawl-policy` (document), discrete | Use measured robots decisions for actually loaded scripts rather than file suffix guesses. |
-| `js-ssr-check` | 0 → 0 | Evidence only | Identify an effectively empty application shell in source HTML. This sample does not establish target suitability, purpose or complete feature behavior. |
+| `js-ssr-check` | 0 → 0 | Evidence only | Report whether the observed primary text was already available in the initial response. A matching sample cannot identify the server's rendering strategy. |
 | `js-console-errors` | 2 → 3 | `js/rendered-script-execution` (document), discrete | Distinguish an uncaught JavaScript exception from a console error diagnostic. |
 | `js-failed-requests` | 0 → 7 | `js/rendered-resource-delivery` (document), discrete | Use confirmed HTTP defects on browser-loaded scripts, stylesheets or documents. Other resource types stay in their applicable delivery criteria. Script delivery and resource redirects share a budget. |
 | `js-document-write` | 0 → 0 | Evidence only | Detect source patterns resembling inline calls to document.write or document.writeln in script code. This sample does not establish target suitability, purpose or complete feature behavior. |

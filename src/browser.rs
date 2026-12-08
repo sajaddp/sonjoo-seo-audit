@@ -5,7 +5,7 @@ use anyhow::{anyhow, bail, Context as _, Result};
 use base64::{
     display::Base64Display, engine::general_purpose::STANDARD, read::DecoderReader, Engine as _,
 };
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
@@ -43,6 +43,84 @@ impl Default for BrowserOptions {
         }
     }
 }
+/// Optional controls shared by every configured audit entry point.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct RenderingProfile {
+    timeout_ms: Option<u64>,
+    ready_selector: Option<String>,
+    settle_ms: Option<u64>,
+    block_resources: Vec<String>,
+}
+
+impl RenderingProfile {
+    pub(crate) fn from_config(value: &Value) -> Result<Self> {
+        let Some(value) = value
+            .get("crawler")
+            .and_then(|crawler| crawler.get("rendering"))
+        else {
+            return Ok(Self::default());
+        };
+        let mut profile = Self::deserialize(value)?;
+        if profile
+            .timeout_ms
+            .is_some_and(|value| !(1000..=300_000).contains(&value))
+        {
+            bail!("timeout_ms must be an integer between 1000 and 300000");
+        }
+        if profile.settle_ms.is_some_and(|value| value > 5000) {
+            bail!("settle_ms must be an integer between 0 and 5000");
+        }
+        if profile
+            .ready_selector
+            .as_ref()
+            .is_some_and(|value| value.trim().is_empty() || value.len() > 512)
+        {
+            bail!("ready_selector must be a nonblank CSS selector of at most 512 bytes");
+        }
+        if profile.block_resources.iter().any(|resource| {
+            !matches!(
+                resource.as_str(),
+                "image" | "font" | "media" | "stylesheet" | "script" | "fetch" | "xhr"
+            )
+        }) {
+            bail!("block_resources may only contain image, font, media, stylesheet, script, fetch or xhr");
+        }
+        profile.block_resources.sort_unstable();
+        profile.block_resources.dedup();
+        if let Some(selector) = &mut profile.ready_selector {
+            if selector.trim().len() != selector.len() {
+                *selector = selector.trim().to_owned();
+            }
+        }
+        Ok(profile)
+    }
+
+    fn capture_timeout(&self, request_timeout: u64) -> u64 {
+        self.timeout_ms
+            .unwrap_or(u64::MAX)
+            .min(request_timeout.saturating_add(22_000))
+    }
+
+    pub(crate) fn evidence(&self, request_timeout: u64) -> Option<Value> {
+        let timeout = self.capture_timeout(request_timeout);
+        (timeout != request_timeout.saturating_add(22_000)
+            || self.ready_selector.is_some()
+            || self.settle_ms.is_some()
+            || !self.block_resources.is_empty())
+        .then(|| {
+            json!({
+                "timeoutMs": timeout,
+                "navigationTimeoutMs": request_timeout.min(timeout),
+                "readySelector": self.ready_selector,
+                "settleMs": self.settle_ms,
+                "blockedResourceTypes": self.block_resources,
+                "comparableLabMetrics": false
+            })
+        })
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct BrowserResult {
     pub html: String,
@@ -54,6 +132,44 @@ pub struct BrowserResult {
     pub probes: Value,
     pub coverage: Option<Value>,
     pub mobile_html: Option<String>,
+}
+#[derive(Debug)]
+struct CaptureError {
+    source: anyhow::Error,
+    diagnostics: Value,
+}
+
+impl std::fmt::Display for CaptureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.source, f)
+    }
+}
+
+impl std::error::Error for CaptureError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.source.as_ref())
+    }
+}
+
+fn describe_failure(diagnostics: &mut Value, error: &anyhow::Error) {
+    let message = error.to_string();
+    diagnostics["captureState"] = json!(if message.starts_with("timeout:") {
+        "timeout"
+    } else {
+        "incomplete"
+    });
+    diagnostics["renderError"] = json!(message);
+}
+
+pub(crate) fn failure_diagnostics(error: anyhow::Error) -> Value {
+    match error.downcast::<CaptureError>() {
+        Ok(error) => error.diagnostics,
+        Err(error) => {
+            let mut diagnostics = json!({});
+            describe_failure(&mut diagnostics, &error);
+            diagnostics
+        }
+    }
 }
 pub(crate) const MAX_CAPTURED_ASSETS: usize = 500;
 pub(crate) const MAX_CAPTURED_FAILED_REQUESTS: usize = 50;
@@ -456,6 +572,8 @@ struct Cdp<'a> {
     main_frame: Option<String>,
     user_agent: String,
     private_origin: Option<url::Url>,
+    blocked_resource_types: &'a [String],
+    blocked_requests: HashSet<(String, String)>,
 }
 impl<'a> Cdp<'a> {
     fn new(
@@ -498,6 +616,8 @@ impl<'a> Cdp<'a> {
             main_frame: None,
             user_agent: DEFAULT_UA.into(),
             private_origin: None,
+            blocked_resource_types: &[],
+            blocked_requests: HashSet::new(),
         })
     }
     fn check(&self) -> Result<()> {
@@ -705,6 +825,11 @@ impl<'a> Cdp<'a> {
             }
             "Network.loadingFailed" => {
                 if let Some(id) = p["requestId"].as_str() {
+                    if !self.blocked_requests.is_empty()
+                        && self.blocked_requests.remove(&(session, id.to_owned()))
+                    {
+                        return Ok(());
+                    }
                     if let Some(r) = self.requests.get(&format!("network:{id}")).cloned() {
                         if let Some(url) = r["url"].as_str() {
                             self.failed(
@@ -716,6 +841,11 @@ impl<'a> Cdp<'a> {
                             )
                         }
                     }
+                }
+            }
+            "Network.loadingFinished" if !self.blocked_requests.is_empty() => {
+                if let Some(id) = p["requestId"].as_str() {
+                    self.blocked_requests.remove(&(session, id.to_owned()));
                 }
             }
             "Log.entryAdded" => {
@@ -817,6 +947,38 @@ impl<'a> Cdp<'a> {
             )?;
             bail!("Browser navigation blocked by crawl policy");
         }
+        let blocked_type = p["resourceType"]
+            .as_str()
+            .filter(|kind| *kind != "Other")
+            .unwrap_or(&resource_type);
+        if !main_document
+            && self
+                .blocked_resource_types
+                .iter()
+                .any(|blocked| blocked.eq_ignore_ascii_case(blocked_type))
+        {
+            let count = self.diagnostics["blockedRequestCount"]
+                .as_u64()
+                .unwrap_or(0);
+            self.diagnostics["blockedRequestCount"] = json!(count + 1);
+            let rows = self.diagnostics["blockedRequests"].as_array_mut().unwrap();
+            if rows.len() < MAX_CAPTURED_FAILED_REQUESTS {
+                rows.push(json!({"url":url.chars().take(2048).collect::<String>(),"resourceType":blocked_type.to_ascii_lowercase(),"method":method,"reason":"rendering-profile"}));
+            }
+            self.notify(
+                "Fetch.failRequest",
+                json!({"requestId":id,"errorReason":"BlockedByClient"}),
+                session,
+            )?;
+            if let Some(id) = p["networkId"].as_str() {
+                if self.blocked_requests.len() >= MAX_CAPTURED_ASSETS {
+                    bail!("Chromium exceeded the pending profile-block tracking limit");
+                }
+                self.blocked_requests
+                    .insert((session.to_owned(), id.to_owned()));
+            }
+            return Ok(());
+        }
         let mut body = if let Some(body) = request["postData"].as_str() {
             PostBody::from_text(body)
         } else if let Some(parts) = request["postDataEntries"].as_array() {
@@ -895,6 +1057,7 @@ impl<'a> Cdp<'a> {
             private_origin: self.private_origin.clone(),
             scheduled: true,
             memoize: false,
+            abandon_deadline: Some(self.deadline),
             ..RequestOptions::default()
         };
         match fetcher.request(url, opts) {
@@ -1030,11 +1193,38 @@ impl BrowserSession {
         options: &BrowserOptions,
         cancel: Arc<AtomicBool>,
     ) -> Result<BrowserResult> {
+        self.render_with_profile(url, fetcher, options, &RenderingProfile::default(), cancel)
+    }
+
+    pub(crate) fn render_with_profile(
+        &self,
+        url: &str,
+        fetcher: &Fetcher,
+        options: &BrowserOptions,
+        profile: &RenderingProfile,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<BrowserResult> {
         validate_url(url)?;
         cancelled(&cancel)?;
-        let mut result = capture(&self.endpoint, url, fetcher, options, cancel.clone(), false)?;
+        let mut result = capture(
+            &self.endpoint,
+            url,
+            fetcher,
+            options,
+            profile,
+            cancel.clone(),
+            false,
+        )?;
         if options.mobile {
-            match capture(&self.endpoint, url, fetcher, options, cancel.clone(), true) {
+            match capture(
+                &self.endpoint,
+                url,
+                fetcher,
+                options,
+                profile,
+                cancel.clone(),
+                true,
+            ) {
                 Ok(mut m) => {
                     result.mobile_html = Some(m.html);
                     if let Some(layout) = m.probes.as_object_mut().and_then(|p| p.remove("layout"))
@@ -1046,6 +1236,8 @@ impl BrowserSession {
                     cancelled(&cancel)?;
                     result.diagnostics["mobileRenderError"] =
                         json!(e.to_string().chars().take(500).collect::<String>());
+                    result.diagnostics["mobileCaptureState"] =
+                        failure_diagnostics(e)["captureState"].take();
                 }
             }
         }
@@ -1150,6 +1342,7 @@ fn capture(
     url: &str,
     fetcher: &Fetcher,
     options: &BrowserOptions,
+    profile: &RenderingProfile,
     cancel: Arc<AtomicBool>,
     mobile: bool,
 ) -> Result<BrowserResult> {
@@ -1157,9 +1350,18 @@ fn capture(
         endpoint,
         fetcher,
         cancel,
-        options.timeout_ms.saturating_add(22000),
+        profile.capture_timeout(options.timeout_ms),
     )?;
     c.private_origin = Some(validate_url(url)?);
+    c.blocked_resource_types = &profile.block_resources;
+    let modified = if let Some(evidence) = profile.evidence(options.timeout_ms) {
+        c.diagnostics["renderingProfile"] = evidence;
+        c.diagnostics["blockedRequests"] = json!([]);
+        c.diagnostics["blockedRequestCount"] = json!(0);
+        true
+    } else {
+        false
+    };
     c.user_agent = if mobile {
         MOBILE_UA.into()
     } else {
@@ -1211,16 +1413,18 @@ fn capture(
                 json!({"enabled":true,"maxTouchPoints":1}),
             )?;
         }
-        let init = format!(
-            "{}\n{}",
-            include_str!("../assets/browser/web-vitals.attribution.iife.js"),
-            include_str!("../assets/browser/collect.js")
-        );
-        c.page(
-            "Page.addScriptToEvaluateOnNewDocument",
-            json!({"source":init}),
-        )?;
-        if !mobile {
+        if !modified {
+            let init = format!(
+                "{}\n{}",
+                include_str!("../assets/browser/web-vitals.attribution.iife.js"),
+                include_str!("../assets/browser/collect.js")
+            );
+            c.page(
+                "Page.addScriptToEvaluateOnNewDocument",
+                json!({"source":init}),
+            )?;
+        }
+        if !mobile && !modified {
             c.page("DOM.enable", json!({}))?;
             c.page("CSS.enable", json!({}))?;
             c.page("Profiler.enable", json!({}))?;
@@ -1233,6 +1437,12 @@ fn capture(
         }
         c.loaded = false;
         let navigation = Instant::now();
+        let capture_deadline = c.deadline;
+        if modified {
+            c.deadline = c
+                .deadline
+                .min(navigation + Duration::from_millis(options.timeout_ms));
+        }
         let navigate = c.page("Page.navigate", json!({"url":url}))?;
         if let Some(e) = navigate["errorText"].as_str() {
             bail!("Browser navigation failed: {e}")
@@ -1246,12 +1456,31 @@ fn capture(
             }
             c.pump()?;
         }
+        c.deadline = capture_deadline;
         let response_time_ms = navigation.elapsed().as_millis() as f64;
-        let settle = Instant::now();
-        while settle.elapsed() < Duration::from_millis(1000) {
-            c.pump()?;
-            if c.last_network.elapsed() >= Duration::from_millis(500) {
-                break;
+        if let Some(selector) = &profile.ready_selector {
+            let selector = serde_json::to_string(selector)?;
+            let wait = format!(
+                "(() => {{ const selector = {selector}; if (document.querySelector(selector)) return true; return new Promise(resolve => {{ const timer = setInterval(() => {{ if (document.querySelector(selector)) {{ clearInterval(timer); resolve(true); }} }}, 100); }}); }})()"
+            );
+            match c.eval(&wait, true) {
+                Ok(Value::Bool(true)) => {}
+                Ok(_) => bail!("Chromium could not verify the readiness selector"),
+                Err(_) if Instant::now() >= c.deadline => {
+                    bail!("timeout: Chromium did not match the readiness selector within the capture budget");
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        if let Some(ms) = profile.settle_ms {
+            c.wait(ms)?;
+        } else {
+            let settle = Instant::now();
+            while settle.elapsed() < Duration::from_millis(1000) {
+                c.pump()?;
+                if c.last_network.elapsed() >= Duration::from_millis(500) {
+                    break;
+                }
             }
         }
         let mut snapshot = c.eval(
@@ -1260,6 +1489,56 @@ fn capture(
                     + document.documentElement.outerHTML,
                 documentUrl: location.href,
                 documentBaseUrl: document.baseURI,
+                frameEvidence: (() => {
+                    const frames = [];
+                    const pending = [[document, []]];
+                    const excluded = 'script,style,noscript,template,nav,footer,header,aside,[hidden],[aria-hidden=true i]';
+                    let truncated = false;
+                    while (pending.length) {
+                        const [parent, path] = pending.shift();
+                        const children = parent.querySelectorAll('iframe,frame');
+                        for (let index = 0; index < children.length; index++) {
+                            if (frames.length === 10) {
+                                truncated = true;
+                                break;
+                            }
+                            const frame = children[index];
+                            const framePath = [...path, index];
+                            const child = frame.contentDocument;
+                            const url = child?.URL;
+                            const state = !child ? 'inaccessible'
+                                : !child.body || (url === 'about:blank' && frame.getAttribute('src'))
+                                    || url?.startsWith('chrome-error:') ? 'not-observed' : 'readable';
+                            const source = /^https?:/.test(url || '') ? url : frame.src;
+                            let sourceUrl = url === 'about:srcdoc' ? url : null;
+                            if (/^https?:/.test(source || '')) {
+                                const address = new URL(source);
+                                address.username = '';
+                                address.password = '';
+                                sourceUrl = address.href.slice(0, 512);
+                            }
+                            const row = { framePath, sourceUrl, state };
+                            if (state === 'readable') {
+                                const root = child.querySelector('main,[role=main]') || child.body;
+                                const walker = child.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+                                    acceptNode: node => node.nodeType === Node.ELEMENT_NODE && node.matches(excluded)
+                                        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+                                });
+                                let sample = '';
+                                let count = 0;
+                                let node;
+                                while (count++ < 96 && sample.length < 160 && (node = walker.nextNode())) {
+                                    if (node.nodeType === Node.TEXT_NODE) sample += node.nodeValue.slice(0, 160 - sample.length);
+                                }
+                                row.textSample = sample.replace(/[\\uD800-\\uDFFF]/gu, '\\uFFFD').trim();
+                                row.sampleLimited = count > 96 || sample.length === 160;
+                                pending.push([child, framePath]);
+                            }
+                            frames.push(row);
+                        }
+                    }
+                    return { frames, truncated };
+                })(),
                 layout: (() => {
                     const root = document.scrollingElement;
                     if (!root || !root.clientWidth) return null;
@@ -1299,10 +1578,21 @@ fn capture(
         c.diagnostics["documentUrl"] = snapshot["documentUrl"].clone();
         c.diagnostics["documentBaseUrl"] = snapshot["documentBaseUrl"].clone();
         c.diagnostics["documentStatus"] = json!(c.status);
-        if options.simulate_interaction && !mobile {
+        if !mobile
+            && snapshot["frameEvidence"]["frames"]
+                .as_array()
+                .is_some_and(|frames| !frames.is_empty())
+        {
+            c.diagnostics["frameEvidence"] = snapshot["frameEvidence"].take();
+        }
+        if options.simulate_interaction && !mobile && !modified {
             synthetic_interaction(&mut c)?;
         }
-        let mut cwv = c.eval(include_str!("../assets/browser/summary.js"), false)?;
+        let mut cwv = if modified {
+            Value::Null
+        } else {
+            c.eval(include_str!("../assets/browser/summary.js"), false)?
+        };
         if let Some(source) = cwv
             .as_object_mut()
             .and_then(|metrics| metrics.remove("inpSource"))
@@ -1339,7 +1629,7 @@ fn capture(
                 }
             }
         }
-        let coverage = if mobile {
+        let coverage = if mobile || modified {
             None
         } else {
             let final_url = c
@@ -1357,6 +1647,7 @@ fn capture(
                 }
             }
         };
+        c.diagnostics["captureState"] = json!("complete");
         Ok(BrowserResult {
             html,
             status_code: c.status,
@@ -1384,7 +1675,14 @@ fn capture(
             );
         }
     }
-    result
+    result.map_err(|error| {
+        describe_failure(&mut c.diagnostics, &error);
+        CaptureError {
+            source: error,
+            diagnostics: c.diagnostics,
+        }
+        .into()
+    })
 }
 fn synthetic_interaction(c: &mut Cdp<'_>) -> Result<()> {
     let point=c.eval(r#"(() => { document.addEventListener('click',event=>event.preventDefault(),true);document.addEventListener('submit',event=>event.preventDefault(),true);window.scrollBy(0,600);const target=document.querySelector('a[href],button,[role="button"],input:not([type="hidden"]),select,textarea');if(!target)return null;target.scrollIntoView({block:'center'});const box=target.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};})()"#,false)?;
@@ -1619,6 +1917,43 @@ fn unused_css(total: usize, mut ranges: Vec<(usize, usize)>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rendering_controls_validate_bounds_and_report_effective_settings() {
+        assert!(RenderingProfile::from_config(&json!({}))
+            .unwrap()
+            .evidence(30_000)
+            .is_none());
+        for invalid in [
+            json!({"timeout_ms":999}),
+            json!({"settle_ms":5001}),
+            json!({"ready_selector":"  "}),
+            json!({"block_resources":["document"]}),
+            json!({"unexpected":true}),
+        ] {
+            assert!(
+                RenderingProfile::from_config(&json!({"crawler":{"rendering":invalid}})).is_err()
+            );
+        }
+        let profile = RenderingProfile::from_config(&json!({"crawler":{"rendering":{
+            "timeout_ms":300_000,
+            "ready_selector":"  #ready ",
+            "settle_ms":0,
+            "block_resources":["media","font","media"]
+        }}}))
+        .unwrap();
+        assert_eq!(
+            profile.evidence(3000),
+            Some(json!({
+                "timeoutMs":25_000,
+                "navigationTimeoutMs":3000,
+                "readySelector":"#ready",
+                "settleMs":0,
+                "blockedResourceTypes":["font","media"],
+                "comparableLabMetrics":false
+            }))
+        );
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

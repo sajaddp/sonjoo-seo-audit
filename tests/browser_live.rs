@@ -49,6 +49,87 @@ fn save(name: &str, url: &str, r: &sonjoo::browser::BrowserResult) {
 }
 #[test]
 #[ignore = "requires a Chromium executable"]
+fn configured_rendering_blocks_resources_and_checks_readiness() {
+    let (_fixture, port) = fixture();
+    let url = url::Url::parse(&format!("http://127.0.0.1:{port}/render-controls")).unwrap();
+    let audit = sonjoo::engine::AuditOptions {
+        url: url.to_string(),
+        crawl: true,
+        discover_sitemaps: Some(false),
+        max_pages: 1,
+        measure_cwv: true,
+        ..Default::default()
+    };
+    let mut config = sonjoo::config::default_config();
+    config["crawler"]["rendering"] = json!({
+        "timeout_ms": 10000,
+        "ready_selector": "[data-ready]",
+        "settle_ms": 150,
+        "block_resources": ["image"]
+    });
+    let collected = sonjoo::engine::collect_pages_configured(
+        &audit,
+        &config,
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    let [page] = collected.pages.as_slice() else {
+        panic!("one page should be collected");
+    };
+    let rendered = page.rendered_html.as_deref().unwrap();
+    assert!(rendered.contains("Asynchronous content received"));
+    assert!(rendered.contains("data-ready=\"true\""));
+    assert!(rendered.contains("data-settled=\"true\""));
+    assert!(page.cwv.is_none());
+    assert!(page.coverage.is_none());
+    let diagnostics = page.render_diagnostics.as_ref().unwrap();
+    assert_eq!(diagnostics["captureState"], "complete");
+    assert_eq!(diagnostics["blockedRequestCount"], 1);
+    assert_eq!(diagnostics["blockedRequests"][0]["resourceType"], "image");
+    assert_eq!(
+        diagnostics["blockedRequests"][0]["url"],
+        url.join("/profile-blocked-image").unwrap().as_str()
+    );
+    let failed = diagnostics["failedRequests"].as_array().unwrap();
+    assert!(failed.iter().any(|row| row["statusCode"] == 404
+        && row["url"] == url.join("/profile-failed").unwrap().as_str()));
+    assert!(failed
+        .iter()
+        .all(|row| row["url"] != diagnostics["blockedRequests"][0]["url"]));
+    let target = url.join("/hits").unwrap();
+    let hits = Fetcher::new(&target, 2000)
+        .fetch(target.as_str())
+        .unwrap()
+        .html;
+    assert!(!hits.contains("/profile-blocked-image"));
+    assert_eq!(
+        collected.crawl_snapshot.as_ref().unwrap()["renderingProfile"],
+        diagnostics["renderingProfile"]
+    );
+
+    config["crawler"]["rendering"]["ready_selector"] = json!("#never-rendered");
+    config["crawler"]["rendering"]["timeout_ms"] = json!(1500);
+    let collected = sonjoo::engine::collect_pages_configured(
+        &audit,
+        &config,
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    let page = &collected.pages[0];
+    assert!(page.rendered_html.is_none());
+    assert!(page.cwv.is_none());
+    let diagnostics = page.render_diagnostics.as_ref().unwrap();
+    assert_eq!(diagnostics["captureState"], "timeout");
+    assert!(diagnostics["renderError"]
+        .as_str()
+        .unwrap()
+        .contains("readiness selector"));
+    assert_eq!(diagnostics["blockedRequestCount"], 1);
+}
+#[test]
+#[ignore = "requires a Chromium executable"]
 fn actual_javascript_mobile_metrics_axe_and_coverage() {
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/browser")).unwrap();

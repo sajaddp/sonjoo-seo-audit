@@ -12,6 +12,12 @@ use std::{
 };
 use url::Url;
 
+static PRIMARY_TEXT_EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+    Selector::parse(
+        "script,style,noscript,template,nav,footer,header,aside,[hidden],[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar"
+    ).unwrap()
+});
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LinkInfo {
@@ -529,7 +535,7 @@ impl Context {
     pub fn apply_browser_result(&mut self, result: crate::browser::BrowserResult) {
         self.rendered_html = (!result.html.is_empty()).then_some(result.html);
         self.mobile_html = result.mobile_html;
-        self.cwv = Some(result.cwv);
+        self.cwv = (!result.cwv.is_null()).then_some(result.cwv);
         self.assets = Some(result.assets);
         self.probes = Some(result.probes);
         self.coverage = result.coverage;
@@ -867,59 +873,96 @@ impl Context {
         Self::visible_document_text(&self.document, excluded, break_blocks)
     }
     pub(crate) fn main_text_from_document(document: &Html) -> String {
-        static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
-            Selector::parse(
-            "script,style,noscript,template,nav,footer,header,aside,[hidden],[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar"
-        ).unwrap()
+        Self::visible_document_text(document, &PRIMARY_TEXT_EXCLUDED, true)
+    }
+
+    /// Visit primary text with the same exclusions and boundaries as prose extraction.
+    /// A unique visible main landmark confines the sample to the page's primary content.
+    pub(crate) fn visit_primary_text(
+        document: &Html,
+        mut visit: impl FnMut(Option<&str>) -> bool,
+    ) -> bool {
+        static MAIN: std::sync::LazyLock<Selector> =
+            std::sync::LazyLock::new(|| Selector::parse("main,[role=main]").unwrap());
+        static BODY: std::sync::LazyLock<Selector> =
+            std::sync::LazyLock::new(|| Selector::parse("body").unwrap());
+        let mut landmarks = document.select(&MAIN).filter(|element| {
+            std::iter::once(*element)
+                .chain(element.ancestors().filter_map(ElementRef::wrap))
+                .all(|ancestor| !PRIMARY_TEXT_EXCLUDED.matches(&ancestor))
         });
-        Self::visible_document_text(document, &EXCLUDED, true)
+        if let Some(main) = landmarks.next().filter(|_| landmarks.next().is_none()) {
+            return Self::visit_visible_text(main, &PRIMARY_TEXT_EXCLUDED, true, &mut visit);
+        }
+        document
+            .select(&BODY)
+            .all(|body| Self::visit_visible_text(body, &PRIMARY_TEXT_EXCLUDED, true, &mut visit))
     }
 
     fn visible_document_text(document: &Html, excluded: &Selector, break_blocks: bool) -> String {
+        static BODY: std::sync::LazyLock<Selector> =
+            std::sync::LazyLock::new(|| Selector::parse("body").unwrap());
+        let mut out = String::new();
+        for body in document.select(&BODY) {
+            Self::visit_visible_text(body, excluded, break_blocks, &mut |fragment| {
+                if let Some(text) = fragment {
+                    out.push_str(text);
+                } else {
+                    out.push(' ');
+                }
+                true
+            });
+        }
+        out.trim().to_owned()
+    }
+
+    fn visit_visible_text(
+        root: ElementRef<'_>,
+        excluded: &Selector,
+        break_blocks: bool,
+        visit: &mut impl FnMut(Option<&str>) -> bool,
+    ) -> bool {
         static BLOCKS: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
             Selector::parse(
             "address,article,aside,blockquote,caption,dd,details,div,dt,figcaption,figure,footer,form,h1,h2,h3,h4,h5,h6,header,li,main,nav,p,pre,section,summary,td,th"
         ).unwrap()
         });
-        static BODY: std::sync::LazyLock<Selector> =
-            std::sync::LazyLock::new(|| Selector::parse("body").unwrap());
-        let mut out = String::new();
-        for body in document.select(&BODY) {
-            if break_blocks
-                && (body.value().attr("hidden").is_some()
-                    || body.value().attr("aria-hidden") == Some("true"))
-            {
+        if break_blocks
+            && (root.value().attr("hidden").is_some()
+                || root.value().attr("aria-hidden") == Some("true"))
+        {
+            return true;
+        }
+        let mut previous = root.id();
+        for node in root.descendants() {
+            let text = node.value().as_text();
+            let line_break =
+                break_blocks && ElementRef::wrap(node).is_some_and(|e| e.value().name() == "br");
+            if text.is_none() && !line_break {
                 continue;
             }
-            let mut previous = body.id();
-            for node in body.descendants() {
-                let text = node.value().as_text();
-                let line_break = break_blocks
-                    && ElementRef::wrap(node).is_some_and(|e| e.value().name() == "br");
-                if text.is_none() && !line_break {
-                    continue;
+            let mut ancestors = node.ancestors().filter_map(ElementRef::wrap);
+            let mut block = None;
+            if ancestors.any(|e| {
+                if break_blocks && block.is_none() && BLOCKS.matches(&e) {
+                    block = Some(e.id());
                 }
-                let mut ancestors = node.ancestors().filter_map(ElementRef::wrap);
-                let mut block = None;
-                if ancestors.any(|e| {
-                    if break_blocks && block.is_none() && BLOCKS.matches(&e) {
-                        block = Some(e.id());
-                    }
-                    e.id() != body.id() && excluded.matches(&e)
-                }) {
-                    continue;
-                }
-                let block = block.unwrap_or(body.id());
-                if line_break || block != previous {
-                    out.push(' ');
-                }
-                if let Some(text) = text {
-                    out.push_str(text);
-                }
-                previous = block;
+                e.id() != root.id() && excluded.matches(&e)
+            }) {
+                continue;
             }
+            let block = block.unwrap_or(root.id());
+            if (line_break || block != previous) && !visit(None) {
+                return false;
+            }
+            if let Some(text) = text {
+                if !visit(Some(text)) {
+                    return false;
+                }
+            }
+            previous = block;
         }
-        out.trim().to_owned()
+        true
     }
     pub fn fetch_raw_head(&self, u: &str) -> Result<FetchedPage> {
         self.fetcher.fetch_raw_head(u)

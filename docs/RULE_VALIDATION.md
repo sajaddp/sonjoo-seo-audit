@@ -1,6 +1,6 @@
 # Independent rule validation
 
-Sonjoo's rule lab verifies all 398 built-in rule IDs across 20 categories with deterministic cases and the production audit engine. Each case tests a specific observable behavior. The [rule evidence matrix](SCORING_RULE_EVIDENCE.md) connects the catalog to the technical evidence, applicability and scoring rationale. The [scoring methodology](SCORING.md) explains how measured results affect the active model.
+Sonjoo's rule lab verifies all 399 built-in rule IDs across 20 categories with deterministic cases and the production audit engine. Each case tests a specific observable behavior. The [rule evidence matrix](SCORING_RULE_EVIDENCE.md) connects the catalog to the technical evidence, applicability and scoring rationale. The [scoring methodology](SCORING.md) explains how measured results affect the active model.
 
 ## Where to make changes
 

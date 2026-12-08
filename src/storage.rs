@@ -2680,6 +2680,7 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     }
     let mut changes = [
         ("measureCwv", "Core Web Vitals", true),
+        ("renderingProfile", "Chromium rendering profile", true),
         ("crawl", "crawl mode", false),
         ("discoverSitemaps", "sitemap discovery", true),
         ("discoverJavascript", "JavaScript URL discovery", true),
@@ -2705,7 +2706,7 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
             "staging" | "discoverSitemaps" | "discoverJavascript" | "ignoreCrawlDelay" => {
                 json!(false)
             }
-            "ruleOptions" => json!({}),
+            "ruleOptions" | "renderingProfile" => json!({}),
             _ => Value::Null,
         };
         let a = render(

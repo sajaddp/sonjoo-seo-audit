@@ -100,16 +100,6 @@ coverage reporting.
   actual crawler fetched the URL. Bound hosts, requests, concurrency, response
   sizes and timeouts; reuse existing network safeguards and never expose
   credentials or unrestricted private-network access.
-- [ ] **Raw-versus-rendered content provenance.** Compare the initial HTTP
-  response with the bounded Chromium-rendered document. Identify important
-  text and sections that are added, removed or replaced after JavaScript
-  execution, including content populated from APIs and content inside
-  iframes. Preserve the source URL and frame context for each observation.
-  Distinguish client-rendered content from content present in the original
-  response; do not infer server-side rendering from text ratios or the
-  presence of some matching text alone. Treat rendering differences as
-  evidence, not automatically as SEO defects, and avoid false positives from
-  normal hydration, asynchronous widgets and optional content.
 - [ ] **Robots.txt parser compatibility and directive diagnostics.** Improve
   matching and reporting for named crawler groups, malformed or near-match
   User-Agent tokens, site-wide disallow rules and groups containing only
@@ -178,12 +168,6 @@ coverage reporting.
   ceilings, deadlines and cancellation; provide clear slowdown and resume
   reasons. Keep safe defaults and stable behavior on healthy sites.
   Avoid blind retries, aggressive probing or new parallel scheduling logic.
-- [ ] **Rendering controls.** Extend existing Chromium rendering with
-  configurable resource blocking and bounded readiness/wait conditions.
-  Report blocked resources, timeouts and incomplete captures; preserve the
-  default render profile and distinguish altered profiles from comparable
-  lab measurements. Build on the raw-versus-rendered content provenance
-  work rather than introducing a second rendering-diagnostics pipeline.
 - [ ] **Advanced extraction extensions.** After the core extraction work,
   add opt-in, strictly isolated custom JavaScript extraction and useful
   value transformations where verified demand justifies them. Use the
@@ -284,18 +268,6 @@ normal Sonjoo use or transmit audit data without explicit consent.
   missing, unmatched, thresholded and permission-limited data. Use the
   evidence to prioritize repairs, not to change technical SEO scores.
   See [Analytics Data API dimensions and metrics](https://developers.google.com/analytics/devguides/reporting/data/v1/api-schema).
-
-## P3 — Optional security and machine-readable web diagnostics
-
-- [ ] **Security disclosure file validation.** Check the HTTPS
-  `/.well-known/security.txt` resource against RFC 9116, including its
-  required `Contact` and `Expires` fields, expiration value, UTF-8 plain-text
-  representation and applicable content type. Preserve response and field
-  evidence, and distinguish a missing file from a malformed or expired one.
-  Report absence as an advisory and validation defects as security
-  configuration findings. Keep this capability evidence-only: it must not
-  affect SEO, AEO or GEO scores, and absence must never be presented as an
-  SEO defect. Reuse existing bounded request, redirect and network safeguards.
 
 ## P4 — Optional delivery and specialist extensions
 

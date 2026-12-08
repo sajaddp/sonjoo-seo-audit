@@ -980,7 +980,7 @@ mod tests {
         use std::collections::BTreeMap;
         let rules = super::super::rule_definitions();
         let categories = super::super::category_definitions();
-        assert_eq!(rules.len(), 398);
+        assert_eq!(rules.len(), 399);
         assert_eq!(categories.len(), 20);
         assert_eq!(categories.iter().map(|cat| cat.weight).sum::<u64>(), 100);
         let mut groups = BTreeMap::new();

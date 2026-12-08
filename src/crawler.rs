@@ -652,6 +652,7 @@ fn restore_context(
     );
     context.url_filter_options = filter.clone();
     context.cwv = page.get("cwv").cloned();
+    context.render_diagnostics = page.get("renderDiagnostics").cloned();
     if discover_javascript {
         context.crawl_rendered_links = page
             .get("crawlRenderedLinks")
@@ -1835,15 +1836,21 @@ fn crawl_internal(
                             let mut context = Context::from_page(page, fetcher.clone());
                             context.url_filter_options = options.filter.clone();
                             if let Some(rendered) = rendered {
-                                if let Ok(render) = *rendered {
-                                    let rendered_ok = (200..300).contains(&render.status_code);
-                                    context.apply_browser_result(render);
-                                    if discover_javascript && rendered_ok {
-                                        context.crawl_rendered_links = rendered_links(
-                                            &context,
-                                            &filter,
-                                            &effective_start.origin(),
-                                        );
+                                match *rendered {
+                                    Ok(render) => {
+                                        let rendered_ok = (200..300).contains(&render.status_code);
+                                        context.apply_browser_result(render);
+                                        if discover_javascript && rendered_ok {
+                                            context.crawl_rendered_links = rendered_links(
+                                                &context,
+                                                &filter,
+                                                &effective_start.origin(),
+                                            );
+                                        }
+                                    }
+                                    Err(error) => {
+                                        context.render_diagnostics =
+                                            Some(crate::browser::failure_diagnostics(error));
                                     }
                                 }
                             }
@@ -2194,6 +2201,12 @@ fn snapshot_page_with_html(context: &Context, depth: usize, html: Value) -> Valu
     }
     if let Some(cwv) = &context.cwv {
         page["cwv"] = cwv.clone();
+    }
+    if let Some(diagnostics) = &context.render_diagnostics {
+        if diagnostics.get("renderingProfile").is_some() || diagnostics.get("renderError").is_some()
+        {
+            page["renderDiagnostics"] = diagnostics.clone();
+        }
     }
     if let Some(links) = &context.crawl_rendered_links {
         page["crawlRenderedLinks"] = json!(links);

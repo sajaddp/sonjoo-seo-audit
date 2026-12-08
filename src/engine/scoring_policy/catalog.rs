@@ -1088,7 +1088,8 @@ pub(super) fn spec(id: &str) -> Option<Policy> {
         | "security-trusted-types"
         | "security-sri"
         | "security-obfuscated-script"
-        | "security-brand-impersonation" => None,
+        | "security-brand-impersonation"
+        | "security-security-txt" => None,
         "schema-present"
         | "schema-entity-id"
         | "schema-rating-scope"

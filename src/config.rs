@@ -361,6 +361,13 @@ fn validate_type(
 pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) -> ValidationResult {
     let mut errors = crate::custom::custom_config_problems(&config["custom"]);
     let mut warnings = vec![];
+    if let Err(error) = crate::browser::RenderingProfile::from_config(config) {
+        errors.push(issue(
+            "crawler.rendering",
+            format!("Invalid crawler.rendering: {error}"),
+            None,
+        ));
+    }
     if let Some(depth) = get_value(config, "crawler.max_depth").filter(|depth| !depth.is_null()) {
         let maximum = crate::crawler::MAX_CRAWL_PAGES;
         if depth.as_u64().is_none_or(|depth| depth > maximum as u64) {
@@ -554,6 +561,15 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
                             "fail_ci must be true or false",
                             Some(setting.clone()),
                         ));
+                    } else if key == "fail_ci"
+                        && setting == true
+                        && id == crate::rules::security_txt::ID
+                    {
+                        errors.push(issue(
+                            format!("{path}.fail_ci"),
+                            "security.txt is evidence-only and cannot be required as an audit gate",
+                            Some(setting.clone()),
+                        ));
                     }
                 }
             }
@@ -740,7 +756,9 @@ pub fn gated_rule_ids(overrides: &Value) -> Vec<String> {
         .map(|overrides| {
             overrides
                 .iter()
-                .filter(|(_, entry)| entry["fail_ci"] == true)
+                .filter(|(id, entry)| {
+                    id.as_str() != crate::rules::security_txt::ID && entry["fail_ci"] == true
+                })
                 .map(|(id, _)| id.clone())
                 .collect()
         })
@@ -1269,6 +1287,15 @@ mod tests {
         let gate = result_gate(&result, &settings, None, None);
         assert_eq!(gate["exitCode"], 1);
         assert_eq!(gate["scoreGateApplied"], false);
+    }
+
+    #[test]
+    fn security_txt_cannot_be_a_required_rule() {
+        let mut settings = default_config();
+        let id = crate::rules::security_txt::ID;
+        settings["rules"]["override"][id] = json!({"fail_ci":true});
+        assert!(!check_run_config(&settings, &[]).valid);
+        assert!(gated_rule_ids(&settings["rules"]["override"]).is_empty());
     }
 
     #[test]

@@ -210,10 +210,11 @@ impl Location {
         let mut value = value
             .replace("{{origin}}", &self.origin)
             .replace("{{url}}", &self.url);
-        if let (Some(alias), Some(port)) = (&self.alias, self.port) {
-            value = value
-                .replace("{{loopback_alias}}", alias)
-                .replace("{{port}}", &port.to_string());
+        if let Some(alias) = &self.alias {
+            value = value.replace("{{loopback_alias}}", alias);
+        }
+        if let Some(port) = self.port {
+            value = value.replace("{{port}}", &port.to_string());
         }
         if let Some(www) = &self.www_origin {
             value = value.replace("{{www_origin}}", www);

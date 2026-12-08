@@ -245,6 +245,7 @@ fn collect_pages_impl(
             seed_urls: opts.seed_urls.clone(),
         };
         let browser_options = browser_options(opts, config);
+        let profile = crate::browser::RenderingProfile::from_config(config)?;
         let browser = opts
             .measure_cwv
             .then(|| crate::browser::BrowserSession::new(&browser_options, cancel.clone()));
@@ -253,7 +254,13 @@ fn collect_pages_impl(
                 .as_ref()
                 .expect("renderer only installed for rendered crawls")
             {
-                Ok(browser) => browser.render(url, fetcher, &browser_options, cancel.clone()),
+                Ok(browser) => browser.render_with_profile(
+                    url,
+                    fetcher,
+                    &browser_options,
+                    &profile,
+                    cancel.clone(),
+                ),
                 Err(error) => Err(anyhow!("{error:#}")),
             }
         };
@@ -326,6 +333,11 @@ fn collect_pages_impl(
                 .and_then(|url| outcome.discovery_sources.get(url))
             {
                 record["discoverySources"] = json!(sources);
+            }
+        }
+        if opts.measure_cwv {
+            if let Some(evidence) = profile.evidence(opts.timeout) {
+                outcome.snapshot["renderingProfile"] = evidence;
             }
         }
         let not_fetched = outcome.report["notFetched"]
@@ -453,6 +465,7 @@ fn render_single(
         return Ok(());
     }
     let options = browser_options(opts, config);
+    let profile = crate::browser::RenderingProfile::from_config(config)?;
     progress(
         json!({"phase":"auditing","activity":"Starting Chromium and collecting browser measurements"}),
     );
@@ -460,20 +473,27 @@ fn render_single(
         Ok(browser) => browser,
         Err(e) => {
             aborted(&cancel)?;
-            for page in &mut collected.pages {
-                page.render_diagnostics = Some(json!({"renderError":e.to_string()}));
-            }
             progress(json!({"activity":format!("Browser measurements unavailable: {e}")}));
+            let diagnostics = crate::browser::failure_diagnostics(e);
+            for page in &mut collected.pages {
+                page.render_diagnostics = Some(diagnostics.clone());
+            }
             return Ok(());
         }
     };
     for page in &mut collected.pages {
         aborted(&cancel)?;
-        match browser.render(page.url.as_str(), &page.fetcher, &options, cancel.clone()) {
+        match browser.render_with_profile(
+            page.url.as_str(),
+            &page.fetcher,
+            &options,
+            &profile,
+            cancel.clone(),
+        ) {
             Ok(result) => page.apply_browser_result(result),
             Err(error) => {
                 aborted(&cancel)?;
-                page.render_diagnostics = Some(json!({"renderError":error.to_string()}));
+                page.render_diagnostics = Some(crate::browser::failure_diagnostics(error));
             }
         }
     }
@@ -843,6 +863,8 @@ fn analyze_contexts_with_rows(
     let mut extracted = HashMap::new();
     let mut last_category_update = None;
     let page_count = pages.len();
+    let check_security_txt = active_ids.contains(rules::security_txt::ID);
+    let mut disclosure_origins = HashSet::new();
     let mut active_ids = Some(active_ids);
     for i in 0..page_count {
         pages.with_context_mut(i, |page| -> Result<()> {
@@ -853,10 +875,15 @@ fn analyze_contexts_with_rows(
             // Only the current page needs the rule selection during evaluation.
             page.active_rule_ids = active_ids.take();
             page.expects_rendered_document = opts.measure_cwv;
+            let security_txt = check_security_txt.then(|| {
+                let source = page.document_url();
+                rules::security_txt::observe(page, &source, config, opts, &mut disclosure_origins)
+            });
             let mut rows = run_rules(
                 page,
                 opts,
                 &active_rules,
+                security_txt,
                 cli_progress,
                 &mut last_category_update,
                 &mut progress,
@@ -996,6 +1023,19 @@ fn analyze_contexts_with_rows(
             .collect::<Vec<_>>()
     };
     let mut result = json!({"schemaVersion":4,"url":opts.url,"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0||collection_incomplete{"completed-with-gaps"}else{"completed"}});
+    let rendering_profile = if opts.crawl {
+        crawl_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.get("renderingProfile"))
+            .cloned()
+    } else if opts.measure_cwv {
+        crate::browser::RenderingProfile::from_config(config)?.evidence(opts.timeout)
+    } else {
+        None
+    };
+    if let Some(profile) = rendering_profile {
+        result["run"]["renderingProfile"] = profile;
+    }
     let depth = if stored_analysis {
         crawl_snapshot.as_ref().and_then(|snapshot| {
             snapshot["maxDepth"]

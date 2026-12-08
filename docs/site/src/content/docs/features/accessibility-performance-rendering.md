@@ -19,9 +19,11 @@ Install an available Chromium-based browser or point `SONJOO_CHROMIUM` at its ex
 
 Browser-required rules can be unmeasured when rendering is disabled, fails, or produces no usable evidence. Sonjoo retains supported HTML checks and reports browser coverage gaps. Check the [installation guide](../../start/install/) and [troubleshooting](../../resources/troubleshooting/) when a browser feature is unavailable.
 
+For pages that populate content asynchronously, set a CSS readiness selector and an optional settling time in your [crawler configuration](../../cli/configuration/#look-up-crawler-link-and-output-settings). A custom profile can also block selected resource types. Review blocked and failed requests and the capture state before drawing conclusions. A modified profile does not produce comparable lab measurements.
+
 ## Compare rendered HTML and browser diagnostics
 
-Chromium executes page scripts and captures the rendered DOM separately from the original response. Rules can detect changes to titles, descriptions, H1s, canonicals, and indexing directives, and report rendered-only text and links. Browser diagnostics can reveal console errors, failed requests, and resource redirects. Several baseline JavaScript checks, such as evidence of server-side rendering, blocked resources, document.write, and obsolete AJAX-crawling declarations, can run without Chromium.
+Chromium executes page scripts and captures the rendered DOM separately from the original response. Rules can detect changes to titles, descriptions, H1s, canonicals, and indexing directives, and report rendered-only text and links. Primary-content comparisons show what Sonjoo could observe in each source. Text present in the original response does not establish how the server produced it, and content added by JavaScript is not automatically an SEO defect. Frame evidence is separate from the top-level page. Cross-origin or otherwise unreadable frames can leave gaps.
 
 A rendered crawl can discover additional links from the Chromium-rendered page alongside links and canonical declarations from the fetched HTML. Use a [fixed URL list](../crawling/#choose-the-crawl-input) to inspect pages that require user actions to reveal their links. See [rendered content rules](../rules/js/), [rendered links](../rules/js/#js-rendered-links), and [canonical mismatch](../rules/js/#js-canonical-mismatch).
 

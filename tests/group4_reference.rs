@@ -38,6 +38,9 @@ fn native_static_rules_match_pinned_reference_fixtures() {
         for captured in case["expected"].as_array().unwrap() {
             let id = captured["ruleId"].as_str().unwrap();
             let mut expected = model_10.remove(&(name, id)).unwrap_or(captured).clone();
+            if let Some(provenance) = provenance_expectation(name, id) {
+                expected = provenance;
+            }
             if let Some(evidence) = scoring_evidence(name, id) {
                 expected["details"]
                     .as_object_mut()
@@ -62,6 +65,107 @@ fn native_static_rules_match_pinned_reference_fixtures() {
         "{} reference differences:\n{}",
         differences.len(),
         differences.join("\n\n")
+    );
+}
+
+// Exact expectations for the two provenance rules changed since the pinned capture.
+// Counts refer to normalized, block-separated primary text in the source fixtures.
+fn provenance_expectation(name: &str, rule: &str) -> Option<Value> {
+    let unchanged = matches!(
+        name,
+        "render-clean"
+            | "axe-clean"
+            | "axe-problems"
+            | "mobile-parity-clean"
+            | "mobile-parity-delta"
+    );
+    if rule != "js-ssr-check"
+        && (rule != "js-rendered-content" || !unchanged && name != "render-changes")
+    {
+        return None;
+    }
+    let length = match name {
+        "baseline" => 111,
+        "source-malformed" => 36,
+        "source-inert" | "mobile" => 9,
+        "forms" => 28,
+        "css" => 20,
+        "tables-media" => 45,
+        "links" => 58,
+        "hreflang" => 7,
+        "valid-hreflang" => 5,
+        "javascript" | "axe-clean" | "axe-problems" => 4,
+        "placeholders" => 54,
+        "valid-controls" => 63,
+        "invalid-lists" => 37,
+        "captioned-media" => 10,
+        "focus-visible" => 3,
+        "translation-links" | "render-clean" => 12,
+        "script-no-render" => 25,
+        "mobile-parity-clean" | "mobile-parity-delta" => 1863,
+        "empty"
+        | "aria"
+        | "duplicate-svg"
+        | "absolute-base"
+        | "render-changes"
+        | "legacy-language"
+        | "parseFloat-viewport" => 0,
+        _ => panic!("Unreviewed source fixture {name}"),
+    };
+    let url = "https://example.com/page";
+    if rule == "js-ssr-check" {
+        let mut details = json!({"bodyTextLength":length,"documentUrl":url,"frame":"top",
+            "sourceTextPresent":length != 0,"sourceSampleComplete":true,"sourceBusy":false});
+        if unchanged || name == "render-changes" {
+            details["renderedDocumentUrl"] = json!(url);
+        }
+        return Some(if unchanged {
+            json!({"ruleId":rule,"status":"pass","score":100,"message":
+                "The observed primary text is already in the initial response. The rendering strategy was not determined","details":details})
+        } else {
+            json!({"ruleId":rule,"status":"not-measured","score":50,"weight":0,
+                "reason":"could-not-verify","message":"The available evidence does not establish how the page was generated","details":details})
+        });
+    }
+    let mut details = json!({"rawContentLength":length,"renderedContentLength":length,"ratio":"1.00",
+        "rawDocumentUrl":url,"renderedDocumentUrl":url,"frame":"top","rawSampleComplete":true,
+        "renderedSampleComplete":true,"rawBusy":false,"renderedBusy":false,"addedBlocks":0,"removedBlocks":0,
+        "addedExamples":[],"removedExamples":[]});
+    Some(if name == "render-changes" {
+        details["renderedContentLength"] = json!(1494);
+        details["ratio"] = json!("N/A");
+        details["addedBlocks"] = json!(3);
+        details["addedExamples"] = json!([
+            "Added heading",
+            format!("{}Added ", "Added content ".repeat(11)),
+            "Page".repeat(20)
+        ]);
+        json!({"ruleId":rule,"status":"warn","score":50,"advisory":true,
+            "message":"The rendered document added 3 and removed 0 primary text block(s)","details":details})
+    } else {
+        json!({"ruleId":rule,"status":"pass","score":100,
+            "message":"The same primary text was observed before and after rendering","details":details})
+    })
+}
+
+#[test]
+fn incomplete_render_keeps_observations_without_passing_browser_checks() {
+    let mut context = Context::from_html("https://example.test/", "<main>Initial content</main>");
+    context.render_diagnostics = Some(json!({
+        "captureState":"timeout","renderError":"timeout: readiness condition did not match",
+        "pageErrors":[],"consoleMessages":[],
+        "failedRequests":[{"url":"https://example.test/app.js","resourceType":"script","failure":"HTTP 404"}],
+        "blockedRequests":[{"url":"https://example.test/hero.png","resourceType":"image"}],
+        "blockedRequestCount":1
+    }));
+    let rules = group4::run_filtered(&context, &["js".into()]);
+    let rule = |id| rules.iter().find(|row| row["ruleId"] == id).unwrap();
+    assert_eq!(rule("js-rendered-content")["status"], "not-measured");
+    assert_eq!(rule("js-console-errors")["status"], "not-measured");
+    assert_eq!(rule("js-failed-requests")["details"]["failedCount"], 1);
+    assert_eq!(
+        rule("js-failed-requests")["details"]["blockedRequestCount"],
+        1
     );
 }
 

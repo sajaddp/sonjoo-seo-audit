@@ -219,7 +219,7 @@ def main():
             request('/api/info',status=401,auth=False);checks.append('API rejects missing token')
             request('/api/info',headers={'X-Sonjoo-Token':'wrong'},status=401);checks.append('API rejects wrong token')
             request('/api/info',headers={'Origin':'https://attacker.example'},status=403);request('/api/info',headers={'Host':'attacker.example'},status=403);request('/',headers={'Sec-Fetch-Dest':'iframe'},status=403);checks.append('Origin, Host and frame guards reject cross-origin requests')
-            info,_=request('/api/info');assert info['name']=='Sonjoo' and info['ruleCount']==398 and info['categoryCount']==20;assert isinstance(info['capabilities']['browserRender'],bool);checks.append('Product name, 398-rule registry, 20 categories and honest capabilities')
+            info,_=request('/api/info');assert info['name']=='Sonjoo' and info['ruleCount']==399 and info['categoryCount']==20;assert isinstance(info['capabilities']['browserRender'],bool);checks.append('Product name, 399-rule registry, 20 categories and honest capabilities')
             request('/api/audits?limit=0',status=400);request('/api/runs','POST',{'url':'file:///etc/passwd'},status=400);request('/api/runs','POST',{'url':target,'maxpages':5},status=400);request('/api/runs','POST',{'url':target,'timeout':1},status=400);checks.append('Invalid URLs, unknown options and out-of-range limits reject')
             for categories in [['unknown-category'], ['core', 'unknown-category']]:
                 error,_=request('/api/runs','POST',{'url':target,'categories':categories},status=400)
@@ -247,7 +247,7 @@ def main():
                 assert state['status']=='complete',state
                 result,_=request(f'/api/runs/{run_id}/result')
                 categories=result['result']['categoryResults']
-                if save:assert sum(len(c['results']) for c in categories)==398
+                if save:assert sum(len(c['results']) for c in categories)==399
                 else:
                     assert result['result']['run']['scoringVersion'] == 11
                     assert [c['categoryId'] for c in categories] == ['core', 'mobile']
@@ -294,7 +294,7 @@ def main():
             explained=json.loads(cli(['explain','core-title-present','--json']).stdout);assert explained['id']=='core-title-present'
             crawled=cli(['crawl',target,'--max-pages','1']);assert '1' in crawled.stdout and 'crawl' in crawled.stdout.lower()
             analyzed=json.loads(cli(['analyze','--latest','--json','--no-save'],1).stdout)
-            assert analyzed['crawledPages']==1 and sum(len(c['results']) for c in analyzed['categoryResults'])==398
+            assert analyzed['crawledPages']==1 and sum(len(c['results']) for c in analyzed['categoryResults'])==399
             assert analyzed['scoreReliability']['state']=='incomplete'
             assert analyzed['gate']['exitCode']==1 and analyzed['gate']['scoreGateApplied'] is False
             assert any(row['url'] == target and row['status'] == 200
@@ -313,6 +313,28 @@ def main():
             verify_donation_instructions(cli, request, target)
             checks.append('Donation instructions and recipient match across CLI, dashboard and docs. Piped and JSON audits stay clear of donation invitations.')
             if args.playwright:
+                rendering = {'ready_selector': '#root h1', 'settle_ms': 0, 'timeout_ms': 10000}
+                started, _ = request('/api/runs', 'POST', {
+                    'url': target.removesuffix('/healthy') + '/js-shell', 'save': False,
+                    'measureCwv': True, 'config': {
+                        'crawler': {'rendering': rendering}, 'rules': {'enable': ['js-rendered-content']},
+                    },
+                }, status=202)
+                run_path = f"/api/runs/{started['runId']}"
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline:
+                    state, _ = request(run_path)
+                    if state['status'] != 'running':
+                        break
+                    time.sleep(.05)
+                assert state['status'] == 'complete', state
+                report, _ = request(run_path + '/result')
+                profile = report['result']['run']['renderingProfile']
+                assert profile['readySelector'] == '#root h1' and profile['comparableLabMetrics'] is False
+                findings, _ = request(run_path + '/rules/js-rendered-content/pages')
+                evidence, = findings['pages']
+                assert evidence['details']['addedBlocks'] >= 2 and evidence['details']['captureState'] == 'complete'
+                checks.append('HTTP API retains custom readiness and rendered content evidence')
                 pw_env = dict(env, BASE_URL=base, TARGET_URL=target)
                 subprocess.run(
                     ['node', 'tests/browser/dashboard.mjs'], cwd=ROOT,
