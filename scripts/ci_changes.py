@@ -14,7 +14,7 @@ ALL = frozenset(JOBS)
 RUNTIME = frozenset({"rust", "browser", "rules", "examples", "mcp"})
 MARKDOWN_ONLY = {
     "README.md", "SECURITY.md", "SUPPORT.md",
-    "docs/AGENT_SKILLS.md", "docs/RELEASING.md",
+    "docs/AGENT_SKILLS.md", "docs/RELEASING.md", "docs/todo.md",
 }
 SYNCED_DOCS = {"docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md", "docs/SCORING.md"}
 # These are read by the CLI, API, and AI documentation verifiers.

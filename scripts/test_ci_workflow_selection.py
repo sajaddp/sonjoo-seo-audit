@@ -36,6 +36,12 @@ class WorkflowRoutingTests(unittest.TestCase):
         self.assertEqual(classify({"docs/benchmark-results/tool.py"}, workflow_selection=True),
                          (ALL, "unmapped-path"))
 
+    def test_roadmap_only_checks_markdown_without_masking_package_changes(self):
+        roadmap = "docs/todo.md"
+        self.assertEqual(classify({roadmap}, workflow_selection=True), ({"markdown"}, "changed-files"))
+        self.assertEqual(classify({roadmap, "scripts/packaging/windows/Sonjoo.wxs"}, workflow_selection=True),
+                         ({"markdown", "package"}, "changed-files"))
+
     def test_workflow_helpers_and_unknown_paths_select_all(self):
         for path, reason in (
             ("scripts/ci_rust_tests.py", "workflow-change"),
