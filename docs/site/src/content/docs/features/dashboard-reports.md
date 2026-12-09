@@ -25,6 +25,8 @@ Saved audits retain the original score and evidence. Numeric deltas require comp
 
 ## Distinguish crawl results from rule results
 
+Open **Crawler diagnostics** in the report overview to review recorded robots permissions and any simulated crawler responses. Check the sample state and skip reason before acting on a difference. [Enable and interpret response comparisons](../../cli/configuration/#compare-crawler-responses)
+
 Page coverage relates measured pages to the crawl's attempted set, which can include queued URLs left unfetched by a deadline or abandoned host. Rule coverage counts selected rule IDs and separates scored measurements, advisory results, and results without usable measurements. A rule can produce multiple results in a crawl. The result for simulated INP retains its own evidence; it carries no score weight. A short crawl, unavailable Chromium, or a missing cross-page observation can change coverage without changing the site. Check `completionState`, stop reasons, and any limits before drawing site-wide conclusions. [Coverage fields and examples](../../guides/reports-and-coverage/#what-does-coverage-mean)
 
 ## Prioritize and investigate findings

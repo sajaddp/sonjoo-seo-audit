@@ -433,6 +433,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
         "crawler.respect_robots",
         "crawler.discover_sitemaps",
         "crawler.render",
+        "crawler.compare_crawler_responses",
         "crawler.respect_crawl_delay",
         "external_links.enabled",
     ] {

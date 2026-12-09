@@ -142,9 +142,7 @@ pub fn parse_sitemap_index(xml: &str) -> Vec<String> {
         .collect()
 }
 pub fn parse_sitemap_declarations(robots: &str) -> Vec<String> {
-    robots
-        .trim_start_matches('\u{feff}')
-        .lines()
+    crate::crawler::robots_lines(robots.trim_start_matches('\u{feff}'))
         .filter_map(|line| {
             let (key, value) = line.split('#').next()?.split_once(':')?;
             key.trim()

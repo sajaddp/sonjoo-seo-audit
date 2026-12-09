@@ -19,6 +19,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use url::Url;
+#[path = "crawler_diagnostics.rs"]
+pub(crate) mod diagnostics;
 #[path = "crawl_frontier.rs"]
 mod frontier;
 use frontier::CrawlQueue;
@@ -150,7 +152,9 @@ pub type PageRenderer<'a> = dyn Fn(&str, &Fetcher) -> Result<BrowserResult> + Sy
 #[derive(Clone, Debug)]
 struct RobotsRule {
     allow: bool,
+    site_wide: bool,
     pattern: String,
+    line: usize,
     specificity: usize,
     regex: Regex,
 }
@@ -159,12 +163,34 @@ struct RobotsGroup {
     agents: Vec<String>,
     rules: Vec<RobotsRule>,
     delay: Option<f64>,
+    delay_line: Option<usize>,
+    has_access_directive: bool,
 }
 #[derive(Clone, Debug, Default)]
 pub struct RobotsMatcher {
     rules: Vec<RobotsRule>,
     normalize_paths: bool,
+    matched_agent: Option<String>,
     pub crawl_delay_seconds: Option<f64>,
+}
+
+pub(crate) fn valid_robots_product_token(value: &str) -> bool {
+    value == "*"
+        || (!value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphabetic() || matches!(b, b'-' | b'_')))
+}
+
+pub(crate) fn robots_lines(content: &str) -> impl Iterator<Item = &str> {
+    let mut records = content.split_inclusive(['\r', '\n']).peekable();
+    std::iter::from_fn(move || {
+        let line = records.next()?;
+        if line.ends_with('\r') && records.peek() == Some(&"\n") {
+            let _ = records.next();
+        }
+        Some(line.trim_end_matches(['\r', '\n']))
+    })
 }
 
 fn robots_path(path: &str) -> String {
@@ -224,9 +250,13 @@ impl RobotsMatcher {
         Self::for_agent(content, product, true)
     }
     fn for_agent(content: &str, agent: &str, exact: bool) -> Self {
+        Self::from_groups(&Self::parse(content, exact), agent, exact)
+    }
+
+    fn parse(content: &str, exact: bool) -> Vec<RobotsGroup> {
         let mut groups: Vec<RobotsGroup> = vec![];
         let mut accepting = false;
-        for raw in content.lines() {
+        for (index, raw) in robots_lines(content).enumerate() {
             let line = raw
                 .split('#')
                 .next()
@@ -239,6 +269,9 @@ impl RobotsMatcher {
             let field = field.trim().to_ascii_lowercase();
             let value = value.trim();
             if field == "user-agent" {
+                if !valid_robots_product_token(value) {
+                    continue;
+                }
                 if !accepting || groups.is_empty() {
                     groups.push(Default::default())
                 }
@@ -249,21 +282,42 @@ impl RobotsMatcher {
                     .agents
                     .push(value.to_ascii_lowercase());
             } else if field == "crawl-delay" {
-                if let Some(group) = groups.last_mut() {
-                    accepting = false;
-                    if let Some(seconds) = robots_seconds(value).filter(|n| *n >= 0.) {
-                        group.delay = Some(seconds)
+                if let Some((group, seconds)) = groups.last_mut().zip(
+                    robots_seconds(value).filter(|n| (!exact || !value.is_empty()) && *n >= 0.),
+                ) {
+                    if !exact {
+                        accepting = false;
                     }
+                    group.delay_line = Some(index + 1);
+                    group.delay = Some(seconds);
                 }
             } else if field == "allow" || field == "disallow" {
                 if let Some(group) = groups.last_mut() {
-                    accepting = false;
-                    if !value.is_empty() {
+                    if value.is_empty() {
+                        accepting = false;
+                        group.has_access_directive = true;
+                    } else if value.starts_with('/')
+                        && !value
+                            .bytes()
+                            .any(|byte| byte.is_ascii_control() || byte == b' ')
+                    {
                         let anchored = value.ends_with('$');
                         let body = if anchored {
                             &value[..value.len() - 1]
                         } else {
-                            value
+                            value.trim_end_matches('*')
+                        };
+                        let mut collapsed;
+                        let body = if body.contains("**") {
+                            collapsed = String::with_capacity(body.len());
+                            for character in body.chars() {
+                                if character != '*' || !collapsed.ends_with('*') {
+                                    collapsed.push(character);
+                                }
+                            }
+                            collapsed.as_str()
+                        } else {
+                            body
                         };
                         let normalized;
                         let (body, specificity) = if exact {
@@ -271,7 +325,7 @@ impl RobotsMatcher {
                             let size = normalized.len() - 2 * normalized.matches('%').count();
                             (normalized.as_str(), size + usize::from(anchored))
                         } else {
-                            (body, value.encode_utf16().count())
+                            (body, body.encode_utf16().count() + usize::from(anchored))
                         };
                         let pattern = format!(
                             "^{}{}",
@@ -282,9 +336,13 @@ impl RobotsMatcher {
                             if anchored { "$" } else { "" }
                         );
                         if let Ok(regex) = Regex::new(&pattern) {
+                            accepting = false;
+                            group.has_access_directive = true;
                             group.rules.push(RobotsRule {
                                 allow: field == "allow",
+                                site_wide: body == "/" && !anchored,
                                 pattern: value.into(),
+                                line: index + 1,
                                 specificity,
                                 regex,
                             });
@@ -293,6 +351,10 @@ impl RobotsMatcher {
                 }
             }
         }
+        groups
+    }
+
+    fn from_groups(groups: &[RobotsGroup], agent: &str, exact: bool) -> Self {
         static PRODUCT: std::sync::LazyLock<Regex> =
             std::sync::LazyLock::new(|| Regex::new(r"([A-Za-z][A-Za-z0-9_-]*)/").unwrap());
         let mut tokens = PRODUCT
@@ -307,7 +369,8 @@ impl RobotsMatcher {
             ..Self::default()
         };
         let mut length = None;
-        for group in &groups {
+        for group in groups {
+            let mut matched = None;
             for a in &group.agents {
                 let n = if a == "*" {
                     Some(0)
@@ -324,14 +387,22 @@ impl RobotsMatcher {
                 } else {
                     None
                 };
-                if let Some(n) = n {
-                    if length.is_none_or(|old| n > old) {
-                        best.rules.clone_from(&group.rules);
-                        best.crawl_delay_seconds = group.delay;
-                        length = Some(n);
-                    } else if exact && length == Some(n) {
-                        best.rules.extend(group.rules.iter().cloned());
-                    }
+                if let Some(n) = n.filter(|n| matched.is_none_or(|(old, _)| *n > old)) {
+                    matched = Some((n, a));
+                }
+            }
+            if let Some((n, agent)) = matched {
+                if length.is_none_or(|old| n > old) {
+                    best.rules.clone_from(&group.rules);
+                    best.crawl_delay_seconds = group.delay;
+                    best.matched_agent = Some(agent.clone());
+                    length = Some(n);
+                } else if exact && length == Some(n) {
+                    best.rules.extend(group.rules.iter().cloned());
+                    best.crawl_delay_seconds = match (best.crawl_delay_seconds, group.delay) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (a, b) => a.or(b),
+                    };
                 }
             }
         }
@@ -349,31 +420,43 @@ impl RobotsMatcher {
         )
     }
     pub(crate) fn decision(&self, input: &str) -> (bool, Option<&str>) {
+        self.deciding_rule(input).map_or((true, None), |rule| {
+            (rule.allow, Some(rule.pattern.as_str()))
+        })
+    }
+
+    fn deciding_rule(&self, input: &str) -> Option<&RobotsRule> {
         let Ok(url) = Url::parse(input) else {
-            return (true, None);
+            return None;
         };
-        let mut path = format!(
+        let path = format!(
             "{}{}",
             url.path(),
             url.query().map(|q| format!("?{q}")).unwrap_or_default()
         );
-        if self.normalize_paths {
-            path = robots_path(&path);
-        }
-        let mut best = None;
-        let mut allowed = true;
+        self.deciding_path_rule(&path)
+    }
+
+    fn deciding_path_rule(&self, path: &str) -> Option<&RobotsRule> {
+        let normalized;
+        let path = if self.normalize_paths {
+            normalized = robots_path(path);
+            normalized.as_str()
+        } else {
+            path
+        };
+        let mut best = None::<(usize, bool)>;
         let mut deciding = None;
         for rule in &self.rules {
             let n = rule.specificity;
-            if rule.regex.is_match(&path)
-                && (best.is_none_or(|old| n > old) || best == Some(n) && rule.allow)
+            if rule.regex.is_match(path)
+                && best.is_none_or(|(old, allow)| n > old || n == old && rule.allow && !allow)
             {
-                best = Some(n);
-                allowed = rule.allow;
-                deciding = Some(rule.pattern.as_str());
+                best = Some((n, rule.allow));
+                deciding = Some(rule);
             }
         }
-        (allowed, deciding)
+        deciding
     }
     pub fn is_allowed(&self, input: &str) -> bool {
         self.explain(input).0
@@ -2242,6 +2325,55 @@ fn snapshot_page_with_html(context: &Context, depth: usize, html: Value) -> Valu
     }
     page
 }
+#[cfg(test)]
+mod robots_tests {
+    use super::*;
+
+    #[test]
+    fn malformed_product_records_keep_restrictions_in_the_preceding_group() {
+        let content = "User-agent: Good-Bot_\nDisallow: /first\nUser-agent: Other2\nUser-agent: Good-Bot_/1.0\nDisallow: /second\nUser-agent: *\nAllow: /";
+        for matcher in [
+            RobotsMatcher::new(content, "Good-Bot_/1.0"),
+            RobotsMatcher::for_product(content, "Good-Bot_"),
+        ] {
+            assert!(!matcher.is_allowed("https://example.test/first"));
+            assert!(!matcher.is_allowed("https://example.test/second"));
+        }
+        assert!(
+            RobotsMatcher::for_product(content, "Other2").is_allowed("https://example.test/second")
+        );
+    }
+
+    #[test]
+    fn consecutive_wildcards_tie_without_changing_literals_anchors_or_evidence() {
+        for rules in [
+            "Allow: /one*two*end$\nDisallow: /one**two***end$",
+            "Disallow: /one*two*end$\nAllow: /one**two***end$",
+        ] {
+            let content = format!("User-agent: *\n{rules}\nDisallow: /literal%2A**end$");
+            let allowed = rules.lines().find_map(|line| line.strip_prefix("Allow: "));
+            for matcher in [
+                RobotsMatcher::new(&content, "Bot"),
+                RobotsMatcher::for_product(&content, "Bot"),
+            ] {
+                assert_eq!(
+                    matcher.decision("https://example.test/one-two-extra-end"),
+                    (true, allowed)
+                );
+                assert_eq!(
+                    matcher.decision("https://example.test/one-two-extra-end-more"),
+                    (true, None)
+                );
+                assert_eq!(
+                    matcher.decision("https://example.test/literal%2A-extra-end"),
+                    (false, Some("/literal%2A**end$"))
+                );
+                assert!(matcher.is_allowed("https://example.test/literal-extra-end"));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod pacing_tests {
     use super::*;

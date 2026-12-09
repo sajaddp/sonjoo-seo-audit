@@ -2122,7 +2122,9 @@ fn robots_file_valid(url: &str, content: &str) -> Value {
     let mut issues = Vec::new();
     let mut has_directives = false;
     let mut directives_outside_group = 0;
-    for (index, line) in content.trim_start_matches('\u{feff}').lines().enumerate() {
+    for (index, line) in
+        crate::crawler::robots_lines(content.trim_start_matches('\u{feff}')).enumerate()
+    {
         let line = line
             .split_once('#')
             .map_or(line, |(record, _)| record)
@@ -2142,6 +2144,11 @@ fn robots_file_valid(url: &str, content: &str) -> Value {
         match key.as_str() {
             "user-agent" if value.is_empty() => {
                 issues.push(format!("Line {number}: User-agent has no value"));
+            }
+            "user-agent" if !crate::crawler::valid_robots_product_token(value) => {
+                issues.push(format!(
+                    "Line {number}: Invalid User-agent product token {value:?}"
+                ));
             }
             "user-agent" => agents.push(value),
             "allow" | "disallow" => {
@@ -3415,7 +3422,7 @@ fn crawl_robots(c: &Context, o: &mut Vec<Value>) {
     let mut agents = Vec::new();
     let mut group_has_rules = false;
     let mut delay = None;
-    for line in robots.lines() {
+    for line in crate::crawler::robots_lines(robots) {
         let record = line.split_once('#').map_or(line, |(record, _)| record);
         let Some((key, value)) = record.split_once(':') else {
             continue;
@@ -5509,6 +5516,23 @@ fn canonical_redirect(c: &Context) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn robots_syntax_reports_invalid_product_tokens_with_values_and_lines() {
+        let row = robots_file_valid(
+            "https://example.test/robots.txt",
+            "User-agent: Good-Bot\r\nDisallow: /private\r\nUser-agent: Other2\r\nUser-agent: Good-Bot/1.0\r\n",
+        );
+        assert_eq!(row["status"], "warn");
+        assert_eq!(row["details"]["userAgents"], json!(["Good-Bot"]));
+        assert_eq!(
+            row["details"]["issues"],
+            json!([
+                "Line 3: Invalid User-agent product token \"Other2\"",
+                "Line 4: Invalid User-agent product token \"Good-Bot/1.0\""
+            ])
+        );
+    }
 
     #[test]
     fn canonical_validates_declared_targets_only() {

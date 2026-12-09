@@ -1,6 +1,7 @@
 use super::pipeline::{AnalysisPages, AuditInput, PageSpool, SpoolCollected};
 use super::spooled::DiskRows;
 use super::*;
+use crate::crawler::diagnostics;
 use anyhow::Context as _;
 #[path = "aeo.rs"]
 mod aeo;
@@ -189,7 +190,7 @@ fn collect_pages_impl(
     aborted(&cancel)?;
     let started_at = chrono::Utc::now().timestamp_millis();
     let url = validate_url(&opts.url)?;
-    let fetcher = configure_fetcher(
+    let mut fetcher = configure_fetcher(
         Fetcher::new(&url, opts.timeout),
         opts,
         config,
@@ -199,7 +200,6 @@ fn collect_pages_impl(
         fetcher.pin_entry_redirects(url.as_str())?;
     }
     if opts.crawl {
-        let transport = fetcher.clone();
         progress(
             json!({"phase":"crawling","activity":null,"pages":{"completed":0,"total":opts.max_pages,"currentUrl":opts.url}}),
         );
@@ -244,6 +244,8 @@ fn collect_pages_impl(
             discover_sitemaps: opts.sitemap_discovery_enabled(config),
             seed_urls: opts.seed_urls.clone(),
         };
+        fetcher.crawl_deadline = options.deadline;
+        let transport = fetcher.clone();
         let browser_options = browser_options(opts, config);
         let profile = crate::browser::RenderingProfile::from_config(config)?;
         let deadline = options.deadline;
@@ -868,6 +870,26 @@ fn analyze_contexts_with_rows(
     let page_count = pages.len();
     let check_security_txt = active_ids.contains(rules::security_txt::ID);
     let mut disclosure_origins = HashSet::new();
+    let compare_crawlers =
+        !stored_analysis && config["crawler"]["compare_crawler_responses"] == true;
+    let probe_filter = compare_crawlers
+        .then(|| {
+            crate::url_filter::UrlFilter::new(
+                crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]),
+            )
+        })
+        .transpose()?;
+    let mut robots_report = None;
+    let mut comparisons = Vec::<Value>::new();
+    let mut comparison_requests = diagnostics::MAX_REQUESTS;
+    let mut comparison_origin = None;
+    let mut comparison_deadline = None;
+    let audit_agent = config["crawler"]["user_agent"]
+        .as_str()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(crate::AUDIT_USER_AGENT);
+    let check_robots =
+        !stored_analysis && (compare_crawlers || active_ids.contains("technical-robots-txt-valid"));
     let mut active_ids = Some(active_ids);
     for i in 0..page_count {
         pages.with_context_mut(i, |page| -> Result<()> {
@@ -882,6 +904,26 @@ fn analyze_contexts_with_rows(
                 let source = page.document_url();
                 rules::security_txt::observe(page, &source, config, opts, &mut disclosure_origins)
             });
+            if check_robots && robots_report.is_none() {
+                robots_report = Some(diagnostics::robots_report(page));
+            }
+            if let Some(filter) = probe_filter.as_ref().filter(|_| {
+                page.collect_tls && !opts.staging && (200..300).contains(&page.status)
+                    && comparisons.len() < diagnostics::MAX_PAGES
+                    && comparisons.last().is_none_or(|sample| sample["hostRateLimited"] != true)
+                    && crawl_report["stoppedByDeadline"] != true
+            }) {
+                let origin = page.document_url().origin();
+                if *comparison_origin.get_or_insert_with(|| origin.clone()) == origin {
+                    let now = Instant::now();
+                    let deadline = *comparison_deadline.get_or_insert(now + Duration::from_secs(12));
+                    let deadline = page.fetcher.crawl_deadline.map_or(deadline, |end| end.min(deadline));
+                    comparisons.push(diagnostics::compare(
+                        page, filter, deadline, opts.timeout, audit_agent, &mut comparison_requests,
+                    ));
+                    aborted(&cancel)?;
+                }
+            }
             let mut rows = run_rules(
                 page,
                 opts,
@@ -1170,6 +1212,41 @@ fn analyze_contexts_with_rows(
             result["extras"] = json!({});
         }
         result["extras"]["externalLinks"] = external;
+    }
+    if let Some(robots) = robots_report {
+        result["extras"]["robotsDiagnostics"] = robots;
+    }
+    if compare_crawlers {
+        let state = if comparisons.iter().all(|sample| {
+            matches!(
+                sample["state"].as_str(),
+                Some("unmeasured" | "robots-unavailable")
+            )
+        }) {
+            "unmeasured"
+        } else if comparisons
+            .iter()
+            .all(|sample| sample["state"] == "complete")
+            && !comparisons
+                .iter()
+                .any(|sample| sample["hostRateLimited"] == true)
+        {
+            "complete"
+        } else {
+            "partial"
+        };
+        result["extras"]["crawlerResponseComparison"] = json!({
+            "mode":"simulated-user-agent",
+            "state":state,
+            "requestLimit":diagnostics::MAX_REQUESTS,
+            "pageLimit":diagnostics::MAX_PAGES,
+            "skippedReason":if opts.staging { Some("staging") }
+                else if crawl_report["stoppedByDeadline"] == true { Some("deadline") }
+                else if comparisons.iter().any(|sample| sample["hostRateLimited"] == true) { Some("host-rate-limited") }
+                else if comparisons.is_empty() { Some("no-eligible-page") }
+                else { None },
+            "pages":comparisons
+        });
     }
     if !custom.empty() {
         if !result["extras"].is_object() {

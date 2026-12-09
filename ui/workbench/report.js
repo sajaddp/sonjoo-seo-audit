@@ -515,6 +515,54 @@ function reportSummary(host, context, entries, fixes) {
   ], 'report-small-facts');
   host.append(overview, body);
   if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
+  const robots = result.extras?.robotsDiagnostics;
+  const comparison = result.extras?.crawlerResponseComparison;
+  if (robots || comparison) {
+    const formatState = (state) => state?.replaceAll('-', ' ') ?? 'unavailable';
+    const diagnostics = el('div', {});
+    if (robots) {
+      diagnostics.append(el('h3', {}, 'Robots.txt permissions'));
+      if (robots.state !== 'observed') diagnostics.append(el('p', {}, 'Robots.txt policy could not be verified.'));
+      const permissions = (robots.crawlerAccess ?? []).map(({ crawler, page, recommendation }) => [
+        crawler,
+        [formatState(page.state), page.matchedGroup && `group ${page.matchedGroup}`,
+          page.directive && `line ${page.directive.line} · ${page.directive.name} ${page.directive.value}`,
+          recommendation].filter(Boolean).join(' · '),
+      ]);
+      const notes = (robots.notes ?? []).map((note) => [
+        `Line ${note.line} · ${note.directive}`, `${note.interpretation} ${note.recommendation}`,
+      ]);
+      diagnostics.append(descriptionList([...permissions, ...notes], 'report-small-facts'));
+    }
+    if (comparison) {
+      diagnostics.append(el('h3', {}, 'Simulated crawler responses'),
+        el('p', {}, 'These requests change the User-Agent header. They describe responses from this audit and do not verify how a real crawler fetched or indexed a page.'));
+      const response = (sample) => [
+        formatState(sample?.state), (sample?.hops ?? []).map((hop) => hop.status).join(' → '),
+        sample?.bodyState === 'unavailable' && 'response body unavailable',
+      ].filter(Boolean).join(' · ');
+      if (comparison.skippedReason) diagnostics.append(el('p', {}, `Some or all probes were skipped · ${formatState(comparison.skippedReason)}`));
+      for (const sample of comparison.pages ?? []) {
+        diagnostics.append(el('h4', {}, sample.url));
+        if (sample.state !== 'complete') {
+          diagnostics.append(el('p', {}, formatState(sample.state)));
+        }
+        if (!sample.browser) continue;
+        diagnostics.append(descriptionList([
+          ['Browser User-Agent', response(sample.browser)],
+          ...sample.crawlers.map(({ crawler, userAgentMode, robots, observed, differentHttpPath, primaryTextChanges, recommendation }) => [
+            userAgentMode === 'product-token-simulation' ? `${crawler} (product token)` : crawler,
+            [`Robots policy: ${formatState(robots.state)}`, response(observed),
+              differentHttpPath && 'Observed HTTP path differs',
+              (primaryTextChanges?.addedBlocks || primaryTextChanges?.removedBlocks)
+                && `${primaryTextChanges.addedBlocks} text blocks added, ${primaryTextChanges.removedBlocks} removed`,
+              recommendation].filter(Boolean).join(' · '),
+          ]),
+        ], 'report-small-facts'));
+      }
+    }
+    host.append(disclosure('Crawler diagnostics', diagnostics));
+  }
   if (result.page?.customExtraction?.length) {
     host.append(disclosure('Custom extraction', extractionEvidence(result.page.customExtraction)));
   }
