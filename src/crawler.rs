@@ -1581,7 +1581,16 @@ fn crawl_internal(
                         }
                         Ok(Some(_)) => {
                             let _ = worker_tx.send(Event::Started(url.clone()));
-                            let fetched = worker_fetcher.fetch_page(&url, timeout);
+                            let fetched =
+                                worker_fetcher.fetch_page_with_deadline(&url, timeout, deadline);
+                            if deadline.is_some()
+                                && fetched
+                                    .as_ref()
+                                    .is_err_and(|error| error.to_string().starts_with("abandoned:"))
+                            {
+                                let _ = worker_tx.send(Event::Deadline(url));
+                                return;
+                            }
                             let rendered = fetched
                                 .as_ref()
                                 .ok()

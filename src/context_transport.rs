@@ -594,9 +594,18 @@ impl Fetcher {
         )
     }
     pub fn fetch_page(&self, input: &str, timeout_ms: u64) -> Result<FetchedPage> {
+        self.fetch_page_with_deadline(input, timeout_ms, None)
+    }
+    pub(crate) fn fetch_page_with_deadline(
+        &self,
+        input: &str,
+        timeout_ms: u64,
+        deadline: Option<Instant>,
+    ) -> Result<FetchedPage> {
         let options = RequestOptions {
             headers: page_headers(),
             timeout_ms: Some(timeout_ms),
+            abandon_deadline: deadline,
             retry_rate_limits: false,
             scheduled: false,
             memoize: false,

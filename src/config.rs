@@ -1059,14 +1059,18 @@ impl GateFindings {
         rule.first_message
             .get_or_insert_with(|| row["message"].clone());
         let out_of_scope = row["scoringRole"] == "not-applicable";
+        let unresolved_attribution = row["ruleId"] == "js-console-errors"
+            && row["details"]["attribution"] == "unresolved-with-resource-blocking";
         let unmeasured = row["status"] == "not-measured"
             || out_of_scope
+            || unresolved_attribution
             || (row.get("scoringRole").is_none()
                 && row["advisory"] != true
                 && row["weight"].as_f64() == Some(0.));
         let reason = row["reason"]
             .as_str()
-            .or(out_of_scope.then_some("not-applicable"));
+            .or(out_of_scope.then_some("not-applicable"))
+            .or(unresolved_attribution.then_some("could-not-verify"));
         rule.has_measured_or_reason |= !unmeasured || reason.is_some();
         if unmeasured
             && rule.blind_message.is_none()
@@ -1296,6 +1300,41 @@ mod tests {
         settings["rules"]["override"][id] = json!({"fail_ci":true});
         assert!(!check_run_config(&settings, &[]).valid);
         assert!(gated_rule_ids(&settings["rules"]["override"]).is_empty());
+    }
+
+    #[test]
+    fn required_rendering_rule_separates_unresolved_attribution_from_failure() {
+        let config = json!({"rules":{"override":{"js-console-errors":{"fail_ci":true}}}});
+        let mut result = json!({"categoryResults":[{"results":[
+            {"ruleId":"js-console-errors","status":"fail","scoringRole":"unmeasured",
+                "message":"Observed an error with intentional resource blocking","details":{
+                    "pageUrl":"https://example.test/blocked",
+                    "attribution":"unresolved-with-resource-blocking",
+                    "pageErrors":["Observed exception"]
+                }},
+            {"ruleId":"js-console-errors","status":"pass","scoringRole":"measured"}
+        ]}]});
+        let gate = result_gate(&result, &config, Some(0.), None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["failedCiRules"], json!([]));
+        assert_eq!(
+            gate["unevaluated"],
+            json!([{"ruleId":"js-console-errors",
+                "reason":"Observed an error with intentional resource blocking"}])
+        );
+
+        result["categoryResults"][0]["results"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"ruleId":"js-console-errors","status":"fail","scoringRole":"measured",
+                "details":{"pageUrl":"https://example.test/verified"}}));
+        let gate = result_gate(&result, &config, Some(0.), None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(
+            gate["failedCiRules"],
+            json!([{"ruleId":"js-console-errors","pages":["https://example.test/verified"]}])
+        );
+        assert_eq!(gate["unevaluated"], json!([]));
     }
 
     #[test]

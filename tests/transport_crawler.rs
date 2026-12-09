@@ -1250,6 +1250,52 @@ fn deadline_coverage_and_resume_frontier_keep_the_page_budget() {
     assert_eq!(resumed.pages.len(), 10);
     assert_eq!(site.count("/"), 1);
 }
+
+#[test]
+fn crawl_deadline_leaves_an_in_flight_html_page_uncollected_and_resumable() {
+    let leaf_requests = AtomicUsize::new(0);
+    let site = Server::new(move |request| {
+        if request.path == "/" {
+            return Response::html("<a href='/slow'>Leaf</a>");
+        }
+        if leaf_requests.fetch_add(1, Ordering::Relaxed) == 0 {
+            std::thread::sleep(Duration::from_secs(2));
+        }
+        Response::html("Leaf")
+    });
+    let options = CrawlOptions {
+        max_pages: 2,
+        concurrency: 1,
+        timeout_ms: 5000,
+        respect_robots: false,
+        deadline: Some(Instant::now() + Duration::from_secs(1)),
+        ..crawl_options()
+    };
+    let first = crawl(&site, options.clone());
+    let slow = site.url("/slow");
+    let pending = serde_json::json!([slow]);
+    assert_eq!(site.count("/slow"), 1, "the HTML request was in flight");
+    assert_eq!(first.pages.len(), 1);
+    assert_eq!(first.records.len(), 1);
+    assert!(first.errors.is_empty());
+    assert_eq!(first.report["stoppedByDeadline"], true);
+    assert_eq!(first.report["notFetched"], pending);
+    assert_eq!(first.snapshot["_frontier"], pending);
+
+    let resumed = crawl(
+        &site,
+        CrawlOptions {
+            deadline: None,
+            resume: Some(first.snapshot),
+            ..options
+        },
+    );
+    assert_eq!(resumed.pages.len(), 2);
+    assert!(resumed.errors.is_empty());
+    assert_eq!(site.count("/"), 1, "the collected entry is reused");
+    assert_eq!(site.count("/slow"), 2, "the abandoned page is fetched again");
+}
+
 #[test]
 fn crawl_delay_is_not_bypassed_by_parallel_workers() {
     let site = Server::new(|r| {
