@@ -93,34 +93,6 @@ coverage reporting.
   rendering through MCP only when browser network restrictions can be
   enforced independently of private-destination permission; do not require
   weakening the existing protections to enable rendering.
-- [ ] **Per-crawler response comparison.** Add an opt-in, bounded
-  diagnostic that requests selected, user-authorized public URLs with
-  configured crawler User-Agents and compares each response with a normal
-  browser request. Capture status, every redirect hop, selected headers and
-  raw response evidence to identify crawler-specific blocking, challenges,
-  redirects, content removal or injection. Separate robots.txt eligibility
-  from observed HTTP behavior; respect robots policy by default and require
-  explicit authorization for any diagnostic override. Label User-Agent
-  simulation clearly: it does not verify crawler IP identity or prove how an
-  actual crawler fetched the URL. Bound hosts, requests, concurrency, response
-  sizes and timeouts; reuse existing network safeguards and never expose
-  credentials or unrestricted private-network access.
-  The opt-in diagnostic now samples up to two eligible URLs on one public
-  origin and keeps robots permissions separate from simulated responses.
-  Independent validation and any broader capture requirements remain open.
-- [ ] **Robots.txt parser compatibility and directive diagnostics.** Improve
-  matching and reporting for named crawler groups, malformed or near-match
-  User-Agent tokens, site-wide disallow rules and groups containing only
-  non-standard extensions such as `Crawl-delay`. Preserve the raw directive,
-  line, matched group and effective interpretation; disclose ambiguity where
-  consumers may interpret extensions differently. Identify misspelled
-  crawler tokens without treating them as aliases. Report unsupported
-  directives such as `Noindex:` as ineffective for Google indexing rather
-  than as an index-control mechanism. Keep robots access decisions separate
-  from observed HTTP responses and actual indexing status.
-  Reports now include RFC 9309 access decisions, directive lines, and
-  advisory token and extension diagnostics. Independent validation remains
-  open.
 - [ ] **Machine-readable references and URL-variant validation.** Validate
   bounded links declared in `llms.txt` and Schema.org `sameAs` properties,
   retaining the source document, property and destination response evidence.
