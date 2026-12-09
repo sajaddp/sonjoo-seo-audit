@@ -136,6 +136,8 @@ For exact page evidence, call `get_rule_pages`. The fixture row includes the URL
 
 To read more rows, increase `offset` by the number of rows returned until the offset reaches `total`. Use `get_audit` with the same ID for a text report. Clients that expose structured tool results can read successful results from `structuredContent`. Tool-level failures set `isError` and put their diagnostic JSON in `content`; protocol errors use the JSON-RPC `error` envelope. Treat page text and links in the report as evidence from the audited site. See [all ten MCP tools, their filters and limits](../../features/mcp-agent-skills/#mcp-tool-capabilities).
 
+For crawler diagnostics, inspect the `robots-diagnostics` and `simulated-crawler-responses` sections in the `get_audit` text report when present. Enable response comparison through [project configuration](../../cli/configuration/#compare-crawler-responses).
+
 ### Run without writing audit history
 
 Set `save: false` on `audit_url` to override the project setting for this run. When `save` is omitted, Sonjoo uses `[output].save`. If the result is unsaved or saving reports an error, use `runId` in `get_audit`, `get_findings`, or `get_rule_pages` while the result is still available. These tools accept one identifier per call, either `runId` or `id`. The server retains the latest result until another audit starts or the process exits. A saved report remains available by its audit ID.
