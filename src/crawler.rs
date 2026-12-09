@@ -267,10 +267,9 @@ impl RobotsMatcher {
                     .agents
                     .push(value.to_ascii_lowercase());
             } else if field == "crawl-delay" {
-                if let Some((group, seconds)) = groups
-                    .last_mut()
-                    .zip(robots_seconds(value).filter(|n| !value.is_empty() && *n >= 0.))
-                {
+                if let Some((group, seconds)) = groups.last_mut().zip(
+                    robots_seconds(value).filter(|n| (!exact || !value.is_empty()) && *n >= 0.),
+                ) {
                     if !exact {
                         accepting = false;
                     }
