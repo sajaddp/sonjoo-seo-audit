@@ -537,6 +537,10 @@ impl ReadMode {
 #[serde(rename_all = "camelCase")]
 struct TextExtras {
     #[serde(skip_serializing_if = "Option::is_none")]
+    crawler_response_comparison: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    robots_diagnostics: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     aeo: Option<Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     external_links: Option<Value>,

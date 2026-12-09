@@ -105,6 +105,9 @@ coverage reporting.
   actual crawler fetched the URL. Bound hosts, requests, concurrency, response
   sizes and timeouts; reuse existing network safeguards and never expose
   credentials or unrestricted private-network access.
+  The opt-in diagnostic now samples up to two eligible URLs on one public
+  origin and keeps robots permissions separate from simulated responses.
+  Independent validation and any broader capture requirements remain open.
 - [ ] **Robots.txt parser compatibility and directive diagnostics.** Improve
   matching and reporting for named crawler groups, malformed or near-match
   User-Agent tokens, site-wide disallow rules and groups containing only
@@ -115,6 +118,9 @@ coverage reporting.
   directives such as `Noindex:` as ineffective for Google indexing rather
   than as an index-control mechanism. Keep robots access decisions separate
   from observed HTTP responses and actual indexing status.
+  Reports now include RFC 9309 access decisions, directive lines, and
+  advisory token and extension diagnostics. Independent validation remains
+  open.
 - [ ] **Machine-readable references and URL-variant validation.** Validate
   bounded links declared in `llms.txt` and Schema.org `sameAs` properties,
   retaining the source document, property and destination response evidence.

@@ -292,6 +292,7 @@ type NavigationPolicy = dyn Fn(&Url) -> bool + Send + Sync;
 #[derive(Clone)]
 pub struct Fetcher {
     pub timeout_ms: u64,
+    pub(crate) crawl_deadline: Option<Instant>,
     options: TransportOptions,
     cancel: Arc<AtomicBool>,
     shared: Arc<Shared>,
@@ -399,6 +400,7 @@ impl Fetcher {
             .insert(target.origin().ascii_serialization());
         Self {
             timeout_ms,
+            crawl_deadline: None,
             options: TransportOptions::default(),
             cancel: Arc::new(AtomicBool::new(false)),
             shared,

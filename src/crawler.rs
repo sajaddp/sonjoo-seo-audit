@@ -19,6 +19,8 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use url::Url;
+#[path = "crawler_diagnostics.rs"]
+pub(crate) mod diagnostics;
 #[path = "crawl_frontier.rs"]
 mod frontier;
 use frontier::CrawlQueue;
@@ -151,6 +153,7 @@ pub type PageRenderer<'a> = dyn Fn(&str, &Fetcher) -> Result<BrowserResult> + Sy
 struct RobotsRule {
     allow: bool,
     pattern: String,
+    line: usize,
     specificity: usize,
     regex: Regex,
 }
@@ -159,11 +162,14 @@ struct RobotsGroup {
     agents: Vec<String>,
     rules: Vec<RobotsRule>,
     delay: Option<f64>,
+    delay_line: Option<usize>,
+    has_access_directive: bool,
 }
 #[derive(Clone, Debug, Default)]
 pub struct RobotsMatcher {
     rules: Vec<RobotsRule>,
     normalize_paths: bool,
+    matched_agent: Option<String>,
     pub crawl_delay_seconds: Option<f64>,
 }
 
@@ -224,9 +230,13 @@ impl RobotsMatcher {
         Self::for_agent(content, product, true)
     }
     fn for_agent(content: &str, agent: &str, exact: bool) -> Self {
+        Self::from_groups(&Self::parse(content, exact), agent, exact)
+    }
+
+    fn parse(content: &str, exact: bool) -> Vec<RobotsGroup> {
         let mut groups: Vec<RobotsGroup> = vec![];
         let mut accepting = false;
-        for raw in content.lines() {
+        for (index, raw) in content.lines().enumerate() {
             let line = raw
                 .split('#')
                 .next()
@@ -250,7 +260,10 @@ impl RobotsMatcher {
                     .push(value.to_ascii_lowercase());
             } else if field == "crawl-delay" {
                 if let Some(group) = groups.last_mut() {
-                    accepting = false;
+                    if !exact {
+                        accepting = false;
+                    }
+                    group.delay_line = Some(index + 1);
                     if let Some(seconds) = robots_seconds(value).filter(|n| *n >= 0.) {
                         group.delay = Some(seconds)
                     }
@@ -258,6 +271,7 @@ impl RobotsMatcher {
             } else if field == "allow" || field == "disallow" {
                 if let Some(group) = groups.last_mut() {
                     accepting = false;
+                    group.has_access_directive = true;
                     if !value.is_empty() {
                         let anchored = value.ends_with('$');
                         let body = if anchored {
@@ -285,6 +299,7 @@ impl RobotsMatcher {
                             group.rules.push(RobotsRule {
                                 allow: field == "allow",
                                 pattern: value.into(),
+                                line: index + 1,
                                 specificity,
                                 regex,
                             });
@@ -293,6 +308,10 @@ impl RobotsMatcher {
                 }
             }
         }
+        groups
+    }
+
+    fn from_groups(groups: &[RobotsGroup], agent: &str, exact: bool) -> Self {
         static PRODUCT: std::sync::LazyLock<Regex> =
             std::sync::LazyLock::new(|| Regex::new(r"([A-Za-z][A-Za-z0-9_-]*)/").unwrap());
         let mut tokens = PRODUCT
@@ -307,7 +326,8 @@ impl RobotsMatcher {
             ..Self::default()
         };
         let mut length = None;
-        for group in &groups {
+        for group in groups {
+            let mut matched = None;
             for a in &group.agents {
                 let n = if a == "*" {
                     Some(0)
@@ -324,14 +344,22 @@ impl RobotsMatcher {
                 } else {
                     None
                 };
-                if let Some(n) = n {
-                    if length.is_none_or(|old| n > old) {
-                        best.rules.clone_from(&group.rules);
-                        best.crawl_delay_seconds = group.delay;
-                        length = Some(n);
-                    } else if exact && length == Some(n) {
-                        best.rules.extend(group.rules.iter().cloned());
-                    }
+                if let Some(n) = n.filter(|n| matched.is_none_or(|(old, _)| *n > old)) {
+                    matched = Some((n, a));
+                }
+            }
+            if let Some((n, agent)) = matched {
+                if length.is_none_or(|old| n > old) {
+                    best.rules.clone_from(&group.rules);
+                    best.crawl_delay_seconds = group.delay;
+                    best.matched_agent = Some(agent.clone());
+                    length = Some(n);
+                } else if exact && length == Some(n) {
+                    best.rules.extend(group.rules.iter().cloned());
+                    best.crawl_delay_seconds = match (best.crawl_delay_seconds, group.delay) {
+                        (Some(a), Some(b)) => Some(a.max(b)),
+                        (a, b) => a.or(b),
+                    };
                 }
             }
         }
@@ -349,8 +377,14 @@ impl RobotsMatcher {
         )
     }
     pub(crate) fn decision(&self, input: &str) -> (bool, Option<&str>) {
+        self.deciding_rule(input).map_or((true, None), |rule| {
+            (rule.allow, Some(rule.pattern.as_str()))
+        })
+    }
+
+    fn deciding_rule(&self, input: &str) -> Option<&RobotsRule> {
         let Ok(url) = Url::parse(input) else {
-            return (true, None);
+            return None;
         };
         let mut path = format!(
             "{}{}",
@@ -361,7 +395,6 @@ impl RobotsMatcher {
             path = robots_path(&path);
         }
         let mut best = None;
-        let mut allowed = true;
         let mut deciding = None;
         for rule in &self.rules {
             let n = rule.specificity;
@@ -369,11 +402,10 @@ impl RobotsMatcher {
                 && (best.is_none_or(|old| n > old) || best == Some(n) && rule.allow)
             {
                 best = Some(n);
-                allowed = rule.allow;
-                deciding = Some(rule.pattern.as_str());
+                deciding = Some(rule);
             }
         }
-        (allowed, deciding)
+        deciding
     }
     pub fn is_allowed(&self, input: &str) -> bool {
         self.explain(input).0

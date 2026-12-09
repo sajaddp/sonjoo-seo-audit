@@ -79,6 +79,7 @@ Run `sonjoo config show --json` from an empty project with an empty `SONJOO_HOME
 | `crawler.max_duration_s` | `0` | Enables a collection time budget when positive for `audit --crawl` or `crawl`. Set whole seconds up to 86,400. `0` leaves the CLI crawl unbounded by time. MCP applies its own fallback. |
 | `crawler.discover_sitemaps` | `true` | Queue eligible XML sitemap URLs in linked crawls. Override with `--discover-sitemaps` or `--no-discover-sitemaps`. |
 | `crawler.render` | `true` | Request Chromium rendering and browser evidence. Override with `--render` or `--no-render`. |
+| `crawler.compare_crawler_responses` | `false` | Compare browser and crawler User-Agent responses on up to two eligible pages of one public origin. |
 | `crawler.max_retry_after_ms` | `120000` | Maximum accepted `Retry-After` wait for the crawl, in milliseconds. Accepted range is 0–600,000. |
 | `crawler.include`, `crawler.exclude` | Empty lists | Match newly discovered paths. An exclusion wins when both match. |
 | `crawler.allow_query_params`, `crawler.drop_query_prefixes` | Empty allowlist, tracking prefixes `utm_`, `gclid`, `fbclid`, `mc_`, `_ga` | Choose which query parameters are retained during crawl URL normalization. An explicit allowlist takes precedence. |
@@ -89,6 +90,18 @@ Run `sonjoo config show --json` from an empty project with an empty `SONJOO_HOME
 | `ci.fail_under`, `ci.min_coverage` | `70`, `0` | Set score and measured crawl coverage thresholds. Each accepts 0–100. |
 
 See [crawl path and query rules](../../features/crawling/#control-link-discovery-and-url-scope) for examples.
+
+### Compare crawler responses
+
+Enable the diagnostic for a project with `sonjoo config crawler.compare_crawler_responses true --local`, or set `compare_crawler_responses = true` under `[crawler]` in TOML. Run `sonjoo audit 'https://example.com/' --format json` on a site you are authorized to audit. Open **Crawler diagnostics** in the Dashboard report or read `extras.crawlerResponseComparison` in the full JSON report, including API downloads. MCP’s `get_audit` includes the diagnostic evidence in its text report.
+
+Sonjoo sends the same basic HTTP request using browser, Googlebot, bingbot, and OAI-SearchBot User-Agent headers. It samples up to two collected URLs on one public origin, follows at most two same-origin redirects per request, and stops probing an origin after a rate limit is observed. Requests are sequential, use an overall 12-second ceiling and a 512 KiB body limit, and respect available robots policy, crawl scope, and the remaining audit budget. Unavailable policies, applicable crawl delays, and out-of-scope targets can leave a comparison unmeasured.
+
+Evidence includes statuses, redirect paths, selected response headers, body hashes, and bounded primary-text excerpts where available. Redirect evidence omits credentials, queries, and fragments. Text comparison is reported only when both HTML responses provide enough usable text. Differences can arise from personalization, transient failures, or other delivery variations. These requests simulate a User-Agent and do not authenticate crawler identity or establish cloaking.
+
+The separate `extras.robotsDiagnostics` section explains observed access decisions, relevant source lines, possible token misspellings, and extension handling. Review a proposed token correction against provider documentation. A robots permission does not establish that a crawler actually fetched or indexed a page. [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) · [Google robots.txt interpretation](https://developers.google.com/search/docs/crawling-indexing/robots/robots_txt) · [OpenAI crawler identities](https://platform.openai.com/docs/bots)
+
+### Configure Chromium capture
 
 For a custom Chromium capture, configure only the controls you need. Omitting `crawler.rendering` keeps the standard profile.
 

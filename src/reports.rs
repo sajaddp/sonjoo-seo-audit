@@ -3366,6 +3366,18 @@ fn wrap_untrusted(text: &str, nonce: &str) -> String {
 }
 fn llm_extras(result: &Value, nonce: &str) -> String {
     let mut out = String::new();
+    for (field, tag) in [
+        ("robotsDiagnostics", "robots-diagnostics"),
+        ("crawlerResponseComparison", "simulated-crawler-responses"),
+    ] {
+        let evidence = &result["extras"][field];
+        if evidence.is_object() {
+            out += &format!(
+                "<{tag}>{}</{tag}>",
+                wrap_untrusted(&evidence.to_string(), nonce)
+            );
+        }
+    }
     if let Some(section) = external_section(result, 25, 3) {
         out += &format!(
             "<broken-external-links count=\"{}\">",

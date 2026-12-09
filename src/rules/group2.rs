@@ -197,7 +197,7 @@ fn by_type<'a>(all: &'a [Item], types: &[&str]) -> Vec<&'a Item> {
         .filter(|i| types.contains(&i.kind.as_str()))
         .collect()
 }
-fn constants(file: &str, key: &str) -> Value {
+pub(crate) fn constants(file: &str, key: &str) -> Value {
     static ALL: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!("group2/constants.json")).expect("pinned rule constants")
     });
