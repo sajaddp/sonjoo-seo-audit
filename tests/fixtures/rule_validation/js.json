@@ -610,12 +610,13 @@
         }
       },
       "review": {
-        "content_digest": "198f61c722569195862601f9ff47bb5b82cb35af2bdbfedf62e8df8ee99372b2",
+        "content_digest": "46652bc52882328a24a38654697242d35d29a5c6eac8060b9956525564881db8",
         "reviewer": "Static fixture expectation review",
         "date": "2026-12-09",
-        "note": "Static comparison of the authored expectations with the observation contract. Equal samples require observed readiness. Changing block order preserves counts, removing a repeated block changes its multiplicity by one, and the 513th source block exceeds the 512-block limit. Readable frame excerpts carry rendered-only provenance. The byte-limit case admits only 43690 complete three-byte characters in a 128 KiB sample.",
+        "note": "Static comparison of the authored expectations with the observation contract. Equal samples require observed readiness. An initially busy landmark can produce a valid comparison once the busy state clears and readiness is observed. Changing block order preserves counts, removing a repeated block changes its multiplicity by one, and the 513th source block exceeds the 512-block limit. Readable frame excerpts carry rendered-only provenance. The byte-limit case admits only 43690 complete three-byte characters in a 128 KiB sample.",
         "case_ids": [
           "js-rendered-content.async-and-frame",
+          "js-rendered-content.busy-cleared-at-readiness",
           "js-rendered-content.different-document",
           "js-rendered-content.equal-length-replacement",
           "js-rendered-content.hydration-populates-empty-shell",
@@ -2743,6 +2744,32 @@
       "input": {
         "html": "<main><h1>راهنما</h1><p>زمان تحویل</p></main>",
         "rendered_html": "<main><h1>راهنما</h1><p>زمان <span>تحویل</span></p></main><div>Widget content</div>",
+        "render_diagnostics": {
+          "captureState": "complete",
+          "readinessObserved": true
+        }
+      }
+    },
+    {
+      "case_id": "js-rendered-content.busy-cleared-at-readiness",
+      "rule_id": "js-rendered-content",
+      "intent": "boundary",
+      "scenario": "The main landmark stops being busy at the observed readiness condition and retains the same primary text.",
+      "mode": "context",
+      "prerequisites": "Initial HTML and a completed render with observed readiness.",
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/rawBusy": true,
+          "/details/renderedBusy": false,
+          "/details/samplesEqual": true,
+          "/details/readinessObserved": true
+        }
+      },
+      "input": {
+        "html": "<main aria-busy=\"true\"><p>Delivery schedule</p></main>",
+        "rendered_html": "<main aria-busy=\"false\" data-ready=\"true\"><p>Delivery schedule</p></main>",
         "render_diagnostics": {
           "captureState": "complete",
           "readinessObserved": true
