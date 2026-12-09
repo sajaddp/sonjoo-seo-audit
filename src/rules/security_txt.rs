@@ -319,7 +319,12 @@ fn telephone(value: &str) -> Option<bool> {
     let mut parts = value.split(';');
     let number = parts.next()?;
     let global = number.starts_with('+');
-    if !(if global { global_number } else { local_number }).is_match(number) {
+    let number_pattern = if global {
+        &global_number
+    } else {
+        &local_number
+    };
+    if !number_pattern.is_match(number) {
         return Some(false);
     }
 

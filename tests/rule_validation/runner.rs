@@ -1059,6 +1059,7 @@ mod assertion_tests {
             url: server.url("/"),
             max_pages: 1,
             discover_sitemaps: Some(false),
+            categories: vec!["security".into()],
             ..Default::default()
         };
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1077,14 +1078,20 @@ mod assertion_tests {
                 }]})),
                 ..Default::default()
             },
-            collected.pages.remove(0).fetcher,
+            collected.pages[0].fetcher.clone(),
             cancel.clone(),
             |_| {},
         )
         .unwrap();
-        collected.pages = resumed.pages;
-        collected.pages[0].collect_tls = true;
-        assert_eq!(collected.pages[0].robots_response_status, Some(200));
+        assert_eq!(resumed.snapshot["pages"][0]["robotsTxtStatus"], 200);
+        let [replayed] = resumed.pages.as_slice() else {
+            panic!("expected the resumed entry page");
+        };
+        let page = &mut collected.pages[0];
+        assert_eq!(replayed.robots_txt, page.robots_txt);
+        // Keep the live HTTPS evidence while applying the replayed entry identity.
+        page.url = replayed.url.clone();
+        page.redirect_chain = replayed.redirect_chain.clone();
         options.url = http;
         options.crawl = true;
         let report =

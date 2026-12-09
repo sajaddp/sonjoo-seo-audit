@@ -58,6 +58,7 @@ fn configured_rendering_blocks_resources_and_checks_readiness() {
         discover_sitemaps: Some(false),
         max_pages: 1,
         measure_cwv: true,
+        categories: vec!["js".into()],
         ..Default::default()
     };
     let mut config = sonjoo::config::default_config();
