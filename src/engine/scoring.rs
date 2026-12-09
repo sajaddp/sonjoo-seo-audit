@@ -340,6 +340,7 @@ pub(super) struct PageScope {
     search_representation: bool,
     delivery_blocked: bool,
     rendered: bool,
+    render_blocked: bool,
     mobile_rendered: bool,
     site: usize,
 }
@@ -421,11 +422,23 @@ impl AuditScore {
         trusted_render: bool,
         rendered_block: bool,
     ) -> PageScope {
+        let render_blocked = context
+            .render_diagnostics
+            .as_ref()
+            .and_then(|d| d["blockedRequestCount"].as_u64())
+            .is_some_and(|count| count > 0);
+        let rendered_access_known = trusted_render && !render_blocked;
         let entry = options.seed_urls.is_empty() && context.url.as_str() == self.entry_url;
-        let access = eligibility(context, options, entry, trusted_render, rendered_block);
+        let access = eligibility(
+            context,
+            options,
+            entry,
+            trusted_render,
+            rendered_access_known && rendered_block,
+        );
         self.access.record(access, entry && !options.staging);
         if self.browser_requested
-            && !trusted_render
+            && !rendered_access_known
             && access == Access::Observed
             && !options.staging
         {
@@ -451,7 +464,14 @@ impl AuditScore {
             search_representation: document && access != Access::Excluded,
             delivery_blocked: access == Access::Blocked(Blocker::Http),
             rendered: trusted_render,
-            mobile_rendered: self.mobile_requested && context.trusted_mobile_layout().is_some(),
+            render_blocked,
+            mobile_rendered: self.mobile_requested
+                && context.trusted_mobile_layout().is_some()
+                && !context
+                    .render_diagnostics
+                    .as_ref()
+                    .and_then(|d| d["mobileBlockedRequestCount"].as_u64())
+                    .is_some_and(|count| count > 0),
             site,
         }
     }
@@ -468,8 +488,24 @@ impl AuditScore {
                 Observation::NotApplicable
             } else if (rule.requires_render && self.browser_requested && !page.rendered)
                 || (self.mobile_requested
-                    && rule.id.starts_with("mobile-parity-")
+                    && (rule.id.starts_with("mobile-parity-")
+                        || rule.id == "mobile-horizontal-scroll")
                     && !page.mobile_rendered)
+                || (page.render_blocked
+                    && (rule.requires_render
+                        || row["details"]["renderedEvidence"].is_string()
+                        || row["details"]["observedCaptionAvailability"].is_string())
+                    // These policies verify independently observed network failures.
+                    && !matches!(
+                        rule.id,
+                        "js-console-errors"
+                            | "js-failed-requests"
+                            | "redirect-resource-broken"
+                            | "redirect-resource-loop"
+                            | "redirect-resource-chain"
+                    )
+                    && !(matches!(rule.id, "perf-asset-cache-policy" | "perf-asset-compression")
+                        && matches!(row["status"].as_str(), Some("warn" | "fail"))))
             {
                 Observation::Unmeasured
             } else {
@@ -480,10 +516,15 @@ impl AuditScore {
                         browser_requested: self.browser_requested,
                         mobile_requested: self.mobile_requested,
                         crawl_requested: self.crawl_requested,
-                        rendered_title_selected: page.rendered && self.rendered_title_selected,
+                        rendered_title_selected: page.rendered
+                            && !page.render_blocked
+                            && self.rendered_title_selected,
                         rendered_description_selected: page.rendered
+                            && !page.render_blocked
                             && self.rendered_description_selected,
-                        rendered_heading_selected: page.rendered && self.rendered_heading_selected,
+                        rendered_heading_selected: page.rendered
+                            && !page.render_blocked
+                            && self.rendered_heading_selected,
                     },
                 )
             };
@@ -553,6 +594,7 @@ impl AuditScore {
                 search_representation: false,
                 delivery_blocked: false,
                 rendered: false,
+                render_blocked: false,
                 mobile_rendered: false,
                 site: 0,
             },

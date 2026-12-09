@@ -1036,6 +1036,69 @@ mod assertion_tests {
     use super::*;
 
     #[test]
+    fn resumed_http_entry_uses_the_effective_https_robots_policy_for_disclosure() {
+        let server = Server::new_tls(
+            fixture_tls(TlsFixture::Tls13Http1, None).unwrap(),
+            |request| match request.path.as_str() {
+                "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /restricted\n")
+                    .header("Content-Type", "text/plain"),
+                "/.well-known/security.txt" => Response::new(
+                    200,
+                    "Contact: mailto:team@example.test\nExpires: 2090-01-01T00:00:00Z\n",
+                )
+                .header("Content-Type", "text/plain; charset=utf-8"),
+                _ => Response::html("<!doctype html><title>Local</title><main>Public page</main>"),
+            },
+        );
+        let mut config = default_config();
+        config["_runtime"]["network"]["fixtureRootDer"] =
+            json!(fs::read(asset_path(TLS_ROOT).unwrap()).unwrap());
+        config["_runtime"]["network"]["allowedOrigins"] = json!([server.base]);
+        config["rules"]["enable"] = json!(["security-security-txt"]);
+        let mut options = AuditOptions {
+            url: server.url("/"),
+            max_pages: 1,
+            discover_sitemaps: Some(false),
+            ..Default::default()
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let mut collected =
+            collect_pages_configured(&options, &config, cancel.clone(), |_| {}).unwrap();
+        let https = options.url.clone();
+        let http = https.replacen("https://", "http://", 1);
+        // Replay the entry chain so fixture CA trust remains scoped exclusively to HTTPS.
+        let resumed = sonjoo::crawler::crawl(
+            &http,
+            &sonjoo::crawler::CrawlOptions {
+                max_pages: 1,
+                resume: Some(json!({"pages":[{
+                    "url":http, "status":200, "html":"<main>Public page</main>",
+                    "redirectChain":[{"url":http,"statusCode":301},{"url":https,"statusCode":200}]
+                }]})),
+                ..Default::default()
+            },
+            collected.pages.remove(0).fetcher,
+            cancel.clone(),
+            |_| {},
+        )
+        .unwrap();
+        collected.pages = resumed.pages;
+        collected.pages[0].collect_tls = true;
+        assert_eq!(collected.pages[0].robots_response_status, Some(200));
+        options.url = http;
+        options.crawl = true;
+        let report =
+            analyze_contexts_configured(&options, &config, collected, cancel, |_| {}).unwrap();
+        let finding = &report["categoryResults"][0]["results"][0];
+        assert_eq!(finding["ruleId"], "security-security-txt");
+        assert_eq!(finding["details"]["state"], "valid");
+        assert_eq!(finding["details"]["origin"], server.base);
+        assert_eq!(finding["scoringRole"], "advisory");
+        assert!(finding["score"].is_null());
+        assert_eq!(server.count("/.well-known/security.txt"), 1);
+    }
+
+    #[test]
     fn tls_test_ca_requires_exact_origin_scope_and_still_verifies_the_leaf() {
         let normal = Server::new_tls(fixture_tls(TlsFixture::Tls13Http1, None).unwrap(), |_| {
             Response::html("<!doctype html><title>Local</title>")

@@ -1441,12 +1441,16 @@ fn content_provenance(
         .filter(|value| !value.is_null());
     let Some((rendered, rendered_url)) = rendered.zip(rendered_url) else {
         if let Some(diagnostics) = diagnostics {
+            let mut details = json!({"rawDocumentUrl":raw_url,"renderedDocumentUrl":diagnostics["documentUrl"],
+                "captureState":diagnostics["captureState"],"renderError":diagnostics["renderError"],
+                "documentStatus":diagnostics["documentStatus"]});
+            if let Some(frames) = diagnostics.get("frameEvidence") {
+                details["frameEvidence"] = frames.clone();
+            }
             out.push(nm(
                 CONTENT,
                 "A comparable Chromium document was not captured",
-                json!({"rawDocumentUrl":raw_url,"renderedDocumentUrl":diagnostics["documentUrl"],
-                    "captureState":diagnostics["captureState"],"renderError":diagnostics["renderError"],
-                    "documentStatus":diagnostics["documentStatus"]}),
+                details,
                 "could-not-verify",
             ));
         } else {
@@ -1469,12 +1473,15 @@ fn content_provenance(
     } else {
         (changed_blocks(&after, &raw), changed_blocks(&raw, &after))
     };
+    let reordered = !same_text && added == 0 && removed == 0;
+    let ready = diagnostics.is_some_and(|d| d["readinessObserved"] == true);
     let mut details = json!({
         "rawContentLength":raw_length,"renderedContentLength":after_length,
         "ratio": if raw_length == 0 { "N/A".into() } else { format!("{:.2}", after_length as f64 / raw_length as f64) },
         "rawDocumentUrl":raw_url,"renderedDocumentUrl":rendered_url,"frame":"top",
         "rawSampleComplete":raw.complete,"renderedSampleComplete":after.complete,
         "rawBusy":raw_busy,"renderedBusy":rendered_busy,
+        "samplesEqual":same_text,"blocksReordered":reordered,"readinessObserved":ready,
         "addedBlocks":added,"removedBlocks":removed,
         "addedExamples":added_examples,"removedExamples":removed_examples,
     });
@@ -1506,7 +1513,9 @@ fn content_provenance(
     let incomplete = !raw.complete
         || !after.complete
         || rendered_busy
-        || diagnostics.is_some_and(incomplete_capture);
+        || diagnostics.is_some_and(|d| {
+            incomplete_capture(d) || d["blockedRequestCount"].as_u64().unwrap_or(0) > 0
+        });
     let comparable_text = !incomplete && (raw_length != 0 || after_length != 0);
     out.push(if !comparable_text {
         nm(
@@ -1519,33 +1528,36 @@ fn content_provenance(
             details,
             "could-not-verify",
         )
-    } else if added > 0 || removed > 0 {
+    } else if !same_text {
         let mut result = warn(
             CONTENT,
-            format!(
-                "The rendered document added {added} and removed {removed} primary text block(s)"
-            ),
+            if reordered {
+                "The rendered document reordered the sampled primary text blocks".into()
+            } else {
+                format!(
+                    "The rendered document added {added} and removed {removed} primary text block(s)"
+                )
+            },
             details,
         );
         result["advisory"] = json!(true);
         result
-    } else {
+    } else if ready {
         pass(
             CONTENT,
-            "The same primary text was observed before and after rendering",
+            "The primary text samples match after the configured readiness condition was observed",
             details,
+        )
+    } else {
+        nm(
+            CONTENT,
+            "The primary text samples match, but readiness was not established",
+            details,
+            "could-not-verify",
         )
     });
     initial["renderedDocumentUrl"] = json!(rendered_url);
-    if comparable_text && raw_length != 0 && added == 0 && removed == 0 {
-        out.push(pass(
-            SSR,
-            "The observed primary text is already in the initial response. The rendering strategy was not determined",
-            initial,
-        ));
-    } else {
-        out.push(unavailable(initial));
-    }
+    out.push(unavailable(initial));
 }
 
 fn javascript(c: &Context, out: &mut Vec<Value>) {
@@ -1853,13 +1865,24 @@ fn render_diagnostics(c: &Context, out: &mut Vec<Value>) {
     let console:Vec<_>=d["consoleMessages"].as_array().unwrap_or(&empty).iter().filter(|v|v["level"]=="error"&&!re(r"(?i)^Failed to load resource|chrome-extension://|moz-extension://|\[Intervention\]|was preloaded using link preload but not used|Tracking Prevention blocked|Third-party cookie will be blocked").is_match(v["text"].as_str().unwrap_or(""))).map(|v|summarize(&v["text"])).collect();
     let mut details = json!({"pageErrorCount":errors.len(),"consoleErrorCount":console.len(),"pageErrors":errors.iter().take(10).collect::<Vec<_>>(),"consoleErrors":console.iter().take(10).collect::<Vec<_>>()});
     add_capture_evidence(&mut details);
+    let blocked = d["blockedRequestCount"].as_u64().unwrap_or(0);
+    if blocked != 0 {
+        details["blockedRequestCount"] = json!(blocked);
+        details["attribution"] = json!("unresolved-with-resource-blocking");
+    }
     out.push(if !errors.is_empty() {
-        details["impact"] = json!("An uncaught exception halts the script that threw it, so any content, structured data or meta tags it would have written never appear to a rendering crawler.");
-        fail("js-console-errors", format!("{} uncaught JavaScript error(s) while rendering: {}", errors.len(), errors[0]), details)
+        if blocked == 0 {
+            details["impact"] = json!("An uncaught exception halts the script that threw it, so any content, structured data or meta tags it would have written never appear to a rendering crawler.");
+        }
+        let qualification = if blocked == 0 { "" } else { " with intentional resource blocking" };
+        fail("js-console-errors", format!("{} uncaught JavaScript error(s) while rendering{qualification}: {}", errors.len(), errors[0]), details)
     } else if !console.is_empty() {
-        warn("js-console-errors", format!("{} console error(s) while rendering: {}", console.len(), console[0]), details)
+        let qualification = if blocked == 0 { "" } else { " with intentional resource blocking" };
+        warn("js-console-errors", format!("{} console error(s) while rendering{qualification}: {}", console.len(), console[0]), details)
     } else if incomplete || !d["pageErrors"].is_array() || !d["consoleMessages"].is_array() {
         nm("js-console-errors", "Browser error capture was incomplete", details, "could-not-verify")
+    } else if blocked != 0 {
+        nm("js-console-errors", "No errors were observed under the resource-blocking profile", details, "could-not-verify")
     } else {
         pass("js-console-errors", "No JavaScript errors while rendering the page", details)
     });
@@ -1887,7 +1910,6 @@ fn render_diagnostics(c: &Context, out: &mut Vec<Value>) {
     }
     let mut details = json!({"failedCount":failures.len(),"indexingCriticalCount":critical.len(),"byResourceType":by_type,"failures":failures.iter().take(10).map(describe).collect::<Vec<_>>()});
     add_capture_evidence(&mut details);
-    let blocked = d["blockedRequestCount"].as_u64().unwrap_or(0);
     if blocked != 0 {
         details["blockedRequestCount"] = json!(blocked);
         details["blockedRequests"] = d["blockedRequests"].clone();

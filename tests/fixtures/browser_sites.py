@@ -54,7 +54,9 @@ class Site(http.server.BaseHTTPRequestHandler):
         elif self.path=='/diagnostics':body=b'<!doctype html><html lang="en"><head><title>Rendered diagnostic fixture</title><link rel="stylesheet" href="/style.css"></head><body><main><h1>Diagnostic fixture</h1><img src="/missing.png" alt="Missing image"><script src="/resource-redirect.js"></script></main></body></html>'
         elif self.path == '/render-controls':
             body = b'''<!doctype html><html lang="en"><head><title>Controlled capture</title></head>
-              <body><main id="content">Starting</main><img src="/profile-blocked-image" alt="Fixture image">
+              <body><main id="content">Starting</main>
+              <img src="/profile-blocked-image" alt="Fixture image" onerror="throw new Error('fixture image load error')">
+              <script src="/profile-missing.js"></script>
               <script>addEventListener('load', () => setTimeout(async () => {
                 const content = document.querySelector('#content');
                 const response = await fetch('/profile-data');

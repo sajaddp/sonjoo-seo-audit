@@ -222,7 +222,14 @@ fn cancelled(cancel: &AtomicBool) -> Result<()> {
     }
     Ok(())
 }
-fn connect_cdp(endpoint: &str, timeout: Duration) -> Result<WebSocket<MaybeTlsStream<TcpStream>>> {
+fn remaining_render_time(deadline: Instant) -> Result<Duration> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        bail!("timeout: Browser render exceeded its time budget")
+    }
+    Ok(remaining)
+}
+fn connect_cdp(endpoint: &str, deadline: Instant) -> Result<WebSocket<MaybeTlsStream<TcpStream>>> {
     let u = url::Url::parse(endpoint)?;
     let ip: IpAddr = u
         .host_str()
@@ -234,7 +241,9 @@ fn connect_cdp(endpoint: &str, timeout: Duration) -> Result<WebSocket<MaybeTlsSt
     let port = u
         .port()
         .ok_or_else(|| anyhow!("CDP endpoint has no port"))?;
-    let stream = TcpStream::connect_timeout(&SocketAddr::new(ip, port), timeout)?;
+    let stream =
+        TcpStream::connect_timeout(&SocketAddr::new(ip, port), remaining_render_time(deadline)?)?;
+    let timeout = remaining_render_time(deadline)?;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
     let (socket, _) = tungstenite::client(endpoint, MaybeTlsStream::Plain(stream))?;
@@ -312,7 +321,7 @@ impl Drop for Chrome {
             let timeout =
                 Duration::from_millis(250).min(deadline.saturating_duration_since(Instant::now()));
             if !timeout.is_zero() {
-                if let Ok(mut socket) = connect_cdp(&endpoint, timeout) {
+                if let Ok(mut socket) = connect_cdp(&endpoint, Instant::now() + timeout) {
                     let _ = socket.send(Message::Text(
                         json!({"id":1,"method":"Browser.close"}).to_string().into(),
                     ));
@@ -333,8 +342,15 @@ impl Drop for Chrome {
     }
 }
 impl Chrome {
-    fn launch(options: &BrowserOptions, cancel: &AtomicBool) -> Result<(Self, String)> {
+    fn launch(
+        options: &BrowserOptions,
+        cancel: &AtomicBool,
+        crawl_deadline: Option<Instant>,
+    ) -> Result<(Self, String)> {
         cancelled(cancel)?;
+        if let Some(deadline) = crawl_deadline {
+            remaining_render_time(deadline)?;
+        }
         let executable = options
             .executable
             .clone()
@@ -376,6 +392,14 @@ impl Chrome {
                 }
             }
         });
+        let proxy_cleanup = ProxyCleanup {
+            stop: proxy_stop,
+            thread: Some(proxy_thread),
+        };
+        cancelled(cancel)?;
+        if let Some(deadline) = crawl_deadline {
+            remaining_render_time(deadline)?;
+        }
         let mut command = Command::new(&executable);
         #[cfg(target_os = "linux")]
         command.env("TMPDIR", scratch.path());
@@ -415,12 +439,8 @@ impl Chrome {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(stderr)
-            .spawn();
-        let proxy_cleanup = ProxyCleanup {
-            stop: proxy_stop,
-            thread: Some(proxy_thread),
-        };
-        let child = child.context("Could not launch Chromium")?;
+            .spawn()
+            .context("Could not launch Chromium")?;
         let mut guard = Self {
             child,
             endpoint: None,
@@ -433,6 +453,11 @@ impl Chrome {
         let start = Instant::now();
         loop {
             cancelled(cancel)?;
+            let sleep = Duration::from_millis(20);
+            let sleep = match crawl_deadline {
+                Some(deadline) => sleep.min(remaining_render_time(deadline)?),
+                None => sleep,
+            };
             if let Some(endpoint) = devtools_endpoint(&guard.profile) {
                 guard.endpoint = Some(endpoint.clone());
                 return Ok((guard, endpoint));
@@ -448,7 +473,7 @@ impl Chrome {
             if start.elapsed() > Duration::from_secs(10) {
                 bail!("Chromium did not expose its debugging endpoint within 10 seconds")
             }
-            thread::sleep(Duration::from_millis(20));
+            thread::sleep(sleep);
         }
     }
 }
@@ -561,6 +586,8 @@ struct Cdp<'a> {
     fetcher: Option<&'a Fetcher>,
     cancel: Arc<AtomicBool>,
     deadline: Instant,
+    read_timeout: Duration,
+    write_timeout: Duration,
     requests: HashMap<String, Value>,
     network_assets: HashMap<String, Vec<usize>>,
     assets: Vec<Value>,
@@ -590,10 +617,29 @@ impl<'a> Cdp<'a> {
         cancel: Arc<AtomicBool>,
         timeout_ms: u64,
     ) -> Result<Self> {
-        let mut socket = connect_cdp(endpoint, Duration::from_millis(timeout_ms.clamp(1, 2000)))?;
-        if let MaybeTlsStream::Plain(s) = socket.get_mut() {
-            s.set_read_timeout(Some(Duration::from_millis(50)))?;
-            s.set_write_timeout(Some(Duration::from_secs(2)))?;
+        Self::connect_until(
+            endpoint,
+            fetcher,
+            cancel,
+            Instant::now() + Duration::from_millis(timeout_ms),
+        )
+    }
+    fn connect_until(
+        endpoint: &str,
+        fetcher: Option<&'a Fetcher>,
+        cancel: Arc<AtomicBool>,
+        deadline: Instant,
+    ) -> Result<Self> {
+        cancelled(&cancel)?;
+        let connection_deadline = deadline.min(Instant::now() + Duration::from_secs(2));
+        let mut socket = connect_cdp(endpoint, connection_deadline)
+            .map_err(|error| remaining_render_time(deadline).err().unwrap_or(error))?;
+        remaining_render_time(deadline)?;
+        let read_timeout = Duration::from_millis(50);
+        let write_timeout = Duration::from_secs(2);
+        if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
+            stream.set_read_timeout(Some(read_timeout))?;
+            stream.set_write_timeout(Some(write_timeout))?;
         }
         Ok(Self {
             socket,
@@ -604,7 +650,9 @@ impl<'a> Cdp<'a> {
             sessions: HashSet::new(),
             fetcher,
             cancel,
-            deadline: Instant::now() + Duration::from_millis(timeout_ms),
+            deadline,
+            read_timeout,
+            write_timeout,
             requests: HashMap::new(),
             network_assets: HashMap::new(),
             assets: vec![],
@@ -622,10 +670,21 @@ impl<'a> Cdp<'a> {
     }
     fn check(&self) -> Result<()> {
         cancelled(&self.cancel)?;
-        if Instant::now() >= self.deadline {
-            bail!("timeout: Browser render exceeded its time budget")
+        remaining_render_time(self.deadline).map(|_| ())
+    }
+    fn send_message(&mut self, message: Message) -> Result<()> {
+        let timeout = remaining_render_time(self.deadline)?.min(Duration::from_secs(2));
+        if timeout != self.write_timeout {
+            if let MaybeTlsStream::Plain(stream) = self.socket.get_mut() {
+                stream.set_write_timeout(Some(timeout))?;
+            }
+            self.write_timeout = timeout;
         }
-        Ok(())
+        self.socket.send(message).map_err(|error| {
+            remaining_render_time(self.deadline)
+                .err()
+                .unwrap_or_else(|| error.into())
+        })
     }
     fn send(&mut self, method: &str, params: impl Serialize, session: Option<&str>) -> Result<u64> {
         self.check()?;
@@ -638,7 +697,7 @@ impl<'a> Cdp<'a> {
             session_id: session.filter(|session| !session.is_empty()),
         };
         let message = serde_json::to_string(&command)?;
-        self.socket.send(Message::Text(message.into()))?;
+        self.send_message(Message::Text(message.into()))?;
         Ok(id)
     }
     fn notify(&mut self, method: &str, params: Value, session: &str) -> Result<()> {
@@ -698,7 +757,14 @@ impl<'a> Cdp<'a> {
             .map_or(Value::Null, Value::take))
     }
     fn pump(&mut self) -> Result<()> {
-        self.check()?;
+        cancelled(&self.cancel)?;
+        let timeout = remaining_render_time(self.deadline)?.min(Duration::from_millis(50));
+        if timeout != self.read_timeout {
+            if let MaybeTlsStream::Plain(stream) = self.socket.get_mut() {
+                stream.set_read_timeout(Some(timeout))?;
+            }
+            self.read_timeout = timeout;
+        }
         match self.socket.read() {
             Ok(Message::Text(text)) => {
                 let m: Value = serde_json::from_str(&text)?;
@@ -711,7 +777,7 @@ impl<'a> Cdp<'a> {
                 self.event(m)
             }
             Ok(Message::Ping(data)) => {
-                self.socket.send(Message::Pong(data))?;
+                self.send_message(Message::Pong(data))?;
                 Ok(())
             }
             Ok(Message::Close(_)) => bail!("Chromium closed the debugging connection"),
@@ -1180,7 +1246,14 @@ pub struct BrowserSession {
 }
 impl BrowserSession {
     pub fn new(options: &BrowserOptions, cancel: Arc<AtomicBool>) -> Result<Self> {
-        let (chrome, endpoint) = Chrome::launch(options, &cancel)?;
+        Self::new_until(options, cancel, None)
+    }
+    pub(crate) fn new_until(
+        options: &BrowserOptions,
+        cancel: Arc<AtomicBool>,
+        deadline: Option<Instant>,
+    ) -> Result<Self> {
+        let (chrome, endpoint) = Chrome::launch(options, &cancel, deadline)?;
         Ok(Self {
             _chrome: chrome,
             endpoint,
@@ -1193,7 +1266,14 @@ impl BrowserSession {
         options: &BrowserOptions,
         cancel: Arc<AtomicBool>,
     ) -> Result<BrowserResult> {
-        self.render_with_profile(url, fetcher, options, &RenderingProfile::default(), cancel)
+        self.render_with_profile(
+            url,
+            fetcher,
+            options,
+            &RenderingProfile::default(),
+            cancel,
+            None,
+        )
     }
 
     pub(crate) fn render_with_profile(
@@ -1203,6 +1283,7 @@ impl BrowserSession {
         options: &BrowserOptions,
         profile: &RenderingProfile,
         cancel: Arc<AtomicBool>,
+        crawl_deadline: Option<Instant>,
     ) -> Result<BrowserResult> {
         validate_url(url)?;
         cancelled(&cancel)?;
@@ -1211,7 +1292,7 @@ impl BrowserSession {
             url,
             fetcher,
             options,
-            profile,
+            (profile, crawl_deadline),
             cancel.clone(),
             false,
         )?;
@@ -1221,12 +1302,15 @@ impl BrowserSession {
                 url,
                 fetcher,
                 options,
-                profile,
+                (profile, crawl_deadline),
                 cancel.clone(),
                 true,
             ) {
                 Ok(mut m) => {
                     result.mobile_html = Some(m.html);
+                    if let Some(count) = m.diagnostics.get_mut("blockedRequestCount") {
+                        result.diagnostics["mobileBlockedRequestCount"] = count.take();
+                    }
                     if let Some(layout) = m.probes.as_object_mut().and_then(|p| p.remove("layout"))
                     {
                         result.probes["mobileLayout"] = layout;
@@ -1276,7 +1360,7 @@ pub(crate) fn print_local_html(path: &Path, mut output: impl Write) -> Result<()
         executable: Some(executable),
         ..BrowserOptions::default()
     };
-    let (_browser, endpoint) = Chrome::launch(&options, &cancel)?;
+    let (_browser, endpoint) = Chrome::launch(&options, &cancel, None)?;
     let mut c = Cdp::connect(&endpoint, None, cancel, 120_000)?;
     let context = c.call(
         "Target.createBrowserContext",
@@ -1342,15 +1426,18 @@ fn capture(
     url: &str,
     fetcher: &Fetcher,
     options: &BrowserOptions,
-    profile: &RenderingProfile,
+    rendering: (&RenderingProfile, Option<Instant>),
     cancel: Arc<AtomicBool>,
     mobile: bool,
 ) -> Result<BrowserResult> {
-    let mut c = Cdp::new(
+    let (profile, crawl_deadline) = rendering;
+    let deadline =
+        Instant::now() + Duration::from_millis(profile.capture_timeout(options.timeout_ms));
+    let mut c = Cdp::connect_until(
         endpoint,
-        fetcher,
+        Some(fetcher),
         cancel,
-        profile.capture_timeout(options.timeout_ms),
+        crawl_deadline.map_or(deadline, |crawl| crawl.min(deadline)),
     )?;
     c.private_origin = Some(validate_url(url)?);
     c.blocked_resource_types = &profile.block_resources;
@@ -1464,7 +1551,7 @@ fn capture(
                 "(() => {{ const selector = {selector}; if (document.querySelector(selector)) return true; return new Promise(resolve => {{ const timer = setInterval(() => {{ if (document.querySelector(selector)) {{ clearInterval(timer); resolve(true); }} }}, 100); }}); }})()"
             );
             match c.eval(&wait, true) {
-                Ok(Value::Bool(true)) => {}
+                Ok(Value::Bool(true)) => c.diagnostics["readinessObserved"] = json!(true),
                 Ok(_) => bail!("Chromium could not verify the readiness selector"),
                 Err(_) if Instant::now() >= c.deadline => {
                     bail!("timeout: Chromium did not match the readiness selector within the capture budget");
@@ -1519,6 +1606,7 @@ fn capture(
                             }
                             const row = { framePath, sourceUrl, state };
                             if (state === 'readable') {
+                                row.provenance = 'rendered-only';
                                 const root = child.querySelector('main,[role=main]') || child.body;
                                 const walker = child.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
                                     acceptNode: node => node.nodeType === Node.ELEMENT_NODE && node.matches(excluded)
@@ -1647,6 +1735,7 @@ fn capture(
                 }
             }
         };
+        c.check()?;
         c.diagnostics["captureState"] = json!("complete");
         Ok(BrowserResult {
             html,
@@ -1919,6 +2008,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn expired_budget_stops_launch_and_capture_before_browser_io() {
+        let expired = Instant::now();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let options = BrowserOptions::default();
+        let launch = BrowserSession::new_until(&options, cancel.clone(), Some(expired));
+        assert!(launch.is_err_and(|error| error.to_string().starts_with("timeout:")));
+        let url = validate_url("https://example.test/").unwrap();
+        let fetcher = Fetcher::offline(&url, options.timeout_ms);
+        let capture = capture(
+            "not a WebSocket endpoint",
+            url.as_str(),
+            &fetcher,
+            &options,
+            (&RenderingProfile::default(), Some(expired)),
+            cancel,
+            false,
+        );
+        assert!(capture.is_err_and(|error| error.to_string().starts_with("timeout:")));
+    }
+
+    #[test]
     fn rendering_controls_validate_bounds_and_report_effective_settings() {
         assert!(RenderingProfile::from_config(&json!({}))
             .unwrap()
@@ -2109,7 +2219,7 @@ mod tests {
             let _ = hold.recv_timeout(Duration::from_secs(2));
         });
         let start = Instant::now();
-        assert!(connect_cdp(&endpoint, Duration::from_millis(50)).is_err());
+        assert!(connect_cdp(&endpoint, Instant::now() + Duration::from_millis(50)).is_err());
         assert!(start.elapsed() < Duration::from_secs(1));
         let _ = release.send(());
         server.join().unwrap();
@@ -2256,7 +2366,7 @@ mod tests {
     #[ignore = "requires a Chromium executable"]
     fn actual_chromium_process_tree_exits_and_profile_is_removed() {
         let (chrome, _) =
-            Chrome::launch(&BrowserOptions::default(), &AtomicBool::new(false)).unwrap();
+            Chrome::launch(&BrowserOptions::default(), &AtomicBool::new(false), None).unwrap();
         let pid = chrome.child.id();
         let profile = chrome.profile.clone();
         fn descendants(pid: u32, out: &mut Vec<u32>) {

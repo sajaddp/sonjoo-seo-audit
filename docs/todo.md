@@ -62,6 +62,10 @@ coverage reporting.
   URL preview with existing network safeguards. Use the
   [extraction requirements and 100 reference recipes](CUSTOM_EXTRACTION.md)
   as the development and validation reference.
+- [ ] **Comparable frame provenance.** Compare original response and rendered
+  content for frames only where the corresponding bounded response evidence
+  and frame identity are available under the existing network policy. Keep
+  unmatched observations labeled rendered-only or unmeasured.
 - [ ] **Complete agent-driven audit configuration through MCP.** Extend
   the existing MCP tools and shared configuration schema so an authorized
   agent can discover supported settings and limits, inspect effective

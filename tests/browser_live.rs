@@ -85,6 +85,7 @@ fn configured_rendering_blocks_resources_and_checks_readiness() {
     assert!(page.coverage.is_none());
     let diagnostics = page.render_diagnostics.as_ref().unwrap();
     assert_eq!(diagnostics["captureState"], "complete");
+    assert_eq!(diagnostics["readinessObserved"], true);
     assert_eq!(diagnostics["blockedRequestCount"], 1);
     assert_eq!(diagnostics["blockedRequests"][0]["resourceType"], "image");
     assert_eq!(
@@ -107,6 +108,26 @@ fn configured_rendering_blocks_resources_and_checks_readiness() {
         collected.crawl_snapshot.as_ref().unwrap()["renderingProfile"],
         diagnostics["renderingProfile"]
     );
+    config["rules"]["enable"] = json!(["js-console-errors", "js-failed-requests"]);
+    let report = sonjoo::engine::analyze_contexts_configured(
+        &audit,
+        &config,
+        collected,
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    let results = report["categoryResults"][0]["results"].as_array().unwrap();
+    let rule = |id| results.iter().find(|row| row["ruleId"] == id).unwrap();
+    let errors = rule("js-console-errors");
+    assert_eq!(errors["status"], "fail");
+    assert!(errors["details"]["pageErrors"][0]
+        .as_str()
+        .unwrap()
+        .contains("fixture image load error"));
+    assert_eq!(errors["scoringRole"], "unmeasured");
+    assert!(errors["score"].is_null());
+    assert_eq!(rule("js-failed-requests")["score"], 0);
 
     config["crawler"]["rendering"]["ready_selector"] = json!("#never-rendered");
     config["crawler"]["rendering"]["timeout_ms"] = json!(1500);
@@ -127,6 +148,46 @@ fn configured_rendering_blocks_resources_and_checks_readiness() {
         .unwrap()
         .contains("readiness selector"));
     assert_eq!(diagnostics["blockedRequestCount"], 1);
+}
+
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn crawl_deadline_bounds_in_flight_render_readiness() {
+    let (_fixture, port) = fixture();
+    let options = sonjoo::engine::AuditOptions {
+        url: format!("http://127.0.0.1:{port}/render-controls"),
+        crawl: true,
+        discover_sitemaps: Some(false),
+        max_pages: 1,
+        max_duration: Some(6),
+        measure_cwv: true,
+        ..Default::default()
+    };
+    let mut config = sonjoo::config::default_config();
+    config["crawler"]["rendering"] = json!({
+        "timeout_ms": 20000,
+        "ready_selector": "#never-rendered"
+    });
+    let start = Instant::now();
+    let collected = sonjoo::engine::collect_pages_configured(
+        &options,
+        &config,
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    assert!(start.elapsed() < Duration::from_secs(12));
+    let [page] = collected.pages.as_slice() else {
+        panic!("the HTTP page should be retained");
+    };
+    assert!(page.html.contains("Starting"));
+    assert!(page.rendered_html.is_none());
+    let diagnostics = page.render_diagnostics.as_ref().unwrap();
+    assert_eq!(diagnostics["captureState"], "timeout");
+    assert!(diagnostics["renderError"]
+        .as_str()
+        .unwrap()
+        .contains("readiness selector"));
 }
 #[test]
 #[ignore = "requires a Chromium executable"]

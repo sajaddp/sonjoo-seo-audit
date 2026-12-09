@@ -44,10 +44,9 @@ pub(crate) fn observe(
         .as_str()
         .filter(|value| !value.trim().is_empty())
         .unwrap_or(crate::AUDIT_USER_AGENT);
-    let observed_origin = !opts.crawl || source.origin() == context.url.origin();
     let robots = context.robots_txt.as_deref();
-    let robots_known = observed_origin
-        && (robots.is_some() || matches!(context.robots_response_status, Some(404 | 410)));
+    let robots_known =
+        robots.is_some() || matches!(context.robots_response_status, Some(404 | 410));
     if respect_robots && !robots_known {
         return unavailable(
             "The origin's robots.txt policy could not be verified",
@@ -284,30 +283,97 @@ fn uri(value: &str) -> Option<Url> {
         {
             None
         }
-        "tel" if !telephone(value.split_once(':')?.1) => None,
         _ => Some(parsed),
     }
 }
 
-fn telephone(value: &str) -> bool {
-    let mut parts = value.split(';');
-    let Some(number) = parts.next() else {
-        return false;
+fn uri_syntax(value: &str, parsed: Option<&Url>) -> Option<bool> {
+    match parsed.map(Url::scheme) {
+        Some("tel") => telephone(value.split_once(':')?.1),
+        Some(_) => Some(true),
+        None => Some(false),
+    }
+}
+
+// None denotes syntactically plausible parameters whose semantics are unverified.
+fn telephone(value: &str) -> Option<bool> {
+    // RFC 3966 treats escaped unreserved characters as equivalent. Leave
+    // delimiters encoded so they cannot change the URI's structure.
+    let value = if value.contains('%') {
+        super::compiled_regex(r"%([0-9A-Fa-f]{2})").replace_all(
+            value,
+            |escape: &regex::Captures<'_>| {
+                let byte = u8::from_str_radix(&escape[1], 16).expect("two hex digits");
+                if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+                    char::from(byte).to_string()
+                } else {
+                    escape[0].to_owned()
+                }
+            },
+        )
+    } else {
+        std::borrow::Cow::Borrowed(value)
     };
+    let global_number = super::compiled_regex(r"^\+[0-9().-]*[0-9][0-9().-]*$");
+    let local_number = super::compiled_regex(r"(?i)^[0-9a-f*#().-]*[0-9a-f*#][0-9a-f*#().-]*$");
+    let mut parts = value.split(';');
+    let number = parts.next()?;
     let global = number.starts_with('+');
-    let digits = number.strip_prefix('+').unwrap_or(number);
-    digits.bytes().any(|byte| byte.is_ascii_digit())
-        && digits.bytes().all(|byte| {
-            byte.is_ascii_digit()
-                || matches!(byte, b'-' | b'.' | b'(' | b')')
-                || !global && matches!(byte, b'a'..=b'f' | b'A'..=b'F' | b'*' | b'#')
-        })
-        && (global
-            || parts.any(|part| {
-                part.split_once('=').is_some_and(|(name, context)| {
-                    name.eq_ignore_ascii_case("phone-context") && !context.is_empty()
+    if !(if global { global_number } else { local_number }).is_match(number) {
+        return Some(false);
+    }
+
+    let mut context = false;
+    let mut previous = None::<&str>;
+    let mut unsupported = false;
+    for (index, part) in parts.enumerate() {
+        let (name, value) = part
+            .split_once('=')
+            .map_or((part, None), |(n, v)| (n, Some(v)));
+        let valid = if name.eq_ignore_ascii_case("ext") {
+            index == 0 && value.is_some_and(|v| super::compiled_regex(r"^[0-9().-]+$").is_match(v))
+        } else if name.eq_ignore_ascii_case("isub") {
+            unsupported = true;
+            index == 0
+                && value.is_some_and(|v| {
+                    super::compiled_regex(r"^(?:[A-Za-z0-9/?:@&=+$,_.!~*'()-]|%[0-9A-Fa-f]{2})+$")
+                        .is_match(v)
                 })
-            }))
+        } else if name.eq_ignore_ascii_case("phone-context") {
+            let valid = !global && !context && previous.is_none() && value.is_some_and(|v| {
+                global_number.is_match(v)
+                    || super::compiled_regex(
+                        r"(?i)^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z](?:[a-z0-9-]*[a-z0-9])?\.?$",
+                    )
+                    .is_match(v)
+            });
+            context = true;
+            valid
+        } else {
+            let lower = |byte: u8| byte.to_ascii_lowercase();
+            let ordered = previous
+                .is_none_or(|last| last.bytes().map(lower).cmp(name.bytes().map(lower)).is_lt());
+            previous = Some(name);
+            unsupported |= name
+                .get(..2)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("m-"));
+            ordered
+                && !name.is_empty()
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && value.is_none_or(|v| {
+                    super::compiled_regex(r"^(?:[A-Za-z0-9\[\]/:&+$_.!~*'()-]|%[0-9A-Fa-f]{2})+$")
+                        .is_match(v)
+                })
+        };
+        if !valid {
+            return Some(false);
+        }
+    }
+    if !global && !context {
+        Some(false)
+    } else {
+        (!unsupported).then_some(true)
+    }
 }
 
 fn signed_body(text: &str) -> Option<(&str, bool)> {
@@ -419,6 +485,7 @@ fn validate_body(
     let mut canonical_matches = false;
     let mut invalid_lines = Vec::new();
     let mut invalid_count = 0;
+    let mut unverified_count = 0;
     let mut field_count = 0;
     for (index, line) in body.lines().enumerate() {
         let line = if signed {
@@ -448,54 +515,61 @@ fn validate_body(
             }
             continue;
         };
-        let valid = match name.to_ascii_lowercase().as_str() {
-            "contact" => {
-                contacts += 1;
-                uri(value).is_some()
-            }
-            "expires" => {
-                expires += 1;
-                let date = super::compiled_regex(
+        let valid =
+            match name.to_ascii_lowercase().as_str() {
+                "contact" => {
+                    contacts += 1;
+                    uri_syntax(value, uri(value).as_ref())
+                }
+                "expires" => {
+                    expires += 1;
+                    let date = super::compiled_regex(
                     r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$",
                 )
                 .is_match(value)
                 .then(|| chrono::DateTime::parse_from_rfc3339(value).ok())
                 .flatten();
-                if let Some(date) = date {
-                    expired |= date.timestamp_millis() <= now;
+                    if let Some(date) = date {
+                        expired |= date.timestamp_millis() <= now;
+                    }
+                    Some(date.is_some())
                 }
-                date.is_some()
-            }
-            "canonical" => {
-                canonical = true;
-                let url = uri(value);
-                canonical_matches |= url.as_ref() == Some(retrieved);
-                url.is_some()
-            }
-            "preferred-languages" => {
-                languages += 1;
-                value
-                    .split(',')
-                    .all(|tag| super::group4::language_tag(tag.trim_matches([' ', '\t']), false))
-            }
-            "acknowledgments" | "encryption" | "hiring" | "policy" => uri(value).is_some(),
-            _ => true,
-        };
+                "canonical" => {
+                    canonical = true;
+                    let url = uri(value);
+                    canonical_matches |= url.as_ref() == Some(retrieved);
+                    uri_syntax(value, url.as_ref())
+                }
+                "preferred-languages" => {
+                    languages += 1;
+                    Some(value.split(',').all(|tag| {
+                        super::group4::language_tag(tag.trim_matches([' ', '\t']), false)
+                    }))
+                }
+                "acknowledgments" | "encryption" | "hiring" | "policy" => {
+                    uri_syntax(value, uri(value).as_ref())
+                }
+                _ => Some(true),
+            };
         field_count += 1;
         if fields.len() < MAX_FIELD_EXAMPLES {
             fields.push(
                 json!({"name": name, "value": value, "line": index + 1, "syntaxValid": valid}),
             );
         }
-        if !valid {
+        if valid == Some(false) {
             invalid_count += 1;
             if invalid_lines.len() < MAX_FIELD_EXAMPLES {
                 invalid_lines.push(index + 1);
             }
         }
+        unverified_count += usize::from(valid.is_none());
     }
     details["fields"] = json!(fields);
     details["fieldCount"] = json!(field_count);
+    if unverified_count > 0 {
+        details["unverifiedFieldCount"] = json!(unverified_count);
+    }
     if contacts == 0 {
         issues.push("at least one Contact field is required");
     }
@@ -531,6 +605,12 @@ fn validate_body(
             ID,
             "The retrieved security.txt URL is absent from its Canonical fields",
             details,
+        )
+    } else if unverified_count > 0 {
+        unavailable(
+            "One or more security.txt fields use unverified telephone URI parameters",
+            details,
+            "could-not-verify",
         )
     } else {
         details["state"] = json!("valid");
@@ -594,6 +674,37 @@ mod tests {
         );
         assert_eq!(row["details"]["state"], "canonical-mismatch");
         assert_eq!(row["details"]["canonicalMatches"], false);
+    }
+
+    #[test]
+    fn checks_global_and_local_telephone_parameters() {
+        for (number, state, syntax) in [
+            ("+1-201-555-0123;ext=704", "valid", Some(true)),
+            ("+1-201-555-0123;ext=%37%30%34", "valid", Some(true)),
+            ("704;ext=12;phone-context=example.test", "valid", Some(true)),
+            ("*#;phone-context=+1-201", "valid", Some(true)),
+            ("+1-201-555-0123;ext=abc", "malformed", Some(false)),
+            ("704", "malformed", Some(false)),
+            ("704;phone-context=-example.test", "malformed", Some(false)),
+            (
+                "704;phone-context=example.test;ext=12",
+                "malformed",
+                Some(false),
+            ),
+            ("+1-201-555-0123;ext=1;ext=2", "malformed", Some(false)),
+            ("+1-201-555-0123;ext=1;isub=123", "malformed", Some(false)),
+            ("+1-201-555-0123;isub=123", "unmeasured", None),
+            ("+1-201-555-0123;m-vendor=1", "unmeasured", None),
+        ] {
+            let text = format!("Contact: tel:{number}\nExpires: 2090-01-01T00:00:00Z\n");
+            let row = validate(text.as_bytes());
+            assert_eq!(row["details"]["state"], state, "{number}");
+            assert_eq!(
+                row["details"]["fields"][0]["syntaxValid"],
+                json!(syntax),
+                "{number}"
+            );
+        }
     }
 
     #[test]

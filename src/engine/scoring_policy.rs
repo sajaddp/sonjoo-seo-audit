@@ -338,6 +338,9 @@ impl Policy {
                 Diagnostic
             }
             Viewport => observed(),
+            JavascriptErrors if count(details, "blockedRequestCount").unwrap_or(0) > 0 => {
+                Unmeasured
+            }
             JavascriptErrors if count(details, "pageErrorCount") == Some(0) && status == "warn" => {
                 Diagnostic
             }
@@ -618,6 +621,44 @@ mod tests {
             &json!({"ruleId":id,"status":status,"details":details}),
             scope(false),
         )
+    }
+
+    #[test]
+    fn resource_blocking_withholds_attribution_but_keeps_verified_request_failures() {
+        for (status, count, measured) in [
+            ("pass", 0, Observation::Measured(10_000)),
+            ("fail", 1, Observation::Measured(0)),
+        ] {
+            assert_eq!(
+                observation("js-console-errors", status, json!({"pageErrorCount":count})),
+                measured
+            );
+            assert_eq!(
+                observation(
+                    "js-console-errors",
+                    status,
+                    json!({"pageErrorCount":count,"blockedRequestCount":1})
+                ),
+                Observation::Unmeasured
+            );
+        }
+        assert_eq!(
+            observation(
+                "js-failed-requests",
+                "not-measured",
+                json!({"failedCount":0,"blockedRequestCount":1})
+            ),
+            Observation::Unmeasured
+        );
+        assert_eq!(
+            observation(
+                "js-failed-requests",
+                "fail",
+                json!({"failedCount":1,"blockedRequestCount":1,
+                    "failures":["script HTTP 404: https://example.test/missing.js"]})
+            ),
+            Observation::Measured(0)
+        );
     }
 
     #[test]

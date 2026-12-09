@@ -119,18 +119,16 @@ fn provenance_expectation(name: &str, rule: &str) -> Option<Value> {
         if unchanged || name == "render-changes" {
             details["renderedDocumentUrl"] = json!(url);
         }
-        return Some(if unchanged {
-            json!({"ruleId":rule,"status":"pass","score":100,"message":
-                "The observed primary text is already in the initial response. The rendering strategy was not determined","details":details})
-        } else {
+        return Some(
             json!({"ruleId":rule,"status":"not-measured","score":50,"weight":0,
-                "reason":"could-not-verify","message":"The available evidence does not establish how the page was generated","details":details})
-        });
+            "reason":"could-not-verify","message":"The available evidence does not establish how the page was generated","details":details}),
+        );
     }
     let mut details = json!({"rawContentLength":length,"renderedContentLength":length,"ratio":"1.00",
         "rawDocumentUrl":url,"renderedDocumentUrl":url,"frame":"top","rawSampleComplete":true,
         "renderedSampleComplete":true,"rawBusy":false,"renderedBusy":false,"addedBlocks":0,"removedBlocks":0,
-        "addedExamples":[],"removedExamples":[]});
+        "addedExamples":[],"removedExamples":[],"samplesEqual":unchanged,"blocksReordered":false,
+        "readinessObserved":false});
     Some(if name == "render-changes" {
         details["renderedContentLength"] = json!(1494);
         details["ratio"] = json!("N/A");
@@ -143,8 +141,8 @@ fn provenance_expectation(name: &str, rule: &str) -> Option<Value> {
         json!({"ruleId":rule,"status":"warn","score":50,"advisory":true,
             "message":"The rendered document added 3 and removed 0 primary text block(s)","details":details})
     } else {
-        json!({"ruleId":rule,"status":"pass","score":100,
-            "message":"The same primary text was observed before and after rendering","details":details})
+        json!({"ruleId":rule,"status":"not-measured","score":50,"weight":0,"reason":"could-not-verify",
+            "message":"The primary text samples match, but readiness was not established","details":details})
     })
 }
 

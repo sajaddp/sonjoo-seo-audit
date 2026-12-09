@@ -583,7 +583,7 @@
         "browser",
         "context"
       ],
-      "policy": "Compare normalized whitespace and DOM text blocks within the main landmark or the visible body fallback. A difference alone does not establish a defect. Missing or limited evidence remains unmeasured.",
+      "policy": "Compare normalized, ordered primary text and count block occurrences within the main landmark or visible body fallback. Changes are observations. Equal samples support a pass only when the configured readiness condition was observed. Missing or limited evidence remains unmeasured.",
       "binary_defect_statuses": [],
       "intents": {
         "healthy": {
@@ -610,27 +610,25 @@
         }
       },
       "review": {
-        "content_digest": "cb872580425ce115fdacde16a688e16c32588080ccfbbbc30595a12f7d82fad9",
-        "reviewer": "Static rendering evidence review",
-        "date": "2026-12-08",
-        "note": "The controls preserve exact original and rendered lengths where applicable. Independent positive cases exercise equal-length replacement, removal, multilingual hydration, asynchronous delivery, and separate frame contexts.",
+        "content_digest": "198f61c722569195862601f9ff47bb5b82cb35af2bdbfedf62e8df8ee99372b2",
+        "reviewer": "Static fixture expectation review",
+        "date": "2026-12-09",
+        "note": "Static comparison of the authored expectations with the observation contract. Equal samples require observed readiness. Changing block order preserves counts, removing a repeated block changes its multiplicity by one, and the 513th source block exceeds the 512-block limit. Readable frame excerpts carry rendered-only provenance. The byte-limit case admits only 43690 complete three-byte characters in a 128 KiB sample.",
         "case_ids": [
           "js-rendered-content.async-and-frame",
           "js-rendered-content.different-document",
           "js-rendered-content.equal-length-replacement",
           "js-rendered-content.hydration-populates-empty-shell",
           "js-rendered-content.normal-hydration",
+          "js-rendered-content.one-duplicate-removed",
           "js-rendered-content.primary-content-removed",
           "js-rendered-content.primary-continues-loading",
           "js-rendered-content.render-disabled",
-          "js-rendered-content.source-100-rendered-299",
-          "js-rendered-content.source-100-rendered-300",
-          "js-rendered-content.source-100-rendered-301",
-          "js-rendered-content.source-100-rendered-501",
-          "js-rendered-content.source-101-rendered-501",
-          "js-rendered-content.source-99-rendered-500",
-          "js-rendered-content.source-99-rendered-501",
-          "js-rendered-content.source-has-page-copy"
+          "js-rendered-content.reordered-with-duplicates",
+          "js-rendered-content.source-block-limit",
+          "js-rendered-content.source-byte-limit",
+          "js-rendered-content.source-has-page-copy",
+          "js-rendered-content.unmarked-delayed-content"
         ]
       }
     },
@@ -769,9 +767,9 @@
     },
     {
       "rule_id": "js-ssr-check",
-      "behavior": "Verify when the observed primary text is already present in the initial response.",
+      "behavior": "Record availability of initial primary text without claiming a server rendering strategy.",
       "page_types": "HTML pages",
-      "prerequisites": "Initial HTML and comparable rendered primary text.",
+      "prerequisites": "Initial HTTP HTML. A rendered sample is optional supporting evidence.",
       "kinds": [
         "heuristic"
       ],
@@ -783,17 +781,15 @@
           "basis": "recommendation"
         }
       ],
-      "evidence": "Initial text length and availability, compared with the rendered document.",
+      "evidence": "Initial text length and availability, plus the rendered document URL when comparable.",
       "required_modes": [
         "context"
       ],
-      "policy": "Report observed text availability without inferring how the document was produced. Unpaired, differing, incomplete, or empty observations cannot verify equivalent primary text.",
+      "policy": "The initial response can demonstrate that text was present at retrieval. Its generation strategy remains unmeasured, even if the primary text is identical at an observed browser readiness condition.",
       "binary_defect_statuses": [],
       "intents": {
         "healthy": {
-          "outcomes": [
-            "pass"
-          ]
+          "exemption": "Text samples cannot verify how the server generated the response."
         },
         "defect": {
           "exemption": "A browser observation cannot verify the server rendering method."
@@ -804,7 +800,7 @@
           ]
         },
         "not-applicable": {
-          "exemption": "The absence of a known application root is an ordinary negative signal on any supplied HTML document."
+          "exemption": "The rule records initial content availability on any supplied HTML document."
         },
         "unavailable": {
           "outcomes": [
@@ -813,24 +809,12 @@
         }
       },
       "review": {
-        "content_digest": "9bd6d8310e2391e8e73c7f52a150ca78cbd3389f99eed893ce4987d01e04d60b",
-        "reviewer": "Static rendering evidence review",
-        "date": "2026-12-08",
-        "note": "Comparing the same primary text does not determine server implementation. Empty application roots, root child counts, and exact UTF-16 lengths remain fixture inputs without implying a strategy.",
+        "content_digest": "80c922ff84f07fc4055064d2c15b612bcfffd25255d74ed451127dffb41a0af1",
+        "reviewer": "Static fixture expectation review",
+        "date": "2026-12-09",
+        "note": "Static comparison of the authored expectations with the observation contract. Identical verified samples demonstrate text availability while an empty application container demonstrates its absence. Neither provides evidence of the server generation strategy.",
         "case_ids": [
           "js-ssr-check.control",
-          "js-ssr-check.root-child-count-1",
-          "js-ssr-check.root-child-count-2",
-          "js-ssr-check.root-child-count-3",
-          "js-ssr-check.root-text-units-49",
-          "js-ssr-check.root-text-units-50",
-          "js-ssr-check.root-text-units-51",
-          "js-ssr-check.source-length-199",
-          "js-ssr-check.source-length-200",
-          "js-ssr-check.source-length-201",
-          "js-ssr-check.source-length-499",
-          "js-ssr-check.source-length-500",
-          "js-ssr-check.source-length-501",
           "js-ssr-check.violation"
         ]
       }
@@ -1876,21 +1860,24 @@
     {
       "case_id": "js-rendered-content.source-has-page-copy",
       "rule_id": "js-rendered-content",
-      "intent": "healthy",
-      "scenario": "Source has page copy.",
+      "intent": "unavailable",
+      "scenario": "Original primary copy is present and the Chromium sample agrees, without a configured readiness condition.",
       "mode": "browser",
       "prerequisites": "Raw HTML and a successfully collected Chromium document.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "advisory": false,
         "evidence": {
-          "/details/pageUrl": "{{url}}"
+          "/details/pageUrl": "{{url}}",
+          "/details/samplesEqual": true,
+          "/details/readinessObserved": false
         },
         "numeric_evidence": {
           "/details/rawContentLength": {
             "min": 700
           }
-        }
+        },
+        "reason": "could-not-verify"
       },
       "fixture": "shipping-control",
       "options": {
@@ -1924,160 +1911,6 @@
       "options": {
         "mobile": false,
         "simulate_interaction": false
-      }
-    },
-    {
-      "case_id": "js-rendered-content.source-99-rendered-500",
-      "rule_id": "js-rendered-content",
-      "intent": "boundary",
-      "scenario": "Source 99 rendered 500.",
-      "mode": "context",
-      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
-      "expected": {
-        "status": "warn",
-        "advisory": true,
-        "evidence": {
-          "/details/rawContentLength": 99,
-          "/details/renderedContentLength": 500,
-          "/details/addedBlocks": 1,
-          "/details/removedBlocks": 1
-        }
-      },
-      "input": {
-        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
-        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
-      }
-    },
-    {
-      "case_id": "js-rendered-content.source-99-rendered-501",
-      "rule_id": "js-rendered-content",
-      "intent": "boundary",
-      "scenario": "Source 99 rendered 501.",
-      "mode": "context",
-      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
-      "expected": {
-        "status": "warn",
-        "advisory": true,
-        "evidence": {
-          "/details/rawContentLength": 99,
-          "/details/renderedContentLength": 501,
-          "/details/addedBlocks": 1,
-          "/details/removedBlocks": 1
-        }
-      },
-      "input": {
-        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
-        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
-      }
-    },
-    {
-      "case_id": "js-rendered-content.source-100-rendered-501",
-      "rule_id": "js-rendered-content",
-      "intent": "boundary",
-      "scenario": "Source 100 rendered 501.",
-      "mode": "context",
-      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
-      "expected": {
-        "status": "warn",
-        "advisory": true,
-        "evidence": {
-          "/details/rawContentLength": 100,
-          "/details/renderedContentLength": 501,
-          "/details/addedBlocks": 1,
-          "/details/removedBlocks": 1
-        }
-      },
-      "input": {
-        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
-        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
-      }
-    },
-    {
-      "case_id": "js-rendered-content.source-101-rendered-501",
-      "rule_id": "js-rendered-content",
-      "intent": "boundary",
-      "scenario": "Source 101 rendered 501.",
-      "mode": "context",
-      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
-      "expected": {
-        "status": "warn",
-        "advisory": true,
-        "evidence": {
-          "/details/rawContentLength": 101,
-          "/details/renderedContentLength": 501,
-          "/details/addedBlocks": 1,
-          "/details/removedBlocks": 1
-        }
-      },
-      "input": {
-        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
-        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
-      }
-    },
-    {
-      "case_id": "js-rendered-content.source-100-rendered-299",
-      "rule_id": "js-rendered-content",
-      "intent": "boundary",
-      "scenario": "Source 100 rendered 299.",
-      "mode": "context",
-      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
-      "expected": {
-        "status": "warn",
-        "advisory": true,
-        "evidence": {
-          "/details/rawContentLength": 100,
-          "/details/renderedContentLength": 299,
-          "/details/addedBlocks": 1,
-          "/details/removedBlocks": 1
-        }
-      },
-      "input": {
-        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
-        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
-      }
-    },
-    {
-      "case_id": "js-rendered-content.source-100-rendered-300",
-      "rule_id": "js-rendered-content",
-      "intent": "boundary",
-      "scenario": "Source 100 rendered 300.",
-      "mode": "context",
-      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
-      "expected": {
-        "status": "warn",
-        "advisory": true,
-        "evidence": {
-          "/details/rawContentLength": 100,
-          "/details/renderedContentLength": 300,
-          "/details/addedBlocks": 1,
-          "/details/removedBlocks": 1
-        }
-      },
-      "input": {
-        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
-        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
-      }
-    },
-    {
-      "case_id": "js-rendered-content.source-100-rendered-301",
-      "rule_id": "js-rendered-content",
-      "intent": "boundary",
-      "scenario": "Source 100 rendered 301.",
-      "mode": "context",
-      "prerequisites": "Raw HTML and a successfully collected Chromium document.",
-      "expected": {
-        "status": "warn",
-        "advisory": true,
-        "evidence": {
-          "/details/rawContentLength": 100,
-          "/details/renderedContentLength": 301,
-          "/details/addedBlocks": 1,
-          "/details/removedBlocks": 1
-        }
-      },
-      "input": {
-        "html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>",
-        "rendered_html": "<main>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main>"
       }
     },
     {
@@ -2422,22 +2255,27 @@
     {
       "case_id": "js-ssr-check.control",
       "rule_id": "js-ssr-check",
-      "intent": "healthy",
-      "scenario": "Control.",
+      "intent": "boundary",
+      "scenario": "Identical initial and ready rendered text provides no evidence of the server generation strategy.",
       "mode": "context",
       "prerequisites": "HTML must be available.",
       "expected": {
-        "status": "pass",
+        "status": "not-measured",
         "advisory": false,
         "evidence": {
           "/details/bodyTextLength": 68,
           "/details/sourceTextPresent": true
         },
-        "message_contains": "rendering strategy was not determined"
+        "message_contains": "does not establish how the page was generated",
+        "reason": "could-not-verify"
       },
       "input": {
         "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"><p>Standalone editorial copy does not need hydration to become visible.</p></div></main></body></html>",
-        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"><p>Standalone editorial copy does not need hydration to become visible.</p></div></main></body></html>"
+        "rendered_html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"><p>Standalone editorial copy does not need hydration to become visible.</p></div></main></body></html>",
+        "render_diagnostics": {
+          "captureState": "complete",
+          "readinessObserved": true
+        }
       }
     },
     {
@@ -2458,126 +2296,6 @@
       },
       "input": {
         "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div></main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.source-length-199",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "Source length 199.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 199,
-          "/details/sourceTextPresent": true
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.source-length-200",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "Source length 200.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 200,
-          "/details/sourceTextPresent": true
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.source-length-201",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "Source length 201.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 201,
-          "/details/sourceTextPresent": true
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.source-length-499",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "Source length 499.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 499,
-          "/details/sourceTextPresent": true
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.source-length-500",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "Source length 500.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 500,
-          "/details/sourceTextPresent": true
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.source-length-501",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "Source length 501.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 501,
-          "/details/sourceTextPresent": true
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Shipping guide</title><meta name=\"description\" content=\"Parcel collection and delivery\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><link rel=\"canonical\" href=\"/guide\"><script type=\"application/ld+json\">{\"@context\":\"https://schema.org\",\"@type\":\"WebPage\",\"name\":\"Shipping guide\"}</script><style>nav a,body>a { display:inline-block; min-width:32px; min-height:26px; margin:4px; }</style></head><body><main><div id=\"app\"></div>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA</main></body></html>"
       }
     },
     {
@@ -2988,126 +2706,6 @@
       "fixture": "image-preview-argument-only"
     },
     {
-      "case_id": "js-ssr-check.root-text-units-49",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "The root contains a controlled count of UTF-16 units, including one non-BMP character.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 49,
-          "/details/sourceTextPresent": true
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA🍐</div></main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.root-text-units-50",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "The root contains a controlled count of UTF-16 units, including one non-BMP character.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 50,
-          "/details/sourceTextPresent": true
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA🍐</div></main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.root-text-units-51",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "The root contains a controlled count of UTF-16 units, including one non-BMP character.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 51,
-          "/details/sourceTextPresent": true
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\">AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA🍐</div></main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.root-child-count-1",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "The short root contains a controlled number of child elements.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 0,
-          "/details/sourceTextPresent": false
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\"><i></i></div></main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.root-child-count-2",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "The short root contains a controlled number of child elements.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 0,
-          "/details/sourceTextPresent": false
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\"><i></i><i></i></div></main></body></html>"
-      }
-    },
-    {
-      "case_id": "js-ssr-check.root-child-count-3",
-      "rule_id": "js-ssr-check",
-      "intent": "boundary",
-      "scenario": "The short root contains a controlled number of child elements.",
-      "mode": "context",
-      "prerequisites": "HTML must be available.",
-      "expected": {
-        "status": "not-measured",
-        "advisory": false,
-        "evidence": {
-          "/details/bodyTextLength": 0,
-          "/details/sourceTextPresent": false
-        },
-        "reason": "could-not-verify"
-      },
-      "input": {
-        "html": "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"></head><body><main><div id=\"app\"><i></i><i></i><i></i></div></main></body></html>"
-      }
-    },
-    {
       "case_id": "js-document-write.json-ld-is-not-executable-script",
       "rule_id": "js-document-write",
       "intent": "boundary",
@@ -3128,8 +2726,8 @@
     {
       "case_id": "js-rendered-content.normal-hydration",
       "rule_id": "js-rendered-content",
-      "intent": "boundary",
-      "scenario": "Hydration adds an optional widget outside the main content and changes only spacing in the main text.",
+      "intent": "healthy",
+      "scenario": "The configured readiness condition is observed. Hydration changes only spacing in the main text and adds an optional widget outside it.",
       "mode": "context",
       "prerequisites": "Initial HTML and explicitly supplied rendering evidence.",
       "expected": {
@@ -3137,12 +2735,18 @@
         "advisory": false,
         "evidence": {
           "/details/addedBlocks": 0,
-          "/details/removedBlocks": 0
+          "/details/removedBlocks": 0,
+          "/details/samplesEqual": true,
+          "/details/readinessObserved": true
         }
       },
       "input": {
         "html": "<main><h1>راهنما</h1><p>زمان تحویل</p></main>",
-        "rendered_html": "<main><h1>راهنما</h1><p>زمان <span>تحویل</span></p></main><div>Widget content</div>"
+        "rendered_html": "<main><h1>راهنما</h1><p>زمان <span>تحویل</span></p></main><div>Widget content</div>",
+        "render_diagnostics": {
+          "captureState": "complete",
+          "readinessObserved": true
+        }
       }
     },
     {
@@ -3252,13 +2856,144 @@
           "/details/frameEvidence/frames/0/sourceUrl": "{{origin}}/guide-frame",
           "/details/frameEvidence/frames/0/framePath/0": 0,
           "/details/frameEvidence/frames/0/textSample": "配送のご案内",
-          "/details/frameEvidence/frames/1/state": "inaccessible"
+          "/details/frameEvidence/frames/1/state": "inaccessible",
+          "/details/frameEvidence/frames/0/provenance": "rendered-only"
         }
       },
       "fixture": "primary-content-sources",
       "options": {
         "mobile": false,
         "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-content.unmarked-delayed-content",
+      "rule_id": "js-rendered-content",
+      "intent": "unavailable",
+      "scenario": "The captured samples match before delayed content arrives, with no explicit busy or readiness signal.",
+      "mode": "browser",
+      "prerequisites": "Comparable initial and Chromium primary text samples.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/samplesEqual": true,
+          "/details/readinessObserved": false,
+          "/details/renderedBusy": false
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "route": "/delayed",
+        "routes": {
+          "/delayed": {
+            "body": "<!doctype html><main><p id=\"section\">•••</p></main><script>setTimeout(() => { document.querySelector(\"#section\").textContent = \"配送のご案内\"; }, 8000);</script>"
+          }
+        }
+      },
+      "options": {
+        "mobile": false,
+        "simulate_interaction": false
+      }
+    },
+    {
+      "case_id": "js-rendered-content.reordered-with-duplicates",
+      "rule_id": "js-rendered-content",
+      "intent": "boundary",
+      "scenario": "Moving a distinct block among repeated blocks changes their order without changing their multiplicities.",
+      "mode": "context",
+      "prerequisites": "Comparable initial and Chromium primary text samples.",
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/samplesEqual": false,
+          "/details/blocksReordered": true,
+          "/details/addedBlocks": 0,
+          "/details/removedBlocks": 0
+        }
+      },
+      "input": {
+        "html": "<main><p>Alpha</p><p>Alpha</p><p>Beta</p></main>",
+        "rendered_html": "<main><p>Alpha</p><p>Beta</p><p>Alpha</p></main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-content.one-duplicate-removed",
+      "rule_id": "js-rendered-content",
+      "intent": "boundary",
+      "scenario": "Two source occurrences of one primary block and one rendered occurrence produce one removal.",
+      "mode": "context",
+      "prerequisites": "Comparable initial and Chromium primary text samples.",
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/blocksReordered": false,
+          "/details/addedBlocks": 0,
+          "/details/removedBlocks": 1,
+          "/details/removedExamples/0": "Alpha"
+        }
+      },
+      "input": {
+        "html": "<main><p>Alpha</p><p>Alpha</p><p>Beta</p></main>",
+        "rendered_html": "<main><p>Alpha</p><p>Beta</p></main>"
+      }
+    },
+    {
+      "case_id": "js-rendered-content.source-block-limit",
+      "rule_id": "js-rendered-content",
+      "intent": "unavailable",
+      "scenario": "The 513th block falls outside the bounded source sample, even with an observed readiness condition.",
+      "mode": "context",
+      "prerequisites": "Comparable initial and Chromium primary text samples.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/rawSampleComplete": false,
+          "/details/renderedSampleComplete": true,
+          "/details/readinessObserved": true
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<main>",
+        "append_html": {
+          "text": "<p>Block</p>",
+          "count": 513
+        },
+        "rendered_html": "<main><p>Block</p></main>",
+        "render_diagnostics": {
+          "captureState": "complete",
+          "readinessObserved": true
+        }
+      }
+    },
+    {
+      "case_id": "js-rendered-content.source-byte-limit",
+      "rule_id": "js-rendered-content",
+      "intent": "unavailable",
+      "scenario": "A single primary block exceeds the byte limit using three-byte UTF-8 characters.",
+      "mode": "context",
+      "prerequisites": "Comparable initial and Chromium primary text samples.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/rawSampleComplete": false,
+          "/details/renderedSampleComplete": true,
+          "/details/rawContentLength": 43690
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<main><p>",
+        "append_html": {
+          "text": "界",
+          "count": 43691
+        },
+        "rendered_html": "<main><p>界</p></main>"
       }
     }
   ]

@@ -246,9 +246,10 @@ fn collect_pages_impl(
         };
         let browser_options = browser_options(opts, config);
         let profile = crate::browser::RenderingProfile::from_config(config)?;
-        let browser = opts
-            .measure_cwv
-            .then(|| crate::browser::BrowserSession::new(&browser_options, cancel.clone()));
+        let deadline = options.deadline;
+        let browser = opts.measure_cwv.then(|| {
+            crate::browser::BrowserSession::new_until(&browser_options, cancel.clone(), deadline)
+        });
         let render = |url: &str, fetcher: &Fetcher| -> Result<crate::browser::BrowserResult> {
             match browser
                 .as_ref()
@@ -260,6 +261,7 @@ fn collect_pages_impl(
                     &browser_options,
                     &profile,
                     cancel.clone(),
+                    deadline,
                 ),
                 Err(error) => Err(anyhow!("{error:#}")),
             }
@@ -489,6 +491,7 @@ fn render_single(
             &options,
             &profile,
             cancel.clone(),
+            None,
         ) {
             Ok(result) => page.apply_browser_result(result),
             Err(error) => {
