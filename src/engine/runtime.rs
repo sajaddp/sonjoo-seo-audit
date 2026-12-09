@@ -881,6 +881,7 @@ fn analyze_contexts_with_rows(
         .transpose()?;
     let mut robots_report = None;
     let mut comparisons = Vec::<Value>::new();
+    let mut comparison_requests = diagnostics::MAX_REQUESTS;
     let mut comparison_origin = None;
     let mut comparison_deadline = None;
     let audit_agent = config["crawler"]["user_agent"]
@@ -917,7 +918,9 @@ fn analyze_contexts_with_rows(
                     let now = Instant::now();
                     let deadline = *comparison_deadline.get_or_insert(now + Duration::from_secs(12));
                     let deadline = page.fetcher.crawl_deadline.map_or(deadline, |end| end.min(deadline));
-                    comparisons.push(diagnostics::compare(page, filter, deadline, opts.timeout, audit_agent));
+                    comparisons.push(diagnostics::compare(
+                        page, filter, deadline, opts.timeout, audit_agent, &mut comparison_requests,
+                    ));
                     aborted(&cancel)?;
                 }
             }
@@ -1214,9 +1217,34 @@ fn analyze_contexts_with_rows(
         result["extras"]["robotsDiagnostics"] = robots;
     }
     if compare_crawlers {
+        let state = if comparisons.iter().all(|sample| {
+            matches!(
+                sample["state"].as_str(),
+                Some("unmeasured" | "robots-unavailable")
+            )
+        }) {
+            "unmeasured"
+        } else if comparisons
+            .iter()
+            .all(|sample| sample["state"] == "complete")
+            && !comparisons
+                .iter()
+                .any(|sample| sample["hostRateLimited"] == true)
+        {
+            "complete"
+        } else {
+            "partial"
+        };
         result["extras"]["crawlerResponseComparison"] = json!({
             "mode":"simulated-user-agent",
-            "state":if comparisons.is_empty() { "unmeasured" } else { "observations-recorded" },
+            "state":state,
+            "requestLimit":diagnostics::MAX_REQUESTS,
+            "pageLimit":diagnostics::MAX_PAGES,
+            "skippedReason":if opts.staging { Some("staging") }
+                else if crawl_report["stoppedByDeadline"] == true { Some("deadline") }
+                else if comparisons.iter().any(|sample| sample["hostRateLimited"] == true) { Some("host-rate-limited") }
+                else if comparisons.is_empty() { Some("no-eligible-page") }
+                else { None },
             "pages":comparisons
         });
     }

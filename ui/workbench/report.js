@@ -539,21 +539,24 @@ function reportSummary(host, context, entries, fixes) {
         el('p', {}, 'These requests change the User-Agent header. They describe responses from this audit and do not verify how a real crawler fetched or indexed a page.'));
       const response = (sample) => [
         formatState(sample?.state), (sample?.hops ?? []).map((hop) => hop.status).join(' → '),
+        sample?.bodyState === 'unavailable' && 'response body unavailable',
       ].filter(Boolean).join(' · ');
-      if (!comparison.pages?.length) diagnostics.append(el('p', {}, 'No eligible page was sampled.'));
+      if (comparison.skippedReason) diagnostics.append(el('p', {}, `Some or all probes were skipped · ${formatState(comparison.skippedReason)}`));
       for (const sample of comparison.pages ?? []) {
         diagnostics.append(el('h4', {}, sample.url));
-        if (sample.state !== 'sampled') {
+        if (sample.state !== 'complete') {
           diagnostics.append(el('p', {}, formatState(sample.state)));
-          continue;
         }
+        if (!sample.browser) continue;
         diagnostics.append(descriptionList([
           ['Browser User-Agent', response(sample.browser)],
-          ...sample.crawlers.map(({ crawler, robots, observed, differentHttpPath, primaryTextDifference, recommendation }) => [
+          ...sample.crawlers.map(({ crawler, robots, observed, differentHttpPath, primaryTextChanges, recommendation }) => [
             crawler,
             [`Robots policy: ${formatState(robots.state)}`, response(observed),
               differentHttpPath && 'Observed HTTP path differs',
-              primaryTextDifference && 'Sampled primary text differs', recommendation].filter(Boolean).join(' · '),
+              (primaryTextChanges?.addedBlocks || primaryTextChanges?.removedBlocks)
+                && `${primaryTextChanges.addedBlocks} text blocks added, ${primaryTextChanges.removedBlocks} removed`,
+              recommendation].filter(Boolean).join(' · '),
           ]),
         ], 'report-small-facts'));
       }

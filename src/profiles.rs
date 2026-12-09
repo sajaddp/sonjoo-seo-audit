@@ -236,6 +236,7 @@ fn validate_patch(patch: &Value) -> Result<()> {
                 "max_retry_after_ms",
                 "user_agent",
                 "rendering",
+                "compare_crawler_responses",
             ],
             "rules" => &["enable", "disable", "override"],
             "external_links" => &["enabled", "cache_ttl_days", "timeout_ms", "concurrency"],
@@ -652,6 +653,7 @@ mod tests {
         .is_err());
         assert!(apply_options(&base, &json!({"timeout":1})).is_err());
         let profile = json!({"crawler":{"include":["/products/**"],"exclude":["/out"],
+            "compare_crawler_responses":true,
             "rendering":{"ready_selector":"main","settle_ms":500}},
             "rules":{"enable":["core-title-present"]}});
         let merged = merge_config(
@@ -665,6 +667,20 @@ mod tests {
         .unwrap();
         assert_eq!(merged["crawler"]["include"], profile["crawler"]["include"]);
         assert_eq!(merged["crawler"]["exclude"], json!([]));
+        assert_eq!(merged["crawler"]["compare_crawler_responses"], true);
+        let override_compare = |value| {
+            merge_config(
+                &config::default_config(),
+                &profile,
+                &json!({"crawler":{"compare_crawler_responses":value}}),
+                &[],
+            )
+        };
+        assert_eq!(
+            override_compare(json!(false)).unwrap()["crawler"]["compare_crawler_responses"],
+            false
+        );
+        assert!(override_compare(json!("true")).is_err());
         assert_eq!(
             merged["crawler"]["rendering"],
             json!({"ready_selector":"main","settle_ms":0})

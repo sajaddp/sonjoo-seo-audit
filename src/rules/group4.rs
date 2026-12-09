@@ -1317,13 +1317,13 @@ pub(crate) fn dom_robots_directives(doc: &Html) -> [bool; 2] {
     [noindex, nofollow]
 }
 
-struct PrimaryText {
-    blocks: Vec<String>,
-    complete: bool,
+pub(crate) struct PrimaryText {
+    pub(crate) blocks: Vec<String>,
+    pub(crate) complete: bool,
 }
 
 impl PrimaryText {
-    fn sample(document: &Html) -> Self {
+    pub(crate) fn sample(document: &Html) -> Self {
         const MAX_BYTES: usize = 128 * 1024;
         const MAX_BLOCKS: usize = 512;
         let mut blocks = Vec::new();
@@ -1373,7 +1373,7 @@ impl PrimaryText {
     }
 }
 
-fn changed_blocks(source: &PrimaryText, other: &PrimaryText) -> (usize, Vec<String>) {
+pub(crate) fn changed_blocks(source: &PrimaryText, other: &PrimaryText) -> (usize, Vec<String>) {
     let mut available = HashMap::<&str, usize>::new();
     for block in &other.blocks {
         *available.entry(block).or_default() += 1;

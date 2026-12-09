@@ -1168,14 +1168,40 @@ impl Fetcher {
         self.run_io(
             Duration::from_millis(options.timeout_ms.unwrap_or(self.options.timeout_ms)),
             options.abandon_deadline,
-            self.send_async(input, options, navigation),
+            self.send_async(input, options, navigation, None),
         )
     }
+
+    /// Keep terminal response metadata if a diagnostic body cannot be read.
+    pub(crate) fn observe_response(
+        &self,
+        input: &str,
+        mut options: RequestOptions,
+    ) -> Result<(FetchedPage, bool)> {
+        let url = canonical(input)?;
+        options.follow_redirects = false;
+        let _slot = self.take_slot(&host(&url), options.abandon_deadline)?;
+        let mut observed = None;
+        let result = self.run_io(
+            Duration::from_millis(options.timeout_ms.unwrap_or(self.options.timeout_ms)),
+            options.abandon_deadline,
+            self.send_async(&url, &options, None, Some(&mut observed)),
+        );
+        match result {
+            Ok(page) => {
+                let body_read = options.read_body && !diagnostic_metadata_only(&page);
+                Ok((page, body_read))
+            }
+            Err(error) => observed.map(|page| (page, false)).ok_or(error),
+        }
+    }
+
     async fn send_async(
         &self,
         input: &Url,
         options: &RequestOptions,
         navigation: Option<&NavigationPolicy>,
+        observed: Option<&mut Option<FetchedPage>>,
     ) -> Result<FetchedPage> {
         let mut url = input.clone();
         let origin = input.origin();
@@ -1318,29 +1344,35 @@ impl Fetcher {
                     .or_insert_with(|| v.to_str().unwrap_or("").to_owned());
             }
             let response_time_ms = (start.elapsed().as_secs_f64() * 1000.).round();
-            let bytes = if options.read_body && method != Method::HEAD {
-                read_decoded_body(
+            let mut page = FetchedPage {
+                url,
+                html: String::new(),
+                bytes: Vec::new(),
+                headers,
+                status,
+                response_time_ms,
+                redirect_chain: chain,
+            };
+            if let Some(observed) = observed {
+                *observed = Some(page.clone());
+                if diagnostic_metadata_only(&page) {
+                    return Ok(page);
+                }
+            }
+            if options.read_body && method != Method::HEAD {
+                page.bytes = read_decoded_body(
                     response,
-                    headers
+                    page.headers
                         .get("content-encoding")
                         .map(String::as_str)
                         .unwrap_or(""),
                     options.max_bytes,
                     options.prefix_bytes,
                 )
-                .await?
-            } else {
-                vec![]
-            };
-            return Ok(FetchedPage {
-                url,
-                html: String::from_utf8_lossy(&bytes).into_owned(),
-                bytes,
-                headers,
-                status,
-                response_time_ms,
-                redirect_chain: chain,
-            });
+                .await?;
+                page.html = String::from_utf8_lossy(&page.bytes).into_owned();
+            }
+            return Ok(page);
         }
         bail!("Too many redirects")
     }
@@ -1499,6 +1531,10 @@ impl Fetcher {
         }
         Ok(())
     }
+}
+fn diagnostic_metadata_only(page: &FetchedPage) -> bool {
+    matches!(page.status, 301 | 302 | 303 | 307 | 308 | 429)
+        || page.status == 503 && page.header("retry-after").is_some()
 }
 fn interrupted(error: &anyhow::Error) -> bool {
     let message = error.to_string();
@@ -1951,6 +1987,50 @@ mod recovery_regressions {
 #[cfg(test)]
 mod response_staging_tests {
     use super::*;
+
+    #[test]
+    fn diagnostic_response_keeps_headers_when_body_is_unavailable() {
+        use std::{io::BufRead, net::TcpListener};
+
+        for (code, status) in [(403, "403 Forbidden"), (429, "429 Too Many Requests")] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                socket
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut reader = std::io::BufReader::new(&mut socket);
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                        break;
+                    }
+                }
+                let _ = write!(
+                    socket,
+                    "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nRetry-After: 30\r\nContent-Length: 16\r\nConnection: close\r\n\r\noversized sample"
+                );
+            });
+            let fetcher = Fetcher::new(&url, 2000);
+            let (page, body_read) = fetcher
+                .observe_response(
+                    url.as_str(),
+                    RequestOptions {
+                        max_bytes: 4,
+                        ..Default::default()
+                    },
+                )
+                .unwrap();
+            server.join().unwrap();
+            assert!(!body_read);
+            assert_eq!(page.status, code);
+            assert_eq!(page.header("retry-after"), Some("30"));
+            assert_eq!(page.redirect_chain[0]["statusCode"], code);
+            assert_eq!(fetcher.request_count(), 1);
+        }
+    }
 
     #[test]
     fn exact_memo_reads_spilled_wire_and_lossy_text_without_retrying() {

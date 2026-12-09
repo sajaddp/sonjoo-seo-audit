@@ -1,7 +1,10 @@
 use super::RobotsMatcher;
 use crate::{
     context::{Context, Fetcher, RequestOptions},
-    rules::group2::{constants, near_duplicates},
+    rules::{
+        group2::{constants, near_duplicates},
+        group4::{changed_blocks, PrimaryText},
+    },
     url_filter::UrlFilter,
 };
 use serde_json::{json, Value};
@@ -10,24 +13,15 @@ use std::time::Instant;
 use url::Url;
 
 const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
-const SEARCH_CRAWLERS: [(&str, &str); 3] = [
-    (
-        "Googlebot",
-        "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
-    ),
-    (
-        "bingbot",
-        "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
-    ),
-    (
-        "OAI-SearchBot",
-        "Mozilla/5.0 (compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot)",
-    ),
-];
 pub(crate) const MAX_PAGES: usize = 2;
+pub(crate) const MAX_REQUESTS: usize = 24;
 const MAX_ROBOTS: usize = 500 * 1024;
 const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_REDIRECTS: usize = 2;
+
+fn crawler_agents() -> Value {
+    constants("geo/ai-bot-access.ts", "HTTP_USER_AGENTS")
+}
 
 fn robots(context: &Context) -> Option<&str> {
     match (
@@ -76,17 +70,18 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     report["state"] = json!("observed");
     let groups = RobotsMatcher::parse(body, true);
     let known = constants("geo/ai-bot-access.ts", "AI_BOTS_BY_PURPOSE");
-    let mut products: Vec<_> = SEARCH_CRAWLERS
-        .iter()
-        .map(|(product, _)| *product)
-        .chain(["citation", "training"].into_iter().flat_map(|key| {
-            known[key]
+    let agents = crawler_agents();
+    let agents = agents.as_object().expect("registered crawler User-Agents");
+    let mut products: Vec<_> = agents.keys().map(String::as_str).collect();
+    for purpose in ["citation", "training"] {
+        products.extend(
+            known[purpose]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(Value::as_str)
-        }))
-        .collect();
+                .filter_map(Value::as_str),
+        );
+    }
     products.sort_unstable();
     products.dedup();
     let extension_only: std::collections::HashSet<_> = RobotsMatcher::parse(body, false)
@@ -157,7 +152,7 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     }
     let root = url.join("/").expect("HTTP document origin");
     report["notes"] = json!(notes);
-    let selected = SEARCH_CRAWLERS.iter().map(|(product, _)| *product).chain(
+    let selected = agents.keys().map(String::as_str).chain(
         products
             .into_iter()
             .filter(|product| {
@@ -166,11 +161,11 @@ pub(crate) fn robots_report(context: &Context) -> Value {
                         .agents
                         .iter()
                         .any(|agent| agent.eq_ignore_ascii_case(product))
-                }) && !SEARCH_CRAWLERS
-                    .iter()
-                    .any(|(selected, _)| selected.eq_ignore_ascii_case(product))
+                }) && !agents
+                    .keys()
+                    .any(|selected| selected.eq_ignore_ascii_case(product))
             })
-            .take(9),
+            .take(5),
     );
     report["crawlerAccess"] = json!(selected.map(|product| {
         let matcher = RobotsMatcher::from_groups(&groups, product, true);
@@ -190,7 +185,27 @@ fn evidence_url(url: &Url) -> String {
     let _ = url.set_password(None);
     url.set_query(None);
     url.set_fragment(None);
-    url.into()
+    url.as_str().chars().take(2048).collect()
+}
+
+struct Probe {
+    evidence: Value,
+    path: Option<Vec<(u16, Option<Url>)>>,
+    text: Option<PrimaryText>,
+}
+
+impl Probe {
+    fn skipped(hops: Vec<Value>, reason: &str) -> Self {
+        Self {
+            evidence: json!({"state":reason,"hops":hops}),
+            path: None,
+            text: None,
+        }
+    }
+
+    fn complete(&self) -> bool {
+        self.path.is_some() && self.evidence["bodyState"] != "unavailable"
+    }
 }
 
 fn probe(
@@ -199,34 +214,41 @@ fn probe(
     filter: &UrlFilter,
     policies: &[&RobotsMatcher],
     agent: &str,
-    deadline: Instant,
-    timeout_ms: u64,
-) -> (Value, Vec<u32>) {
+    time: (Instant, u64),
+    requests: &mut usize,
+) -> Probe {
+    let (deadline, timeout_ms) = time;
     let mut url = start.clone();
     let mut hops = Vec::new();
-    let unavailable =
-        |hops: Vec<Value>, reason: &str| (json!({"state":reason,"hops":hops}), Vec::new());
+    let mut path = Vec::new();
     for redirects in 0..=MAX_REDIRECTS {
+        if fetcher.cancelled() {
+            return Probe::skipped(hops, "cancelled");
+        }
+        if Instant::now() >= deadline {
+            return Probe::skipped(hops, "deadline");
+        }
+        if *requests == 0 {
+            return Probe::skipped(hops, "request-limit");
+        }
         if !filter.should_crawl(url.as_str()) || !fetcher.crawl_navigation_allowed(url.as_str()) {
-            return unavailable(hops, "outside-scope");
+            return Probe::skipped(hops, "outside-scope");
         }
         if policies
             .iter()
             .any(|policy| !policy.is_allowed(url.as_str()))
         {
-            return unavailable(hops, "robots-disallowed");
+            return Probe::skipped(hops, "robots-disallowed");
         }
         if policies.iter().any(|policy| {
             policy
                 .crawl_delay_seconds
                 .is_some_and(|seconds| seconds > 0.)
         }) {
-            return unavailable(hops, "crawl-delay");
+            return Probe::skipped(hops, "crawl-delay");
         }
-        if Instant::now() >= deadline {
-            return unavailable(hops, "deadline");
-        }
-        let response = fetcher.request(
+        *requests -= 1;
+        let response = fetcher.observe_response(
             url.as_str(),
             RequestOptions {
                 headers: vec![
@@ -236,17 +258,21 @@ fn probe(
                         "text/html,application/xhtml+xml,*/*;q=0.8".into(),
                     ),
                 ],
-                follow_redirects: false,
                 max_bytes: MAX_BODY_BYTES,
                 timeout_ms: Some(timeout_ms.min(3000)),
-                retry_rate_limits: false,
-                memoize: false,
                 abandon_deadline: Some(deadline),
                 ..Default::default()
             },
         );
-        let Ok(response) = response else {
-            return unavailable(hops, "response-unavailable");
+        let Ok((response, body_read)) = response else {
+            return Probe::skipped(
+                hops,
+                if Instant::now() >= deadline {
+                    "deadline"
+                } else {
+                    "response-unavailable"
+                },
+            );
         };
         let location = response
             .header("location")
@@ -263,65 +289,120 @@ fn probe(
                     && next.username().is_empty()
                     && next.password().is_none()
             }) else {
-                return unavailable(hops, "redirect-target-unavailable-or-outside-origin");
+                return Probe::skipped(hops, "redirect-target-unavailable-or-outside-origin");
             };
             if redirects == MAX_REDIRECTS {
-                return unavailable(hops, "redirect-limit");
+                return Probe::skipped(hops, "redirect-limit");
             }
+            path.push((response.status, Some(next.clone())));
             next.set_fragment(None);
             url = next;
             continue;
         }
-        let (state, text) = response_evidence(&response);
-        let shingles = if state == "response" && (200..300).contains(&response.status) {
-            near_duplicates::shingle_text(&text)
-        } else {
-            Vec::new()
+        path.push((response.status, None));
+        let (state, text) = response_evidence(&response, body_read);
+        let mut evidence = json!({"state":state,"hops":hops,
+            "bodyState":if body_read {"observed"} else if state == "rate-limited" {"skipped-rate-limit"} else {"unavailable"}});
+        if body_read {
+            evidence["bodyBytes"] = json!(response.bytes.len());
+            evidence["bodySha256"] = json!(format!("{:x}", Sha256::digest(&response.bytes)));
+        }
+        if let Some(text) = &text {
+            evidence["primaryTextSample"] = json!(text
+                .blocks
+                .first()
+                .map(|block| block.chars().take(160).collect::<String>()));
+            evidence["primaryTextSampleComplete"] = json!(text.complete);
+        }
+        return Probe {
+            evidence,
+            path: Some(path),
+            text,
         };
-        return (
-            json!({"state":state,"hops":hops,"bodyBytes":response.bytes.len(),
-            "bodySha256":format!("{:x}", Sha256::digest(&response.bytes)),
-            "primaryTextSample":text.chars().take(160).collect::<String>()}),
-            shingles,
-        );
     }
     unreachable!("redirect loop returns at the hop limit")
 }
 
-fn response_evidence(response: &crate::context::FetchedPage) -> (&'static str, String) {
-    let html = response.header("content-type").is_some_and(|media| {
-        matches!(
-            media
-                .split(';')
-                .next()
-                .unwrap_or("")
-                .trim()
-                .to_ascii_lowercase()
-                .as_str(),
-            "text/html" | "application/xhtml+xml"
-        )
-    });
-    let text = if html {
-        Context::main_text_from_document(&scraper::Html::parse_document(&response.html))
-    } else {
-        String::new()
-    };
-    let state = if response.status == 429
-        || response.status == 503 && response.header("retry-after").is_some()
+fn response_evidence(
+    response: &crate::context::FetchedPage,
+    body_read: bool,
+) -> (&'static str, Option<PrimaryText>) {
+    if response.status == 429 || response.status == 503 && response.header("retry-after").is_some()
     {
-        "rate-limited"
-    } else if response
+        return ("rate-limited", None);
+    }
+    if response
         .header("cf-mitigated")
         .is_some_and(|value| value.eq_ignore_ascii_case("challenge"))
-        || html && response.html.contains("/cdn-cgi/challenge-platform/")
     {
-        "challenge-signal"
-    } else if response.status >= 400 {
-        "http-error"
+        return ("challenge-signal", None);
+    }
+    let html = body_read
+        && response.header("content-type").is_some_and(|media| {
+            let media = media.split(';').next().unwrap_or("").trim();
+            media.eq_ignore_ascii_case("text/html")
+                || media.eq_ignore_ascii_case("application/xhtml+xml")
+        });
+    let document = html.then(|| scraper::Html::parse_document(&response.html));
+    if let Some(document) = &document {
+        static SCRIPT: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+            scraper::Selector::parse("script[src*='/cdn-cgi/challenge-platform/']")
+                .expect("static selector")
+        });
+        static FORM: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+            scraper::Selector::parse("form#challenge-form").expect("static selector")
+        });
+        if document.select(&SCRIPT).next().is_some() && document.select(&FORM).next().is_some() {
+            return ("challenge-signal", None);
+        }
+    }
+    if response.status >= 400 {
+        ("http-error", None)
     } else {
-        "response"
+        (
+            "response",
+            document
+                .filter(|_| {
+                    (200..300).contains(&response.status)
+                        && std::str::from_utf8(&response.bytes).is_ok()
+                })
+                .as_ref()
+                .map(PrimaryText::sample),
+        )
+    }
+}
+
+fn compare_evidence(
+    baseline: &Probe,
+    baseline_shingles: &[u32],
+    observed: &Probe,
+    row: &mut Value,
+) {
+    // Compare complete destinations while their query and fragment are still available.
+    row["differentHttpPath"] = json!(baseline
+        .path
+        .as_ref()
+        .zip(observed.path.as_ref())
+        .map(|(a, b)| a != b));
+    let pair = baseline
+        .text
+        .as_ref()
+        .zip(observed.text.as_ref())
+        .filter(|(a, b)| a.complete && b.complete && !a.blocks.is_empty() && !b.blocks.is_empty());
+    let Some((before, after)) = pair else {
+        row["primaryTextSimilarity"] = Value::Null;
+        row["primaryTextDifference"] = Value::Null;
+        return;
     };
-    (state, text)
+    let (added, added_examples) = changed_blocks(after, before);
+    let (removed, removed_examples) = changed_blocks(before, after);
+    row["primaryTextDifference"] = json!(added != 0 || removed != 0);
+    row["primaryTextChanges"] = json!({"addedBlocks":added,"removedBlocks":removed,
+        "addedExamples":added_examples,"removedExamples":removed_examples,"interpretation":"observed-advisory"});
+    let after_shingles = near_duplicates::shingle_text(&after.blocks.join(" "));
+    row["primaryTextSimilarity"] = json!((baseline_shingles.len() >= 5
+        && after_shingles.len() >= 5)
+        .then(|| near_duplicates::jaccard_sorted(baseline_shingles, &after_shingles)));
 }
 
 pub(crate) fn compare(
@@ -330,6 +411,7 @@ pub(crate) fn compare(
     deadline: Instant,
     timeout_ms: u64,
     audit_agent: &str,
+    requests: &mut usize,
 ) -> Value {
     let document = page.document_url();
     let url = if page.url.origin() == document.origin() {
@@ -340,67 +422,63 @@ pub(crate) fn compare(
     let Some(body) = robots(page) else {
         return json!({"url":evidence_url(url),"state":"robots-unavailable"});
     };
+    let time = (deadline, timeout_ms);
     let rfc = RobotsMatcher::parse(body, true);
     let compatibility = RobotsMatcher::parse(body, false);
     let audit = RobotsMatcher::from_groups(&compatibility, audit_agent, false);
     let browser_policy = RobotsMatcher::from_groups(&rfc, "Mozilla", true);
     let browser_compatibility = RobotsMatcher::from_groups(&compatibility, "Mozilla", false);
-    // Keep existing origin restrictions and additionally reject private addresses for the probe.
     let fetcher = page.fetcher.clone().with_network_mode("strict", vec![]);
-    let http_path = |response: &Value| {
-        response["hops"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .map(|hop| {
-                (
-                    hop["status"].as_u64(),
-                    hop["location"].as_str().map(str::to_owned),
-                )
-            })
-            .collect::<Vec<_>>()
-    };
-    let (baseline, baseline_text) = probe(
+    let baseline = probe(
         &fetcher,
         url,
         filter,
         &[&audit, &browser_policy, &browser_compatibility],
         BROWSER,
-        deadline,
-        timeout_ms,
+        time,
+        requests,
     );
-    let baseline_path = http_path(&baseline);
-    let mut rate_limited = baseline["state"] == "rate-limited";
-    let comparisons = SEARCH_CRAWLERS.map(|(product, agent)| {
+    let baseline_shingles = baseline
+        .text
+        .as_ref()
+        .filter(|text| text.complete)
+        .map_or_else(Vec::new, |text| {
+            near_duplicates::shingle_text(&text.blocks.join(" "))
+        });
+    let mut rate_limited = baseline.evidence["state"] == "rate-limited";
+    let mut complete = baseline.complete();
+    let mut observed_any = baseline.evidence["hops"]
+        .as_array()
+        .is_some_and(|hops| !hops.is_empty());
+    let agents = crawler_agents();
+    let comparisons: Vec<_> = agents.as_object().expect("registered crawler User-Agents").iter().map(|(product, agent)| {
+        let agent = agent.as_str().expect("registered User-Agent");
         let policy = RobotsMatcher::from_groups(&rfc, product, true);
         let legacy = RobotsMatcher::from_groups(&compatibility, product, false);
-        let (observed, text) = if rate_limited {
-            (json!({"state":"host-rate-limited","hops":[]}), Vec::new())
+        let observed = if rate_limited {
+            Probe::skipped(vec![], "host-rate-limited")
         } else {
-            probe(&fetcher, url, filter, &[&audit, &policy, &legacy], agent, deadline, timeout_ms)
+            probe(&fetcher, url, filter, &[&audit, &policy, &legacy], agent, time, requests)
         };
-        rate_limited |= observed["state"] == "rate-limited";
-        let similarity = (baseline_text.len() >= 5 && text.len() >= 5)
-            .then(|| near_duplicates::jaccard_sorted(&baseline_text, &text));
-        let observed_path = http_path(&observed);
-        let different_http_path = (!baseline_path.is_empty() && !observed_path.is_empty())
-            .then(|| baseline_path != observed_path);
-        let recommendation = match observed["state"].as_str() {
+        rate_limited |= observed.evidence["state"] == "rate-limited";
+        complete &= observed.complete();
+        observed_any |= observed.evidence["hops"].as_array().is_some_and(|hops| !hops.is_empty());
+        let mut comparison = json!({"crawler":product,"userAgent":agent,"robots":permission(&policy,url)});
+        compare_evidence(&baseline, &baseline_shingles, &observed, &mut comparison);
+        let recommendation = match observed.evidence["state"].as_str() {
             Some("rate-limited") => Some("Review rate limits for this route and crawler identity."),
-            Some("http-error" | "challenge-signal") => {
-                Some("Check server, CDN, or bot-protection logs for this response.")
-            }
-            _ if different_http_path == Some(true) || similarity.is_some_and(|value| value < 0.5) => {
+            Some("http-error" | "challenge-signal") => Some("Check server, CDN, or bot-protection logs for this response."),
+            _ if comparison["differentHttpPath"] == true || comparison["primaryTextDifference"] == true => {
                 Some("Review route and content variation for this User-Agent if the difference is unexpected.")
             }
             _ => None,
         };
-        json!({"crawler":product,"userAgent":agent,"robots":permission(&policy,url),
-            "differentHttpPath":different_http_path,
-            "primaryTextSimilarity":similarity,"primaryTextDifference":similarity.map(|similarity| similarity < 0.5),
-            "observed":observed,"recommendation":recommendation})
-    });
-    json!({"url":evidence_url(url),"state":"sampled","hostRateLimited":rate_limited,"browserUserAgent":BROWSER,"browser":baseline,"crawlers":comparisons})
+        comparison["observed"] = observed.evidence;
+        comparison["recommendation"] = json!(recommendation);
+        comparison
+    }).collect();
+    json!({"url":evidence_url(url),"state":if complete {"complete"} else if observed_any {"partial"} else {"unmeasured"},
+        "hostRateLimited":rate_limited,"browserUserAgent":BROWSER,"browser":baseline.evidence,"crawlers":comparisons})
 }
 
 #[cfg(test)]
@@ -418,14 +496,14 @@ mod tests {
                 .into(),
         );
         let report = robots_report(&page);
-        assert_eq!(report["crawlerAccess"][0]["root"]["directive"]["line"], 4);
-        assert_eq!(
-            report["crawlerAccess"][0]["root"]["matchedGroup"],
-            "googlebot"
-        );
-        assert_eq!(report["crawlerAccess"][0]["siteWideRestriction"], false);
-        assert_eq!(report["crawlerAccess"][2]["root"]["matchedGroup"], "*");
-        assert_eq!(report["crawlerAccess"][2]["siteWideRestriction"], true);
+        let access = report["crawlerAccess"].as_array().unwrap();
+        let row = |crawler| access.iter().find(|row| row["crawler"] == crawler).unwrap();
+        let google = row("Googlebot");
+        assert_eq!(google["root"]["directive"]["line"], 4);
+        assert_eq!(google["root"]["matchedGroup"], "googlebot");
+        assert_eq!(google["siteWideRestriction"], false);
+        assert_eq!(row("OAI-SearchBot")["root"]["matchedGroup"], "*");
+        assert_eq!(row("OAI-SearchBot")["siteWideRestriction"], true);
         let notes = report["notes"].as_array().unwrap();
         assert_eq!(notes[0]["kind"], "extension-only-group");
         assert_eq!(notes[1]["suggestedToken"], "OAI-SearchBot");
@@ -440,12 +518,25 @@ mod tests {
         let mut page = Context::from_html("https://example.test/", "<main>Home</main>");
         let filter = UrlFilter::new(Default::default()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(1);
-        let run = |page: &Context| compare(page, &filter, deadline, 1000, "Sonjoo");
+        let run = |page: &Context| {
+            let mut requests = MAX_REQUESTS;
+            compare(page, &filter, deadline, 1000, "Sonjoo", &mut requests)
+        };
         assert_eq!(run(&page)["state"], "robots-unavailable");
         page.robots_response_status = Some(200);
         page.robots_txt = Some("User-agent: *\nDisallow: /\n".into());
         let report = run(&page);
+        assert_eq!(report["state"], "unmeasured");
         assert_eq!(report["browser"]["state"], "robots-disallowed");
+        assert_eq!(report["crawlers"].as_array().unwrap().len(), 7);
+        let access = robots_report(&page);
+        assert!(access["crawlerAccess"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| {
+                row["root"]["matchedGroup"] == "*" && row["siteWideRestriction"] == true
+            }));
         assert_eq!(report["crawlers"][0]["robots"]["state"], "disallowed");
         assert_eq!(
             report["crawlers"][0]["observed"]["state"],
@@ -465,12 +556,70 @@ mod tests {
             redirect_chain: Vec::new(),
             response_time_ms: 0.,
         };
-        assert_eq!(response_evidence(&response).0, "http-error");
+        assert_eq!(response_evidence(&response, false).0, "http-error");
         response
             .headers
             .insert("cf-mitigated".into(), "challenge".into());
-        assert_eq!(response_evidence(&response).0, "challenge-signal");
+        assert_eq!(response_evidence(&response, false).0, "challenge-signal");
+        response.headers.remove("cf-mitigated");
+        response
+            .headers
+            .insert("content-type".into(), "text/html".into());
+        response.status = 200;
+        response.html = "<a href='/cdn-cgi/challenge-platform/help'>Documentation</a><script src='/cdn-cgi/challenge-platform/sdk.js'></script>".into();
+        assert_eq!(response_evidence(&response, true).0, "response");
+        response.html.push_str("<form id='challenge-form'></form>");
+        assert_eq!(response_evidence(&response, true).0, "challenge-signal");
         response.status = 429;
-        assert_eq!(response_evidence(&response).0, "rate-limited");
+        assert_eq!(response_evidence(&response, false).0, "rate-limited");
+    }
+    #[test]
+    fn malformed_records_keep_agent_groups_open_and_trailing_wildcards_tie() {
+        let body = "User-agent: Googlebot\nDisallow: invalid\nUser-agent: bingbot\nAllow: /guide\nDisallow: /guide**\nDisallow: /";
+        for product in ["Googlebot", "bingbot"] {
+            let policy = RobotsMatcher::for_product(body, product);
+            assert_eq!(
+                policy.decision("https://example.test/guide/"),
+                (true, Some("/guide"))
+            );
+            assert!(!policy.is_allowed("https://example.test/other"));
+        }
+    }
+
+    #[test]
+    fn complete_paths_use_unredacted_destinations_and_content_uses_primary_blocks() {
+        let destination =
+            |query| Url::parse(&format!("https://example.test/page?key={query}")).unwrap();
+        let probe = |url: Url, html: &str| Probe {
+            evidence: json!({"location":evidence_url(&url)}),
+            path: Some(vec![(302, Some(url)), (200, None)]),
+            text: Some(PrimaryText::sample(&scraper::Html::parse_document(html))),
+        };
+        let baseline = probe(
+            destination("first"),
+            "<main><p>Shared heading</p><p>Old delivery terms</p></main>",
+        );
+        let mut observed = probe(
+            destination("second"),
+            "<main><p>Shared heading</p><p>New pickup instructions</p></main>",
+        );
+        let mut row = json!({});
+        assert_eq!(baseline.evidence, observed.evidence);
+        compare_evidence(&baseline, &[], &observed, &mut row);
+        assert_eq!(row["differentHttpPath"], true);
+        assert_eq!(
+            row["primaryTextChanges"]["removedExamples"],
+            json!(["Old delivery terms"])
+        );
+        assert_eq!(
+            row["primaryTextChanges"]["addedExamples"],
+            json!(["New pickup instructions"])
+        );
+        observed.path = None;
+        observed.text.as_mut().unwrap().complete = false;
+        let mut unresolved = json!({});
+        compare_evidence(&baseline, &[], &observed, &mut unresolved);
+        assert!(unresolved["differentHttpPath"].is_null());
+        assert!(unresolved["primaryTextDifference"].is_null());
     }
 }

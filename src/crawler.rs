@@ -249,6 +249,14 @@ impl RobotsMatcher {
             let field = field.trim().to_ascii_lowercase();
             let value = value.trim();
             if field == "user-agent" {
+                if value != "*"
+                    && (value.is_empty()
+                        || !value
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+                {
+                    continue;
+                }
                 if !accepting || groups.is_empty() {
                     groups.push(Default::default())
                 }
@@ -259,20 +267,26 @@ impl RobotsMatcher {
                     .agents
                     .push(value.to_ascii_lowercase());
             } else if field == "crawl-delay" {
-                if let Some(group) = groups.last_mut() {
+                if let Some((group, seconds)) = groups
+                    .last_mut()
+                    .zip(robots_seconds(value).filter(|n| !value.is_empty() && *n >= 0.))
+                {
                     if !exact {
                         accepting = false;
                     }
                     group.delay_line = Some(index + 1);
-                    if let Some(seconds) = robots_seconds(value).filter(|n| *n >= 0.) {
-                        group.delay = Some(seconds)
-                    }
+                    group.delay = Some(seconds);
                 }
             } else if field == "allow" || field == "disallow" {
                 if let Some(group) = groups.last_mut() {
-                    accepting = false;
-                    group.has_access_directive = true;
-                    if !value.is_empty() {
+                    if value.is_empty() {
+                        accepting = false;
+                        group.has_access_directive = true;
+                    } else if value.starts_with('/')
+                        && !value
+                            .bytes()
+                            .any(|byte| byte.is_ascii_control() || byte == b' ')
+                    {
                         let anchored = value.ends_with('$');
                         let body = if anchored {
                             &value[..value.len() - 1]
@@ -281,6 +295,11 @@ impl RobotsMatcher {
                         };
                         let normalized;
                         let (body, specificity) = if exact {
+                            let body = if anchored {
+                                body
+                            } else {
+                                body.trim_end_matches('*')
+                            };
                             normalized = robots_path(body);
                             let size = normalized.len() - 2 * normalized.matches('%').count();
                             (normalized.as_str(), size + usize::from(anchored))
@@ -296,6 +315,8 @@ impl RobotsMatcher {
                             if anchored { "$" } else { "" }
                         );
                         if let Ok(regex) = Regex::new(&pattern) {
+                            accepting = false;
+                            group.has_access_directive = true;
                             group.rules.push(RobotsRule {
                                 allow: field == "allow",
                                 pattern: value.into(),
@@ -399,9 +420,9 @@ impl RobotsMatcher {
         for rule in &self.rules {
             let n = rule.specificity;
             if rule.regex.is_match(&path)
-                && (best.is_none_or(|old| n > old) || best == Some(n) && rule.allow)
+                && best.is_none_or(|(old, allow)| n > old || n == old && rule.allow && !allow)
             {
-                best = Some(n);
+                best = Some((n, rule.allow));
                 deciding = Some(rule);
             }
         }
