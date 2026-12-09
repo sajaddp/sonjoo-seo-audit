@@ -264,7 +264,7 @@ impl RobotsMatcher {
                     && (value.is_empty()
                         || !value
                             .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')))
+                            .all(|b| b.is_ascii_alphabetic() || matches!(b, b'-' | b'_')))
                 {
                     continue;
                 }
@@ -302,6 +302,18 @@ impl RobotsMatcher {
                             &value[..value.len() - 1]
                         } else {
                             value.trim_end_matches('*')
+                        };
+                        let mut collapsed;
+                        let body = if body.contains("**") {
+                            collapsed = String::with_capacity(body.len());
+                            for character in body.chars() {
+                                if character != '*' || !collapsed.ends_with('*') {
+                                    collapsed.push(character);
+                                }
+                            }
+                            collapsed.as_str()
+                        } else {
+                            body
                         };
                         let normalized;
                         let (body, specificity) = if exact {
@@ -2300,6 +2312,55 @@ fn snapshot_page_with_html(context: &Context, depth: usize, html: Value) -> Valu
     }
     page
 }
+#[cfg(test)]
+mod robots_tests {
+    use super::*;
+
+    #[test]
+    fn malformed_product_records_keep_restrictions_in_the_preceding_group() {
+        let content = "User-agent: Good-Bot_\nDisallow: /first\nUser-agent: Other2\nUser-agent: Good-Bot_/1.0\nDisallow: /second\nUser-agent: *\nAllow: /";
+        for matcher in [
+            RobotsMatcher::new(content, "Good-Bot_/1.0"),
+            RobotsMatcher::for_product(content, "Good-Bot_"),
+        ] {
+            assert!(!matcher.is_allowed("https://example.test/first"));
+            assert!(!matcher.is_allowed("https://example.test/second"));
+        }
+        assert!(
+            RobotsMatcher::for_product(content, "Other2").is_allowed("https://example.test/second")
+        );
+    }
+
+    #[test]
+    fn consecutive_wildcards_tie_without_changing_literals_anchors_or_evidence() {
+        for rules in [
+            "Allow: /one*two*end$\nDisallow: /one**two***end$",
+            "Disallow: /one*two*end$\nAllow: /one**two***end$",
+        ] {
+            let content = format!("User-agent: *\n{rules}\nDisallow: /literal%2A**end$");
+            let allowed = rules.lines().find_map(|line| line.strip_prefix("Allow: "));
+            for matcher in [
+                RobotsMatcher::new(&content, "Bot"),
+                RobotsMatcher::for_product(&content, "Bot"),
+            ] {
+                assert_eq!(
+                    matcher.decision("https://example.test/one-two-extra-end"),
+                    (true, allowed)
+                );
+                assert_eq!(
+                    matcher.decision("https://example.test/one-two-extra-end-more"),
+                    (true, None)
+                );
+                assert_eq!(
+                    matcher.decision("https://example.test/literal%2A-extra-end"),
+                    (false, Some("/literal%2A**end$"))
+                );
+                assert!(matcher.is_allowed("https://example.test/literal-extra-end"));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod pacing_tests {
     use super::*;
