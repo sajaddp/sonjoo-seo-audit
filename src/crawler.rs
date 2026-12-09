@@ -173,6 +173,17 @@ pub struct RobotsMatcher {
     pub crawl_delay_seconds: Option<f64>,
 }
 
+pub(crate) fn robots_lines(content: &str) -> impl Iterator<Item = &str> {
+    let mut records = content.split_inclusive(['\r', '\n']).peekable();
+    std::iter::from_fn(move || {
+        let line = records.next()?;
+        if line.ends_with('\r') && records.peek() == Some(&"\n") {
+            let _ = records.next();
+        }
+        Some(line.trim_end_matches(['\r', '\n']))
+    })
+}
+
 fn robots_path(path: &str) -> String {
     use std::fmt::Write;
     let mut normalized = String::with_capacity(path.len());
@@ -236,7 +247,7 @@ impl RobotsMatcher {
     fn parse(content: &str, exact: bool) -> Vec<RobotsGroup> {
         let mut groups: Vec<RobotsGroup> = vec![];
         let mut accepting = false;
-        for (index, raw) in content.lines().enumerate() {
+        for (index, raw) in robots_lines(content).enumerate() {
             let line = raw
                 .split('#')
                 .next()
@@ -290,20 +301,15 @@ impl RobotsMatcher {
                         let body = if anchored {
                             &value[..value.len() - 1]
                         } else {
-                            value
+                            value.trim_end_matches('*')
                         };
                         let normalized;
                         let (body, specificity) = if exact {
-                            let body = if anchored {
-                                body
-                            } else {
-                                body.trim_end_matches('*')
-                            };
                             normalized = robots_path(body);
                             let size = normalized.len() - 2 * normalized.matches('%').count();
                             (normalized.as_str(), size + usize::from(anchored))
                         } else {
-                            (body, value.encode_utf16().count())
+                            (body, body.encode_utf16().count() + usize::from(anchored))
                         };
                         let pattern = format!(
                             "^{}{}",

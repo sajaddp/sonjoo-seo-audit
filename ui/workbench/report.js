@@ -550,8 +550,8 @@ function reportSummary(host, context, entries, fixes) {
         if (!sample.browser) continue;
         diagnostics.append(descriptionList([
           ['Browser User-Agent', response(sample.browser)],
-          ...sample.crawlers.map(({ crawler, robots, observed, differentHttpPath, primaryTextChanges, recommendation }) => [
-            crawler,
+          ...sample.crawlers.map(({ crawler, userAgentMode, robots, observed, differentHttpPath, primaryTextChanges, recommendation }) => [
+            userAgentMode === 'product-token-simulation' ? `${crawler} (product token)` : crawler,
             [`Robots policy: ${formatState(robots.state)}`, response(observed),
               differentHttpPath && 'Observed HTTP path differs',
               (primaryTextChanges?.addedBlocks || primaryTextChanges?.removedBlocks)

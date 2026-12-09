@@ -1,4 +1,4 @@
-use super::RobotsMatcher;
+use super::{robots_lines, RobotsMatcher};
 use crate::{
     context::{Context, Fetcher, RequestOptions},
     rules::{
@@ -90,7 +90,7 @@ pub(crate) fn robots_report(context: &Context) -> Value {
         .filter_map(|group| group.delay_line)
         .collect();
     let mut notes = Vec::new();
-    for (index, raw) in body.lines().enumerate() {
+    for (index, raw) in robots_lines(body).enumerate() {
         if index == 1024 || notes.len() == 24 {
             report["notesLimited"] = json!(true);
             break;
@@ -314,6 +314,12 @@ fn probe(
                 .map(|block| block.chars().take(160).collect::<String>()));
             evidence["primaryTextSampleComplete"] = json!(text.complete);
         }
+        evidence["primaryTextState"] = json!(match &text {
+            None => "unavailable",
+            Some(sample) if !sample.complete => "incomplete",
+            Some(sample) if sample.blocks.is_empty() => "empty",
+            Some(_) => "observed",
+        });
         return Probe {
             evidence,
             path: Some(path),
@@ -388,7 +394,7 @@ fn compare_evidence(
         .text
         .as_ref()
         .zip(observed.text.as_ref())
-        .filter(|(a, b)| a.complete && b.complete && !a.blocks.is_empty() && !b.blocks.is_empty());
+        .filter(|(a, b)| a.complete && b.complete);
     let Some((before, after)) = pair else {
         row["primaryTextSimilarity"] = Value::Null;
         row["primaryTextDifference"] = Value::Null;
@@ -463,7 +469,9 @@ pub(crate) fn compare(
         rate_limited |= observed.evidence["state"] == "rate-limited";
         complete &= observed.complete();
         observed_any |= observed.evidence["hops"].as_array().is_some_and(|hops| !hops.is_empty());
-        let mut comparison = json!({"crawler":product,"userAgent":agent,"robots":permission(&policy,url)});
+        let mut comparison = json!({"crawler":product,"userAgent":agent,
+            "userAgentMode": if agent.eq_ignore_ascii_case(product) { "product-token-simulation" } else { "documented-header-simulation" },
+            "robots":permission(&policy,url)});
         compare_evidence(&baseline, &baseline_shingles, &observed, &mut comparison);
         let recommendation = match observed.evidence["state"].as_str() {
             Some("rate-limited") => Some("Review rate limits for this route and crawler identity."),
@@ -584,6 +592,106 @@ mod tests {
             );
             assert!(!policy.is_allowed("https://example.test/other"));
         }
+    }
+
+    #[test]
+    fn equivalent_trailing_wildcards_tie_in_both_matcher_modes() {
+        for records in [
+            "Allow: /guide\nDisallow: /guide**",
+            "Disallow: /guide\nAllow: /guide*",
+        ] {
+            let robots = format!("User-agent: Googlebot\n{records}");
+            for policy in [
+                RobotsMatcher::new(&robots, "Googlebot"),
+                RobotsMatcher::for_product(&robots, "Googlebot"),
+            ] {
+                assert!(policy.is_allowed("https://example.test/guide/"));
+            }
+        }
+    }
+
+    #[test]
+    fn robots_line_endings_preserve_groups_and_evidence_lines() {
+        for ending in ["\n", "\r\n", "\r"] {
+            let body = [
+                "User-agent: *",
+                "Disallow: /",
+                "",
+                "User-agent: Googlebot",
+                "Allow: /",
+                "Noindex: /",
+                "Sitemap: https://example.test/sitemap.xml",
+            ]
+            .join(ending);
+            let mut page = Context::from_html("https://example.test/", "<main>Home</main>");
+            page.robots_response_status = Some(200);
+            page.robots_txt = Some(body.clone());
+            assert!(!RobotsMatcher::new(&body, "OtherBot").is_allowed(page.url.as_str()));
+            let report = robots_report(&page);
+            let google = report["crawlerAccess"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["crawler"] == "Googlebot")
+                .unwrap();
+            assert_eq!(google["page"]["directive"]["line"], 5);
+            assert_eq!(google["page"]["state"], "allowed");
+            assert_eq!(report["notes"][0]["line"], 6);
+            assert_eq!(
+                crate::sitemap::parse_sitemap_declarations(&body),
+                vec!["https://example.test/sitemap.xml"]
+            );
+        }
+    }
+
+    #[test]
+    fn complete_empty_samples_still_support_block_deltas() {
+        let probe = |html| Probe {
+            evidence: json!({}),
+            path: Some(vec![(200, None)]),
+            text: Some(PrimaryText::sample(&scraper::Html::parse_document(html))),
+        };
+        let empty = probe("<main></main>");
+        let text = probe("<main><p>Pickup instructions</p></main>");
+        for (before, after, added, removed) in [
+            (&empty, &text, 1, 0),
+            (&text, &empty, 0, 1),
+            (&empty, &empty, 0, 0),
+        ] {
+            let mut row = json!({});
+            compare_evidence(before, &[], after, &mut row);
+            assert_eq!(row["primaryTextChanges"]["addedBlocks"], added);
+            assert_eq!(row["primaryTextChanges"]["removedBlocks"], removed);
+            assert_eq!(row["primaryTextDifference"], added + removed > 0);
+            assert!(row["primaryTextSimilarity"].is_null());
+        }
+    }
+
+    #[test]
+    fn undocumented_exact_headers_use_labeled_product_tokens() {
+        let mut page = Context::from_html("https://example.test/", "<main>Home</main>");
+        page.robots_response_status = Some(200);
+        page.robots_txt = Some("User-agent: *\nDisallow: /".into());
+        let mut budget = MAX_REQUESTS;
+        let report = compare(
+            &page,
+            &UrlFilter::new(Default::default()).unwrap(),
+            Instant::now() + Duration::from_secs(1),
+            1000,
+            "Sonjoo",
+            &mut budget,
+        );
+        let rows = report["crawlers"].as_array().unwrap();
+        for crawler in ["bingbot", "ClaudeBot"] {
+            let row = rows.iter().find(|row| row["crawler"] == crawler).unwrap();
+            assert_eq!(row["userAgent"], crawler);
+            assert_eq!(row["userAgentMode"], "product-token-simulation");
+        }
+        let google = rows
+            .iter()
+            .find(|row| row["crawler"] == "Googlebot")
+            .unwrap();
+        assert_eq!(google["userAgentMode"], "documented-header-simulation");
     }
 
     #[test]

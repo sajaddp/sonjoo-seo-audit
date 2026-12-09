@@ -904,7 +904,7 @@ fn signals(ctx: &Context) -> Value {
     let mut group_has_directives = false;
     let mut errors = Vec::new();
     let mut unrecognized_keys = Vec::new();
-    for (index, raw) in robots.lines().enumerate() {
+    for (index, raw) in crate::crawler::robots_lines(robots).enumerate() {
         let line = raw
             .split('#')
             .next()
@@ -1094,7 +1094,7 @@ fn license(ctx: &Context) -> Value {
     let mut invalid_urls = Vec::new();
     let mut unavailable = Vec::new();
     let mut broken = Vec::new();
-    for raw in robots.lines() {
+    for raw in crate::crawler::robots_lines(robots) {
         let line = raw.trim();
         let Some(m) = re("(?i)^license:\\s*(.*)$").captures(line) else {
             continue;
