@@ -1,0 +1,46 @@
+name: Lean memory proof
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['proofs/**', '.github/workflows/lean-proof.yml']
+  push:
+    branches: [main]
+    paths: ['proofs/**', '.github/workflows/lean-proof.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+        working-directory: proofs
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Elan
+        run: |
+          curl --fail --silent --show-error --location --retry 3 \
+            https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz \
+            --output "$RUNNER_TEMP/elan.tar.gz"
+          tar -xzf "$RUNNER_TEMP/elan.tar.gz" -C "$RUNNER_TEMP" elan-init
+          "$RUNNER_TEMP/elan-init" -y --no-modify-path --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Check the proof and its axiom report
+        run: |
+          lean --version
+          lean --trust=0 SonjooMemoryBound.lean 2>&1 | tee "$RUNNER_TEMP/lean-proof.log"
+          if ! grep -Eq "^'SonjooMemory\.audit_five_million' (depends on axioms: \[[^]]*\]|does not depend on any axioms)$" "$RUNNER_TEMP/lean-proof.log"; then
+            echo 'Missing axiom report for SonjooMemory.audit_five_million' >&2
+            exit 1
+          fi
+          if grep -qw 'sorryAx' "$RUNNER_TEMP/lean-proof.log"; then
+            echo 'The Lean output contains sorryAx' >&2
+            exit 1
+          fi
