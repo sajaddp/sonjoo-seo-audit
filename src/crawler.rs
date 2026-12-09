@@ -415,7 +415,7 @@ impl RobotsMatcher {
         if self.normalize_paths {
             path = robots_path(&path);
         }
-        let mut best = None;
+        let mut best = None::<(usize, bool)>;
         let mut deciding = None;
         for rule in &self.rules {
             let n = rule.specificity;
