@@ -2146,7 +2146,9 @@ fn robots_file_valid(url: &str, content: &str) -> Value {
                 issues.push(format!("Line {number}: User-agent has no value"));
             }
             "user-agent" if !crate::crawler::valid_robots_product_token(value) => {
-                issues.push(format!("Line {number}: Invalid User-agent product token {value:?}"));
+                issues.push(format!(
+                    "Line {number}: Invalid User-agent product token {value:?}"
+                ));
             }
             "user-agent" => agents.push(value),
             "allow" | "disallow" => {
