@@ -167,7 +167,7 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
     assert_eq!(report["completionState"], "completed");
     assert_eq!(report["coverage"]["attempted"], 10);
     assert_eq!(report["coverage"]["measured"], 10);
-    assert_eq!(report["ruleCoverage"]["selectedRules"], 398);
+    assert_eq!(report["ruleCoverage"]["selectedRules"], 399);
     let categories = report["categoryResults"].as_array().unwrap();
     assert_eq!(categories.len(), 20);
     assert_eq!(
@@ -175,7 +175,7 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
             .iter()
             .map(|cat| cat["results"].as_array().unwrap().len())
             .sum::<usize>(),
-        3_980
+        3_990
     );
     let reliability = &report["scoreReliability"];
     assert_eq!(reliability["crawlScopeLimited"], true);

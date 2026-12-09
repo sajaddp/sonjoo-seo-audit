@@ -43,4 +43,6 @@ Sitemap rules examine URL counts and sizes, duplicate entries within and across 
 
 The audited website's [connection and security rules](../rules/security/) report visible evidence such as HTTPS behavior, TLS certificate and protocol details where available, selected response headers, mixed content, cookie flags and lifetimes, and insecure form targets. The [policy signals category](../rules/legal/) checks for recognizable cookie-consent evidence. Review findings with the relevant security or policy owner; a technical audit does not establish security assurance or legal compliance.
 
+The [security.txt check](../rules/security/#security-security-txt) inspects the disclosure file at `/.well-known/security.txt` once per observed HTTPS origin within the audit's network policies. It reports missing, invalid, expired, and inaccessible files separately. The finding is advisory and has no effect on scores or audit gates. [RFC 9116](https://www.rfc-editor.org/rfc/rfc9116)
+
 To interpret per-page and crawl-level findings, see [reports and coverage](../../guides/reports-and-coverage/). For initial setup, see [your first audit](../../start/first-audit/).

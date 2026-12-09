@@ -419,7 +419,7 @@ pub(super) fn assess(kind: Kind, row: &Value, scope: Scope) -> Observation {
         MetadataMultiplicity => observed(),
         BaseUrl if count(details, "count") == Some(0) => NotApplicable,
         BaseUrl => minor(),
-        RequestDelivery if count(details, "failedCount") == Some(0) => PASS,
+        RequestDelivery if status == "pass" && count(details, "failedCount") == Some(0) => PASS,
         RequestDelivery
             if details["failures"].as_array().is_some_and(|failures| {
                 failures.iter().filter_map(Value::as_str).any(|failure| {

@@ -667,8 +667,9 @@ fn validate_input(input: &Input, mode: Mode, assets: &mut HashSet<String>) -> Re
         "network cases must collect inputs from routes"
     );
     ensure!(
-        input.tls.is_none() || (input.www_routes.is_empty() && mode == Mode::Http),
-        "TLS fixture profiles require one HTTP audit origin"
+        input.tls.is_none()
+            || (input.www_routes.is_empty() && matches!(mode, Mode::Http | Mode::Crawl)),
+        "TLS fixture profiles require one network audit origin"
     );
     if input.tls.is_some() {
         for file in [

@@ -52,6 +52,25 @@ class Site(http.server.BaseHTTPRequestHandler):
         elif self.path=='/style.css':content_type='text/css';body=b'body {font:16px sans-serif;background:white;color:#222;} .never-matched { color:red; padding:99px; }'
         elif self.path=='/pixel.png':content_type='image/png';body=IMAGE
         elif self.path=='/diagnostics':body=b'<!doctype html><html lang="en"><head><title>Rendered diagnostic fixture</title><link rel="stylesheet" href="/style.css"></head><body><main><h1>Diagnostic fixture</h1><img src="/missing.png" alt="Missing image"><script src="/resource-redirect.js"></script></main></body></html>'
+        elif self.path == '/render-controls':
+            body = b'''<!doctype html><html lang="en"><head><title>Controlled capture</title></head>
+              <body><main id="content">Starting</main>
+              <img src="/profile-blocked-image" alt="Fixture image" onerror="throw new Error('fixture image load error')">
+              <script src="/profile-missing.js"></script>
+              <script>addEventListener('load', () => setTimeout(async () => {
+                const content = document.querySelector('#content');
+                const response = await fetch('/profile-data');
+                content.textContent = await response.text();
+                await fetch('/profile-failed');
+                content.dataset.ready = 'true';
+                setTimeout(() => { content.dataset.settled = 'true'; }, 40);
+              }, 80));</script></body></html>'''
+        elif self.path == '/profile-data':
+            content_type = 'text/plain; charset=utf-8'
+            body = b'Asynchronous content received'
+        elif self.path == '/profile-blocked-image':
+            content_type = 'image/png'
+            body = IMAGE
         elif self.path=='/resource-redirect.js':status=302;content_type='application/javascript';body=b''
         elif self.path=='/resource-final.js':content_type='application/javascript';body=b'console.error("resource says",42,true,null,undefined,{a:1},[1,,3],1n,-0,NaN,Infinity);throw new TypeError("fixture boom");'
         elif self.path=='/hits':content_type='application/json';body=json.dumps(Site.hits).encode()

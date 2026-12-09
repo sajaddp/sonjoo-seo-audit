@@ -361,6 +361,13 @@ fn validate_type(
 pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) -> ValidationResult {
     let mut errors = crate::custom::custom_config_problems(&config["custom"]);
     let mut warnings = vec![];
+    if let Err(error) = crate::browser::RenderingProfile::from_config(config) {
+        errors.push(issue(
+            "crawler.rendering",
+            format!("Invalid crawler.rendering: {error}"),
+            None,
+        ));
+    }
     if let Some(depth) = get_value(config, "crawler.max_depth").filter(|depth| !depth.is_null()) {
         let maximum = crate::crawler::MAX_CRAWL_PAGES;
         if depth.as_u64().is_none_or(|depth| depth > maximum as u64) {
@@ -554,6 +561,15 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
                             "fail_ci must be true or false",
                             Some(setting.clone()),
                         ));
+                    } else if key == "fail_ci"
+                        && setting == true
+                        && id == crate::rules::security_txt::ID
+                    {
+                        errors.push(issue(
+                            format!("{path}.fail_ci"),
+                            "security.txt is evidence-only and cannot be required as an audit gate",
+                            Some(setting.clone()),
+                        ));
                     }
                 }
             }
@@ -740,7 +756,9 @@ pub fn gated_rule_ids(overrides: &Value) -> Vec<String> {
         .map(|overrides| {
             overrides
                 .iter()
-                .filter(|(_, entry)| entry["fail_ci"] == true)
+                .filter(|(id, entry)| {
+                    id.as_str() != crate::rules::security_txt::ID && entry["fail_ci"] == true
+                })
                 .map(|(id, _)| id.clone())
                 .collect()
         })
@@ -1041,14 +1059,18 @@ impl GateFindings {
         rule.first_message
             .get_or_insert_with(|| row["message"].clone());
         let out_of_scope = row["scoringRole"] == "not-applicable";
+        let unresolved_attribution = row["ruleId"] == "js-console-errors"
+            && row["details"]["attribution"] == "unresolved-with-resource-blocking";
         let unmeasured = row["status"] == "not-measured"
             || out_of_scope
+            || unresolved_attribution
             || (row.get("scoringRole").is_none()
                 && row["advisory"] != true
                 && row["weight"].as_f64() == Some(0.));
         let reason = row["reason"]
             .as_str()
-            .or(out_of_scope.then_some("not-applicable"));
+            .or(out_of_scope.then_some("not-applicable"))
+            .or(unresolved_attribution.then_some("could-not-verify"));
         rule.has_measured_or_reason |= !unmeasured || reason.is_some();
         if unmeasured
             && rule.blind_message.is_none()
@@ -1269,6 +1291,52 @@ mod tests {
         let gate = result_gate(&result, &settings, None, None);
         assert_eq!(gate["exitCode"], 1);
         assert_eq!(gate["scoreGateApplied"], false);
+    }
+
+    #[test]
+    fn security_txt_cannot_be_a_required_rule() {
+        let mut settings = default_config();
+        let id = crate::rules::security_txt::ID;
+        settings["rules"]["override"][id] = json!({"fail_ci":true});
+        assert!(!check_run_config(&settings, &[]).valid);
+        assert!(gated_rule_ids(&settings["rules"]["override"]).is_empty());
+    }
+
+    #[test]
+    fn required_rendering_rule_separates_unresolved_attribution_from_failure() {
+        let config = json!({"rules":{"override":{"js-console-errors":{"fail_ci":true}}}});
+        let mut result = json!({"categoryResults":[{"results":[
+            {"ruleId":"js-console-errors","status":"fail","scoringRole":"unmeasured",
+                "message":"Observed an error with intentional resource blocking","details":{
+                    "pageUrl":"https://example.test/blocked",
+                    "attribution":"unresolved-with-resource-blocking",
+                    "pageErrors":["Observed exception"]
+                }},
+            {"ruleId":"js-console-errors","status":"pass","scoringRole":"measured"}
+        ]}]});
+        let gate = result_gate(&result, &config, Some(0.), None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["failedCiRules"], json!([]));
+        assert_eq!(
+            gate["unevaluated"],
+            json!([{"ruleId":"js-console-errors",
+                "reason":"Observed an error with intentional resource blocking"}])
+        );
+
+        result["categoryResults"][0]["results"]
+            .as_array_mut()
+            .unwrap()
+            .push(
+                json!({"ruleId":"js-console-errors","status":"fail","scoringRole":"measured",
+                "details":{"pageUrl":"https://example.test/verified"}}),
+            );
+        let gate = result_gate(&result, &config, Some(0.), None);
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(
+            gate["failedCiRules"],
+            json!([{"ruleId":"js-console-errors","pages":["https://example.test/verified"]}])
+        );
+        assert_eq!(gate["unevaluated"], json!([]));
     }
 
     #[test]

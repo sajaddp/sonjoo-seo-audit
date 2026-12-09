@@ -2758,6 +2758,19 @@ fn vitals(c: &Context) -> Vec<Value> {
         let metric = key.to_uppercase();
         let val = c.cwv.as_ref().and_then(|c| c[key].as_f64());
         let Some(value) = val else {
+            if let Some(profile) = c
+                .render_diagnostics
+                .as_ref()
+                .and_then(|diagnostics| diagnostics.get("renderingProfile"))
+            {
+                r.push(not_measured(
+                    id,
+                    format!("{label} was not measured under the configured Chromium profile"),
+                    json!({"metric":metric,"renderingProfile":profile}),
+                    "could-not-verify",
+                ));
+                continue;
+            }
             r.push(if key=="inp"{not_measured(id,"INP not measured - it requires real user interaction, which an automated crawl does not perform. Use field data (CrUX or RUM) for INP, or --simulate-interaction for an indicative lab value.",json!({"metric":"INP","reason":"INP requires user interaction and cannot be measured in a lab crawl"}),"could-not-verify")}else{not_measured(id,format!("Could not measure {label}"),json!({"metric":metric,"reason":"Metric not available"}),"could-not-verify")});
             continue;
         };

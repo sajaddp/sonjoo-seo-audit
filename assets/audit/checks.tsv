@@ -142,6 +142,7 @@ security-trusted-types	security	-
 security-sri	security	-
 security-obfuscated-script	security	-
 security-brand-impersonation	security	-
+security-security-txt	security	A
 schema-present	schema	-
 schema-valid	schema	-
 schema-type	schema	-

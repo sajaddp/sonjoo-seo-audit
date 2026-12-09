@@ -77,6 +77,12 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
                         "Structured data presence".to_owned(),
                         "Check whether the page includes JSON-LD, Microdata, or RDFa.".to_owned(),
                     )
+                } else if id == rules::security_txt::ID {
+                    (
+                        "Security.txt".to_owned(),
+                        "Observe RFC 9116 disclosure file evidence for the audited origin."
+                            .to_owned(),
+                    )
                 } else {
                     let name = readable_key(key);
                     let description =
@@ -361,6 +367,7 @@ fn run_rules(
     ctx: &Context,
     opts: &AuditOptions,
     active_rules: &[&'static RuleDefinition],
+    mut security_txt: Option<Value>,
     cli_progress: bool,
     last_category_update: &mut Option<std::time::Instant>,
     progress: &mut dyn FnMut(Value),
@@ -409,6 +416,11 @@ fn run_rules(
                 );
             }
         }
+        if id == "security" {
+            if let Some(result) = security_txt.take() {
+                raw.insert(rules::security_txt::ID, result);
+            }
+        }
         if let Some(bodies) = &ctx.crawl_bodies {
             bodies.check()?;
         }
@@ -417,6 +429,17 @@ fn run_rules(
         for rule in &selected_rules {
             let rule_id = rule.id;
             let mut row = if rule.requires_render && ctx.rendered_html.is_none() {
+                let details = if opts.measure_cwv
+                    && matches!(
+                        rule_id,
+                        "js-rendered-content" | "js-console-errors" | "js-failed-requests"
+                    ) {
+                    raw.remove(rule_id)
+                        .and_then(|mut result| result.as_object_mut()?.remove("details"))
+                        .unwrap_or(Value::Null)
+                } else {
+                    Value::Null
+                };
                 rules::not_measured(
                     rule_id,
                     if opts.measure_cwv {
@@ -424,7 +447,7 @@ fn run_rules(
                     } else {
                         "Needs a browser render: rerun with --render"
                     },
-                    json!({"pageUrl":ctx.url.as_str()}),
+                    details,
                     if opts.measure_cwv {
                         "could-not-verify"
                     } else {
@@ -683,13 +706,13 @@ mod tests {
     #[test]
     fn weights_and_registry_unique() {
         let rs = registry();
-        assert_eq!(rs.len(), 398);
+        assert_eq!(rs.len(), 399);
         assert_eq!(
             rs.iter()
                 .map(|r| r["id"].as_str().unwrap())
                 .collect::<HashSet<_>>()
                 .len(),
-            398
+            399
         );
         let evidence_rules = rs
             .iter()

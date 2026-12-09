@@ -113,6 +113,8 @@ Create a profile with `url` and `name`. Set `isDefault: true` to use it automati
 
 Store extraction definitions in `config.custom.extract`. Definitions use the same fields as [project configuration](../../features/ai-search-extraction/#configure-extraction-and-search-in-the-cli). Profiles evaluate the original `selector` format as a bounded CSS rule, using the same evaluator as preview. An explicit empty array clears inherited extraction rules.
 
+Use `config.crawler.rendering` for [bounded Chromium capture controls](../../cli/configuration/#look-up-crawler-link-and-output-settings). The same object is accepted on a run request.
+
 In `POST /api/runs`, set a top-level `profileId` to select a named profile, or `useSiteProfile: false` to opt out. Without either field, the server uses the default matching the target origin. One-off configuration goes in top-level `config`, and run options may be flat or nested under `options`. A `sourceAuditId` selects the immutable options and configuration from a saved audit of the same website. Saved dashboard reports expose these values as `audit.run.effectiveOptions` and `audit.run.effectiveConfig`.
 
 Schedule create and update requests accept `profileMode: "default"`, `"named"` or `"frozen"`. Supply `profileId` in named mode. Linked profiles resolve on each due run. Frozen schedules reuse captured settings from their source report. [Crawl profiles and scheduling guide](../../features/history-scheduling/#save-crawl-profiles-for-a-site)

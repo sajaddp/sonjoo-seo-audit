@@ -652,6 +652,7 @@ fn restore_context(
     );
     context.url_filter_options = filter.clone();
     context.cwv = page.get("cwv").cloned();
+    context.render_diagnostics = page.get("renderDiagnostics").cloned();
     if discover_javascript {
         context.crawl_rendered_links = page
             .get("crawlRenderedLinks")
@@ -853,11 +854,12 @@ struct RobotsResource {
     status: Option<u16>,
 }
 
-fn load_robots(fetcher: &Fetcher, start: &Url, timeout_ms: u64) -> Result<RobotsResource> {
+fn load_robots(fetcher: &Fetcher, start: &Url, options: &CrawlOptions) -> Result<RobotsResource> {
     match fetcher.request(
         start.join("/robots.txt")?.as_str(),
         RequestOptions {
-            timeout_ms: Some(timeout_ms),
+            timeout_ms: Some(options.timeout_ms),
+            abandon_deadline: options.deadline,
             retry_rate_limits: false,
             scheduled: false,
             ..Default::default()
@@ -1149,7 +1151,7 @@ fn crawl_internal(
     let mut hostname = effective_start.host_str().unwrap().to_owned();
     let mut robots_resource =
         if options.respect_robots || options.collect_sitemap || discover_sitemaps {
-            load_robots(&fetcher, &effective_start, options.timeout_ms)?
+            load_robots(&fetcher, &effective_start, options)?
         } else {
             RobotsResource::default()
         };
@@ -1352,7 +1354,7 @@ fn crawl_internal(
                     let resource = if parsed.origin() == effective_start.origin() {
                         robots_resource.clone()
                     } else {
-                        load_robots(&fetcher, &parsed, options.timeout_ms)?
+                        load_robots(&fetcher, &parsed, options)?
                     };
                     let matcher = RobotsMatcher::new(
                         resource.body.as_deref().unwrap_or(""),
@@ -1579,13 +1581,29 @@ fn crawl_internal(
                         }
                         Ok(Some(_)) => {
                             let _ = worker_tx.send(Event::Started(url.clone()));
-                            let fetched = worker_fetcher.fetch_page(&url, timeout);
+                            let fetched =
+                                worker_fetcher.fetch_page_with_deadline(&url, timeout, deadline);
+                            if deadline.is_some()
+                                && fetched
+                                    .as_ref()
+                                    .is_err_and(|error| error.to_string().starts_with("abandoned:"))
+                            {
+                                let _ = worker_tx.send(Event::Deadline(url));
+                                return;
+                            }
                             let rendered = fetched
                                 .as_ref()
                                 .ok()
                                 .filter(|p| !matches!(p.status, 429 | 503))
                                 .and_then(|page| {
                                     renderer.map(|render| {
+                                        let expired = || deadline.is_some_and(|end| Instant::now() >= end);
+                                        let timeout_error = || Err(anyhow!(
+                                                "timeout: Crawl collection budget expired before rendering"
+                                            ));
+                                        if expired() {
+                                            return Box::new(timeout_error());
+                                        }
                                         let mut render_fetcher = worker_fetcher.clone();
                                         if let Some(mut policy) = navigation {
                                             let initial = url.clone();
@@ -1611,7 +1629,7 @@ fn crawl_internal(
                                                     let resource = match load_robots(
                                                         &worker_fetcher,
                                                         &page.url,
-                                                        timeout,
+                                                        options,
                                                     ) {
                                                         Ok(resource) => resource,
                                                         Err(error) => return Box::new(Err(error)),
@@ -1632,7 +1650,11 @@ fn crawl_internal(
                                                 },
                                             );
                                         }
-                                        Box::new(render(&url, &render_fetcher))
+                                        Box::new(if expired() {
+                                            timeout_error()
+                                        } else {
+                                            render(&url, &render_fetcher)
+                                        })
                                     })
                                 });
                             let _ =
@@ -1809,11 +1831,8 @@ fn crawl_internal(
                                         || discover_sitemaps)
                                         && !cancel.load(Ordering::Relaxed)
                                     {
-                                        robots_resource = load_robots(
-                                            &fetcher,
-                                            &effective_start,
-                                            options.timeout_ms,
-                                        )?;
+                                        robots_resource =
+                                            load_robots(&fetcher, &effective_start, options)?;
                                         robots = options.respect_robots.then(|| {
                                             RobotsMatcher::new(
                                                 robots_resource.body.as_deref().unwrap_or(""),
@@ -1835,15 +1854,21 @@ fn crawl_internal(
                             let mut context = Context::from_page(page, fetcher.clone());
                             context.url_filter_options = options.filter.clone();
                             if let Some(rendered) = rendered {
-                                if let Ok(render) = *rendered {
-                                    let rendered_ok = (200..300).contains(&render.status_code);
-                                    context.apply_browser_result(render);
-                                    if discover_javascript && rendered_ok {
-                                        context.crawl_rendered_links = rendered_links(
-                                            &context,
-                                            &filter,
-                                            &effective_start.origin(),
-                                        );
+                                match *rendered {
+                                    Ok(render) => {
+                                        let rendered_ok = (200..300).contains(&render.status_code);
+                                        context.apply_browser_result(render);
+                                        if discover_javascript && rendered_ok {
+                                            context.crawl_rendered_links = rendered_links(
+                                                &context,
+                                                &filter,
+                                                &effective_start.origin(),
+                                            );
+                                        }
+                                    }
+                                    Err(error) => {
+                                        context.render_diagnostics =
+                                            Some(crate::browser::failure_diagnostics(error));
                                     }
                                 }
                             }
@@ -2002,13 +2027,17 @@ fn crawl_internal(
         && measured_pages > 0
         && (options.collect_sitemap || discover_sitemaps))
         .then(|| Arc::new(sitemap::share_inventory(inventory.clone())));
+    let origin = effective_start.origin();
     for context in &mut pages {
-        let policy = if list && context.url.origin() != effective_start.origin() {
+        let document_origin = context.document_url().origin();
+        let policy = if document_origin == origin {
+            Some(&robots_resource)
+        } else if list {
             list_policies
-                .get(&context.url.origin().ascii_serialization())
+                .get(&document_origin.ascii_serialization())
                 .map(|(resource, _)| resource)
         } else {
-            Some(&robots_resource)
+            None
         };
         context.robots_txt = policy.and_then(|p| p.body.clone());
         context.robots_response_status = policy.and_then(|p| p.status);
@@ -2020,7 +2049,6 @@ fn crawl_internal(
         }
     }
     let snapshot_pages = if let Some(spool) = spool {
-        let origin = effective_start.origin();
         let entry_robots = robots_resource.body.as_deref().map(Arc::from);
         let list_robots: HashMap<_, _> = list_policies
             .iter()
@@ -2032,19 +2060,24 @@ fn crawl_internal(
             })
             .collect();
         for page in spool.entries_mut() {
-            let own_origin = !list || page.url.origin() == origin;
-            let (body, status) = if own_origin {
+            let document_origin = page.document_origin();
+            let (body, status) = if document_origin == origin {
                 (entry_robots.clone(), robots_resource.status)
-            } else {
+            } else if list {
                 list_robots
-                    .get(page.url.origin().ascii_serialization().as_str())
+                    .get(document_origin.ascii_serialization().as_str())
                     .cloned()
                     .unwrap_or_default()
+            } else {
+                (None, None)
             };
             page.set_crawl_metadata(
                 body,
                 status,
-                shared_inventory.as_ref().filter(|_| own_origin).cloned(),
+                shared_inventory
+                    .as_ref()
+                    .filter(|_| !list || page.url.origin() == origin)
+                    .cloned(),
             );
         }
         spool
@@ -2194,6 +2227,12 @@ fn snapshot_page_with_html(context: &Context, depth: usize, html: Value) -> Valu
     }
     if let Some(cwv) = &context.cwv {
         page["cwv"] = cwv.clone();
+    }
+    if let Some(diagnostics) = &context.render_diagnostics {
+        if diagnostics.get("renderingProfile").is_some() || diagnostics.get("renderError").is_some()
+        {
+            page["renderDiagnostics"] = diagnostics.clone();
+        }
     }
     if let Some(links) = &context.crawl_rendered_links {
         page["crawlRenderedLinks"] = json!(links);

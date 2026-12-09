@@ -3189,6 +3189,21 @@ fn redirects(c: &Context, o: &mut Vec<Value>) {
                 .count());
         }
         if bad.is_empty() {
+            if let Some(count) = c
+                .render_diagnostics
+                .as_ref()
+                .and_then(|diagnostics| diagnostics["blockedRequestCount"].as_u64())
+                .filter(|&count| count > 0)
+            {
+                d["blockedRequestCount"] = json!(count);
+                o.push(not_measured(
+                    id,
+                    "No resource redirect defect was observed among resources allowed by the rendering profile",
+                    d,
+                    "could-not-verify",
+                ));
+                continue;
+            }
             o.push(pass(
                 id,
                 match id {

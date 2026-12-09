@@ -4,7 +4,7 @@ Sonjoo scores observed technical SEO, delivery, usability, accessibility and saf
 
 ## Model 11
 
-The [rule evidence matrix](SCORING_RULE_EVIDENCE.md) defines the scoring role, prerequisite evidence and overlap policy for all 398 rules. The importance scale is 10 for critical conditions, 7 for high-impact requirements, 3 for meaningful practices and 1 for limited-impact conditions. Weight 0 preserves observations without assigning points. Verified diagnostic findings can still be urgent repairs. An unused optional feature is outside the population of its conditional checks. Arbitrary content lengths and short functional pages carry no penalty by themselves. [Descriptive titles](https://developers.google.com/search/docs/appearance/title-link) · [Structured data guidelines](https://developers.google.com/search/docs/appearance/structured-data/sd-policies)
+The [rule evidence matrix](SCORING_RULE_EVIDENCE.md) defines the scoring role, prerequisite evidence and overlap policy for all 399 rules. The importance scale is 10 for critical conditions, 7 for high-impact requirements, 3 for meaningful practices and 1 for limited-impact conditions. Weight 0 preserves observations without assigning points. Verified diagnostic findings can still be urgent repairs. An unused optional feature is outside the population of its conditional checks. Arbitrary content lengths and short functional pages carry no penalty by themselves. [Descriptive titles](https://developers.google.com/search/docs/appearance/title-link) · [Structured data guidelines](https://developers.google.com/search/docs/appearance/structured-data/sd-policies)
 
 | Category | Weight | Category | Weight |
 | --- | ---: | --- | ---: |

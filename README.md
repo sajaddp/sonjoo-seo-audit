@@ -21,7 +21,7 @@ Open Sonjoo's [reproducible sample crawl](docs/examples/README.md). In this four
 
 After making the change, run scoped validation. A successful recheck gives you evidence that the finding was resolved, rather than asking you to infer success from a higher score.
 
-That is the Sonjoo workflow: **discover, prioritize, repair, and verify.** Keep audit data local, inspect the evidence yourself, and work with the tools you already use. Explore the [rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/), [scoring methodology](docs/SCORING.md), and [published benchmarks](docs/benchmark-results/current.md) to see how the tool works and what its measurements establish.
+That is the Sonjoo workflow: **discover, prioritize, repair, and verify.** Keep audit data local, inspect the evidence yourself, and work with the tools you already use. Read the [audit and validation methodology](docs/METHODOLOGY.md) to see how Sonjoo collects evidence and verifies its findings. Explore the [rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/), [scoring methodology](docs/SCORING.md), and [published benchmarks](docs/benchmark-results/current.md) for the details.
 
 ## Quick start
 

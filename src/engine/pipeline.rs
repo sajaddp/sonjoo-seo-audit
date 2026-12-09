@@ -50,6 +50,10 @@ pub(crate) struct SpoolPage {
 }
 
 impl SpoolPage {
+    pub(crate) fn document_origin(&self) -> url::Origin {
+        crate::context::final_response_url(&self.url, &self.redirect_chain).origin()
+    }
+
     pub(crate) fn fetcher(&self) -> &Fetcher {
         &self.fetcher
     }

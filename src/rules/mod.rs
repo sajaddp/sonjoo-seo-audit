@@ -3,6 +3,7 @@ pub mod group1;
 pub mod group2;
 pub mod group3;
 pub mod group4;
+pub(crate) mod security_txt;
 /// Reuse rule expressions across pages with a bounded, process-wide cache.
 pub(crate) fn compiled_regex(pattern: &str) -> regex::Regex {
     use std::{

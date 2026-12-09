@@ -90,6 +90,18 @@ Run `sonjoo config show --json` from an empty project with an empty `SONJOO_HOME
 
 See [crawl path and query rules](../../features/crawling/#control-link-discovery-and-url-scope) for examples.
 
+For a custom Chromium capture, configure only the controls you need. Omitting `crawler.rendering` keeps the standard profile.
+
+~~~toml
+[crawler.rendering]
+timeout_ms = 10000
+ready_selector = "main[data-loaded]"
+settle_ms = 200
+block_resources = ["media"]
+~~~
+
+`timeout_ms` accepts 1,000–300,000 ms and cannot extend the existing rendering deadline. `ready_selector` waits for a CSS selector to match. `settle_ms` accepts 0–5,000 ms and replaces the normal post-readiness settling strategy when set. `block_resources` accepts `image`, `font`, `media`, `stylesheet`, `script`, `fetch`, and `xhr`. These settings also apply when passed through a supported API or site profile.
+
 ## Select and configure audit rules
 
 All rules are selected by default (`rules.enable = ["*"]`). [Scoring eligibility](../../guides/scoring-methodology/) depends on the rule and the available evidence. Narrow `rules.enable` or `rules.disable` using rule IDs or patterns such as `links-*`. Disable takes precedence. Under `[rules.override]`, set a rule's `priority` to `high`, `normal`, `low`, or `ignore` for reporting, or set `fail_ci = true` for a required result. Priority does not change a rule's measured outcome or score.

@@ -478,7 +478,7 @@ fn well_formed_bcp47(tag: &str) -> bool {
     re(r"^(?:x(?:-[a-z0-9]{1,8})+|art-lojban|cel-gaulish|en-gb-oed|i-(?:ami|bnn|default|enochian|hak|klingon|lux|mingo|navajo|pwn|tao|tay|tsu)|no-(?:bok|nyn)|sgn-(?:be-fr|be-nl|ch-de)|zh-(?:guoyu|hakka|min(?:-nan)?|xiang))$").is_match(tag)
 }
 
-fn language_tag(s: &str, hreflang: bool) -> bool {
+pub(super) fn language_tag(s: &str, hreflang: bool) -> bool {
     let s = s.to_ascii_lowercase();
     if hreflang && s == "x-default" {
         return true;
@@ -1277,17 +1277,27 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
     }
 }
 
-fn js_field(c: &Context, selector: &str, attribute: &str) -> String {
+fn js_field(document: &Html, selector: &str, attribute: &str) -> String {
     if selector == "title" {
-        c.document_title().unwrap_or_default()
-    } else if attribute.is_empty() {
-        c.text(selector)
-    } else {
-        c.attr(selector, attribute)
-            .unwrap_or_default()
-            .trim()
-            .to_owned()
+        return crate::context::document_title(document).unwrap_or_default();
     }
+    let selector = Selector::parse(selector).expect("static selector");
+    document
+        .select(&selector)
+        .next()
+        .map(|element| {
+            if attribute.is_empty() {
+                text(element)
+            } else {
+                element
+                    .value()
+                    .attr(attribute)
+                    .unwrap_or("")
+                    .trim()
+                    .to_owned()
+            }
+        })
+        .unwrap_or_default()
 }
 
 pub(crate) fn dom_robots_directives(doc: &Html) -> [bool; 2] {
@@ -1307,11 +1317,262 @@ pub(crate) fn dom_robots_directives(doc: &Html) -> [bool; 2] {
     [noindex, nofollow]
 }
 
-fn javascript(c: &Context, out: &mut Vec<Value>) {
-    let rendered = c
-        .rendered_html
+struct PrimaryText {
+    blocks: Vec<String>,
+    complete: bool,
+}
+
+impl PrimaryText {
+    fn sample(document: &Html) -> Self {
+        const MAX_BYTES: usize = 128 * 1024;
+        const MAX_BLOCKS: usize = 512;
+        let mut blocks = Vec::new();
+        let mut block = String::new();
+        let mut pending_space = false;
+        let mut bytes = 0;
+        let complete = Context::visit_primary_text(document, |fragment| {
+            let Some(fragment) = fragment else {
+                if !block.is_empty() {
+                    blocks.push(std::mem::take(&mut block));
+                }
+                pending_space = false;
+                return true;
+            };
+            for character in fragment.chars() {
+                if character.is_whitespace() {
+                    pending_space = !block.is_empty();
+                    continue;
+                }
+                bytes += character.len_utf8() + usize::from(pending_space);
+                if blocks.len() == MAX_BLOCKS || bytes > MAX_BYTES {
+                    return false;
+                }
+                if pending_space {
+                    block.push(' ');
+                    pending_space = false;
+                }
+                block.push(character);
+            }
+            true
+        });
+        if !block.is_empty() {
+            blocks.push(block);
+        }
+        Self { blocks, complete }
+    }
+
+    fn len_utf16(&self) -> usize {
+        self.blocks.iter().map(|block| len(block)).sum::<usize>()
+            + self.blocks.len().saturating_sub(1)
+    }
+
+    fn bytes(&self) -> impl Iterator<Item = u8> + '_ {
+        self.blocks
+            .iter()
+            .flat_map(|block| block.bytes().chain(*b" "))
+    }
+}
+
+fn changed_blocks(source: &PrimaryText, other: &PrimaryText) -> (usize, Vec<String>) {
+    let mut available = HashMap::<&str, usize>::new();
+    for block in &other.blocks {
+        *available.entry(block).or_default() += 1;
+    }
+    let mut added = 0;
+    let mut examples = Vec::new();
+    for block in &source.blocks {
+        if let Some(count) = available
+            .get_mut(block.as_str())
+            .filter(|count| **count > 0)
+        {
+            *count -= 1;
+        } else {
+            added += 1;
+            if examples.len() < 5 {
+                examples.push(block.chars().take(160).collect());
+            }
+        }
+    }
+    (added, examples)
+}
+
+fn incomplete_capture(diagnostics: &Value) -> bool {
+    diagnostics["renderError"].is_string()
+        || matches!(
+            diagnostics["captureState"].as_str(),
+            Some("timeout" | "incomplete")
+        )
+}
+
+fn content_provenance(
+    c: &Context,
+    raw_url: &url::Url,
+    rendered_url: Option<&url::Url>,
+    rendered: Option<&Html>,
+    out: &mut Vec<Value>,
+) {
+    const CONTENT: &str = "js-rendered-content";
+    const SSR: &str = "js-ssr-check";
+    static BUSY: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+        Selector::parse(
+            "body[aria-busy=true i],main[aria-busy=true i],[role=main][aria-busy=true i]",
+        )
+        .expect("static selector")
+    });
+    let raw = PrimaryText::sample(&c.document);
+    let raw_length = raw.len_utf16();
+    let raw_busy = c.document.select(&BUSY).next().is_some();
+    let mut initial = json!({
+        "bodyTextLength":raw_length,"documentUrl":raw_url,"frame":"top",
+        "sourceTextPresent":raw_length != 0,"sourceSampleComplete":raw.complete,
+        "sourceBusy":raw_busy
+    });
+    let unavailable = |details: Value| {
+        nm(
+            SSR,
+            "The available evidence does not establish how the page was generated",
+            details,
+            "could-not-verify",
+        )
+    };
+    let diagnostics = c
+        .render_diagnostics
         .as_ref()
-        .map(|html| Context::from_html(c.url.as_str(), html));
+        .filter(|value| !value.is_null());
+    let Some((rendered, rendered_url)) = rendered.zip(rendered_url) else {
+        if let Some(diagnostics) = diagnostics {
+            let mut details = json!({"rawDocumentUrl":raw_url,"renderedDocumentUrl":diagnostics["documentUrl"],
+                "captureState":diagnostics["captureState"],"renderError":diagnostics["renderError"],
+                "documentStatus":diagnostics["documentStatus"]});
+            if let Some(frames) = diagnostics.get("frameEvidence") {
+                details["frameEvidence"] = frames.clone();
+            }
+            out.push(nm(
+                CONTENT,
+                "A comparable Chromium document was not captured",
+                details,
+                "could-not-verify",
+            ));
+        } else {
+            out.push(nm(
+                CONTENT,
+                "Rendered DOM not available - run with --cwv to enable JavaScript rendering checks",
+                Value::Null,
+                "",
+            ));
+        }
+        out.push(unavailable(initial));
+        return;
+    };
+    let after = PrimaryText::sample(rendered);
+    let after_length = after.len_utf16();
+    let rendered_busy = rendered.select(&BUSY).next().is_some();
+    let same_text = raw.bytes().eq(after.bytes());
+    let ((added, added_examples), (removed, removed_examples)) = if same_text {
+        ((0, Vec::new()), (0, Vec::new()))
+    } else {
+        (changed_blocks(&after, &raw), changed_blocks(&raw, &after))
+    };
+    let reordered = !same_text && added == 0 && removed == 0;
+    let ready = diagnostics.is_some_and(|d| d["readinessObserved"] == true);
+    let mut details = json!({
+        "rawContentLength":raw_length,"renderedContentLength":after_length,
+        "ratio": if raw_length == 0 { "N/A".into() } else { format!("{:.2}", after_length as f64 / raw_length as f64) },
+        "rawDocumentUrl":raw_url,"renderedDocumentUrl":rendered_url,"frame":"top",
+        "rawSampleComplete":raw.complete,"renderedSampleComplete":after.complete,
+        "rawBusy":raw_busy,"renderedBusy":rendered_busy,
+        "samplesEqual":same_text,"blocksReordered":reordered,"readinessObserved":ready,
+        "addedBlocks":added,"removedBlocks":removed,
+        "addedExamples":added_examples,"removedExamples":removed_examples,
+    });
+    if let Some(diagnostics) = diagnostics {
+        for field in [
+            "frameEvidence",
+            "renderingProfile",
+            "renderError",
+            "captureState",
+        ] {
+            if let Some(value) = diagnostics.get(field) {
+                details[field] = value.clone();
+            }
+        }
+    }
+    if added > 0 || removed > 0 {
+        let api_responses: Vec<_> = c
+            .assets
+            .iter()
+            .flatten()
+            .filter(|asset| matches!(asset["resourceType"].as_str(), Some("fetch" | "xhr")))
+            .take(5)
+            .map(|asset| json!({"url":asset["url"],"statusCode":asset["statusCode"]}))
+            .collect();
+        if !api_responses.is_empty() {
+            details["observedApiResponses"] = json!(api_responses);
+        }
+    }
+    let incomplete = !raw.complete
+        || !after.complete
+        || rendered_busy
+        || diagnostics.is_some_and(|d| {
+            incomplete_capture(d) || d["blockedRequestCount"].as_u64().unwrap_or(0) > 0
+        });
+    let comparable_text = !incomplete && (raw_length != 0 || after_length != 0);
+    out.push(if !comparable_text {
+        nm(
+            CONTENT,
+            if incomplete {
+                "The primary text comparison is incomplete"
+            } else {
+                "Neither top-level document supplied primary text to compare"
+            },
+            details,
+            "could-not-verify",
+        )
+    } else if !same_text {
+        let mut result = warn(
+            CONTENT,
+            if reordered {
+                "The rendered document reordered the sampled primary text blocks".into()
+            } else {
+                format!(
+                    "The rendered document added {added} and removed {removed} primary text block(s)"
+                )
+            },
+            details,
+        );
+        result["advisory"] = json!(true);
+        result
+    } else if ready {
+        pass(
+            CONTENT,
+            "The primary text samples match after the configured readiness condition was observed",
+            details,
+        )
+    } else {
+        nm(
+            CONTENT,
+            "The primary text samples match, but readiness was not established",
+            details,
+            "could-not-verify",
+        )
+    });
+    initial["renderedDocumentUrl"] = json!(rendered_url);
+    out.push(unavailable(initial));
+}
+
+fn javascript(c: &Context, out: &mut Vec<Value>) {
+    let raw_url = c.document_url();
+    let rendered_url = c
+        .rendered_document_url()
+        .filter(|url| (200..300).contains(&c.status) && same_document(url, &raw_url));
+    let snapshot = rendered_url
+        .as_ref()
+        .and_then(|_| c.rendered_html.as_deref().map(Html::parse_document));
+    let rendered = snapshot.as_ref().filter(|_| {
+        !c.render_diagnostics
+            .as_ref()
+            .is_some_and(incomplete_capture)
+    });
     let presence = [
         (
             "title",
@@ -1348,7 +1609,7 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
     ];
     for (key, sel, a, field, label, recommendation) in presence {
         let id = format!("js-rendered-{key}");
-        if let Some(r) = &rendered {
+        if let Some(r) = rendered {
             let val = js_field(r, sel, a);
             let mut d = json!({});
             d[field] = if val.is_empty() {
@@ -1392,8 +1653,8 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
  ("description-modified","meta[name=\"description\"]","content","Description","Meta description","Meta description is not present in either raw or rendered DOM (no modification detected)","Search engines may use the raw HTML description for search result snippets","Set the correct meta description in server-side HTML rather than modifying it with JavaScript"),
  ("h1-modified","h1","","H1","H1 heading","H1 is not present in either raw or rendered DOM (no modification detected)","Search engines may index the raw HTML H1; the JS-modified heading may not be used","Set the correct H1 heading in server-side HTML rather than modifying it with JavaScript")]{
         let id = format!("js-{key}");
-        if let Some(r) = &rendered {
-            let raw = js_field(c, sel, a);
+        if let Some(r) = rendered {
+            let raw = js_field(&c.document, sel, a);
             let after = js_field(r, sel, a);
             let mut details = json!({});
             details[format!("raw{field}")] = if raw.is_empty() { Value::Null } else { json!(raw) };
@@ -1422,9 +1683,9 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
         }
  }
     let id = "js-noindex-mismatch";
-    if let Some(r) = &rendered {
+    if let Some(r) = rendered {
         let raw = dom_robots_directives(&c.document);
-        let after = dom_robots_directives(&r.document);
+        let after = dom_robots_directives(r);
         let mut changes = Vec::new();
         for (key, removed, added) in [
             (
@@ -1452,24 +1713,13 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
             "",
         ))
     }
-    let id = "js-rendered-content";
-    if let Some(r) = &rendered {
-        let raw = len(&c.body_text());
-        let after = len(&r.body_text());
-        let mut d = json!({"rawContentLength":raw,"renderedContentLength":after,"ratio":if raw>0{format!("{:.2}",after as f64/raw as f64)}else{"N/A".into()}});
-        out.push(if raw<100&&after>500{d["impact"]=json!("Search engines that do not execute JavaScript will see an empty page");d["recommendation"]=json!("Implement server-side rendering (SSR) or static generation to include content in raw HTML");fail(id,"Page is essentially empty without JavaScript; all content is client-side rendered",d)}else if after>raw*3{d["impact"]=json!("Search engines may not index all content if JavaScript rendering is delayed or fails");d["recommendation"]=json!("Consider server-side rendering for critical content to ensure indexability");warn(id,"Most page content is injected by JavaScript; raw HTML has significantly less content",d)}else{pass(id,"Page content is mostly present in raw HTML",d)})
-    } else {
-        out.push(nm(
-            id,
-            "Rendered DOM not available - run with --cwv to enable JavaScript rendering checks",
-            Value::Null,
-            "",
-        ))
-    }
+    content_provenance(c, &raw_url, rendered_url.as_deref(), snapshot.as_ref(), out);
     let id = "js-rendered-links";
-    if let Some(r) = &rendered {
+    if let Some(r) = rendered {
         let raw = c.count("a[href]");
-        let after = r.count("a[href]");
+        let after = r
+            .select(&Selector::parse("a[href]").expect("static selector"))
+            .count();
         let diff = after.saturating_sub(raw);
         let mut d = json!({"rawLinkCount":raw,"renderedLinkCount":after,"addedByJs":diff});
         out.push(if after>raw*2&&diff>10{d["impact"]=json!("Search engines may miss JS-rendered links during initial crawling");d["recommendation"]=json!("Include critical navigation and internal links in server-side HTML for reliable discovery");warn(id,format!("JavaScript adds {diff} links to the page; most links are not in raw HTML"),d)}else{pass(id,"Links are mostly present in raw HTML",d)})
@@ -1515,19 +1765,6 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
             "could-not-verify",
         ));
     }
-    let id = "js-ssr-check";
-    let body_length = len(&c.body_text());
-    let root = ["#root", "#app", "#__next", "#__nuxt", "#__svelte"]
-        .iter()
-        .find(|s| {
-            c.select(s)
-                .first()
-                .is_some_and(|e| len(&text(*e)) < 50 && children(*e).len() <= 2)
-        })
-        .copied();
-    let noscript=c.select("noscript").iter().map(|e|text(*e)).find(|s|re(r"(?i)enable\s+javascript|javascript\s+is\s+required|this\s+app\s+requires\s+javascript|javascript\s+must\s+be\s+enabled|requires\s+javascript").is_match(s));
-    let mut d = json!({"bodyTextLength":body_length,"hasEmptyRoot":root.is_some(),"rootSelector":root,"hasJsRequiredNoscript":noscript.is_some(),"scriptCount":c.count("script")});
-    out.push(if body_length<200&&root.is_some(){if let Some(n)=&noscript{d["noscriptMessage"]=json!(short(n,200))}d["impact"]=json!("Search engines may see an empty page if JavaScript execution fails or is delayed");d["recommendation"]=json!("Implement server-side rendering (SSR) or static site generation (SSG) to include content in initial HTML");fail(id,"Page appears to be client-side rendered only: empty root element with minimal HTML content",d)}else if body_length<500&&root.is_some(){if let Some(n)=&noscript{d["noscriptMessage"]=json!(short(n,200))}d["recommendation"]=json!("Consider implementing SSR to ensure content is available in the initial HTML response");warn(id,"Page may rely on client-side rendering: root element has minimal content",d)}else if body_length<500&&noscript.is_some(){d["noscriptMessage"]=json!(noscript.map(|n|short(&n,200)));d["recommendation"]=json!("Implement SSR so search engines can access content without JavaScript");warn(id,"Page indicates JavaScript is required and has minimal HTML content",d)}else{pass(id,"Page appears to be server-side rendered with content in the initial HTML",d)});
     let id = "js-document-write";
     let mut occurrences = Vec::new();
     let pat = re(r"document\s*\.\s*write(?:ln)?\s*\(");
@@ -1600,6 +1837,16 @@ fn render_diagnostics(c: &Context, out: &mut Vec<Value>) {
         ));
         return;
     };
+    let incomplete = incomplete_capture(d);
+    let add_capture_evidence = |details: &mut Value| {
+        if incomplete {
+            details["renderError"] = d["renderError"].clone();
+            details["captureState"] = d["captureState"].clone();
+        }
+        if let Some(profile) = d.get("renderingProfile") {
+            details["renderingProfile"] = profile.clone();
+        }
+    };
     let empty = Vec::new();
     let summarize = |v: &Value| {
         let s = norm_ws(v.as_str().unwrap_or(""));
@@ -1617,7 +1864,28 @@ fn render_diagnostics(c: &Context, out: &mut Vec<Value>) {
         .collect();
     let console:Vec<_>=d["consoleMessages"].as_array().unwrap_or(&empty).iter().filter(|v|v["level"]=="error"&&!re(r"(?i)^Failed to load resource|chrome-extension://|moz-extension://|\[Intervention\]|was preloaded using link preload but not used|Tracking Prevention blocked|Third-party cookie will be blocked").is_match(v["text"].as_str().unwrap_or(""))).map(|v|summarize(&v["text"])).collect();
     let mut details = json!({"pageErrorCount":errors.len(),"consoleErrorCount":console.len(),"pageErrors":errors.iter().take(10).collect::<Vec<_>>(),"consoleErrors":console.iter().take(10).collect::<Vec<_>>()});
-    out.push(if !errors.is_empty(){details["impact"]=json!("An uncaught exception halts the script that threw it, so any content, structured data or meta tags it would have written never appear to a rendering crawler.");fail("js-console-errors",format!("{} uncaught JavaScript error(s) while rendering: {}",errors.len(),errors[0]),details)}else if !console.is_empty(){warn("js-console-errors",format!("{} console error(s) while rendering: {}",console.len(),console[0]),details)}else{pass("js-console-errors","No JavaScript errors while rendering the page",details)});
+    add_capture_evidence(&mut details);
+    let blocked = d["blockedRequestCount"].as_u64().unwrap_or(0);
+    if blocked != 0 {
+        details["blockedRequestCount"] = json!(blocked);
+        details["attribution"] = json!("unresolved-with-resource-blocking");
+    }
+    out.push(if !errors.is_empty() {
+        if blocked == 0 {
+            details["impact"] = json!("An uncaught exception halts the script that threw it, so any content, structured data or meta tags it would have written never appear to a rendering crawler.");
+        }
+        let qualification = if blocked == 0 { "" } else { " with intentional resource blocking" };
+        fail("js-console-errors", format!("{} uncaught JavaScript error(s) while rendering{qualification}: {}", errors.len(), errors[0]), details)
+    } else if !console.is_empty() {
+        let qualification = if blocked == 0 { "" } else { " with intentional resource blocking" };
+        warn("js-console-errors", format!("{} console error(s) while rendering{qualification}: {}", console.len(), console[0]), details)
+    } else if incomplete || !d["pageErrors"].is_array() || !d["consoleMessages"].is_array() {
+        nm("js-console-errors", "Browser error capture was incomplete", details, "could-not-verify")
+    } else if blocked != 0 {
+        nm("js-console-errors", "No errors were observed under the resource-blocking profile", details, "could-not-verify")
+    } else {
+        pass("js-console-errors", "No JavaScript errors while rendering the page", details)
+    });
     let failures = d["failedRequests"].as_array().unwrap_or(&empty);
     let critical: Vec<_> = failures
         .iter()
@@ -1641,7 +1909,23 @@ fn render_diagnostics(c: &Context, out: &mut Vec<Value>) {
         by_type[t] = json!(n + 1)
     }
     let mut details = json!({"failedCount":failures.len(),"indexingCriticalCount":critical.len(),"byResourceType":by_type,"failures":failures.iter().take(10).map(describe).collect::<Vec<_>>()});
-    out.push(if failures.is_empty(){pass("js-failed-requests","All page resources loaded successfully",details)}else if !critical.is_empty(){details["impact"]=json!("A script that never loads cannot render the content it is responsible for, and a missing stylesheet can leave content hidden from a rendering crawler.");fail("js-failed-requests",format!("{} script/stylesheet request(s) failed while rendering: {}",critical.len(),describe(critical[0])),details)}else{warn("js-failed-requests",format!("{} non-critical resource request(s) failed while rendering: {}",failures.len(),describe(&failures[0])),details)});
+    add_capture_evidence(&mut details);
+    if blocked != 0 {
+        details["blockedRequestCount"] = json!(blocked);
+        details["blockedRequests"] = d["blockedRequests"].clone();
+    }
+    out.push(if !critical.is_empty() {
+        details["impact"] = json!("A script that never loads cannot render the content it is responsible for, and a missing stylesheet can leave content hidden from a rendering crawler.");
+        fail("js-failed-requests", format!("{} script/stylesheet request(s) failed while rendering: {}", critical.len(), describe(critical[0])), details)
+    } else if !failures.is_empty() {
+        warn("js-failed-requests", format!("{} non-critical resource request(s) failed while rendering: {}", failures.len(), describe(&failures[0])), details)
+    } else if incomplete || !d["failedRequests"].is_array() {
+        nm("js-failed-requests", "Browser request capture was incomplete", details, "could-not-verify")
+    } else if blocked != 0 {
+        nm("js-failed-requests", "No request failures were recorded among resources allowed by the rendering profile", details, "could-not-verify")
+    } else {
+        pass("js-failed-requests", "All page resources loaded successfully", details)
+    });
 }
 
 fn explicit_aria_name(c: &Context, e: ElementRef<'_>) -> Option<String> {

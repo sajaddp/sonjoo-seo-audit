@@ -494,6 +494,7 @@ function reportSummary(host, context, entries, fixes) {
 
   const scope = result.extras?.crawlIndex?.scope?.mode;
   const run = { ...audit?.run, ...result.run };
+  const rendering = run.renderingProfile;
   const categories = (run.categories ?? []).map((id) => context.categoryNames.get(id) ?? id).join(', ');
   const setup = descriptionList([
     ['Scope', scope === 'list' ? 'URL list' : typeof run.crawl === 'boolean' ? run.crawl ? 'Linked pages' : 'Single page' : null],
@@ -502,6 +503,11 @@ function reportSummary(host, context, entries, fixes) {
     ['Crawl depth limit', run.crawl && Number.isInteger(run.maxDepth) ? run.maxDepth : null],
     ['Crawl time limit', run.maxDuration ? `${run.maxDuration} s` : null],
     ['Page source', typeof run.measureCwv === 'boolean' ? run.measureCwv ? 'Chromium render' : 'HTTP response' : null],
+    ['Chromium profile', rendering ? 'Custom settings. Standard lab metrics were not measured.' : null],
+    ['Capture time limit', rendering?.timeoutMs ? `${rendering.timeoutMs} ms` : null],
+    ['Readiness selector', rendering?.readySelector],
+    ['Wait after readiness', Number.isInteger(rendering?.settleMs) ? `${rendering.settleMs} ms` : null],
+    ['Blocked resource types', rendering?.blockedResourceTypes?.join(', ')],
     ['Sitemap discovery', run.discoverSitemaps ? 'Enabled' : null],
     ['JavaScript URL discovery', run.discoverJavascript ? 'Enabled' : null],
     ['Mobile parity', run.mobile ? 'Enabled' : null], ['Interaction simulation', run.simulateInteraction ? 'Enabled' : null],

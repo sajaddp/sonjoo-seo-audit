@@ -110,7 +110,7 @@ fn verified_defects_affect_40_page_audit_and_static_geometry_cannot_score() {
     let repaired = run(true);
     for report in [&defective, &repaired] {
         assert_eq!(report["crawledPages"], 40);
-        assert_eq!(report["ruleCoverage"]["selectedRules"], 398);
+        assert_eq!(report["ruleCoverage"]["selectedRules"], 399);
         assert_eq!(report["scoreReliability"]["unknownApplicabilityPages"], 7);
         assert_eq!(report["scoreReliability"]["notApplicablePages"], 1);
     }

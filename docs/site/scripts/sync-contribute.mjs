@@ -19,6 +19,13 @@ const pages = [
     description: 'Understand the Sonjoo rule validation test lab, fixture strategy, coverage gates, and verification commands.',
   },
   {
+    source: 'METHODOLOGY.md',
+    section: 'guides',
+    slug: 'methodology',
+    title: 'Audit & Validation Methodology',
+    description: 'How Sonjoo collects evidence, validates rule outcomes, scores audit health, and measures resource use and uncertainty.',
+  },
+  {
     source: 'SCORING.md',
     section: 'guides',
     slug: 'scoring-methodology',
@@ -39,7 +46,14 @@ const targets = new Map([
   ['CI.md', `${repository}/blob/main/docs/CI.md`],
   ['benchmark-results/current.md', `${repository}/blob/main/docs/benchmark-results/current.md`],
   ['SCORING_RULE_EVIDENCE.md', `${repository}/blob/main/docs/SCORING_RULE_EVIDENCE.md`],
+  ['examples/README.md', `${repository}/blob/main/docs/examples/README.md`],
+  ['../assets/audit/checks.tsv', `${repository}/blob/main/assets/audit/checks.tsv`],
   ['../tests/fixtures/rule_validation/README.md', `${repository}/blob/main/tests/fixtures/rule_validation/README.md`],
+  ['../tests/rule_validation.rs', `${repository}/blob/main/tests/rule_validation.rs`],
+  ['../scripts/verify_rule_validation.py', `${repository}/blob/main/scripts/verify_rule_validation.py`],
+  ['../src/engine/scoring.rs', `${repository}/blob/main/src/engine/scoring.rs`],
+  ['../src/browser.rs', `${repository}/blob/main/src/browser.rs`],
+  ['../src/context.rs', `${repository}/blob/main/src/context.rs`],
 ]);
 
 for (const { source, section = 'contribute', slug, title, description } of pages) {
