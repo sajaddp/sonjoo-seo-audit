@@ -429,19 +429,27 @@ impl RobotsMatcher {
         let Ok(url) = Url::parse(input) else {
             return None;
         };
-        let mut path = format!(
+        let path = format!(
             "{}{}",
             url.path(),
             url.query().map(|q| format!("?{q}")).unwrap_or_default()
         );
-        if self.normalize_paths {
-            path = robots_path(&path);
-        }
+        self.deciding_path_rule(&path)
+    }
+
+    fn deciding_path_rule(&self, path: &str) -> Option<&RobotsRule> {
+        let normalized;
+        let path = if self.normalize_paths {
+            normalized = robots_path(path);
+            normalized.as_str()
+        } else {
+            path
+        };
         let mut best = None::<(usize, bool)>;
         let mut deciding = None;
         for rule in &self.rules {
             let n = rule.specificity;
-            if rule.regex.is_match(&path)
+            if rule.regex.is_match(path)
                 && best.is_none_or(|(old, allow)| n > old || n == old && rule.allow && !allow)
             {
                 best = Some((n, rule.allow));

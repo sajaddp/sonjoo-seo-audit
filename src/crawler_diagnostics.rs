@@ -16,6 +16,7 @@ const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML
 pub(crate) const MAX_PAGES: usize = 2;
 pub(crate) const MAX_REQUESTS: usize = 24;
 const MAX_ROBOTS: usize = 500 * 1024;
+const MAX_ALLOW_CHECKS: usize = 24;
 const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_REDIRECTS: usize = 2;
 
@@ -57,6 +58,55 @@ fn permission(matcher: &RobotsMatcher, url: &Url) -> Value {
             "value": rule.pattern.chars().take(512).collect::<String>(), "line": rule.line
         }))
     })
+}
+
+fn site_wide_restriction(matcher: &RobotsMatcher) -> (bool, Option<&'static str>) {
+    let blanket = matcher
+        .rules
+        .iter()
+        .filter(|rule| rule.site_wide)
+        .max_by_key(|rule| (rule.specificity, rule.allow));
+    if blanket.is_none_or(|rule| rule.allow) {
+        return (false, None);
+    }
+
+    let mut possible_exception = false;
+    for (index, rule) in matcher.rules.iter().filter(|rule| rule.allow).enumerate() {
+        if index == MAX_ALLOW_CHECKS {
+            possible_exception = true;
+            break;
+        }
+        let exact = rule.pattern.strip_suffix('$');
+        let path = exact.unwrap_or_else(|| rule.pattern.trim_end_matches('*'));
+        if path.contains('*') {
+            possible_exception = true;
+            continue;
+        }
+
+        match matcher.deciding_path_rule(path) {
+            Some(winner) if winner.allow => {
+                return (
+                    false,
+                    Some("A catch-all Disallow is present with an effective Allow exception. Check whether other important URLs are blocked."),
+                );
+            }
+            // An unanchored winner also matches every extension of the tested path.
+            Some(winner) if exact.is_some() || !winner.pattern.ends_with('$') => {}
+            _ => possible_exception = true,
+        }
+    }
+
+    if possible_exception {
+        (
+            false,
+            Some("A catch-all Disallow is present. Some Allow exceptions could not be verified. Check which URLs this crawler can access."),
+        )
+    } else {
+        (
+            true,
+            Some("Confirm that blocking this crawler across the site is intentional. Narrow the disallow rule if access is needed."),
+        )
+    }
 }
 
 pub(crate) fn robots_report(context: &Context) -> Value {
@@ -174,12 +224,9 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     );
     report["crawlerAccess"] = json!(selected.map(|product| {
         let matcher = RobotsMatcher::from_groups(&groups, product, true);
-        let site_wide = matcher.rules.iter().any(|rule| !rule.allow && rule.site_wide)
-            && !matcher.rules.iter().any(|rule| rule.allow);
+        let (site_wide, recommendation) = site_wide_restriction(&matcher);
         json!({"crawler":product,"page":permission(&matcher, &url),"root":permission(&matcher, &root),
-            "siteWideRestriction":site_wide,"recommendation":if site_wide {
-                Some("Confirm that blocking this crawler across the site is intentional. Narrow the disallow rule if access is needed.")
-            } else { None }})
+            "siteWideRestriction":site_wide,"recommendation":recommendation})
     }).collect::<Vec<_>>());
     report
 }
@@ -543,6 +590,43 @@ mod tests {
                     assert_eq!(row["root"]["directive"]["value"], pattern);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn robots_report_distinguishes_ineffective_and_unresolved_allow_exceptions() {
+        let mut page = Context::from_html("https://example.test/public", "<main>Home</main>");
+        page.robots_response_status = Some(200);
+        for (rules, restricted, page_state, recommendation) in [
+            (
+                "Allow: /public$\nDisallow: /public*$",
+                true,
+                "disallowed",
+                "blocking this crawler across the site",
+            ),
+            (
+                "Allow: /public$",
+                false,
+                "allowed",
+                "effective Allow exception",
+            ),
+            (
+                "Allow: /*/public$",
+                false,
+                "disallowed",
+                "Allow exceptions could not be verified",
+            ),
+        ] {
+            page.robots_txt = Some(format!("User-agent: *\nDisallow: /**\n{rules}"));
+            let report = robots_report(&page);
+            let row = &report["crawlerAccess"][0];
+            assert_eq!(row["siteWideRestriction"], restricted);
+            assert_eq!(row["root"]["directive"]["value"], "/**");
+            assert_eq!(row["page"]["state"], page_state);
+            assert!(row["recommendation"]
+                .as_str()
+                .unwrap()
+                .contains(recommendation));
         }
     }
 

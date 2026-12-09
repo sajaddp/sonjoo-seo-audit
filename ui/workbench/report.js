@@ -523,11 +523,11 @@ function reportSummary(host, context, entries, fixes) {
     if (robots) {
       diagnostics.append(el('h3', {}, 'Robots.txt permissions'));
       if (robots.state !== 'observed') diagnostics.append(el('p', {}, 'Robots.txt policy could not be verified.'));
-      const permissions = (robots.crawlerAccess ?? []).map(({ crawler, page, siteWideRestriction, recommendation }) => [
+      const permissions = (robots.crawlerAccess ?? []).map(({ crawler, page, recommendation }) => [
         crawler,
         [formatState(page.state), page.matchedGroup && `group ${page.matchedGroup}`,
           page.directive && `line ${page.directive.line} · ${page.directive.name} ${page.directive.value}`,
-          siteWideRestriction && recommendation].filter(Boolean).join(' · '),
+          recommendation].filter(Boolean).join(' · '),
       ]);
       const notes = (robots.notes ?? []).map((note) => [
         `Line ${note.line} · ${note.directive}`, `${note.interpretation} ${note.recommendation}`,
