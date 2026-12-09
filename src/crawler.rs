@@ -152,6 +152,7 @@ pub type PageRenderer<'a> = dyn Fn(&str, &Fetcher) -> Result<BrowserResult> + Sy
 #[derive(Clone, Debug)]
 struct RobotsRule {
     allow: bool,
+    site_wide: bool,
     pattern: String,
     line: usize,
     specificity: usize,
@@ -171,6 +172,14 @@ pub struct RobotsMatcher {
     normalize_paths: bool,
     matched_agent: Option<String>,
     pub crawl_delay_seconds: Option<f64>,
+}
+
+pub(crate) fn valid_robots_product_token(value: &str) -> bool {
+    value == "*"
+        || (!value.is_empty()
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphabetic() || matches!(b, b'-' | b'_')))
 }
 
 pub(crate) fn robots_lines(content: &str) -> impl Iterator<Item = &str> {
@@ -260,12 +269,7 @@ impl RobotsMatcher {
             let field = field.trim().to_ascii_lowercase();
             let value = value.trim();
             if field == "user-agent" {
-                if value != "*"
-                    && (value.is_empty()
-                        || !value
-                            .bytes()
-                            .all(|b| b.is_ascii_alphabetic() || matches!(b, b'-' | b'_')))
-                {
+                if !valid_robots_product_token(value) {
                     continue;
                 }
                 if !accepting || groups.is_empty() {
@@ -336,6 +340,7 @@ impl RobotsMatcher {
                             group.has_access_directive = true;
                             group.rules.push(RobotsRule {
                                 allow: field == "allow",
+                                site_wide: body == "/" && !anchored,
                                 pattern: value.into(),
                                 line: index + 1,
                                 specificity,

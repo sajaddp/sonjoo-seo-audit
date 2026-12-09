@@ -1,4 +1,4 @@
-use super::{robots_lines, RobotsMatcher};
+use super::{robots_lines, valid_robots_product_token, RobotsMatcher};
 use crate::{
     context::{Context, Fetcher, RequestOptions},
     rules::{
@@ -108,9 +108,14 @@ pub(crate) fn robots_report(context: &Context) -> Value {
         let value = value.trim();
         let directive = || raw.chars().take(256).collect::<String>();
         match key.as_str() {
+            "user-agent" if !valid_robots_product_token(value) => {
+                notes.push(json!({"line":line,"directive":directive(),"kind":"malformed-crawler-token",
+                    "value":value.chars().take(256).collect::<String>(),
+                    "interpretation":"This User-agent record is ignored for robots matching.",
+                    "recommendation":"Use the crawler's documented product token without the version, or * for the wildcard group."}));
+            }
             "user-agent"
-                if !value.is_empty()
-                    && value.len() <= 32
+                if value.len() <= 32
                     && value != "*"
                     && !products
                         .iter()
@@ -169,7 +174,7 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     );
     report["crawlerAccess"] = json!(selected.map(|product| {
         let matcher = RobotsMatcher::from_groups(&groups, product, true);
-        let site_wide = matcher.rules.iter().any(|rule| !rule.allow && matches!(rule.pattern.as_str(), "/"|"/*"))
+        let site_wide = matcher.rules.iter().any(|rule| !rule.allow && rule.site_wide)
             && !matcher.rules.iter().any(|rule| rule.allow);
         json!({"crawler":product,"page":permission(&matcher, &url),"root":permission(&matcher, &root),
             "siteWideRestriction":site_wide,"recommendation":if site_wide {
@@ -493,6 +498,53 @@ pub(crate) fn compare(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn robots_report_preserves_malformed_tokens_and_the_effective_group() {
+        let mut page = Context::from_html("https://example.test/second", "<main>Home</main>");
+        page.robots_response_status = Some(200);
+        page.robots_txt = Some(
+            "User-agent: *\r\nDisallow: /private\r\nUser-agent: Googlebot2\r\nDisallow: /second\r\n"
+                .into(),
+        );
+        let report = robots_report(&page);
+        let note = &report["notes"][0];
+        assert_eq!(note["kind"], "malformed-crawler-token");
+        assert_eq!(note["value"], "Googlebot2");
+        assert_eq!(note["directive"], "User-agent: Googlebot2");
+        assert_eq!(note["line"], 3);
+        let google = report["crawlerAccess"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["crawler"] == "Googlebot")
+            .unwrap();
+        assert_eq!(google["page"]["state"], "disallowed");
+        assert_eq!(google["page"]["directive"]["line"], 4);
+    }
+
+    #[test]
+    fn robots_report_normalizes_blanket_disallows_and_respects_allow_exceptions() {
+        let mut page = Context::from_html("https://example.test/public", "<main>Home</main>");
+        page.robots_response_status = Some(200);
+        for pattern in ["/", "/*", "/**"] {
+            for (exception, page_state, root_state) in [
+                ("", "disallowed", "disallowed"),
+                ("Allow: /public\n", "allowed", "disallowed"),
+                ("Allow: /\n", "allowed", "allowed"),
+            ] {
+                page.robots_txt = Some(format!("User-agent: *\nDisallow: {pattern}\n{exception}"));
+                let report = robots_report(&page);
+                let row = &report["crawlerAccess"][0];
+                assert_eq!(row["siteWideRestriction"], exception.is_empty());
+                assert_eq!(row["page"]["state"], page_state);
+                assert_eq!(row["root"]["state"], root_state);
+                if root_state == "disallowed" {
+                    assert_eq!(row["root"]["directive"]["value"], pattern);
+                }
+            }
+        }
+    }
 
     #[test]
     fn robots_groups_ignore_extensions_for_rfc_access_and_report_the_source_line() {
