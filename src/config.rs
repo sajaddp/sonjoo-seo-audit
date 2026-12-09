@@ -1326,8 +1326,10 @@ mod tests {
         result["categoryResults"][0]["results"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"ruleId":"js-console-errors","status":"fail","scoringRole":"measured",
-                "details":{"pageUrl":"https://example.test/verified"}}));
+            .push(
+                json!({"ruleId":"js-console-errors","status":"fail","scoringRole":"measured",
+                "details":{"pageUrl":"https://example.test/verified"}}),
+            );
         let gate = result_gate(&result, &config, Some(0.), None);
         assert_eq!(gate["exitCode"], 1);
         assert_eq!(

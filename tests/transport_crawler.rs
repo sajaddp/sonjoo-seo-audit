@@ -1293,7 +1293,11 @@ fn crawl_deadline_leaves_an_in_flight_html_page_uncollected_and_resumable() {
     assert_eq!(resumed.pages.len(), 2);
     assert!(resumed.errors.is_empty());
     assert_eq!(site.count("/"), 1, "the collected entry is reused");
-    assert_eq!(site.count("/slow"), 2, "the abandoned page is fetched again");
+    assert_eq!(
+        site.count("/slow"),
+        2,
+        "the abandoned page is fetched again"
+    );
 }
 
 #[test]
