@@ -20,7 +20,8 @@ See the [current feature guide](https://sajaddehshiri.ir/sonjoo-seo-audit/featur
 supported capabilities. Scientific validity, correct findings and reliable
 operation within supported limits guide future work. Reuse the shared Rust
 pipeline, SQLite, existing profiles and report interfaces. Use the
-[audit-health methodology](SCORING.md) and [rule evidence matrix](SCORING_RULE_EVIDENCE.md)
+[audit and validation methodology](METHODOLOGY.md), [audit-health scoring](SCORING.md),
+and [rule evidence matrix](SCORING_RULE_EVIDENCE.md)
 as acceptance references for changes to scoring, repair priorities, or
 coverage reporting.
 
