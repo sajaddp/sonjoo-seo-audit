@@ -12,18 +12,18 @@ architecture remains a separate effort with its own acceptance criteria.
 
 | Workstream | Open work items |
 | --- | ---: |
+| Large-audit architecture | 1 |
 | Website Audit | 45 |
 | Log File Analyser | 8 |
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
 
-The numbered rows identify proposed branches and organise related work into
-phases. Use each issue's priority and prerequisites to choose the next task.
-Website Audit and Log File Analyser have separate queues. P1 covers core work,
-P2 covers diagnostics, reporting, and platform support, P3 covers optional
-integrations, and P4 covers specialist or optional delivery features. Board
-statuses record progress through Backlog, Ready, In progress, In review, and
-Done.
+Work through the phases in order, starting with Phase 0. Within each phase,
+follow the branch rows from top to bottom after checking their prerequisites.
+Issue numbers identify work items. The priority column records their priority
+in the backlog. Board statuses record progress through Backlog, Ready,
+In progress, In review, and Done.
+
 
 ### 1. Status of the previous plan
 
@@ -40,17 +40,14 @@ Done.
 
 ### 2. Phase 0 — Large-audit architecture
 
-| Item | Status |
-| --- | --- |
-| `perf/disk-backed-audit-state` | Removed from the remote repository |
-| Active large-audit implementation branches | 0 |
-| Lean 4 memory model | Merged in [PR #39](https://github.com/sajaddp/sonjoo-seo-audit/pull/39) |
-| End-to-end acceptance for five million pages within 4 GiB including Chromium | Pending independent runtime verification |
+| # | Proposed branch | Work that fits in one branch | Priority | Issues |
+| ---: | --- | --- | --- | --- |
+| 0 | `perf/large-audit-foundation` | Rebuild the disk-backed audit pipeline from `main`. Preserve findings, evidence, saved audits, complete reports, and recovery after interruption. | P1 | [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) |
 
-Scope a fresh implementation from `main` when this work resumes. The Lean
-proof bounds the formal model under its assumptions. The implementation
-requires independent end-to-end memory and evidence verification. The page
-limit work in [#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42) stays within the current 10,000-page engine ceiling.
+**Done when** independent validation confirms a complete five-million-page
+audit within 4 GiB of combined memory including Chromium, with findings,
+evidence, and report completeness verified against the baseline. Complete
+this issue before Phase 1.
 
 ### 3. Phase 1 — Accuracy, stability, and core capabilities
 
@@ -162,6 +159,7 @@ Start optional P4 work when there is a concrete user need.
 
 | Finish first | Enables |
 | --- | --- |
+| Independently accepted large-audit architecture ([#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)) | Start Phase 1 on the accepted audit pipeline. |
 | Consistent crawl and audit limits ([#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42)) | Reuse the same limits in MCP configuration ([#45](https://github.com/sajaddp/sonjoo-seo-audit/issues/45)). |
 | Core custom extraction ([#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43)) | Add isolated JavaScript extraction and browser interactions ([#52](https://github.com/sajaddp/sonjoo-seo-audit/issues/52)). |
 | Local URL evidence import ([#49](https://github.com/sajaddp/sonjoo-seo-audit/issues/49)) and log ingestion ([#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86)) | Correlate saved inventories and log events ([#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92)). |
@@ -174,19 +172,14 @@ Start optional P4 work when there is a concrete user need.
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 55 |
-| Proposed branches | 39 |
-| Active large-audit implementation branches | 0 |
+| Open development issues | 56 |
+| Proposed branches | 40 |
 | Independent release checks | 3 |
 
-**Recommended starting sequence:** `feat/repair-workbench` ([#41](https://github.com/sajaddp/sonjoo-seo-audit/issues/41)) →
-`feat/unified-crawl-limits` ([#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42)) →
-`feat/advanced-extraction` ([#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43)).
-
-The full Website Audit P1 order is [#41](https://github.com/sajaddp/sonjoo-seo-audit/issues/41) → [#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42) → [#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43) → [#44](https://github.com/sajaddp/sonjoo-seo-audit/issues/44) → [#45](https://github.com/sajaddp/sonjoo-seo-audit/issues/45) → [#46](https://github.com/sajaddp/sonjoo-seo-audit/issues/46) → [#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47) → [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48) → [#49](https://github.com/sajaddp/sonjoo-seo-audit/issues/49). Start
-branch 5 with the P1 shared-cause repair work. Its P2 Dashboard settings can
-follow when that workflow is ready. Refine each branch's code scope and
-verification before implementation.
+**Where to start** Complete Phase 0 ([#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)), then move to the first
+branch in Phase 1, `feat/evidence-validation`
+([#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47) and [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48)).
+Confirm each branch's code scope and verification before implementation.
 
 ## Release and distribution verification
 
