@@ -25,20 +25,7 @@ in the backlog. Board statuses record progress through Backlog, Ready,
 In progress, In review, and Done.
 
 
-### 1. Status of the previous plan
-
-| Work | Status | Reference |
-| --- | --- | --- |
-| Separate raw and rendered HTML evidence | Merged | [PR #37](https://github.com/sajaddp/sonjoo-seo-audit/pull/37) |
-| Advanced rendering controls | Merged | [PR #37](https://github.com/sajaddp/sonjoo-seo-audit/pull/37) |
-| `security.txt` validation | Merged | [PR #37](https://github.com/sajaddp/sonjoo-seo-audit/pull/37) |
-| Compare server responses for crawler User-Agents | Merged | [PR #38](https://github.com/sajaddp/sonjoo-seo-audit/pull/38) |
-| Advanced `robots.txt` diagnostics | Merged | [PR #38](https://github.com/sajaddp/sonjoo-seo-audit/pull/38) |
-| Publish the Lean 4 audit memory proof | Merged | [PR #39](https://github.com/sajaddp/sonjoo-seo-audit/pull/39) |
-| Validate machine-readable references and conflicting evidence | Open | [#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47), [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48) |
-| Compare original and rendered iframe content | Open | [#44](https://github.com/sajaddp/sonjoo-seo-audit/issues/44) |
-
-### 2. Phase 0 — Large-audit architecture
+### Phase 0 — Large-audit architecture
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
@@ -49,7 +36,7 @@ audit within 4 GiB of combined memory including Chromium, with findings,
 evidence, and report completeness verified against the baseline. Complete
 this issue before Phase 1.
 
-### 3. Phase 1 — Accuracy, stability, and core capabilities
+### Phase 1 — Accuracy, stability, and core capabilities
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
@@ -61,7 +48,7 @@ this issue before Phase 1.
 | 6 | `feat/sitemap-workflows` | Add standalone sitemap audits and generate XML and image sitemaps from verified inventory. | P2 | [#62](https://github.com/sajaddp/sonjoo-seo-audit/issues/62), [#61](https://github.com/sajaddp/sonjoo-seo-audit/issues/61) |
 | 7 | `feat/rich-result-validation` | Extend Schema.org validation and explain eligibility for supported rich-result features. | P2 | [#66](https://github.com/sajaddp/sonjoo-seo-audit/issues/66) |
 
-### 4. Phase 2 — Completing Website Audit
+### Phase 2 — Completing Website Audit
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
@@ -97,7 +84,7 @@ The [feature guide](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) describ
 currently supported capabilities. Backlog priorities express relative value
 and dependencies without committing to a release date.
 
-### 5. Phase 3 — Independent Log File Analyser module
+### Phase 3 — Independent Log File Analyser module
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
@@ -119,7 +106,7 @@ Each branch should deliver the user-facing and programmatic interfaces for
 its own capability. The workspace branch completes the integration and
 end-to-end verification.
 
-### 6. Phase 4 — Distribution and platform support
+### Phase 4 — Distribution and platform support
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
@@ -129,7 +116,7 @@ end-to-end verification.
 Keep the two ARM64 changes in separate pull requests so each can be verified
 on its target platform.
 
-### 7. Phase 5 — Service integrations and optional capabilities
+### Phase 5 — Service integrations and optional capabilities
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
@@ -155,7 +142,7 @@ belong to a separately scoped product.
 
 Start optional P4 work when there is a concrete user need.
 
-### 8. Key dependencies
+### Key dependencies
 
 | Finish first | Enables |
 | --- | --- |
@@ -168,7 +155,7 @@ Start optional P4 work when there is a concrete user need.
 | Browser evidence provenance ([#63](https://github.com/sajaddp/sonjoo-seo-audit/issues/63)) | Reuse the provenance model when implementing WARC capture ([#57](https://github.com/sajaddp/sonjoo-seo-audit/issues/57)). |
 | Saved-audit comparisons and local alerts ([#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53)) | Add webhook and email delivery ([#78](https://github.com/sajaddp/sonjoo-seo-audit/issues/78), [#85](https://github.com/sajaddp/sonjoo-seo-audit/issues/85)). |
 
-### 9. Plan summary
+### Plan summary
 
 | Measure | Count |
 | --- | ---: |
