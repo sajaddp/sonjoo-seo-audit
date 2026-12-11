@@ -2,7 +2,8 @@
 
 Use the [Sonjoo SEO Audit Roadmap](https://github.com/users/sajaddp/projects/4) to
 track work. The [repository issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) describe scope,
-prerequisites, and acceptance requirements.
+prerequisites, and acceptance requirements. Keep proposed implementation order
+and branch groupings in the [recommended implementation plan](#recommended-implementation-plan).
 
 ## How to read priorities
 
@@ -26,26 +27,33 @@ queue for platform and distribution needs.
 Priority sets the order of work. The board status records progress through
 Backlog, Ready, In progress, In review, and Done.
 
-## Website Audit
+## Recommended implementation plan
 
-**Start with #41, evidence-backed shared-cause repair grouping.**
+Each row links to the issues that define the work. When several issues can
+share one branch, the recommendation names that branch.
 
-Work through P1 in the order below.
+### Website Audit
 
-| Order | Issue |
-| --- | --- |
-| 1 | [Evidence-backed shared-cause repair grouping (#41)](https://github.com/sajaddp/sonjoo-seo-audit/issues/41) |
-| 2 | [Unified crawl and audit page limits (#42)](https://github.com/sajaddp/sonjoo-seo-audit/issues/42) |
-| 3 | [Advanced Custom Extraction (#43)](https://github.com/sajaddp/sonjoo-seo-audit/issues/43) |
-| 4 | [Comparable frame provenance (#44)](https://github.com/sajaddp/sonjoo-seo-audit/issues/44) |
-| 5 | [Complete agent-driven audit configuration through MCP (#45)](https://github.com/sajaddp/sonjoo-seo-audit/issues/45) |
-| 6 | [Agent-accessible crawl diagnostics (#46)](https://github.com/sajaddp/sonjoo-seo-audit/issues/46) |
-| 7 | [Machine-readable references and URL-variant validation (#47)](https://github.com/sajaddp/sonjoo-seo-audit/issues/47) |
-| 8 | [Cross-source consistency and complete redirect evidence (#48)](https://github.com/sajaddp/sonjoo-seo-audit/issues/48) |
-| 9 | [Local URL evidence import (#49)](https://github.com/sajaddp/sonjoo-seo-audit/issues/49) |
+Start with [#41](https://github.com/sajaddp/sonjoo-seo-audit/issues/41). The table shows the P1 order.
 
-[#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47) and [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48) can share the
-`feat/evidence-validation` branch.
+| Order | Recommendation | Issues |
+| --- | --- | --- |
+| 1 | Group findings in the repair queue when the evidence supports a shared cause. | [#41](https://github.com/sajaddp/sonjoo-seo-audit/issues/41) |
+| 2 | Apply the existing 10,000-page ceiling consistently across crawl and audit interfaces. | [#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42) |
+| 3 | Extend core custom extraction, including a direct URL preview and bounded output. | [#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43) |
+| 4 | Compare original and rendered frame content when both observations can be matched. | [#44](https://github.com/sajaddp/sonjoo-seo-audit/issues/44) |
+| 5 | Expose shared audit settings and profile validation through MCP. | [#45](https://github.com/sajaddp/sonjoo-seo-audit/issues/45) |
+| 6 | Make crawl failures and incomplete coverage diagnosable through MCP and the Dashboard. | [#46](https://github.com/sajaddp/sonjoo-seo-audit/issues/46) |
+| 7–8 | Validate machine-readable references and URL variants, then preserve cross-source findings and full redirect chains. Both issues can share `feat/evidence-validation`. | [#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47), [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48) |
+| 9 | Import local URL evidence into saved crawl inventories with source provenance and explicit match results. | [#49](https://github.com/sajaddp/sonjoo-seo-audit/issues/49) |
+
+#### Follow-on work
+
+| Priority | Recommendation | Issues |
+| --- | --- | --- |
+| P2 | Finish core extraction before adding isolated JavaScript extraction and bounded browser interactions. | [#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43), [#52](https://github.com/sajaddp/sonjoo-seo-audit/issues/52) |
+| P3 | Stabilise local URL matching before adding Search Console. Reuse that connection for URL Inspection. | [#49](https://github.com/sajaddp/sonjoo-seo-audit/issues/49), [#71](https://github.com/sajaddp/sonjoo-seo-audit/issues/71), [#72](https://github.com/sajaddp/sonjoo-seo-audit/issues/72) |
+| P4 | Complete saved-audit comparisons and local alerts before adding email or webhook delivery. | [#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53), [#78](https://github.com/sajaddp/sonjoo-seo-audit/issues/78), [#85](https://github.com/sajaddp/sonjoo-seo-audit/issues/85) |
 
 Keep website audits accurate, local-first, lightweight, secure, and easy to
 maintain. Prefer evidence-backed recommendations, clear verification steps, and
@@ -68,10 +76,17 @@ core audit result. Keep secrets out of logs and exports and require consent
 before sending audit data. External AI answer evaluation and citation tracking
 belong to a separately scoped product.
 
-## Log File Analyser
+### Log File Analyser
 
-1. [Server access-log ingestion and event capacity (#86)](https://github.com/sajaddp/sonjoo-seo-audit/issues/86)
-2. [Automatic crawler verification and IP activity (#87)](https://github.com/sajaddp/sonjoo-seo-audit/issues/87)
+| Priority and order | Recommendation | Issues |
+| --- | --- | --- |
+| P1 · 1 | Build bounded log ingestion and storage before adding log analysis views. | [#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86) |
+| P1 · 2 | Add crawler verification to the stored events and keep unverified activity visible. | [#87](https://github.com/sajaddp/sonjoo-seo-audit/issues/87) |
+| P2 · 1–2 | Build the overview and response-code reports on the same event aggregates. Both issues can share `feat/log-analysis-overview`. | [#88](https://github.com/sajaddp/sonjoo-seo-audit/issues/88), [#89](https://github.com/sajaddp/sonjoo-seo-audit/issues/89) |
+| P2 · 3 | Use recorded requests to surface possible crawl-budget issues. | [#90](https://github.com/sajaddp/sonjoo-seo-audit/issues/90) |
+| P2 · 4 | Report response size and request duration where recorded. | [#91](https://github.com/sajaddp/sonjoo-seo-audit/issues/91) |
+| P2 · 5 | Join log events to saved crawl inventories after local URL evidence matching is available. | [#49](https://github.com/sajaddp/sonjoo-seo-audit/issues/49), [#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92) |
+| P2 · 6 | Expose the analysis through the dedicated workspace, interfaces, and exports. Verify the results against independent fixtures. | [#93](https://github.com/sajaddp/sonjoo-seo-audit/issues/93) |
 
 Build this as a separate local-first module with its own Dashboard entry,
 import workflow, saved projects, results, exports, CLI commands, HTTP API
@@ -81,12 +96,15 @@ appropriate. Keep log data and analysis separate from saved crawl results.
 Let users explicitly join log evidence to saved audit inventories and keep
 that evidence outside built-in SEO, AEO/GEO, and audit-health scores.
 
-## Shared platform
+### Shared platform
 
-Both package tasks are P2, in this order.
+Keep these P2 package changes in separate pull requests so each can be verified
+on its target platform.
 
-1. [Windows ARM64 release packages (#94)](https://github.com/sajaddp/sonjoo-seo-audit/issues/94)
-2. [Linux ARM64 release packages (#95)](https://githubcom/sajaddp/sonjoo-seo-audit/issues/95).
+| Order | Recommendation | Issues |
+| --- | --- | --- |
+| 1 | Build the Windows ARM64 MSI and verify it on native Windows ARM64. | [#94](https://github.com/sajaddp/sonjoo-seo-audit/issues/94) |
+| 2 | Build the Linux ARM64 packages and verify them on supported native distributions. | [#95](https://github.com/sajaddp/sonjoo-seo-audit/issues/95) |
 
 ## Release and distribution verification
 
