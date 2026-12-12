@@ -537,7 +537,6 @@ struct Discovery<'a, 'queue> {
     origin: &'a url::Origin,
     filter: &'a UrlFilter,
     robots: Option<&'a RobotsMatcher>,
-    visited: &'a mut HashSet<String>,
     queue: &'a mut CrawlQueue<'queue>,
     depth: &'a mut HashMap<String, usize>,
     sources: &'a mut HashMap<String, Vec<String>>,
@@ -548,17 +547,17 @@ struct Discovery<'a, 'queue> {
 impl Discovery<'_, '_> {
     fn enqueue(&mut self, normalized: String, depth: usize) -> Result<()> {
         if self.max_depth.is_some_and(|limit| depth > limit) {
-            if !self.visited.contains(&normalized) {
+            if !self.queue.was_visited(&normalized)? {
                 self.extra.insert(normalized, Some("depth-limit"));
             }
             return Ok(());
         }
-        if self.visited.insert(normalized.clone()) {
+        if self.queue.mark_visited(&normalized)? {
             if self.extra.get(&normalized) == Some(&Some("depth-limit")) {
                 self.extra.remove(&normalized);
             }
             self.depth.insert(normalized.clone(), depth);
-            self.queue.push_back(normalized, depth)?;
+            self.queue.push_back(&normalized, depth)?;
         }
         Ok(())
     }
@@ -585,7 +584,7 @@ impl Discovery<'_, '_> {
             .is_some_and(|robots| !robots.is_allowed(&normalized))
         {
             Some("robots-blocked")
-        } else if nofollow && !self.visited.contains(&normalized) {
+        } else if nofollow && !self.queue.was_visited(&normalized)? {
             Some("nofollow")
         } else {
             None
@@ -1259,13 +1258,15 @@ fn crawl_internal(
         &mut report,
         &mut callback,
     );
-    let mut queue = CrawlQueue::new(
-        journal
-            .filter(|_| !list)
-            .map(CrawlJournal::ready_connection),
-        max_depth.is_some(),
-    )?;
-    let mut visited = HashSet::new();
+    let scratch;
+    let connection = match journal {
+        Some(journal) => journal.ready_connection(),
+        None => {
+            scratch = rusqlite::Connection::open_in_memory()?;
+            &scratch
+        }
+    };
+    let mut queue = CrawlQueue::new(connection, max_depth.is_some())?;
     let mut depths = HashMap::new();
     let mut sources = HashMap::new();
     let mut extra = HashMap::new();
@@ -1305,16 +1306,20 @@ fn crawl_internal(
 
     let mut journal_resume_urls = Vec::new();
     let mut register_restored_page = |page: Value| -> Result<()> {
-        let accept = |raw: &str| {
-            let url = filter.normalize_url(raw);
-            ((url == entry || eligible_resource(&url, &hostname)) && visited.insert(url.clone()))
-                .then_some(url)
-        };
-        let Some(url) = page["url"].as_str().and_then(accept) else {
-            if journal_pages.is_some() {
-                journal_resume_urls.push(None);
+        let url = page["url"].as_str().map(|raw| filter.normalize_url(raw));
+        let url = match url {
+            Some(url)
+                if (url == entry || eligible_resource(&url, &hostname))
+                    && queue.mark_visited(&url)? =>
+            {
+                url
             }
-            return Ok(());
+            _ => {
+                if journal_pages.is_some() {
+                    journal_resume_urls.push(None);
+                }
+                return Ok(());
+            }
         };
         let parsed = Url::parse(&url)?;
         let status = page["status"].as_u64().unwrap_or(200) as u16;
@@ -1324,7 +1329,7 @@ fn crawl_internal(
                 .map(Vec::as_slice)
                 .unwrap_or_default();
             let destination = crate::context::final_response_url(&parsed, chain);
-            visited.insert(filter.normalize_url(destination.as_str()));
+            queue.mark_visited(&filter.normalize_url(destination.as_str()))?;
         }
         depths.insert(url, page["depth"].as_u64().unwrap_or(0) as usize);
         if journal_pages.is_some() {
@@ -1350,16 +1355,16 @@ fn crawl_internal(
 
     for record in &records {
         if let Some(url) = record["url"].as_str() {
-            visited.insert(url.to_owned());
+            queue.mark_visited(url)?;
         }
     }
     let mut restore_pending = |url: &str, depth: usize| {
         if (url == entry || eligible_resource(url, &hostname))
             && (url == entry || robots.as_ref().is_none_or(|policy| policy.is_allowed(url)))
-            && visited.insert(url.to_owned())
+            && queue.mark_visited(url)?
         {
             depths.insert(url.to_owned(), depth);
-            queue.push_back(url.to_owned(), depth)?;
+            queue.push_back(url, depth)?;
         }
         Ok(())
     };
@@ -1380,7 +1385,6 @@ fn crawl_internal(
             origin: &effective_start.origin(),
             filter: &filter,
             robots: robots.as_ref(),
-            visited: &mut visited,
             queue: &mut queue,
             depth: &mut depths,
             sources: &mut sources,
@@ -1429,7 +1433,7 @@ fn crawl_internal(
     if list {
         for seed in &options.seed_urls {
             let url = filter.normalize_url(seed);
-            if !visited.insert(url.clone()) {
+            if !queue.mark_visited(&url)? {
                 continue;
             }
             depths.insert(url.clone(), 0);
@@ -1459,13 +1463,12 @@ fn crawl_internal(
             {
                 records.push(json!({"url":url,"blocked":true,"depth":0}));
             } else {
-                queue.push_back(url, 0)?;
+                queue.push_back(&url, 0)?;
             }
         }
-    } else if !visited.contains(&entry) {
-        visited.insert(entry.clone());
+    } else if queue.mark_visited(&entry)? {
         depths.insert(entry.clone(), 0);
-        queue.push_front(entry.clone(), 0)?;
+        queue.push_front(&entry, 0)?;
     }
     if !list {
         source(&mut sources, &entry, "entry");
@@ -1549,7 +1552,6 @@ fn crawl_internal(
             origin: &effective_start.origin(),
             filter: &filter,
             robots: robots.as_ref(),
-            visited: &mut visited,
             queue: &mut queue,
             depth: &mut depths,
             sources: &mut sources,
@@ -1611,6 +1613,7 @@ fn crawl_internal(
                 }
                 let state = hosts.get_mut(&h).unwrap();
                 if state.abandoned {
+                    attempts.remove(&url);
                     report["notFetched"]
                         .as_array_mut()
                         .unwrap()
@@ -1779,13 +1782,14 @@ fn crawl_internal(
                         records: records.len(),
                         queue: queue.len(),
                         active,
-                        visited: visited.len(),
+                        visited: queue.visited_len(),
                         max: options.max_pages,
                     },
                     &url,
                     false,
                 ),
                 Ok(Event::Deadline(url, _reservation)) => {
+                    attempts.remove(&url);
                     active -= 1;
                     let state = hosts.get_mut(&host(&url)).unwrap();
                     state.active = state.active.saturating_sub(1);
@@ -1800,6 +1804,7 @@ fn crawl_internal(
                     // when cancellation or a persistence error exits this match arm.
                     let _reservation = reservation;
                     let (result, rendered) = (result, rendered);
+                    let previous_attempts = attempts.remove(&url).unwrap_or_default();
                     active -= 1;
                     let h = host(&url);
                     let state = hosts.get_mut(&h).unwrap();
@@ -1851,18 +1856,17 @@ fn crawl_internal(
                                 if cancel.load(Ordering::Relaxed) {
                                     continue;
                                 }
-                                let attempt = attempts.entry(url.clone()).or_insert(0);
-                                *attempt += 1;
+                                let attempt = previous_attempts + 1;
                                 let requested =
                                     parse_retry_after(page.header("retry-after"), epoch_ms());
                                 if let Some(ms) = requested {
                                     state.last_retry_after_s =
                                         Some((ms as f64 / 1000.).round() as u64);
                                 }
-                                if *attempt <= MAX_RATE_LIMIT_RETRIES {
+                                if attempt <= MAX_RATE_LIMIT_RETRIES {
                                     let fallback = (options
                                         .backoff_base_ms
-                                        .saturating_mul(1 << (*attempt - 1))
+                                        .saturating_mul(1 << (attempt - 1))
                                         .min(60000)
                                         as f64
                                         * (0.8 + rand::random::<f64>() * 0.4))
@@ -1886,7 +1890,8 @@ fn crawl_internal(
                                             .min(60000);
                                     }
                                     let depth = depths.get(&url).copied().unwrap_or_default();
-                                    queue.push_front(url, depth)?;
+                                    queue.push_front(&url, depth)?;
+                                    attempts.insert(url, attempt);
                                     callback(
                                         json!({"event":"waiting","host":h,"waitMs":wait,"reason":"rate-limited","status":page.status}),
                                     );
@@ -1951,7 +1956,7 @@ fn crawl_internal(
                                         );
                                     }
                                 }
-                                visited.insert(filter.normalize_url(page.url.as_str()));
+                                queue.mark_visited(&filter.normalize_url(page.url.as_str()))?;
                             }
                             page.url = Url::parse(&url)?;
                             let mut context = Context::from_page(page, fetcher.clone());
@@ -1985,7 +1990,6 @@ fn crawl_internal(
                                     origin: &effective_start.origin(),
                                     filter: &filter,
                                     robots: robots.as_ref(),
-                                    visited: &mut visited,
                                     queue: &mut queue,
                                     depth: &mut depths,
                                     sources: &mut sources,
@@ -2104,7 +2108,7 @@ fn crawl_internal(
             records: records.len(),
             queue: 0,
             active: 0,
-            visited: visited.len(),
+            visited: queue.visited_len(),
             max: options.max_pages,
         },
         "",
@@ -2245,7 +2249,11 @@ fn crawl_internal(
         let mut states = serde_json::Map::new();
         let mut depth_limited = 0usize;
         for (url, skip) in extra {
-            let skip = skip.filter(|reason| *reason != "nofollow" || !visited.contains(&url));
+            let skip = if skip == Some("nofollow") && queue.was_visited(&url)? {
+                None
+            } else {
+                skip
+            };
             let was_measured = measured.urls.contains(&url);
             let state = match skip {
                 Some(reason) => reason,

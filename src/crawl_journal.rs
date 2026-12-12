@@ -270,7 +270,8 @@ impl CrawlJournal {
         Ok(())
     }
 
-    pub(crate) fn enqueue<'a>(&self, urls: impl Iterator<Item = (&'a str, usize)>) -> Result<()> {
+    #[cfg(test)]
+    fn enqueue<'a>(&self, urls: impl Iterator<Item = (&'a str, usize)>) -> Result<()> {
         let transaction = self.db.unchecked_transaction()?;
         Self::insert_discoveries(&transaction, urls)?;
         transaction.commit()?;
