@@ -1,3 +1,0 @@
-# Preserve the launcher line endings used by Impeccable's upstream checkouts.
-**/skills/impeccable/scripts/impeccable text eol=lf
-**/skills/impeccable/scripts/impeccable.cmd text eol=crlf
