@@ -837,22 +837,20 @@ impl Store {
     }
 
     /// Prepare a large saved JSON report on disk, keeping its findings out of memory.
-    /// Callers can use `report` if an archive requires the materialized renderer.
-    pub fn spool_json_report(&self, id: &str) -> Option<(File, u64)> {
-        let spool = || -> Result<Option<(File, u64)>> {
-            let mut file = tempfile::tempfile()?;
-            {
-                let mut writer = BufWriter::with_capacity(64 * 1024, &mut file);
-                if !self.write_streamed_json_report(id, &mut writer)? {
-                    return Ok(None);
-                }
-                writer.flush()?;
+    /// Only a supported layout requiring the materialized renderer returns `Ok(None)`.
+    /// Never retry a failed archive read or scratch write by loading the full report.
+    pub fn spool_json_report(&self, id: &str) -> Result<Option<(File, u64)>> {
+        let mut file = tempfile::tempfile()?;
+        {
+            let mut writer = BufWriter::with_capacity(64 * 1024, &mut file);
+            if !self.write_streamed_json_report(id, &mut writer)? {
+                return Ok(None);
             }
-            let length = file.stream_position()?;
-            file.rewind()?;
-            Ok(Some((file, length)))
-        };
-        spool().ok().flatten()
+            writer.flush()?;
+        }
+        let length = file.stream_position()?;
+        file.rewind()?;
+        Ok(Some((file, length)))
     }
 
     /// Prepare a saved JSON download as gzip, using only compressed scratch data.
@@ -3087,7 +3085,7 @@ mod tests {
         let mut materialized = store.report(&id).unwrap();
         let mut expected = Vec::new();
         crate::reports::write_audit_json(&mut materialized, &mut expected).unwrap();
-        let (file, length) = store.spool_json_report(&id).unwrap();
+        let (file, length) = store.spool_json_report(&id).unwrap().unwrap();
         assert_eq!(length, file.metadata().unwrap().len());
         let download: Value = serde_json::from_reader(file).unwrap();
         assert_eq!(
@@ -3109,7 +3107,7 @@ mod tests {
         let url = result.as_object_mut().unwrap().shift_remove("url").unwrap();
         result["url"] = url;
         let id = store.save(&result, "cli").unwrap();
-        assert!(store.spool_json_report(&id).is_none());
+        assert!(store.spool_json_report(&id).unwrap().is_none());
         assert_eq!(store.report(&id).unwrap()["result"], result);
     }
 

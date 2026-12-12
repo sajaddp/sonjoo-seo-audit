@@ -1800,7 +1800,13 @@ fn report_command(args: ReportArgs) -> Result<u8> {
         return Ok(0);
     }
     if format == "json" {
-        if let Some((mut file, _)) = store.spool_json_report(&id) {
+        if let Some((mut file, _)) = store.spool_json_report(&id).map_err(|error| {
+            failure(
+                "export-error",
+                format!("Could not prepare JSON export: {error}"),
+                None,
+            )
+        })? {
             write_json_stdout(|writer| {
                 io::copy(&mut file, writer).map_err(serde_json::Error::io)?;
                 Ok(())

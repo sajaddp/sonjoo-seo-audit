@@ -3350,13 +3350,23 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 .await;
             }
             if exporting && field(&query, "format") == Some("json") {
-                if let Some((file, length)) = app.store.spool_json_report(id) {
-                    return export_attachment(
-                        json_file_body(file, length),
-                        "application/json; charset=utf-8",
-                        "json",
-                        id,
-                    );
+                match app.store.spool_json_report(id) {
+                    Ok(Some((file, length))) => {
+                        return export_attachment(
+                            json_file_body(file, length),
+                            "application/json; charset=utf-8",
+                            "json",
+                            id,
+                        )
+                    }
+                    Ok(None) => {}
+                    Err(_) => {
+                        return fail(
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            "export-error",
+                            "The JSON export could not be prepared.",
+                        )
+                    }
                 }
             }
             let mut detail = match if exporting {
@@ -4014,6 +4024,41 @@ mod tests {
 #[cfg(test)]
 mod interface_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn saved_json_export_distinguishes_missing_archive_chunks_from_missing_audits() {
+        let app = app();
+        let report = json!({
+            "url":"https://example.test/", "timestamp":engine::now(), "overallScore":65,
+            "crawledPages":1001, "categoryResults":[]
+        });
+        let id = app.store.save(&report, "cli").unwrap();
+        let path = format!("/api/audits/{id}/export?format=json");
+        let deleted = app
+            .store
+            .connection()
+            .unwrap()
+            .execute(
+                "DELETE FROM native_audit_chunks WHERE audit_id=?1 AND ordinal=0",
+                [&id],
+            )
+            .unwrap();
+        assert_eq!(deleted, 1);
+        let response = dispatch_inner(app.clone(), request(&path)).await;
+        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert!(!response.headers().contains_key(header::CONTENT_DISPOSITION));
+        let body = to_bytes(response.into_body(), 4096).await.unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
+            "export-error"
+        );
+
+        assert!(app.store.delete(&id).unwrap());
+        assert_eq!(
+            dispatch_inner(app, request(&path)).await.status(),
+            StatusCode::NOT_FOUND
+        );
+    }
 
     #[tokio::test]
     async fn gzip_download_holds_export_slot_until_body_is_dropped() {
