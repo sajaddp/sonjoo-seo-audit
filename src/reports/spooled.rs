@@ -44,7 +44,7 @@ impl Serialize for AuditJson<'_> {
             serializer.serialize_map(Some(header.len() + usize::from(append_summary)))?;
         for (key, value) in header {
             match key.as_str() {
-                "extras" if self.report.scores.is_some() => {
+                "extras" if self.report.scores.is_some() || self.report.inventory.is_some() => {
                     object.serialize_entry(key, &Extras(self.report, value))?
                 }
                 "categoryResults" => {
@@ -72,7 +72,9 @@ impl Serialize for Extras<'_> {
             .ok_or_else(|| S::Error::custom("Invalid report extras"))?;
         let mut map = serializer.serialize_map(Some(extras.len()))?;
         for (key, item) in extras {
-            if key == "linkScores" {
+            if key == "crawlIndex" && self.0.inventory.is_some() {
+                map.serialize_entry(key, &self.0.inventory)?;
+            } else if key == "linkScores" && self.0.scores.is_some() {
                 map.serialize_entry(key, &self.0.scores)?;
             } else {
                 map.serialize_entry(key, item)?;

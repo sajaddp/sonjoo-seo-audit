@@ -895,7 +895,7 @@ fn analyze_contexts_with_rows(
     let rules_override = &config["rules"]["override"];
     let mut rule_coverage = RuleCoverage::new(definitions.len(), Some(active_ids.len()));
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
-    let mut extracted = HashMap::new();
+    let mut extracted = None;
     let mut last_category_update = None;
     let page_count = pages.len();
     let check_security_txt = active_ids.contains(rules::security_txt::ID);
@@ -977,7 +977,7 @@ fn analyze_contexts_with_rows(
             }
             scoring.end_page();
             if let Some(fields) = custom.run_page_with_extractions(page) {
-                extracted.insert(page.url.as_str().to_owned(), fields);
+                if opts.crawl {page_records.set("extraction",page.url.as_str(),&fields)?;}else{extracted=Some(fields);}
             }
             active_ids = page.active_rule_ids.take();
             if let Some(peers) = &page.peers { peers.check()?; }
@@ -1188,6 +1188,9 @@ fn analyze_contexts_with_rows(
         result["coverage"]["notFetched"] = json!(not_fetched);
         result["coverage"]["rateLimited"] = json!(rate_limited);
         if crawl_snapshot.is_some() {
+            let extractions = custom
+                .unavailable_extractions()
+                .map(|value| (&mut custom, value));
             let mut inventory = crate::explorer::capture_from_source(
                 opts,
                 &pages,
@@ -1195,35 +1198,17 @@ fn analyze_contexts_with_rows(
                 &page_records,
                 &result["coverage"],
                 normalize,
+                extractions,
             )?;
             if let Some(depth) = depth {
-                inventory["scope"]["maxDepth"] = json!(depth);
+                inventory.header["scope"]["maxDepth"] = json!(depth);
             }
-            if let Some(unavailable) = custom.unavailable_extractions() {
-                let mut aliases = HashMap::new();
-                if let Some(details) = inventory["details"].as_object() {
-                    for (url, detail) in details {
-                        if extracted.contains_key(url.as_str()) {
-                            continue;
-                        }
-                        if let Some(fields) = detail["documentSourceUrl"]
-                            .as_str()
-                            .and_then(|source| extracted.get(source))
-                        {
-                            aliases.insert(url.clone(), custom.copy_extractions(fields));
-                        }
-                    }
-                }
-                if let Some(rows) = inventory["rows"].as_array_mut() {
-                    for row in rows {
-                        let fields = row["url"]
-                            .as_str()
-                            .and_then(|url| extracted.remove(url).or_else(|| aliases.remove(url)));
-                        row["customExtraction"] = fields.unwrap_or_else(|| unavailable.clone());
-                    }
-                }
+            if let Some(disk) = disk.as_deref_mut() {
+                result["extras"]["crawlIndex"] = inventory.header.clone();
+                disk.inventory = Some(Box::new(inventory));
+            } else {
+                result["extras"]["crawlIndex"] = serde_json::to_value(inventory)?;
             }
-            result["extras"]["crawlIndex"] = inventory;
         }
         if !pages.is_empty() {
             result["run"]["crawlFilters"] = json!(pages.filters(0));
@@ -1233,7 +1218,7 @@ fn analyze_contexts_with_rows(
             result["page"] = snapshot(page);
             result["page"]["responseStatus"] = json!(page.status);
             result["page"]["documentUrl"] = json!(page.document_url());
-            if let Some(fields) = extracted.remove(page.url.as_str()) {
+            if let Some(fields) = extracted.take() {
                 result["page"]["customExtraction"] = fields;
             }
         })?;
@@ -1447,9 +1432,9 @@ mod result_sink_tests {
         let legacy = Architecture::read(&raw[..]).unwrap().unwrap();
         let staged = Architecture::from_spooled(&report).unwrap().unwrap();
         let query = Query::parse(|key| (key == "focus").then_some(entry)).unwrap();
-        let staged = staged.response(&query).unwrap();
+        let staged = staged.response(&query).unwrap().unwrap();
         assert_eq!(staged["edges"][0]["brokenLinkStatus"], 410);
-        assert_eq!(staged, legacy.response(&query).unwrap());
+        assert_eq!(staged, legacy.response(&query).unwrap().unwrap());
     }
 }
 

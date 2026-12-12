@@ -180,6 +180,7 @@ impl<R: Read> Read for FrameReader<R> {
 
 /// Audit metadata and per-category results kept in private temporary files.
 pub struct SpooledAudit {
+    pub(crate) inventory: Option<Box<crate::explorer::staged::Staged>>,
     pub(crate) scores: Option<Box<crate::site::LinkScores>>,
     pub header: Value,
     pub report_summary: Value,
@@ -208,6 +209,9 @@ impl SpooledAudit {
         for index in 0..self.categories.len() {
             let rows = self.rows(index)?.collect::<Result<Vec<_>>>()?;
             header["categoryResults"][index]["results"] = Value::Array(rows);
+        }
+        if let Some(index) = &self.inventory {
+            header["extras"]["crawlIndex"] = serde_json::to_value(index)?;
         }
         if let Some(scores) = &self.scores {
             if header["extras"].get("linkScores").is_some() {
@@ -422,6 +426,7 @@ struct CategoryWriter {
 }
 
 pub(super) struct DiskRows {
+    pub(super) inventory: Option<Box<crate::explorer::staged::Staged>>,
     pub(super) scores: Option<crate::site::LinkScores>,
     indices: HashMap<&'static str, usize>,
     writers: Vec<CategoryWriter>,
@@ -434,6 +439,7 @@ impl DiskRows {
     pub(super) fn new(config: &Value) -> Self {
         Self {
             scores: None,
+            inventory: None,
             indices: HashMap::new(),
             writers: Vec::new(),
             encoder: FrameEncoder::default(),
@@ -516,6 +522,7 @@ impl DiskRows {
             .finish(&header, |index| categories[index].count);
         Ok(SpooledAudit {
             scores: self.scores.map(Box::new),
+            inventory: self.inventory,
             header,
             report_summary,
             categories,

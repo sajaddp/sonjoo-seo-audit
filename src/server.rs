@@ -384,7 +384,10 @@ impl RetainedReport {
             Self::Saved(id) => Ok(Cow::Owned(
                 store.crawl_inventory_listing(id)?.unwrap_or(Value::Null),
             )),
-            Self::Spooled(report) => Ok(Cow::Borrowed(&report.header["extras"]["crawlIndex"])),
+            Self::Spooled(report) => match &report.inventory {
+                Some(index) => Ok(Cow::Owned(index.projection(needs_links)?)),
+                None => Ok(Cow::Borrowed(&report.header["extras"]["crawlIndex"])),
+            },
             Self::InMemory(report) => Ok(Cow::Borrowed(&report["extras"]["crawlIndex"])),
             Self::Temporary(_) if needs_links => {
                 Ok(Cow::Owned(self.load(store)?["extras"]["crawlIndex"].take()))
@@ -416,8 +419,10 @@ impl RetainedReport {
         match self {
             Self::Saved(id) => store.crawl_url_detail(id, request),
             Self::Spooled(report) => {
-                let inventory =
-                    Inventory::from_value(&report.header["extras"]["crawlIndex"], request);
+                let inventory = match &report.inventory {
+                    Some(index) => index.url_detail(request)?,
+                    None => Inventory::from_value(&report.header["extras"]["crawlIndex"], request),
+                };
                 let findings = if inventory.row.is_some() && request.wants(Section::Findings) {
                     Findings::from_spooled(report, request)?
                 } else {
@@ -1961,8 +1966,9 @@ async fn crawl_architecture(
         };
         match load() {
             Ok(Some(graph)) => match graph.response(&query) {
-                Some(response) => good(response),
-                None => fail(
+                Ok(Some(response)) => good(response),
+                Err(_) => architecture_read_failed(),
+                Ok(None) => fail(
                     StatusCode::NOT_FOUND,
                     "not-found",
                     "That URL is not in this crawl.",

@@ -18,6 +18,7 @@ use std::{
 
 mod archive;
 mod detail;
+mod graph;
 
 const LARGE_CRAWL_PAGES: u64 = 1_000;
 const NATIVE_TEXT_LIMIT: usize = 8 * 1024 * 1024;
@@ -183,6 +184,7 @@ impl Store {
         c.busy_timeout(std::time::Duration::from_millis(500))?;
         c.execute_batch(AUDIT_SCHEMA)?;
         c.execute_batch(archive::SCHEMA)?;
+        c.execute_batch(graph::SCHEMA)?;
         enable_indexed_score_roles(&mut c)?;
         c.execute_batch(crate::profiles::SCHEMA)?;
         crate::schedule::initialize(&mut c)?;
@@ -296,6 +298,7 @@ impl Store {
         record
             .map(|(number, exact, source, engine_version, config, report)| {
                 let mut report: Value = serde_json::from_str(&report)?;
+                graph::fill(&connection, id, &mut report["extras"]["crawlIndex"], false)?;
                 if exact && report["coverage"].is_object() {
                     report["coverage"]["detail"] = json!("per-page");
                 }
@@ -606,8 +609,10 @@ impl Store {
         ).optional()?;
         row.and_then(|(inventory, run)| inventory.map(|data| (data, run)))
             .map(|(data, run)| {
+                let mut index = serde_json::from_str(&data)?;
+                graph::fill(&c, id, &mut index, true)?;
                 Ok((
-                    serde_json::from_str(&data)?,
+                    index,
                     serde_json::from_str(run.as_deref().unwrap_or("null"))?,
                 ))
             })
@@ -627,7 +632,11 @@ impl Store {
             .optional()?
             .flatten();
         listing
-            .map(|listing| Ok(serde_json::from_str(&listing)?))
+            .map(|listing| {
+                let mut index = serde_json::from_str(&listing)?;
+                graph::fill(&connection, id, &mut index, false)?;
+                Ok(index)
+            })
             .transpose()
     }
 
@@ -641,6 +650,11 @@ impl Store {
 
     pub(crate) fn crawl_architecture(&self, id: &str) -> Result<Option<Architecture>> {
         let connection = self.connection()?;
+        if graph::counts(&connection, id)?.is_some() {
+            let archive = archive::Reader::open(&connection, id)?
+                .ok_or_else(|| anyhow!("Missing crawl archive"))?;
+            return Architecture::read(BufReader::new(GzDecoder::new(archive)));
+        }
         let mut statement = connection.prepare(
             "SELECT n.result,
                 CASE WHEN json_extract(a.extras_json,'$._rulePageRows') = 1
@@ -1185,6 +1199,9 @@ fn crawl_url_inventory(
     id: &str,
     request: Request<'_>,
 ) -> Result<Inventory> {
+    if graph::counts(connection, id)?.is_some() {
+        return graph::detail(connection, id, request);
+    }
     let Some((available, graph, graph_measured, row, evidence, evidence_gzip)) = connection
         .query_row(
             "SELECT COALESCE(json_type(result, '$.extras.crawlIndex.rows') = 'array', 0),
@@ -2224,6 +2241,11 @@ fn insert_saved_audit(
         let length = compressed.metadata()?.len();
         compressed.rewind()?;
         archive::write(c, id, compressed, length)?;
+        if let AuditSource::Spooled(report) = audit {
+            if let Some(index) = &report.inventory {
+                graph::write(c, id, index)?;
+            }
+        }
         if let Some(details) = result["extras"]["crawlIndex"]["details"].as_object() {
             let mut statement = c.prepare(
                 "INSERT INTO native_crawl_url_evidence(audit_id,url,evidence) VALUES (?1,?2,?3)",

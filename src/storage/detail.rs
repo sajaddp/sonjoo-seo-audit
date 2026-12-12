@@ -234,6 +234,9 @@ pub(super) fn spooled(
             })
             .collect(),
     );
+    if let Some(scores) = &report.scores {
+        raw["extras"]["linkScores"] = serde_json::to_value(scores)?;
+    }
     if !summary::refresh_legacy(&mut raw) {
         raw["reportSummary"] = report.report_summary.clone();
     }

@@ -12,6 +12,7 @@ use unicode_segmentation::UnicodeSegmentation;
 pub(crate) mod architecture;
 mod detail;
 pub(crate) mod history;
+pub(crate) mod staged;
 
 fn rows(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
@@ -91,8 +92,19 @@ pub(crate) fn capture(
     let index = Inventory::import(records, snapshot).unwrap();
     index.register_pages(pages, true).unwrap();
     index.register_pages(excluded_pages, false).unwrap();
-    capture_from_source(opts, pages, excluded_pages, &index, coverage, normalize)
-        .expect("reading in-memory crawl pages cannot fail")
+    serde_json::to_value(
+        capture_from_source(
+            opts,
+            pages,
+            excluded_pages,
+            &index,
+            coverage,
+            normalize,
+            None,
+        )
+        .unwrap(),
+    )
+    .unwrap()
 }
 
 pub(crate) fn capture_from_source(
@@ -102,12 +114,10 @@ pub(crate) fn capture_from_source(
     records: &Inventory,
     coverage: &Value,
     normalize: impl Fn(&str) -> String,
-) -> Result<Value> {
-    let mut inventory = BTreeMap::new();
-    let mut details = Map::new();
-    let mut links = Vec::new();
-    let mut inbound: HashMap<String, BTreeSet<String>> = HashMap::new();
-    let mut candidates = BTreeMap::<String, BTreeSet<&str>>::new();
+    mut extractions: Option<(&mut crate::custom::CustomRunner, Value)>,
+) -> Result<staged::Staged> {
+    use staged::{get, set};
+    let db = staged::open()?;
     let mut sitemap_inventories = BTreeSet::new();
     let discover_sitemaps = coverage["discovery"]["sitemap"]["enabled"] == true;
     let discover_javascript = coverage["discovery"]["javascript"]["enabled"] == true;
@@ -118,50 +128,48 @@ pub(crate) fn capture_from_source(
     };
     for index in 0..pages.len() {
         let source = pages.url(index)?;
-        pages.with_context(index, |page| {
+        pages.with_context(index, |page| -> Result<()> {
         let source_key = normalize(&source);
         let final_key = normalize(page.document_url().as_str());
         if !discover_sitemaps
             && (std::sync::Arc::strong_count(&page.sitemap_urls)==1 || sitemap_inventories.insert(std::sync::Arc::as_ptr(&page.sitemap_urls)))
         {
             for url in page.locations() {
-                candidates
-                    .entry(normalize(&url))
-                    .or_default()
-                    .insert("sitemap");
+                staged::candidate(&db,&normalize(&url),"sitemap")?;
             }
+            if let Some(rows)=&page.sitemap_rows {rows.check()?;}
         }
-        let mut add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool| {
+        let add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool| -> Result<()> {
             // Self and fragment links do not establish discovery by another page.
             if target != source_key && target != final_key {
-                inbound.entry(target.clone()).or_default().insert(final_key.clone());
+                db.prepare_cached("INSERT OR IGNORE INTO parents VALUES(?1,?2)")?.execute([&target,&final_key])?;
             }
             let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"}});
             if rendered {
                 edge["source"] = json!("javascript");
             }
-            links.push(edge);
+            db.prepare_cached("INSERT INTO edges VALUES(?1,?2,?3)")?.execute(rusqlite::params![source,target,serde_json::to_string(&edge)?])?;
+            Ok(())
         };
         for link in page.raw_discovery_anchors() {
             if crate::context::validate_url(&link.href).is_ok() {
-                add_link(normalize(&link.href), &link.text, link.is_no_follow, false);
+                add_link(normalize(&link.href), &link.text, link.is_no_follow, false)?;
             }
         }
         if discover_javascript {
             for link in page.crawl_rendered_links.iter().flatten() {
-                add_link(link.href.clone(), &link.text, link.is_no_follow, true);
+                add_link(link.href.clone(), &link.text, link.is_no_follow, true)?;
             }
         }
-        })?;
+        if let Some(peers)=&page.peers{peers.check()?;}
+        if let Some(bodies)=&page.crawl_bodies{bodies.check()?;}
+        Ok(())
+        })??;
     }
     for url in &opts.seed_urls {
-        candidates
-            .entry(normalize(url))
-            .or_default()
-            .insert("import");
+        staged::candidate(&db, &normalize(url), "import")?;
     }
     let entry = normalize(&opts.url);
-    let mut measured_aliases = HashMap::new();
     let mut robots_by_body = HashMap::new();
     records.visit_records(|record| {
         let record=&record;
@@ -196,6 +204,7 @@ pub(crate) fn capture_from_source(
                 || page.is_some_and(|page| {
                     page.robots_txt.as_deref().is_some_and(|body| {
                         if !robots_by_body.contains_key(body) {
+                            robots_by_body.clear();
                             robots_by_body.insert(
                                 body.to_owned(),
                                 crate::crawler::RobotsMatcher::new(body, "Googlebot"),
@@ -273,7 +282,7 @@ pub(crate) fn capture_from_source(
                             .map(|(key, value)| (key.clone(), value.clone())),
                     );
                 }
-                measured_aliases.insert(final_url, (alias, url.to_owned()));
+                set(&db,"alias",&final_url,&json!([alias,url]))?;
                 }
             }
             let html = observations
@@ -282,7 +291,7 @@ pub(crate) fn capture_from_source(
             if let Some(evidence) =
                 detail::capture(page, record, stored, html)
             {
-                details.insert(url.to_owned(), evidence);
+                staged::detail(&db,url,&evidence)?;
             }
             let mut sources: BTreeSet<_> = rows(&record["discoverySources"])
                 .iter()
@@ -293,13 +302,8 @@ pub(crate) fn capture_from_source(
                     .iter()
                     .filter_map(Value::as_str),
             );
-            sources.extend(
-                candidates
-                    .get(&normalize(url))
-                    .into_iter()
-                    .flatten()
-                    .copied(),
-            );
+            let candidates=get(&db,"candidate",&normalize(url))?.unwrap_or_default();
+            sources.extend(rows(&candidates).iter().filter_map(Value::as_str));
             if sources.is_empty() && normalize(url) == entry {
                 sources.insert("entry");
             }
@@ -316,7 +320,7 @@ pub(crate) fn capture_from_source(
             } else if let Some(chain) = record["redirectChain"].as_array() {
                 row["redirectCount"] = json!(chain.len().saturating_sub(1));
             }
-            inventory.insert(url.to_owned(), row);
+            set(&db,"base",url,&row)?;
             Ok(())
         };
         match records.captured(url)? {
@@ -329,11 +333,17 @@ pub(crate) fn capture_from_source(
             None => capture_record(None),
         }
     })?;
-    for (url, sources) in &candidates {
-        inventory
-            .entry(url.clone())
-            .or_insert_with(|| json!({"url":url,"indexability":"not-fetched","sources":sources}));
-    }
+    staged::for_items(&db, "candidate", |url, sources| {
+        if get(&db, "base", url)?.is_none() {
+            set(
+                &db,
+                "base",
+                url,
+                &json!({"url":url,"indexability":"not-fetched","sources":sources}),
+            )?;
+        }
+        Ok(())
+    })?;
     {
         let matcher = if let Some((index, true)) = records.captured(&entry)? {
             pages.with_context(index, |page| {
@@ -346,24 +356,21 @@ pub(crate) fn capture_from_source(
         };
         records.visit(SOURCES, |url,sources| {
             let sources=&sources;
-            if !inventory.contains_key(url)
-                && rows(sources).iter().all(|source| source == "redirect")
-            {
+            let base=get(&db,"base",url)?;
+            if base.is_none() && rows(sources).iter().all(|source| source=="redirect") {
                 return Ok(());
             }
-            let depth=records.get(DEPTH,url)?;
-            let row = inventory.entry(url.to_owned()).or_insert_with(|| {
-                if let Some((alias, source)) = measured_aliases.remove(url) {
-                    // This destination was seen through the recorded request. Do
-                    // not attribute its redirect timing to an independent fetch.
-                    if details.contains_key(&source) {
-                        details.insert(url.to_owned(), json!({"documentSourceUrl":source}));
-                    }
-                    return alias;
+            let mut row=if let Some(row)=base {row}
+            else if let Some(mut alias)=get(&db,"alias",url)? {
+                let source=alias[1].as_str().ok_or_else(||anyhow::anyhow!("Invalid document alias"))?;
+                if db.prepare_cached("SELECT 1 FROM details WHERE url=?1")?.exists([source])?{
+                    staged::detail(&db,url,&json!({"documentSourceUrl":source}))?;
                 }
-                let blocked = matcher.as_ref().is_some_and(|robots| !robots.is_allowed(url));
-                json!({"url":url,"indexability":if blocked{"robots-blocked"}else{"not-fetched"},"depth":depth})
-            });
+                alias[0].take()
+            }else{
+                let blocked=matcher.as_ref().is_some_and(|robots| !robots.is_allowed(url));
+                json!({"url":url,"indexability":if blocked{"robots-blocked"}else{"not-fetched"},"depth":records.get(DEPTH,url)?})
+            };
             let known: BTreeSet<_> = rows(&row["sources"])
                 .iter()
                 .chain(rows(sources))
@@ -376,15 +383,30 @@ pub(crate) fn capture_from_source(
                     row["indexability"] = json!("robots-blocked");
                 }
             }
-            Ok(())
+            set(&db,"base",url,&row)
         })?;
     }
-    for row in inventory.values_mut() {
-        let url = normalize(text(row, "url"));
-        let parents = inbound.get(&url);
-        row["inlinkCount"] = json!(parents.map_or(0, BTreeSet::len));
+    if let Some((custom, _)) = &mut extractions {
+        let mut stmt=db.prepare("SELECT url,json_extract(data,'$.documentSourceUrl') FROM details WHERE json_type(data,'$.documentSourceUrl')='text' ORDER BY rowid")?;
+        let mut aliases = stmt.query([])?;
+        while let Some(alias) = aliases.next()? {
+            let url = alias.get_ref(0)?.as_str()?;
+            if records.get("extraction", url)?.is_null() {
+                let fields = records.get("extraction", alias.get_ref(1)?.as_str()?)?;
+                if !fields.is_null() {
+                    set(&db, "copy", url, &custom.copy_extractions(&fields))?;
+                }
+            }
+        }
+    }
+    staged::for_items(&db, "base", |key, mut row| {
+        let url = normalize(text(&row, "url"));
+        let parents: usize = db
+            .prepare_cached("SELECT count(*) FROM parents WHERE target=?1")?
+            .query_row([&url], |r| r.get(0))?;
+        row["inlinkCount"] = json!(parents);
         let link_distance = graph.as_ref().and_then(|graph| graph.distance_for(&url));
-        let indexability = text(row, "indexability");
+        let indexability = text(&row, "indexability");
         let excluded = matches!(
             indexability,
             "robots-blocked" | "noindex" | "canonical-elsewhere" | "redirect" | "non-html"
@@ -399,12 +421,12 @@ pub(crate) fn capture_from_source(
             && has_seed
             && (url != entry || !opts.seed_urls.is_empty())
             && link_distance.is_none()
-            && parents.is_none();
+            && parents == 0;
         let relationship = if excluded {
             "excluded"
         } else if link_distance.is_some() {
             "reachable"
-        } else if graph.is_some() && parents.is_some() {
+        } else if graph.is_some() && parents != 0 {
             "unreachable-linked"
         } else if orphan {
             "orphan-candidate"
@@ -415,22 +437,28 @@ pub(crate) fn capture_from_source(
         row["crawlDepth"] = row["depth"].clone();
         row["linkDistance"] = json!(link_distance);
         row["reachability"] = json!(relationship);
-    }
+        if let Some((_, unavailable)) = &extractions {
+            let fields = records.get("extraction", key)?;
+            row["customExtraction"] = if fields.is_null() {
+                get(&db, "copy", key)?.unwrap_or_else(|| unavailable.clone())
+            } else {
+                fields
+            };
+        }
+        set(&db, "row", key, &row)
+    })?;
     if let Some(graph) = &graph {
         graph.check()?;
     }
     let mut result = json!({
-        "rows":inventory.into_values().collect::<Vec<_>>(), "links":links, "invalidRows":opts.invalid_seeds,
+        "rows":null, "links":null, "invalidRows":opts.invalid_seeds,
         "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.seed_urls.is_empty(){"linked"}else{"list"}},
         "coverage":{"attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
     });
     if let Some(discovery) = coverage.get("discovery") {
         result["coverage"]["discovery"] = discovery.clone();
     }
-    if !details.is_empty() {
-        result["details"] = Value::Object(details);
-    }
-    Ok(result)
+    staged::Staged::finish(db, result)
 }
 
 fn media_type(value: &str) -> Option<&str> {

@@ -437,16 +437,17 @@ impl LinkScores {
             len,
         })
     }
-    pub(crate) fn score(&self, url: &str) -> Result<Option<f64>> {
+    pub(crate) fn visit(&self, mut visit: impl FnMut(&str, f64) -> Result<()>) -> Result<()> {
         let db = self
             .db
             .lock()
             .map_err(|_| anyhow::anyhow!("Score index lock failed"))?;
-        let score = db
-            .prepare_cached("SELECT score FROM nodes WHERE url=?1")?
-            .query_row([url], |r| r.get(0))
-            .optional()?;
-        Ok(score)
+        let mut query = db.prepare("SELECT url,score FROM nodes ORDER BY id")?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            visit(row.get_ref(0)?.as_str()?, row.get(1)?)?;
+        }
+        Ok(())
     }
     pub(crate) fn value(&self) -> Result<Value> {
         let mut result = json!({"linkScores":null,"linkScoreSummary":self.summary});
