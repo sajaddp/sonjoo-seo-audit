@@ -27,6 +27,7 @@ pub(crate) mod diagnostics;
 mod frontier;
 use frontier::CrawlQueue;
 pub const MAX_RATE_LIMIT_RETRIES: usize = 3;
+const MAX_BACKOFF_MS: u64 = 60_000;
 pub const HOST_FAILURE_LIMIT: usize = 10;
 pub const MAX_CRAWL_DELAY_MS: u64 = 10000;
 pub const MAX_CRAWL_DEPTH: usize = 10_000;
@@ -88,7 +89,13 @@ pub struct CrawlOutcome {
     pub discovery_sources: HashMap<String, Vec<String>>,
 }
 
-pub(crate) type SnapshotPageUpdates = Vec<(String, Option<Value>)>;
+// A recorded JSON null and an absent field must survive staging distinctly.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(crate) enum FieldUpdate {
+    Set(Value),
+    Remove,
+}
+pub(crate) type SnapshotPageUpdates = Vec<(String, FieldUpdate)>;
 
 #[derive(Default)]
 pub(crate) struct JournalPages {
@@ -136,7 +143,7 @@ impl JournalPages {
             .as_object_mut()
             .ok_or_else(|| anyhow!("Crawl journal page at row {} is not an object", row + 1))?;
         for (key, value) in updates {
-            if let Some(value) = value {
+            if let FieldUpdate::Set(value) = value {
                 fields.insert(key, value);
             } else {
                 fields.shift_remove(&key);
@@ -770,15 +777,18 @@ fn restored_snapshot_updates(
     let mut changes = saved_fields
         .keys()
         .filter(|key| !normalized.contains_key(*key))
-        .map(|key| (key.to_owned(), None))
+        .map(|key| (key.to_owned(), FieldUpdate::Remove))
         .collect::<Vec<_>>();
     for (key, value) in normalized {
         if key == "html" {
             if saved["html"].as_str().is_none() {
-                changes.push((key.to_owned(), Some(Value::String(String::new()))));
+                changes.push((
+                    key.to_owned(),
+                    FieldUpdate::Set(Value::String(String::new())),
+                ));
             }
         } else if saved_fields.get(key) != Some(value) {
-            changes.push((key.to_owned(), Some(value.clone())));
+            changes.push((key.to_owned(), FieldUpdate::Set(value.clone())));
         }
     }
     changes
@@ -1148,6 +1158,7 @@ fn crawl_internal(
     }
     stopped(&cancel)?;
     let mut admission = CrawlAdmission::new(renderer.is_some(), options.memory_budget_bytes)?;
+    fetcher.configure_cache(options.memory_budget_bytes)?;
     let started = Instant::now();
     let start = crate::context::validate_url(start_url)?;
     let filter = UrlFilter::new(options.filter.clone())?;
@@ -1283,7 +1294,7 @@ fn crawl_internal(
         let url = record["url"]
             .as_str()
             .ok_or_else(|| anyhow!("Stored crawl record has no URL"))?;
-        if record["rateLimited"] == true {
+        if materialize && record["rateLimited"] == true {
             report["rateLimitedPages"]
                 .as_array_mut()
                 .unwrap()
@@ -1508,6 +1519,11 @@ fn crawl_internal(
     };
     let mut hosts = HashMap::new();
     let mut host_order = vec![];
+    if journal.is_none() {
+        if let Some(snapshot) = &options.resume {
+            queue.restore_retries(snapshot, options.max_retry_after_ms)?;
+        }
+    }
     queue.restore_backoff(&mut hosts, &mut host_order, &mut pacing)?;
     let pacing = Arc::new(Mutex::new(pacing));
     let load_discovery_sitemap = |start: &Url,
@@ -1617,10 +1633,13 @@ fn crawl_internal(
                 }
                 let state = hosts.get_mut(&h).unwrap();
                 if state.abandoned {
-                    report["notFetched"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(json!(url));
+                    index.defer(&url)?;
+                    if materialize {
+                        report["notFetched"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(json!(url));
+                    }
                     continue;
                 }
                 state.active += 1;
@@ -1796,10 +1815,13 @@ fn crawl_internal(
                     let state = hosts.get_mut(&host(&url)).unwrap();
                     state.active = state.active.saturating_sub(1);
                     report["stoppedByDeadline"] = json!(true);
-                    report["notFetched"]
-                        .as_array_mut()
-                        .unwrap()
-                        .push(json!(url));
+                    index.defer(&url)?;
+                    if materialize {
+                        report["notFetched"]
+                            .as_array_mut()
+                            .unwrap()
+                            .push(json!(url));
+                    }
                 }
                 Ok(Event::Finished(url, result, rendered, reservation)) => {
                     // Declare the lease first so the payload is dropped first, including
@@ -1870,7 +1892,7 @@ fn crawl_internal(
                                     let fallback = (options
                                         .backoff_base_ms
                                         .saturating_mul(1 << (attempt - 1))
-                                        .min(60000)
+                                        .min(MAX_BACKOFF_MS)
                                         as f64
                                         * (0.8 + rand::random::<f64>() * 0.4))
                                         .round()
@@ -1885,12 +1907,13 @@ fn crawl_internal(
                                     let old = p.paused.get(&h).copied().unwrap_or(until);
                                     p.paused.insert(h.clone(), old.max(until));
                                     drop(p);
-                                    state.consecutive_backoffs += 1;
+                                    state.consecutive_backoffs =
+                                        state.consecutive_backoffs.saturating_add(1);
                                     if state.consecutive_backoffs.is_multiple_of(2) {
                                         state.extra_delay_ms = options
                                             .backoff_base_ms
                                             .max(state.extra_delay_ms.saturating_mul(2))
-                                            .min(60000);
+                                            .min(MAX_BACKOFF_MS);
                                     }
                                     let depth = index.depth(&url)?;
                                     queue.retry(&url, depth, attempt, wait, state)?;
@@ -1902,10 +1925,12 @@ fn crawl_internal(
                                 state.rate_limited_pages += 1;
                                 state.consecutive_failures += 1;
                                 state.abandoned = state.consecutive_failures >= HOST_FAILURE_LIMIT;
-                                report["rateLimitedPages"]
-                                    .as_array_mut()
-                                    .unwrap()
-                                    .push(json!(url));
+                                if materialize {
+                                    report["rateLimitedPages"]
+                                        .as_array_mut()
+                                        .unwrap()
+                                        .push(json!(url));
+                                }
                                 let error = json!({"url":url,"error":format!("rate-limited (HTTP {}) after 3 retries",page.status),"rateLimited":true,"statusCode":page.status,"depth":index.depth(&url)?});
                                 if url == entry && !list {
                                     fatal = Some(anyhow!(
@@ -2050,10 +2075,10 @@ fn crawl_internal(
                             if let Some(journal_pages) = &mut journal_pages {
                                 // Preserve the fresh renderer's exact numeric values. Replaying a
                                 // previously saved page keeps that journal's parsing semantics.
-                                let measurements = context
-                                    .cwv
-                                    .take()
-                                    .map_or_else(Vec::new, |cwv| vec![("cwv".into(), Some(cwv))]);
+                                let measurements =
+                                    context.cwv.take().map_or_else(Vec::new, |cwv| {
+                                        vec![("cwv".into(), FieldUpdate::Set(cwv))]
+                                    });
                                 journal_pages.keep(
                                     &index,
                                     context.url.as_str() == entry,
@@ -2075,26 +2100,29 @@ fn crawl_internal(
     if let Some(error) = fatal {
         return Err(error);
     }
-    let mut pending = Vec::new();
     let remaining_records = options.max_pages.saturating_sub(index.len());
-    let remaining_pending =
-        remaining_records.saturating_sub(report["notFetched"].as_array().map_or(0, Vec::len));
+    index.not_fetched = index.not_fetched.min(remaining_records);
     queue.visit(|url, host| {
         index.pending(url)?;
-        if pending.len() < remaining_pending
+        if index.not_fetched < remaining_records
             && (report["stoppedByDeadline"] == true
                 || hosts.get(host).is_some_and(|state| state.abandoned))
         {
-            pending.push(json!(url));
+            index.not_fetched += 1;
+            if materialize {
+                report["notFetched"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(json!(url));
+            }
         }
         Ok(())
     })?;
-    let not_fetched = report["notFetched"].as_array_mut().unwrap();
-    for url in not_fetched.iter().filter_map(Value::as_str) {
-        index.pending(url)?;
-    }
-    not_fetched.extend(pending);
-    not_fetched.truncate(remaining_records);
+    index.finish_pending()?;
+    report["notFetched"]
+        .as_array_mut()
+        .unwrap()
+        .truncate(remaining_records);
     for h in &host_order {
         let state = &hosts[h];
         if state.rate_limited_pages > 0 {
@@ -2213,6 +2241,7 @@ fn crawl_internal(
     // Only the explicit value-returning API requests owned maps and page bodies.
     // Journal export and spooled analysis consume the index directly.
     if materialize {
+        queue.snapshot_retries(&mut snapshot)?;
         snapshot["_frontier"] = serde_json::to_value(Section(&index, "_frontier"))?;
         index.visit(DEPTH, |url, value| {
             depths.insert(url.to_owned(), serde_json::from_value(value)?);

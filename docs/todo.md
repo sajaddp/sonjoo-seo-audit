@@ -40,6 +40,22 @@ error when its environment cannot support another worker. Normal rendering
 settings continue to apply, and Chromium's process memory is outside the
 Sonjoo budget.
 
+The crawl journal persists pending retry counts, priority and cooldowns across
+restarts. An indexed, private SQLite database stages URL depths, ordered
+discovery sources, measurement status, page records and pending URLs. Journal
+export writes these sections incrementally. Snapshot analysis indexes them
+as it reads. The capture spool looks up page metadata by ordinal and shares
+the configured transport across a run.
+
+The HTTP and TLS memo stores completed observations on disk. In-flight callers
+share a pending request. Response bodies use compressed temporary storage.
+Each memo targets 64, 256 or 1,024 SQLite pages of 4 KiB according to configured
+budget and sampled headroom. These targets are advisory. They use part of the
+fixed allowance and are outside the Lean theorem. Provision temporary disk
+space for captures, indexes and response data in addition to saved reports.
+The explicit APIs returning owned collections, global rule inputs, graph data
+and assembled report sections can still grow with the page count.
+
 **Architectural acceptance** requires bounded storage and working sets for the
 entire production audit, durable recovery, complete streaming JSON.GZ export,
 bounded report access, and one implementation across entry points. Require

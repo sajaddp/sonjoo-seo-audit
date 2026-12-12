@@ -345,12 +345,9 @@ fn collect_pages_impl(
                 outcome.snapshot["renderingProfile"] = evidence;
             }
         }
-        let not_fetched = outcome.report["notFetched"]
-            .as_array()
-            .map(Vec::len)
-            .unwrap_or(0);
+        let not_fetched = outcome.index.not_fetched;
         let blocked = outcome.index.blocked;
-        let mut report = json!({"rateLimitedPages":outcome.report["rateLimitedPages"].as_array().map(Vec::len).unwrap_or(0),"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
+        let mut report = json!({"rateLimitedPages":outcome.index.rate_limited,"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
         if let Some(discovery) = outcome.report.get("discovery") {
             report["discovery"] = discovery.clone();
         }

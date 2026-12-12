@@ -1,10 +1,20 @@
 //! Exact ready-queue scheduling for the crawl coordinator.
-use super::{host, HostState};
+use super::{host, HostState, MAX_BACKOFF_MS};
 use crate::crawl_store::CrawlJournal;
 use anyhow::Result;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Retry {
+    url: String,
+    attempts: usize,
+    until_ms: u64,
+    backoffs: usize,
+    delay_ms: u64,
+    retry_after: Option<u64>,
+}
 
 pub(super) struct CrawlQueue<'a> {
     db: &'a Connection,
@@ -244,12 +254,92 @@ impl<'a> CrawlQueue<'a> {
         wait: u64,
         state: &HostState,
     ) -> Result<()> {
-        self.db.prepare_cached(
+        self.save_retry(&Retry {
+            url: url.to_owned(),
+            attempts: attempt,
+            until_ms: super::epoch_ms()
+                .checked_add(wait)
+                .ok_or_else(|| anyhow::anyhow!("Retry deadline overflow"))?,
+            backoffs: state.consecutive_backoffs,
+            delay_ms: state.extra_delay_ms,
+            retry_after: state.last_retry_after_s,
+        })?;
+        self.push_front(url, depth)
+    }
+
+    fn save_retry(&self, retry: &Retry) -> Result<()> {
+        let mut insert = self.db.prepare_cached(
             "INSERT OR REPLACE INTO crawl_retries(url,attempts,until_ms,backoffs,delay_ms,retry_after)
              VALUES (?1,?2,?3,?4,?5,?6)",
-        )?.execute(params![url,attempt,super::epoch_ms().saturating_add(wait),
-            state.consecutive_backoffs,state.extra_delay_ms,state.last_retry_after_s])?;
-        self.push_front(url, depth)
+        )?;
+        insert.execute(params![
+            retry.url,
+            retry.attempts,
+            retry.until_ms,
+            retry.backoffs,
+            retry.delay_ms,
+            retry.retry_after
+        ])?;
+        Ok(())
+    }
+
+    // The value-returning crawler can resume from its snapshot without a journal.
+    pub(super) fn snapshot_retries(&self, snapshot: &mut Value) -> Result<()> {
+        let mut statement = self.db.prepare(
+            "SELECT url,attempts,until_ms,backoffs,delay_ms,retry_after
+             FROM crawl_retries ORDER BY rowid",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut retries = Vec::new();
+        while let Some(row) = rows.next()? {
+            retries.push(serde_json::to_value(Retry {
+                url: row.get(0)?,
+                attempts: row.get(1)?,
+                until_ms: row.get(2)?,
+                backoffs: row.get(3)?,
+                delay_ms: row.get(4)?,
+                retry_after: row.get(5)?,
+            })?);
+        }
+        if !retries.is_empty() {
+            snapshot["_retries"] = Value::Array(retries);
+        }
+        Ok(())
+    }
+
+    pub(super) fn restore_retries(&mut self, snapshot: &Value, max_wait: u64) -> Result<()> {
+        let Some(rows) = snapshot.get("_retries") else {
+            return Ok(());
+        };
+        let retries = rows
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("Invalid saved crawl retries"))?;
+        // The fallback delay may include up to 20% jitter after capping.
+        let max_wait = max_wait.max(MAX_BACKOFF_MS + MAX_BACKOFF_MS / 5);
+        for row in retries {
+            let retry: Retry = serde_json::from_value(row.clone())?;
+            anyhow::ensure!(
+                (1..=super::MAX_RATE_LIMIT_RETRIES).contains(&retry.attempts)
+                    && retry.until_ms.saturating_sub(super::epoch_ms()) <= max_wait,
+                "Invalid saved crawl retry"
+            );
+            // In-flight work at the deadline can appear after ordinary pending URLs.
+            // Reapply push_front in the original retry order without changing counts.
+            let position = self
+                .first
+                .checked_sub(1)
+                .ok_or_else(|| anyhow::anyhow!("Crawl retry position overflow"))?;
+            if self
+                .db
+                .prepare_cached("UPDATE temp.crawl_ready_frontier SET position=?1 WHERE url=?2")?
+                .execute(params![position, retry.url])?
+                != 0
+            {
+                self.first = position;
+                self.save_retry(&retry)?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn next_attempt(&self, url: &str) -> Result<usize> {
@@ -302,7 +392,7 @@ impl<'a> CrawlQueue<'a> {
             state.extra_delay_ms = row.get(3)?;
             state.last_retry_after_s = row.get(4)?;
             anyhow::ensure!(
-                state.extra_delay_ms <= 60000 && state.consecutive_backoffs < usize::MAX,
+                state.extra_delay_ms <= MAX_BACKOFF_MS && state.consecutive_backoffs < usize::MAX,
                 "Invalid saved retry pacing"
             );
         }

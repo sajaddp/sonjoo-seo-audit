@@ -2515,3 +2515,36 @@ fn streamed_journal_projects_ordered_sources_depth_and_pending_pages_on_resume()
     }
     assert_eq!(site.count("/child"), 1);
 }
+
+#[test]
+fn raw_snapshot_keeps_retry_state_when_a_deadline_interrupts_backoff() {
+    let site = Server::new(|r| match r.path.as_str() {
+        "/" => Response::html("<a href='/busy'>Busy</a><a href='/later'>Later</a>"),
+        "/busy" => Response::new(503, "").header("Retry-After", "1"),
+        _ => Response::new(404, ""),
+    });
+    let opts = CrawlOptions {
+        max_pages: 2,
+        concurrency: 1,
+        respect_robots: false,
+        max_retry_after_ms: 1000,
+        backoff_base_ms: 1,
+        deadline: Some(Instant::now() + Duration::from_millis(350)),
+        ..crawl_options()
+    };
+    let first = crawl(&site, opts.clone());
+    assert_eq!(first.snapshot["_retries"][0]["attempts"], 1);
+    assert_eq!(site.count("/busy"), 1);
+    let resumed = crawl(
+        &site,
+        CrawlOptions {
+            deadline: None,
+            resume: Some(first.snapshot),
+            ..opts
+        },
+    );
+    assert_eq!(resumed.errors.len(), 1);
+    assert_eq!(site.count("/busy"), 4);
+    assert_eq!(site.count("/later"), 0);
+    assert!(resumed.snapshot.get("_retries").is_none());
+}

@@ -15,6 +15,8 @@ pub(crate) struct Inventory {
     len: usize,
     pub(crate) errors: usize,
     pub(crate) blocked: usize,
+    pub(crate) rate_limited: usize,
+    pub(crate) not_fetched: usize,
 }
 
 impl Inventory {
@@ -32,6 +34,7 @@ impl Inventory {
              CREATE TABLE extra(url TEXT PRIMARY KEY, reason TEXT) WITHOUT ROWID;
              CREATE TABLE measured(url TEXT PRIMARY KEY) WITHOUT ROWID;
              CREATE TABLE captured(url TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, included INTEGER NOT NULL) WITHOUT ROWID;
+             CREATE TABLE deferred(url TEXT NOT NULL);
              CREATE TABLE pending(url TEXT NOT NULL UNIQUE);
              CREATE TABLE replay(url TEXT);
              CREATE TABLE updates(data TEXT);",
@@ -41,6 +44,8 @@ impl Inventory {
             len: 0,
             errors: 0,
             blocked: 0,
+            rate_limited: 0,
+            not_fetched: 0,
         })
     }
 
@@ -68,6 +73,7 @@ impl Inventory {
             self.len = 0;
             self.errors = 0;
             self.blocked = 0;
+            self.rate_limited = 0;
         } else {
             self.db
                 .execute("DELETE FROM fields WHERE section=?1", [section])?;
@@ -92,6 +98,7 @@ impl Inventory {
         self.len += 1;
         self.errors += usize::from(record["error"].is_string());
         self.blocked += usize::from(record["blocked"] == true);
+        self.rate_limited += usize::from(record["rateLimited"] == true);
         Ok(())
     }
 
@@ -282,6 +289,23 @@ impl Inventory {
                 row.get(2)?,
             )?;
         }
+        Ok(())
+    }
+
+    pub(crate) fn defer(&mut self, url: &str) -> Result<()> {
+        self.db
+            .prepare_cached("INSERT INTO deferred VALUES (?1)")?
+            .execute([url])?;
+        self.not_fetched += 1;
+        Ok(())
+    }
+
+    pub(crate) fn finish_pending(&self) -> Result<()> {
+        // Unstarted work comes before in-flight requests abandoned at the deadline.
+        self.db.execute(
+            "INSERT OR IGNORE INTO pending SELECT url FROM deferred ORDER BY rowid",
+            [],
+        )?;
         Ok(())
     }
 
