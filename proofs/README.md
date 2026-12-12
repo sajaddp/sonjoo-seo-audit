@@ -46,6 +46,14 @@ The check rejects `sorryAx` and unexpected axiom reports.
 
 ## Production correspondence and boundaries
 
+Charon and Aeneas translate Rust source through a compiler intermediate
+representation, and hax uses that pipeline for its Lean backend. Aeneas
+documents current limits for concurrent and unsafe Rust. Those limits cover the
+mutex, scoped threads, and channel handoff in the scheduler. The reservation
+kernel needs only integer comparisons and arithmetic, so its Lean expressions
+generate Rust directly. This keeps verification on the repository's existing
+Lean pin and adds no Rust runtime dependency. [Aeneas limits](https://github.com/AeneasVerif/aeneas#targeted-subset-and-current-limitations) · [hax Lean backend](https://github.com/cryspen/hax#backends)
+
 The Lean evaluator and Rust generator consume the same expressions and guard
 specifications. Production calls the generated `reserve`, `release`, and
 `effective` functions in `src/resource.rs`. The Rust coordinator serializes
