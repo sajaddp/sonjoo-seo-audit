@@ -338,7 +338,7 @@ impl<'de> Visitor<'de> for DiscardJson {
 }
 pub fn load(id: Option<&str>) -> Result<(AuditOptions, Collected)> {
     let path = find_snapshot(id)?;
-    let snapshot = serde_json::from_slice(&std::fs::read(path)?)?;
+    let snapshot = serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(path)?))?;
     load_snapshot(Cow::Owned(snapshot))
 }
 pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {

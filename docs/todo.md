@@ -53,8 +53,42 @@ Each memo targets 64, 256 or 1,024 SQLite pages of 4 KiB according to configured
 budget and sampled headroom. These targets are advisory. They use part of the
 fixed allowance and are outside the Lean theorem. Provision temporary disk
 space for captures, indexes and response data in addition to saved reports.
-The explicit APIs returning owned collections, global rule inputs, graph data
-and assembled report sections can still grow with the page count.
+
+The page inventory uses SQLite ordinals and separate indexes for exact,
+normalized, resource and document identities. Global rules retrieve peer
+metadata on demand and read bodies from the capture spool. Comparison groups,
+structured data, title suffixes and length distributions use temporary tables.
+Near-duplicate evaluation stores exact shingle cohorts, signatures, 32 bands
+of four values, distinct candidate pairs and memberships on disk. The rule
+keeps the occurrence count and first 20 matches in similarity and UTF-16 URL
+order. Equality, candidate budgets and the exact Jaccard check still apply.
+
+Sitemap ingestion stages validated occurrences, including repeated locations
+and document provenance. Checkpoints commit metadata, occurrences and
+discovery history together. The crawler keeps the configured discovery and
+protocol protections and reports unread or truncated coverage. An imported
+URL list alone supplies no evidence of the declaring document.
+
+Link Score stages identities, redirects, canonical relationships and ordered
+edges on disk. Rank vectors, contributions and degrees use temporary files.
+One destination tile holds at most 1,048,576 doubles (8 MiB). Contributions
+retain source order and multiplicity. SQLite also stores incoming links,
+click distances, isolation and hreflang indexes. The Explorer graph reads
+recorded nodes and edges incrementally and retrieves a bounded neighborhood.
+Complete spooled reports stream rows, links, details and scores. Compressed
+saved reports also index URL and edge records in the audit transaction.
+
+Use `collect_spooled_audit` and `load_spooled` for ordinal page access,
+`visit_records` for records, `visit_covered_pages` for coverage,
+`visit_sitemap` for validated occurrences,
+and `audit_spooled` with `write_spooled_audit` for complete JSON. The
+caller owns each delivered row and can retain it. Collection-valued APIs,
+full inventory and comparison projections, and individual findings with
+complete URL lists can still grow with the result size. Previously saved
+journal tuples can materialize their original arrays during import.
+SQLite caches, parser working sets, graph buffers and these output sizes
+are outside the verified arithmetic. Disk requirements depend on URL,
+edge, candidate, observation and report sizes.
 
 **Architectural acceptance** requires bounded storage and working sets for the
 entire production audit, durable recovery, complete streaming JSON.GZ export,

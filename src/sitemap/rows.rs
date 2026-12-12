@@ -4,10 +4,10 @@ use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::ser::{Error as _, SerializeSeq};
 use serde_json::Value;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, Weak};
 
 #[derive(Debug)]
-pub(crate) struct Rows {
+pub struct Rows {
     db: Mutex<Connection>,
     pub(crate) validation: std::sync::OnceLock<(url::Origin, Vec<Value>)>,
     pub(crate) dates: std::sync::OnceLock<(Option<i64>, Vec<Value>)>,
@@ -244,6 +244,42 @@ impl serde::Serialize for Rows {
             seq.serialize_element(&self.url(i).map_err(S::Error::custom)?)?;
         }
         seq.end()
+    }
+}
+
+/// Adjacent pages normally share an inventory. Remember one weak identity
+/// so a later allocation cannot reuse its address. Consumers must apply
+/// occurrences idempotently when distinct inventories alternate.
+#[derive(Default)]
+pub(crate) enum LastInventory {
+    #[default]
+    Empty,
+    Indexed(Weak<Rows>),
+    Supplied(Weak<Vec<String>>),
+}
+
+impl LastInventory {
+    pub(crate) fn visit_changes(
+        &mut self,
+        page: &crate::context::Context,
+        visit: impl FnMut(&str) -> Result<()>,
+    ) -> Result<()> {
+        let next = if let Some(rows) = &page.sitemap_rows {
+            let id = Arc::downgrade(rows);
+            if matches!(self, Self::Indexed(last) if last.ptr_eq(&id)) {
+                return Ok(());
+            }
+            Self::Indexed(id)
+        } else {
+            let id = Arc::downgrade(&page.sitemap_urls);
+            if matches!(self, Self::Supplied(last) if last.ptr_eq(&id)) {
+                return Ok(());
+            }
+            Self::Supplied(id)
+        };
+        page.visit_sitemap_locations(visit)?;
+        *self = next;
+        Ok(())
     }
 }
 

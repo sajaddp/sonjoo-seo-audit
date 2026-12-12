@@ -118,7 +118,7 @@ pub(crate) fn capture_from_source(
 ) -> Result<staged::Staged> {
     use staged::{get, set};
     let db = staged::open()?;
-    let mut sitemap_inventories = BTreeSet::new();
+    let mut last_inventory = crate::sitemap::LastInventory::default();
     let discover_sitemaps = coverage["discovery"]["sitemap"]["enabled"] == true;
     let discover_javascript = coverage["discovery"]["javascript"]["enabled"] == true;
     let graph = if opts.seed_urls.is_empty() && !pages.is_empty() {
@@ -131,13 +131,8 @@ pub(crate) fn capture_from_source(
         pages.with_context(index, |page| -> Result<()> {
         let source_key = normalize(&source);
         let final_key = normalize(page.document_url().as_str());
-        if !discover_sitemaps
-            && (std::sync::Arc::strong_count(&page.sitemap_urls)==1 || sitemap_inventories.insert(std::sync::Arc::as_ptr(&page.sitemap_urls)))
-        {
-            for url in page.locations() {
-                staged::candidate(&db,&normalize(&url),"sitemap")?;
-            }
-            if let Some(rows)=&page.sitemap_rows {rows.check()?;}
+        if !discover_sitemaps {
+            last_inventory.visit_changes(page, |url| staged::candidate(&db, &normalize(url), "sitemap"))?;
         }
         let add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool| -> Result<()> {
             // Self and fragment links do not establish discovery by another page.

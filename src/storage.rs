@@ -298,6 +298,17 @@ impl Store {
         record
             .map(|(number, exact, source, engine_version, config, report)| {
                 let mut report: Value = serde_json::from_str(&report)?;
+                if report["coverage"]["pages"].is_null() {
+                    let mut stmt = connection.prepare(
+                        "SELECT url FROM native_covered_pages WHERE audit_id=?1 ORDER BY ordinal",
+                    )?;
+                    let urls = stmt
+                        .query_map([id], |r| r.get::<_, String>(0).map(Value::String))?
+                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    if !urls.is_empty() {
+                        report["coverage"]["pages"] = Value::Array(urls);
+                    }
+                }
                 graph::fill(&connection, id, &mut report["extras"]["crawlIndex"], false)?;
                 if exact && report["coverage"].is_object() {
                     report["coverage"]["detail"] = json!("per-page");
@@ -2242,6 +2253,14 @@ fn insert_saved_audit(
         compressed.rewind()?;
         archive::write(c, id, compressed, length)?;
         if let AuditSource::Spooled(report) = audit {
+            if let Some(urls) = &report.covered {
+                let mut insert = c.prepare("INSERT INTO native_covered_pages VALUES(?1,?2,?3)")?;
+                let mut ordinal = 0usize;
+                urls.visit(|url| {
+                    ordinal += insert.execute(params![id, ordinal, url])?;
+                    Ok(())
+                })?;
+            }
             if let Some(index) = &report.inventory {
                 graph::write(c, id, index)?;
             }
@@ -2957,6 +2976,18 @@ mod tests {
                 .unwrap(),
             expected
         );
+        // The compressed path keeps ordered coverage available for validation.
+        report.header["crawledPages"] = json!(LARGE_CRAWL_PAGES + 1);
+        let archived = store
+            .save_spooled_with(&report, "dashboard", None, None)
+            .unwrap();
+        let complete = store.raw(&archived).unwrap();
+        let baseline = store.validation_record(&archived).unwrap().unwrap();
+        assert_eq!(
+            baseline.report["coverage"]["pages"],
+            complete["coverage"]["pages"]
+        );
+        assert_eq!(complete["coverage"]["pages"].as_array().unwrap().len(), 2);
     }
 
     #[test]

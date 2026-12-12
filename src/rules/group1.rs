@@ -4301,7 +4301,7 @@ struct NormalizedSitemapUrls {
     urls: Arc<Vec<String>>,
     allow_query_params: Vec<String>,
     drop_query_prefixes: Vec<String>,
-    normalized: HashSet<String>,
+    normalized: GraphStore,
 }
 
 pub(crate) fn sitemap_contains_page(c: &Context) -> bool {
@@ -4315,17 +4315,24 @@ pub(crate) fn sitemap_contains_page(c: &Context) -> bool {
             urls: Arc::clone(&c.sitemap_urls),
             allow_query_params: filters.allow_query_params.clone(),
             drop_query_prefixes: filters.drop_query_prefixes.clone(),
-            normalized: c
-                .sitemap_urls
-                .iter()
-                .map(|url| c.normalize_site_url(url))
-                .collect(),
+            normalized: GraphStore::build(|db| {
+                db.execute_batch("CREATE TABLE normalized(url TEXT PRIMARY KEY) WITHOUT ROWID")?;
+                let mut add = db.prepare("INSERT OR IGNORE INTO normalized VALUES(?1)")?;
+                for url in c.sitemap_urls.iter() {
+                    add.execute([c.normalize_site_url(url)])?;
+                }
+                Ok(())
+            }),
         });
         if Arc::ptr_eq(&index.urls, &c.sitemap_urls)
             && index.allow_query_params == filters.allow_query_params
             && index.drop_query_prefixes == filters.drop_query_prefixes
         {
-            return index.normalized.contains(&key);
+            return index.normalized.read(|db| {
+                Ok(db
+                    .prepare_cached("SELECT 1 FROM normalized WHERE url=?1")?
+                    .exists([key])?)
+            });
         }
     }
     c.sitemap_urls
@@ -4345,6 +4352,9 @@ impl CrawlLinksCache {
         }
         if let Some(graph) = self.links.get() {
             graph.db.check()?;
+        }
+        if let Some(index) = self.sitemap_urls.get() {
+            index.normalized.check()?;
         }
         if let Some(index) = self.incoming_hreflang.get() {
             index.check()?;
@@ -5363,30 +5373,44 @@ fn canonical_forms_site(c: &Context) -> Value {
         );
     }
     let mut count = 0usize;
-    let mut protocols = Vec::new();
-    let mut hosts = Vec::new();
-    let mut seen_hosts = HashSet::new();
     let (mut www, mut apex, mut slash, mut noslash) = (false, false, false, false);
-    for u in c
-        .peer_rows()
-        .filter_map(|page| page_can(c, &page))
-        .filter_map(|s| Url::parse(&s).ok())
-    {
-        count += 1;
-        let protocol = format!("{}:", u.scheme());
-        if !protocols.contains(&protocol) {
-            protocols.push(protocol);
+    let (protocols, hosts) = super::site_query(c, |db| {
+        db.execute_batch("CREATE TABLE forms(kind TEXT, value TEXT, UNIQUE(kind,value));")?;
+        let mut add = db.prepare("INSERT OR IGNORE INTO forms VALUES(?1,?2)")?;
+        for u in c
+            .peer_rows()
+            .filter_map(|page| page_can(c, &page))
+            .filter_map(|s| Url::parse(&s).ok())
+        {
+            count += 1;
+            let host = u.host_str().unwrap_or("");
+            add.execute(["scheme", u.scheme()])?;
+            add.execute(["host", host.strip_prefix("www.").unwrap_or(host)])?;
+            www |= host.starts_with("www.");
+            apex |= u.host_str().is_some() && !host.starts_with("www.");
+            slash |= u.path().len() > 1 && u.path().ends_with('/');
+            noslash |= u.path() != "/" && !u.path().ends_with('/');
         }
-        let host = u.host_str().unwrap_or("");
-        let key = host.strip_prefix("www.").unwrap_or(host);
-        if seen_hosts.insert(key.to_owned()) {
-            hosts.push(key.to_owned());
-        }
-        www |= host.starts_with("www.");
-        apex |= u.host_str().is_some() && !host.starts_with("www.");
-        slash |= u.path().len() > 1 && u.path().ends_with('/');
-        noslash |= u.path() != "/" && !u.path().ends_with('/');
-    }
+        // Preserve first occurrence order in the complete evidence string.
+        let describe = |kind: &str, separator: &str| -> anyhow::Result<Option<String>> {
+            let mut select = db.prepare("SELECT value FROM forms WHERE kind=?1 ORDER BY rowid")?;
+            let mut rows = select.query([kind])?;
+            let mut text = String::new();
+            let mut n = 0usize;
+            while let Some(row) = rows.next()? {
+                if n != 0 {
+                    text.push_str(separator);
+                }
+                text.push_str(row.get_ref(0)?.as_str()?);
+                if kind == "scheme" {
+                    text.push(':');
+                }
+                n += 1;
+            }
+            Ok((n > 1).then_some(text))
+        };
+        Ok((describe("scheme", " and ")?, describe("host", ", ")?))
+    });
     if count < 2 {
         return pass(
             id,
@@ -5395,14 +5419,14 @@ fn canonical_forms_site(c: &Context) -> Value {
         );
     }
     let mut issues: Vec<String> = Vec::new();
-    if protocols.len() > 1 {
-        issues.push(format!("schemes {}", protocols.join(" and ")));
+    if let Some(protocols) = protocols {
+        issues.push(format!("schemes {protocols}"));
     }
     if www && apex {
         issues.push("www and apex hosts".into());
     }
-    if hosts.len() > 1 {
-        issues.push(format!("hostnames {}", hosts.join(", ")));
+    if let Some(hosts) = hosts {
+        issues.push(format!("hostnames {hosts}"));
     }
     if slash && noslash {
         issues.push("trailing-slash and no-trailing-slash paths".into());

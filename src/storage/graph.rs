@@ -2,6 +2,10 @@
 use super::*;
 use crate::explorer::staged::Staged;
 pub(super) const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS native_covered_pages(
+    audit_id TEXT NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE,
+    ordinal INTEGER NOT NULL, url TEXT NOT NULL, PRIMARY KEY(audit_id,ordinal)
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS native_crawl_index(
     audit_id TEXT PRIMARY KEY REFERENCES native_audits(audit_id) ON DELETE CASCADE,
     pages INTEGER NOT NULL, links INTEGER NOT NULL

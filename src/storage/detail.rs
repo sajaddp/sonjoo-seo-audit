@@ -234,6 +234,9 @@ pub(super) fn spooled(
             })
             .collect(),
     );
+    if let Some(covered) = &report.covered {
+        raw["coverage"]["pages"] = serde_json::to_value(covered)?;
+    }
     if let Some(scores) = &report.scores {
         raw["extras"]["linkScores"] = serde_json::to_value(scores)?;
     }

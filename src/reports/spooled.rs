@@ -47,6 +47,9 @@ impl Serialize for AuditJson<'_> {
                 "extras" if self.report.scores.is_some() || self.report.inventory.is_some() => {
                     object.serialize_entry(key, &Extras(self.report, value))?
                 }
+                "coverage" if self.report.covered.is_some() => {
+                    object.serialize_entry(key, &Coverage(self.report, value))?
+                }
                 "categoryResults" => {
                     object.serialize_entry(key, &Categories(self.report, value, self.summary))?
                 }
@@ -60,6 +63,25 @@ impl Serialize for AuditJson<'_> {
             object.serialize_entry("reportSummary", &self.report.report_summary)?;
         }
         object.end()
+    }
+}
+
+struct Coverage<'a>(&'a SpooledAudit, &'a Value);
+impl Serialize for Coverage<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let fields = self
+            .1
+            .as_object()
+            .ok_or_else(|| S::Error::custom("Invalid coverage"))?;
+        let mut map = serializer.serialize_map(Some(fields.len()))?;
+        for (key, value) in fields {
+            if key == "pages" {
+                map.serialize_entry(key, &self.0.covered)?;
+            } else {
+                map.serialize_entry(key, value)?;
+            }
+        }
+        map.end()
     }
 }
 

@@ -167,6 +167,17 @@ impl Inventory {
         Ok(())
     }
 
+    pub(crate) fn visit_urls(&self, mut visit: impl FnMut(&str) -> Result<()>) -> Result<()> {
+        let mut stmt = self
+            .db
+            .prepare("SELECT url FROM records WHERE url IS NOT NULL ORDER BY rowid")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            visit(row.get_ref(0)?.as_str()?)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn visit_records(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
         let mut stmt = self.db.prepare("SELECT data FROM records ORDER BY rowid")?;
         let mut rows = stmt.query([])?;

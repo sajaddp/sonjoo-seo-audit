@@ -1,7 +1,7 @@
 //! Content, social, schema, E-E-A-T, GEO and legal checks.
 //! The upstream MIT notice is retained in LICENSES/upstream-mit.txt.
 use crate::context::Context;
-use crate::rules::{fail, not_measured, pass, warn};
+use crate::rules::{fail, not_measured, pass, site_query, warn};
 use regex::Regex;
 use scraper::{ElementRef, Selector};
 use serde_json::{json, Value};
@@ -14,25 +14,6 @@ pub mod jsonld;
 pub mod near_duplicates;
 mod schema;
 mod social;
-
-/// A short-lived grouping index for one cached site rule. No database lock
-/// is held on the peer inventory while the rule reads documents.
-fn site_query<T: Default>(
-    ctx: &Context,
-    query: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<T>,
-) -> T {
-    let result = (|| {
-        let db = rusqlite::Connection::open("")?;
-        db.execute_batch(
-            "PRAGMA cache_size=-1024; PRAGMA mmap_size=0; PRAGMA temp_store=FILE; BEGIN;",
-        )?;
-        query(&db)
-    })();
-    match &ctx.peers {
-        Some(index) => index.capture(result).unwrap_or_default(),
-        None => result.expect("reading caller-supplied comparison records"),
-    }
-}
 
 pub fn run(ctx: &Context) -> Vec<Value> {
     run_filtered(ctx, &[])

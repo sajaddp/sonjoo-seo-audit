@@ -9,7 +9,7 @@ use quick_xml::{
     NsReader,
 };
 use regex::Regex;
-pub(crate) use rows::Rows;
+pub(crate) use rows::{LastInventory, Rows};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
@@ -30,7 +30,8 @@ const SITEMAP_TIMEOUT_MS: u64 = 10_000;
 #[serde(rename_all = "camelCase")]
 pub struct SitemapResult {
     #[serde(skip)]
-    pub(crate) rows: Option<std::sync::Arc<Rows>>,
+    #[doc(hidden)]
+    pub rows: Option<std::sync::Arc<Rows>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
     pub urls: Vec<String>,

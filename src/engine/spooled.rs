@@ -178,10 +178,63 @@ impl<R: Read> Read for FrameReader<R> {
     }
 }
 
+/// One JSON string per line. This preserves duplicates, order and embedded newlines.
+pub(crate) struct Covered {
+    file: Arc<Mutex<File>>,
+    count: usize,
+}
+impl Covered {
+    pub(super) fn write(
+        fill: impl FnOnce(&mut dyn FnMut(&str) -> Result<()>) -> Result<()>,
+    ) -> Result<Self> {
+        let mut out = BufWriter::new(tempfile::tempfile()?);
+        let mut count = 0usize;
+        fill(&mut |url| {
+            serde_json::to_writer(&mut out, url)?;
+            out.write_all(b"\n")?;
+            count = count.checked_add(1).context("Coverage count overflow")?;
+            Ok(())
+        })?;
+        Ok(Self {
+            file: Arc::new(Mutex::new(out.into_inner().map_err(|e| e.into_error())?)),
+            count,
+        })
+    }
+    pub(crate) fn visit(&self, mut visit: impl FnMut(&str) -> Result<()>) -> Result<()> {
+        let mut rows = BufReader::new(SpoolFileReader {
+            file: Arc::clone(&self.file),
+            position: 0,
+        });
+        let mut line = String::new();
+        for _ in 0..self.count {
+            line.clear();
+            rows.read_line(&mut line)?;
+            visit(&serde_json::from_str::<String>(&line)?)?;
+        }
+        anyhow::ensure!(rows.fill_buf()?.is_empty(), "Unexpected coverage record");
+        Ok(())
+    }
+}
+impl serde::Serialize for Covered {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{Error as _, SerializeSeq};
+        let mut seq = serializer.serialize_seq(Some(self.count))?;
+        self.visit(|url| {
+            seq.serialize_element(url)
+                .map_err(|e| anyhow!(e.to_string()))
+        })
+        .map_err(S::Error::custom)?;
+        seq.end()
+    }
+}
+
 /// Audit metadata and per-category results kept in private temporary files.
 pub struct SpooledAudit {
+    pub(crate) covered: Option<Box<Covered>>,
     pub(crate) inventory: Option<Box<crate::explorer::staged::Staged>>,
     pub(crate) scores: Option<Box<crate::site::LinkScores>>,
+    /// Metadata only. Use the streaming report writer for findings, crawl
+    /// inventory, covered URLs and Link Score values stored outside this header.
     pub header: Value,
     pub report_summary: Value,
     categories: Vec<SpooledCategory>,
@@ -195,6 +248,21 @@ struct SpooledCategory {
 }
 
 impl SpooledAudit {
+    pub fn visit_covered_pages(&self, mut visit: impl FnMut(&str) -> Result<()>) -> Result<()> {
+        if let Some(urls) = &self.covered {
+            return urls.visit(visit);
+        }
+        for url in self.header["coverage"]["pages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            visit(url)?;
+        }
+        Ok(())
+    }
+
     pub fn into_value(mut self) -> Result<Value> {
         // Moving the header avoids a copy of the crawl inventory for consuming callers.
         let header = std::mem::take(&mut self.header);
@@ -209,6 +277,9 @@ impl SpooledAudit {
         for index in 0..self.categories.len() {
             let rows = self.rows(index)?.collect::<Result<Vec<_>>>()?;
             header["categoryResults"][index]["results"] = Value::Array(rows);
+        }
+        if let Some(urls) = &self.covered {
+            header["coverage"]["pages"] = serde_json::to_value(urls)?;
         }
         if let Some(index) = &self.inventory {
             header["extras"]["crawlIndex"] = serde_json::to_value(index)?;
@@ -426,6 +497,7 @@ struct CategoryWriter {
 }
 
 pub(super) struct DiskRows {
+    pub(super) covered: Option<Box<Covered>>,
     pub(super) inventory: Option<Box<crate::explorer::staged::Staged>>,
     pub(super) scores: Option<crate::site::LinkScores>,
     indices: HashMap<&'static str, usize>,
@@ -438,6 +510,7 @@ pub(super) struct DiskRows {
 impl DiskRows {
     pub(super) fn new(config: &Value) -> Self {
         Self {
+            covered: None,
             scores: None,
             inventory: None,
             indices: HashMap::new(),
@@ -521,6 +594,7 @@ impl DiskRows {
             .summary
             .finish(&header, |index| categories[index].count);
         Ok(SpooledAudit {
+            covered: self.covered,
             scores: self.scores.map(Box::new),
             inventory: self.inventory,
             header,
@@ -550,6 +624,28 @@ mod tests {
         writer.flush().unwrap();
         assert_eq!(writer.written, raw.len());
         output
+    }
+
+    #[test]
+    fn covered_page_readers_are_independent_and_detect_truncation() -> Result<()> {
+        let urls = [
+            "https://example.test/الف",
+            "https://example.test/الف",
+            "https://example.test/🦀",
+        ];
+        let covered = Covered::write(|emit| {
+            for url in urls {
+                emit(url)?;
+            }
+            Ok(())
+        })?;
+        covered.visit(|_| {
+            assert_eq!(serde_json::to_value(&covered)?, serde_json::json!(urls));
+            Ok(())
+        })?;
+        covered.file.lock().unwrap().set_len(1)?;
+        assert!(covered.visit(|_| Ok(())).is_err());
+        Ok(())
     }
 
     #[test]
