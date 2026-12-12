@@ -718,20 +718,24 @@ impl AuditScore {
         report
     }
 
+    fn note_missing(&mut self, options: &AuditOptions, url: &str, access: Access) {
+        self.missing_documents |= matches!(access, Access::Unknown | Access::Unmeasured);
+        self.access.record(
+            access,
+            !options.staging && options.seed_urls.is_empty() && url == self.entry_url,
+        );
+    }
+
     pub(super) fn finish(
         &mut self,
         options: &AuditOptions,
-        captured: &HashSet<&str>,
         records: &crate::crawl_inventory::Inventory,
         uncaptured: usize,
         robots: Option<(&url::Url, &str)>,
     ) -> anyhow::Result<()> {
-        let mut uncaptured_urls = HashMap::new();
+        let mut last: Option<(String, Access)> = None;
         let mut accounted = 0;
-        records.visit_records(|record| {
-            let Some(url) = record["url"].as_str().filter(|url| !captured.contains(url)) else {
-                return Ok(());
-            };
+        records.visit_missing(|url, record| {
             accounted += 1;
             let entry = options.seed_urls.is_empty() && url == self.entry_url;
             let intended = !options.staging
@@ -762,18 +766,18 @@ impl AuditScore {
                 _ => Access::Unmeasured,
             };
             // Count a URL once even if independent records describe multiple blockers.
-            uncaptured_urls
-                .entry(url.to_owned())
-                .and_modify(|previous| *previous = access.max(*previous))
-                .or_insert(access);
+            if let Some((previous, verdict)) = &mut last {
+                if previous == url {
+                    *verdict = access.max(*verdict);
+                    return Ok(());
+                }
+                self.note_missing(options, previous, *verdict);
+            }
+            last = Some((url.to_owned(), access));
             Ok(())
         })?;
-        for (url, access) in uncaptured_urls {
-            self.missing_documents |= matches!(access, Access::Unknown | Access::Unmeasured);
-            self.access.record(
-                access,
-                !options.staging && options.seed_urls.is_empty() && url == self.entry_url,
-            );
+        if let Some((url, access)) = last {
+            self.note_missing(options, &url, access);
         }
         let missing = uncaptured.saturating_sub(accounted) as u64;
         self.missing_documents |= missing != 0;
@@ -1183,7 +1187,6 @@ mod tests {
             scoring
                 .finish(
                     &options,
-                    &HashSet::new(),
                     &crate::crawl_inventory::Inventory::import(&records, &Value::Null).unwrap(),
                     2,
                     None,

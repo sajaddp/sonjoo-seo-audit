@@ -20,14 +20,16 @@ use std::{
 };
 use url::Url;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Serialize, Deserialize)]
 struct Record {
     offset: u64,
     stored_bytes: u64,
     decoded_bytes: usize,
 }
 
-/// The small part retained in order while the original page evidence is staged.
+/// One disk row per capture. The transport, filters and site-wide sitemap
+/// belong to the run and are shared across all ordinal lookups.
+#[derive(Serialize, Deserialize)]
 pub(crate) struct SpoolPage {
     pub(crate) url: Url,
     pub(crate) status: u16,
@@ -35,44 +37,24 @@ pub(crate) struct SpoolPage {
     pub(crate) collect_tls: bool,
     body: Record,
     evidence: Record,
-    fetcher: Fetcher,
-    filters: UrlFilterOptions,
     response_time_ms: f64,
     redirect_chain: Vec<Value>,
     robots_txt: Option<Arc<str>>,
     robots_response_status: Option<u16>,
     sitemap_content: Option<Arc<str>>,
-    sitemap_urls: Arc<Vec<String>>,
+    sitemap_urls: Option<Arc<Vec<String>>>,
     sitemap_entries: Arc<Vec<Value>>,
     sitemap_documents: Arc<Vec<Value>>,
     sitemap_inventory: Option<Arc<Value>>,
-    deferred_sitemap: Option<Arc<SharedSitemapInventory>>,
+}
+
+pub(crate) struct CrawlMetadata {
+    pub(crate) robots: HashMap<String, (Option<Arc<str>>, Option<u16>)>,
+    pub(crate) sitemap: Option<Arc<SharedSitemapInventory>>,
+    pub(crate) sitemap_origin: Option<url::Origin>,
 }
 
 impl SpoolPage {
-    pub(crate) fn document_origin(&self) -> url::Origin {
-        crate::context::final_response_url(&self.url, &self.redirect_chain).origin()
-    }
-
-    pub(crate) fn fetcher(&self) -> &Fetcher {
-        &self.fetcher
-    }
-
-    pub(crate) fn filters(&self) -> &UrlFilterOptions {
-        &self.filters
-    }
-
-    pub(crate) fn set_crawl_metadata(
-        &mut self,
-        robots_txt: Option<Arc<str>>,
-        robots_response_status: Option<u16>,
-        sitemap: Option<Arc<SharedSitemapInventory>>,
-    ) {
-        self.robots_txt = robots_txt;
-        self.robots_response_status = robots_response_status;
-        self.deferred_sitemap = sitemap;
-    }
-
     /// The fields Explorer reads from the snapshot of a fresh crawl.
     pub(crate) fn snapshot_observation(&self) -> Value {
         let mut row = json!({
@@ -173,7 +155,14 @@ impl TryFrom<super::Collected> for AuditInput {
 pub(crate) struct PageSpool {
     file: Arc<Mutex<File>>,
     body_index: Arc<Mutex<File>>,
-    pages: Vec<SpoolPage>,
+    index: Mutex<rusqlite::Connection>,
+    len: usize,
+    fetcher: Option<Fetcher>,
+    pub(crate) filters: UrlFilterOptions,
+    pub(crate) started_at: Option<i64>,
+    pub(crate) shared_urls: Option<Arc<Vec<String>>>,
+    pub(crate) shared_robots: Option<Arc<str>>,
+    pub(crate) metadata: Option<CrawlMetadata>,
     encoder: FrameEncoder,
     pending: Vec<u8>,
 }
@@ -183,29 +172,53 @@ impl PageSpool {
         let file = tempfile::tempfile().context("Could not create temporary captured pages")?;
         let body_index =
             tempfile::tempfile().context("Could not create temporary capture index")?;
+        let index = rusqlite::Connection::open("")?;
+        index.execute_batch(
+            "PRAGMA cache_size=-2048; PRAGMA mmap_size=0;
+            CREATE TABLE captures(id INTEGER PRIMARY KEY, url TEXT NOT NULL, data BLOB NOT NULL);",
+        )?;
         Ok(Self {
             file: Arc::new(Mutex::new(file)),
             body_index: Arc::new(Mutex::new(body_index)),
-            pages: Vec::new(),
+            index: Mutex::new(index),
+            len: 0,
+            fetcher: None,
+            filters: Default::default(),
+            started_at: None,
+            shared_urls: None,
+            shared_robots: None,
+            metadata: None,
             encoder: FrameEncoder::default(),
             pending: Vec::with_capacity(BLOCK_BYTES),
         })
     }
 
     pub(crate) fn len(&self) -> usize {
-        self.pages.len()
+        self.len
     }
 
     pub(crate) fn is_empty(&self) -> bool {
-        self.pages.is_empty()
+        self.len == 0
     }
 
-    pub(crate) fn entries(&self) -> &[SpoolPage] {
-        &self.pages
+    pub(crate) fn entry(&self, ordinal: usize) -> Result<SpoolPage> {
+        let index = self
+            .index
+            .lock()
+            .map_err(|_| anyhow!("Capture index lock failed"))?;
+        let mut stmt = index.prepare_cached("SELECT data FROM captures WHERE id=?1")?;
+        let mut rows = stmt.query([ordinal])?;
+        let row = rows.next()?.context("Captured page is missing")?;
+        Ok(serde_json::from_slice(row.get_ref(0)?.as_blob()?)?)
     }
 
-    pub(crate) fn entries_mut(&mut self) -> &mut [SpoolPage] {
-        &mut self.pages
+    pub(crate) fn url(&self, ordinal: usize) -> Result<String> {
+        let index = self
+            .index
+            .lock()
+            .map_err(|_| anyhow!("Capture index lock failed"))?;
+        let mut stmt = index.prepare_cached("SELECT url FROM captures WHERE id=?1")?;
+        Ok(stmt.query_row([ordinal], |row| row.get(0))?)
     }
 
     pub(crate) fn append(&mut self, context: Context) -> Result<usize> {
@@ -254,7 +267,7 @@ impl PageSpool {
                 Ok(())
             },
         )?;
-        let ordinal = self.pages.len();
+        let ordinal = self.len;
         {
             let mut index = self
                 .body_index
@@ -268,34 +281,47 @@ impl PageSpool {
             ];
             index.write_all(fields.as_flattened())?;
         }
-        self.pages.push(SpoolPage {
+        if ordinal == 0 {
+            self.fetcher = Some(context.fetcher);
+            self.filters = context.url_filter_options;
+        }
+        let shared = self
+            .shared_urls
+            .get_or_insert_with(|| Arc::clone(&context.sitemap_urls));
+        let page = SpoolPage {
             url: context.url,
             status: context.status,
             now: context.now,
             collect_tls: context.collect_tls,
             body,
             evidence,
-            fetcher: context.fetcher,
-            filters: context.url_filter_options,
             response_time_ms: context.response_time_ms,
             redirect_chain: context.redirect_chain,
             robots_txt: context.robots_txt.map(Arc::from),
             robots_response_status: context.robots_response_status,
             sitemap_content: context.sitemap_content,
-            sitemap_urls: context.sitemap_urls,
+            sitemap_urls: (!Arc::ptr_eq(shared, &context.sitemap_urls)
+                && !(shared.is_empty() && context.sitemap_urls.is_empty()))
+            .then_some(context.sitemap_urls),
             sitemap_entries: context.sitemap_entries,
             sitemap_documents: context.sitemap_documents,
             sitemap_inventory: context.sitemap_inventory,
-            deferred_sitemap: None,
-        });
+        };
+        self.index
+            .get_mut()
+            .map_err(|_| anyhow!("Capture index lock failed"))?
+            .prepare_cached("INSERT INTO captures(id,url,data) VALUES (?1,?2,?3)")?
+            .execute(rusqlite::params![
+                ordinal,
+                page.url.as_str(),
+                serde_json::to_vec(&page)?
+            ])?;
+        self.len += 1;
         Ok(ordinal)
     }
 
     pub(crate) fn read(&self, ordinal: usize) -> Result<Context> {
-        let page = self
-            .pages
-            .get(ordinal)
-            .context("Captured page is missing")?;
+        let page = self.entry(ordinal)?;
         let mut handle = self
             .file
             .lock()
@@ -316,7 +342,7 @@ impl PageSpool {
                 response_time_ms: page.response_time_ms,
                 redirect_chain: page.redirect_chain.clone(),
             },
-            page.fetcher.clone(),
+            self.fetcher.clone().context("Missing capture transport")?,
         );
         restored.rendered_html = evidence.rendered_html;
         restored.crawl_rendered_links = evidence.crawl_rendered_links;
@@ -328,19 +354,38 @@ impl PageSpool {
         restored.probes = evidence.probes.into_option();
         restored.cookies = evidence.cookies;
         restored.render_diagnostics = evidence.render_diagnostics.into_option();
-        restored.robots_txt = page.robots_txt.as_deref().map(str::to_owned);
+        restored.robots_txt = page
+            .robots_txt
+            .as_deref()
+            .or(self.shared_robots.as_deref())
+            .map(str::to_owned);
         restored.robots_response_status = page.robots_response_status;
         restored.sitemap_content = page.sitemap_content.clone();
-        restored.sitemap_urls = Arc::clone(&page.sitemap_urls);
+        restored.sitemap_urls = page
+            .sitemap_urls
+            .or_else(|| self.shared_urls.clone())
+            .context("Missing sitemap URL inventory")?;
         restored.sitemap_entries = Arc::clone(&page.sitemap_entries);
         restored.sitemap_documents = Arc::clone(&page.sitemap_documents);
         restored.sitemap_inventory = page.sitemap_inventory.clone();
-        if let Some(inventory) = &page.deferred_sitemap {
-            apply_inventory(&mut restored, inventory);
+        if let Some(metadata) = &self.metadata {
+            let origin = restored.document_url().origin().ascii_serialization();
+            if let Some((body, status)) = metadata.robots.get(&origin) {
+                restored.robots_txt = body.as_deref().map(str::to_owned);
+                restored.robots_response_status = *status;
+            }
+            if let Some(sitemap) = metadata.sitemap.as_ref().filter(|_| {
+                metadata
+                    .sitemap_origin
+                    .as_ref()
+                    .is_none_or(|o| *o == restored.url.origin())
+            }) {
+                apply_inventory(&mut restored, sitemap);
+            }
         }
-        restored.now = page.now;
-        restored.collect_tls = page.collect_tls;
-        restored.url_filter_options = page.filters.clone();
+        restored.now = self.started_at.or(page.now);
+        restored.collect_tls = self.started_at.is_some() || page.collect_tls;
+        restored.url_filter_options = self.filters.clone();
         Ok(restored)
     }
 
@@ -348,7 +393,7 @@ impl PageSpool {
         Arc::new(PageBodies {
             file: Arc::clone(&self.file),
             index: Arc::clone(&self.body_index),
-            len: self.pages.len(),
+            len: self.len,
         })
     }
 }
@@ -432,7 +477,7 @@ pub(super) enum AnalysisPages {
 pub(super) struct DiskPages {
     spool: Arc<PageSpool>,
     positions: Option<Vec<usize>>,
-    fetchers: Vec<Fetcher>,
+    fetcher: Option<Fetcher>,
     rule_options: Value,
     site_cache: Arc<Mutex<HashMap<String, Value>>>,
     external: Option<Arc<Value>>,
@@ -450,7 +495,7 @@ impl DiskPages {
         Self {
             spool,
             positions,
-            fetchers: Vec::new(),
+            fetcher: None,
             rule_options: Value::Null,
             site_cache: Arc::default(),
             external: None,
@@ -473,7 +518,7 @@ impl DiskPages {
     fn read(&self, index: usize) -> Result<Context> {
         let ordinal = self.ordinal(index);
         let mut page = self.spool.read(ordinal)?;
-        if let Some(fetcher) = self.fetchers.get(index) {
+        if let Some(fetcher) = self.fetcher.as_ref() {
             page.fetcher = fetcher.clone();
         }
         page.rule_options = self.rule_options.clone();
@@ -543,15 +588,7 @@ impl AnalysisPages {
             }
             Self::Disk(pages) => {
                 pages.rule_options = rule_options.clone();
-                pages.fetchers = (0..pages.len())
-                    .map(|index| {
-                        fetcher(
-                            pages.spool.entries()[pages.ordinal(index)]
-                                .fetcher()
-                                .clone(),
-                        )
-                    })
-                    .collect::<Result<_>>()?;
+                pages.fetcher = pages.spool.fetcher.clone().map(fetcher).transpose()?;
             }
         }
         Ok(())
@@ -588,14 +625,14 @@ impl AnalysisPages {
     pub(super) fn filters(&self, index: usize) -> &UrlFilterOptions {
         match self {
             Self::Memory(pages) => &pages[index].url_filter_options,
-            Self::Disk(pages) => pages.spool.entries()[pages.ordinal(index)].filters(),
+            Self::Disk(pages) => &pages.spool.filters,
         }
     }
 
     pub(super) fn release_cached_responses(&self) {
         let fetcher = match self {
             Self::Memory(pages) => pages.first().map(|page| &page.fetcher),
-            Self::Disk(pages) => pages.fetchers.first(),
+            Self::Disk(pages) => pages.fetcher.as_ref(),
         };
         if let Some(fetcher) = fetcher {
             fetcher.release_cached_responses();
@@ -622,10 +659,10 @@ impl ContextAccess for AnalysisPages {
         }
     }
 
-    fn url(&self, index: usize) -> &str {
+    fn url(&self, index: usize) -> Result<String> {
         match self {
-            Self::Memory(pages) => pages[index].url.as_str(),
-            Self::Disk(pages) => pages.spool.entries()[pages.ordinal(index)].url.as_str(),
+            Self::Memory(pages) => Ok(pages[index].url.to_string()),
+            Self::Disk(pages) => pages.spool.url(pages.ordinal(index)),
         }
     }
 
@@ -727,7 +764,7 @@ mod tests {
                 "<p>Second</p>",
             ))
             .unwrap();
-        let damaged = spool.entries()[second].evidence;
+        let damaged = spool.entry(second).unwrap().evidence;
         spool
             .file
             .lock()

@@ -554,19 +554,16 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
     let shared_robots: Option<std::sync::Arc<str>> =
         snapshot["robotsTxtContent"].as_str().map(Into::into);
     let mut pages = engine::pipeline::PageSpool::new()?;
+    pages.shared_urls = Some(sitemap_urls.clone());
+    pages.shared_robots = shared_robots;
     reader.rewind()?;
     {
         let mut consume_page = |page: Value| -> Result<()> {
-            let context = stored_context(&page, &snapshot, &fetcher, &filters, &sitemap_urls)?;
-            let robots_status = context.robots_response_status;
-            let index = pages.append(context)?;
+            let mut context = stored_context(&page, &snapshot, &fetcher, &filters, &sitemap_urls)?;
             if !page["robotsTxtContent"].is_string() {
-                pages.entries_mut()[index].set_crawl_metadata(
-                    shared_robots.clone(),
-                    robots_status,
-                    None,
-                );
+                context.robots_txt = None;
             }
+            pages.append(context)?;
             let mut observed = json!({"url": page["url"]});
             for key in ["loadTime", "responseTime", "redirectChain"] {
                 if let Some(value) = page.get(key) {

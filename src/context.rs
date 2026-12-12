@@ -379,7 +379,7 @@ pub(crate) trait CrawlBodySource: Send + Sync {
 
 pub(crate) trait ContextAccess {
     fn len(&self) -> usize;
-    fn url(&self, index: usize) -> &str;
+    fn url(&self, index: usize) -> Result<String>;
     fn with_context<T>(&self, index: usize, use_context: impl FnOnce(&Context) -> T) -> Result<T>;
 
     fn site_inventory(&self, index: usize) -> Result<Arc<Vec<Value>>> {
@@ -403,8 +403,8 @@ impl ContextAccess for [Context] {
         <[Context]>::len(self)
     }
 
-    fn url(&self, index: usize) -> &str {
-        self[index].url.as_str()
+    fn url(&self, index: usize) -> Result<String> {
+        Ok(self[index].url.to_string())
     }
 
     fn with_context<T>(&self, index: usize, use_context: impl FnOnce(&Context) -> T) -> Result<T> {

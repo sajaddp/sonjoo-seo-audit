@@ -2162,38 +2162,24 @@ fn crawl_internal(
         }
     }
     if let Some(spool) = spool {
-        let entry_robots = robots_resource.body.as_deref().map(Arc::from);
-        let list_robots: HashMap<_, _> = list_policies
-            .iter()
-            .map(|(origin, (resource, _))| {
-                (
-                    origin.as_str(),
-                    (resource.body.as_deref().map(Arc::from), resource.status),
-                )
-            })
-            .collect();
-        for page in spool.entries_mut() {
-            let document_origin = page.document_origin();
-            let (body, status) = if document_origin == origin {
-                (entry_robots.clone(), robots_resource.status)
-            } else if list {
-                list_robots
-                    .get(document_origin.ascii_serialization().as_str())
-                    .cloned()
-                    .unwrap_or_default()
-            } else {
-                (None, None)
-            };
-            page.set_crawl_metadata(
-                body,
-                status,
-                shared_inventory
-                    .as_ref()
-                    .filter(|_| !list || page.url.origin() == origin)
-                    .cloned(),
-            );
+        let mut policies = HashMap::new();
+        for (key, (resource, _)) in list_policies {
+            policies.insert(key, (resource.body.map(Arc::from), resource.status));
         }
-        for page in spool.entries() {
+        policies.insert(
+            origin.ascii_serialization(),
+            (
+                robots_resource.body.as_deref().map(Arc::from),
+                robots_resource.status,
+            ),
+        );
+        spool.metadata = Some(crate::engine::pipeline::CrawlMetadata {
+            robots: policies,
+            sitemap: shared_inventory,
+            sitemap_origin: list.then_some(origin),
+        });
+        for ordinal in 0..spool.len() {
+            let page = spool.entry(ordinal)?;
             index.set(OBSERVATION, page.url.as_str(), &page.snapshot_observation())?;
         }
     }

@@ -314,8 +314,9 @@ pub(crate) fn link_score_summary_from_source(
     }
 
     let entry = (!contexts.is_empty())
-        .then(|| Url::parse(contexts.url(0)).ok())
-        .flatten();
+        .then(|| contexts.url(0))
+        .transpose()?
+        .and_then(|url| Url::parse(&url).ok());
     let hostname = entry.as_ref().and_then(Url::host_str);
     let mut graph = graph::Builder::new(urls.len());
     for (from, canonical) in canonicalized.into_iter().enumerate() {

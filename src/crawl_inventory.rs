@@ -31,6 +31,7 @@ impl Inventory {
              CREATE INDEX by_url ON records(url);
              CREATE TABLE extra(url TEXT PRIMARY KEY, reason TEXT) WITHOUT ROWID;
              CREATE TABLE measured(url TEXT PRIMARY KEY) WITHOUT ROWID;
+             CREATE TABLE captured(url TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, included INTEGER NOT NULL) WITHOUT ROWID;
              CREATE TABLE pending(url TEXT NOT NULL UNIQUE);
              CREATE TABLE replay(url TEXT);
              CREATE TABLE updates(data TEXT);",
@@ -108,6 +109,55 @@ impl Inventory {
             .query_row([url], |row| row.get::<_, String>(0))
             .optional()?;
         data.map(|s| Ok(serde_json::from_str(&s)?)).transpose()
+    }
+
+    pub(crate) fn mark_unobserved(&self, url: &str) -> Result<bool> {
+        Ok(self
+            .db
+            .prepare_cached("INSERT OR IGNORE INTO fields VALUES ('unobserved',?1,'true')")?
+            .execute([url])?
+            != 0)
+    }
+
+    pub(crate) fn register_pages(
+        &self,
+        pages: &(impl crate::context::ContextAccess + ?Sized),
+        included: bool,
+    ) -> Result<()> {
+        let mut stmt = self
+            .db
+            .prepare_cached("INSERT OR REPLACE INTO captured VALUES (?1,?2,?3)")?;
+        for i in 0..pages.len() {
+            stmt.execute(params![pages.url(i)?, i, included])?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn captured(&self, url: &str) -> Result<Option<(usize, bool)>> {
+        Ok(self
+            .db
+            .prepare_cached("SELECT ordinal,included FROM captured WHERE url=?1")?
+            .query_row([url], |row| Ok((row.get(0)?, row.get(1)?)))
+            .optional()?)
+    }
+
+    /// Adjacent rows with the same URL can be reduced to a single access verdict.
+    pub(crate) fn visit_missing(
+        &self,
+        mut visit: impl FnMut(&str, Value) -> Result<()>,
+    ) -> Result<()> {
+        let mut stmt = self.db.prepare(
+            "SELECT r.url,r.data FROM records r WHERE r.url IS NOT NULL AND NOT EXISTS
+            (SELECT 1 FROM captured c WHERE c.url=r.url AND c.included=1) ORDER BY r.url,r.rowid",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            visit(
+                row.get_ref(0)?.as_str()?,
+                serde_json::from_str(row.get_ref(1)?.as_str()?)?,
+            )?;
+        }
+        Ok(())
     }
 
     pub(crate) fn visit_records(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {

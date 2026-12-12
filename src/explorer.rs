@@ -88,15 +88,11 @@ pub(crate) fn capture(
             .first()
             .map_or_else(|| url.to_owned(), |page| page.normalize_site_url(url))
     };
-    capture_from_source(
-        opts,
-        pages,
-        excluded_pages,
-        &Inventory::import(records, snapshot).unwrap(),
-        coverage,
-        normalize,
-    )
-    .expect("reading in-memory crawl pages cannot fail")
+    let index = Inventory::import(records, snapshot).unwrap();
+    index.register_pages(pages, true).unwrap();
+    index.register_pages(excluded_pages, false).unwrap();
+    capture_from_source(opts, pages, excluded_pages, &index, coverage, normalize)
+        .expect("reading in-memory crawl pages cannot fail")
 }
 
 pub(crate) fn capture_from_source(
@@ -107,10 +103,6 @@ pub(crate) fn capture_from_source(
     coverage: &Value,
     normalize: impl Fn(&str) -> String,
 ) -> Result<Value> {
-    let pages_by_url: HashMap<_, _> = (0..pages.len())
-        .map(|index| (pages.url(index), (index, true)))
-        .chain((0..excluded_pages.len()).map(|index| (excluded_pages.url(index), (index, false))))
-        .collect();
     let mut inventory = BTreeMap::new();
     let mut details = Map::new();
     let mut links = Vec::new();
@@ -125,12 +117,12 @@ pub(crate) fn capture_from_source(
         None
     };
     for index in 0..pages.len() {
-        let source = pages.url(index);
+        let source = pages.url(index)?;
         pages.with_context(index, |page| {
-        let source_key = normalize(source);
+        let source_key = normalize(&source);
         let final_key = normalize(page.document_url().as_str());
         if !discover_sitemaps
-            && sitemap_inventories.insert(std::sync::Arc::as_ptr(&page.sitemap_urls))
+            && (std::sync::Arc::strong_count(&page.sitemap_urls)==1 || sitemap_inventories.insert(std::sync::Arc::as_ptr(&page.sitemap_urls)))
         {
             for url in page.sitemap_urls.iter() {
                 candidates
@@ -327,7 +319,7 @@ pub(crate) fn capture_from_source(
             inventory.insert(url.to_owned(), row);
             Ok(())
         };
-        match pages_by_url.get(url).copied() {
+        match records.captured(url)? {
             Some((index, true)) => {
                 pages.with_context(index, |page| capture_record(Some((page, true))))?
             }
@@ -343,8 +335,7 @@ pub(crate) fn capture_from_source(
             .or_insert_with(|| json!({"url":url,"indexability":"not-fetched","sources":sources}));
     }
     {
-        let matcher = if let Some(index) = (0..pages.len()).find(|&index| pages.url(index) == entry)
-        {
+        let matcher = if let Some((index, true)) = records.captured(&entry)? {
             pages.with_context(index, |page| {
                 page.robots_txt
                     .as_deref()
