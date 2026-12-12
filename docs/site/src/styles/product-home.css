@@ -173,6 +173,9 @@ main:has(.product-home) > .content-panel {
 .product-header .product-nav-link:hover { text-decoration: underline; text-underline-offset: 0.22em; }
 .product-header-controls { flex: none; justify-content: flex-end; gap: clamp(0.4rem, 1.2vw, 1.05rem); }
 .product-header-controls .docs-search { max-width: 16rem; }
+@media (min-width: 50rem) {
+  .product-header-controls .docs-search button[data-open-modal] { padding-inline-end: 4.75rem; }
+}
 .product-header-github {
   display: grid;
   place-items: center;

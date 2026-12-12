@@ -58,6 +58,30 @@ function docs(path = '') {
   return origin + base + '/' + path;
 }
 
+test('homepage search keeps both platform shortcuts clear of its label', { timeout: 30_000 }, async () => {
+  for (const [platform, expectedShortcut] of [['MacIntel', '⌘ K'], ['Linux x86_64', 'Ctrl K']]) {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    try {
+      await page.addInitScript((platform) => {
+        Object.defineProperty(navigator, 'platform', { get: () => platform });
+      }, platform);
+      await page.goto(docs());
+      await page.evaluate(() => document.fonts.ready);
+      const shortcut = page.locator('.docs-search-shortcut');
+      assert.equal(await shortcut.innerText(), expectedShortcut);
+      for (const width of [1440, 833, 800]) {
+        await page.setViewportSize({ width, height: 900 });
+        const label = await page.locator('site-search button[data-open-modal] > span').boundingBox();
+        const badge = await shortcut.boundingBox();
+        assert.ok(label && badge && label.x + label.width + 8 < badge.x, `${platform} at ${width}px`);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('desktop navigation, keyboard skip, Markdown copy and missing-page recovery', { timeout: 30_000 }, async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
