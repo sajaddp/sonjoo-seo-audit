@@ -20,6 +20,19 @@ Use `npm run dev --prefix docs/site` for editing. Use a fresh build and
 preview to check Pagefind search, the sitemap and the static output.
 Press Ctrl+C in the preview terminal to stop it.
 
+## Maintain the homepage
+
+The product homepage uses the Starlight splash shell. Product components and
+its route-specific stylesheet live in `src/components/home/` and
+`src/styles/product-home.css`. The reference links live in
+`src/content/docs/index.md`. Shared homepage facts are also used in the
+Markdown export and documentation map.
+
+The report preview and fix queue read `../examples/crawl-report.json` at
+build time. Use the reproduction steps beside that export when refreshing it.
+The dashboard image comes from `../images/sonjoo-overview.webp`, and the social
+JPEG is a 1200 × 630 capture of the homepage hero and its saved finding.
+
 ## Edit and verify
 
 - Add public pages to the sidebar in `site.config.mjs`. The sidebar is

@@ -28,6 +28,8 @@ export default defineConfig({
       sidebar,
       components: {
         Head: './src/components/Head.astro',
+        Header: './src/components/Header.astro',
+        MarkdownContent: './src/components/MarkdownContent.astro',
         PageTitle: './src/components/PageTitle.astro',
         Pagination: './src/components/Pagination.astro',
         Search: './src/components/Search.astro',

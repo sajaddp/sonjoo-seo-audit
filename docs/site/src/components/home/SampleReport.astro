@@ -1,0 +1,183 @@
+---
+import sample from '../../../../examples/crawl-report.json';
+import { pageUrl } from '../../../site.config.mjs';
+import { homeSections, sampleRule } from '../../lib/home';
+
+const report = sample.result;
+const exampleRule = sampleRule;
+const queue = report.reportSummary.repairQueue;
+const labels: Record<string, string> = {
+  'links-broken-internal': 'Broken internal link',
+  'links-localhost': 'Development URLs',
+  'core-description-present': 'Missing meta description',
+  'core-viewport-present': 'Missing viewport tag',
+  'links-orphan-pages': 'Potential orphan pages',
+  'links-weak-inbound': 'Weak inbound links',
+  'core-title-unique': 'Duplicate page titles',
+  'links-dead-end-pages': 'Dead-end pages',
+  'links-internal-present': 'Missing internal links',
+  'core-robots-meta': 'Restrictive robots directives',
+  'links-anchor-text': 'Non-descriptive anchor text',
+  'links-invalid': 'Invalid link',
+};
+const example = queue.find(({ ruleId }) => ruleId === exampleRule);
+if (!example) throw new Error(`Missing sample finding: ${exampleRule}`);
+const findings = [example, ...queue.filter(({ ruleId }) => ruleId !== exampleRule)];
+const categories = [...new Set(queue.map(({ categoryName }) => categoryName))];
+const outcomes = report.categoryResults.flatMap(({ results }) => results);
+const coverageGuide = pageUrl('guides/reports-and-coverage').pathname;
+const { lowerBound, upperBound } = report.scoreReliability;
+---
+
+<section class="sample-report" aria-labelledby={homeSections.report.id}>
+  <div class="report-intro">
+    <h2 id={homeSections.report.id}>{homeSections.report.title}</h2>
+    <p>This pre-generated sample comes from a crawl Sonjoo ran on a synthetic test site. Open a finding to see the affected URL, recorded evidence, and suggested fix.</p>
+    <a class="report-scope-jump" href="#sample-coverage">Audit coverage and scoring ↓</a>
+  </div>
+
+  <sonjoo-sample-report class="report-sheet">
+    <div class="findings">
+      <header class="findings-head">
+        <div>
+          <h3>Findings</h3>
+          <p data-result-count role="status">{findings.length} findings in the fix queue</p>
+        </div>
+        <div class="filters" data-filters hidden>
+          <label>
+            Category
+            <select data-filter="category">
+              <option value="">All categories</option>
+              {categories.map((category) => <option value={category}>{category}</option>)}
+            </select>
+          </label>
+          <label>
+            Status
+            <select data-filter="status">
+              <option value="">All statuses</option>
+              <option value="fail">Fail</option>
+              <option value="warn">Warning</option>
+            </select>
+          </label>
+        </div>
+      </header>
+
+      {findings.map((finding) => {
+        const evidence = outcomes.filter(({ ruleId, status }) => ruleId === finding.ruleId && (status === 'fail' || status === 'warn'));
+        return (
+          <details
+            class="finding"
+            name="sonjoo-sample-finding"
+            open={finding.ruleId === exampleRule}
+            data-finding
+            data-category={finding.categoryName}
+            data-status={finding.status}
+          >
+            <summary>
+              <span class="finding-title">
+                <strong>{labels[finding.ruleId] ?? finding.ruleName}</strong>
+                <code>{finding.ruleId}</code>
+              </span>
+              <span class="finding-count">{finding.affectedUrls} {finding.affectedUrls === 1 ? 'URL' : 'URLs'}</span>
+              <span class="finding-status" data-outcome={finding.status}>{finding.status === 'fail' ? 'Fail' : 'Warning'}</span>
+            </summary>
+            <div class="finding-body">
+              <p class="finding-meta">
+                <span>{finding.categoryName}</span>
+                <span>{finding.scoringRole === 'diagnostic' ? 'Diagnostic finding' : 'Measured finding'}</span>
+              </p>
+              <h4>Affected URLs and evidence</h4>
+              <ul class="evidence-list">
+                {evidence.map(({ details, message }) => (
+                  <li>
+                    <code class="evidence-url">{details.pageUrl}</code>
+                    <p>{message}</p>
+                    {'brokenLinks' in details && details.brokenLinks?.map(({ href, statusCode }) => (
+                      <p class="broken-target"><strong>HTTP {statusCode}</strong> <code>{href}</code></p>
+                    ))}
+                    <details class="evidence-fields">
+                      <summary>Recorded fields</summary>
+                      <pre><code>{JSON.stringify(details, null, 2)}</code></pre>
+                    </details>
+                  </li>
+                ))}
+              </ul>
+              <h4>How to fix it</h4>
+              <p>{finding.recommendation}</p>
+              <a class="report-link" href={`${pageUrl(`features/rules/${finding.categoryId}`).pathname}#${finding.ruleId}`}>Read the rule definition</a>
+            </div>
+          </details>
+        );
+      })}
+      <p class="empty-state" data-empty hidden>No findings match both filters. Choose a different category or status.</p>
+      <button class="queue-toggle" type="button" data-queue-toggle aria-expanded="false" hidden>
+        Show all {findings.length} findings
+      </button>
+    </div>
+
+    <aside class="report-scope" aria-labelledby="sample-coverage">
+      <h3 id="sample-coverage">Audit coverage</h3>
+      <dl class="scope-counts">
+        <div>
+          <dt>URLs measured</dt>
+          <dd><strong>{report.coverage.measured}</strong> of {report.coverage.attempted} attempted</dd>
+        </div>
+        <div>
+          <dt>Rules selected</dt>
+          <dd><strong>{report.ruleCoverage.selectedRules}</strong> of {report.ruleCoverage.catalogSize} in the sample catalog</dd>
+        </div>
+      </dl>
+      <h4>Provisional score</h4>
+      <p>This run selected Core and Links. Browser measurements were outside its scope. The possible score spans {lowerBound}–{upperBound}, so Sonjoo withholds the headline score.</p>
+      <a class="report-link" href={`${coverageGuide}#what-does-coverage-mean`}>How coverage and scoring work</a>
+      <a class="report-link" href={`${coverageGuide}#inspect-a-sample-crawl-report`}>Download or reproduce the sample</a>
+    </aside>
+  </sonjoo-sample-report>
+</section>
+
+<script>
+  class SonjooSampleReport extends HTMLElement {
+    connectedCallback() {
+      const filters = this.querySelector<HTMLElement>('[data-filters]');
+      const category = this.querySelector<HTMLSelectElement>('[data-filter="category"]');
+      const status = this.querySelector<HTMLSelectElement>('[data-filter="status"]');
+      const findings = [...this.querySelectorAll<HTMLDetailsElement>('[data-finding]')];
+      const count = this.querySelector('[data-result-count]');
+      const empty = this.querySelector<HTMLElement>('[data-empty]');
+      const toggle = this.querySelector<HTMLButtonElement>('[data-queue-toggle]');
+      if (!filters || !category || !status || !count || !empty || !toggle) return;
+
+      const previewCount = 4;
+      let expanded = false;
+
+      const applyFilters = () => {
+        const filtered = Boolean(category.value || status.value);
+        const visible = findings.filter((finding, index) => {
+          const matches = filtered
+            ? (!category.value || finding.dataset.category === category.value)
+              && (!status.value || finding.dataset.status === status.value)
+            : expanded || index < previewCount;
+          finding.hidden = !matches;
+          if (!matches) finding.open = false;
+          return matches;
+        });
+        count.textContent = `${visible.length} of ${findings.length} findings shown`;
+        empty.hidden = visible.length > 0;
+        toggle.hidden = filtered || findings.length <= previewCount;
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.textContent = expanded ? 'Show fewer findings' : `Show all ${findings.length} findings`;
+      };
+
+      toggle.addEventListener('click', () => {
+        expanded = !expanded;
+        applyFilters();
+        if (expanded) findings[previewCount]?.querySelector('summary')?.focus();
+      });
+      filters.addEventListener('change', applyFilters);
+      filters.hidden = false;
+      applyFilters();
+    }
+  }
+
+  customElements.define('sonjoo-sample-report', SonjooSampleReport);
+</script>

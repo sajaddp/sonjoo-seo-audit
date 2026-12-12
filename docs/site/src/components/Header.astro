@@ -1,0 +1,30 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import StarlightHeader from '@astrojs/starlight/components/Header.astro';
+import ThemeSelect from '@astrojs/starlight/components/ThemeSelect.astro';
+import mark from '../../../../ui/images/sonjoo-mark.png';
+import { pageUrl, repo } from '../../site.config.mjs';
+import Search from './Search.astro';
+
+const isHome = !Astro.locals.starlightRoute.id;
+---
+
+{isHome ? (
+  <div class="product-header">
+    <a class="site-title" href={pageUrl().pathname}>
+      <img src={mark.src} width={mark.width} height={mark.height} alt="" />
+      <span translate="no">Sonjoo</span>
+    </a>
+    <nav aria-label="Product navigation" class="product-nav">
+      <a class="product-nav-link" href="#what-a-finding-looks-like">Sample report</a>
+      <a class="product-nav-link" href="#find-the-right-reference">Documentation</a>
+    </nav>
+    <div class="product-header-controls">
+      <Search />
+      <a class="product-header-github" href={repo} aria-label="Sonjoo on GitHub">
+        <Icon name="github" size="1.15rem" />
+      </a>
+      <ThemeSelect />
+    </div>
+  </div>
+) : <StarlightHeader {...Astro.props} />}

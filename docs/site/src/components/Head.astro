@@ -1,6 +1,8 @@
 ---
 import StarlightHead from '@astrojs/starlight/components/Head.astro';
-import { pageUrl, trailFor } from '../../site.config.mjs';
+import { pageUrl, repo, trailFor } from '../../site.config.mjs';
+import { licenseUrl, platforms, releasesUrl } from '../lib/home';
+import homeStyles from '../styles/product-home.css?url';
 
 const { head, id, isFallback } = Astro.locals.starlightRoute;
 const slug = id.replace(/(?:^|\/)index$/, '');
@@ -17,12 +19,27 @@ const breadcrumbs = trail.length && !isFallback
       })),
     }
   : null;
+const app = !slug ? {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'Sonjoo',
+  url: pageUrl().href,
+  description: Astro.locals.starlightRoute.entry.data.description,
+  applicationCategory: 'DeveloperApplication',
+  operatingSystem: platforms.join(', '),
+  isAccessibleForFree: true,
+  license: licenseUrl,
+  downloadUrl: releasesUrl,
+  sameAs: repo,
+  image: new URL('sonjoo-social-preview.jpg', pageUrl()).href,
+} : null;
 ---
 
+{app && <link rel="stylesheet" href={homeStyles} />}
 {id === '404' ? head
   .filter(({ attrs }) => attrs?.rel !== 'canonical' && attrs?.property !== 'og:url')
   .map(({ tag: Tag, attrs, content }) => <Tag {...attrs} set:html={content} />)
   : <StarlightHead {...Astro.props} />}
-{breadcrumbs && (
-  <script type="application/ld+json" set:html={JSON.stringify(breadcrumbs).replace(/</g, '\\u003c')} />
+{(breadcrumbs ?? app) && (
+  <script type="application/ld+json" set:html={JSON.stringify(breadcrumbs ?? app).replace(/</g, '\\u003c')} />
 )}

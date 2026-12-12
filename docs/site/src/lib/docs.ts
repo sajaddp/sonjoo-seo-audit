@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import remarkStringify from 'remark-stringify';
 import { visit } from 'unist-util-visit';
 import { pageUrl, slugs } from '../../site.config.mjs';
+import { homeMarkdown } from './home';
 
 const markdown = unified().use(remarkParse).use(remarkGfm).use(remarkStringify);
 
@@ -35,12 +36,15 @@ export function documentMarkdown(
     if ('url' in node) node.url = new URL(node.url, canonical).href;
   });
 
+  const home = slug === '' ? homeMarkdown() : undefined;
   return [
     '# ' + entry.data.title,
     '> ' + entry.data.description,
     'Canonical documentation: <' + canonical.href + '>',
+    home?.introduction,
     markdown.stringify(tree).replace(/^<!-- docs-test:.* -->\s*$/gm, '').trim(),
-  ].join('\n\n') + '\n';
+    home?.closing,
+  ].filter(Boolean).join('\n\n') + '\n';
 }
 
 export function markdownResponse(content: string) {

@@ -7,7 +7,7 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import { visit } from 'unist-util-visit';
-import { base, markdownPath, pageUrl, ruleCategories, sidebar, site, slugs } from '../site.config.mjs';
+import { base, markdownPath, pageUrl, repo, ruleCategories, sidebar, site, slugs } from '../site.config.mjs';
 import { builtFile, dist } from './artifacts.mjs';
 
 const parseMarkdown = unified().use(remarkParse).use(remarkGfm);
@@ -63,7 +63,8 @@ test('every public page has unique metadata, working resources and real HTML nav
     assert.equal($('head link[rel=canonical]').attr('href'), url.href, slug);
     assert.doesNotMatch($('meta[name=robots]').attr('content') ?? '', /noindex/i, slug);
     assert.equal($('docs-markdown-actions a').attr('href'), markdownPath(slug), slug);
-    assert.ok($('nav a[href="' + base + '/ai/"]').length, 'Missing Build with AI link');
+    assert.ok($('nav a[href]').toArray().some((node) => new URL(node.attribs.href, url).href === pageUrl('ai').href),
+      'Missing Build with AI link on ' + url.pathname);
     assert.ok($('link[rel~=icon]').length, 'Missing favicon on ' + url.pathname);
 
     for (const node of $('a[href], link[href], script[src], img[src]').toArray()) {
@@ -76,6 +77,43 @@ test('every public page has unique metadata, working resources and real HTML nav
         $('nav[aria-label=Breadcrumb] li').toArray().map((item) => $(item).text().trim()));
       assert.equal(breadcrumbs.itemListElement.at(-1).item, url.href);
     }
+  }
+});
+
+test('the homepage publishes product metadata and uses only saved sample findings', () => {
+  const $ = page('');
+  const home = pageUrl().href;
+  const social = $('meta[property="og:image"]').attr('content');
+  const app = JSON.parse($('script[type="application/ld+json"]').text());
+  assert.match($('main h1').text(), /free.*open-source SEO audit tool/i);
+  assert.equal($('meta[property="og:type"]').attr('content'), 'website');
+  assert.equal($('meta[property="og:url"]').attr('content'), home);
+  assert.equal($('meta[name="twitter:card"]').attr('content'), 'summary_large_image');
+  assert.ok($('meta[property="og:image:alt"]').attr('content'));
+  checkLink(social, pageUrl());
+  assert.equal(app['@type'], 'SoftwareApplication');
+  assert.equal(app.name, 'Sonjoo');
+  assert.equal(app.url, home);
+  assert.equal(app.image, social);
+  assert.equal(app.license, repo + '/blob/main/LICENSE');
+  assert.equal(app.isAccessibleForFree, true);
+  assert.equal($('a[href="' + app.downloadUrl + '"]').length, 1);
+  assert.ok($('a[href="' + repo + '/blob/main/SUPPORT.md"]').length);
+
+  const { result } = JSON.parse(readFileSync(new URL('../../examples/crawl-report.json', import.meta.url), 'utf8'));
+  const rows = $('details[data-finding]').toArray();
+  const queue = result.reportSummary.repairQueue;
+  assert.equal(rows.length, queue.length);
+  for (const entry of queue) {
+    const row = rows.find((element) => $(element).find('.finding-title code').text() === entry.ruleId);
+    assert.ok(row, entry.ruleId);
+    assert.equal($(row).attr('data-status'), entry.status);
+    assert.equal($(row).attr('data-category'), entry.categoryName);
+    assert.ok($(row).text().includes(entry.recommendation));
+    const urls = result.categoryResults.flatMap(({ results }) => results)
+      .filter(({ ruleId, status }) => ruleId === entry.ruleId && (status === 'fail' || status === 'warn'))
+      .map(({ details }) => details.pageUrl);
+    assert.deepEqual($(row).find('.evidence-url').toArray().map((node) => $(node).text()), urls);
   }
 });
 
