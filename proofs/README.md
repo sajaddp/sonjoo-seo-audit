@@ -1,19 +1,77 @@
-# Sonjoo audit memory model
+# Adaptive crawl reservations
 
-## Reproduce the proof check
+`AdaptiveMemory.lean` defines the production reservation arithmetic and the
+invariant on a crawl coordinator's live leases. The ledger includes an allowance
+for fixed costs and caps its effective managed budget at 2,147,483,648 bytes.
 
-Install [Elan](https://lean-lang.org/install/) and run these commands from the repository root. Elan selects Lean 4.19.0 from `proofs/lean-toolchain`.
+## Reproduce verification
+
+Install [Elan](https://lean-lang.org/install/) and run from a clean checkout.
+`proofs/lean-toolchain` selects Lean 4.19.0.
 
 ```sh
-cd proofs
-lean --version
-lean --trust=0 SonjooMemoryBound.lean
+./proofs/verify.sh
+cargo test --locked --lib resource::
 ```
 
-Lean should exit successfully and print an axiom report for `SonjooMemory.audit_five_million` without `sorryAx`. The SHA-256 of `SonjooMemoryBound.lean` is `2ce969dcb955ba4874331f804b5f8835d436d39a4049cd8e7678b119c368673a`.
+The verifier runs Lean with trust level zero, treats warnings as errors, checks
+all principal theorem axiom reports, and regenerates the production arithmetic
+in a temporary directory. It compares the result byte-for-byte with
+`src/resource/arithmetic.rs`. To update generated code after changing the model,
+run the following from the repository root.
 
-## Scope
+```sh
+(cd proofs && lean --trust=0 --run AdaptiveMemory.lean ../src/resource/arithmetic.rs)
+./proofs/verify.sh
+```
 
-For a modeled audit of five million pages, `SonjooMemory.audit_five_million` proves that the batched report equals the model's reference report. It also bounds the modeled Sonjoo memory at 2 GiB. The model assumes at most one live batch, at most 16 pages per batch, at most 32 MiB per worker, and the shared memory budgets defined in `SharedMemory.WithinBudget`.
+## Theorems
 
-The combined bound of 4 GiB additionally assumes Chromium uses at most 2 GiB. The theorem covers the Lean model under those assumptions. Measuring memory use in the production Sonjoo executable requires an independent benchmark.
+- `reserve_exact` grants a reservation exactly when `used + bytes ≤ target`.
+  The Rust guard checks the difference first. `accepted_addition_fits` proves
+  that the successful sum fits in a `u64` under the ledger ceiling.
+- `release_exact` subtracts bytes only if the result covers fixed costs.
+  `admitted_release_exists` proves that releasing any one owned entry subtracts
+  exactly that entry, leaving the sum of the remaining entries and fixed costs.
+- `initial_valid`, `step_preserves`, and `execution_bound` establish that the
+  sum of live reservations and fixed bytes always equals `used`, and that
+  `used ≤ effective ≤ 2 GiB` for any finite sequence of admissions, rejections,
+  releases, transfers, or target changes. The model has no page-count parameter.
+  A transfer preserves the multiset of live lease sizes.
+- `target_effective_iff_drained` proves that a pending lower target becomes the
+  effective budget when outstanding reservations and fixed costs fit within it.
+
+The reported axioms are Lean's `propext`, `Classical.choice`, and `Quot.sound`.
+The check rejects `sorryAx` and unexpected axiom reports.
+
+## Production correspondence and boundaries
+
+The Lean evaluator and Rust generator consume the same expressions and guard
+specifications. Production calls the generated `reserve`, `release`, and
+`effective` functions in `src/resource.rs`. The Rust coordinator serializes
+ledger updates with a mutex and moves a non-cloneable lease through the worker
+and its terminal event. The coordinator holds the lease through synchronous
+processing of the event. Rust's move and drop semantics enforce single use of
+that lease. The model treats ownership moves as a change in ordering of live
+entries. The adapter, generator backend, Rust compiler, and synchronization and
+unwind behavior are trusted, with integration checked in Rust.
+
+`crawler.memory_budget_bytes` defaults to 2 GiB and accepts 512 MiB through
+2 GiB. The ledger starts with a 256 MiB allowance for infrastructure and admits
+work against the smaller of the configured maximum and sampled headroom minus
+128 MiB. On Linux, headroom uses host `MemAvailable` and visible cgroup v2
+limits and charges. The fallback target is 512 MiB. Worker admission charges a
+transport and stack allowance, plus an allowance for browser-side communication
+handled by Sonjoo when rendering is enabled. During a reduction, live work can
+finish and the ledger stops granting requests that would exceed the new target.
+If the scheduler has pending work and cannot admit even one worker, it returns
+`resource-exhausted`. A journal-backed crawl retains its committed work.
+
+The ledger accounts for reservation bytes. Those are different from allocator
+capacity, process RSS, and cgroup charges such as the file cache. The allowances
+do not establish upper bounds for Tokio, SQLite, parsing, the allocator, browser
+messages retained outside a worker, or page-count-dependent data retained by
+collection, global rules, scoring, or reporting. Those components still require
+bounded implementations and validation. Chromium's own process memory is
+separate. Architectural acceptance and five-million-page live capacity remain
+unverified.

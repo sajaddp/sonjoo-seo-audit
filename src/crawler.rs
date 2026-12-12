@@ -4,6 +4,7 @@ use crate::{
     context::{parse_retry_after, Context, FetchedPage, Fetcher, LinkInfo, RequestOptions},
     crawl_store::CrawlJournal,
     engine::pipeline::PageSpool,
+    resource::{CrawlAdmission, CrawlReservation},
     sitemap::{self, SitemapResult},
     url_filter::{UrlFilter, UrlFilterOptions},
 };
@@ -31,6 +32,7 @@ pub const MAX_CRAWL_DEPTH: usize = 10_000;
 #[derive(Clone, Debug)]
 pub struct CrawlOptions {
     pub max_pages: usize,
+    pub memory_budget_bytes: u64,
     pub concurrency: usize,
     pub timeout_ms: u64,
     pub filter: UrlFilterOptions,
@@ -52,6 +54,7 @@ impl Default for CrawlOptions {
     fn default() -> Self {
         Self {
             max_pages: 10,
+            memory_budget_bytes: crate::resource::MAX_BYTES,
             concurrency: 3,
             timeout_ms: 30000,
             filter: Default::default(),
@@ -485,8 +488,9 @@ enum Event {
         String,
         Box<Result<FetchedPage>>,
         Option<Box<Result<BrowserResult>>>,
+        CrawlReservation,
     ),
-    Deadline(String),
+    Deadline(String, CrawlReservation),
 }
 fn epoch_ms() -> u64 {
     SystemTime::now()
@@ -1138,6 +1142,7 @@ fn crawl_internal(
         bail!("Crawler page/concurrency limits must be positive")
     }
     stopped(&cancel)?;
+    let mut admission = CrawlAdmission::new(renderer.is_some(), options.memory_budget_bytes)?;
     let started = Instant::now();
     let start = crate::context::validate_url(start_url)?;
     let filter = UrlFilter::new(options.filter.clone())?;
@@ -1567,7 +1572,6 @@ fn crawl_internal(
     let mut fatal = None;
     let host_limit = options.per_host_concurrency.unwrap_or(usize::MAX);
     let (tx, rx) = mpsc::channel();
-    let mut admission = crate::resource::CrawlAdmission::new(renderer.is_some());
     std::thread::scope(|scope| -> Result<()> {
         let mut active_depth = None;
         loop {
@@ -1582,16 +1586,22 @@ fn crawl_internal(
             if records.len() >= options.max_pages && active == 0 {
                 break;
             }
+            admission.refresh();
+            let mut out_of_memory = false;
             while !deadline_hit
                 && !cancel.load(Ordering::Relaxed)
                 && active < options.concurrency
                 && active < options.max_pages.saturating_sub(records.len())
-                && admission.allows(active)
+                && queue.len() != 0
             {
                 let next_depth = queue.next_depth();
                 if active != 0 && next_depth != active_depth {
                     break;
                 }
+                let Some(reservation) = admission.reserve() else {
+                    out_of_memory = true;
+                    break;
+                };
                 let Some((url, h)) = queue.pop_dispatchable(&hosts, host_limit)? else {
                     break;
                 };
@@ -1662,7 +1672,7 @@ fn crawl_internal(
                         host_delay,
                     ) {
                         Ok(None) => {
-                            let _ = worker_tx.send(Event::Deadline(url));
+                            let _ = worker_tx.send(Event::Deadline(url, reservation));
                         }
                         Ok(Some(_)) => {
                             let _ = worker_tx.send(Event::Started(url.clone()));
@@ -1673,7 +1683,8 @@ fn crawl_internal(
                                     .as_ref()
                                     .is_err_and(|error| error.to_string().starts_with("abandoned:"))
                             {
-                                let _ = worker_tx.send(Event::Deadline(url));
+                                drop(fetched);
+                                let _ = worker_tx.send(Event::Deadline(url, reservation));
                                 return;
                             }
                             let rendered = fetched
@@ -1743,16 +1754,19 @@ fn crawl_internal(
                                     })
                                 });
                             let _ =
-                                worker_tx.send(Event::Finished(url, Box::new(fetched), rendered));
+                                worker_tx.send(Event::Finished(url, Box::new(fetched), rendered, reservation));
                         }
                         Err(error) => {
                             let _ =
-                                worker_tx.send(Event::Finished(url, Box::new(Err(error)), None));
+                                worker_tx.send(Event::Finished(url, Box::new(Err(error)), None, reservation));
                         }
                     }
                 });
             }
             if active == 0 {
+                if out_of_memory {
+                    return Err(admission.exhausted());
+                }
                 break;
             }
             match rx.recv_timeout(Duration::from_millis(25)) {
@@ -1771,7 +1785,7 @@ fn crawl_internal(
                     &url,
                     false,
                 ),
-                Ok(Event::Deadline(url)) => {
+                Ok(Event::Deadline(url, _reservation)) => {
                     active -= 1;
                     let state = hosts.get_mut(&host(&url)).unwrap();
                     state.active = state.active.saturating_sub(1);
@@ -1781,7 +1795,11 @@ fn crawl_internal(
                         .unwrap()
                         .push(json!(url));
                 }
-                Ok(Event::Finished(url, result, rendered)) => {
+                Ok(Event::Finished(url, result, rendered, reservation)) => {
+                    // Declare the lease first so the payload is dropped first, including
+                    // when cancellation or a persistence error exits this match arm.
+                    let _reservation = reservation;
+                    let (result, rendered) = (result, rendered);
                     active -= 1;
                     let h = host(&url);
                     let state = hosts.get_mut(&h).unwrap();

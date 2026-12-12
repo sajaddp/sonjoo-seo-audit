@@ -615,6 +615,54 @@ fn global_limit_bounds_actual_requests_across_distinct_host_authorities() {
     assert_eq!(peak.load(Ordering::SeqCst), 2);
 }
 #[test]
+fn reduced_memory_budget_limits_workers_without_dropping_pages() {
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let site = Server::new({
+        let active = active.clone();
+        let peak = peak.clone();
+        move |request| {
+            if request.path == "/" {
+                let links = (1..=24)
+                    .map(|n| format!("<a href=\"/{n}\">{n}</a>"))
+                    .collect::<String>();
+                return Response::new(200, links);
+            }
+            let count = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(count, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(30));
+            active.fetch_sub(1, Ordering::SeqCst);
+            Response::new(200, "<title>Collected</title>")
+        }
+    });
+    let options = CrawlOptions {
+        max_pages: 25,
+        memory_budget_bytes: 512 * 1024 * 1024,
+        concurrency: 20,
+        respect_robots: false,
+        ..Default::default()
+    };
+    let result = crawler::crawl(
+        &site.url("/"),
+        &options,
+        fetcher(&site).with_options(TransportOptions {
+            concurrency: 20,
+            per_host_concurrency: 20,
+            ..Default::default()
+        }),
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(result.records.len(), options.max_pages);
+    assert!(result.errors.is_empty());
+    for n in 1..=24 {
+        assert_eq!(site.count(&format!("/{n}")), 1);
+    }
+    assert!((1..=6).contains(&peak.load(Ordering::SeqCst)));
+}
+
+#[test]
 fn long_paused_host_does_not_hold_global_slot_and_cancel_is_responsive() {
     let busy = Server::new(|_| Response::new(429, "").header("Retry-After", "60"));
     let okay = Server::new(|_| Response::new(200, "OK"));

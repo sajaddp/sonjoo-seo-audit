@@ -1,23 +1,57 @@
-//! Advisory byte admission for the crawl scheduler. Requests keep their own
-//! existing transport limits and running workers are allowed to finish.
+//! Adaptive reservations for live crawl workers and their queued results.
 
-const GIB: u64 = 1024 * 1024 * 1024;
-const NOMINAL_HEADROOM: u64 = 4 * GIB;
-const AUDIT_AND_BROWSER_RESERVE: u64 = GIB;
+mod arithmetic;
+
+use std::sync::{Arc, Mutex};
+
+pub(crate) use arithmetic::MAX_BYTES;
+
+const MIB: u64 = 1024 * 1024;
+// These are capacity planning allowances. They do not measure allocations by
+// the allocator, runtime, browser bridge, or parser.
+const FIXED_BYTES: u64 = 256 * MIB;
+const HEADROOM_MARGIN: u64 = 128 * MIB;
+const FALLBACK_BYTES: u64 = 512 * MIB + HEADROOM_MARGIN;
+pub(crate) const MIN_BYTES: u64 = 512 * MIB;
+
+struct Ledger {
+    used: u64,
+    target: u64,
+}
+
+/// The only release path consumes this non-cloneable lease in Drop.
+#[must_use]
+pub(crate) struct CrawlReservation {
+    ledger: Arc<Mutex<Ledger>>,
+    bytes: u64,
+}
+
+impl Drop for CrawlReservation {
+    fn drop(&mut self) {
+        let mut ledger = self.ledger.lock().unwrap();
+        ledger.used = arithmetic::release(ledger.used, FIXED_BYTES, self.bytes)
+            .expect("a live crawl reservation belongs to its ledger");
+    }
+}
 
 pub(crate) struct CrawlAdmission {
-    #[cfg(any(target_os = "linux", test))]
+    ledger: Arc<Mutex<Ledger>>,
+    ceiling: u64,
     worker_bytes: u64,
-    slots: usize,
     #[cfg(target_os = "linux")]
     memory: linux::MemoryHeadroom,
 }
 
 impl CrawlAdmission {
-    pub(crate) fn new(rendered: bool) -> Self {
+    pub(crate) fn new(rendered: bool, ceiling: u64) -> anyhow::Result<Self> {
+        anyhow::ensure!(
+            (MIN_BYTES..=MAX_BYTES).contains(&ceiling),
+            "Crawl memory budget must be between {MIN_BYTES} and {MAX_BYTES} bytes"
+        );
         // A lossy UTF-8 conversion can coexist with the raw body and expand it
-        // by three bytes per input byte. This estimates transport buffers only.
-        let mut worker_bytes = 4 * crate::context::RequestOptions::default().max_bytes as u64;
+        // by three bytes per input byte. Add an allowance for the worker stack.
+        let mut worker_bytes =
+            4 * crate::context::RequestOptions::default().max_bytes as u64 + 2 * MIB;
         if rendered {
             let body = crate::browser::MAX_BROWSER_RESPONSE_BYTES as u64;
             let base64 = body.div_ceil(3) * 4;
@@ -27,36 +61,57 @@ impl CrawlAdmission {
                 .unwrap_or_default() as u64;
             worker_bytes += response + incoming;
         }
-        Self {
-            #[cfg(any(target_os = "linux", test))]
+        Ok(Self {
+            ledger: Arc::new(Mutex::new(Ledger {
+                used: FIXED_BYTES,
+                target: ceiling.min(FALLBACK_BYTES - HEADROOM_MARGIN),
+            })),
+            ceiling,
             worker_bytes,
-            slots: Self::slots_for(worker_bytes, NOMINAL_HEADROOM),
             #[cfg(target_os = "linux")]
             memory: linux::MemoryHeadroom::new(),
-        }
+        })
     }
 
-    fn slots_for(worker_bytes: u64, headroom: u64) -> usize {
-        let capacity = headroom
-            .min(NOMINAL_HEADROOM)
-            .saturating_sub(AUDIT_AND_BROWSER_RESERVE);
-        // An audit's own allocations can contribute to pressure. Always let at
-        // least one worker progress without waiting for that memory to disappear.
-        (capacity / worker_bytes).max(1) as usize
+    #[cfg(any(target_os = "linux", test))]
+    fn observe_headroom(&mut self, headroom: u64) {
+        self.ledger.lock().unwrap().target =
+            self.ceiling.min(headroom.saturating_sub(HEADROOM_MARGIN));
     }
 
-    pub(crate) fn allows(&mut self, active: usize) -> bool {
+    pub(crate) fn refresh(&mut self) {
         #[cfg(target_os = "linux")]
         if let Some(headroom) = self.memory.sample() {
-            self.slots = Self::slots_for(self.worker_bytes, headroom);
+            self.observe_headroom(headroom);
         }
-        active < self.slots
+    }
+
+    pub(crate) fn reserve(&self) -> Option<CrawlReservation> {
+        let mut ledger = self.ledger.lock().unwrap();
+        ledger.used = arithmetic::reserve(ledger.used, ledger.target, self.worker_bytes)?;
+        Some(CrawlReservation {
+            ledger: Arc::clone(&self.ledger),
+            bytes: self.worker_bytes,
+        })
+    }
+
+    pub(crate) fn exhausted(&self) -> anyhow::Error {
+        let ledger = self.ledger.lock().unwrap();
+        let effective = arithmetic::effective(ledger.used, ledger.target);
+        anyhow::anyhow!(
+            "resource-exhausted: crawl worker needs {} bytes, {} bytes reserved, {} bytes effective, {} bytes requested (configured maximum: {} bytes)",
+            self.worker_bytes,
+            ledger.used,
+            effective,
+            ledger.target,
+            self.ceiling
+        )
     }
 }
 
 #[cfg(target_os = "linux")]
 mod linux {
-    use super::NOMINAL_HEADROOM;
+    use super::FALLBACK_BYTES;
     use std::{
         fs,
         path::{Component, Path, PathBuf},
@@ -96,7 +151,7 @@ mod linux {
             let mut available = fs::read_to_string("/proc/meminfo")
                 .ok()
                 .and_then(|contents| stat(&contents, "MemAvailable:"))
-                .map_or(NOMINAL_HEADROOM, |kib| kib.saturating_mul(1024));
+                .map_or(FALLBACK_BYTES, |kib| kib.saturating_mul(1024));
             for path in self.cgroup.ancestors() {
                 let hard = cgroup_value(path, "memory.max");
                 let throttle = cgroup_value(path, "memory.high");
@@ -171,18 +226,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preserves_configured_concurrency_under_normal_headroom() {
-        for rendered in [false, true] {
-            let mut admission = CrawlAdmission::new(rendered);
-            assert!(admission.slots >= 20);
-            assert!(admission.allows(0));
-        }
+    fn admission_stops_at_target_and_cannot_overflow() {
+        let mut admission = CrawlAdmission::new(true, MAX_BYTES).unwrap();
+        admission.observe_headroom(FIXED_BYTES + 2 * admission.worker_bytes + HEADROOM_MARGIN);
+        let first = admission.reserve().unwrap();
+        let second = admission.reserve().unwrap();
+        assert!(admission.reserve().is_none());
+        assert_eq!(arithmetic::reserve(1, MAX_BYTES, u64::MAX), None);
+        drop(first);
+        assert!(admission.reserve().is_some());
+        drop(second);
+        assert_eq!(admission.ledger.lock().unwrap().used, FIXED_BYTES);
     }
 
     #[test]
-    fn pressure_limits_new_work_without_preventing_progress() {
-        let admission = CrawlAdmission::new(true);
-        assert!(CrawlAdmission::slots_for(admission.worker_bytes, 2 * GIB) < admission.slots);
-        assert_eq!(CrawlAdmission::slots_for(admission.worker_bytes, 0), 1);
+    fn pressure_drains_in_flight_work_before_reducing_effective_budget() {
+        let mut admission = CrawlAdmission::new(true, MAX_BYTES).unwrap();
+        admission.observe_headroom(MAX_BYTES + HEADROOM_MARGIN);
+        let first = admission.reserve().unwrap();
+        let second = admission.reserve().unwrap();
+        let target = FIXED_BYTES + admission.worker_bytes;
+        admission.observe_headroom(target + HEADROOM_MARGIN);
+        let effective = || {
+            let ledger = admission.ledger.lock().unwrap();
+            arithmetic::effective(ledger.used, ledger.target)
+        };
+        assert!(effective() > target);
+        assert!(admission.reserve().is_none());
+        let dropped = std::thread::spawn(move || drop(first));
+        dropped.join().unwrap();
+        assert_eq!(effective(), target);
+        assert!(admission.reserve().is_none());
+        drop(second);
+        assert!(admission.reserve().is_some());
+        admission.observe_headroom(0);
+        assert!(admission.reserve().is_none());
+        admission.observe_headroom(MAX_BYTES + HEADROOM_MARGIN);
+        assert!(admission.reserve().is_some());
     }
 }

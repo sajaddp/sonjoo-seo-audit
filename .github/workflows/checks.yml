@@ -323,13 +323,18 @@ jobs:
     with:
       verify-macos-mcp: ${{ needs.changes.outputs.mcp == 'true' }}
 
+  lean:
+    name: Lean memory proof
+    needs: changes
+    uses: ./.github/workflows/lean-proof.yml
+
   required:
     name: >-
       ${{ github.event_name == 'pull_request' && github.event.action == 'edited' &&
           github.event.changes.base == null &&
           (github.event.changes.title != null || github.event.changes.body != null) && 'Unused metadata gate' ||
           github.event_name == 'pull_request' && github.event.pull_request.draft && 'Sonjoo draft feedback' || 'Sonjoo CI' }}
-    needs: [changes, rust, browser, rules, docs, mcp, package]
+    needs: [changes, rust, browser, rules, docs, mcp, package, lean]
     if: >-
       ${{ always() && (github.event_name != 'pull_request' || github.event.action != 'edited' ||
           github.event.changes.base != null ||
@@ -353,6 +358,9 @@ jobs:
           needs = json.loads(os.environ["CI_NEEDS"])
           if needs["changes"]["result"] != "success":
               raise SystemExit("Change classification did not pass.")
+
+          if needs["lean"]["result"] != "success":
+              raise SystemExit("The Lean memory proof did not pass.")
 
           selected = needs["changes"]["outputs"]
           jobs = {

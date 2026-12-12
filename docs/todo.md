@@ -31,23 +31,29 @@ In progress, In review, and Done.
 | ---: | --- | --- | --- | --- |
 | 0 | `perf/large-audit-foundation` | Remove the fixed engine page ceiling first. Implement one bounded, durable, disk-backed audit pipeline that conforms to the Sonjoo memory model and preserves audit correctness, evidence, scoring, recovery, and complete reports. | P1 | [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) |
 
-Remove the fixed 10,000-page engine ceiling in the first implementation
-commit. Retain configured defaults, explicit per-run budgets, and independent
-resource and network protections. Use the same production pipeline for audits
-at every scale, without parallel implementations or scale-only shortcuts.
+The branch starts by removing the fixed engine page ceiling. The crawl
+coordinator uses one adaptive reservation ledger for worker admission and
+handoff. Its configurable ceiling is 2 GiB (2,147,483,648 bytes). The
+[Lean suite](../proofs/README.md) checks the ledger invariants and generates
+the arithmetic used by production. A run can return a recoverable resource
+error when its environment cannot support another worker. Normal rendering
+settings continue to apply, and Chromium's process memory is outside the
+Sonjoo budget.
 
-**Done when** an independent reviewer reproduces a complete audit of five
-million distinct eligible pages, with successful Chromium rendering of every
-page in the healthy fixture, and verifies that the Sonjoo workload stays
-within 2 GiB (2,147,483,648 bytes) throughout collection, analysis, durable
-save, and complete JSON.GZ export, without swap or OOM. Include all
-Sonjoo-side processing and buffers; measure Chromium separately and report
-combined peak memory without imposing a fixed Chromium memory guarantee.
-Verify complete findings, evidence, scores, coverage, deterministic reporting,
-recovery, saved-audit access, and conformance to the
-[Lean memory model](../proofs/README.md) using the acceptance requirements in
-[#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96). Complete this
-issue before Phase 1.
+**Architectural acceptance** requires bounded storage and working sets for the
+entire production audit, durable recovery, complete streaming JSON.GZ export,
+bounded report access, and one implementation across entry points. Require
+successful Lean verification, production correspondence, complete correctness
+and recovery checks, representative 1,000- and 10,000-page audits, an audit
+past 10,000 pages, and independent review. Document any unexecuted check and
+any allocation outside the verified scope. The ledger theorem alone cannot
+establish peak process or cgroup memory.
+
+**Empirical capacity validation** requires a later reproducible live run of
+five million distinct eligible pages with Chromium enabled, complete durable
+persistence and export, and independently measured Sonjoo peak memory no greater
+than 2 GiB. Measure Chromium separately. This validation is a distinct
+milestone from architectural acceptance. [Tracking issue #96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)
 
 ### Phase 1 — Accuracy, stability, and core capabilities
 

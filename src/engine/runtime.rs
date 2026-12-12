@@ -207,6 +207,7 @@ fn collect_pages_impl(
         let options = crate::crawler::CrawlOptions {
             resume: None,
             max_pages: opts.max_pages,
+            memory_budget_bytes: crate::config::crawl_memory_budget(config)?,
             concurrency: opts.concurrency,
             timeout_ms: opts.timeout,
             filter,

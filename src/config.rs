@@ -382,6 +382,22 @@ pub(crate) fn audit_page_budget(config: &Value) -> Result<usize> {
     Ok(rounded as usize)
 }
 
+pub(crate) fn crawl_memory_budget(config: &Value) -> Result<u64> {
+    let Some(value) = get_value(config, "crawler.memory_budget_bytes") else {
+        return Ok(crate::resource::MAX_BYTES);
+    };
+    let min = crate::resource::MIN_BYTES;
+    let max = crate::resource::MAX_BYTES;
+    value
+        .as_u64()
+        .filter(|value| (min..=max).contains(value))
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "crawler.memory_budget_bytes must be an integer between {min} and {max}"
+            )
+        })
+}
+
 pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) -> ValidationResult {
     let mut errors = crate::custom::custom_config_problems(&config["custom"]);
     let mut warnings = vec![];
@@ -416,6 +432,13 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
             )),
             Ok(_) => {}
         }
+    }
+    if let Err(error) = crawl_memory_budget(config) {
+        errors.push(issue(
+            "crawler.memory_budget_bytes",
+            error.to_string(),
+            get_value(config, "crawler.memory_budget_bytes").cloned(),
+        ));
     }
     for (path, min, max, warn_above) in [
         ("crawler.concurrency", 1., 20., Some(10.)),

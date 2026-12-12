@@ -1,0 +1,213 @@
+import Std
+
+namespace SonjooMemory
+
+/-- The ceiling on the number of bytes managed by one ledger. -/
+def maximum : Nat := 2147483648
+
+inductive Arg where
+  | used | boundary | bytes
+
+structure Input where
+  used : Nat
+  boundary : Nat
+  bytes : Nat
+
+inductive Expr where
+  | add (left right : Arg)
+  | sub (left right : Arg)
+  | max (left right : Arg)
+
+/-- Evaluate the expression from which the production arithmetic is emitted. -/
+def Arg.eval (input : Input) : Arg → Nat
+  | .used => input.used
+  | .boundary => input.boundary
+  | .bytes => input.bytes
+
+def Expr.eval (input : Input) : Expr → Nat
+  | .add a b => a.eval input + b.eval input
+  | .sub a b => a.eval input - b.eval input
+  | .max a b => Nat.max (a.eval input) (b.eval input)
+
+structure Guarded where
+  low : Arg
+  high : Arg
+  result : Expr
+
+def Guarded.eval (operation : Guarded) (input : Input) : Option Nat :=
+  let low := operation.low.eval input
+  let high := operation.high.eval input
+  if low ≤ high ∧ input.bytes ≤ high - low then
+    some (operation.result.eval input)
+  else none
+
+private def reserveOp : Guarded := ⟨.used, .boundary, .add .used .bytes⟩
+private def releaseOp : Guarded := ⟨.boundary, .used, .sub .used .bytes⟩
+private def effectiveOp : Expr := .max .used .boundary
+
+def reserve (used target bytes : Nat) : Option Nat := reserveOp.eval ⟨used, target, bytes⟩
+def release (used fixed bytes : Nat) : Option Nat := releaseOp.eval ⟨used, fixed, bytes⟩
+def effective (used target : Nat) : Nat := effectiveOp.eval ⟨used, target, 0⟩
+
+theorem reserve_exact (used target bytes : Nat) :
+    reserve used target bytes = if used + bytes ≤ target then some (used + bytes) else none := by
+  have h : (used ≤ target ∧ bytes ≤ target - used) ↔ used + bytes ≤ target := by omega
+  simp [reserve, reserveOp, Guarded.eval, Expr.eval, Arg.eval, h]
+
+theorem release_exact (used fixed bytes : Nat) :
+    release used fixed bytes = if fixed + bytes ≤ used then some (used - bytes) else none := by
+  have h : (fixed ≤ used ∧ bytes ≤ used - fixed) ↔ fixed + bytes ≤ used := by omega
+  simp [release, releaseOp, Guarded.eval, Expr.eval, Arg.eval, h]
+
+theorem accepted_addition_fits (h : reserve used target bytes = some result)
+    (bounded : target ≤ maximum) : used + bytes = result ∧ result < 2 ^ 64 := by
+  rw [reserve_exact] at h
+  split at h
+  · simp only [Option.some.injEq] at h
+    unfold maximum at bounded
+    constructor <;> omega
+  · contradiction
+
+structure State where
+  fixed : Nat
+  used : Nat
+  target : Nat
+  leases : List Nat
+
+def State.valid (s : State) : Prop :=
+  s.used = s.fixed + s.leases.sum ∧ s.used ≤ maximum ∧ s.target ≤ maximum
+
+def initial (fixed target : Nat) : State := ⟨fixed, fixed, min target maximum, []⟩
+
+theorem initial_valid (fixed target : Nat) (bounded : fixed ≤ maximum) :
+    (initial fixed target).valid := by
+  simp [initial, State.valid, bounded, Nat.min_le_right]
+
+/-- Model a rejected request as a no-op and ownership as possession of one list entry. -/
+def admit (s : State) (bytes : Nat) : State :=
+  match reserve s.used s.target bytes with
+  | none => s
+  | some next => { s with used := next, leases := bytes :: s.leases }
+
+def retarget (s : State) (target : Nat) : State := { s with target := min target maximum }
+
+/-- A release operates on an owned entry. The prefix represents the other live owners. -/
+inductive Step : State → State → Prop where
+  | admit : Step s (admit s bytes)
+  | retarget : Step s (retarget s target)
+  | transfer : s.leases.Perm leases → Step s { s with leases := leases }
+  | release : s.leases = before ++ bytes :: after →
+      release s.used s.fixed bytes = some next →
+      Step s { s with used := next, leases := before ++ after }
+
+theorem admit_preserves {s : State} (valid : s.valid) : (admit s bytes).valid := by
+  obtain ⟨accounted, used_bound, target_bound⟩ := valid
+  by_cases fits : s.used + bytes ≤ s.target
+  · unfold admit
+    rw [reserve_exact, if_pos fits]
+    change s.used + bytes = s.fixed + (bytes + s.leases.sum) ∧
+      s.used + bytes ≤ maximum ∧ s.target ≤ maximum
+    exact ⟨by omega, Nat.le_trans fits target_bound, target_bound⟩
+  · simpa [admit, reserve_exact, fits] using And.intro accounted (And.intro used_bound target_bound)
+
+private theorem sum_append (left right : List Nat) :
+    (left ++ right).sum = left.sum + right.sum := by
+  induction left with
+  | nil => simp
+  | cons _ _ ih => simp [ih, Nat.add_assoc]
+
+theorem admitted_release_exists {s : State} (valid : s.valid)
+    (owned : s.leases = before ++ bytes :: after) :
+    release s.used s.fixed bytes = some (s.fixed + (before ++ after).sum) := by
+  have accounted := valid.1
+  rw [owned, sum_append, List.sum_cons] at accounted
+  rw [release_exact, if_pos (by omega), sum_append]
+  congr 1
+  omega
+
+private theorem perm_sum {left right : List Nat} (perm : List.Perm left right) : List.sum left = List.sum right := by
+  induction perm with
+  | nil => rfl
+  | cons _ _ ih => simp [ih]
+  | swap => simp [Nat.add_comm, Nat.add_left_comm]
+  | trans _ _ first second => exact first.trans second
+
+theorem step_preserves {s : State} (valid : s.valid) (step : Step s next) : next.valid := by
+  cases step with
+  | admit => exact admit_preserves valid
+  | retarget => exact ⟨valid.1, valid.2.1, Nat.min_le_right ..⟩
+  | transfer perm => exact ⟨valid.1.trans (congrArg (s.fixed + ·) (perm_sum perm)), valid.2⟩
+  | release owned released =>
+    have exact_release := (Option.some.inj (released.symm.trans (admitted_release_exists valid owned)))
+    refine ⟨exact_release, ?_, valid.2.2⟩
+    have accounted := valid.1
+    rw [owned, sum_append, List.sum_cons] at accounted
+    have bound := valid.2.1
+    simp only [sum_append] at exact_release
+    dsimp only
+    omega
+
+theorem effective_bound {s : State} (valid : s.valid) :
+    s.used ≤ effective s.used s.target ∧ effective s.used s.target ≤ maximum := by
+  exact ⟨Nat.le_max_left .., Nat.max_le.mpr valid.2⟩
+
+theorem target_effective_iff_drained : effective used target = target ↔ used ≤ target := by
+  change max used target = target ↔ used ≤ target
+  omega
+
+inductive Execution : State → State → Prop where
+  | nil : Execution s s
+  | more : Execution s mid → Step mid next → Execution s next
+
+theorem execution_bound (fixed target : Nat) (bounded : fixed ≤ maximum)
+    (execution : Execution (initial fixed target) last) :
+    last.valid ∧ last.used ≤ effective last.used last.target ∧
+      effective last.used last.target ≤ maximum := by
+  have preserved {start finish : State} (run : Execution start finish) :
+      start.valid → finish.valid := by
+    induction run with
+    | nil => exact id
+    | more _ step ih => exact fun valid => step_preserves (ih valid) step
+  have valid := preserved execution (initial_valid fixed target bounded)
+  exact ⟨valid, effective_bound valid⟩
+
+/- The backend emits only these arithmetic functions. The subtraction in the
+   guard uses short-circuit evaluation. All other subtractions saturate as Nat
+   subtraction does. The successful-addition theorem supplies the u64 bound. -/
+def Arg.rust : Arg → String
+  | .used => "used"
+  | .boundary => "boundary"
+  | .bytes => "bytes"
+
+def Expr.rust : Expr → String
+  | .add a b => s!"{a.rust} + {b.rust}"
+  | .sub a b => s!"{a.rust}.saturating_sub({b.rust})"
+  | .max a b => s!"{a.rust}.max({b.rust})"
+
+def Guarded.rust (operation : Guarded) (name : String) : String :=
+  s!"pub(super) fn {name}(used: u64, boundary: u64, bytes: u64) -> Option<u64> " ++ "{\n" ++
+  s!"    if {operation.low.rust} <= {operation.high.rust} && bytes <= {operation.high.rust} - {operation.low.rust} " ++ "{\n" ++
+  s!"        Some({operation.result.rust})\n" ++
+  "    } else {\n        None\n    }\n}\n"
+
+def rust : String :=
+  "// Generated by proofs/AdaptiveMemory.lean. Run proofs/verify.sh after editing.\n\n" ++
+  s!"pub(crate) const MAX_BYTES: u64 = {maximum};\n\n" ++
+  reserveOp.rust "reserve" ++ "\n" ++ releaseOp.rust "release" ++ "\n" ++
+  "pub(super) fn effective(used: u64, boundary: u64) -> u64 {\n" ++
+  s!"    {effectiveOp.rust}\n" ++ "}\n"
+
+#print axioms reserve_exact
+#print axioms release_exact
+#print axioms accepted_addition_fits
+#print axioms admitted_release_exists
+#print axioms step_preserves
+#print axioms target_effective_iff_drained
+#print axioms execution_bound
+
+end SonjooMemory
+
+def main (args : List String) : IO Unit :=
+  match args with
+  | [file] => IO.FS.writeFile file SonjooMemory.rust
+  | _ => throw (IO.userError "Expected a Rust output path")
