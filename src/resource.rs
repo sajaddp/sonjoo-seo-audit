@@ -109,6 +109,47 @@ impl CrawlAdmission {
     }
 }
 
+/// Optional cache pages are part of the fixed infrastructure allowance.
+/// SQLite page cache targets are advisory, not bounds on allocator consumption.
+pub(crate) struct CacheBudget {
+    pub(crate) ceiling: u64,
+    available: u64,
+    #[cfg(target_os = "linux")]
+    memory: Option<linux::MemoryHeadroom>,
+}
+
+impl Default for CacheBudget {
+    fn default() -> Self {
+        Self {
+            ceiling: MAX_BYTES,
+            available: MIN_BYTES,
+            #[cfg(target_os = "linux")]
+            memory: None,
+        }
+    }
+}
+
+impl CacheBudget {
+    pub(crate) fn pages(&mut self) -> usize {
+        #[cfg(target_os = "linux")]
+        if let Some(headroom) = self
+            .memory
+            .get_or_insert_with(linux::MemoryHeadroom::new)
+            .sample()
+        {
+            self.available = headroom.saturating_sub(HEADROOM_MARGIN);
+        }
+        let bytes = self.ceiling.min(self.available);
+        if bytes <= MIN_BYTES {
+            64
+        } else if bytes <= 1024 * MIB {
+            256
+        } else {
+            1024
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 mod linux {
     use super::FALLBACK_BYTES;

@@ -100,7 +100,7 @@ pub struct ImageInfo {
     pub height: Option<String>,
     pub is_lazy_loaded: bool,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct FetchedPage {
     pub url: Url,
     pub html: String,

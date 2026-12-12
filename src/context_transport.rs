@@ -9,6 +9,7 @@ use hickory_resolver::{
     ResolverBuilder, TokioResolver,
 };
 use reqwest::{Client, Method};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -18,14 +19,16 @@ use std::{
     io::{Seek, SeekFrom, Write},
     net::{IpAddr, SocketAddr},
     sync::{
-        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
-        Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        Arc, Condvar, Mutex,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
 use url::Url;
 
+#[path = "context_transport/memo.rs"]
+mod memo;
 #[path = "context_transport/tls.rs"]
 mod tls;
 pub use tls::TlsObservation;
@@ -90,7 +93,7 @@ impl Default for RequestOptions {
 }
 
 /// A traversal error with enough evidence to diagnose a loop in a crawl.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct RedirectLoop(pub Vec<Value>);
 
 impl std::fmt::Display for RedirectLoop {
@@ -113,7 +116,7 @@ impl std::fmt::Display for CrawlRedirectDenied {
 
 impl std::error::Error for CrawlRedirectDenied {}
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 enum MemoError {
     RedirectLoop(RedirectLoop),
     BodyLimitExceeded(BodyLimitExceeded),
@@ -150,15 +153,15 @@ struct MemoEntry<T> {
     value: Mutex<Option<std::result::Result<Arc<T>, MemoError>>>,
     ready: Condvar,
 }
-type Memo<T> = Mutex<HashMap<String, Arc<MemoEntry<T>>>>;
+type Memo<T> = Mutex<memo::MemoIndex<T>>;
 
-const RESIDENT_MEMO_BODY_BYTES: usize = 16 * 1024 * 1024;
-
-enum MemoPage {
-    Resident(FetchedPage),
-    Spilled(FetchedPage, BodyRecord),
+#[derive(Serialize, Deserialize)]
+struct MemoPage {
+    page: FetchedPage,
+    body: Option<BodyRecord>,
 }
 
+#[derive(Serialize, Deserialize)]
 struct BodyRecord {
     offset: u64,
     compressed_bytes: u64,
@@ -168,24 +171,32 @@ struct BodyRecord {
 
 #[derive(Default)]
 struct MemoBodies {
-    resident: AtomicUsize,
     file: Mutex<Option<File>>,
     failed: Mutex<Option<String>>,
 }
 
 impl MemoBodies {
     fn remember(&self, page: &FetchedPage) -> Result<MemoPage> {
-        let bytes = page.bytes.capacity().saturating_add(page.html.capacity());
-        if self
-            .resident
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |resident| {
-                let total = resident.saturating_add(bytes);
-                (total <= RESIDENT_MEMO_BODY_BYTES).then_some(total)
-            })
-            .is_ok()
-        {
-            return Ok(MemoPage::Resident(page.clone()));
-        }
+        let body = if page.bytes.is_empty() && page.html.is_empty() {
+            None
+        } else {
+            Some(self.write_body(page)?)
+        };
+        Ok(MemoPage {
+            page: FetchedPage {
+                url: page.url.clone(),
+                bytes: Vec::new(),
+                html: String::new(),
+                headers: page.headers.clone(),
+                status: page.status,
+                response_time_ms: page.response_time_ms,
+                redirect_chain: page.redirect_chain.clone(),
+            },
+            body,
+        })
+    }
+
+    fn write_body(&self, page: &FetchedPage) -> Result<BodyRecord> {
         let mut slot = self.file.lock().unwrap_or_else(|error| error.into_inner());
         if slot.is_none() {
             *slot = Some(tempfile::tempfile()?);
@@ -199,23 +210,12 @@ impl MemoBodies {
             gzip.write_all(page.html.as_bytes())?;
         }
         let compressed_bytes = gzip.finish()?.stream_position()? - offset;
-        Ok(MemoPage::Spilled(
-            FetchedPage {
-                url: page.url.clone(),
-                bytes: Vec::new(),
-                html: String::new(),
-                headers: page.headers.clone(),
-                status: page.status,
-                response_time_ms: page.response_time_ms,
-                redirect_chain: page.redirect_chain.clone(),
-            },
-            BodyRecord {
-                offset,
-                compressed_bytes,
-                body_bytes: page.bytes.len(),
-                text_bytes,
-            },
-        ))
+        Ok(BodyRecord {
+            offset,
+            compressed_bytes,
+            body_bytes: page.bytes.len(),
+            text_bytes,
+        })
     }
 
     fn restore(&self, page: &FetchedPage, record: &BodyRecord) -> Result<FetchedPage> {
@@ -277,7 +277,7 @@ struct DnsEntry {
 #[derive(Default)]
 struct Shared {
     memo: Memo<MemoPage>,
-    memo_bodies: OnceLock<MemoBodies>,
+    memo_bodies: MemoBodies,
     tls_memo: Memo<TlsObservation>,
     scheduler: Mutex<Scheduler>,
     changed: Condvar,
@@ -738,23 +738,32 @@ impl Fetcher {
     }
     pub(crate) fn release_cached_responses(&self) {
         if let Ok(mut memo) = self.shared.memo.lock() {
-            *memo = HashMap::new();
+            *memo = Default::default();
         }
     }
 
-    pub(crate) fn enable_body_staging(&self) {
-        self.shared.memo_bodies.get_or_init(MemoBodies::default);
+    pub(crate) fn configure_cache(&self, ceiling: u64) -> Result<()> {
+        self.shared
+            .memo
+            .lock()
+            .map_err(|_| anyhow!("HTTP memo poisoned"))?
+            .configure(ceiling)?;
+        self.shared
+            .tls_memo
+            .lock()
+            .map_err(|_| anyhow!("TLS memo poisoned"))?
+            .configure(ceiling)
     }
 
     pub(crate) fn check_body_staging(&self) -> Result<()> {
-        if let Some(bodies) = self.shared.memo_bodies.get() {
-            if let Some(error) = &*bodies
-                .failed
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-            {
-                bail!("{error}");
-            }
+        if let Some(error) = &*self
+            .shared
+            .memo_bodies
+            .failed
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+        {
+            bail!("{error}");
         }
         Ok(())
     }
@@ -807,7 +816,7 @@ impl Fetcher {
         }
         Ok(())
     }
-    fn memoized<T: Clone>(
+    fn memoized<T: Clone + Serialize + DeserializeOwned>(
         &self,
         memo: &Memo<T>,
         key: String,
@@ -835,27 +844,21 @@ impl Fetcher {
         deadline: Option<Instant>,
         run: impl FnOnce() -> Result<FetchedPage>,
     ) -> Result<FetchedPage> {
-        let staging = self.shared.memo_bodies.get();
+        let staging = &self.shared.memo_bodies;
         self.memoized_with(
             &self.shared.memo,
             key,
             deadline,
             run,
-            |page| match staging {
-                Some(staging) => staging.record_error(staging.remember(page)),
-                None => Ok(MemoPage::Resident(page.clone())),
-            },
-            |page| match page {
-                MemoPage::Resident(page) => Ok(page.clone()),
-                MemoPage::Spilled(page, record) => {
-                    let staging = staging.context("Response body staging is unavailable")?;
-                    staging.record_error(staging.restore(page, record))
-                }
+            |page| staging.record_error(staging.remember(page)),
+            |stored| match &stored.body {
+                Some(record) => staging.record_error(staging.restore(&stored.page, record)),
+                None => Ok(stored.page.clone()),
             },
         )
     }
 
-    fn memoized_with<T, C>(
+    fn memoized_with<T, C: Serialize + DeserializeOwned>(
         &self,
         memo: &Memo<C>,
         key: String,
@@ -867,37 +870,49 @@ impl Fetcher {
         self.check(deadline)?;
         let (entry, owner) = {
             let mut memo = memo.lock().map_err(|_| anyhow!("HTTP memo poisoned"))?;
-            if let Some(entry) = memo.get(&key) {
+            if let Some(entry) = memo.pending.get(&key) {
                 (entry.clone(), false)
+            } else if let Some(cached) = self.shared.memo_bodies.record_error(memo.lookup(&key))? {
+                drop(memo);
+                return restore(cached?.as_ref());
             } else {
                 let entry = Arc::new(MemoEntry {
                     value: Mutex::new(None),
                     ready: Condvar::new(),
                 });
-                memo.insert(key.clone(), entry.clone());
+                memo.pending.insert(key.clone(), entry.clone());
                 (entry, true)
             }
         };
         if owner {
             let result = run().and_then(|value| remember(&value).map(|stored| (value, stored)));
-            let (result, cached) = match result {
+            let (mut result, mut cached) = match result {
                 Ok((value, stored)) => (Ok(value), Ok(Arc::new(stored))),
                 Err(error) => {
                     let cached = MemoError::from(&error);
                     (Err(error), Err(cached))
                 }
             };
-            *entry
-                .value
-                .lock()
-                .map_err(|_| anyhow!("HTTP memo poisoned"))? = Some(cached);
-            entry.ready.notify_all();
-            if result.as_ref().is_err_and(|e| {
-                e.to_string().contains("aborted:") || e.to_string().contains("abandoned:")
-            }) {
-                memo.lock()
-                    .map_err(|_| anyhow!("HTTP memo poisoned"))?
-                    .remove(&key);
+            // Publish under the same lock used by lookups. A disk error must
+            // also wake all waiters and invalidate the audit evidence.
+            {
+                let mut memo = memo.lock().map_err(|_| anyhow!("HTTP memo poisoned"))?;
+                if !result.as_ref().is_err_and(interrupted) {
+                    if let Err(error) = self
+                        .shared
+                        .memo_bodies
+                        .record_error(memo.save(&key, &cached))
+                    {
+                        cached = Err(MemoError::from(&error));
+                        result = Err(error);
+                    }
+                }
+                memo.pending.remove(&key);
+                *entry
+                    .value
+                    .lock()
+                    .map_err(|_| anyhow!("HTTP memo poisoned"))? = Some(cached);
+                entry.ready.notify_all();
             }
             result
         } else {
@@ -1555,6 +1570,12 @@ impl Drop for SlotGuard {
             if let Some(state) = scheduler.hosts.get_mut(&self.host) {
                 state.active = state.active.saturating_sub(1);
                 state.waiting.retain(|t| *t != self.ticket);
+                if state.active == 0
+                    && state.waiting.is_empty()
+                    && state.paused_until.is_none_or(|t| t <= Instant::now())
+                {
+                    scheduler.hosts.remove(&self.host);
+                }
             }
             scheduler.global_waiting.retain(|t| *t != self.ticket);
             self.shared.changed.notify_all();
@@ -1576,6 +1597,33 @@ fn all_address_families(
     builder.options_mut().ip_strategy = LookupIpStrategy::Ipv4AndIpv6;
     builder.build()
 }
+// DNS answers are optional. Never shorten an answer or evict an entry pin.
+fn cache_dns(cache: &mut HashMap<String, DnsEntry>, host: &str, entry: DnsEntry) {
+    const MAX_ENTRIES: usize = 256;
+    const MAX_PAYLOAD: usize = 4096;
+    let bytes = match &entry.result {
+        Ok(addresses) => addresses.capacity().saturating_mul(size_of::<IpAddr>()),
+        Err(message) => message.capacity(),
+    };
+    if host.len().saturating_add(bytes) > MAX_PAYLOAD {
+        return;
+    }
+    if cache.len() >= MAX_ENTRIES {
+        let now = Instant::now();
+        cache.retain(|_, entry| entry.valid_until > now);
+        if cache.len() >= MAX_ENTRIES {
+            if let Some(key) = cache
+                .iter()
+                .min_by_key(|(_, entry)| entry.valid_until)
+                .map(|(key, _)| key.clone())
+            {
+                cache.remove(&key);
+            }
+        }
+    }
+    cache.insert(host.to_owned(), entry);
+}
+
 async fn resolve_addresses(
     url: &Url,
     cache: &Mutex<HashMap<String, DnsEntry>>,
@@ -1624,8 +1672,9 @@ async fn resolve_addresses(
                 let message = "dns: Domain does not resolve";
                 if let Some(ttl) = records.negative_ttl.filter(|ttl| *ttl > 0) {
                     if let Ok(mut cache) = cache.lock() {
-                        cache.insert(
-                            hostname.into(),
+                        cache_dns(
+                            &mut cache,
+                            hostname,
                             DnsEntry {
                                 result: Err(message.into()),
                                 valid_until: Instant::now() + Duration::from_secs(u64::from(ttl)),
@@ -1639,8 +1688,9 @@ async fn resolve_addresses(
         })?;
     let addresses = ips.iter().collect::<Vec<_>>();
     if let Ok(mut cache) = cache.lock() {
-        cache.insert(
-            hostname.into(),
+        cache_dns(
+            &mut cache,
+            hostname,
             DnsEntry {
                 result: Ok(addresses.clone()),
                 valid_until: ips.valid_until(),
@@ -1652,7 +1702,7 @@ async fn resolve_addresses(
         .map(|ip| SocketAddr::new(ip, port))
         .collect())
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) struct BodyLimitExceeded {
     pub limit: usize,
     pub decoded: bool,
@@ -2036,11 +2086,7 @@ mod response_staging_tests {
     fn exact_memo_reads_spilled_wire_and_lossy_text_without_retrying() {
         let url = Url::parse("https://example.test/").unwrap();
         let fetcher = Fetcher::offline(&url, 1000);
-        fetcher.enable_body_staging();
-        let staging = fetcher.shared.memo_bodies.get().unwrap();
-        staging
-            .resident
-            .store(RESIDENT_MEMO_BODY_BYTES, Ordering::Relaxed);
+        let staging = &fetcher.shared.memo_bodies;
         let wire = b"<title>\xff\xfe</title>";
         let text = String::from_utf8_lossy(wire).into_owned();
         let first = fetcher

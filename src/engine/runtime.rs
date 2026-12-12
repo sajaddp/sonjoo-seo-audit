@@ -105,7 +105,7 @@ fn configure_fetcher(
         fetcher = fetcher.with_status_cache(cache);
     }
     if opts.crawl {
-        fetcher.enable_body_staging();
+        fetcher.configure_cache(crate::config::crawl_memory_budget(config)?)?;
     }
     Ok(fetcher)
 }
