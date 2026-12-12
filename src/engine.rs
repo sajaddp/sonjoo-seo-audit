@@ -415,6 +415,9 @@ fn run_rules(
                 raw.insert(rules::security_txt::ID, result);
             }
         }
+        if let Some(graph) = &ctx.crawl_links {
+            graph.check()?;
+        }
         if let Some(peers) = &ctx.peers {
             peers.check()?;
         }

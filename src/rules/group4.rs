@@ -1225,52 +1225,75 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
     if c.peer_count() == 0 {
         out.push(nm(id,"Validating incoming hreflang annotations needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl"))
     } else {
-        let mut incoming = 0;
+        let mut incoming = 0usize;
         let mut invalid = Vec::new();
+        let mut invalid_count = 0usize;
         let current = c.document_url();
-        let annotations = c.crawl_result("incoming-i18n-annotations", || {
-            let mut rows = Vec::new();
-            for page in c.peer_rows() {
-            let Some(source) = page["url"].as_str() else {
-                continue;
-            };
-            let Some(source_url) = url::Url::parse(source).ok() else {
-                continue;
-            };
-            let document_url = page["redirectChain"]
-                .as_array()
-                .and_then(|chain| chain.last())
-                .and_then(|hop| hop["url"].as_str())
-                .and_then(|address| url::Url::parse(address).ok())
-                .unwrap_or(source_url);
-            let doc = Html::parse_document(&c.peer_html(&page).unwrap_or_default());
-            for e in doc.select(&Selector::parse("link[rel~='alternate' i][hreflang]").unwrap()) {
-                let code = attr(e, "hreflang");
-                let href = attr(e, "href");
-                if !href.trim().is_empty() {
-                    if let Ok(target) = document_url.join(&href) {
-                        rows.push(json!({"document":document_url,"target":target,"source":source,"code":code,"valid":language_tag(code.trim(), true)}));
+        let build = || {
+            super::graph_store::GraphStore::build(|db| {
+                db.execute_batch(
+                    "CREATE TABLE tags(target TEXT,source TEXT,code TEXT,valid INTEGER);
+                CREATE INDEX incoming ON tags(target);",
+                )?;
+                let mut insert = db.prepare("INSERT INTO tags VALUES(?1,?2,?3,?4)")?;
+                for page in c.peer_rows() {
+                    let Some(source) = page["url"].as_str() else {
+                        continue;
+                    };
+                    let Some(source_url) = url::Url::parse(source).ok() else {
+                        continue;
+                    };
+                    let document_url = page["redirectChain"]
+                        .as_array()
+                        .and_then(|chain| chain.last())
+                        .and_then(|hop| hop["url"].as_str())
+                        .and_then(|address| url::Url::parse(address).ok())
+                        .unwrap_or(source_url);
+                    let doc = Html::parse_document(&c.peer_html(&page).unwrap_or_default());
+                    for e in
+                        doc.select(&Selector::parse("link[rel~='alternate' i][hreflang]").unwrap())
+                    {
+                        let code = attr(e, "hreflang");
+                        let href = attr(e, "href");
+                        if !href.trim().is_empty() {
+                            if let Ok(target) = document_url.join(&href) {
+                                if !same_document(&document_url, &target) {
+                                    insert.execute(rusqlite::params![
+                                        crate::peers::document(target.as_str()),
+                                        source,
+                                        code,
+                                        language_tag(code.trim(), true)
+                                    ])?;
+                                }
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            })
+        };
+        let fallback;
+        let index = if let Some(cache) = c.crawl_links.as_ref().filter(|cache| cache.matches(c)) {
+            cache.international.get_or_init(build)
+        } else {
+            fallback = build();
+            &fallback
+        };
+        index.read(|db|{
+            let mut stmt=db.prepare_cached("SELECT source,code,valid FROM tags WHERE target=?1 ORDER BY rowid")?;
+            let mut rows=stmt.query([crate::peers::document(current.as_str())])?;
+            while let Some(row)=rows.next()?{
+                incoming+=1;
+                if !row.get::<_,bool>(2)?{
+                    invalid_count+=1;
+                    if invalid.len()<10{
+                        invalid.push(json!({"source":row.get_ref(0)?.as_str()?,"hreflang":row.get_ref(1)?.as_str()?}));
                     }
                 }
             }
-        }
-        Value::Array(rows)
+            Ok(())
         });
-        for row in annotations.as_array().into_iter().flatten() {
-            let document = row["document"]
-                .as_str()
-                .and_then(|v| url::Url::parse(v).ok());
-            let target = row["target"].as_str().and_then(|v| url::Url::parse(v).ok());
-            if !document.is_some_and(|v| same_document(&v, &current))
-                && target.is_some_and(|v| same_document(&v, &current))
-            {
-                incoming += 1;
-                if row["valid"] == false {
-                    invalid.push(json!({"source":row["source"],"hreflang":row["code"]}));
-                }
-            }
-        }
-        out.push(if invalid.is_empty(){pass(id,if incoming==0{"No other crawled page annotates this URL with hreflang"}else{"All incoming hreflang annotations use valid codes"},json!({"incomingCount":incoming}))}else{fail(id,format!("{} incoming hreflang annotation(s) use invalid language/region codes",invalid.len()),json!({"invalid":invalid.iter().take(10).collect::<Vec<_>>(),"incomingCount":incoming,"impact":"Annotations with invalid codes are ignored by search engines, so this page loses the declared cluster membership.","recommendation":"Fix the annotations on the source pages to use valid ISO 639-1 language codes with optional ISO 3166-1 Alpha-2 region codes (e.g. \"en\", \"en-GB\")."}))})
+        out.push(if invalid.is_empty(){pass(id,if incoming==0{"No other crawled page annotates this URL with hreflang"}else{"All incoming hreflang annotations use valid codes"},json!({"incomingCount":incoming}))}else{fail(id,format!("{} incoming hreflang annotation(s) use invalid language/region codes",invalid_count),json!({"invalid":invalid.iter().take(10).collect::<Vec<_>>(),"incomingCount":incoming,"impact":"Annotations with invalid codes are ignored by search engines, so this page loses the declared cluster membership.","recommendation":"Fix the annotations on the source pages to use valid ISO 639-1 language codes with optional ISO 3166-1 Alpha-2 region codes (e.g. \"en\", \"en-GB\")."}))})
     }
 }
 

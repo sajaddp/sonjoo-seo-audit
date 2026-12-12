@@ -1,8 +1,10 @@
 //! Native ports of upstream core, technical, crawl, redirect and URL checks.
+use super::graph_store::GraphStore;
 use crate::context::Context;
 use crate::engine::robots_header_values;
 use crate::rules::{fail, not_measured, pass, warn};
 use regex::Regex;
+use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Value};
 use std::{
     borrow::Cow,
@@ -4182,7 +4184,8 @@ pub(crate) struct CrawlLinksCache {
     near_duplicates: Mutex<HashMap<String, Arc<super::group2::near_duplicates::RuleAnalysis>>>,
     sitemap_cross: OnceLock<SitemapCrossRows>,
     sitemap_urls: OnceLock<NormalizedSitemapUrls>,
-    incoming_hreflang: OnceLock<IncomingHreflang>,
+    incoming_hreflang: OnceLock<GraphStore>,
+    pub(super) international: OnceLock<GraphStore>,
 }
 
 struct SitemapCrossRows {
@@ -4256,6 +4259,26 @@ pub(crate) fn sitemap_contains_page(c: &Context) -> bool {
 }
 
 impl CrawlLinksCache {
+    pub(crate) fn check(&self) -> anyhow::Result<()> {
+        if let Some(graph) = self.links.get() {
+            graph.db.check()?;
+        }
+        if let Some(index) = self.incoming_hreflang.get() {
+            index.check()?;
+        }
+        if let Some(index) = self.international.get() {
+            index.check()?;
+        }
+        for graph in self
+            .inbound
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+        {
+            graph.check()?;
+        }
+        Ok(())
+    }
     pub(crate) fn new(inventory: &Arc<Vec<Value>>) -> Self {
         Self {
             inventory: Arc::downgrade(inventory),
@@ -4265,6 +4288,7 @@ impl CrawlLinksCache {
             sitemap_cross: OnceLock::default(),
             sitemap_urls: OnceLock::default(),
             incoming_hreflang: OnceLock::default(),
+            international: OnceLock::default(),
         }
     }
 
@@ -4298,10 +4322,10 @@ impl CrawlLinksCache {
     }
 }
 
-#[derive(Default)]
 struct CrawlLinks {
-    incoming: HashMap<String, Vec<String>>,
-    isolated: HashSet<String>,
+    db: GraphStore,
+    targets: usize,
+    has_discovery: bool,
 }
 
 fn crawl_links(c: &Context) -> Arc<CrawlLinks> {
@@ -4322,6 +4346,12 @@ fn has_link_source(sources: &[Value]) -> bool {
     has_source(sources, "link") || has_source(sources, "javascript")
 }
 
+#[cfg(test)]
+impl Default for CrawlLinks {
+    fn default() -> Self {
+        Self::from_inventory(&[])
+    }
+}
 impl CrawlLinks {
     #[cfg(test)]
     fn from_inventory(pages: &[Value]) -> Self {
@@ -4329,83 +4359,108 @@ impl CrawlLinks {
     }
 
     fn from_source(pages: impl Iterator<Item = Value>, context: Option<&Context>) -> Self {
-        let mut links = Self::default();
-        let mut candidates = HashSet::new();
-        for page in pages {
-            let Some(base) = page["url"].as_str().and_then(|url| Url::parse(url).ok()) else {
-                continue;
-            };
-            let mut targets = HashSet::new();
-            for target in crawled_anchor_urls(context, &page, &base) {
-                let key = resource_key(target.as_str());
-                if targets.insert(key.clone()) {
-                    links
-                        .incoming
-                        .entry(key)
-                        .or_default()
-                        .push(base.to_string());
-                }
-            }
-            if let Some(sources) = page["discoverySources"].as_array() {
-                if has_source(sources, "entry") {
+        let mut has_discovery = false;
+        let mut targets = 0;
+        let db = GraphStore::build(|db| {
+            Self::schema(db)?;
+            for page in pages {
+                has_discovery |= page["discoverySources"].is_array();
+                let Some(base) = page["url"].as_str().and_then(|v| Url::parse(v).ok()) else {
                     continue;
+                };
+                let source = resource_key(base.as_str());
+                let mut seen = HashSet::new();
+                for target in crawled_anchor_urls(context, &page, &base) {
+                    let key = resource_key(target.as_str());
+                    if seen.insert(key.clone()) {
+                        Self::add(db, &key, base.as_str(), &source)?;
+                    }
                 }
-                let key = resource_key(base.as_str());
-                if has_link_source(sources) {
-                    candidates.insert(key);
-                } else {
-                    links.isolated.insert(key);
-                }
-            }
-        }
-        links.propagate_isolation(candidates);
-        links
-    }
-
-    fn propagate_isolation(&mut self, candidates: HashSet<String>) {
-        let mut pending = Vec::new();
-        let mut ready = Vec::new();
-        let mut dependents: HashMap<String, Vec<usize>> = HashMap::new();
-        for key in candidates {
-            if self.isolated.contains(&key) {
-                continue;
-            }
-            let Some(linkers) = self.incoming.get(&key) else {
-                continue;
-            };
-            let ordinal = pending.len();
-            let mut unresolved = 0;
-            for source in linkers.iter().map(|source| resource_key(source)) {
-                if !self.isolated.contains(&source) {
-                    dependents.entry(source).or_default().push(ordinal);
-                    unresolved += 1;
+                if let Some(sources) = page["discoverySources"].as_array() {
+                    if !has_source(sources, "entry") {
+                        Self::candidate(db, &source, !has_link_source(sources))?;
+                    }
                 }
             }
-            if unresolved == 0 {
-                ready.push(ordinal);
-            }
-            pending.push((key, unresolved));
-        }
-        // A node becomes isolated after every recorded linker is isolated.
-        // Unseeded cycles and dependencies outside the crawl remain unresolved.
-        while let Some(ordinal) = ready.pop() {
-            let key = std::mem::take(&mut pending[ordinal].0);
-            let dependent = dependents.remove(&key);
-            self.isolated.insert(key);
-            for ordinal in dependent.into_iter().flatten() {
-                let unresolved = &mut pending[ordinal].1;
-                *unresolved -= 1;
-                if *unresolved == 0 {
-                    ready.push(ordinal);
-                }
-            }
+            targets = db.query_row(
+                "SELECT count(*) FROM (SELECT DISTINCT dst FROM links)",
+                [],
+                |r| r.get(0),
+            )?;
+            Self::propagate(db)
+        });
+        Self {
+            db,
+            targets,
+            has_discovery,
         }
     }
 
-    fn inbound(&self, target: &str) -> &[String] {
-        self.incoming
-            .get(&resource_key(target))
-            .map_or(&[], Vec::as_slice)
+    fn schema(db: &rusqlite::Connection) -> anyhow::Result<()> {
+        db.execute_batch("CREATE TABLE links(dst TEXT,src TEXT,key TEXT);
+            CREATE INDEX links_to ON links(dst);
+            CREATE INDEX links_from ON links(key);
+            CREATE TABLE candidates(url TEXT PRIMARY KEY,seed INTEGER,remaining INTEGER,done INTEGER DEFAULT 0) WITHOUT ROWID;
+            CREATE INDEX ready ON candidates(url) WHERE remaining=0 AND done=0;")?;
+        Ok(())
+    }
+    fn add(db: &rusqlite::Connection, dst: &str, src: &str, key: &str) -> anyhow::Result<()> {
+        db.prepare_cached("INSERT INTO links VALUES(?1,?2,?3)")?
+            .execute(params![dst, src, key])?;
+        Ok(())
+    }
+    fn candidate(db: &rusqlite::Connection, url: &str, seed: bool) -> anyhow::Result<()> {
+        db.prepare_cached("INSERT INTO candidates(url,seed) VALUES(?1,?2) ON CONFLICT(url) DO UPDATE SET seed=max(seed,?2)")?.execute(params![url,seed])?;
+        Ok(())
+    }
+    // NULL means there are no recorded linkers. Such a candidate, an
+    // unseeded cycle or an external dependency cannot prove isolation.
+    fn propagate(db: &rusqlite::Connection) -> anyhow::Result<()> {
+        db.execute_batch(
+            "UPDATE candidates SET remaining=CASE WHEN seed THEN 0 ELSE
+            nullif((SELECT count(*) FROM links WHERE dst=url),0) END;",
+        )?;
+        let mut pop=db.prepare("UPDATE candidates SET done=1 WHERE url=(SELECT url FROM candidates WHERE remaining=0 AND done=0 LIMIT 1) RETURNING url")?;
+        let mut outgoing = db.prepare("SELECT dst FROM links WHERE key=?1")?;
+        let mut decrement =
+            db.prepare("UPDATE candidates SET remaining=remaining-1 WHERE url=?1 AND remaining>0")?;
+        while let Some(url) = pop.query_row([], |r| r.get::<_, String>(0)).optional()? {
+            let mut rows = outgoing.query([url])?;
+            while let Some(row) = rows.next()? {
+                decrement.execute([row.get_ref(0)?.as_str()?])?;
+            }
+        }
+        Ok(())
+    }
+    fn linked(&self, key: &str) -> bool {
+        self.db.read(|db| {
+            Ok(db
+                .prepare_cached("SELECT 1 FROM links WHERE dst=?1")?
+                .exists([key])?)
+        })
+    }
+    fn count(&self, url: &str) -> usize {
+        self.db.read(|db| {
+            Ok(db
+                .prepare_cached("SELECT count(*) FROM links WHERE dst=?1")?
+                .query_row([resource_key(url)], |r| r.get(0))?)
+        })
+    }
+    fn inbound(&self, target: &str) -> Vec<String> {
+        self.db.read(|db| {
+            let mut stmt =
+                db.prepare_cached("SELECT src FROM links WHERE dst=?1 ORDER BY rowid")?;
+            let rows = stmt.query_map([resource_key(target)], |r| r.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+    #[cfg(test)]
+    fn isolated(&self) -> HashSet<String> {
+        self.db.read(|db| {
+            let mut stmt = db.prepare("SELECT url FROM candidates WHERE done=1")?;
+            let rows = stmt.query_map([], |r| r.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
     }
 }
 
@@ -4626,9 +4681,8 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
         .as_str()
         .map(resource_key);
     let graph_incomplete = first["linkedGraphIncomplete"] == true;
-    let linked = |key: &str| links.incoming.contains_key(key);
-    let reached =
-        links.incoming.len() + usize::from(entry.as_deref().is_some_and(|key| !linked(key)));
+    let linked = |key: &str| links.linked(key);
+    let reached = links.targets + usize::from(entry.as_deref().is_some_and(|key| !linked(key)));
     let mut seen_orphans = HashSet::new();
     let mut eligible = 0;
     let mut orphans = Vec::new();
@@ -4957,29 +5011,27 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     cross_incoming(c, links, o);
     canonical_forms(c, o);
 }
-struct IncomingAnnotation {
-    page: usize,
-    code: String,
-}
-
-type IncomingHreflang = HashMap<String, Vec<IncomingAnnotation>>;
-
-fn index_incoming_hreflang(c: &Context) -> IncomingHreflang {
-    let mut index = IncomingHreflang::new();
-    for (ordinal, page) in c.peer_rows().enumerate() {
-        if page_is_observed(c, &page) {
-            for (code, target) in page_hreflang(c, &page) {
-                index
-                    .entry(resource_key(&target))
-                    .or_default()
-                    .push(IncomingAnnotation {
-                        page: ordinal,
-                        code,
-                    });
+fn index_incoming_hreflang(c: &Context) -> GraphStore {
+    GraphStore::build(|db| {
+        db.execute_batch(
+            "CREATE TABLE annotations(target TEXT,page INTEGER,source TEXT,code TEXT);
+            CREATE INDEX incoming ON annotations(target);",
+        )?;
+        let mut insert = db.prepare("INSERT INTO annotations VALUES(?1,?2,?3,?4)")?;
+        for (ordinal, page) in c.peer_rows().enumerate() {
+            if page_is_observed(c, &page) {
+                for (code, target) in page_hreflang(c, &page) {
+                    insert.execute(params![
+                        resource_key(&target),
+                        ordinal,
+                        page["url"].as_str().unwrap_or(""),
+                        code
+                    ])?;
+                }
             }
         }
-    }
-    index
+        Ok(())
+    })
 }
 
 fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
@@ -4993,29 +5045,36 @@ fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         fallback = index_incoming_hreflang(c);
         &fallback
     };
-    let mut codes: Vec<(&str, Vec<String>)> = Vec::new();
-    let mut code_positions = HashMap::new();
+    let mut codes: Vec<(String, Vec<String>)> = Vec::new();
     let mut referring = Vec::new();
     let mut referring_count = 0;
     let key = resource_key(url);
-    let annotations = indexed.get(&key).map(Vec::as_slice).unwrap_or_default();
-    for source in annotations.chunk_by(|a, b| a.page == b.page) {
-        let row = c.peer_at(source[0].page).unwrap_or_default();
-        let u = row["url"].as_str().unwrap_or("");
-        if u == url || resource_key(u) == key {
-            continue;
-        }
-        referring_count += 1;
-        if referring.len() < 10 {
-            referring.push(u.to_owned());
-        }
-        for annotation in source {
-            let code = annotation.code.as_str();
+    indexed.read(|db| {
+        let mut code_positions = HashMap::new();
+        let mut last = None;
+        let mut query = db.prepare_cached(
+            "SELECT page,source,code FROM annotations WHERE target=?1 ORDER BY rowid",
+        )?;
+        let mut rows = query.query([&key])?;
+        while let Some(row) = rows.next()? {
+            let page = row.get::<_, usize>(0)?;
+            let u = row.get_ref(1)?.as_str()?;
+            if u == url || resource_key(u) == key {
+                continue;
+            }
+            if last != Some(page) {
+                last = Some(page);
+                referring_count += 1;
+                if referring.len() < 10 {
+                    referring.push(u.to_owned());
+                }
+            }
+            let code = row.get_ref(2)?.as_str()?;
             if code == "x-default" {
                 continue;
             }
-            let position = *code_positions.entry(code).or_insert_with(|| {
-                codes.push((code, Vec::new()));
+            let position = *code_positions.entry(code.to_owned()).or_insert_with(|| {
+                codes.push((code.to_owned(), Vec::new()));
                 codes.len() - 1
             });
             let sources = &mut codes[position].1;
@@ -5023,7 +5082,8 @@ fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
                 sources.push(u.to_owned());
             }
         }
-    }
+        Ok(())
+    });
     let id = "crawl-hreflang-incoming-conflict";
     o.push(if c.peer_count()==0{not_measured(id,"Comparing incoming hreflang annotations needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if codes.is_empty(){pass(id,"No other crawled page annotates this URL with hreflang",json!({"incomingCodes":[]}))}else if codes.len()==1{pass(id,format!("Incoming hreflang annotations agree: this URL is \"{}\"",codes[0].0),json!({"incomingCodes":[codes[0].0],"sources":codes[0].1.iter().take(10).collect::<Vec<_>>()}))}else{fail(id,format!("Other pages annotate this URL with {} different hreflang codes",codes.len()),json!({"conflicts":codes.iter().map(|(code,s)|json!({"hreflang":code,"sources":s.iter().take(5).collect::<Vec<_>>()})).collect::<Vec<_>>(),"impact":"Search engines receive contradictory signals about which language/region version this URL is, and may ignore the hreflang cluster entirely.","recommendation":"Make every page in the hreflang cluster annotate each member URL with the same single language/region code."}))});
     let id = "crawl-hreflang-disallowed-target";
@@ -5051,13 +5111,13 @@ fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
             None
         }
     });
-    let inbound = links.inbound(url);
+    let inbound = links.count(url);
     let entry = c
         .peer_at(0)
         .as_ref()
         .and_then(|p| p["url"].as_str())
         .is_some_and(|u| same_resource(u, url));
-    o.push(if c.peer_count()==0{not_measured(id,"Counting incoming links needs the site-wide crawl graph - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(label)=label{if entry{pass(id,"Crawl entry point",json!({"isPaginated":true,"matchedPattern":label}))}else if let Some((message, reason))=orphan_url_ineligibility(c){not_measured(id,message,json!({"isPaginated":true,"matchedPattern":label}),reason)}else if inbound.is_empty(){fail(id,format!("Paginated URL ({label}) has no incoming internal links"),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":0,"impact":"Without anchor links, crawlers may never reach this page and it receives no internal link equity.","recommendation":"Link to the pagination series from ordinary anchors (e.g. a pager in the body), not only rel=\"next\"/\"prev\" tags."}))}else{pass(id,format!("Paginated URL has {} incoming internal link(s)",inbound.len()),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":inbound.len()}))}}else{pass(id,"Page does not appear to be paginated",json!({"isPaginated":false}))});
+    o.push(if c.peer_count()==0{not_measured(id,"Counting incoming links needs the site-wide crawl graph - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(label)=label{if entry{pass(id,"Crawl entry point",json!({"isPaginated":true,"matchedPattern":label}))}else if let Some((message, reason))=orphan_url_ineligibility(c){not_measured(id,message,json!({"isPaginated":true,"matchedPattern":label}),reason)}else if inbound==0{fail(id,format!("Paginated URL ({label}) has no incoming internal links"),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":0,"impact":"Without anchor links, crawlers may never reach this page and it receives no internal link equity.","recommendation":"Link to the pagination series from ordinary anchors (e.g. a pager in the body), not only rel=\"next\"/\"prev\" tags."}))}else{pass(id,format!("Paginated URL has {} incoming internal link(s)",inbound),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":inbound}))}}else{pass(id,"Page does not appear to be paginated",json!({"isPaginated":false}))});
     o.push(isolated_result(c, links));
 }
 fn page_nofollow(c: &Context, p: &Value) -> bool {
@@ -5066,10 +5126,7 @@ fn page_nofollow(c: &Context, p: &Value) -> bool {
 fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
     let id = "crawl-isolated-url";
     let url = c.url.as_str();
-    if c.peer_count() == 0
-        || c.peer_rows()
-            .all(|p| p["discoverySources"].as_array().is_none())
-    {
+    if c.peer_count() == 0 || !links.has_discovery {
         return not_measured(
             id,
             "Checking how the URL was discovered needs the crawl's per-URL discovery records - run with --crawl to build them",
@@ -5126,8 +5183,19 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
             json!({"isolationKind":"no-inbound-links","discoverySources":sources,"foundVia":via,"impact":"Without internal anchor links, search engines may never discover this page, and it receives no internal link equity.","recommendation":"Link to this page from ordinary anchors on relevant, indexable pages; do not rely on canonicals, redirects or the sitemap for discovery."}),
         );
     }
-    let linkers = links.inbound(url);
-    if linkers.is_empty() {
+    let (total,all_noindex,all_isolated)=links.db.read(|db|{
+        let mut stmt=db.prepare_cached("SELECT src, coalesce(done,0) FROM links LEFT JOIN candidates ON key=url WHERE dst=?1 ORDER BY links.rowid")?;
+        let mut rows=stmt.query([resource_key(url)])?;
+        let (mut count,mut noindex,mut isolated)=(0usize,true,true);
+        while let Some(row)=rows.next()?{
+            count+=1;
+            let u=row.get_ref(0)?.as_str()?;
+            noindex=noindex && find_page(c,u).is_some_and(|p|page_ni(c,&p) && !page_nofollow(c,&p));
+            isolated=isolated && row.get::<_,bool>(1)?;
+        }
+        Ok((count,noindex,isolated))
+    });
+    if total == 0 {
         return not_measured(
             id,
             "Discovery records show an inbound link but the link graph has none - the records disagree",
@@ -5135,10 +5203,8 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
             "could-not-verify",
         );
     }
-    if linkers
-        .iter()
-        .all(|u| find_page(c, u).is_some_and(|p| page_ni(c, &p) && !page_nofollow(c, &p)))
-    {
+    if all_noindex {
+        let linkers = links.inbound(url);
         return fail(
             id,
             format!(
@@ -5153,10 +5219,8 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
             json!({"isolationKind":"noindex-follow-only","discoverySources":sources,"inboundLinkers":linkers,"impact":"Once the noindex linking pages drop out of the index, search engines lose the only path to this URL.","recommendation":"Link to this page from at least one indexable page so the discovery path survives."}),
         );
     }
-    if linkers
-        .iter()
-        .all(|u| links.isolated.contains(&resource_key(u)))
-    {
+    if all_isolated {
+        let linkers = links.inbound(url);
         return fail(
             id,
             format!(
@@ -5174,7 +5238,7 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
     pass(
         id,
         "URL is reachable through internal links",
-        json!({"discoverySources":sources,"inboundLinkerCount":linkers.len()}),
+        json!({"discoverySources":sources,"inboundLinkerCount":total}),
     )
 }
 fn canonical_forms(c: &Context, o: &mut Vec<Value>) {
@@ -6140,7 +6204,7 @@ mod tests {
             json!({"url":"https://example.com/first","html":"<a href='/middle'>Middle</a>","discoverySources":["sitemap"]}),
         ]);
         assert_eq!(
-            graph.isolated,
+            graph.isolated(),
             ["first", "middle", "last"]
                 .map(|path| format!("https://example.com/{path}"))
                 .into()

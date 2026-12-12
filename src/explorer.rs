@@ -416,6 +416,9 @@ pub(crate) fn capture_from_source(
         row["linkDistance"] = json!(link_distance);
         row["reachability"] = json!(relationship);
     }
+    if let Some(graph) = &graph {
+        graph.check()?;
+    }
     let mut result = json!({
         "rows":inventory.into_values().collect::<Vec<_>>(), "links":links, "invalidRows":opts.invalid_seeds,
         "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.seed_urls.is_empty(){"linked"}else{"list"}},
