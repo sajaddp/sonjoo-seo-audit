@@ -907,10 +907,17 @@ pub(crate) fn matching_crawl_urls(
     context: &Context,
     rule_id: &str,
     value: &str,
+    mode: crate::peers::Comparison,
     extract: impl Fn(&Value) -> Option<String>,
-) -> Vec<String> {
+) -> crate::peers::Matches {
+    use crate::peers::Comparison;
+    let field = if let Comparison::Social(key) = mode {
+        key
+    } else {
+        ""
+    };
     let key = format!(
-        "comparisons:{rule_id}:{}:{:?}:{:?}",
+        "comparisons:{rule_id}:{field}:{}:{:?}:{:?}",
         read_rule_options(context, rule_id),
         context.robots_txt,
         context.url_filter_options,
@@ -923,7 +930,7 @@ pub(crate) fn matching_crawl_urls(
     };
     if let Some(index) = &context.peers {
         return index
-            .capture(index.matching(&key, value, comparable))
+            .capture(index.matching(&key, value, comparable, context.url.as_str(), mode))
             .unwrap_or_default();
     }
     // Standalone rule callers can supply their own records without a crawl.
@@ -933,8 +940,19 @@ pub(crate) fn matching_crawl_urls(
         .filter(|page| comparable(page).as_deref() == Some(value))
         .filter_map(|page| page["url"].as_str().map(str::to_owned))
         .collect();
-    matches.sort_unstable();
-    matches
+    let own = mode.identity(context.url.as_str());
+    matches.retain(|url| mode.identity(url) != own);
+    if !matches!(mode, Comparison::Social(_)) {
+        matches.sort_unstable();
+    }
+    let count = matches.len();
+    if let Some(n) = mode.limit() {
+        matches.truncate(n);
+    }
+    crate::peers::Matches {
+        count,
+        urls: matches,
+    }
 }
 
 pub fn page_eligibility(context: &Context, page: &Value, rule_id: &str) -> Option<String> {

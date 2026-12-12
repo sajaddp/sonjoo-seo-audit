@@ -473,25 +473,25 @@ fn duplicate_og(ctx: &Context) -> Value {
             "not-applicable",
         );
     }
-    let mut same_title = vec![];
-    let mut same_desc = vec![];
-    for page in ctx.peer_rows() {
-        let url = page["url"].as_str().unwrap_or("");
-        if url == ctx.url.as_str() || crate::config::page_eligibility(ctx, &page, id).is_some() {
-            continue;
+    let matching = |field: &'static str, value: &str| {
+        if value.is_empty() {
+            return Vec::new();
         }
-        let p = Context::from_html(url, &ctx.peer_html(&page).unwrap_or_default());
-        if !title.is_empty()
-            && og(&p, "og:title").is_some_and(|v| normalize(&v.0) == normalize(&title))
-        {
-            same_title.push(url.to_owned())
-        }
-        if !desc.is_empty()
-            && og(&p, "og:description").is_some_and(|v| normalize(&v.0) == normalize(&desc))
-        {
-            same_desc.push(url.to_owned())
-        }
-    }
+        crate::config::matching_crawl_urls(
+            ctx,
+            id,
+            &normalize(value),
+            crate::peers::Comparison::Social(field),
+            |page| {
+                let url = page["url"].as_str().unwrap_or("");
+                let document = Context::from_html(url, &ctx.peer_html(page).unwrap_or_default());
+                og(&document, field).map(|v| normalize(&v.0))
+            },
+        )
+        .urls
+    };
+    let same_title = matching("og:title", &title);
+    let same_desc = matching("og:description", &desc);
     if same_title.is_empty() && same_desc.is_empty() {
         return pass(
             id,

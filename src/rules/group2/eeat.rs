@@ -1214,14 +1214,88 @@ fn nap_site(ctx: &Context) -> Value {
             "needs-crawl",
         );
     }
-    let mut all = vec![];
-    for p in ctx.peer_rows() {
-        all.extend(summary_items(&Context::from_html(
-            p["url"].as_str().unwrap_or(ctx.url.as_str()),
-            &ctx.peer_html(&p).unwrap_or_default(),
-        )))
-    }
-    if all.is_empty() {
+    let (any, observed, issues) = site_query(ctx, |db| {
+        db.execute_batch("CREATE TABLE labels(key TEXT UNIQUE, label TEXT);
+            CREATE TABLE contacts(kind TEXT,key TEXT,value TEXT,PRIMARY KEY(kind,key,value)) WITHOUT ROWID;")?;
+        let mut label =
+            db.prepare("INSERT INTO labels VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET label=?2")?;
+        let mut add = db.prepare("INSERT OR IGNORE INTO contacts VALUES(?1,?2,?3)")?;
+        let mut any = false;
+        for p in ctx.peer_rows() {
+            let page = Context::from_html(
+                p["url"].as_str().unwrap_or(ctx.url.as_str()),
+                &ctx.peer_html(&p).unwrap_or_default(),
+            );
+            for i in summary_items(&page) {
+                any = true;
+                if !(i.kind == "Organization"
+                    || i.kind.ends_with("Organization")
+                    || i.kind.ends_with("Business"))
+                {
+                    continue;
+                }
+                let Some(name) = i.data["name"].as_str() else {
+                    continue;
+                };
+                let key = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
+                    .replace_all(&name.to_lowercase(), " ")
+                    .trim()
+                    .to_owned();
+                if key.is_empty() {
+                    continue;
+                }
+                label.execute([&key, name])?;
+                if let Some(phone) = i.data["telephone"].as_str() {
+                    let digits = re(r"\D").replace_all(phone, "");
+                    if !digits.is_empty() {
+                        let normalized = digits
+                            .strip_prefix('1')
+                            .filter(|suffix| suffix.chars().count() == 10)
+                            .unwrap_or(&digits);
+                        add.execute(["phone", &key, normalized])?;
+                    }
+                }
+                let address = &i.data["address"];
+                let address = if let Some(s) = address.as_str() {
+                    s.to_owned()
+                } else {
+                    [
+                        "streetAddress",
+                        "addressLocality",
+                        "addressRegion",
+                        "postalCode",
+                        "addressCountry",
+                    ]
+                    .iter()
+                    .filter_map(|k| address[*k].as_str().or(address[*k]["name"].as_str()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+                };
+                let a = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
+                    .replace_all(&address.to_lowercase(), " ")
+                    .trim()
+                    .to_owned();
+                if !a.is_empty() {
+                    add.execute(["address", &key, &a])?;
+                }
+            }
+        }
+        let mut issues = Vec::new();
+        let mut stmt=db.prepare("SELECT label,count(*) FROM labels JOIN contacts USING(key) WHERE kind=?1 GROUP BY labels.rowid HAVING count(*)>1 ORDER BY labels.rowid")?;
+        for (kind, unit) in [("phone", "phone numbers"), ("address", "addresses")] {
+            let mut rows = stmt.query([kind])?;
+            while let Some(row) = rows.next()? {
+                issues.push(format!(
+                    "{} has {} {unit}",
+                    row.get_ref(0)?.as_str()?,
+                    row.get::<_, usize>(1)?
+                ));
+            }
+        }
+        let observed = db.prepare("SELECT 1 FROM contacts LIMIT 1")?.exists([])?;
+        Ok((any, observed, issues))
+    });
+    if !any {
         return not_measured(
             id,
             "No structured data on the crawled pages to compare",
@@ -1229,80 +1303,7 @@ fn nap_site(ctx: &Context) -> Value {
             "not-applicable",
         );
     }
-    let mut groups: Vec<(String, String, HashSet<String>, HashSet<String>)> = vec![];
-    for i in all {
-        if !(i.kind == "Organization"
-            || i.kind.ends_with("Organization")
-            || i.kind.ends_with("Business"))
-        {
-            continue;
-        }
-        let Some(name) = i.data["name"].as_str() else {
-            continue;
-        };
-        let key = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
-            .replace_all(&name.to_lowercase(), " ")
-            .trim()
-            .to_owned();
-        if key.is_empty() {
-            continue;
-        }
-        let idx = if let Some(idx) = groups.iter().position(|(k, _, _, _)| *k == key) {
-            idx
-        } else {
-            groups.push((key, name.to_owned(), HashSet::new(), HashSet::new()));
-            groups.len() - 1
-        };
-        groups[idx].1 = name.to_owned();
-        if let Some(phone) = i.data["telephone"].as_str() {
-            let digits = re(r"\D").replace_all(phone, "");
-            if !digits.is_empty() {
-                let normalized = digits
-                    .strip_prefix('1')
-                    .filter(|suffix| suffix.chars().count() == 10)
-                    .unwrap_or(&digits);
-                groups[idx].2.insert(normalized.to_owned());
-            }
-        }
-        let address = &i.data["address"];
-        let address = if let Some(s) = address.as_str() {
-            s.to_owned()
-        } else {
-            [
-                "streetAddress",
-                "addressLocality",
-                "addressRegion",
-                "postalCode",
-                "addressCountry",
-            ]
-            .iter()
-            .filter_map(|k| address[*k].as_str().or(address[*k]["name"].as_str()))
-            .collect::<Vec<_>>()
-            .join(", ")
-        };
-        let a = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
-            .replace_all(&address.to_lowercase(), " ")
-            .trim()
-            .to_owned();
-        if !a.is_empty() {
-            groups[idx].3.insert(a);
-        }
-    }
-    let mut issues = vec![];
-    for (_, label, phones, _) in &groups {
-        if phones.len() > 1 {
-            issues.push(format!("{label} has {} phone numbers", phones.len()))
-        }
-    }
-    for (_, label, _, addresses) in &groups {
-        if addresses.len() > 1 {
-            issues.push(format!("{label} has {} addresses", addresses.len()))
-        }
-    }
-    if groups
-        .iter()
-        .all(|(_, _, phones, addresses)| phones.is_empty() && addresses.is_empty())
-    {
+    if !observed {
         not_measured(
             id,
             "No organization phone or address data found to compare",

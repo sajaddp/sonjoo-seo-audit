@@ -29,6 +29,37 @@ pub(crate) fn document(url: &str) -> String {
         .unwrap_or_else(|_| url.to_string())
 }
 
+#[derive(Default)]
+pub(crate) struct Matches {
+    pub(crate) count: usize,
+    pub(crate) urls: Vec<String>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum Comparison {
+    Title,
+    Heading,
+    Content,
+    Social(&'static str),
+}
+
+impl Comparison {
+    pub(crate) fn identity(self, url: &str) -> String {
+        if matches!(self, Self::Title) {
+            document(url)
+        } else {
+            url.to_owned()
+        }
+    }
+    pub(crate) fn limit(self) -> Option<usize> {
+        match self {
+            Self::Title => Some(20),
+            Self::Heading => Some(10),
+            _ => None,
+        }
+    }
+}
+
 impl Peers {
     pub(crate) fn new() -> Result<Self> {
         let db = Connection::open("")?;
@@ -39,8 +70,11 @@ impl Peers {
           CREATE INDEX resource ON peer(resource);
           CREATE INDEX document ON peer(document);
           CREATE TABLE policies(id INTEGER PRIMARY KEY, policy TEXT UNIQUE);
-          CREATE TABLE comparisons(policy INTEGER, data TEXT, url TEXT);
-          CREATE INDEX by_value ON comparisons(policy,data,url);")?;
+          CREATE TABLE groups(id INTEGER PRIMARY KEY,policy INTEGER,data TEXT,n INTEGER,UNIQUE(policy,data));
+          CREATE TABLE comparisons(g INTEGER,url TEXT,identity TEXT);
+          CREATE INDEX by_value ON comparisons(g,url);
+          CREATE INDEX by_identity ON comparisons(g,identity);
+          CREATE INDEX by_occurrence ON comparisons(g);")?;
         Ok(Self {
             db: Mutex::new(db),
             len: 0,
@@ -113,7 +147,9 @@ impl Peers {
         policy: &str,
         value: &str,
         extract: impl Fn(&Value) -> Option<String>,
-    ) -> Result<Vec<String>> {
+        own: &str,
+        mode: Comparison,
+    ) -> Result<Matches> {
         let lock = || {
             self.db
                 .lock()
@@ -132,19 +168,42 @@ impl Peers {
             for i in 0..self.len {
                 let page = self.get(i)?;
                 if let (Some(url), Some(data)) = (page["url"].as_str(), extract(&page)) {
-                    lock()?
-                        .prepare_cached("INSERT INTO comparisons VALUES(?1,?2,?3)")?
-                        .execute(params![id, data, url])?;
+                    let db = lock()?;
+                    let group:i64=db.prepare_cached("INSERT INTO groups(policy,data,n) VALUES(?1,?2,1) ON CONFLICT(policy,data) DO UPDATE SET n=n+1 RETURNING id")?.query_row(params![id,data],|r|r.get(0))?;
+                    db.prepare_cached("INSERT INTO comparisons VALUES(?1,?2,?3)")?
+                        .execute(params![group, url, mode.identity(url)])?;
                 }
             }
             id
         };
         let db = lock()?;
-        let mut stmt = db.prepare_cached(
-            "SELECT url FROM comparisons WHERE policy=?1 AND data=?2 ORDER BY url",
-        )?;
-        let rows = stmt.query_map(params![id, value], |row| row.get(0))?;
-        Ok(rows.collect::<rusqlite::Result<_>>()?)
+        let Some((group, total)) = db
+            .prepare_cached("SELECT id,n FROM groups WHERE policy=?1 AND data=?2")?
+            .query_row(params![id, value], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, usize>(1)?))
+            })
+            .optional()?
+        else {
+            return Ok(Matches::default());
+        };
+        let own = mode.identity(own);
+        let excluded: usize = db
+            .prepare_cached("SELECT count(*) FROM comparisons WHERE g=?1 AND identity=?2")?
+            .query_row(params![group, own], |r| r.get(0))?;
+        let count = total
+            .checked_sub(excluded)
+            .ok_or_else(|| anyhow!("Invalid comparison counts"))?;
+        let limit = count.min(mode.limit().unwrap_or(count));
+        let mut stmt = db.prepare_cached(if matches!(mode, Comparison::Social(_)) {
+            "SELECT url FROM comparisons WHERE g=?1 AND identity!=?2 ORDER BY rowid LIMIT ?3"
+        } else {
+            "SELECT url FROM comparisons WHERE g=?1 AND identity!=?2 ORDER BY url LIMIT ?3"
+        })?;
+        let urls = stmt
+            .query_map(params![group, own, limit], |r| r.get(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        anyhow::ensure!(urls.len() == limit, "Incomplete comparison inventory");
+        Ok(Matches { count, urls })
     }
 
     // Rule functions return findings, not Result. Fail the enclosing audit at
@@ -213,6 +272,31 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[test]
+    fn grouped_matches_preserve_counts_order_and_fragment_semantics() -> Result<()> {
+        let mut peers = Peers::new()?;
+        for i in (0..100).rev() {
+            let url = format!("https://example.test/{:03}#{}", i / 2, i);
+            peers.append(&json!({"url":url}), &Default::default())?;
+        }
+        let own = "https://example.test/000#0";
+        for (mode, policy, total, shown) in [
+            (Comparison::Title, "title", 98, 20),
+            (Comparison::Heading, "heading", 99, 10),
+            (Comparison::Social("title"), "og", 99, 99),
+        ] {
+            let result = peers.matching(policy, "same", |_| Some("same".into()), own, mode)?;
+            assert_eq!(result.count, total);
+            assert_eq!(result.urls.len(), shown);
+            assert!(!result.urls.iter().any(|u| u == own));
+            if policy == "og" {
+                assert!(result.urls[0].ends_with("#99"));
+            } else {
+                assert!(result.urls.is_sorted());
+            }
+        }
+        Ok(())
+    }
     #[test]
     fn indexed_peers_keep_first_identity_occurrence_and_surface_read_failures() -> Result<()> {
         let mut peers = Peers::new()?;

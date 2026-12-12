@@ -1134,13 +1134,14 @@ fn title_unique(c: &Context, title: &str) -> Value {
         );
     }
     let key = |s: &str| crate::context::fold_text(re(r"\s+").replace_all(s, " ").trim());
-    let dup = crate::config::matching_crawl_urls(c, id, &key(title), |page| {
-        page["title"].as_str().map(key)
-    })
-    .into_iter()
-    .filter(|url| !Url::parse(url).is_ok_and(|u| same_page(&u, &c.url)))
-    .collect::<Vec<_>>();
-    if dup.is_empty() {
+    let dup = crate::config::matching_crawl_urls(
+        c,
+        id,
+        &key(title),
+        crate::peers::Comparison::Title,
+        |page| page["title"].as_str().map(key),
+    );
+    if dup.count == 0 {
         pass(
             id,
             "Page title is unique",
@@ -1149,8 +1150,8 @@ fn title_unique(c: &Context, title: &str) -> Value {
     } else {
         warn(
             id,
-            format!("Duplicate title found on {} pages", dup.len() + 1),
-            json!({"title":title,"duplicateUrls":dup.iter().take(20).collect::<Vec<_>>(),"duplicateCount":dup.len(),"impact":"Pages that share a title compete for the same query and look identical in results","recommendation":"Create unique, descriptive titles for each page (e.g., \"Page Topic | Brand Name\")"}),
+            format!("Duplicate title found on {} pages", dup.count + 1),
+            json!({"title":title,"duplicateUrls":dup.urls,"duplicateCount":dup.count,"impact":"Pages that share a title compete for the same query and look identical in results","recommendation":"Create unique, descriptive titles for each page (e.g., \"Page Topic | Brand Name\")"}),
         )
     }
 }
@@ -4334,6 +4335,14 @@ pub(crate) fn sitemap_contains_page(c: &Context) -> bool {
 
 impl CrawlLinksCache {
     pub(crate) fn check(&self) -> anyhow::Result<()> {
+        for index in self
+            .near_duplicates
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .values()
+        {
+            index.check()?;
+        }
         if let Some(graph) = self.links.get() {
             graph.db.check()?;
         }
@@ -4818,7 +4827,7 @@ fn sitemap_cross_duplicates(
     distinct: usize,
 ) -> Value {
     let id = "crawl-sitemap-cross-duplicates";
-    let (tracked, count, examples) = if let Some(rows) = &c.sitemap_rows {
+    let (tracked, count, examples) = if let Some(rows) = c.entry_rows() {
         rows.capture(rows.sources()).unwrap_or_default()
     } else {
         let recorded = c
@@ -4828,7 +4837,10 @@ fn sitemap_cross_duplicates(
         let mut sources = std::collections::BTreeMap::<String, Vec<&str>>::new();
         let mut track = |url: &str, source| {
             let key = resource_key(url);
-            if !listed.contains(&key) {
+            if !c.sitemap_rows.as_ref().map_or_else(
+                || listed.contains(&key),
+                |rows| rows.capture(rows.first(url)).flatten().is_some(),
+            ) {
                 return;
             }
             let documents = sources.entry(key).or_default();
