@@ -13,7 +13,7 @@ use anyhow::{anyhow, bail, Result};
 use regex::Regex;
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc, Mutex,
@@ -103,6 +103,7 @@ pub(crate) struct JournalPages {
     next_row: usize,
     total: usize,
     entry_included: bool,
+    list: bool,
     robots_status: Option<u16>,
 }
 
@@ -149,7 +150,24 @@ impl JournalPages {
                 fields.shift_remove(&key);
             }
         }
-        if let Some(status) = self.robots_status {
+        let status = if self.list {
+            let requested = crate::context::validate_url(
+                fields
+                    .get("url")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| anyhow!("Missing journal URL"))?,
+            )?;
+            let chain = fields
+                .get("redirectChain")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let origin = crate::context::final_response_url(&requested, chain).origin();
+            serde_json::from_value(index.get("robotsStatus", &origin.ascii_serialization())?)?
+        } else {
+            self.robots_status
+        };
+        if let Some(status) = status {
             fields.insert("robotsTxtStatus".into(), json!(status));
         } else {
             fields.shift_remove("robotsTxtStatus");
@@ -664,14 +682,13 @@ impl Discovery<'_, '_> {
     }
 
     fn sitemap(&mut self, inventory: &SitemapResult) -> Result<()> {
-        self.sitemap_urls(&inventory.urls)
-    }
-
-    fn sitemap_urls(&mut self, urls: &[String]) -> Result<()> {
-        for raw in urls {
-            self.discover_extra(raw, "sitemap", 0, false)?;
+        if let Some(rows) = &inventory.rows {
+            rows.visit(|raw| self.discover_extra(raw, "sitemap", 0, false))?;
         }
         Ok(())
+    }
+    fn sitemap_urls(&mut self, urls: &sitemap::Rows) -> Result<()> {
+        urls.history(|raw| self.discover_extra(raw, "sitemap", 0, false))
     }
 }
 
@@ -1086,10 +1103,6 @@ pub(crate) fn crawl_journal_only(
     journal: &CrawlJournal,
     callback: impl FnMut(Value),
 ) -> Result<(CrawlOutcome, JournalPages)> {
-    anyhow::ensure!(
-        scope.0.seed_urls.is_empty(),
-        "Journal-only crawl requires site discovery mode"
-    );
     let (outcome, pages) = crawl_internal(
         start_url,
         scope,
@@ -1316,12 +1329,20 @@ fn crawl_internal(
         }
     }
 
+    if list && (journal.is_some() || checkpoint.is_some()) {
+        for seed in &options.seed_urls {
+            index.set("seed", &filter.normalize_url(seed), &Value::Bool(true))?;
+        }
+    }
     let mut register_restored_page = |page: Value| -> Result<()> {
         let url = page["url"].as_str().map(|raw| filter.normalize_url(raw));
         let url = match url {
             Some(url)
-                if (url == entry || eligible_resource(&url, &hostname))
-                    && queue.mark_visited(&url)? =>
+                if (if list {
+                    index.get("seed", &url)? == true
+                } else {
+                    url == entry || eligible_resource(&url, &hostname)
+                }) && queue.mark_visited(&url)? =>
             {
                 url
             }
@@ -1334,7 +1355,7 @@ fn crawl_internal(
         };
         let parsed = Url::parse(&url)?;
         let status = page["status"].as_u64().unwrap_or(200) as u16;
-        if url == entry && (200..300).contains(&status) {
+        if !list && url == entry && (200..300).contains(&status) {
             let chain = page["redirectChain"]
                 .as_array()
                 .map(Vec::as_slice)
@@ -1394,25 +1415,24 @@ fn crawl_internal(
     if !list {
         index.source(&entry, "entry")?;
     }
-    let checkpoint_sitemap = if discover_sitemaps {
+    let previous_sitemap_urls = sitemap::Rows::new()?;
+    let mut early_sitemap = if discover_sitemaps {
         journal
-            .map(CrawlJournal::sitemap_discovery)
+            .map(|j| j.sitemap_discovery(&filter, &previous_sitemap_urls))
             .transpose()?
             .flatten()
     } else {
         None
     };
-    let (mut early_sitemap, mut previous_sitemap_urls) = match checkpoint_sitemap {
-        Some((inventory, mut urls)) if sitemap_interrupted(&inventory) => {
-            urls.extend(inventory.urls);
-            (None, urls)
+    if early_sitemap.as_ref().is_some_and(sitemap_interrupted) {
+        if let Some(rows) = early_sitemap.take().and_then(|inv| inv.rows) {
+            rows.visit(|url| previous_sitemap_urls.remember(&filter.normalize_url(url), url))?;
         }
-        Some((inventory, urls)) => (Some(inventory), urls),
-        None => (None, Vec::new()),
-    };
-    let mut unique_sitemap_urls = HashSet::new();
-    previous_sitemap_urls.retain(|url| unique_sitemap_urls.insert(filter.normalize_url(url)));
+    }
     let mut replay_discovery = |context: &Context| -> Result<usize> {
+        if list {
+            return index.depth(context.url.as_str());
+        }
         let mut discovery = Discovery {
             hostname: &hostname,
             origin: &effective_start.origin(),
@@ -1470,9 +1490,7 @@ fn crawl_internal(
     if list {
         for seed in &options.seed_urls {
             let url = filter.normalize_url(seed);
-            if !queue.mark_visited(&url)? {
-                continue;
-            }
+            let pending = queue.mark_visited(&url)?;
             index.set(DEPTH, &url, &json!(0))?;
             index.source(&url, "import")?;
             let parsed = crate::context::validate_url(&url)?;
@@ -1493,6 +1511,9 @@ fn crawl_internal(
                     );
                     list_policies.insert(origin.clone(), (resource, matcher));
                 }
+            }
+            if !pending {
+                continue;
             }
             if list_policies
                 .get(&origin)
@@ -2164,11 +2185,40 @@ fn crawl_internal(
     if options.collect_sitemap || discover_sitemaps {
         sitemap::note_robots_status(&mut inventory, robots_resource.status);
     }
-    let shared_inventory = (journal_pages.is_none()
+    if materialize {
+        inventory.materialize()?;
+    }
+    let shared_inventory = if journal_pages.is_none()
         && measured_pages > 0
-        && (options.collect_sitemap || discover_sitemaps))
-        .then(|| Arc::new(sitemap::share_inventory(inventory.clone())));
+        && (options.collect_sitemap || discover_sitemaps)
+    {
+        if let Some(rows) = &inventory.rows {
+            rows.index_urls(&options.filter)?;
+        }
+        // Only the public owned outcome also returns the original XML.
+        let content = (!materialize).then(|| inventory.content.take()).flatten();
+        let mut shared = inventory.clone();
+        if !materialize {
+            shared.content = content;
+        }
+        Some(Arc::new(sitemap::share_inventory(shared)))
+    } else {
+        None
+    };
     let origin = effective_start.origin();
+    if let Some(export) = &mut journal_pages {
+        export.list = list;
+        if list {
+            for (key, (resource, _)) in &list_policies {
+                index.set("robotsStatus", key, &json!(resource.status))?;
+            }
+            index.set(
+                "robotsStatus",
+                &origin.ascii_serialization(),
+                &json!(robots_resource.status),
+            )?;
+        }
+    }
     for context in &mut pages {
         let document_origin = context.document_url().origin();
         let policy = if document_origin == origin {

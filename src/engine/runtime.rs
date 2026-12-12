@@ -43,7 +43,7 @@ pub struct JournalCollection {
     pub collected: Collected,
     pub(crate) pages: crate::crawler::JournalPages,
     pub(crate) robots_txt: Option<String>,
-    pub(crate) sitemap_urls: Vec<String>,
+    pub(crate) sitemap_urls: Option<Arc<crate::sitemap::Rows>>,
 }
 
 impl JournalCollection {
@@ -178,7 +178,11 @@ pub fn collect_journal_snapshot(
     })
 }
 
-type JournalDetails = (crate::crawler::JournalPages, Option<String>, Vec<String>);
+type JournalDetails = (
+    crate::crawler::JournalPages,
+    Option<String>,
+    Option<Arc<crate::sitemap::Rows>>,
+);
 
 fn collect_pages_impl(
     opts: &AuditOptions,
@@ -360,7 +364,7 @@ fn collect_pages_impl(
             page_records: records,
             crawl_snapshot: Some(outcome.snapshot),
         };
-        let details = streamed.map(|pages| (pages, outcome.robots_txt, outcome.sitemap.urls));
+        let details = streamed.map(|pages| (pages, outcome.robots_txt, outcome.sitemap.rows));
         return Ok((collected, details, Some(outcome.index)));
     }
     progress(
@@ -396,12 +400,15 @@ fn collect_pages_impl(
     context.robots_txt = robots.filter(|p| p.status == 200).map(|p| p.html);
     aborted(&cancel)?;
     progress(json!({"activity":"Checking sitemap…"}));
-    let mut sitemap = crate::sitemap::fetch_sitemap(
+    let mut sitemap = crate::sitemap::fetch_indexed(
         &context.fetcher,
         effective.as_str(),
         context.robots_txt.as_deref(),
     )?;
     crate::sitemap::note_robots_status(&mut sitemap, context.robots_response_status);
+    if let Some(rows) = &sitemap.rows {
+        rows.index_urls(&context.url_filter_options)?;
+    }
     let sitemap = crate::sitemap::share_inventory(sitemap);
     crate::sitemap::apply_inventory(&mut context, &sitemap);
     Ok((
@@ -546,12 +553,14 @@ fn audit_with_rows(
     analyze_contexts_with_rows(opts, config, collected, cancel, progress, disk, true)
 }
 
-fn collect_spooled_audit(
+/// Collect a crawl for indexed reads or subsequent analysis without retaining page bodies.
+pub fn collect_spooled_audit(
     opts: &AuditOptions,
     config: &Value,
     cancel: Arc<AtomicBool>,
-    progress: &mut impl FnMut(Value),
+    progress: impl FnMut(Value),
 ) -> Result<SpoolCollected> {
+    anyhow::ensure!(opts.crawl, "A spooled collection requires crawl mode");
     let mut pages = PageSpool::new()?;
     let (collected, _, index) = collect_pages_impl(
         opts,
@@ -760,9 +769,10 @@ fn analyze_contexts_with_rows(
                     page_records.set("canonicalTarget", target.as_str(), &Value::Bool(true))?;
                 }
                 if Arc::strong_count(&page.sitemap_urls)==1 || seen_inventories.insert(Arc::as_ptr(&page.sitemap_urls)) {
-                    for url in page.sitemap_urls.iter() {
-                        page_records.set("sitemapTarget", url, &Value::Bool(true))?;
+                    for url in page.locations() {
+                        page_records.set("sitemapTarget", &url, &Value::Bool(true))?;
                     }
+                    if let Some(rows) = &page.sitemap_rows { rows.check()?; }
                 }
                 let sources = record
                     .and_then(|row| row["discoverySources"].as_array())
@@ -1127,7 +1137,7 @@ fn analyze_contexts_with_rows(
                     && !(gaps.len() == 1
                         && crate::sitemap::sitemap_absent(&gaps[0])
                         && page.robots_txt.as_deref().is_none_or(|body| {
-                            crate::sitemap::parse_sitemap_declarations(body).is_empty()
+                            crate::sitemap::sitemap_declarations(body).next().is_none()
                         }))
             });
             Some((inventory["complete"].as_bool()?, gaps.cloned()))

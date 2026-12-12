@@ -124,9 +124,9 @@ pub(crate) fn capture_from_source(
         if !discover_sitemaps
             && (std::sync::Arc::strong_count(&page.sitemap_urls)==1 || sitemap_inventories.insert(std::sync::Arc::as_ptr(&page.sitemap_urls)))
         {
-            for url in page.sitemap_urls.iter() {
+            for url in page.locations() {
                 candidates
-                    .entry(normalize(url))
+                    .entry(normalize(&url))
                     .or_default()
                     .insert("sitemap");
             }

@@ -2219,9 +2219,11 @@ impl InboundGraph {
 
     fn stats(&self, url: &str) -> InboundStats {
         self.db.read(|db|{
-            let mut stats=InboundStats::default();
-            stats.outbound=db.prepare_cached("SELECT count(*) FROM adj WHERE src=coalesce((SELECT dst FROM redirects WHERE src=?1),?1)")?.query_row([url],|r|r.get(0))?;
-            stats.parents=db.prepare_cached("SELECT count(*) FROM parents WHERE dst=?1")?.query_row([url],|r|r.get(0))?;
+            let mut stats=InboundStats {
+            outbound: db.prepare_cached("SELECT count(*) FROM adj WHERE src=coalesce((SELECT dst FROM redirects WHERE src=?1),?1)")?.query_row([url],|r|r.get(0))?,
+            parents: db.prepare_cached("SELECT count(*) FROM parents WHERE dst=?1")?.query_row([url],|r|r.get(0))?,
+                ..Default::default()
+            };
             let mut sources=db.prepare_cached("SELECT src FROM parents WHERE dst=?1 ORDER BY rowid LIMIT 5")?;
             let mut rows=sources.query([url])?;
             while let Some(row)=rows.next()?{stats.examples.push(row.get(0)?);}

@@ -415,6 +415,9 @@ fn run_rules(
                 raw.insert(rules::security_txt::ID, result);
             }
         }
+        if let Some(rows) = &ctx.sitemap_rows {
+            rows.check()?;
+        }
         if let Some(graph) = &ctx.crawl_links {
             graph.check()?;
         }
@@ -640,7 +643,8 @@ pub use pipeline::SpoolCollected;
 pub use runtime::{
     analyze_contexts, analyze_contexts_configured, analyze_spooled_contexts, audit,
     audit_configured, audit_spooled, collect_journal_snapshot, collect_pages,
-    collect_pages_configured, collect_pages_with_journal, Collected, JournalCollection,
+    collect_pages_configured, collect_pages_with_journal, collect_spooled_audit, Collected,
+    JournalCollection,
 };
 pub(crate) use spooled::parse_row as parse_preserved_row;
 pub use spooled::{SpooledAudit, SpooledRows};

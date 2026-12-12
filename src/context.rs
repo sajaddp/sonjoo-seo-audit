@@ -446,6 +446,7 @@ pub struct Context {
     pub robots_txt: Option<String>,
     pub(crate) robots_response_status: Option<u16>,
     pub sitemap_content: Option<Arc<str>>,
+    pub(crate) sitemap_rows: Option<Arc<crate::sitemap::Rows>>,
     pub sitemap_urls: Arc<Vec<String>>,
     pub redirect_chain: Vec<Value>,
     /// Shared immutable crawl records; all pages in a run reference one allocation.
@@ -568,6 +569,7 @@ impl Context {
             robots_txt: None,
             robots_response_status: None,
             sitemap_content: None,
+            sitemap_rows: None,
             sitemap_urls: Arc::new(vec![]),
             redirect_chain: p.redirect_chain,
             site_pages: Arc::new(vec![]),

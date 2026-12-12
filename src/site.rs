@@ -217,6 +217,25 @@ fn score_json(score: f64) -> Value {
     }
 }
 
+/// Stream scores in node order, propagating temporary storage and writer errors.
+pub fn write_link_score_summary(contexts: &[Context], output: impl std::io::Write) -> Result<()> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Report<'a> {
+        link_scores: &'a LinkScores,
+        link_score_summary: &'a Value,
+    }
+    let scores = link_scores(contexts, |url| normalize_for(contexts, url))?;
+    serde_json::to_writer(
+        output,
+        &Report {
+            link_scores: &scores,
+            link_score_summary: &scores.summary,
+        },
+    )?;
+    Ok(())
+}
+
 /// Convenience for callers explicitly requesting an owned JSON value.
 pub fn link_score_summary(contexts: &[Context]) -> Value {
     link_scores(contexts, |url| normalize_for(contexts, url))

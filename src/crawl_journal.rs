@@ -89,7 +89,11 @@ impl CrawlJournal {
         db.busy_timeout(Duration::from_secs(2))?;
         db.pragma_update(None, "synchronous", "FULL")?;
         db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS sitemap_discovery (
+            "PRAGMA cache_size=-2048; PRAGMA mmap_size=0;
+             CREATE TABLE IF NOT EXISTS sitemap_items(entry TEXT NOT NULL,source TEXT);
+             CREATE TABLE IF NOT EXISTS sitemap_history(url TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS sitemap_counts(id INTEGER PRIMARY KEY,items INTEGER NOT NULL,prior INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS sitemap_discovery (
                 id INTEGER PRIMARY KEY CHECK (id = 1), inventory BLOB NOT NULL
              );",
         )?;
@@ -137,40 +141,132 @@ impl CrawlJournal {
         Ok(())
     }
 
-    pub(crate) fn sitemap_discovery(&self) -> Result<Option<(SitemapResult, Vec<String>)>> {
-        let compressed: Option<Vec<u8>> = self
+    pub(crate) fn sitemap_discovery(
+        &self,
+        filter: &crate::url_filter::UrlFilter,
+        prior: &crate::sitemap::Rows,
+    ) -> Result<Option<SitemapResult>> {
+        if !self
+            .db
+            .prepare_cached("SELECT 1 FROM sitemap_discovery WHERE id=1")?
+            .exists([])?
+        {
+            return Ok(None);
+        }
+        let blob =
+            self.db
+                .blob_open(rusqlite::MAIN_DB, "sitemap_discovery", "inventory", 1, true)?;
+        let reader = flate2::read::GzDecoder::new(BufReader::new(blob));
+        // Old journals stored all occurrences in the compressed tuple.
+        let (mut inventory, sources, urls): (SitemapResult, Vec<String>, Vec<String>) =
+            serde_json::from_reader(reader)?;
+        for url in urls {
+            prior.remember(&filter.normalize_url(&url), &url)?;
+        }
+        let mut history = self
+            .db
+            .prepare("SELECT url FROM sitemap_history ORDER BY rowid")?;
+        let mut previous = history.query([])?;
+        while let Some(row) = previous.next()? {
+            let url = row.get_ref(0)?.as_str()?;
+            prior.remember(&filter.normalize_url(url), url)?;
+        }
+        let mut items = crate::sitemap::Rows::new()?;
+        for (i, entry) in inventory.entries.drain(..).enumerate() {
+            let url = entry["loc"].as_str().context("Missing saved sitemap URL")?;
+            items.append(url, &entry, sources.get(i).map(String::as_str))?;
+        }
+        inventory.urls.clear();
+        inventory.url_sources = None;
+        let mut stmt = self
+            .db
+            .prepare("SELECT entry,source FROM sitemap_items ORDER BY rowid")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let entry: Value = serde_json::from_str(row.get_ref(0)?.as_str()?)?;
+            items.append(
+                entry["loc"].as_str().context("Missing saved sitemap URL")?,
+                &entry,
+                row.get_ref(1)?.as_str_or_null()?,
+            )?;
+        }
+        if let Some(expected) = self
             .db
             .query_row(
-                "SELECT inventory FROM sitemap_discovery WHERE id = 1",
+                "SELECT items,prior FROM sitemap_counts WHERE id=1",
                 [],
-                |row| row.get(0),
+                |r| Ok((r.get::<_, usize>(0)?, r.get::<_, usize>(1)?)),
             )
-            .optional()?;
-        compressed
-            .map(|compressed| {
-                let reader = flate2::read::GzDecoder::new(compressed.as_slice());
-                let (mut inventory, sources, urls): (SitemapResult, Vec<String>, Vec<String>) =
-                    serde_json::from_reader(reader)?;
-                inventory.entry_sources = sources;
-                Ok((inventory, urls))
-            })
-            .transpose()
+            .optional()?
+        {
+            ensure!(
+                expected.0 == items.len
+                    && expected.1
+                        == self
+                            .db
+                            .query_row("SELECT count(*) FROM sitemap_history", [], |r| r
+                                .get::<_, usize>(0))?,
+                "Incomplete sitemap checkpoint"
+            );
+        }
+        inventory.rows = Some(std::sync::Arc::new(items));
+        Ok(Some(inventory))
     }
 
     pub(crate) fn save_sitemap_discovery(
         &self,
         inventory: &SitemapResult,
-        prior_urls: &[String],
+        prior: &crate::sitemap::Rows,
     ) -> Result<()> {
-        let mut writer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        serde_json::to_writer(
-            &mut writer,
-            &(inventory, &inventory.entry_sources, prior_urls),
+        use std::io::Seek;
+        let mut writer =
+            flate2::write::GzEncoder::new(tempfile::tempfile()?, flate2::Compression::fast());
+        let empty: &[String] = &[];
+        serde_json::to_writer(&mut writer, &(inventory, empty, empty))?;
+        let mut metadata = writer.finish()?;
+        let len = metadata.stream_position()?;
+        metadata.rewind()?;
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO sitemap_discovery(id,inventory) VALUES(1,zeroblob(?1))",
+            [len],
         )?;
-        self.db.execute(
-            "INSERT OR REPLACE INTO sitemap_discovery (id, inventory) VALUES (1, ?1)",
-            [writer.finish()?],
+        {
+            let mut blob = tx.blob_open(
+                rusqlite::MAIN_DB,
+                "sitemap_discovery",
+                "inventory",
+                1,
+                false,
+            )?;
+            ensure!(
+                std::io::copy(&mut metadata, &mut blob)? == len,
+                "Incomplete sitemap write"
+            );
+            blob.close()?;
+        }
+        tx.execute_batch("DELETE FROM sitemap_items; DELETE FROM sitemap_history;")?;
+        let mut count = 0;
+        if let Some(items) = &inventory.rows {
+            let mut insert = tx.prepare("INSERT INTO sitemap_items VALUES(?1,?2)")?;
+            for i in 0..items.len {
+                let (entry, source) = items.item(i)?;
+                insert.execute(params![serde_json::to_string(&entry)?, source])?;
+            }
+            count = items.len;
+        }
+        let mut history = 0usize;
+        prior.history(|url| {
+            tx.prepare_cached("INSERT INTO sitemap_history VALUES(?1)")?
+                .execute([url])?;
+            history += 1;
+            Ok(())
+        })?;
+        tx.execute(
+            "INSERT OR REPLACE INTO sitemap_counts VALUES(1,?1,?2)",
+            params![count, history],
         )?;
+        tx.commit()?;
         Ok(())
     }
 

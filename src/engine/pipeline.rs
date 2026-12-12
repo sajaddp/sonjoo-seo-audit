@@ -112,6 +112,18 @@ pub struct SpoolCollected {
     pub(crate) crawl_snapshot: Option<Value>,
 }
 
+impl SpoolCollected {
+    pub fn page_count(&self) -> usize {
+        self.pages.len()
+    }
+    pub fn page_at(&self, ordinal: usize) -> Result<Context> {
+        self.pages.read(ordinal)
+    }
+    pub fn visit_records(&self, visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+        self.page_records.visit_records(visit)
+    }
+}
+
 pub(super) struct AuditInput {
     pub(super) pages: AnalysisPages,
     pub(super) attempted: usize,
@@ -160,6 +172,7 @@ pub(crate) struct PageSpool {
     fetcher: Option<Fetcher>,
     pub(crate) filters: UrlFilterOptions,
     pub(crate) started_at: Option<i64>,
+    pub(crate) shared_sitemap: Option<Arc<crate::sitemap::Rows>>,
     pub(crate) shared_urls: Option<Arc<Vec<String>>>,
     pub(crate) shared_robots: Option<Arc<str>>,
     pub(crate) metadata: Option<CrawlMetadata>,
@@ -186,6 +199,7 @@ impl PageSpool {
             filters: Default::default(),
             started_at: None,
             shared_urls: None,
+            shared_sitemap: None,
             shared_robots: None,
             metadata: None,
             encoder: FrameEncoder::default(),
@@ -301,7 +315,9 @@ impl PageSpool {
             robots_response_status: context.robots_response_status,
             sitemap_content: context.sitemap_content,
             sitemap_urls: (!Arc::ptr_eq(shared, &context.sitemap_urls)
-                && !(shared.is_empty() && context.sitemap_urls.is_empty()))
+                && !(self.shared_sitemap.is_none()
+                    && shared.is_empty()
+                    && context.sitemap_urls.is_empty()))
             .then_some(context.sitemap_urls),
             sitemap_entries: context.sitemap_entries,
             sitemap_documents: context.sitemap_documents,
@@ -361,6 +377,9 @@ impl PageSpool {
             .map(str::to_owned);
         restored.robots_response_status = page.robots_response_status;
         restored.sitemap_content = page.sitemap_content.clone();
+        if page.sitemap_urls.is_none() {
+            restored.sitemap_rows = self.shared_sitemap.clone();
+        }
         restored.sitemap_urls = page
             .sitemap_urls
             .or_else(|| self.shared_urls.clone())

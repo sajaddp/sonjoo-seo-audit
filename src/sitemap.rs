@@ -1,4 +1,5 @@
 //! Bounded sitemap retrieval and shared validation evidence.
+mod rows;
 use crate::context::{validate_url, BodyLimitExceeded, FetchedPage, Fetcher, RequestOptions};
 use anyhow::Result;
 use quick_xml::{
@@ -8,6 +9,7 @@ use quick_xml::{
     NsReader,
 };
 use regex::Regex;
+pub(crate) use rows::Rows;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::{
@@ -27,6 +29,8 @@ const SITEMAP_TIMEOUT_MS: u64 = 10_000;
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SitemapResult {
+    #[serde(skip)]
+    pub(crate) rows: Option<std::sync::Arc<Rows>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub content: Option<String>,
     pub urls: Vec<String>,
@@ -46,6 +50,36 @@ pub struct SitemapResult {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub issues: Vec<Value>,
 }
+impl SitemapResult {
+    pub(crate) fn materialize(&mut self) -> Result<()> {
+        let Some(rows) = self.rows.take() else {
+            return Ok(());
+        };
+        let mut sources = Map::new();
+        for i in 0..rows.len {
+            let (entry, source) = rows.item(i)?;
+            let loc = rows.url(i)?;
+            if let Some(source) = source {
+                let values = sources
+                    .entry(loc.clone())
+                    .or_insert_with(|| json!([]))
+                    .as_array_mut()
+                    .unwrap();
+                if !values.iter().any(|v| v == &source) {
+                    values.push(json!(source));
+                }
+                self.entry_sources.push(source);
+            }
+            self.urls.push(loc);
+            self.entries.push(entry);
+        }
+        if !self.sources.is_empty() {
+            self.url_sources = Some(sources);
+        }
+        Ok(())
+    }
+}
+
 static INDEX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<sitemapindex[\s>]").unwrap());
 static URL_BLOCKS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<url[\s>].*?</url>").unwrap());
@@ -109,47 +143,55 @@ fn priority_field(text: &str) -> Option<Value> {
 pub fn is_sitemap_index(xml: &str) -> bool {
     INDEX.is_match(xml)
 }
-pub fn parse_sitemap_entries(xml: &str) -> Vec<Value> {
-    let mut entries = vec![];
-    for block in URL_BLOCKS.find_iter(xml) {
-        let Some(loc) = tag_text(block.as_str(), "loc").filter(|v| !v.is_empty()) else {
-            continue;
-        };
-        let mut entry = json!({"loc":loc});
-        for tag in ["lastmod", "changefreq"] {
-            if let Some(value) = tag_text(block.as_str(), tag).filter(|v| !v.is_empty()) {
-                entry[tag] = json!(value)
+pub fn sitemap_entries(xml: &str) -> impl Iterator<Item = Value> + '_ {
+    let mut entries = URL_BLOCKS
+        .find_iter(xml)
+        .filter_map(|block| {
+            let loc = tag_text(block.as_str(), "loc").filter(|v| !v.is_empty())?;
+            let mut entry = json!({"loc":loc});
+            for tag in ["lastmod", "changefreq"] {
+                if let Some(value) = tag_text(block.as_str(), tag).filter(|v| !v.is_empty()) {
+                    entry[tag] = json!(value)
+                }
             }
-        }
-        if let Some(priority) =
-            tag_text(block.as_str(), "priority").and_then(|text| priority_field(&text))
-        {
-            entry["priority"] = priority;
-        }
-        entries.push(entry)
-    }
-    if entries.is_empty() {
-        for capture in LOC.captures_iter(xml) {
-            entries.push(json!({"loc":decode_xml(capture[1].trim())}));
-        }
-    }
-    entries
+            if let Some(priority) =
+                tag_text(block.as_str(), "priority").and_then(|text| priority_field(&text))
+            {
+                entry["priority"] = priority;
+            }
+            Some(entry)
+        })
+        .peekable();
+    let fallback = entries
+        .peek()
+        .is_none()
+        .then(|| LOC.captures_iter(xml))
+        .into_iter()
+        .flatten()
+        .map(|capture| json!({"loc":decode_xml(capture[1].trim())}));
+    entries.chain(fallback)
 }
-pub fn parse_sitemap_index(xml: &str) -> Vec<String> {
+pub fn parse_sitemap_entries(xml: &str) -> Vec<Value> {
+    sitemap_entries(xml).collect()
+}
+pub fn sitemap_children(xml: &str) -> impl Iterator<Item = String> + '_ {
     CHILD_BLOCKS
         .find_iter(xml)
         .filter_map(|block| tag_text(block.as_str(), "loc").filter(|s| !s.is_empty()))
-        .collect()
+}
+pub fn parse_sitemap_index(xml: &str) -> Vec<String> {
+    sitemap_children(xml).collect()
 }
 pub fn parse_sitemap_declarations(robots: &str) -> Vec<String> {
-    crate::crawler::robots_lines(robots.trim_start_matches('\u{feff}'))
-        .filter_map(|line| {
-            let (key, value) = line.split('#').next()?.split_once(':')?;
-            key.trim()
-                .eq_ignore_ascii_case("Sitemap")
-                .then(|| value.trim().to_owned())
-        })
-        .collect()
+    sitemap_declarations(robots).collect()
+}
+pub fn sitemap_declarations(robots: &str) -> impl Iterator<Item = String> + '_ {
+    crate::crawler::robots_lines(robots.trim_start_matches('\u{feff}')).filter_map(|line| {
+        let (key, value) = line.split('#').next()?.split_once(':')?;
+        key.trim()
+            .eq_ignore_ascii_case("Sitemap")
+            .then(|| value.trim().to_owned())
+    })
 }
 
 fn absolute_sitemap_url(raw: &str) -> Option<Url> {
@@ -333,8 +375,7 @@ fn crawl_document(
 #[derive(Default)]
 struct SitemapDocument {
     is_index: bool,
-    entries: Vec<Value>,
-    children: Vec<String>,
+    rows: Option<Rows>,
     count: usize,
     invalid_locations: usize,
     invalid_lastmod: usize,
@@ -356,7 +397,7 @@ fn append_field(field: Option<usize>, values: &mut [Option<String>; 4], text: &s
 }
 
 impl SitemapDocument {
-    fn add_location(&mut self, values: &[Option<String>; 4], field_seen: &[bool; 4]) {
+    fn add_location(&mut self, values: &[Option<String>; 4], field_seen: &[bool; 4]) -> Result<()> {
         self.count += 1;
         let Some(loc) = values[0].as_deref().map(str::trim).filter(|loc| {
             if self.is_index {
@@ -366,8 +407,9 @@ impl SitemapDocument {
             }
         }) else {
             self.invalid_locations += 1;
-            return;
+            return Ok(());
         };
+        let rows = self.rows.as_mut().expect("initialized document");
         if self.is_index {
             if field_seen[1]
                 && values[1]
@@ -377,10 +419,10 @@ impl SitemapDocument {
             {
                 self.invalid_lastmod += 1;
             }
-            if self.children.len() < MAX_URLS {
-                self.children.push(loc.to_owned());
+            if rows.len < MAX_URLS {
+                rows.append(loc, &Value::Null, None)?;
             }
-        } else if self.entries.len() < MAX_URLS {
+        } else if rows.len < MAX_URLS {
             let mut entry = json!({"loc":loc});
             if field_seen[1] {
                 entry["lastmod"] = json!(values[1].as_deref().map(str::trim).unwrap_or(""));
@@ -395,8 +437,9 @@ impl SitemapDocument {
             if let Some(priority) = values[3].as_deref().map(str::trim).and_then(priority_field) {
                 entry["priority"] = priority;
             }
-            self.entries.push(entry);
+            rows.append(loc, &entry, None)?;
         }
+        Ok(())
     }
 }
 
@@ -427,189 +470,189 @@ pub(crate) fn parse_lastmod(text: &str) -> Option<chrono::DateTime<chrono::Utc>>
     Some(timestamp.with_timezone(&Utc))
 }
 
-fn parse_discovery_xml(xml: &str, deadline: Option<Instant>) -> Option<SitemapDocument> {
-    const SITEMAP_NS: Namespace<'_> = Namespace("http://www.sitemaps.org/schemas/sitemap/0.9");
-    const FIELDS: [&str; 4] = ["loc", "lastmod", "changefreq", "priority"];
-    let mut reader = NsReader::from_str(xml.trim_start_matches('\u{feff}'));
-    reader.config_mut().check_comments = true;
-    reader.config_mut().expand_empty_elements = true;
-    let mut depth = 0usize;
-    let mut document = None::<SitemapDocument>;
-    let mut entry = false;
-    let mut declaration = false;
-    let mut namespaced_root = false;
-    let mut field = None;
-    let mut fields_seen = [false; 4];
-    let mut values: [Option<String>; 4] = Default::default();
-    loop {
-        if deadline.is_some_and(|end| Instant::now() >= end) {
-            return None;
-        }
-        let position = reader.buffer_position();
-        let (namespace, event) = reader.read_resolved_event().ok()?;
-        if matches!(namespace, ResolveResult::Unknown(_)) {
-            return None;
-        }
-        let namespaced = namespace == ResolveResult::Bound(SITEMAP_NS);
-        let unbound = namespace == ResolveResult::Unbound;
-        let sitemap_tag = if namespaced_root { namespaced } else { unbound };
-        match event {
-            Event::Start(tag) => {
-                depth += 1;
-                let mut expanded_names = HashSet::new();
-                if depth > 64
-                    || tag.attributes().any(|attribute| {
-                        let Ok(attribute) = attribute else {
-                            return true;
-                        };
-                        let (namespace, local) = reader.resolver().resolve_attribute(attribute.key);
-                        let namespace = match namespace {
-                            ResolveResult::Bound(value) => Some(value),
-                            ResolveResult::Unbound => None,
-                            ResolveResult::Unknown(_) => return true,
-                        };
-                        !expanded_names.insert((namespace, local))
-                            || !attribute
-                                .normalized_value(quick_xml::XmlVersion::Implicit1_0)
-                                .is_ok_and(|value| valid_xml_text(&value))
-                    })
-                {
-                    return None;
-                }
-                let name = tag.local_name();
-                if depth == 1 {
-                    if document.is_some()
-                        || (!namespaced && !unbound)
-                        || !matches!(name.as_ref(), "urlset" | "sitemapindex")
+fn parse_discovery_xml(xml: &str, deadline: Option<Instant>) -> Result<Option<SitemapDocument>> {
+    let mut staging = Ok(());
+    let mut rows = Some(Rows::new()?);
+    let parsed = (|| -> Option<SitemapDocument> {
+        const SITEMAP_NS: Namespace<'_> = Namespace("http://www.sitemaps.org/schemas/sitemap/0.9");
+        const FIELDS: [&str; 4] = ["loc", "lastmod", "changefreq", "priority"];
+        let mut reader = NsReader::from_str(xml.trim_start_matches('\u{feff}'));
+        reader.config_mut().check_comments = true;
+        reader.config_mut().expand_empty_elements = true;
+        let mut depth = 0usize;
+        let mut document = None::<SitemapDocument>;
+        let mut entry = false;
+        let mut declaration = false;
+        let mut namespaced_root = false;
+        let mut field = None;
+        let mut fields_seen = [false; 4];
+        let mut values: [Option<String>; 4] = Default::default();
+        loop {
+            if deadline.is_some_and(|end| Instant::now() >= end) {
+                return None;
+            }
+            let position = reader.buffer_position();
+            let (namespace, event) = reader.read_resolved_event().ok()?;
+            if matches!(namespace, ResolveResult::Unknown(_)) {
+                return None;
+            }
+            let namespaced = namespace == ResolveResult::Bound(SITEMAP_NS);
+            let unbound = namespace == ResolveResult::Unbound;
+            let sitemap_tag = if namespaced_root { namespaced } else { unbound };
+            match event {
+                Event::Start(tag) => {
+                    depth += 1;
+                    let mut expanded_names = HashSet::new();
+                    if depth > 64
+                        || tag.attributes().any(|attribute| {
+                            let Ok(attribute) = attribute else {
+                                return true;
+                            };
+                            let (namespace, local) =
+                                reader.resolver().resolve_attribute(attribute.key);
+                            let namespace = match namespace {
+                                ResolveResult::Bound(value) => Some(value),
+                                ResolveResult::Unbound => None,
+                                ResolveResult::Unknown(_) => return true,
+                            };
+                            !expanded_names.insert((namespace, local))
+                                || !attribute
+                                    .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                                    .is_ok_and(|value| valid_xml_text(&value))
+                        })
                     {
                         return None;
                     }
-                    namespaced_root = namespaced;
-                    document = Some(SitemapDocument {
-                        is_index: name.as_ref() == "sitemapindex",
-                        namespaced,
-                        ..Default::default()
-                    });
-                } else if depth == 2 {
-                    let is_index = document.as_ref()?.is_index;
-                    let entry_name = if is_index { "sitemap" } else { "url" };
-                    entry = sitemap_tag && name.as_ref() == entry_name;
-                    if !entry && (sitemap_tag || name.as_ref() == entry_name) {
-                        document.as_mut()?.invalid_elements += 1;
-                    }
-                    values = Default::default();
-                    fields_seen = [false; 4];
-                } else if depth == 3 && entry {
-                    let is_index = document.as_ref()?.is_index;
-                    let known_field = FIELDS
-                        .iter()
-                        .position(|name_bytes| *name_bytes == name.as_ref());
-                    field = known_field.filter(|slot| sitemap_tag && (!is_index || *slot < 2));
-                    if field.is_none() && (sitemap_tag || known_field == Some(0)) {
-                        document.as_mut()?.invalid_elements += 1;
-                    }
-                    if let Some(slot) = field {
-                        if fields_seen[slot] {
-                            if slot != 0 {
-                                return None;
-                            }
-                            values[slot] = None;
-                        } else {
-                            fields_seen[slot] = true;
-                            values[slot] = Some(String::new());
+                    let name = tag.local_name();
+                    if depth == 1 {
+                        if document.is_some()
+                            || (!namespaced && !unbound)
+                            || !matches!(name.as_ref(), "urlset" | "sitemapindex")
+                        {
+                            return None;
                         }
+                        namespaced_root = namespaced;
+                        document = Some(SitemapDocument {
+                            rows: rows.take(),
+                            is_index: name.as_ref() == "sitemapindex",
+                            namespaced,
+                            ..Default::default()
+                        });
+                    } else if depth == 2 {
+                        let is_index = document.as_ref()?.is_index;
+                        let entry_name = if is_index { "sitemap" } else { "url" };
+                        entry = sitemap_tag && name.as_ref() == entry_name;
+                        if !entry && (sitemap_tag || name.as_ref() == entry_name) {
+                            document.as_mut()?.invalid_elements += 1;
+                        }
+                        values = Default::default();
+                        fields_seen = [false; 4];
+                    } else if depth == 3 && entry {
+                        let is_index = document.as_ref()?.is_index;
+                        let known_field = FIELDS
+                            .iter()
+                            .position(|name_bytes| *name_bytes == name.as_ref());
+                        field = known_field.filter(|slot| sitemap_tag && (!is_index || *slot < 2));
+                        if field.is_none() && (sitemap_tag || known_field == Some(0)) {
+                            document.as_mut()?.invalid_elements += 1;
+                        }
+                        if let Some(slot) = field {
+                            if fields_seen[slot] {
+                                if slot != 0 {
+                                    return None;
+                                }
+                                values[slot] = None;
+                            } else {
+                                fields_seen[slot] = true;
+                                values[slot] = Some(String::new());
+                            }
+                        }
+                    } else if field.is_some() {
+                        return None;
                     }
-                } else if field.is_some() {
-                    return None;
                 }
-            }
-            Event::End(_) => {
-                if depth == 3 {
-                    field = None;
-                } else if depth == 2 && entry {
-                    document.as_mut()?.add_location(&values, &fields_seen);
-                    entry = false;
-                }
-                depth = depth.checked_sub(1)?;
-            }
-            Event::Text(text) => {
-                let text = text.xml10_content();
-                if !valid_xml_text(&text) || (depth <= 2 && !text.trim().is_empty()) {
-                    return None;
-                }
-                append_field(field, &mut values, &text);
-            }
-            Event::CData(text) if depth > 0 => {
-                let text = text.xml10_content();
-                if !valid_xml_text(&text) || (depth <= 2 && !text.trim().is_empty()) {
-                    return None;
-                }
-                append_field(field, &mut values, &text);
-            }
-            Event::GeneralRef(reference) if depth > 0 => {
-                let mut character = [0; 4];
-                let text = match reference.resolve_char_ref().ok()? {
-                    Some(value) if matches!(value, '\u{9}' | '\u{A}' | '\u{D}' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}') => {
-                        value.encode_utf8(&mut character)
+                Event::End(_) => {
+                    if depth == 3 {
+                        field = None;
+                    } else if depth == 2 && entry {
+                        staging = document.as_mut()?.add_location(&values, &fields_seen);
+                        if staging.is_err() {
+                            return None;
+                        }
+                        entry = false;
                     }
-                    Some(_) => return None,
-                    None => resolve_xml_entity(reference.as_ref())?,
-                };
-                if depth <= 2 && !text.trim().is_empty() {
-                    return None;
+                    depth = depth.checked_sub(1)?;
                 }
-                append_field(field, &mut values, text);
-            }
-            Event::Decl(decl) if position == 0 && document.is_none() && !declaration => {
-                if decl.version().ok()?.as_ref() != "1.0"
-                    || decl
-                        .encoding()
-                        .transpose()
-                        .ok()?
-                        .is_some_and(|encoding| !encoding.as_ref().eq_ignore_ascii_case("UTF-8"))
-                {
-                    return None;
+                Event::Text(text) => {
+                    let text = text.xml10_content();
+                    if !valid_xml_text(&text) || (depth <= 2 && !text.trim().is_empty()) {
+                        return None;
+                    }
+                    append_field(field, &mut values, &text);
                 }
-                declaration = true;
+                Event::CData(text) if depth > 0 => {
+                    let text = text.xml10_content();
+                    if !valid_xml_text(&text) || (depth <= 2 && !text.trim().is_empty()) {
+                        return None;
+                    }
+                    append_field(field, &mut values, &text);
+                }
+                Event::GeneralRef(reference) if depth > 0 => {
+                    let mut character = [0; 4];
+                    let text = match reference.resolve_char_ref().ok()? {
+                        Some(value) if matches!(value, '\u{9}' | '\u{A}' | '\u{D}' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}') => {
+                            value.encode_utf8(&mut character)
+                        }
+                        Some(_) => return None,
+                        None => resolve_xml_entity(reference.as_ref())?,
+                    };
+                    if depth <= 2 && !text.trim().is_empty() {
+                        return None;
+                    }
+                    append_field(field, &mut values, text);
+                }
+                Event::Decl(decl) if position == 0 && document.is_none() && !declaration => {
+                    if decl.version().ok()?.as_ref() != "1.0"
+                        || decl.encoding().transpose().ok()?.is_some_and(|encoding| {
+                            !encoding.as_ref().eq_ignore_ascii_case("UTF-8")
+                        })
+                    {
+                        return None;
+                    }
+                    declaration = true;
+                }
+                Event::Comment(_) | Event::PI(_) => {}
+                Event::Eof if depth == 0 => return document,
+                _ => return None,
             }
-            Event::Comment(_) | Event::PI(_) => {}
-            Event::Eof if depth == 0 => return document,
-            _ => return None,
         }
-    }
+    })();
+    staging?;
+    Ok(parsed)
 }
 fn collect_entries(
     result: &mut SitemapResult,
-    source_by_loc: &mut Map<String, Value>,
+    items: &mut Rows,
     source: &str,
     xml_bytes: usize,
     count: usize,
-    entries: Vec<Value>,
-) {
+    entries: Rows,
+) -> Result<()> {
     result
         .documents
         .push(json!({"url":source,"urlCount":count,"bytes":xml_bytes,"isIndex":false}));
-    let remaining = MAX_URLS - result.entries.len();
-    if entries.len() > remaining && !result.gaps.iter().any(|gap| gap["kind"] == "truncated") {
+    let remaining = MAX_URLS - items.len;
+    if entries.len > remaining && !result.gaps.iter().any(|gap| gap["kind"] == "truncated") {
         result
             .gaps
             .push(json!({"kind":"truncated","limit":MAX_URLS}));
     }
-    for entry in entries.into_iter().take(remaining) {
-        let loc = entry["loc"].as_str().unwrap_or("");
-        let sources = source_by_loc
-            .entry(loc.to_owned())
-            .or_insert_with(|| json!([]))
-            .as_array_mut()
-            .unwrap();
-        if !sources.iter().any(|v| v == source) {
-            sources.push(json!(source))
-        }
-        result.entry_sources.push(source.to_owned());
-        result.entries.push(entry);
+    for i in 0..entries.len.min(remaining) {
+        let (entry, _) = entries.item(i)?;
+        items.append(entry["loc"].as_str().unwrap_or(""), &entry, Some(source))?;
     }
+    Ok(())
 }
-
 fn report_document_issues(result: &mut SitemapResult, url: &str, document: &SitemapDocument) {
     if !document.namespaced {
         result
@@ -639,8 +682,11 @@ fn report_document_issues(result: &mut SitemapResult, url: &str, document: &Site
             .issues
             .push(json!({"kind":"too-many-entries","url":url,"count":document.count}));
     }
-    if document.is_index && document.count - document.invalid_locations > document.children.len() {
-        let unread = document.count - document.invalid_locations - document.children.len();
+    if document.is_index
+        && document.count - document.invalid_locations > document.rows.as_ref().unwrap().len
+    {
+        let unread =
+            document.count - document.invalid_locations - document.rows.as_ref().unwrap().len;
         result.skipped_sitemaps += unread;
         result
             .gaps
@@ -648,7 +694,34 @@ fn report_document_issues(result: &mut SitemapResult, url: &str, document: &Site
     }
 }
 
+/// Visit validated occurrences, including repeated locations, without building a URL array.
+pub fn visit_sitemap(
+    fetcher: &Fetcher,
+    site_url: &str,
+    robots: Option<&str>,
+    mut visit: impl FnMut(&str, Value, Option<&str>) -> Result<()>,
+) -> Result<SitemapResult> {
+    let mut metadata = fetch_indexed(fetcher, site_url, robots)?;
+    if let Some(rows) = metadata.rows.take() {
+        for i in 0..rows.len {
+            let (entry, source) = rows.item(i)?;
+            visit(&rows.url(i)?, entry, source.as_deref())?;
+        }
+    }
+    Ok(metadata)
+}
+
 pub fn fetch_sitemap(
+    fetcher: &Fetcher,
+    site_url: &str,
+    robots: Option<&str>,
+) -> Result<SitemapResult> {
+    let mut result = fetch_indexed(fetcher, site_url, robots)?;
+    result.materialize()?;
+    Ok(result)
+}
+
+pub(crate) fn fetch_indexed(
     fetcher: &Fetcher,
     site_url: &str,
     robots: Option<&str>,
@@ -697,17 +770,6 @@ fn document_key(url: &str) -> Cow<'_, str> {
     sitemap_location(url).map_or(Cow::Borrowed(url), |url| Cow::Owned(url.into()))
 }
 
-fn count_unread_documents<'a>(
-    urls: impl Iterator<Item = &'a str>,
-    seen: &HashSet<String>,
-    pending_roots: &HashSet<String>,
-) -> usize {
-    urls.map(document_key)
-        .filter(|url| !seen.contains(url.as_ref()) && !pending_roots.contains(url.as_ref()))
-        .collect::<HashSet<_>>()
-        .len()
-}
-
 fn document_gap(url: &str, xml: &str, deadline: Option<Instant>) -> Value {
     if deadline.is_some_and(|end| Instant::now() >= end) {
         return json!({"kind":"deadline","url":url});
@@ -746,11 +808,16 @@ fn fetch_inventory(
     let robots_url = base.join("/robots.txt")?;
     let fallback = base.join("/sitemap.xml")?.to_string();
     let mut result = SitemapResult::default();
-    let mut pending_roots = HashSet::new();
-    let mut starts = Vec::new();
+    let roots = rusqlite::Connection::open("")?;
+    roots.execute_batch(
+        "PRAGMA cache_size=-512; PRAGMA mmap_size=0;
+        CREATE TABLE roots(url TEXT UNIQUE, referenced INTEGER DEFAULT 0); BEGIN;",
+    )?;
+    let mut add_root = roots.prepare("INSERT OR IGNORE INTO roots(url) VALUES(?1)")?;
+    let mut root_len = 0usize;
     let mut invalid_declarations = 0;
     let mut unresolved_declarations = 0;
-    for declaration in robots.into_iter().flat_map(parse_sitemap_declarations) {
+    for declaration in robots.into_iter().flat_map(sitemap_declarations) {
         let url = sitemap_location(&declaration).or_else(|| {
             // Recover only relative paths on this origin. Authority and scheme
             // changes belong to the explicit, validated HTTP(S) URL case.
@@ -785,9 +852,7 @@ fn fetch_inventory(
             recovered
         });
         if let Some(url) = url {
-            if pending_roots.insert(url.to_string()) {
-                starts.push(url.into());
-            }
+            root_len += add_root.execute([url.as_str()])?;
         }
     }
     if invalid_declarations > MAX_ROOT_SITEMAPS {
@@ -796,25 +861,24 @@ fn fetch_inventory(
             .push(json!({"kind":"invalid-declaration","url":robots_url,
             "count":invalid_declarations - MAX_ROOT_SITEMAPS}));
     }
-    if starts.is_empty() {
-        starts.push(fallback.clone());
+    if root_len == 0 {
+        root_len += add_root.execute([&fallback])?;
     }
     let mut seen = HashSet::new();
-    let mut source_by_loc = Map::new();
+    let mut items = Rows::new()?;
     let mut child_budget = MAX_CHILD_SITEMAPS;
     let mut root_count = 0;
     let mut root_index = 0;
     let mut document_kinds = HashMap::new();
-    let mut referenced_roots = HashSet::new();
-    while root_index < starts.len() {
-        let start = &starts[root_index];
-        pending_roots.remove(start);
-        if root_count == MAX_ROOT_SITEMAPS || result.entries.len() >= MAX_URLS {
-            let count = count_unread_documents(
-                starts[root_index..].iter().map(String::as_str),
-                &seen,
-                &HashSet::new(),
-            );
+    let mut pending = roots.prepare("SELECT 1 FROM roots WHERE url=?1 AND rowid>?2")?;
+    while root_index < root_len {
+        let (ref start, referenced) = roots.query_row(
+            "SELECT url,referenced FROM roots WHERE rowid=?1",
+            [root_index + 1],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?)),
+        )?;
+        if root_count == MAX_ROOT_SITEMAPS || items.len >= MAX_URLS {
+            let count = root_len - root_index;
             if count > 0 {
                 result.skipped_sitemaps += count;
                 result
@@ -828,20 +892,19 @@ fn fetch_inventory(
         seen.insert(start.clone());
         let SitemapFetch::Document(xml, destination) = fetch_document(start, &mut result.gaps)?
         else {
-            if root_index == starts.len()
-                && !starts.contains(&fallback)
+            if root_index == root_len
                 && result.sources.is_empty()
                 && !result.gaps.is_empty()
                 && result.gaps.iter().all(sitemap_absent)
             {
-                starts.push(fallback.clone());
+                root_len += add_root.execute([&fallback])?;
             }
             continue;
         };
         result.sources.push(start.clone());
         let destination = destination.as_str();
         let xml_bytes = xml.len();
-        let parsed = parse_discovery_xml(&xml, deadline);
+        let parsed = parse_discovery_xml(&xml, deadline)?;
         if parsed.is_none() {
             result.gaps.push(document_gap(start, &xml, deadline));
         }
@@ -859,23 +922,24 @@ fn fetch_inventory(
         if !document.is_index {
             collect_entries(
                 &mut result,
-                &mut source_by_loc,
+                &mut items,
                 start,
                 xml_bytes,
                 document.count,
-                document.entries,
-            );
+                document.rows.unwrap(),
+            )?;
             continue;
         }
-        if referenced_roots.contains(start) {
+        if referenced {
             result.gaps.push(json!({"kind":"nested-index","url":start}));
         }
         result.is_index = true;
         result.documents.push(json!({
             "url":start,"urlCount":0,"sitemapCount":document.count,"bytes":xml_bytes,"isIndex":true
         }));
-        let mut children = document.children.into_iter();
-        while let Some(child) = children.next() {
+        let children = document.rows.unwrap();
+        for i in 0..children.len {
+            let child = children.url(i)?;
             let key = document_key(&child);
             if key.as_ref() == start || key.as_ref() == destination {
                 if !result
@@ -889,8 +953,8 @@ fn fetch_inventory(
                 }
                 continue;
             }
-            if pending_roots.contains(key.as_ref()) {
-                referenced_roots.insert(key.into_owned());
+            if pending.exists(rusqlite::params![key.as_ref(), root_index])? {
+                roots.execute("UPDATE roots SET referenced=1 WHERE url=?1", [key.as_ref()])?;
                 continue;
             }
             if seen.contains(key.as_ref()) {
@@ -901,13 +965,21 @@ fn fetch_inventory(
                 }
                 continue;
             }
-            if child_budget == 0 || result.entries.len() >= MAX_URLS {
-                let count = count_unread_documents(
-                    std::iter::once(child.as_str())
-                        .chain(children.as_slice().iter().map(String::as_str)),
-                    &seen,
-                    &pending_roots,
-                );
+            if child_budget == 0 || items.len >= MAX_URLS {
+                for j in i..children.len {
+                    let url = children.url(j)?;
+                    let key = document_key(&url);
+                    if !seen.contains(key.as_ref())
+                        && !pending.exists(rusqlite::params![key.as_ref(), root_index])?
+                    {
+                        children.remember(&key, &url)?;
+                    }
+                }
+                let mut count = 0;
+                children.history(|_| {
+                    count += 1;
+                    Ok(())
+                })?;
                 if count > 0 {
                     result.skipped_sitemaps += count;
                     result
@@ -939,7 +1011,7 @@ fn fetch_inventory(
                 SitemapFetch::Unavailable => continue,
             };
             result.sources.push(child.clone());
-            let Some(document) = parse_discovery_xml(&xml, deadline) else {
+            let Some(document) = parse_discovery_xml(&xml, deadline)? else {
                 result.gaps.push(document_gap(&child, &xml, deadline));
                 continue;
             };
@@ -949,11 +1021,13 @@ fn fetch_inventory(
                 document_kinds.insert(child_destination.to_string(), document.is_index);
             }
             if document.is_index {
-                let circular = document.children.iter().any(|url| {
+                let mut circular = false;
+                document.rows.as_ref().unwrap().visit(|url| {
                     let key = document_key(url);
-                    [start.as_str(), destination, child_destination.as_str()]
-                        .contains(&key.as_ref())
-                });
+                    circular |= [start.as_str(), destination, child_destination.as_str()]
+                        .contains(&key.as_ref());
+                    Ok(())
+                })?;
                 let kind = if circular {
                     "circular-index"
                 } else {
@@ -966,12 +1040,12 @@ fn fetch_inventory(
             }
             collect_entries(
                 &mut result,
-                &mut source_by_loc,
+                &mut items,
                 &child,
                 xml.len(),
                 document.count,
-                document.entries,
-            );
+                document.rows.unwrap(),
+            )?;
         }
     }
     if !result.gaps.iter().any(|gap| gap["kind"] == "truncated")
@@ -984,22 +1058,7 @@ fn fetch_inventory(
             .gaps
             .push(json!({"kind":"truncated","limit":MAX_URLS}));
     }
-    let mut sources = Map::new();
-    for entry in &result.entries {
-        let loc = entry["loc"].as_str().unwrap_or("");
-        sources.insert(
-            loc.into(),
-            source_by_loc.get(loc).cloned().unwrap_or_else(|| json!([])),
-        );
-    }
-    result.urls = result
-        .entries
-        .iter()
-        .filter_map(|entry| entry["loc"].as_str().map(str::to_owned))
-        .collect();
-    if !result.sources.is_empty() {
-        result.url_sources = Some(sources);
-    }
+    result.rows = Some(std::sync::Arc::new(items));
     if unresolved_declarations > 0 {
         result.gaps.push(json!({"kind":"unresolved-declaration","url":robots_url,"count":unresolved_declarations}));
     }
@@ -1077,6 +1136,7 @@ pub fn describe_sitemap_gaps(gaps: &[Value]) -> String {
 }
 /// Immutable per-run sitemap data, prepared once and shared by page contexts.
 pub struct SharedSitemapInventory {
+    rows: Option<std::sync::Arc<Rows>>,
     content: Option<std::sync::Arc<str>>,
     urls: std::sync::Arc<Vec<String>>,
     entries: std::sync::Arc<Vec<Value>>,
@@ -1084,6 +1144,11 @@ pub struct SharedSitemapInventory {
     metadata: std::sync::Arc<Value>,
 }
 pub fn share_inventory(mut inventory: SitemapResult) -> SharedSitemapInventory {
+    let content = if inventory.rows.is_some() {
+        inventory.content.take()
+    } else {
+        None
+    };
     let metadata = std::sync::Arc::new(serde_json::to_value(&inventory).unwrap_or(Value::Null));
     for (index, entry) in inventory.entries.iter_mut().enumerate() {
         if let Some(source) = inventory.entry_sources.get(index) {
@@ -1099,7 +1164,8 @@ pub fn share_inventory(mut inventory: SitemapResult) -> SharedSitemapInventory {
         }
     }
     SharedSitemapInventory {
-        content: inventory.content.map(std::sync::Arc::from),
+        rows: inventory.rows,
+        content: content.or(inventory.content).map(std::sync::Arc::from),
         urls: std::sync::Arc::new(inventory.urls),
         entries: std::sync::Arc::new(inventory.entries),
         documents: std::sync::Arc::new(inventory.documents),
@@ -1107,6 +1173,7 @@ pub fn share_inventory(mut inventory: SitemapResult) -> SharedSitemapInventory {
     }
 }
 pub fn apply_inventory(context: &mut crate::context::Context, inventory: &SharedSitemapInventory) {
+    context.sitemap_rows = inventory.rows.clone();
     context.sitemap_content = inventory.content.clone();
     context.sitemap_urls = std::sync::Arc::clone(&inventory.urls);
     context.sitemap_entries = std::sync::Arc::clone(&inventory.entries);
@@ -1186,11 +1253,16 @@ mod discovery_tests {
                 <s:url><s:loc><![CDATA[https://example.test/cdata?a=1&b=2]]></s:loc></s:url>
                 <img:url><s:loc>https://example.test/extension</s:loc></img:url>
             </s:urlset>"#;
-        let document = parse_discovery_xml(xml, None).unwrap();
+        let document = parse_discovery_xml(xml, None).unwrap().unwrap();
         assert_eq!(document.count, 2);
         assert_eq!(document.invalid_locations, 0);
         assert_eq!(
-            document.entries,
+            {
+                let rows = document.rows.unwrap();
+                (0..rows.len)
+                    .map(|i| rows.item(i).unwrap().0)
+                    .collect::<Vec<_>>()
+            },
             [
                 json!({"loc":"https://example.test/page?a=1&b=2","lastmod":"2026-12-01","priority":0.5}),
                 json!({"loc":"https://example.test/cdata?a=1&b=2"}),
@@ -1216,11 +1288,12 @@ mod discovery_tests {
             "<!DOCTYPE urlset><urlset/>",
             "<?xml version='1.0' encoding='UTF-16'?><urlset/>",
         ] {
-            assert!(parse_discovery_xml(xml, None).is_none(), "{xml}");
+            assert!(parse_discovery_xml(xml, None).unwrap().is_none(), "{xml}");
         }
-        assert!(parse_discovery_xml("<urlset/>", None).is_some());
+        assert!(parse_discovery_xml("<urlset/>", None).unwrap().is_some());
         assert!(
             parse_discovery_xml("<sitemapindex/>", None)
+                .unwrap()
                 .unwrap()
                 .is_index
         );
@@ -1241,11 +1314,16 @@ mod discovery_tests {
                 .map(|loc| format!("<url><loc>{loc}</loc></url>"))
                 .collect::<String>()
         );
-        let document = parse_discovery_xml(&xml, None).unwrap();
+        let document = parse_discovery_xml(&xml, None).unwrap().unwrap();
         assert_eq!(document.count, 5);
         assert_eq!(document.invalid_locations, 4);
         assert_eq!(
-            document.entries,
+            {
+                let rows = document.rows.unwrap();
+                (0..rows.len)
+                    .map(|i| rows.item(i).unwrap().0)
+                    .collect::<Vec<_>>()
+            },
             [json!({"loc":"https://example.test/ok#section"})]
         );
     }

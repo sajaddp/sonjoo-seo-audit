@@ -937,7 +937,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     eprintln!("{state}")
                 }
             };
-            let (page_count, failures, coverage) = if opts.seed_urls.is_empty() {
+            let (page_count, failures, coverage) = {
                 let run =
                     engine::collect_journal_snapshot(&opts, &config, cancel, &journal, progress)?;
                 let counts = (
@@ -948,21 +948,6 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 );
                 crawl_store::save_streamed_journal_snapshot(&journal, &opts, run, &config, output)?;
                 counts
-            } else {
-                let collected = engine::collect_pages_with_journal(
-                    &opts,
-                    &config,
-                    cancel,
-                    Some(&journal),
-                    progress,
-                )?;
-                crawl_store::save_journal_snapshot(&journal, &opts, &collected, &config, output)?;
-                (
-                    collected.pages.len(),
-                    collected.failures,
-                    reports::discovery_coverage_lines(&collected.crawl_report["discovery"])
-                        .collect::<Vec<_>>(),
-                )
             };
             println!("\nCrawl complete!\n  Pages crawled: {page_count}\n  Errors: {failures}\n  Duration: {:.1}s\n  Crawl ID: {id}",started.elapsed().as_secs_f64());
             for line in coverage {

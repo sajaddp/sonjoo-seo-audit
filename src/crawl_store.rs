@@ -90,7 +90,7 @@ pub fn save_streamed_journal_snapshot(
         .shift_remove("_frontierPending");
     if run.pages.entry_included() {
         snapshot["robotsTxtContent"] = json!(run.robots_txt);
-        snapshot["sitemapUrls"] = json!(run.sitemap_urls);
+        snapshot["sitemapUrls"] = json!([]);
     }
 
     struct Pages<'a>(
@@ -115,7 +115,7 @@ pub fn save_streamed_journal_snapshot(
             rows.end()
         }
     }
-    struct Snapshot<'a>(&'a Value, Pages<'a>);
+    struct Snapshot<'a>(&'a Value, Pages<'a>, Option<&'a crate::sitemap::Rows>);
     impl Serialize for Snapshot<'_> {
         fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
             let fields = self
@@ -124,7 +124,9 @@ pub fn save_streamed_journal_snapshot(
                 .ok_or_else(|| S::Error::custom("Invalid snapshot metadata"))?;
             let mut map = serializer.serialize_map(Some(fields.len()))?;
             for (key, value) in fields {
-                if key == "pages" {
+                if let ("sitemapUrls", Some(rows)) = (key.as_str(), self.2) {
+                    map.serialize_entry(key, rows)?;
+                } else if key == "pages" {
                     map.serialize_entry(key, &self.1)?;
                 } else if matches!(
                     key.as_str(),
@@ -146,6 +148,7 @@ pub fn save_streamed_journal_snapshot(
         &Snapshot(
             &snapshot,
             Pages(journal, RefCell::new(&mut run.pages), &run.inventory),
+            run.sitemap_urls.as_deref(),
         ),
     )
 }
@@ -525,6 +528,7 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
         index: Some(&mut records),
         fields: serde_json::Map::new(),
         page_array: 0,
+        sitemap: None,
         pages: None,
     };
     {
@@ -545,16 +549,16 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
         .get("crawler")
         .map(crate::url_filter::UrlFilterOptions::from_crawler_config)
         .unwrap_or_default();
-    let sitemap_urls = std::sync::Arc::new(serde_json::from_value::<Vec<String>>(
-        snapshot
-            .get("sitemapUrls")
-            .cloned()
-            .unwrap_or_else(|| json!([])),
-    )?);
+    let sitemap_urls = std::sync::Arc::new(Vec::new());
+    let shared_sitemap = header.sitemap.map(std::sync::Arc::new);
+    if let Some(rows) = &shared_sitemap {
+        rows.index_urls(&filters)?;
+    }
     let shared_robots: Option<std::sync::Arc<str>> =
         snapshot["robotsTxtContent"].as_str().map(Into::into);
     let mut pages = engine::pipeline::PageSpool::new()?;
     pages.shared_urls = Some(sitemap_urls.clone());
+    pages.shared_sitemap = shared_sitemap;
     pages.shared_robots = shared_robots;
     reader.rewind()?;
     {
@@ -600,6 +604,7 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
             index: None,
             fields: serde_json::Map::new(),
             page_array: 0,
+            sitemap: None,
             pages: Some((page_array, &mut consume_page)),
         };
         let mut deserializer = serde_json::Deserializer::from_reader(&mut reader);
@@ -642,6 +647,7 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
 type ConsumePage<'a> = &'a mut dyn FnMut(Value) -> Result<()>;
 
 struct SnapshotReader<'a> {
+    sitemap: Option<crate::sitemap::Rows>,
     index: Option<&'a mut Inventory>,
     fields: serde_json::Map<String, Value>,
     page_array: usize,
@@ -689,6 +695,16 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                     self.fields.remove(&key);
                 }
                 continue;
+            } else if key == "sitemapUrls" && self.pages.is_none() {
+                let mut rows = crate::sitemap::Rows::new().map_err(A::Error::custom)?;
+                map.next_value_seed(SnapshotPages(&mut |value| {
+                    let url = value
+                        .as_str()
+                        .ok_or_else(|| anyhow::anyhow!("Invalid sitemap URL in crawl snapshot"))?;
+                    rows.append(url, &Value::Null, None)
+                }))?;
+                self.sitemap = Some(rows);
+                continue;
             } else if key == "_frontier" && self.pages.is_none() {
                 let frontier = map.next_value::<DiscardJson>()?;
                 self.fields
@@ -703,7 +719,6 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                         | "nativeOptions"
                         | "options"
                         | "config"
-                        | "sitemapUrls"
                         | "robotsTxtContent"
                         | "attempted"
                         | "failed"
@@ -892,7 +907,11 @@ mod out_of_core_tests {
         let page = loaded.collected.pages.read(0).unwrap();
         assert_eq!(page.document_title().as_deref(), Some("Entry"));
         assert_eq!(page.robots_txt.as_deref(), Some("User-agent: *"));
-        assert_eq!(&*page.sitemap_urls, &["https://example.test/"]);
+        assert_eq!(
+            page.locations().collect::<Vec<_>>(),
+            ["https://example.test/"]
+        );
+        assert_eq!(page.sitemap_items().count(), 0);
         assert_eq!(
             loaded
                 .collected

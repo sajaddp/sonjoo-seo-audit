@@ -2548,3 +2548,60 @@ fn raw_snapshot_keeps_retry_state_when_a_deadline_interrupts_backoff() {
     assert_eq!(site.count("/later"), 0);
     assert!(resumed.snapshot.get("_retries").is_none());
 }
+
+#[test]
+fn list_snapshot_recovers_only_seeds_and_keeps_origin_policy() {
+    use sonjoo::{config, crawl_store, engine};
+    let a = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        "/" => Response::html("<a href='/unexpected'>child</a>"),
+        _ => Response::new(404, ""),
+    });
+    let b = Server::new(|r| match r.path.as_str() {
+        "/other" => Response::html("<title>Other</title>"),
+        _ => Response::new(404, ""),
+    });
+    let config = config::default_config();
+    let options = engine::AuditOptions {
+        url: a.url("/"),
+        crawl: true,
+        seed_urls: vec![a.url("/"), b.url("/other")],
+        max_pages: 2,
+        concurrency: 1,
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let journal = crawl_store::CrawlJournal::create(Some(dir.path()), &options, &config).unwrap();
+    let id = journal.id().to_owned();
+    for journal in [journal].into_iter().chain(std::iter::once_with(|| {
+        crawl_store::CrawlJournal::resume(Some(dir.path()), &id).unwrap()
+    })) {
+        let run =
+            engine::collect_journal_snapshot(&options, &config, Arc::default(), &journal, |_| {})
+                .unwrap();
+        let path = crawl_store::save_streamed_journal_snapshot(
+            &journal,
+            &options,
+            run,
+            &config,
+            Some(dir.path()),
+        )
+        .unwrap();
+        let value: serde_json::Value =
+            serde_json::from_reader(std::fs::File::open(path).unwrap()).unwrap();
+        let pages = value["pages"].as_array().unwrap();
+        assert_eq!(pages.len(), 2);
+        for (url, status) in [(a.url("/"), 200), (b.url("/other"), 404)] {
+            let page = pages.iter().find(|p| p["url"] == url).unwrap();
+            assert_eq!(page["robotsTxtStatus"], status);
+            assert_eq!(
+                value["_discoverySources"][url],
+                serde_json::json!(["import"])
+            );
+        }
+        assert!(value["_discoverySources"][a.url("/unexpected")].is_null());
+    }
+    assert_eq!(a.count("/"), 1);
+    assert_eq!(b.count("/other"), 1);
+}

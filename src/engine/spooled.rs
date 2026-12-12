@@ -180,7 +180,7 @@ impl<R: Read> Read for FrameReader<R> {
 
 /// Audit metadata and per-category results kept in private temporary files.
 pub struct SpooledAudit {
-    pub(crate) scores: Option<crate::site::LinkScores>,
+    pub(crate) scores: Option<Box<crate::site::LinkScores>>,
     pub header: Value,
     pub report_summary: Value,
     categories: Vec<SpooledCategory>,
@@ -515,7 +515,7 @@ impl DiskRows {
             .summary
             .finish(&header, |index| categories[index].count);
         Ok(SpooledAudit {
-            scores: self.scores,
+            scores: self.scores.map(Box::new),
             header,
             report_summary,
             categories,

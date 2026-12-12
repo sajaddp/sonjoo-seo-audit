@@ -2641,9 +2641,10 @@ fn technical_network(c: &Context, o: &mut Vec<Value>) {
             technical_sitemap(c, inventory, robots_body, &robots_url, &sm_url, o);
         } else {
             let inventory =
-                crate::sitemap::fetch_sitemap(&c.fetcher, c.document_url().as_str(), robots_body)
+                crate::sitemap::fetch_indexed(&c.fetcher, c.document_url().as_str(), robots_body)
                     .map(|mut inventory| {
                         crate::sitemap::note_robots_status(&mut inventory, Some(status));
+                        inventory.content = None;
                         serde_json::to_value(inventory).unwrap_or(Value::Null)
                     })
                     .unwrap_or(Value::Null);
@@ -3806,6 +3807,35 @@ fn sitemap_inventory_incomplete(c: &Context) -> bool {
                 && (c.sitemap_content.is_some() || !sitemap_absent(gaps)))
     })
 }
+/// Preserve complete counts but retain only the examples the rule publishes.
+struct Examples<T> {
+    count: usize,
+    items: Vec<T>,
+}
+impl<T> Examples<T> {
+    fn new() -> Self {
+        Self {
+            count: 0,
+            items: Vec::new(),
+        }
+    }
+    fn push(&mut self, item: T) {
+        self.count += 1;
+        if self.items.len() < 10 {
+            self.items.push(item)
+        }
+    }
+    fn len(&self) -> usize {
+        self.count
+    }
+    fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+    fn iter(&self) -> std::slice::Iter<'_, T> {
+        self.items.iter()
+    }
+}
+
 fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     let smurl = c
         .sitemap_documents
@@ -3818,270 +3848,306 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         || c.sitemap_content
             .as_ref()
             .is_some_and(|s| re(r"(?i)<sitemapindex[\s>]").is_match(s));
-    let urls = c.sitemap_urls.as_slice();
+    let total = c.sitemap_count();
     let incomplete = sitemap_inventory_incomplete(c);
-    let host = c.url.host_str().unwrap_or("");
-    let acceptable = vec![
-        host.to_string(),
-        if let Some(h) = host.strip_prefix("www.") {
-            h.into()
-        } else {
-            format!("www.{host}")
-        },
-    ];
-    let invalid: Vec<_> = urls
-        .iter()
-        .filter_map(|u| {
-            let p = Url::parse(u).ok()?;
-            let h = p.host_str()?;
-            if acceptable.iter().any(|a| a == h) {
-                None
+    let build = || {
+        let mut shared = Vec::new();
+        let o = &mut shared;
+        let host = c.url.host_str().unwrap_or("");
+        let acceptable = vec![
+            host.to_string(),
+            if let Some(h) = host.strip_prefix("www.") {
+                h.into()
             } else {
-                Some(json!({"url":u,"hostname":h}))
-            }
-        })
-        .collect();
-    o.push(if c.sitemap_content.is_none(){not_measured("crawl-sitemap-domain","Could not find sitemap to validate",json!({"checkedUrls":[smurl,rurl]}),"could-not-verify")}else if urls.is_empty() && incomplete {not_measured("crawl-sitemap-domain","Sitemap coverage is incomplete",json!({"sitemapUrl":smurl,"isSitemapIndex":index}),"could-not-verify")}else if urls.is_empty(){warn("crawl-sitemap-domain",if index{"Sitemap index contains no sitemap URLs"}else{"Sitemap contains no page URLs"},json!({"sitemapUrl":smurl,"isSitemapIndex":index}))}else{let mut d=json!({"sitemapUrl":smurl,"isSitemapIndex":index,"totalUrls":urls.len(),"expectedHostnames":acceptable,"invalidCount":invalid.len(),"invalidDomainUrls":invalid.iter().take(10).collect::<Vec<_>>()});if invalid.is_empty() && incomplete {not_measured("crawl-sitemap-domain","Not all sitemap documents could be verified",d,"could-not-verify")}else if invalid.is_empty(){pass("crawl-sitemap-domain",format!("All {} sitemap URLs belong to the expected domain",urls.len()),d)}else{let pct=invalid.len() as f64/urls.len() as f64*100.;if pct>10.{d["impact"]=json!("Search engines will ignore URLs that do not match the sitemap domain");d["recommendation"]=json!("Remove cross-domain URLs from the sitemap or fix incorrect domain formatting");fail("crawl-sitemap-domain",format!("{} of {} sitemap URLs ({pct:.1}%) have incorrect domain",invalid.len(),urls.len()),d)}else{d["recommendation"]=json!("Review and remove cross-domain URLs from the sitemap");warn("crawl-sitemap-domain",format!("{} sitemap URL(s) have different domain than expected",invalid.len()),d)}}});
-    let mut seen = HashSet::new();
-    let mut duplicates = HashSet::new();
-    let mut dup = Vec::with_capacity(5);
-    for u in urls {
-        let key = resource_key(u);
-        if seen.contains(&key) {
-            if duplicates.insert(key.clone()) && dup.len() < 5 {
-                dup.push(key);
-            }
-        } else {
-            seen.insert(key);
-        }
-    }
-    o.push(if urls.is_empty(){not_measured("crawl-sitemap-duplicate-urls","No sitemap URLs available to check",json!({"sitemapAvailable":false}),if c.sitemap_content.is_none()||incomplete{"could-not-verify"}else{"not-applicable"})}else{let mut d=json!({"totalUrls":urls.len(),"uniqueUrls":seen.len(),"duplicateCount":duplicates.len(),"duplicates":dup});if duplicates.is_empty() && incomplete {not_measured("crawl-sitemap-duplicate-urls","Not all sitemap entries could be checked for duplication",d,"could-not-verify")}else if duplicates.is_empty(){pass("crawl-sitemap-duplicate-urls",format!("All {} sitemap URLs are unique",urls.len()),d)}else{d["impact"]=json!("Duplicate URLs waste crawl budget and may confuse crawl priority");d["recommendation"]=json!("Remove duplicate entries from the sitemap");warn("crawl-sitemap-duplicate-urls",format!("Sitemap contains {} duplicate URL(s)",duplicates.len()),d)}});
-    let inventory = c.sitemap_inventory.as_deref();
-    let skipped = inventory
-        .and_then(|record| record["skippedSitemaps"].as_u64())
-        .unwrap_or(0);
-    let gaps = inventory
-        .and_then(|record| record["gaps"].as_array())
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let fallback = if c.sitemap_documents.is_empty() && c.sitemap_inventory.is_none() {
-        c.sitemap_content
-            .as_deref()
-            .filter(|content| !content.trim().is_empty())
-            .map(|content| {
-                json!({"url":"sitemap","bytes":content.len(),"isIndex":index,
-                "urlCount":crate::sitemap::parse_sitemap_entries(content).len(),
-                "sitemapCount":crate::sitemap::parse_sitemap_index(content).len()})
+                format!("www.{host}")
+            },
+        ];
+        let mut invalid = Examples::new();
+        c.locations()
+            .filter_map(|u| {
+                let p = Url::parse(&u).ok()?;
+                let h = p.host_str()?;
+                if acceptable.iter().any(|a| a == h) {
+                    None
+                } else {
+                    Some(json!({"url":u,"hostname":h}))
+                }
             })
-    } else {
-        None
-    };
-    let documents = if c.sitemap_documents.is_empty() {
-        fallback.as_slice()
-    } else {
-        c.sitemap_documents.as_slice()
-    };
-    let inventory_complete = !incomplete;
-    for id in ["crawl-sitemap-size-limit", "crawl-sitemap-url-limit"] {
-        let size = id.ends_with("size-limit");
-        if size {
-            if let Some(large) = gaps.iter().find(|gap| gap["kind"] == "too-large") {
-                o.push(fail(id, "The sitemap response exceeds the 50 MiB uncompressed limit", json!({
+            .for_each(|row| invalid.push(row));
+        o.push(if c.sitemap_content.is_none(){not_measured("crawl-sitemap-domain","Could not find sitemap to validate",json!({"checkedUrls":[smurl,rurl]}),"could-not-verify")}else if total==0 && incomplete {not_measured("crawl-sitemap-domain","Sitemap coverage is incomplete",json!({"sitemapUrl":smurl,"isSitemapIndex":index}),"could-not-verify")}else if total==0{warn("crawl-sitemap-domain",if index{"Sitemap index contains no sitemap URLs"}else{"Sitemap contains no page URLs"},json!({"sitemapUrl":smurl,"isSitemapIndex":index}))}else{let mut d=json!({"sitemapUrl":smurl,"isSitemapIndex":index,"totalUrls":total,"expectedHostnames":acceptable,"invalidCount":invalid.len(),"invalidDomainUrls":invalid.iter().take(10).collect::<Vec<_>>()});if invalid.is_empty() && incomplete {not_measured("crawl-sitemap-domain","Not all sitemap documents could be verified",d,"could-not-verify")}else if invalid.is_empty(){pass("crawl-sitemap-domain",format!("All {} sitemap URLs belong to the expected domain",total),d)}else{let pct=invalid.len() as f64/total as f64*100.;if pct>10.{d["impact"]=json!("Search engines will ignore URLs that do not match the sitemap domain");d["recommendation"]=json!("Remove cross-domain URLs from the sitemap or fix incorrect domain formatting");fail("crawl-sitemap-domain",format!("{} of {} sitemap URLs ({pct:.1}%) have incorrect domain",invalid.len(),total),d)}else{d["recommendation"]=json!("Review and remove cross-domain URLs from the sitemap");warn("crawl-sitemap-domain",format!("{} sitemap URL(s) have different domain than expected",invalid.len()),d)}}});
+        let (unique_count, duplicate_count, dup) = if let Some(rows) = &c.sitemap_rows {
+            rows.capture(rows.duplicates()).unwrap_or_default()
+        } else {
+            let mut seen = HashSet::new();
+            let mut duplicates = HashSet::new();
+            let mut dup = Vec::new();
+            for u in c.sitemap_urls.iter() {
+                let key = resource_key(u);
+                if !seen.insert(key.clone()) && duplicates.insert(key.clone()) && dup.len() < 5 {
+                    dup.push(key);
+                }
+            }
+            (seen.len(), duplicates.len(), dup)
+        };
+        o.push(if total==0{not_measured("crawl-sitemap-duplicate-urls","No sitemap URLs available to check",json!({"sitemapAvailable":false}),if c.sitemap_content.is_none()||incomplete{"could-not-verify"}else{"not-applicable"})}else{let mut d=json!({"totalUrls":total,"uniqueUrls":unique_count,"duplicateCount":duplicate_count,"duplicates":dup});if duplicate_count==0 && incomplete {not_measured("crawl-sitemap-duplicate-urls","Not all sitemap entries could be checked for duplication",d,"could-not-verify")}else if duplicate_count==0{pass("crawl-sitemap-duplicate-urls",format!("All {} sitemap URLs are unique",total),d)}else{d["impact"]=json!("Duplicate URLs waste crawl budget and may confuse crawl priority");d["recommendation"]=json!("Remove duplicate entries from the sitemap");warn("crawl-sitemap-duplicate-urls",format!("Sitemap contains {} duplicate URL(s)",duplicate_count),d)}});
+        let inventory = c.sitemap_inventory.as_deref();
+        let skipped = inventory
+            .and_then(|record| record["skippedSitemaps"].as_u64())
+            .unwrap_or(0);
+        let gaps = inventory
+            .and_then(|record| record["gaps"].as_array())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let fallback = if c.sitemap_documents.is_empty() && c.sitemap_inventory.is_none() {
+            c.sitemap_content
+                .as_deref()
+                .filter(|content| !content.trim().is_empty())
+                .map(|content| {
+                    json!({"url":"sitemap","bytes":content.len(),"isIndex":index,
+                "urlCount":crate::sitemap::sitemap_entries(content).count(),
+                "sitemapCount":crate::sitemap::sitemap_children(content).count()})
+                })
+        } else {
+            None
+        };
+        let documents = if c.sitemap_documents.is_empty() {
+            fallback.as_slice()
+        } else {
+            c.sitemap_documents.as_slice()
+        };
+        let inventory_complete = !incomplete;
+        for id in ["crawl-sitemap-size-limit", "crawl-sitemap-url-limit"] {
+            let size = id.ends_with("size-limit");
+            if size {
+                if let Some(large) = gaps.iter().find(|gap| gap["kind"] == "too-large") {
+                    o.push(fail(id, "The sitemap response exceeds the 50 MiB uncompressed limit", json!({
                     "largestSitemap":large["url"],"sizeBytesAtLeast":large["bytesAtLeast"],"maxSizeBytes":crate::sitemap::MAX_SITEMAP_BYTES,
                     "sitemapsChecked":c.sitemap_documents.len(),"skippedSitemaps":skipped,
                     "recommendation":"Split the sitemap into multiple smaller files using a sitemap index."
                 })));
-                continue;
+                    continue;
+                }
             }
-        }
-        let count = |document: &Value| {
-            if size {
-                document["bytes"].as_u64()
-            } else if document["isIndex"] == true {
-                document["sitemapCount"].as_u64()
-            } else {
-                document["urlCount"].as_u64()
-            }
-        };
-        let files = documents
-            .iter()
-            .filter_map(|file| count(file).map(|count| (file, count)))
-            .collect::<Vec<_>>();
-        let sitemaps_checked = files.len();
-        let Some((largest, n)) = files.into_iter().max_by_key(|(_, count)| *count) else {
-            o.push(not_measured(id,"No sitemap document measurement is available",json!({
+            let count = |document: &Value| {
+                if size {
+                    document["bytes"].as_u64()
+                } else if document["isIndex"] == true {
+                    document["sitemapCount"].as_u64()
+                } else {
+                    document["urlCount"].as_u64()
+                }
+            };
+            let files = documents
+                .iter()
+                .filter_map(|file| count(file).map(|count| (file, count)))
+                .collect::<Vec<_>>();
+            let sitemaps_checked = files.len();
+            let Some((largest, n)) = files.into_iter().max_by_key(|(_, count)| *count) else {
+                o.push(not_measured(id,"No sitemap document measurement is available",json!({
                 "sitemapsChecked":0,"skippedSitemaps":skipped,"sitemapAvailable":c.sitemap_content.is_some()
             }),if c.sitemap_content.is_none() && documents.is_empty() && sitemap_absent(gaps) {"not-applicable"} else {"could-not-verify"}));
-            continue;
-        };
-        let file = largest["url"].as_str().unwrap_or("sitemap");
-        let subject = if index || sitemaps_checked > 1 {
-            format!("Sitemap {file}")
-        } else {
-            "Sitemap".into()
-        };
-        let entry_type = if largest["isIndex"] == true {
-            "child sitemaps"
-        } else {
-            "URLs"
-        };
-        let max = if size { 52428800 } else { 50000 };
-        let threshold = if size { 41943040 } else { 40000 };
-        let mut d = if size {
-            json!({"sizeBytes":n,"largestSitemap":file,"sitemapsChecked":sitemaps_checked,"skippedSitemaps":skipped,"sizeFormatted":bytes_fmt(n),"maxSizeBytes":max,"maxSizeFormatted":bytes_fmt(max)})
-        } else {
-            json!({"urlCount":n,"largestUrlCount":n,"largestSitemap":file,"sitemapsChecked":sitemaps_checked,"skippedSitemaps":skipped,"maxAllowed":max,"warnThreshold":threshold})
-        };
-        d["inventoryComplete"] = json!(inventory_complete);
-        if !size && largest["isIndex"] == true {
-            d["entryKind"] = json!("sitemaps");
+                continue;
+            };
+            let file = largest["url"].as_str().unwrap_or("sitemap");
+            let subject = if index || sitemaps_checked > 1 {
+                format!("Sitemap {file}")
+            } else {
+                "Sitemap".into()
+            };
+            let entry_type = if largest["isIndex"] == true {
+                "child sitemaps"
+            } else {
+                "URLs"
+            };
+            let max = if size { 52428800 } else { 50000 };
+            let threshold = if size { 41943040 } else { 40000 };
+            let mut d = if size {
+                json!({"sizeBytes":n,"largestSitemap":file,"sitemapsChecked":sitemaps_checked,"skippedSitemaps":skipped,"sizeFormatted":bytes_fmt(n),"maxSizeBytes":max,"maxSizeFormatted":bytes_fmt(max)})
+            } else {
+                json!({"urlCount":n,"largestUrlCount":n,"largestSitemap":file,"sitemapsChecked":sitemaps_checked,"skippedSitemaps":skipped,"maxAllowed":max,"warnThreshold":threshold})
+            };
+            d["inventoryComplete"] = json!(inventory_complete);
+            if !size && largest["isIndex"] == true {
+                d["entryKind"] = json!("sitemaps");
+            }
+            let msg = if n > max {
+                if size {
+                    format!("{subject} is {}, exceeding the 50 MB limit", bytes_fmt(n))
+                } else {
+                    format!(
+                        "{subject} contains {} {entry_type}, exceeding the 50,000 limit",
+                        commas(n)
+                    )
+                }
+            } else if n > threshold {
+                if size {
+                    format!("{subject} is {}, approaching the 50 MB limit", bytes_fmt(n))
+                } else {
+                    format!(
+                        "{subject} contains {} {entry_type}, approaching the 50,000 limit",
+                        commas(n)
+                    )
+                }
+            } else if sitemaps_checked > 1 {
+                if size {
+                    format!(
+                        "Largest of {} sitemaps is {} (within 50 MB limit)",
+                        sitemaps_checked,
+                        bytes_fmt(n)
+                    )
+                } else {
+                    format!(
+                        "Largest of {} sitemaps lists {} {entry_type} (within 50,000 limit)",
+                        sitemaps_checked,
+                        commas(n)
+                    )
+                }
+            } else if size {
+                format!("{subject} size is {} (within 50 MB limit)", bytes_fmt(n))
+            } else {
+                format!(
+                    "{subject} contains {} {entry_type} (within 50,000 limit)",
+                    commas(n)
+                )
+            };
+            o.push(if n > max {
+                d["impact"] = json!(if size {
+                    "Search engines will reject sitemaps exceeding 50 MB uncompressed"
+                } else {
+                    "Search engines will reject sitemaps exceeding 50,000 URLs"
+                });
+                d["recommendation"] = json!(if size {
+                    "Split the sitemap into multiple smaller files using a sitemap index"
+                } else {
+                    "Split the sitemap into multiple files using a sitemap index"
+                });
+                fail(id, msg, d)
+            } else if n > threshold {
+                d["recommendation"] =
+                    json!("Consider splitting into multiple sitemaps before reaching the limit");
+                warn(id, msg, d)
+            } else if !inventory_complete {
+                not_measured(
+                    id,
+                    "Sitemap inventory was only partially observed",
+                    d,
+                    "could-not-verify",
+                )
+            } else {
+                pass(id, msg, d)
+            });
         }
-        let msg = if n > max {
-            if size {
-                format!("{subject} is {}, exceeding the 50 MB limit", bytes_fmt(n))
-            } else {
-                format!(
-                    "{subject} contains {} {entry_type}, exceeding the 50,000 limit",
-                    commas(n)
-                )
-            }
-        } else if n > threshold {
-            if size {
-                format!("{subject} is {}, approaching the 50 MB limit", bytes_fmt(n))
-            } else {
-                format!(
-                    "{subject} contains {} {entry_type}, approaching the 50,000 limit",
-                    commas(n)
-                )
-            }
-        } else if sitemaps_checked > 1 {
-            if size {
-                format!(
-                    "Largest of {} sitemaps is {} (within 50 MB limit)",
-                    sitemaps_checked,
-                    bytes_fmt(n)
-                )
-            } else {
-                format!(
-                    "Largest of {} sitemaps lists {} {entry_type} (within 50,000 limit)",
-                    sitemaps_checked,
-                    commas(n)
-                )
-            }
-        } else if size {
-            format!("{subject} size is {} (within 50 MB limit)", bytes_fmt(n))
+        shared
+    };
+    if let Some(rows) = &c.sitemap_rows {
+        let (origin, findings) = rows.validation.get_or_init(|| (c.url.origin(), build()));
+        if *origin == c.url.origin() {
+            o.extend(findings.iter().cloned());
         } else {
-            format!(
-                "{subject} contains {} {entry_type} (within 50,000 limit)",
-                commas(n)
-            )
-        };
-        o.push(if n > max {
-            d["impact"] = json!(if size {
-                "Search engines will reject sitemaps exceeding 50 MB uncompressed"
-            } else {
-                "Search engines will reject sitemaps exceeding 50,000 URLs"
-            });
-            d["recommendation"] = json!(if size {
-                "Split the sitemap into multiple smaller files using a sitemap index"
-            } else {
-                "Split the sitemap into multiple files using a sitemap index"
-            });
-            fail(id, msg, d)
-        } else if n > threshold {
-            d["recommendation"] =
-                json!("Consider splitting into multiple sitemaps before reaching the limit");
-            warn(id, msg, d)
-        } else if !inventory_complete {
-            not_measured(
-                id,
-                "Sitemap inventory was only partially observed",
-                d,
-                "could-not-verify",
-            )
-        } else {
-            pass(id, msg, d)
-        });
+            o.extend(build());
+        }
+    } else {
+        o.extend(build());
     }
     let ni = noindex(c);
     let in_sm = ni && sitemap_contains_page(c);
-    o.push(if !ni && (!(200..300).contains(&c.status) || c.html.trim().is_empty()) {not_measured("crawl-noindex-in-sitemap","No usable page response was available to verify noindex",Value::Null,"could-not-verify")}else if !ni{pass("crawl-noindex-in-sitemap","No noindex directive was observed",json!({"isNoindexed":false}))}else if in_sm{fail("crawl-noindex-in-sitemap","Page has noindex directive but is listed in sitemap (conflicting signals)",json!({"isNoindexed":true,"isInSitemap":true,"sitemapUrl":smurl,"isSitemapIndex":index,"impact":"Sitemaps indicate pages should be indexed; noindex contradicts this","recommendation":"Either remove the page from sitemap or remove the noindex directive"}))}else if c.sitemap_content.is_none()||incomplete{not_measured("crawl-noindex-in-sitemap","Page has noindex but could not verify sitemap status",json!({"isNoindexed":true,"sitemapChecked":false,"checkedUrls":[smurl,rurl]}),"could-not-verify")}else{pass("crawl-noindex-in-sitemap","Page has noindex and is not in sitemap (consistent)",json!({"isNoindexed":true,"isInSitemap":false,"sitemapUrl":smurl,"urlsChecked":urls.len()}))});
-    let entries = c.sitemap_entries.as_slice();
-    let mut dated = 0;
-    let mut invalid = Vec::new();
-    let mut future = Vec::new();
-    let mut days: Vec<(String, usize)> = Vec::new();
-    for e in entries {
-        if let Some(s) = e["lastmod"].as_str() {
-            dated += 1;
-            if let Some(d) = crate::sitemap::parse_lastmod(s) {
-                if d > c
-                    .now
-                    .and_then(chrono::DateTime::from_timestamp_millis)
-                    .unwrap_or_else(chrono::Utc::now)
-                    + chrono::Duration::days(1)
-                    && future.len() < 5
-                {
-                    future.push(format!("{} ({s})", e["loc"].as_str().unwrap_or("")));
+    o.push(if !ni && (!(200..300).contains(&c.status) || c.html.trim().is_empty()) {not_measured("crawl-noindex-in-sitemap","No usable page response was available to verify noindex",Value::Null,"could-not-verify")}else if !ni{pass("crawl-noindex-in-sitemap","No noindex directive was observed",json!({"isNoindexed":false}))}else if in_sm{fail("crawl-noindex-in-sitemap","Page has noindex directive but is listed in sitemap (conflicting signals)",json!({"isNoindexed":true,"isInSitemap":true,"sitemapUrl":smurl,"isSitemapIndex":index,"impact":"Sitemaps indicate pages should be indexed; noindex contradicts this","recommendation":"Either remove the page from sitemap or remove the noindex directive"}))}else if c.sitemap_content.is_none()||incomplete{not_measured("crawl-noindex-in-sitemap","Page has noindex but could not verify sitemap status",json!({"isNoindexed":true,"sitemapChecked":false,"checkedUrls":[smurl,rurl]}),"could-not-verify")}else{pass("crawl-noindex-in-sitemap","Page has noindex and is not in sitemap (consistent)",json!({"isNoindexed":true,"isInSitemap":false,"sitemapUrl":smurl,"urlsChecked":total}))});
+    let check_dates = || {
+        let mut shared = Vec::new();
+        let o = &mut shared;
+        let entry_count = c.entry_rows().map_or(c.sitemap_entries.len(), |r| r.len);
+        let mut dated = 0;
+        let mut invalid = Vec::new();
+        let mut future = Vec::new();
+        let mut days = HashMap::<String, (usize, usize)>::new();
+        for e in c.sitemap_items() {
+            if let Some(s) = e["lastmod"].as_str() {
+                dated += 1;
+                if let Some(d) = crate::sitemap::parse_lastmod(s) {
+                    if d > c
+                        .now
+                        .and_then(chrono::DateTime::from_timestamp_millis)
+                        .unwrap_or_else(chrono::Utc::now)
+                        + chrono::Duration::days(1)
+                        && future.len() < 5
+                    {
+                        future.push(format!("{} ({s})", e["loc"].as_str().unwrap_or("")));
+                    }
+                    if c.entry_rows().is_none() {
+                        let day = d.format("%Y-%m-%d").to_string();
+                        let ordinal = days.len();
+                        days.entry(day).or_insert((0, ordinal)).0 += 1;
+                    }
+                } else if invalid.len() < 5 {
+                    invalid.push(format!("{} ({s})", e["loc"].as_str().unwrap_or("")));
                 }
-                let day = d.format("%Y-%m-%d").to_string();
-                if let Some(entry) = days.iter_mut().find(|v| v.0 == day) {
-                    entry.1 += 1;
-                } else {
-                    days.push((day, 1));
-                }
-            } else if invalid.len() < 5 {
-                invalid.push(format!("{} ({s})", e["loc"].as_str().unwrap_or("")));
             }
         }
-    }
-    let common = days.iter().max_by_key(|d| d.1);
-    let mut d = json!({"entryCount":entries.len(),"withLastmod":dated,"invalidDates":invalid,"futureDates":future,"mostCommonDateCount":common.map(|d|d.1).unwrap_or(0)});
-    if let Some((day, _)) = common {
-        d["mostCommonDate"] = json!(day);
-    }
-    let id = "crawl-sitemap-lastmod";
-    o.push(if !invalid.is_empty() {
-        d["recommendation"] =
-            json!("Use a W3C date or date-time, with a timezone if a time is present.");
-        warn(id, format!("Invalid sitemap lastmod: {}", invalid[0]), d)
-    } else if !future.is_empty() {
-        warn(
-            id,
-            format!(
-                "{} sitemap entr(ies) declare a <lastmod> in the future: {}",
-                future.len(),
-                future[0]
-            ),
-            d,
-        )
-    } else if c.sitemap_content.is_none() || incomplete {
-        not_measured(
-            id,
-            "Sitemap coverage is incomplete for checking lastmod values",
-            d,
-            "could-not-verify",
-        )
-    } else if dated == 0 && !entries.is_empty() {
-        d["recommendation"] = json!("Add lastmod when it reflects genuine content changes.");
-        warn(
-            id,
-            format!(
-                "No sitemap entries declare optional lastmod values ({} URLs)",
-                entries.len()
-            ),
-            d,
-        )
+        let common = if let Some(rows) = c.entry_rows() {
+            rows.capture(rows.common_day()).flatten()
+        } else {
+            days.into_iter()
+                .max_by_key(|(_, entry)| *entry)
+                .map(|(day, (count, _))| (day, count))
+        };
+        let mut d = json!({"entryCount":entry_count,"withLastmod":dated,"invalidDates":invalid,"futureDates":future,"mostCommonDateCount":common.as_ref().map(|d|d.1).unwrap_or(0)});
+        if let Some((day, _)) = common {
+            d["mostCommonDate"] = json!(day);
+        }
+        let id = "crawl-sitemap-lastmod";
+        o.push(if !invalid.is_empty() {
+            d["recommendation"] =
+                json!("Use a W3C date or date-time, with a timezone if a time is present.");
+            warn(id, format!("Invalid sitemap lastmod: {}", invalid[0]), d)
+        } else if !future.is_empty() {
+            warn(
+                id,
+                format!(
+                    "{} sitemap entr(ies) declare a <lastmod> in the future: {}",
+                    future.len(),
+                    future[0]
+                ),
+                d,
+            )
+        } else if c.sitemap_content.is_none() || incomplete {
+            not_measured(
+                id,
+                "Sitemap coverage is incomplete for checking lastmod values",
+                d,
+                "could-not-verify",
+            )
+        } else if dated == 0 && entry_count != 0 {
+            d["recommendation"] = json!("Add lastmod when it reflects genuine content changes.");
+            warn(
+                id,
+                format!(
+                    "No sitemap entries declare optional lastmod values ({} URLs)",
+                    entry_count
+                ),
+                d,
+            )
+        } else {
+            pass(
+                id,
+                format!(
+                    "Checked sitemap lastmod dates ({dated}/{} URLs dated)",
+                    entry_count
+                ),
+                d,
+            )
+        });
+        shared
+    };
+    if let Some(rows) = c.entry_rows() {
+        let (when, findings) = rows.dates.get_or_init(|| (c.now, check_dates()));
+        if *when == c.now {
+            o.extend(findings.iter().cloned());
+        } else {
+            o.extend(check_dates());
+        }
     } else {
-        pass(
-            id,
-            format!(
-                "Checked sitemap lastmod dates ({dated}/{} URLs dated)",
-                entries.len()
-            ),
-            d,
-        )
-    });
+        o.extend(check_dates());
+    }
     let modified = c
         .select("script[type='application/ld+json']")
         .iter()
@@ -4111,13 +4177,18 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
             }
             find(&v)
         });
-    let lastmod = entries
-        .iter()
-        .find(|entry| {
+    let recorded;
+    let own = if let Some(rows) = c.entry_rows() {
+        recorded = rows.capture(rows.first(c.url.as_str())).flatten();
+        recorded.as_ref()
+    } else {
+        c.sitemap_entries.iter().find(|entry| {
             entry["loc"]
                 .as_str()
                 .is_some_and(|url| same_resource(url, c.url.as_str()))
         })
+    };
+    let lastmod = own
         .and_then(|entry| entry["lastmod"].as_str())
         .and_then(|date| {
             crate::sitemap::parse_lastmod(date)?;
@@ -4180,7 +4251,7 @@ fn crawled_anchor_urls(c: Option<&Context>, page: &Value, base: &Url) -> Vec<Url
 pub(crate) struct CrawlLinksCache {
     inventory: Weak<Vec<Value>>,
     links: OnceLock<Arc<CrawlLinks>>,
-    inbound: Mutex<HashMap<Option<String>, Arc<super::group3::InboundGraph>>>,
+    inbound: OnceLock<Arc<super::group3::InboundGraph>>,
     near_duplicates: Mutex<HashMap<String, Arc<super::group2::near_duplicates::RuleAnalysis>>>,
     sitemap_cross: OnceLock<SitemapCrossRows>,
     sitemap_urls: OnceLock<NormalizedSitemapUrls>,
@@ -4234,6 +4305,9 @@ struct NormalizedSitemapUrls {
 
 pub(crate) fn sitemap_contains_page(c: &Context) -> bool {
     let key = c.normalize_site_url(c.url.as_str());
+    if let Some(rows) = &c.sitemap_rows {
+        return rows.capture(rows.contains(&key)).unwrap_or(false);
+    }
     if let Some(cache) = c.crawl_links.as_ref().filter(|cache| cache.matches(c)) {
         let filters = &c.url_filter_options;
         let index = cache.sitemap_urls.get_or_init(|| NormalizedSitemapUrls {
@@ -4269,12 +4343,7 @@ impl CrawlLinksCache {
         if let Some(index) = self.international.get() {
             index.check()?;
         }
-        for graph in self
-            .inbound
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .values()
-        {
+        if let Some(graph) = self.inbound.get() {
             graph.check()?;
         }
         Ok(())
@@ -4283,7 +4352,7 @@ impl CrawlLinksCache {
         Self {
             inventory: Arc::downgrade(inventory),
             links: OnceLock::new(),
-            inbound: Mutex::default(),
+            inbound: OnceLock::default(),
             near_duplicates: Mutex::default(),
             sitemap_cross: OnceLock::default(),
             sitemap_urls: OnceLock::default(),
@@ -4297,13 +4366,10 @@ impl CrawlLinksCache {
     }
 
     pub(crate) fn inbound(&self, context: &Context) -> Arc<super::group3::InboundGraph> {
-        let host = context.url.host_str().map(str::to_owned);
+        // Each edge is classified against its own document host in InboundGraph.
         Arc::clone(
             self.inbound
-                .lock()
-                .unwrap_or_else(|error| error.into_inner())
-                .entry(host)
-                .or_insert_with(|| Arc::new(super::group3::InboundGraph::new(context))),
+                .get_or_init(|| Arc::new(super::group3::InboundGraph::new(context))),
         )
     }
 
@@ -4484,7 +4550,7 @@ fn sitemap_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
 
 fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
     let mut o = Vec::with_capacity(5);
-    let urls = c.sitemap_urls.as_slice();
+    let total = c.sitemap_count();
     let incomplete = sitemap_inventory_incomplete(c);
     let observed_sitemap_absence = c.sitemap_content.is_none()
         && c.sitemap_documents.is_empty()
@@ -4501,15 +4567,16 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
     let mut checked = 0;
     let mut missing = 0;
     let mut unknown_robots = 0;
-    let mut errors5 = Vec::new();
-    let mut errors4 = Vec::new();
-    let mut redirects = Vec::new();
-    let mut timed = Vec::new();
-    let mut canonicals = Vec::new();
-    let mut canonicals_unavailable = Vec::new();
-    let mut disallowed = Vec::new();
+    let mut errors5 = Examples::new();
+    let mut errors4 = Examples::new();
+    let mut redirects = Examples::new();
+    let mut timed = Examples::new();
+    let mut canonicals = Examples::new();
+    let mut canonicals_unavailable = Examples::new();
+    let mut disallowed = Examples::new();
     let mut seen = HashSet::new();
-    for u in urls.iter().filter(|url| seen.insert(resource_key(url))) {
+    let mut forbidden = 0;
+    let mut inspect = |u: &str| {
         let permission = Url::parse(u)
             .ok()
             .filter(|target| target.origin() == origin)
@@ -4520,32 +4587,43 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
                     .or_else(|| robots_absent.then_some(true))
             });
         match permission {
-            Some(false) => disallowed.push(u),
+            Some(false) => disallowed.push(u.to_owned()),
             None => unknown_robots += 1,
             _ => {}
         }
         let Some(p) = find_page(c, u) else {
             missing += 1;
-            canonicals_unavailable.push(u);
-            continue;
+            canonicals_unavailable.push(u.to_owned());
+            return;
         };
         let status = original_response_status(&p).filter(|status| *status > 0);
         checked += usize::from(status.is_some());
+        forbidden += usize::from(status == Some(403));
         match status {
             Some(s) if s >= 500 => errors5.push(json!({"url":u,"statusCode":s})),
             Some(s) if s >= 400 => errors4.push(json!({"url":u,"statusCode":s})),
             Some(s) if s >= 300 => redirects.push(json!({"url":u,"statusCode":s})),
-            None => timed.push(u),
+            None => timed.push(u.to_owned()),
             _ => {}
         }
         if !page_is_observed(c, &p) || status.is_some_and(|status| !(200..300).contains(&status)) {
-            canonicals_unavailable.push(u);
+            canonicals_unavailable.push(u.to_owned());
         } else if let Some(can) = page_can(c, &p) {
             if !same_resource(&can, u) {
                 canonicals.push(json!({"url":u,"canonical":can}));
             }
         }
-    }
+    };
+    let distinct = if let Some(rows) = &c.sitemap_rows {
+        rows.capture(rows.unique(inspect)).unwrap_or_default()
+    } else {
+        for url in c.sitemap_urls.iter() {
+            if seen.insert(resource_key(url)) {
+                inspect(url);
+            }
+        }
+        seen.len()
+    };
     for id in [
         "crawl-sitemap-non-200",
         "crawl-sitemap-non-canonical",
@@ -4553,8 +4631,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
         "crawl-sitemap-cross-duplicates",
     ] {
         if c.peer_count() == 0
-            && (urls.is_empty()
-                || matches!(id, "crawl-sitemap-non-200" | "crawl-sitemap-non-canonical"))
+            && (total == 0 || matches!(id, "crawl-sitemap-non-200" | "crawl-sitemap-non-canonical"))
         {
             o.push(not_measured(
                 id,
@@ -4564,7 +4641,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
             ));
             continue;
         }
-        if urls.is_empty() {
+        if total == 0 {
             o.push(not_measured(
                 id,
                 "No sitemap URLs available to check",
@@ -4581,7 +4658,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
             continue;
         }
         let mut d =
-            json!({"sitemapUrlCount":seen.len(),"checkedCount":checked,"notCrawledCount":missing});
+            json!({"sitemapUrlCount":distinct,"checkedCount":checked,"notCrawledCount":missing});
         if incomplete {
             d["inventoryComplete"] = json!(false);
         }
@@ -4589,15 +4666,15 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
             "crawl-sitemap-non-200" => {
                 d["serverErrorCount"] = json!(errors5.len());
                 d["clientErrorCount"] = json!(errors4.len());
-                d["forbiddenCount"] = json!(errors4.iter().filter(|p| p["statusCode"] == 403).count());
+                d["forbiddenCount"] = json!(forbidden);
                 d["redirectCount"] = json!(redirects.len());
                 d["timedOutCount"] = json!(timed.len());
                 d["serverErrors"] = json!(errors5.iter().take(10).collect::<Vec<_>>());
                 d["clientErrors"] = json!(errors4.iter().take(10).collect::<Vec<_>>());
                 d["redirects"] = json!(redirects.iter().take(10).collect::<Vec<_>>());
                 d["timedOutUrls"] = json!(timed.iter().take(10).collect::<Vec<_>>());
-                let http_summary = |rows: &[Value], label: &str| {
-                    let example = &rows[0];
+                let http_summary = |rows: &Examples<Value>, label: &str| {
+                    let example = &rows.items[0];
                     format!("{} {label} (e.g. {} returned HTTP {})", rows.len(),
                         example["url"].as_str().unwrap_or_default(),
                         example["statusCode"])
@@ -4645,10 +4722,10 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
                 } else if unknown_robots > 0 || incomplete {
                     not_measured(id, "Robots policy was not verified across the complete sitemap inventory", d, "could-not-verify")
                 } else {
-                    pass(id, format!("No sitemap URLs are disallowed by the observed robots policy ({} checked)", seen.len()), d)
+                    pass(id, format!("No sitemap URLs are disallowed by the observed robots policy ({} checked)", distinct), d)
                 }
             }
-            _ => sitemap_cross_duplicates(c, incomplete, &seen),
+            _ => sitemap_cross_duplicates(c, incomplete, &seen,distinct),
         });
     }
     let id = "crawl-sitemap-orphan-urls";
@@ -4661,7 +4738,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
         ));
         return o;
     }
-    if seen.is_empty() {
+    if distinct == 0 {
         o.push(not_measured(
             id,
             "No sitemap URLs are available for comparing observed inbound links",
@@ -4685,13 +4762,13 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
     let reached = links.targets + usize::from(entry.as_deref().is_some_and(|key| !linked(key)));
     let mut seen_orphans = HashSet::new();
     let mut eligible = 0;
-    let mut orphans = Vec::new();
+    let mut orphans = Examples::new();
     let mut unknown = 0;
     let mut unverified = Vec::new();
-    for url in urls {
+    let mut assess = |url: &str| {
         let key = resource_key(url);
-        if entry.as_ref() == Some(&key) || !seen_orphans.insert(key.clone()) {
-            continue;
+        if entry.as_ref() == Some(&key) {
+            return;
         }
         let eligibility = find_page(c, url).map(|page| orphan_ineligibility(c, &page));
         match eligibility {
@@ -4708,8 +4785,17 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
                 }
             }
         }
+    };
+    if let Some(rows) = &c.sitemap_rows {
+        rows.capture(rows.unique(assess));
+    } else {
+        for url in c.sitemap_urls.iter() {
+            if seen_orphans.insert(resource_key(url)) {
+                assess(url);
+            }
+        }
     }
-    let mut d = json!({"crawledUrlCount":reached,"sitemapUrlCount":seen.len(),"orphanCount":orphans.len(),
+    let mut d = json!({"crawledUrlCount":reached,"sitemapUrlCount":distinct,"orphanCount":orphans.len(),
         "orphanUrls":orphans.iter().take(10).collect::<Vec<_>>(),"unverifiedUrlCount":unknown,
         "unverifiedUrls":unverified,"crawlGraphComplete":!graph_incomplete,"inventoryComplete":!incomplete});
     o.push(if !orphans.is_empty() {
@@ -4725,57 +4811,68 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
     o
 }
 
-fn sitemap_cross_duplicates(c: &Context, incomplete: bool, listed: &HashSet<String>) -> Value {
+fn sitemap_cross_duplicates(
+    c: &Context,
+    incomplete: bool,
+    listed: &HashSet<String>,
+    distinct: usize,
+) -> Value {
     let id = "crawl-sitemap-cross-duplicates";
-    let recorded = c
-        .sitemap_inventory
-        .as_deref()
-        .and_then(|inventory| inventory["urlSources"].as_object());
-    let mut sources = std::collections::BTreeMap::<String, Vec<&str>>::new();
-    let mut track = |url: &str, source| {
-        let key = resource_key(url);
-        if !listed.contains(&key) {
-            return;
-        }
-        let documents = sources.entry(key).or_default();
-        if !documents.contains(&source) {
-            documents.push(source);
-        }
-    };
-    if let Some(recorded) = recorded {
-        for (url, values) in recorded {
-            for source in values
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-            {
-                track(url, source);
-            }
-        }
+    let (tracked, count, examples) = if let Some(rows) = &c.sitemap_rows {
+        rows.capture(rows.sources()).unwrap_or_default()
     } else {
-        for entry in c.sitemap_entries.iter() {
-            if let (Some(url), Some(source)) = (entry["loc"].as_str(), entry["source"].as_str()) {
-                track(url, source);
+        let recorded = c
+            .sitemap_inventory
+            .as_deref()
+            .and_then(|inventory| inventory["urlSources"].as_object());
+        let mut sources = std::collections::BTreeMap::<String, Vec<&str>>::new();
+        let mut track = |url: &str, source| {
+            let key = resource_key(url);
+            if !listed.contains(&key) {
+                return;
+            }
+            let documents = sources.entry(key).or_default();
+            if !documents.contains(&source) {
+                documents.push(source);
+            }
+        };
+        if let Some(recorded) = recorded {
+            for (url, values) in recorded {
+                for source in values
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    track(url, source);
+                }
+            }
+        } else {
+            for entry in c.sitemap_entries.iter() {
+                if let (Some(url), Some(source)) = (entry["loc"].as_str(), entry["source"].as_str())
+                {
+                    track(url, source);
+                }
             }
         }
-    }
-    if recorded.is_none() && sources.is_empty() {
-        return not_measured(
+        if recorded.is_none() && sources.is_empty() {
+            return not_measured(
             id,
             "Which sitemap documents declared each URL was not recorded, so cross-sitemap duplication cannot be checked",
             Value::Null,
             "could-not-verify",
         );
-    }
-    let mut duplicates = sources.iter().filter(|(_, s)| s.len() > 1);
-    let examples = duplicates
-        .by_ref()
-        .take(10)
-        .map(|(url, s)| json!({"url":url,"sitemaps":s}))
-        .collect::<Vec<_>>();
-    let count = examples.len() + duplicates.count();
-    let mut d = json!({"sitemapUrlCount":c.sitemap_urls.len(),"trackedUrlCount":sources.len(),
+        }
+        let mut duplicates = sources.iter().filter(|(_, s)| s.len() > 1);
+        let examples = duplicates
+            .by_ref()
+            .take(10)
+            .map(|(url, s)| json!({"url":url,"sitemaps":s}))
+            .collect::<Vec<_>>();
+        let count = examples.len() + duplicates.count();
+        (sources.len(), count, examples)
+    };
+    let mut d = json!({"sitemapUrlCount":c.sitemap_count(),"trackedUrlCount":tracked,
         "duplicateCount":count,"duplicateUrls":examples});
     if count > 0 {
         d["impact"] = json!("Overlapping sitemap declarations are harmless to crawlers but usually signal unclear sitemap ownership.");
@@ -4786,8 +4883,8 @@ fn sitemap_cross_duplicates(c: &Context, incomplete: bool, listed: &HashSet<Stri
             format!("{count} URL(s) are declared in more than one sitemap document"),
             d,
         )
-    } else if incomplete || sources.len() < listed.len() {
-        d["uncheckedUrlCount"] = json!(listed.len() - sources.len());
+    } else if incomplete || tracked < distinct {
+        d["uncheckedUrlCount"] = json!(distinct - tracked);
         not_measured(
             id,
             "Not all sitemap source documents could be checked for duplication",
@@ -4799,7 +4896,7 @@ fn sitemap_cross_duplicates(c: &Context, incomplete: bool, listed: &HashSet<Stri
             id,
             format!(
                 "No URL is declared by more than one sitemap document ({} URLs tracked)",
-                sources.len()
+                tracked
             ),
             d,
         )
@@ -4807,7 +4904,6 @@ fn sitemap_cross_duplicates(c: &Context, incomplete: bool, listed: &HashSet<Stri
 }
 
 fn sitemap_page_membership(c: &Context, o: &mut Vec<Value>) {
-    let urls = c.sitemap_urls.as_slice();
     let id = "crawl-indexable-not-in-sitemap";
     let incomplete = sitemap_inventory_incomplete(c);
     let gaps = c
@@ -4830,7 +4926,7 @@ fn sitemap_page_membership(c: &Context, o: &mut Vec<Value>) {
             if incomplete { json!({"inventoryComplete":false}) } else { Value::Null })
     } else if incomplete {
         not_measured(id, format!("The sitemap could not be read in full ({why})"), Value::Null, "could-not-verify")
-    } else if urls.is_empty() {
+    } else if c.sitemap_count()==0 {
         not_measured(id, "No sitemap was found (technical-sitemap-exists reports it)", Value::Null, "not-applicable")
     } else {
         warn(id, "An indexable page is missing from the sitemap", json!({"url":c.url.as_str(),"recommendation":"Add the page to the XML sitemap if intended for indexing."}))
@@ -4883,7 +4979,7 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
                 let blocked = if check_robots {
                     target_robots_permission(c, target).map(|allowed| !allowed)
                 } else {
-                    find_page(c, target).filter(|page| page_response_is_observed(page))
+                    find_page(c, target).filter(page_response_is_observed)
                         .and_then(|page| observed_peer_noindex(c, &page))
                 };
                 match blocked {
@@ -4969,7 +5065,7 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
                 target_robots_permission(c, u).map(|allowed| !allowed)
             } else {
                 find_page(c, u)
-                    .filter(|page| page_response_is_observed(page))
+                    .filter(page_response_is_observed)
                     .and_then(|page| {
                         if id.ends_with("noindex") {
                             observed_peer_noindex(c, &page)
@@ -5254,43 +5350,38 @@ fn canonical_forms_site(c: &Context) -> Value {
             "needs-crawl",
         );
     }
-    let forms: Vec<_> = c
+    let mut count = 0usize;
+    let mut protocols = Vec::new();
+    let mut hosts = Vec::new();
+    let mut seen_hosts = HashSet::new();
+    let (mut www, mut apex, mut slash, mut noslash) = (false, false, false, false);
+    for u in c
         .peer_rows()
         .filter_map(|page| page_can(c, &page))
         .filter_map(|s| Url::parse(&s).ok())
-        .collect();
-    if forms.len() < 2 {
+    {
+        count += 1;
+        let protocol = format!("{}:", u.scheme());
+        if !protocols.contains(&protocol) {
+            protocols.push(protocol);
+        }
+        let host = u.host_str().unwrap_or("");
+        let key = host.strip_prefix("www.").unwrap_or(host);
+        if seen_hosts.insert(key.to_owned()) {
+            hosts.push(key.to_owned());
+        }
+        www |= host.starts_with("www.");
+        apex |= u.host_str().is_some() && !host.starts_with("www.");
+        slash |= u.path().len() > 1 && u.path().ends_with('/');
+        noslash |= u.path() != "/" && !u.path().ends_with('/');
+    }
+    if count < 2 {
         return pass(
             id,
             "Fewer than two canonicals to compare",
-            json!({"canonicals":forms.len()}),
+            json!({"canonicals":count}),
         );
     }
-    let protocols = unique(forms.iter().map(|u| format!("{}:", u.scheme())).collect());
-    let hosts = unique(
-        forms
-            .iter()
-            .map(|u| {
-                u.host_str()
-                    .unwrap_or("")
-                    .strip_prefix("www.")
-                    .unwrap_or(u.host_str().unwrap_or(""))
-                    .to_string()
-            })
-            .collect(),
-    );
-    let www = forms
-        .iter()
-        .any(|u| u.host_str().is_some_and(|h| h.starts_with("www.")));
-    let apex = forms
-        .iter()
-        .any(|u| u.host_str().is_some_and(|h| !h.starts_with("www.")));
-    let slash = forms
-        .iter()
-        .any(|u| u.path().len() > 1 && u.path().ends_with('/'));
-    let noslash = forms
-        .iter()
-        .any(|u| u.path() != "/" && !u.path().ends_with('/'));
     let mut issues: Vec<String> = Vec::new();
     if protocols.len() > 1 {
         issues.push(format!("schemes {}", protocols.join(" and ")));
@@ -5308,13 +5399,13 @@ fn canonical_forms_site(c: &Context) -> Value {
         pass(
             id,
             "Canonicals use one host, scheme, and slash form",
-            json!({"canonicals":forms.len()}),
+            json!({"canonicals":count}),
         )
     } else {
         warn(
             id,
             format!("Canonicals disagree on {}", issues.join("; ")),
-            json!({"canonicals":forms.len(),"issues":issues,"recommendation":"Pick one canonical form — https, one host, and one trailing-slash rule — and use it on every page."}),
+            json!({"canonicals":count,"issues":issues,"recommendation":"Pick one canonical form — https, one host, and one trailing-slash rule — and use it on every page."}),
         )
     }
 }
