@@ -248,7 +248,17 @@ impl serde::Serialize for Rows {
 }
 
 impl crate::context::Context {
-    pub(crate) fn sitemap_count(&self) -> usize {
+    /// Visit each recorded location, including duplicates, in source order.
+    pub fn visit_sitemap_locations(&self, mut visit: impl FnMut(&str) -> Result<()>) -> Result<()> {
+        if let Some(rows) = &self.sitemap_rows {
+            return rows.visit(visit);
+        }
+        for url in self.sitemap_urls.iter() {
+            visit(url)?;
+        }
+        Ok(())
+    }
+    pub fn sitemap_count(&self) -> usize {
         self.sitemap_rows
             .as_ref()
             .map_or(self.sitemap_urls.len(), |r| r.len)

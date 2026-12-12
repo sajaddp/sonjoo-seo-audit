@@ -498,7 +498,15 @@ impl StoredCrawl {
     }
 
     pub fn page_count(&self) -> usize {
-        self.collected.pages.len()
+        self.collected.page_count()
+    }
+
+    pub fn page_at(&self, ordinal: usize) -> Result<crate::context::Context> {
+        self.collected.page_at(ordinal)
+    }
+
+    pub fn visit_records(&self, visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+        self.collected.visit_records(visit)
     }
 
     pub fn analyze(

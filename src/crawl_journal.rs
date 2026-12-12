@@ -296,7 +296,7 @@ impl CrawlJournal {
     }
 
     /// Visit completed records in commit order without reading their page data.
-    pub(crate) fn visit_records(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+    pub fn visit_records(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
         let mut statement = self
             .db
             .prepare("SELECT record FROM completed ORDER BY rowid")?;
@@ -308,7 +308,7 @@ impl CrawlJournal {
     }
 
     /// Decode one stored page at a time in the historical checkpoint order.
-    pub(crate) fn visit_pages(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+    pub fn visit_pages(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
         let mut statement = self
             .db
             .prepare("SELECT page FROM completed WHERE page IS NOT NULL ORDER BY rowid")?;
@@ -361,10 +361,7 @@ impl CrawlJournal {
     }
 
     /// Resume retries at the front and preserve FIFO order for other discoveries.
-    pub(crate) fn visit_frontier(
-        &self,
-        mut visit: impl FnMut(&str, usize) -> Result<()>,
-    ) -> Result<()> {
+    pub fn visit_frontier(&self, mut visit: impl FnMut(&str, usize) -> Result<()>) -> Result<()> {
         let mut statement = self
             .db
             .prepare("SELECT f.url,f.depth FROM crawl_retries r JOIN frontier f USING(url) ORDER BY r.rowid DESC")?;
@@ -581,6 +578,56 @@ fn open_private(path: &Path, create_new: bool) -> Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sitemap_checkpoint_is_atomic_and_retains_duplicate_sources() -> Result<()> {
+        use crate::sitemap::Rows;
+        let dir = tempfile::tempdir()?;
+        let journal = CrawlJournal::create(Some(dir.path()), &AuditOptions::default(), &json!({}))?;
+        let id = journal.id().to_owned();
+        let mut rows = Rows::new()?;
+        let loc = "https://example.test/کتاب";
+        for source in ["a", "a", "b"] {
+            rows.append(
+                loc,
+                &json!({"loc":loc,"lastmod":"2026-01-01"}),
+                Some(source),
+            )?;
+        }
+        let filter = crate::url_filter::UrlFilter::new(Default::default())?;
+        let prior = Rows::new()?;
+        prior.remember("old", "https://example.test/old")?;
+        let mut map = SitemapResult {
+            content: Some("original".into()),
+            rows: Some(std::sync::Arc::new(rows)),
+            ..Default::default()
+        };
+        journal.save_sitemap_discovery(&map, &prior)?;
+        journal.db.execute_batch("CREATE TEMP TRIGGER no_space BEFORE INSERT ON sitemap_items BEGIN SELECT raise(ABORT,'disk full'); END;")?;
+        map.content = Some("replacement".into());
+        assert!(journal.save_sitemap_discovery(&map, &prior).is_err());
+        drop(journal);
+        let journal = CrawlJournal::resume(Some(dir.path()), &id)?;
+        let recovered = Rows::new()?;
+        let map = journal.sitemap_discovery(&filter, &recovered)?.unwrap();
+        let rows = map.rows.unwrap();
+        assert_eq!(map.content.as_deref(), Some("original"));
+        assert_eq!(rows.len, 3);
+        assert_eq!(rows.item(2)?.1.as_deref(), Some("b"));
+        assert_eq!(rows.sources()?.2[0]["sitemaps"], json!(["a", "b"]));
+        assert_eq!(rows.duplicates()?.1, 1);
+        let mut history = Vec::new();
+        recovered.history(|url| {
+            history.push(url.to_string());
+            Ok(())
+        })?;
+        assert_eq!(history, ["https://example.test/old"]);
+        journal
+            .db
+            .execute("DELETE FROM sitemap_items WHERE rowid=1", [])?;
+        assert!(journal.sitemap_discovery(&filter, &Rows::new()?).is_err());
+        Ok(())
+    }
 
     #[test]
     fn ready_index_updates_frontier_with_atomic_completion() {
