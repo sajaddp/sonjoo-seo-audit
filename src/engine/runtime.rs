@@ -668,17 +668,17 @@ fn analyze_contexts_with_rows(
     let list_mode = !opts.seed_urls.is_empty();
     let mut excluded_pages = AnalysisPages::Memory(Vec::new());
     if list_mode {
-        let mut reasons = HashMap::new();
         excluded_pages = pages.extract_if(|page| {
             let reason = if (200..300).contains(&page.status) {
                 unauditable_reason(page.url.as_str(), page.header("content-type"), &page.html)
             } else {
                 Some(format!("The page returned HTTP {}.", page.status))
             };
-            reason.is_some_and(|reason| {
-                reasons.insert(page.url.as_str().to_owned(), reason);
-                true
-            })
+            if let Some(reason) = reason {
+                page_records.mark_error(page.url.as_str(), &reason)?;
+                return Ok(true);
+            }
+            Ok(false)
         })?;
         if pages.is_empty() {
             bail!(
@@ -686,9 +686,6 @@ fn analyze_contexts_with_rows(
             );
         }
         failures += excluded_pages.len();
-        for (url, reason) in reasons {
-            page_records.mark_error(&url, &reason)?;
-        }
     }
     page_records.register_pages(&pages, true)?;
     page_records.register_pages(&excluded_pages, false)?;
@@ -744,26 +741,26 @@ fn analyze_contexts_with_rows(
     }
     let stored_analysis = config["_runtime"]["storedAnalysis"] == true;
     if opts.crawl && !stored_analysis {
-        let mut canonical_targets = HashSet::new();
-        let mut sitemap_targets = HashSet::new();
         let mut seen_inventories = HashSet::new();
         let mut missing_url = false;
         let mut site = Vec::with_capacity(pages.len().max(page_records.len()));
         let rendered_discovery = crawl_report["discovery"]["javascript"]["enabled"] == true;
         let sitemap_discovery = crawl_report["discovery"]["sitemap"]["enabled"] == true;
         for index in 0..pages.len() {
-            let ordinal = pages.ordinal(index);
+            let ordinal = pages.ordinal(index)?;
             let stored = page_records.record(&pages.url(index)?)?;
             let record = stored.as_ref();
-            let row = pages.with_context(index, |page| {
+            let row = pages.with_context(index, |page| -> Result<_> {
                 if let Some(target) = page
                     .attr("link[rel=canonical]", "href")
                     .and_then(|href| page.document_url().join(&href).ok())
                 {
-                    canonical_targets.insert(String::from(target));
+                    page_records.set("canonicalTarget", target.as_str(), &Value::Bool(true))?;
                 }
                 if Arc::strong_count(&page.sitemap_urls)==1 || seen_inventories.insert(Arc::as_ptr(&page.sitemap_urls)) {
-                    sitemap_targets.extend(page.sitemap_urls.iter().cloned());
+                    for url in page.sitemap_urls.iter() {
+                        page_records.set("sitemapTarget", url, &Value::Bool(true))?;
+                    }
                 }
                 let sources = record
                     .and_then(|row| row["discoverySources"].as_array())
@@ -784,8 +781,8 @@ fn analyze_contexts_with_rows(
                 if index == 0 && sitemap_discovery {
                     row["sitemapDiscovery"] = json!(true);
                 }
-                row
-            })?;
+                Ok(row)
+            })??;
             site.push(row);
         }
         for (index, row) in site.iter_mut().enumerate() {
@@ -793,10 +790,14 @@ fn analyze_contexts_with_rows(
                 .as_array_mut()
                 .expect("inventory sources are arrays");
             let url = pages.url(index)?;
-            if canonical_targets.contains(&url) && !sources.iter().any(|v| v == "canonical") {
+            if page_records.get("canonicalTarget", &url)? == true
+                && !sources.iter().any(|v| v == "canonical")
+            {
                 sources.push(json!("canonical"));
             }
-            if sitemap_targets.contains(&url) && !sources.iter().any(|v| v == "sitemap") {
+            if page_records.get("sitemapTarget", &url)? == true
+                && !sources.iter().any(|v| v == "sitemap")
+            {
                 sources.push(json!("sitemap"));
             }
         }

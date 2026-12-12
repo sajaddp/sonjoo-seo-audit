@@ -37,7 +37,7 @@ pub(crate) struct SpoolPage {
     pub(crate) collect_tls: bool,
     body: Record,
     evidence: Record,
-    response_time_ms: f64,
+    response_time_bits: u64,
     redirect_chain: Vec<Value>,
     robots_txt: Option<Arc<str>>,
     robots_response_status: Option<u16>,
@@ -58,7 +58,7 @@ impl SpoolPage {
     /// The fields Explorer reads from the snapshot of a fresh crawl.
     pub(crate) fn snapshot_observation(&self) -> Value {
         let mut row = json!({
-            "url": self.url, "loadTime": self.response_time_ms, "headers": {}
+            "url": self.url, "loadTime": f64::from_bits(self.response_time_bits), "headers": {}
         });
         if self.redirect_chain.len() > 1 {
             row["redirectChain"] = json!(self.redirect_chain);
@@ -295,7 +295,7 @@ impl PageSpool {
             collect_tls: context.collect_tls,
             body,
             evidence,
-            response_time_ms: context.response_time_ms,
+            response_time_bits: context.response_time_ms.to_bits(),
             redirect_chain: context.redirect_chain,
             robots_txt: context.robots_txt.map(Arc::from),
             robots_response_status: context.robots_response_status,
@@ -339,7 +339,7 @@ impl PageSpool {
                 bytes: Vec::new(),
                 headers: evidence.headers,
                 status: page.status,
-                response_time_ms: page.response_time_ms,
+                response_time_ms: f64::from_bits(page.response_time_bits),
                 redirect_chain: page.redirect_chain.clone(),
             },
             self.fetcher.clone().context("Missing capture transport")?,
@@ -474,9 +474,49 @@ pub(super) enum AnalysisPages {
     Disk(Box<DiskPages>),
 }
 
+// List-mode filtering preserves capture order in both partitions. Each
+// position maps to one fixed-width ordinal in an anonymous temporary file.
+struct Positions {
+    file: Mutex<File>,
+    len: usize,
+}
+
+impl Positions {
+    fn new() -> Result<Self> {
+        Ok(Self {
+            file: Mutex::new(tempfile::tempfile()?),
+            len: 0,
+        })
+    }
+
+    fn push(&mut self, ordinal: usize) -> Result<()> {
+        self.file
+            .get_mut()
+            .map_err(|_| anyhow!("Capture order lock failed"))?
+            .write_all(&u64::try_from(ordinal)?.to_le_bytes())?;
+        self.len += 1;
+        Ok(())
+    }
+
+    fn get(&self, index: usize) -> Result<usize> {
+        ensure!(index < self.len, "Missing capture position");
+        let offset = u64::try_from(index)?
+            .checked_mul(8)
+            .context("Capture position overflow")?;
+        let mut file = self
+            .file
+            .lock()
+            .map_err(|_| anyhow!("Capture order lock failed"))?;
+        file.seek(SeekFrom::Start(offset))?;
+        let mut bytes = [0; 8];
+        file.read_exact(&mut bytes)?;
+        Ok(usize::try_from(u64::from_le_bytes(bytes))?)
+    }
+}
+
 pub(super) struct DiskPages {
     spool: Arc<PageSpool>,
-    positions: Option<Vec<usize>>,
+    positions: Option<Positions>,
     fetcher: Option<Fetcher>,
     rule_options: Value,
     site_cache: Arc<Mutex<HashMap<String, Value>>>,
@@ -491,7 +531,7 @@ struct PeerInventory {
 }
 
 impl DiskPages {
-    fn new(spool: Arc<PageSpool>, positions: Option<Vec<usize>>) -> Self {
+    fn new(spool: Arc<PageSpool>, positions: Option<Positions>) -> Self {
         Self {
             spool,
             positions,
@@ -506,17 +546,17 @@ impl DiskPages {
     fn len(&self) -> usize {
         self.positions
             .as_ref()
-            .map_or_else(|| self.spool.len(), Vec::len)
+            .map_or_else(|| self.spool.len(), |positions| positions.len)
     }
 
-    fn ordinal(&self, index: usize) -> usize {
+    fn ordinal(&self, index: usize) -> Result<usize> {
         self.positions
             .as_ref()
-            .map_or(index, |positions| positions[index])
+            .map_or(Ok(index), |positions| positions.get(index))
     }
 
     fn read(&self, index: usize) -> Result<Context> {
-        let ordinal = self.ordinal(index);
+        let ordinal = self.ordinal(index)?;
         let mut page = self.spool.read(ordinal)?;
         if let Some(fetcher) = self.fetcher.as_ref() {
             page.fetcher = fetcher.clone();
@@ -543,21 +583,29 @@ impl AnalysisPages {
 
     pub(super) fn extract_if(
         &mut self,
-        mut excluded: impl FnMut(&Context) -> bool,
+        mut excluded: impl FnMut(&Context) -> Result<bool>,
     ) -> Result<Self> {
         match self {
-            Self::Memory(pages) => Ok(Self::Memory(
-                pages.extract_if(.., |page| excluded(page)).collect(),
-            )),
-            Self::Disk(pages) => {
-                let mut retained = Vec::new();
+            Self::Memory(pages) => {
                 let mut rejected = Vec::new();
-                for index in 0..pages.len() {
-                    let ordinal = pages.ordinal(index);
-                    if excluded(&pages.spool.read(ordinal)?) {
-                        rejected.push(ordinal);
+                for page in std::mem::take(pages) {
+                    if excluded(&page)? {
+                        rejected.push(page);
                     } else {
-                        retained.push(ordinal);
+                        pages.push(page);
+                    }
+                }
+                Ok(Self::Memory(rejected))
+            }
+            Self::Disk(pages) => {
+                let mut retained = Positions::new()?;
+                let mut rejected = Positions::new()?;
+                for index in 0..pages.len() {
+                    let ordinal = pages.ordinal(index)?;
+                    if excluded(&pages.spool.read(ordinal)?)? {
+                        rejected.push(ordinal)?;
+                    } else {
+                        retained.push(ordinal)?;
                     }
                 }
                 pages.positions = Some(retained);
@@ -615,10 +663,10 @@ impl AnalysisPages {
         }
     }
 
-    pub(super) fn ordinal(&self, index: usize) -> Option<usize> {
+    pub(super) fn ordinal(&self, index: usize) -> Result<Option<usize>> {
         match self {
-            Self::Memory(_) => None,
-            Self::Disk(pages) => Some(pages.ordinal(index)),
+            Self::Memory(_) => Ok(None),
+            Self::Disk(pages) => pages.ordinal(index).map(Some),
         }
     }
 
@@ -662,7 +710,7 @@ impl ContextAccess for AnalysisPages {
     fn url(&self, index: usize) -> Result<String> {
         match self {
             Self::Memory(pages) => Ok(pages[index].url.to_string()),
-            Self::Disk(pages) => pages.spool.url(pages.ordinal(index)),
+            Self::Disk(pages) => pages.spool.url(pages.ordinal(index)?),
         }
     }
 
@@ -688,6 +736,32 @@ impl ContextAccess for AnalysisPages {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn filtered_pages_preserve_capture_ordinals_and_fail_on_missing_positions() -> Result<()> {
+        let mut spool = PageSpool::new()?;
+        for i in 0..8 {
+            spool.append(Context::from_html(
+                &format!("https://example.test/{i}"),
+                "hello",
+            ))?;
+        }
+        let mut kept = AnalysisPages::from_spool(spool);
+        let excluded =
+            kept.extract_if(|page| Ok(page.url.path()[1..].parse::<usize>()? % 3 == 1))?;
+        for (partition, expected) in [(&kept, &[0, 2, 3, 5, 6][..]), (&excluded, &[1, 4, 7][..])] {
+            assert_eq!(partition.len(), expected.len());
+            for (index, &ordinal) in expected.iter().enumerate().rev() {
+                assert_eq!(partition.ordinal(index)?, Some(ordinal));
+                assert_eq!(
+                    partition.url(index)?,
+                    format!("https://example.test/{ordinal}")
+                );
+            }
+            assert!(partition.ordinal(expected.len()).is_err());
+        }
+        Ok(())
+    }
 
     #[test]
     fn captured_page_preserves_render_evidence_and_body_identity() {
