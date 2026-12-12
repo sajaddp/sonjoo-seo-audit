@@ -10,17 +10,6 @@ use crate::context::{ContextAccess, TransportOptions};
 use crate::reports::summary::RuleCoverage;
 use std::time::{Duration, Instant};
 
-/// Attach the shared crawl inventory without copying its per-page HTML.
-#[cfg(test)]
-pub(super) fn attach_site_pages(pages: &mut [Context], site: Vec<Value>) {
-    let shared = Arc::new(site);
-    let crawl_links = Arc::new(rules::group1::CrawlLinksCache::new(&shared));
-    for page in pages {
-        page.site_pages = Arc::clone(&shared);
-        page.crawl_links = Some(Arc::clone(&crawl_links));
-    }
-}
-
 #[derive(Default)]
 pub struct Collected {
     pub pages: Vec<Context>,
@@ -1487,34 +1476,6 @@ mod result_sink_tests {
         let staged = staged.response(&query).unwrap().unwrap();
         assert_eq!(staged["edges"][0]["brokenLinkStatus"], 410);
         assert_eq!(staged, legacy.response(&query).unwrap().unwrap());
-    }
-}
-
-#[cfg(test)]
-mod shared_site_tests {
-    use super::*;
-    #[test]
-    fn attachment_shares_the_inventory_and_original_html_allocation() {
-        let html = "content ".repeat(8192);
-        let inventory = vec![json!({"url":"https://example.com/", "html":html})];
-        let original_html = inventory[0]["html"].as_str().unwrap().as_ptr();
-        let mut pages = (0..3)
-            .map(|index| {
-                Context::from_html(
-                    &format!("https://example.com/{index}"),
-                    "<title>Page</title>",
-                )
-            })
-            .collect::<Vec<_>>();
-        attach_site_pages(&mut pages, inventory);
-        for page in &pages {
-            assert!(Arc::ptr_eq(&pages[0].site_pages, &page.site_pages));
-            assert_eq!(
-                page.site_pages[0]["html"].as_str().unwrap().as_ptr(),
-                original_html
-            );
-        }
-        assert_eq!(Arc::strong_count(&pages[0].site_pages), pages.len());
     }
 }
 

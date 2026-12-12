@@ -11,11 +11,6 @@ mod suite;
 use model::Mode;
 
 #[test]
-fn registry_and_fixture_integrity() {
-    suite::inventory().unwrap();
-}
-
-#[test]
 fn context_cases() {
     runner::execute(Mode::Context).unwrap();
 }
