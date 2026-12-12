@@ -15,7 +15,7 @@ sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --f
 
 | Option | Behavior |
 | --- | --- |
-| `--crawl`, `--max-pages N` | Follow internal links. The flag accepts 1–1,000 pages. With the flag omitted, `crawler.max_pages` can set up to 10,000 pages and defaults to 50. |
+| `--crawl`, `--max-pages N` | Follow internal links. Use a positive page budget. With the flag omitted, the audit uses `crawler.max_pages`, which defaults to 50. |
 | `--max-depth N` | Limit link following during a linked crawl. Accepts 0–10,000. The entry starts at depth 0. Omit the flag to use `crawler.max_depth`. |
 | `--discover-sitemaps`, `--no-discover-sitemaps` | Enable or disable discovery of additional XML sitemap URLs in the crawl origin. Enabled by default for `--crawl`. |
 | `--concurrency N`, `--timeout MS` | Set crawler concurrency (default 3, range 1–20) and request timeout (default 30,000 ms, flag range 1,000–120,000 ms). Without `--timeout`, the TOML setting `crawler.timeout_ms` can be as high as 300,000 ms. |

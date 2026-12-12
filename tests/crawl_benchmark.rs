@@ -498,7 +498,7 @@ fn smoke() -> Result<()> {
 }
 
 #[test]
-fn hard_budget() -> Result<()> {
+fn core_page_budget_is_not_limited_by_benchmark_fixture() -> Result<()> {
     let mut opts = engine::AuditOptions {
         url: "http://127.0.0.1:1/".into(),
         crawl: true,
@@ -506,14 +506,18 @@ fn hard_budget() -> Result<()> {
         ..Default::default()
     };
     opts.validate()?;
-    opts.max_pages += 1;
+    for pages in [10_001, 5_000_000, usize::MAX] {
+        let config = json!({"crawler":{"max_pages":pages}});
+        opts = engine::AuditOptions::from_config(opts.url, &config)?;
+        assert_eq!(opts.max_pages, pages);
+        opts.validate()?;
+    }
+    opts.max_pages = 0;
     assert!(opts.validate().is_err());
     let error = engine::collect_pages(&opts, Arc::new(AtomicBool::new(false)), |_| {})
         .err()
-        .context("over-budget crawl started")?;
-    assert!(error
-        .to_string()
-        .contains("maxPages must be between 1 and 10000"));
+        .context("zero-budget crawl started")?;
+    assert!(error.to_string().contains("maxPages must be at least 1"));
     for value in [0, MAX_PAGES + 1] {
         let worker: Worker =
             serde_json::from_value(json!({"origin":"invalid", "pages":value,"concurrency":1,

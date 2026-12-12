@@ -71,7 +71,7 @@ Run `sonjoo config show --json` from an empty project with an empty `SONJOO_HOME
 | Setting | Built-in value | What it controls |
 | --- | --- | --- |
 | `project.name`, `project.domains` | Empty | Optional project label and domain list. Use `crawler.include` and `crawler.exclude` to constrain discovery. |
-| `crawler.max_pages` | `50` | Linked-page budget. TOML accepts 1–10,000. The `audit --max-pages` flag accepts 1–1,000, and the `crawl --max-pages` flag accepts 1–10,000. |
+| `crawler.max_pages` | `50` | Positive linked-page budget. Use `--max-pages` to override it for an individual CLI run. |
 | `crawler.max_depth` | Unset | Optional link-following limit, from 0 to 10,000. Applies to linked crawls. The page budget still applies. |
 | `crawler.concurrency`, `crawler.per_host_concurrency` | `3`, `2` | Global and per-host crawl concurrency limits. Accepted ranges are 1–20 and 1–5. |
 | `crawler.delay_ms`, `crawler.per_host_delay_ms` | `100`, `200` | Global and per-host crawl pacing in milliseconds. Each accepts 0–60,000. |

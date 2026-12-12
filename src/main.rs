@@ -83,8 +83,8 @@ struct AuditArgs {
     /// Disable sitemap-driven URL discovery.
     #[arg(long, requires = "crawl", conflicts_with = "discover_sitemaps")]
     no_discover_sitemaps: bool,
-    #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
-    max_pages: Option<u16>,
+    #[arg(short='m',long,value_parser=clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+    max_pages: Option<usize>,
     /// Limit linked crawl scheduling depth (zero schedules only seeds).
     #[arg(long, requires="crawl", value_parser=clap::value_parser!(u16).range(0..=10000))]
     max_depth: Option<u16>,
@@ -167,8 +167,8 @@ enum Commands {
         /// Resume a saved crawl using its existing URL and settings.
         #[arg(long, value_name = "CRAWL_ID")]
         resume: Option<String>,
-        #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=10000))]
-        max_pages: Option<u16>,
+        #[arg(short='m',long,value_parser=clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+        max_pages: Option<usize>,
         /// Limit crawl scheduling depth (zero schedules only seeds).
         #[arg(long, conflicts_with="resume", value_parser=clap::value_parser!(u16).range(0..=10000))]
         max_depth: Option<u16>,
@@ -241,8 +241,8 @@ enum Commands {
         /// Audit HTTP responses without Chromium.
         #[arg(long, requires = "audit", conflicts_with_all = ["cwv", "mobile", "simulate_interaction"])]
         no_render: bool,
-        #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
-        max_pages: Option<u16>,
+        #[arg(short='m',long,value_parser=clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+        max_pages: Option<usize>,
         /// Limit linked crawl scheduling depth (zero schedules only seeds).
         #[arg(long, requires_all=["audit", "crawl"], value_parser=clap::value_parser!(u16).range(0..=10000))]
         max_depth: Option<u16>,
@@ -683,7 +683,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let loaded = loaded(a.config.as_deref(), &overrides, &cats)?;
             let config_path = loaded.config_path;
             let mut config = loaded.config;
-            let mut opts = AuditOptions::from_config(a.url, &config);
+            let mut opts = AuditOptions::from_config(a.url, &config)?;
             opts.question = a.question.map(|q| q.trim().to_owned());
             opts.crawl = a.crawl;
             opts.discover_sitemaps = sitemap_override(a.discover_sitemaps, a.no_discover_sitemaps);
@@ -887,7 +887,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let (journal, opts, config) = if let Some(id) = resume {
                 let journal = crawl_store::CrawlJournal::resume(output, &id)?;
                 let (mut opts, mut config) = journal.profile()?;
-                if let Some(max_pages) = max_pages.map(usize::from) {
+                if let Some(max_pages) = max_pages {
                     if max_pages < opts.max_pages {
                         bail!(
                             "The resumed crawl's page limit must be at least {}",
@@ -909,7 +909,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 }
                 let config = loaded(None, &overrides, &[])?.config;
                 let url = sonjoo::context::validate_url(&url.expect("URL required by CLI"))?;
-                let mut opts = AuditOptions::from_config(url.into(), &config);
+                let mut opts = AuditOptions::from_config(url.into(), &config)?;
                 opts.crawl = true;
                 opts.discover_sitemaps = sitemap_override(discover_sitemaps, no_discover_sitemaps);
                 opts.measure_cwv = render || (!no_render && opts.measure_cwv);
@@ -1125,9 +1125,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     url,
                     crawl,
                     discover_sitemaps: sitemap_override(discover_sitemaps, no_discover_sitemaps),
-                    max_pages: max_pages
-                        .map(usize::from)
-                        .unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES),
+                    max_pages: max_pages.unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES),
                     measure_cwv,
                     categories: cats,
                     mobile,
@@ -2255,7 +2253,7 @@ mod interface_tests {
     #[test]
     fn fresh_audit_defaults_and_static_override() {
         let config = config::default_config();
-        let opts = AuditOptions::from_config("https://example.com/".into(), &config);
+        let opts = AuditOptions::from_config("https://example.com/".into(), &config).unwrap();
         assert_eq!(opts.max_pages, 50);
         assert!(opts.measure_cwv);
         let Cli {
@@ -2286,14 +2284,14 @@ mod interface_tests {
             (false, false, false)
         );
         let config = json!({"crawler":{"render":false,"max_pages":7}});
-        let opts = AuditOptions::from_config("https://example.com/".into(), &config);
+        let opts = AuditOptions::from_config("https://example.com/".into(), &config).unwrap();
         assert_eq!(opts.max_pages, 7);
         assert!(!opts.measure_cwv);
     }
     #[test]
     fn fractional_config_capacities() {
         let config = json!({"crawler":{"max_pages":1.5,"concurrency":1.5,"timeout_ms":1000.5},"output":{"save":false}});
-        let opts = AuditOptions::from_config("https://example.com/".into(), &config);
+        let opts = AuditOptions::from_config("https://example.com/".into(), &config).unwrap();
         assert_eq!(
             (opts.max_pages, opts.concurrency, opts.timeout),
             (2, 2, 1000)

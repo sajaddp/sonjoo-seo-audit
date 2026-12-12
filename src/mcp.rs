@@ -801,7 +801,7 @@ impl Service {
                     max_duration: (args["crawl"] == true).then_some(duration),
                     ignore_crawl_delay: args["respectCrawlDelay"] == false,
                     save,
-                    ..AuditOptions::from_config(url.to_string(), &config)
+                    ..AuditOptions::from_config(url.to_string(), &config)?
                 };
                 let id = storage::id();
                 let cancel = Arc::new(AtomicBool::new(false));

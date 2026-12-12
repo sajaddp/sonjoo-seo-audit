@@ -101,7 +101,7 @@ fn options_patch(raw: &Value, entry: &str) -> Result<Value> {
                 }
                 let (min, max) = match key.as_str() {
                     "maxPages" => (1, 1000),
-                    "maxDepth" => (0, crate::crawler::MAX_CRAWL_PAGES as u32),
+                    "maxDepth" => (0, crate::crawler::MAX_CRAWL_DEPTH as u32),
                     "concurrency" => (1, 20),
                     "timeout" => (1000, 120_000),
                     _ => (10, 3600),

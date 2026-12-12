@@ -27,7 +27,7 @@ use frontier::CrawlQueue;
 pub const MAX_RATE_LIMIT_RETRIES: usize = 3;
 pub const HOST_FAILURE_LIMIT: usize = 10;
 pub const MAX_CRAWL_DELAY_MS: u64 = 10000;
-pub const MAX_CRAWL_PAGES: usize = 10_000;
+pub const MAX_CRAWL_DEPTH: usize = 10_000;
 #[derive(Clone, Debug)]
 pub struct CrawlOptions {
     pub max_pages: usize,
@@ -894,7 +894,7 @@ fn progress(callback: &mut impl FnMut(Value), counts: CrawlCounts, url: &str, do
         max,
     } = counts;
     callback(
-        json!({"phase":"crawling","crawl":{"crawled":pages,"total":records.max((records+queue+active).min(max)),"currentUrl":url,"discovered":visited,"maxPages":max,"done":done}}),
+        json!({"phase":"crawling","crawl":{"crawled":pages,"total":records.max(records.saturating_add(queue).saturating_add(active).min(max)),"currentUrl":url,"discovered":visited,"maxPages":max,"done":done}}),
     );
 }
 fn wait_turn(
@@ -973,7 +973,9 @@ fn apply_crawl_delay(
     };
     let requested = (seconds * 1000.).round() as u64;
     let delay = requested.min(MAX_CRAWL_DELAY_MS);
-    report["crawlDelay"] = json!({"host":host(start.as_str()),"delayMs":delay,"requestedMs":requested,"capped":requested>delay,"projectedMs":delay.max(options.per_host_delay_ms)*options.max_pages.saturating_sub(1)as u64});
+    let projected_ms = u128::from(delay.max(options.per_host_delay_ms))
+        * options.max_pages.saturating_sub(1) as u128;
+    report["crawlDelay"] = json!({"host":host(start.as_str()),"delayMs":delay,"requestedMs":requested,"capped":requested>delay,"projectedMs":u64::try_from(projected_ms).ok()});
     callback(json!({"event":"crawl-delay","notice":report["crawlDelay"]}));
     delay
 }
@@ -1129,8 +1131,8 @@ fn crawl_internal(
         }
         CrawlPersistence::Spooled(spool) => (None, None, Some(spool)),
     };
-    if !(1..=MAX_CRAWL_PAGES).contains(&options.max_pages) {
-        bail!("Crawler max_pages must be between 1 and {MAX_CRAWL_PAGES}")
+    if options.max_pages == 0 {
+        bail!("Crawler max_pages must be at least 1")
     }
     if options.concurrency == 0 || options.per_host_concurrency == Some(0) {
         bail!("Crawler page/concurrency limits must be positive")
@@ -1152,9 +1154,9 @@ fn crawl_internal(
         }
         None => max_depth.filter(|_| !list),
     };
-    if max_depth.is_some_and(|depth| depth > MAX_CRAWL_PAGES) {
+    if max_depth.is_some_and(|depth| depth > MAX_CRAWL_DEPTH) {
         return Err(anyhow!(
-            "Maximum crawl depth must be between 0 and {MAX_CRAWL_PAGES}"
+            "Maximum crawl depth must be between 0 and {MAX_CRAWL_DEPTH}"
         ));
     }
     let discover_sitemaps = !list && options.discover_sitemaps;
@@ -1583,7 +1585,7 @@ fn crawl_internal(
             while !deadline_hit
                 && !cancel.load(Ordering::Relaxed)
                 && active < options.concurrency
-                && records.len() + active < options.max_pages
+                && active < options.max_pages.saturating_sub(records.len())
                 && admission.allows(active)
             {
                 let next_depth = queue.next_depth();

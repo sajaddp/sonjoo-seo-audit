@@ -851,7 +851,7 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
     let mut merged = Value::Object(raw.clone());
     for (k, min, max) in [
         ("maxPages", 1, 1000),
-        ("maxDepth", 0, crate::crawler::MAX_CRAWL_PAGES),
+        ("maxDepth", 0, crate::crawler::MAX_CRAWL_DEPTH),
         ("concurrency", 1, 20),
         ("timeout", 1000, 120000),
         ("maxDuration", 10, 3600),

@@ -230,13 +230,10 @@ impl Default for AuditOptions {
 }
 impl AuditOptions {
     /// Build fresh audit options using the effective project configuration.
-    pub fn from_config(url: String, config: &Value) -> Self {
-        Self {
+    pub fn from_config(url: String, config: &Value) -> Result<Self> {
+        Ok(Self {
             url,
-            max_pages: config["crawler"]["max_pages"]
-                .as_f64()
-                .unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES as f64)
-                .ceil() as usize,
+            max_pages: config::audit_page_budget(config)?,
             concurrency: config["crawler"]["concurrency"]
                 .as_f64()
                 .unwrap_or(3.)
@@ -245,7 +242,7 @@ impl AuditOptions {
             save: config["output"]["save"] != false,
             measure_cwv: config::audit_render(config),
             ..Default::default()
-        }
+        })
     }
     pub fn validate(&self) -> Result<()> {
         validate_url(&self.url)?;
@@ -267,11 +264,8 @@ impl AuditOptions {
         {
             bail!("question must be between 1 and 500 characters");
         }
-        if !(1..=crate::crawler::MAX_CRAWL_PAGES).contains(&self.max_pages) {
-            bail!(
-                "maxPages must be between 1 and {}",
-                crate::crawler::MAX_CRAWL_PAGES
-            );
+        if self.max_pages == 0 {
+            bail!("maxPages must be at least 1");
         }
         if !(1..=20).contains(&self.concurrency) {
             bail!("concurrency must be between 1 and 20");

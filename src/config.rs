@@ -358,6 +358,30 @@ fn validate_type(
         }
     }
 }
+pub(crate) fn audit_page_budget(config: &Value) -> Result<usize> {
+    let Some(value) = get_value(config, "crawler.max_pages") else {
+        return Ok(DEFAULT_AUDIT_MAX_PAGES);
+    };
+    let invalid_range =
+        || anyhow::anyhow!("crawler.max_pages must be at least 1 and fit in a page count");
+    if let Some(number) = value.as_u64() {
+        return usize::try_from(number)
+            .ok()
+            .filter(|&number| number != 0)
+            .ok_or_else(invalid_range);
+    }
+    let number = value
+        .as_f64()
+        .ok_or_else(|| anyhow::anyhow!("crawler.max_pages must be a number"))?;
+    // Fractional capacities have historically rounded up. Check against the
+    // exclusive integer boundary before converting to avoid a saturating cast.
+    let rounded = number.ceil();
+    if number < 1. || rounded >= 2_f64.powi(usize::BITS as i32) {
+        return Err(invalid_range());
+    }
+    Ok(rounded as usize)
+}
+
 pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) -> ValidationResult {
     let mut errors = crate::custom::custom_config_problems(&config["custom"]);
     let mut warnings = vec![];
@@ -369,7 +393,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
         ));
     }
     if let Some(depth) = get_value(config, "crawler.max_depth").filter(|depth| !depth.is_null()) {
-        let maximum = crate::crawler::MAX_CRAWL_PAGES;
+        let maximum = crate::crawler::MAX_CRAWL_DEPTH;
         if depth.as_u64().is_none_or(|depth| depth > maximum as u64) {
             errors.push(issue(
                 "crawler.max_depth",
@@ -378,8 +402,22 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
             ));
         }
     }
+    if let Some(value) = get_value(config, "crawler.max_pages") {
+        match audit_page_budget(config) {
+            Err(error) => errors.push(issue(
+                "crawler.max_pages",
+                error.to_string(),
+                Some(value.clone()),
+            )),
+            Ok(_) if value.as_f64().is_some_and(|number| number > 5000.) => warnings.push(issue(
+                "crawler.max_pages",
+                "crawler.max_pages is high (>5000), may cause performance issues",
+                Some(value.clone()),
+            )),
+            Ok(_) => {}
+        }
+    }
     for (path, min, max, warn_above) in [
-        ("crawler.max_pages", 1., 10000., Some(5000.)),
         ("crawler.concurrency", 1., 20., Some(10.)),
         ("crawler.per_host_concurrency", 1., 5., None),
         ("crawler.per_host_delay_ms", 0., 60000., None),
