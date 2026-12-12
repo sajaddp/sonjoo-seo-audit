@@ -1048,7 +1048,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
         let short = length(&desc) < 50;
         let mut d = json!({"description":desc,"length":length(&desc)});
         if urls.count != 0 {
-            d["duplicateUrls"] = json!(urls.urls);
+            d["duplicateUrls"] = urls.evidence();
             d["duplicateCount"] = json!(urls.count);
             d["impact"]=json!("Pages that share a description show the same summary in search results, so a searcher cannot tell them apart.");
             d["recommendation"]=json!("Create unique, descriptive meta descriptions for each page that accurately summarize the specific content");
@@ -1109,7 +1109,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             } else {
                 d["duplicateOf"] = json!(urls.urls[0]);
                 d["duplicateCount"] = json!(urls.count);
-                d["duplicateUrls"] = json!(urls.urls);
+                d["duplicateUrls"] = urls.evidence();
                 d["impact"] = json!("Multiple URLs carry identical collected text. Review whether they should be consolidated.");
                 d["recommendation"] = json!("Where duplicates are unintentional, select a preferred URL and align relevant canonical or redirect signals.");
                 out.push(fail(
@@ -1140,7 +1140,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             let mut d = json!({"url":ctx.url.as_str(),"h1":h1,"pagesCrawled":ctx.peer_count()});
             if urls.count != 0 {
                 d["duplicateCount"] = json!(urls.count);
-                d["duplicateUrls"] = json!(urls.urls);
+                d["duplicateUrls"] = urls.evidence();
                 d["impact"]=json!("Identical H1s across pages suggest templated or duplicated content and blur the topical difference between URLs.");
                 d["recommendation"] =
                     json!("Give each page a unique H1 that reflects its specific topic.");

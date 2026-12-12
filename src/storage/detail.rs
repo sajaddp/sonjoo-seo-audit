@@ -234,10 +234,26 @@ pub(super) fn spooled(
             })
             .collect(),
     );
+    let mut admission = crate::resource::OwnedDocument::new(report.budget.clone());
+    if raw["extras"]["custom"].is_object() {
+        serde_json::to_writer(
+            &mut admission,
+            &report
+                .lists
+                .section(&raw["extras"]["custom"], "extractions"),
+        )?;
+        raw["extras"]["custom"] = serde_json::to_value(
+            report
+                .lists
+                .section(&raw["extras"]["custom"], "extractions"),
+        )?;
+    }
     if let Some(covered) = &report.covered {
+        serde_json::to_writer(&mut admission, covered)?;
         raw["coverage"]["pages"] = serde_json::to_value(covered)?;
     }
     if let Some(scores) = &report.scores {
+        serde_json::to_writer(&mut admission, scores)?;
         raw["extras"]["linkScores"] = serde_json::to_value(scores)?;
     }
     if !summary::refresh_legacy(&mut raw) {
@@ -249,13 +265,16 @@ pub(super) fn spooled(
     for (index, category) in categories.iter_mut().enumerate() {
         let mut rules = Rules::default();
         let mut rows = report.rows(index)?;
-        while let Some(bytes) = rows.raw_row()? {
+        while let Some(bytes) = rows.compact_row()? {
             // Recent run details use the same JSON decoding as saved reports.
             let row: Value = serde_json::from_slice(bytes)?;
             let id = row["ruleId"].as_str().expect("spooled rule ID");
             rules.record(id, &row, Projection::Dashboard);
         }
         finish_category(category, rules, metadata, Projection::Dashboard);
+        for row in category["results"].as_array_mut().unwrap() {
+            report.admit_row(row, &mut admission)?;
+        }
     }
     apply_recorded_impacts(&mut raw);
     raw["coverage"]["detail"] = json!("aggregated");
@@ -374,7 +393,7 @@ pub(super) fn read(
             raw["ruleCoverage"] = scan.coverage.finish();
         }
         if !summary::refresh_legacy(&mut raw) {
-            raw["reportSummary"] = scan.summary.finish(&raw, |index| scan.counts[index]);
+            raw["reportSummary"] = scan.summary.try_finish(&raw, |index| scan.counts[index])?;
         }
     }
     let categories = raw["categoryResults"]

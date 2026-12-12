@@ -3,7 +3,11 @@
 use crate::context::Context;
 use anyhow::{anyhow, Context as _, Result};
 use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::Value;
+use serde::{
+    ser::{Error as _, SerializeMap, SerializeSeq},
+    Serialize, Serializer,
+};
+use serde_json::{json, Value};
 use std::sync::Mutex;
 
 pub(crate) struct Peers {
@@ -33,6 +37,142 @@ pub(crate) fn document(url: &str) -> String {
 pub(crate) struct Matches {
     pub(crate) count: usize,
     pub(crate) urls: Vec<String>,
+    pub(crate) list: Option<Value>,
+}
+
+impl Matches {
+    pub(crate) fn evidence(&self) -> Value {
+        self.list.clone().unwrap_or_else(|| json!(self.urls))
+    }
+}
+
+pub(crate) struct Finding<'a>(pub(crate) &'a Value, pub(crate) &'a Peers);
+struct Urls<'a>(&'a Value, &'a Peers);
+
+impl Serialize for Urls<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let expected = self.0["count"]
+            .as_u64()
+            .ok_or_else(|| S::Error::custom("Missing URL count"))?;
+        let mut seq = serializer.serialize_seq(None)?;
+        self.1
+            .visit_list(
+                self.0,
+                |url| {
+                    seq.serialize_element(url)
+                        .map_err(|e| anyhow!(e.to_string()))
+                },
+                expected,
+                None,
+            )
+            .map_err(S::Error::custom)?;
+        seq.end()
+    }
+}
+const LIST_FIELDS: [&str; 4] = [
+    "sameTitleUrls",
+    "sameDescriptionUrls",
+    "duplicateUrls",
+    "inboundLinkers",
+];
+
+pub(crate) fn has_list(details: &Value) -> bool {
+    LIST_FIELDS
+        .iter()
+        .any(|key| details[*key].get("_sonjooList").is_some())
+}
+fn cohort(list: &Value) -> Result<String> {
+    match list["_sonjooList"].as_str() {
+        Some("inbound") => Ok(format!(
+            "in:{}",
+            list["own"].as_str().context("Missing incoming target")?
+        )),
+        Some("social" | "content") => Ok(format!(
+            "group:{}",
+            list["group"]
+                .as_i64()
+                .context("Missing comparison cohort")?
+        )),
+        _ => anyhow::bail!("Invalid URL evidence reference"),
+    }
+}
+
+/// A saved audit and its evidence share one transaction. Per-URL detail
+/// has a fixed display window. Explicit full-row callers admit the result
+/// before expanding it, accounting for the simultaneous response copy.
+pub(crate) fn restore_lists(
+    db: &Connection,
+    audit: i64,
+    details: &mut Value,
+    limit: Option<usize>,
+    mut reserve: impl FnMut(usize) -> Result<()>,
+) -> Result<()> {
+    for field in LIST_FIELDS {
+        let list = &details[field];
+        if list.get("_sonjooList").is_none() {
+            continue;
+        }
+        let key = cohort(list)?;
+        let own = list["own"]
+            .as_str()
+            .context("Missing URL evidence identity")?;
+        let count = usize::try_from(list["count"].as_u64().context("Missing URL count")?)?;
+        let expected = limit.unwrap_or(count).min(count);
+        if limit.is_none() {
+            let bytes:usize=db.prepare_cached("SELECT coalesce(sum(length(CAST(url AS BLOB))+64),0) FROM audit_url_evidence WHERE audit_id=?1 AND cohort=?2 AND identity IS NOT ?3")?
+                .query_row(params![audit,key,own],|row|row.get(0))?;
+            reserve(
+                bytes
+                    .checked_mul(3)
+                    .context("Evidence allocation overflow")?,
+            )?;
+        }
+        let mut select=db.prepare_cached("SELECT url FROM audit_url_evidence WHERE audit_id=?1 AND cohort=?2 AND identity IS NOT ?3 ORDER BY ordinal LIMIT ?4")?;
+        let mut rows = select.query(params![audit, key, own, expected])?;
+        let mut urls = Vec::new();
+        while let Some(row) = rows.next()? {
+            urls.push(Value::String(row.get(0)?));
+        }
+        anyhow::ensure!(urls.len() == expected, "Saved URL evidence is incomplete");
+        details[field] = Value::Array(urls);
+    }
+    Ok(())
+}
+
+pub(crate) struct Details<'a>(pub(crate) &'a Value, pub(crate) &'a Peers);
+impl Serialize for Details<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let fields = self
+            .0
+            .as_object()
+            .ok_or_else(|| S::Error::custom("Missing evidence fields"))?;
+        let mut map = serializer.serialize_map(Some(fields.len()))?;
+        for (name, value) in fields {
+            if LIST_FIELDS.contains(&name.as_str()) && value.get("_sonjooList").is_some() {
+                map.serialize_entry(name, &Urls(value, self.1))?;
+            } else {
+                map.serialize_entry(name, value)?;
+            }
+        }
+        map.end()
+    }
+}
+impl Serialize for Finding<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        let fields = self
+            .0
+            .as_object()
+            .ok_or_else(|| S::Error::custom("Missing finding"))?;
+        let mut map = serializer.serialize_map(Some(fields.len()))?;
+        for (name, value) in fields {
+            if name == "details" && value.is_object() {
+                map.serialize_entry(name, &Details(value, self.1))?;
+            } else {
+                map.serialize_entry(name, value)?;
+            }
+        }
+        map.end()
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -74,7 +214,9 @@ impl Peers {
           CREATE TABLE comparisons(g INTEGER,url TEXT,identity TEXT);
           CREATE INDEX by_value ON comparisons(g,url);
           CREATE INDEX by_identity ON comparisons(g,identity);
-          CREATE INDEX by_occurrence ON comparisons(g);")?;
+          CREATE INDEX by_occurrence ON comparisons(g);
+          CREATE TABLE inbound(target TEXT,source TEXT);
+          CREATE INDEX by_target ON inbound(target);")?;
         Ok(Self {
             db: Mutex::new(db),
             len: 0,
@@ -193,7 +335,20 @@ impl Peers {
         let count = total
             .checked_sub(excluded)
             .ok_or_else(|| anyhow!("Invalid comparison counts"))?;
-        let limit = count.min(mode.limit().unwrap_or(count));
+        // Only an exact-content message needs the first URL before publishing.
+        // A reference stays private to the spool. The serializer checks that
+        // the entire recorded sequence is present before accepting the row.
+        let list = (mode.limit().is_none() && count > 128).then(|| {
+            json!({
+                "_sonjooList":if matches!(mode,Comparison::Social(_)) {"social"}else{"content"},
+                "group":group,"own":own,"count":count
+            })
+        });
+        let limit = if list.is_some() {
+            1
+        } else {
+            count.min(mode.limit().unwrap_or(count))
+        };
         let mut stmt = db.prepare_cached(if matches!(mode, Comparison::Social(_)) {
             "SELECT url FROM comparisons WHERE g=?1 AND identity!=?2 ORDER BY rowid LIMIT ?3"
         } else {
@@ -203,7 +358,144 @@ impl Peers {
             .query_map(params![group, own, limit], |r| r.get(0))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         anyhow::ensure!(urls.len() == limit, "Incomplete comparison inventory");
-        Ok(Matches { count, urls })
+        Ok(Matches { count, urls, list })
+    }
+
+    pub(crate) fn has_linkers(&self, target: &str) -> Result<bool> {
+        Ok(self
+            .db
+            .lock()
+            .map_err(|_| anyhow!("Peer index lock failed"))?
+            .prepare_cached("SELECT EXISTS(SELECT 1 FROM inbound WHERE target=?1)")?
+            .query_row([target], |row| row.get(0))?)
+    }
+
+    pub(crate) fn linker(&self, target: &str, source: &str) -> Result<()> {
+        self.db
+            .lock()
+            .map_err(|_| anyhow!("Peer index lock failed"))?
+            .prepare_cached("INSERT INTO inbound VALUES(?1,?2)")?
+            .execute([target, source])?;
+        Ok(())
+    }
+
+    /// Copy a cohort once, even when every page cites every other page.
+    /// Preserve its order and exclude the requesting identity at read time.
+    pub(crate) fn save_lists(&self, db: &Connection, audit: i64, details: &Value) -> Result<()> {
+        for field in LIST_FIELDS {
+            let list = &details[field];
+            if list.get("_sonjooList").is_none() {
+                continue;
+            }
+            let key = cohort(list)?;
+            if db.prepare_cached("SELECT EXISTS(SELECT 1 FROM audit_url_evidence WHERE audit_id=?1 AND cohort=?2)")?
+                .query_row(params![audit,key],|row|row.get::<_,bool>(0))?{continue;}
+            let mut insert =
+                db.prepare_cached("INSERT INTO audit_url_evidence VALUES(?1,?2,?3,?4,?5)")?;
+            let source = self
+                .db
+                .lock()
+                .map_err(|_| anyhow!("Peer index lock failed"))?;
+            let mut select = source.prepare_cached(match list["_sonjooList"].as_str() {
+                Some("content") => {
+                    "SELECT url,identity FROM comparisons WHERE g=?1 ORDER BY url,rowid"
+                }
+                Some("social") => "SELECT url,identity FROM comparisons WHERE g=?1 ORDER BY rowid",
+                Some("inbound") => "SELECT source,NULL FROM inbound WHERE target=?2 ORDER BY rowid",
+                _ => anyhow::bail!("Invalid URL evidence reference"),
+            })?;
+            let mut rows = if list["_sonjooList"] == "inbound" {
+                select.query(params![None::<i64>, list["own"].as_str()])?
+            } else {
+                select.query([list["group"].as_i64()])?
+            };
+            let mut position = 0i64;
+            while let Some(row) = rows.next()? {
+                insert.execute(params![
+                    audit,
+                    key,
+                    position,
+                    row.get_ref(1)?.as_str_or_null()?,
+                    row.get_ref(0)?.as_str()?
+                ])?;
+                position += 1;
+            }
+            anyhow::ensure!(position > 0, "Empty URL evidence cohort");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn preview_details(&self, row: &mut Value, limit: u64) -> Result<()> {
+        for key in LIST_FIELDS {
+            let list = &row["details"][key];
+            if list.get("_sonjooList").is_none() {
+                continue;
+            }
+            let mut prefix = Vec::new();
+            self.visit_list(
+                list,
+                |url| {
+                    prefix.push(Value::String(url.into()));
+                    Ok(())
+                },
+                list["count"].as_u64().context("Missing URL count")?,
+                Some(limit),
+            )?;
+            row["details"][key] = Value::Array(prefix);
+        }
+        Ok(())
+    }
+    fn visit_list(
+        &self,
+        list: &Value,
+        mut visit: impl FnMut(&str) -> Result<()>,
+        expected: u64,
+        limit: Option<u64>,
+    ) -> Result<()> {
+        let sql=match list["_sonjooList"].as_str(){
+            Some("content")=>"SELECT rowid,url FROM comparisons WHERE g=?1 AND identity!=?2 AND (url,rowid)>(?4,?3) ORDER BY url,rowid LIMIT 128",
+            Some("social")=>"SELECT rowid,url FROM comparisons WHERE g=?1 AND identity!=?2 AND rowid>?3 ORDER BY rowid LIMIT 128",
+            Some("inbound")=>"SELECT rowid,source FROM inbound WHERE target=?2 AND rowid>?3 ORDER BY rowid LIMIT 128",
+            _=>anyhow::bail!("Invalid finding index"),
+        };
+        let mut last = String::new();
+        let mut ordinal = 0i64;
+        let mut n = 0u64;
+        loop {
+            // No connection lock may be held across a caller's Write implementation.
+            let mut batch = Vec::new();
+            {
+                let db = self
+                    .db
+                    .lock()
+                    .map_err(|_| anyhow!("Peer index lock failed"))?;
+                let mut stmt = db.prepare_cached(sql)?;
+                let args = params![list["group"].as_i64(), list["own"].as_str(), ordinal, last];
+                let n_args = stmt.parameter_count();
+                let mut rows = stmt.query(&args[..n_args])?;
+                let mut bytes = 0;
+                while let Some(row) = rows.next()? {
+                    ordinal = row.get(0)?;
+                    let url: String = row.get(1)?;
+                    bytes += url.len();
+                    batch.push(url);
+                    if bytes >= 65536 {
+                        break;
+                    }
+                }
+            }
+            let Some(tail) = batch.last() else { break };
+            last.clone_from(tail);
+            for url in batch {
+                visit(&url)?;
+                n += 1;
+                if limit == Some(n) {
+                    return Ok(());
+                }
+            }
+        }
+        anyhow::ensure!(n == expected, "Incomplete finding URL sequence");
+        Ok(())
     }
 
     // Rule functions return findings, not Result. Fail the enclosing audit at

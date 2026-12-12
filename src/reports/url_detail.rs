@@ -236,9 +236,12 @@ impl Findings {
                     .enumerate()
                 {
                     let mut rows = report.rows(index)?;
-                    while let Some(row) = rows.raw_row()? {
+                    while let Some(row) = rows.compact_row()? {
                         if std::str::from_utf8(row)?.contains(&url_token) {
-                            let row = serde_json::from_slice(row)?;
+                            let mut row = serde_json::from_slice(row)?;
+                            if let Some(peers) = &report.peers {
+                                peers.preview_details(&mut row, 6)?;
+                            }
                             findings.record(&row, category["categoryId"].as_str(), request);
                         }
                     }

@@ -5,10 +5,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 pub const PRESETS: &[&str] = &["default", "blog", "ecommerce", "ci"];
 pub const CONFIG_FILE: &str = "sonjoo.toml";
@@ -952,6 +951,7 @@ pub(crate) fn matching_crawl_urls(
     crate::peers::Matches {
         count,
         urls: matches,
+        list: None,
     }
 }
 
@@ -1073,6 +1073,7 @@ pub fn result_gate(
     min_coverage: Option<f64>,
 ) -> Value {
     let mut findings = GateFindings::new(config);
+    let mut pages = BTreeMap::<&str, serde_json::Map<String, Value>>::new();
     if !findings.rules.is_empty() {
         let rows = result["categoryResults"]
             .as_array()
@@ -1080,10 +1081,24 @@ pub fn result_gate(
             .flatten()
             .flat_map(|category| category["results"].as_array().into_iter().flatten());
         for row in rows {
-            findings.record(row);
+            if let Some((rule, page)) = findings.record(row) {
+                pages
+                    .entry(rule)
+                    .or_default()
+                    .insert(page.to_owned(), Value::Null);
+            }
         }
     }
-    findings.finish(result, config, fail_under, min_coverage)
+    findings.finish(result, config, fail_under, min_coverage, |rule| {
+        Value::Array(
+            pages
+                .remove(rule)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(k, _)| Value::String(k))
+                .collect(),
+        )
+    })
 }
 
 #[derive(Default)]
@@ -1092,8 +1107,6 @@ struct GatedRule {
     blind_message: Option<Value>,
     has_measured_or_reason: bool,
     has_failure: bool,
-    failed_pages: Vec<Arc<str>>,
-    seen_failed_pages: HashSet<Arc<str>>,
 }
 
 pub(crate) struct GateFindings {
@@ -1110,13 +1123,9 @@ impl GateFindings {
         }
     }
 
-    pub(crate) fn record(&mut self, row: &Value) {
-        if self.rules.is_empty() {
-            return;
-        }
-        let Some(rule) = row["ruleId"].as_str().and_then(|id| self.rules.get_mut(id)) else {
-            return;
-        };
+    pub(crate) fn record<'a>(&mut self, row: &'a Value) -> Option<(&'a str, &'a str)> {
+        let id = row["ruleId"].as_str()?;
+        let rule = self.rules.get_mut(id)?;
         rule.first_message
             .get_or_insert_with(|| row["message"].clone());
         let out_of_scope = row["scoringRole"] == "not-applicable";
@@ -1146,12 +1155,9 @@ impl GateFindings {
                 .filter(|value| !value.is_null())
                 .or_else(|| row["details"].get("url"))
                 .and_then(Value::as_str);
-            if let Some(page) = page.filter(|page| !rule.seen_failed_pages.contains(*page)) {
-                let page = Arc::<str>::from(page);
-                rule.seen_failed_pages.insert(Arc::clone(&page));
-                rule.failed_pages.push(page);
-            }
+            return page.map(|url| (id, url));
         }
+        None
     }
 
     pub(crate) fn finish(
@@ -1160,12 +1166,13 @@ impl GateFindings {
         config: &Value,
         fail_under: Option<f64>,
         min_coverage: Option<f64>,
+        mut pages: impl FnMut(&str) -> Value,
     ) -> Value {
         let mut failed = Vec::new();
         let mut unevaluated = Vec::new();
         for (id, rule) in &self.rules {
             if rule.has_failure {
-                failed.push(json!({"ruleId":id,"pages":rule.failed_pages}));
+                failed.push(json!({"ruleId":id,"pages":pages(id)}));
             } else if let Some(message) = &rule.blind_message {
                 unevaluated.push(json!({"ruleId":id,"reason":message}));
             } else if rule.first_message.is_none() {
@@ -1244,7 +1251,10 @@ fn finish_result_gate(
     if exit == 1 {
         let mut parts = vec![];
         for row in failed {
-            let count = row["pages"].as_array().unwrap().len();
+            let count = row["pages"].as_array().map_or_else(
+                || row["pages"].as_u64().unwrap_or(0),
+                |items| items.len() as u64,
+            );
             let where_ = if count > 1 {
                 format!(" on {count} pages")
             } else {
@@ -1444,9 +1454,14 @@ mod tests {
                 attempted: 1,
                 ..Default::default()
             };
-            let report =
-                analyze_contexts_configured(&opts, &config, collected, Arc::default(), |_| {})
-                    .unwrap();
+            let report = analyze_contexts_configured(
+                &opts,
+                &config,
+                collected,
+                std::sync::Arc::default(),
+                |_| {},
+            )
+            .unwrap();
             (report, config)
         };
         for (rules, categories) in [

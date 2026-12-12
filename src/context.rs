@@ -373,8 +373,28 @@ pub(crate) fn discovery_links(
     })
 }
 
+#[derive(Default)]
+pub(crate) struct PeerHtml<'a> {
+    pub(crate) text: std::borrow::Cow<'a, str>,
+    pub(crate) _lease: Option<crate::resource::Reservation>,
+}
+impl std::ops::Deref for PeerHtml<'_> {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+impl<'a> From<&'a str> for PeerHtml<'a> {
+    fn from(text: &'a str) -> Self {
+        Self {
+            text: text.into(),
+            _lease: None,
+        }
+    }
+}
+
 pub(crate) trait CrawlBodySource: Send + Sync {
-    fn read_body(&self, ordinal: usize) -> anyhow::Result<String>;
+    fn read_body(&self, ordinal: usize) -> anyhow::Result<PeerHtml<'static>>;
 }
 
 pub(crate) trait ContextAccess {
@@ -384,13 +404,6 @@ pub(crate) trait ContextAccess {
 
     fn is_empty(&self) -> bool {
         self.len() == 0
-    }
-
-    fn visit(&self, mut visitor: impl FnMut(&Context)) -> Result<()> {
-        for index in 0..self.len() {
-            self.with_context(index, &mut visitor)?;
-        }
-        Ok(())
     }
 }
 
@@ -477,21 +490,22 @@ pub struct Context {
     pub site_analysis_cache: Arc<Mutex<HashMap<String, Value>>>,
     pub external_link_check: Arc<Value>,
     pub sitemap_inventory: Option<Arc<Value>>,
+    pub(crate) capture_lease: Option<crate::resource::Reservation>,
 }
 impl Context {
-    pub(crate) fn peer_html<'a>(&'a self, row: &'a Value) -> Option<std::borrow::Cow<'a, str>> {
+    pub(crate) fn peer_html<'a>(&'a self, row: &'a Value) -> Option<PeerHtml<'a>> {
         if let Some(html) = row["html"].as_str() {
-            return Some(std::borrow::Cow::Borrowed(html));
+            return Some(html.into());
         }
         let bodies = self.crawl_bodies.as_ref()?;
         let ordinal = usize::try_from(row["_sonjooBodyOrdinal"].as_u64()?).ok()?;
         if self.crawl_body_ordinal == Some(ordinal) {
             // The context and its own inventory row reference the same capture.
             // The return lifetime must also cover the local context borrow.
-            return Some(std::borrow::Cow::Borrowed(self.html.as_str()));
+            return Some(self.html.as_str().into());
         }
         match bodies.source.read_body(ordinal) {
-            Ok(body) => Some(std::borrow::Cow::Owned(body)),
+            Ok(body) => Some(body),
             Err(error) => {
                 bodies
                     .error
@@ -577,6 +591,7 @@ impl Context {
             crawl_links: None,
             crawl_bodies: None,
             crawl_body_ordinal: None,
+            capture_lease: None,
             rendered_html: None,
             expects_rendered_document: false,
             crawl_rendered_links: None,

@@ -92,6 +92,13 @@ impl Staged {
             .lock()
             .map_err(|_| anyhow!("Crawl index lock failed"))
     }
+    pub(crate) fn page_count(&self) -> Result<usize> {
+        Ok(self
+            .lock()?
+            .query_row("SELECT count(*) FROM items WHERE section='row'", [], |r| {
+                r.get(0)
+            })?)
+    }
     pub(crate) fn visit(
         &self,
         section: &str,

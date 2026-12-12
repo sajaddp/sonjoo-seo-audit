@@ -978,6 +978,23 @@ impl CustomRunner {
         (!observations.is_empty()).then_some(Value::Array(observations))
     }
 
+    pub(crate) fn drain_pages(
+        &mut self,
+        mut write: impl FnMut(usize, &Value) -> Result<()>,
+    ) -> Result<()> {
+        for (index, field) in self.results["extractions"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+        {
+            for page in field["pages"].as_array_mut().unwrap().drain(..) {
+                write(index, &page)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn unavailable_extractions(&self) -> Option<Value> {
         self.extractor.unavailable()
     }

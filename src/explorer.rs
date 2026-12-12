@@ -842,6 +842,73 @@ impl<'a> InventoryQuery<'a> {
             })
     }
 
+    /// Scan a saved or staged inventory in its recorded order. Only an explicit
+    /// sort needs a disk index. The response owns just the requested window.
+    pub(crate) fn listing(
+        &self,
+        offset: usize,
+        limit: usize,
+        scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<Option<Value>>,
+    ) -> Result<Option<Value>> {
+        let mut selected = Vec::new();
+        let mut total = 0;
+        let mut sources = BTreeSet::<String>::new();
+        let db = if self.sort.is_some() {
+            let db = crate::resource::scratch()?;
+            db.execute_batch("CREATE TABLE ordered(k,url TEXT,data TEXT)")?;
+            Some(db)
+        } else {
+            None
+        };
+        let mut insert = db
+            .as_ref()
+            .map(|db| db.prepare("INSERT INTO ordered VALUES(?1,?2,?3)"))
+            .transpose()?;
+        let Some(header) = scan(&mut |row| {
+            for source in rows(&row["sources"]).iter().filter_map(Value::as_str) {
+                if !sources.contains(source) {
+                    sources.insert(source.to_owned());
+                }
+            }
+            if !self.matches(row) {
+                return Ok(());
+            }
+            if let (Some(field), Some(stmt)) = (self.sort, &mut insert) {
+                let key = sort_key(row, field).map(SortKey::sqlite);
+                stmt.execute(rusqlite::params![
+                    key,
+                    text(row, "url"),
+                    serde_json::to_string(&inventory_listing_row(row))?
+                ])?;
+            } else if total >= offset && selected.len() < limit {
+                selected.push(inventory_listing_row(row));
+            }
+            total += 1;
+            Ok(())
+        })?
+        else {
+            return Ok(None);
+        };
+        drop(insert);
+        if let Some(db) = db {
+            let mut query = db.prepare(if self.descending {
+                "SELECT data FROM ordered ORDER BY k DESC NULLS LAST,url,rowid LIMIT ?1 OFFSET ?2"
+            } else {
+                "SELECT data FROM ordered ORDER BY k NULLS LAST,url,rowid LIMIT ?1 OFFSET ?2"
+            })?;
+            let mut rows = query.query([limit, offset])?;
+            while let Some(row) = rows.next()? {
+                selected.push(crate::engine::parse_preserved_row(
+                    &mut row.get::<_, String>(0)?.into_bytes(),
+                )?);
+            }
+        }
+        let mut listing = json!({"total":total,"sources":sources,"scope":header["scope"],
+            "coverage":header["coverage"],"invalidRows":header["invalidRows"]});
+        listing["rows"] = Value::Array(selected);
+        Ok(Some(listing))
+    }
+
     pub(crate) fn select<'row>(&self, inventory: &'row Value) -> Vec<&'row Value> {
         let selected = rows(&inventory["rows"])
             .iter()
@@ -932,6 +999,20 @@ enum SortKey {
 }
 
 impl SortKey {
+    // SQLite orders integer, text and blob keys in that order. The signed
+    // integer transform is the one used by f64::total_cmp, including -0.
+    fn sqlite(self) -> rusqlite::types::Value {
+        use rusqlite::types::Value;
+        match self {
+            Self::Number(n) => {
+                let bits = n.to_bits() as i64;
+                Value::Integer(bits ^ (((bits >> 63) as u64 >> 1) as i64))
+            }
+            Self::Text(text) => Value::Text(text),
+            Self::Bool(flag) => Value::Blob(vec![u8::from(flag)]),
+        }
+    }
+
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         use std::cmp::Ordering::{Greater, Less};
         use SortKey::{Bool, Number, Text};

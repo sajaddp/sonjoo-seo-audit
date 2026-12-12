@@ -623,7 +623,7 @@ impl Architecture {
                     continue;
                 }
                 let mut rows = report.rows(index)?;
-                while let Some(row) = rows.raw_row()? {
+                while let Some(row) = rows.compact_row()? {
                     let row: RecordedRule = serde_json::from_slice(row)?;
                     if let Some(details) = row.into_broken_details() {
                         graph.record_link_checks(details)?;

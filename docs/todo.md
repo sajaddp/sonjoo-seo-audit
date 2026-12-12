@@ -31,14 +31,15 @@ In progress, In review, and Done.
 | ---: | --- | --- | --- | --- |
 | 0 | `perf/large-audit-foundation` | Remove the fixed engine page ceiling first. Implement one bounded, durable, disk-backed audit pipeline that conforms to the Sonjoo memory model and preserves audit correctness, evidence, scoring, recovery, and complete reports. | P1 | [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) |
 
-The branch starts by removing the fixed engine page ceiling. The crawl
-coordinator uses one adaptive reservation ledger for worker admission and
-handoff. Its configurable ceiling is 2 GiB (2,147,483,648 bytes). The
-[Lean suite](../proofs/README.md) checks the ledger invariants and generates
-the arithmetic used by production. A run can return a recoverable resource
-error when its environment cannot support another worker. Normal rendering
-settings continue to apply, and Chromium's process memory is outside the
-Sonjoo budget.
+Use explicit page budgets without a fixed engine ceiling. Set
+`crawler.memory_budget_bytes` between 512 MiB and 2 GiB (2,147,483,648 bytes).
+A run reserves 256 MiB for infrastructure. Linux sampling keeps a further
+128 MiB of headroom and considers visible cgroup limits. Reductions stop new
+admissions until the live reservations fit. Work that cannot progress
+returns a recoverable resource error. The [Lean suite](../proofs/README.md)
+checks reservation arithmetic and generates the production Rust functions.
+The estimates include Sonjoo's rendering transport. Chromium's own memory
+is separate. Default rendering settings apply.
 
 The crawl journal persists pending retry counts, priority and cooldowns across
 restarts. An indexed, private SQLite database stages URL depths, ordered
@@ -78,17 +79,36 @@ recorded nodes and edges incrementally and retrieves a bounded neighborhood.
 Complete spooled reports stream rows, links, details and scores. Compressed
 saved reports also index URL and edge records in the audit transaction.
 
+Scoring reduces each page's observations immediately. For site-wide votes,
+SQLite retains the minimum measured value and the unresolved flag per origin
+and rule. Finalization folds one origin at a time. Report summaries use
+indexed page identities and per-rule severity flags, preserving the counts
+of distinct affected pages. External checks keep targets, referring pages
+and the priority queue on disk.
+
 Use `collect_spooled_audit` and `load_spooled` for ordinal page access,
-`visit_records` for records, `visit_covered_pages` for coverage,
-`visit_sitemap` for validated occurrences,
-and `audit_spooled` with `write_spooled_audit` for complete JSON. The
-caller owns each delivered row and can retain it. Collection-valued APIs,
-full inventory and comparison projections, and individual findings with
-complete URL lists can still grow with the result size. Previously saved
-journal tuples can materialize their original arrays during import.
-SQLite caches, parser working sets, graph buffers and these output sizes
-are outside the verified arithmetic. Disk requirements depend on URL,
-edge, candidate, observation and report sizes.
+`visit_records` for records, `visit_covered_pages` for coverage and
+`visit_sitemap` for validated occurrences. The CLI uses `audit_spooled` for
+all live formats. Use `write_spooled_audit` for the complete JSON report.
+The header alone omits staged arrays. JSON and live HTML read long duplicate
+and incoming URL lists from indexes. A saved audit stores each referenced
+cohort once in the rule index and serializes every observation in its full
+archive. The report writer streams CI failure pages and extraction values.
+Console, Markdown and LLM grouping count distinct pages on disk.
+Dashboard URL lists scan indexed rows and sort in temporary SQLite storage
+when requested. Rule pagination expands only selected evidence. Archived
+HTML stages the Explorer table separately from its complete extras JSON.
+APIs that explicitly return an owned report charge for the decoded size in
+blocks and can fail with a resource error. Callers that retain several
+responses must account for their combined lifetime.
+
+Remaining work includes bounding distinct message groups, complete CSV
+and professional inventory projections, older archive imports, caller-retained
+results and single observations with very large nested data. Validate peak
+memory for simultaneous operations and account for parser expansion,
+SQLite caches and native buffers. Provision disk for URL and edge indexes,
+candidates and the full report. Complete evidence can be quadratic in the
+number of pages when every page cites every peer.
 
 **Architectural acceptance** requires bounded storage and working sets for the
 entire production audit, durable recovery, complete streaming JSON.GZ export,

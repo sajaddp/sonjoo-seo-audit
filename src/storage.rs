@@ -233,7 +233,10 @@ impl Store {
         Ok(())
     }
     pub fn raw(&self, id: &str) -> Result<Value> {
-        self.read_agent_report(id, |reader| Ok(serde_json::from_reader(reader)?))
+        let budget = crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?;
+        self.read_agent_report(id, |reader| {
+            crate::resource::OwnedDocument::new(budget).decode(reader)
+        })
     }
 
     pub(crate) fn transient_detail_with_state(
@@ -588,9 +591,15 @@ impl Store {
         ]);
         let mut rows = statement.query(rusqlite::params_from_iter(&args))?;
         let mut pages = Vec::new();
+        let budget = crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?;
+        let mut leases = Vec::new();
         while let Some(row) = rows.next()? {
             let status: String = row.get(1)?;
-            let details: Value = serde_json::from_str(row.get_ref(4)?.as_str()?)?;
+            let mut details: Value = serde_json::from_str(row.get_ref(4)?.as_str()?)?;
+            crate::peers::restore_lists(&tx, id, &mut details, None, |bytes| {
+                leases.push(budget.acquire("saved rule evidence", bytes)?);
+                Ok(())
+            })?;
             let mut page = json!({
                 "pageUrl":row.get::<_, String>(0)?, "status":status, "score":stored_score(row.get(2)?),
                 "message":row.get::<_, String>(3)?, "details":details,
@@ -631,6 +640,35 @@ impl Store {
     }
 
     /// Listing requests need the inventory rows and summary.
+    pub(crate) fn visit_inventory_rows(
+        &self,
+        id: &str,
+        visit: &mut dyn FnMut(&Value) -> Result<()>,
+    ) -> Result<Option<Value>> {
+        let mut connection = self.connection()?;
+        let tx = connection.transaction()?;
+        let Some(raw)=tx.query_row("SELECT json_remove(result -> '$.extras.crawlIndex', '$.links', '$.details') FROM native_audits WHERE audit_id=?1",[id],|row|row.get::<_,Option<String>>(0)).optional()?.flatten() else{return Ok(None)};
+        let mut header: Value = serde_json::from_str(&raw)?;
+        if let Some((expected, _)) = graph::counts(&tx, id)? {
+            let mut stmt =
+                tx.prepare("SELECT data FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url")?;
+            let mut rows = stmt.query([id])?;
+            let mut count = 0;
+            while let Some(row) = rows.next()? {
+                visit(&serde_json::from_str(row.get_ref(0)?.as_str()?)?)?;
+                count += 1;
+            }
+            ensure!(count == expected, "Incomplete stored URL inventory");
+        } else if let Value::Array(rows) = header["rows"].take() {
+            for row in rows {
+                visit(&row)?;
+            }
+        } else {
+            return Ok(None);
+        }
+        Ok(Some(header))
+    }
+
     pub(crate) fn crawl_inventory_listing(&self, id: &str) -> Result<Option<Value>> {
         let connection = self.connection()?;
         let listing = connection
@@ -1359,7 +1397,9 @@ fn indexed_url_findings(
             request.offset
         ])?;
         while let Some(row) = rows.next()? {
-            let details: Value = serde_json::from_str(row.get_ref(5)?.as_str()?)?;
+            let mut details: Value = serde_json::from_str(row.get_ref(5)?.as_str()?)?;
+            // URL detail shows only the first six items of any evidence array.
+            crate::peers::restore_lists(connection, id, &mut details, Some(6), |_| Ok(()))?;
             let mut issue = json!({"ruleId":row.get_ref(1)?.as_str()?,"ruleName":row.get_ref(2)?.as_str()?,
                 "status":row.get_ref(3)?.as_str()?,"message":row.get_ref(4)?.as_str()?,
                 "details":details,"advisory":row.get::<_, Option<i64>>(6)? == Some(1)});
@@ -1496,7 +1536,9 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
     let metadata = audit_rule_metadata();
     let cat_weights = category_weights(&raw);
     if aggregate {
-        crate::reports::summary::prepare(&mut raw);
+        if let Err(error) = crate::reports::summary::prepare(&mut raw) {
+            return json!({"error":format!("Preparing audit detail: {error:#}")});
+        }
         if let Some(index) = raw.pointer_mut("/extras/crawlIndex") {
             *index = json!({"available":true,"coverage":index["coverage"],"scope":{"mode":index["scope"]["mode"]}});
         }
@@ -2008,6 +2050,14 @@ CREATE TABLE IF NOT EXISTS audit_results (
       advisory INTEGER,
       scoring_role INTEGER
     );
+CREATE TABLE IF NOT EXISTS audit_url_evidence (
+      audit_id INTEGER NOT NULL REFERENCES audits(id) ON DELETE CASCADE,
+      cohort TEXT NOT NULL,
+      ordinal INTEGER NOT NULL,
+      identity TEXT,
+      url TEXT NOT NULL,
+      PRIMARY KEY(audit_id,cohort,ordinal)
+    ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS audit_comparisons (
       id INTEGER PRIMARY KEY,
       current_audit_id INTEGER REFERENCES audits(id) ON DELETE CASCADE,
@@ -2075,6 +2125,7 @@ pub(crate) fn insert_spooled_record(
     project: Option<&str>,
     config: Option<&Value>,
 ) -> Result<()> {
+    let _lease = result.budget.acquire("persistence", 12 * 1024 * 1024)?;
     insert_saved_audit(c, id, AuditSource::Spooled(result), source, project, config)
 }
 
@@ -2111,8 +2162,9 @@ impl AuditSource<'_> {
                 .flatten()
                 .try_for_each(visit),
             Self::Spooled(report) => {
-                for row in report.rows(index)? {
-                    visit(&row?)?;
+                let mut rows = report.rows(index)?;
+                while let Some(row) = rows.next_compact()? {
+                    visit(&row)?;
                 }
                 Ok(())
             }
@@ -2397,6 +2449,11 @@ fn insert_audit_rows(
                 && (r.get("scoringRole").is_none() || role.is_some())
                 && (r["score"].as_i64().is_some() || r.get("score") == Some(&Value::Null))
                 && r["message"].is_string();
+            if let AuditSource::Spooled(report) = audit {
+                if let Some(peers) = &report.peers {
+                    peers.save_lists(c, row, &r["details"])?;
+                }
+            }
             let details = r
                 .get("details")
                 .map(|details| {

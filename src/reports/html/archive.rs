@@ -67,14 +67,41 @@ pub(crate) fn write(reader: impl Read, out: &mut impl Write) -> Result<bool> {
         report["ruleCoverage"] = coverage.finish();
     }
     if !summary::refresh_legacy(&mut report) {
-        report["reportSummary"] = summary.finish(&report, |i| counts[i]);
+        report["reportSummary"] = summary.try_finish(&report, |i| counts[i])?;
     }
     stage.finish()?;
-    write_document(&report, overview, &mut stage, out)?;
+    write_document(&report, overview, &mut stage, out, None)?;
     Ok(true)
 }
 
+pub(crate) fn write_spooled(
+    report: &crate::engine::SpooledAudit,
+    header: &Value,
+    out: &mut impl Write,
+    live: bool,
+) -> Result<()> {
+    let _lease = report.budget.acquire("HTML staging", 8 * 1024 * 1024)?;
+    let mut stage = Stage::new()?;
+    stage.peers = report.peers.clone();
+    let mut overview = Overview::default();
+    for index in 0..crate::reports::array(header, "categoryResults").len() {
+        let mut rows = report.rows(index)?;
+        while let Some(line) = rows.compact_row()? {
+            let mut row: Value = serde_json::from_slice(line)?;
+            if live {
+                crate::reports::live_fields(&mut row);
+            }
+            overview.record(index, &row);
+            stage.record(index, &row, &serde_json::value::to_raw_value(&row)?)?;
+        }
+    }
+    stage.finish()?;
+    write_document(header, overview, &mut stage, out, Some(report))
+}
+
 struct Stage {
+    extras: Option<crate::reports::download::ArchivedExtras>,
+    peers: Option<std::sync::Arc<crate::peers::Peers>>,
     db: Connection,
     brief_ids: HashMap<String, usize>,
     compressor: zstd::bulk::Compressor<'static>,
@@ -103,6 +130,8 @@ impl Stage {
         )?;
         Ok(Self {
             db,
+            extras: None,
+            peers: None,
             brief_ids: HashMap::new(),
             compressor: zstd::bulk::Compressor::new(1)?,
             decompressor: zstd::bulk::Decompressor::new()?,
@@ -173,13 +202,16 @@ impl Stage {
 }
 
 impl Source for Stage {
+    fn archived_extras(&self) -> Option<&crate::reports::download::ArchivedExtras> {
+        self.extras.as_ref()
+    }
     fn write_rows(&mut self, category: usize, focus: bool, out: &mut impl Write) -> Result<()> {
         let mut query = self.db.prepare_cached(
             "SELECT decoded_bytes, body FROM findings WHERE category=?1 ORDER BY rank, ordinal",
         )?;
         let rows = query.query([category])?;
         Self::visit(rows, &mut self.decompressor, &mut self.decoded, |row| {
-            write_row(row, focus, out)
+            write_row(row, focus, out, self.peers.as_deref())
         })
     }
 
@@ -261,6 +293,21 @@ impl<'de> Visitor<'de> for Input<'_, '_> {
                     }
                     self.scan.url = url.as_str().map(str::to_owned);
                     fields.insert(key, url);
+                }
+                (Part::Report, "coverage") => {
+                    fields.insert(
+                        key,
+                        values.next_value::<crate::reports::agent::Metadata>()?.0,
+                    );
+                }
+                (Part::Report, "gate") => {
+                    values.next_value::<serde::de::IgnoredAny>()?;
+                }
+                (Part::Report, "extras") => {
+                    let (metadata, extras) =
+                        crate::reports::download::ArchivedExtras::read(&mut values)?;
+                    self.scan.stage.extras = Some(extras);
+                    fields.insert(key, metadata);
                 }
                 (Part::Report, "categoryResults") => {
                     fields.insert(

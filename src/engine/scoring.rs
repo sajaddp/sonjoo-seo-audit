@@ -342,14 +342,14 @@ pub(super) struct PageScope {
     rendered: bool,
     render_blocked: bool,
     mobile_rendered: bool,
-    site: usize,
 }
 
 pub(super) struct AuditScore {
     categories: BTreeMap<&'static str, Category>,
     page: Constructs,
-    sites: Vec<Constructs>,
-    origins: HashMap<url::Origin, usize>,
+    origin: String,
+    site: Constructs,
+    sites: Option<rusqlite::Connection>,
     access: AccessCounts,
     entry_url: String,
     scoring_selected: bool,
@@ -395,8 +395,9 @@ impl AuditScore {
         Self {
             categories: BTreeMap::new(),
             page: Constructs::new(),
-            sites: vec![],
-            origins: HashMap::new(),
+            origin: String::new(),
+            site: Constructs::new(),
+            sites: None,
             access: AccessCounts::default(),
             entry_url,
             scoring_selected,
@@ -445,13 +446,7 @@ impl AuditScore {
             self.access.rendered_access_unmeasured += 1;
             self.access.entry_unresolved |= entry;
         }
-        let site = *self
-            .origins
-            .entry(context.document_url().origin())
-            .or_insert_with(|| {
-                self.sites.push(Constructs::new());
-                self.sites.len() - 1
-            });
+        self.origin = context.document_url().origin().ascii_serialization();
         let document = (200..300).contains(&context.status)
             && !context.html.trim().is_empty()
             && is_html_representation(context);
@@ -472,7 +467,6 @@ impl AuditScore {
                     .as_ref()
                     .and_then(|d| d["mobileBlockedRequestCount"].as_u64())
                     .is_some_and(|count| count > 0),
-            site,
         }
     }
 
@@ -533,7 +527,7 @@ impl AuditScore {
                 Observation::NotApplicable | Observation::Diagnostic
             ) {
                 let groups = if policy.site_wide {
-                    &mut self.sites[page.site]
+                    &mut self.site
                 } else {
                     &mut self.page
                 };
@@ -596,12 +590,33 @@ impl AuditScore {
                 rendered: false,
                 render_blocked: false,
                 mobile_rendered: false,
-                site: 0,
             },
         );
     }
 
-    pub(super) fn end_page(&mut self) {
+    pub(super) fn end_page(&mut self) -> anyhow::Result<()> {
+        // Repeated site observations vote once per origin and rule. Retain
+        // the lowest measured value and unresolved flag independently.
+        if !self.site.is_empty() {
+            if self.sites.is_none() {
+                let db = crate::resource::scratch()?;
+                db.execute_batch(
+                    "CREATE TABLE votes(origin TEXT,rule TEXT,value INTEGER,unresolved INTEGER,
+                    PRIMARY KEY(origin,rule)) WITHOUT ROWID",
+                )?;
+                self.sites = Some(db);
+            }
+            let mut store = self.sites.as_ref().unwrap().prepare_cached(
+                "INSERT INTO votes VALUES(?1,?2,?3,?4) ON CONFLICT(origin,rule) DO UPDATE SET
+                 value=coalesce(min(value,excluded.value),value,excluded.value),
+                 unresolved=unresolved OR excluded.unresolved",
+            )?;
+            for group in self.site.values_mut() {
+                for (id, v) in group.votes.drain(..) {
+                    store.execute(rusqlite::params![self.origin, id, v.value, v.unresolved])?;
+                }
+            }
+        }
         for group in self
             .page
             .values_mut()
@@ -610,6 +625,7 @@ impl AuditScore {
             Self::merge(&mut self.categories, group);
             group.votes.clear();
         }
+        Ok(())
     }
 
     fn merge(categories: &mut BTreeMap<&'static str, Category>, group: &Construct) {
@@ -782,8 +798,38 @@ impl AuditScore {
         let missing = uncaptured.saturating_sub(accounted) as u64;
         self.missing_documents |= missing != 0;
         self.access.unmeasured += missing;
-        for group in self.sites.iter().flat_map(|site| site.values()) {
-            Self::merge(&mut self.categories, group);
+        if let Some(db) = self.sites.take() {
+            let rules: HashMap<_, _> = super::rule_definitions()
+                .iter()
+                .filter_map(|r| r.scoring.map(|p| (r.id, p)))
+                .collect();
+            let mut query =
+                db.prepare("SELECT origin,rule,value,unresolved FROM votes ORDER BY origin,rule")?;
+            let mut votes = query.query([])?;
+            let mut previous = String::new();
+            let mut site = Constructs::new();
+            while let Some(row) = votes.next()? {
+                let origin = row.get_ref(0)?.as_str()?;
+                if origin != previous {
+                    for (_, group) in site.drain() {
+                        Self::merge(&mut self.categories, &group);
+                    }
+                    previous.clear();
+                    previous.push_str(origin);
+                }
+                let (id, policy) = rules
+                    .get_key_value(row.get_ref(1)?.as_str()?)
+                    .ok_or_else(|| anyhow::anyhow!("Unknown site scoring rule"))?;
+                if let Some(value) = row.get(2)? {
+                    vote(&mut site, *policy, id, Observation::Measured(value));
+                }
+                if row.get(3)? {
+                    vote(&mut site, *policy, id, Observation::Unmeasured);
+                }
+            }
+            for group in site.values() {
+                Self::merge(&mut self.categories, group);
+            }
         }
         Ok(())
     }
@@ -1149,7 +1195,7 @@ mod tests {
         let policy = crate::engine::scoring_policy::policy(id).unwrap();
         for observation in [Observation::Measured(7_000), Observation::Unmeasured] {
             vote(&mut scoring.page, policy, id, observation);
-            scoring.end_page();
+            scoring.end_page().unwrap();
         }
         let category = scoring.category_report("core", Some(vec![]));
         assert_eq!(category["scoreExact"], 70.0);
@@ -1178,7 +1224,7 @@ mod tests {
                 id,
                 Observation::Measured(observation),
             );
-            scoring.end_page();
+            scoring.end_page().unwrap();
             scoring.access.observed = 3;
             let records = [
                 json!({"url":"https://example.test/offline","statusCode":410,"discoverySources":["sitemap"]}),
@@ -1239,7 +1285,7 @@ mod tests {
             let policy = crate::engine::scoring_policy::policy(id).unwrap();
             vote(&mut scoring.page, policy, id, Observation::Measured(value));
         }
-        scoring.end_page();
+        scoring.end_page().unwrap();
         let mut report = json!({"run":{}});
         scoring.publish(&mut report);
         // Core equals (0×7 + 100×3)/10. Security equals 100. Only their
@@ -1276,7 +1322,7 @@ mod tests {
             let evidence = json!({"chainLength":2,"finalStatusCode":404,"pageUrl":url});
             let mut row = json!({"status":"fail","details":evidence});
             scoring.record(rule, &mut row, page);
-            scoring.end_page();
+            scoring.end_page().unwrap();
             assert_eq!(row["status"], "fail");
             assert_eq!(row["details"], evidence);
             assert_eq!(
@@ -1307,7 +1353,7 @@ mod tests {
             id,
             Observation::Measured(PASS),
         );
-        scoring.end_page();
+        scoring.end_page().unwrap();
         let snapshot = json!({"_frontier":["https://example.test/omitted"]});
         assert!(scoring.note_crawl_limit(Some(&snapshot), &Value::Null, false));
         assert_eq!(
@@ -1369,7 +1415,7 @@ mod tests {
                     "core-title-present",
                     Observation::Measured(value),
                 );
-                scoring.end_page();
+                scoring.end_page().unwrap();
             }
             assert!(
                 !scoring.note_crawl_limit(
@@ -1418,7 +1464,7 @@ mod tests {
                     "core-title-present",
                     Observation::Measured(PASS),
                 );
-                scoring.end_page();
+                scoring.end_page().unwrap();
             }
         }
         assert!(!scoring.note_crawl_limit(

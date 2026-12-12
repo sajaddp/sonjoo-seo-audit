@@ -1,7 +1,7 @@
-# Adaptive crawl reservations
+# Adaptive audit reservations
 
 `AdaptiveMemory.lean` defines the production reservation arithmetic and the
-invariant on a crawl coordinator's live leases. The ledger includes an allowance
+invariant on a budget ledger’s live leases. The ledger includes an allowance
 for fixed costs and caps its effective managed budget at 2,147,483,648 bytes.
 
 ## Reproduce verification
@@ -74,6 +74,17 @@ handled by Sonjoo when rendering is enabled. During a reduction, live work can
 finish and the ledger stops granting requests that would exceed the new target.
 If the scheduler has pending work and cannot admit even one worker, it returns
 `resource-exhausted`. A journal-backed crawl retains its committed work.
+
+The same arithmetic applies to collection, external checks, capture and peer
+decoding, per-page rule and scoring work, Link Score, Explorer staging,
+finding readers and writers, HTML staging, persistence and JSON export.
+Capture leases move into restored contexts. Peer reads keep their leases
+until the returned text is dropped. Finding readers hold a lease based on
+the largest encoded row in their category. An explicit request to expand a
+large indexed URL list gets a separate reservation. The streaming JSON
+writer visits those URLs directly. The generated operations do not establish
+that an estimate covers every allocation or that a caller releases a
+delivered value before requesting another.
 
 The ledger accounts for reservation bytes. Those are different from allocator
 capacity, process RSS, and cgroup charges such as the file cache. The allowances

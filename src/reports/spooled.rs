@@ -6,6 +6,7 @@ use serde_json::{value::RawValue, Map, Value};
 use std::io::Write;
 
 pub fn write_spooled_audit(report: &SpooledAudit, writer: impl Write) -> Result<()> {
+    let _lease = report.budget.acquire("JSON export", 1024 * 1024)?;
     serde_json::to_writer_pretty(
         writer,
         &AuditJson {
@@ -17,6 +18,7 @@ pub fn write_spooled_audit(report: &SpooledAudit, writer: impl Write) -> Result<
 }
 
 pub(crate) fn write_spooled_audit_raw(report: &SpooledAudit, writer: impl Write) -> Result<()> {
+    let _lease = report.budget.acquire("JSON export", 1024 * 1024)?;
     serde_json::to_writer(
         writer,
         &AuditJson {
@@ -44,7 +46,9 @@ impl Serialize for AuditJson<'_> {
             serializer.serialize_map(Some(header.len() + usize::from(append_summary)))?;
         for (key, value) in header {
             match key.as_str() {
-                "extras" if self.report.scores.is_some() || self.report.inventory.is_some() => {
+                "gate" if self.report.staged_gate => object
+                    .serialize_entry(key, &self.report.lists.section(value, "failedCiRules"))?,
+                "extras" if value.is_object() => {
                     object.serialize_entry(key, &Extras(self.report, value))?
                 }
                 "coverage" if self.report.covered.is_some() => {
@@ -85,7 +89,7 @@ impl Serialize for Coverage<'_> {
     }
 }
 
-struct Extras<'a>(&'a SpooledAudit, &'a Value);
+pub(super) struct Extras<'a>(pub(super) &'a SpooledAudit, pub(super) &'a Value);
 impl Serialize for Extras<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let extras = self
@@ -94,7 +98,9 @@ impl Serialize for Extras<'_> {
             .ok_or_else(|| S::Error::custom("Invalid report extras"))?;
         let mut map = serializer.serialize_map(Some(extras.len()))?;
         for (key, item) in extras {
-            if key == "crawlIndex" && self.0.inventory.is_some() {
+            if key == "custom" && item.is_object() {
+                map.serialize_entry(key, &self.0.lists.section(item, "extractions"))?;
+            } else if key == "crawlIndex" && self.0.inventory.is_some() {
                 map.serialize_entry(key, &self.0.inventory)?;
             } else if key == "linkScores" && self.0.scores.is_some() {
                 map.serialize_entry(key, &self.0.scores)?;
@@ -157,12 +163,19 @@ impl Serialize for Rows<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut seq = serializer.serialize_seq(Some(self.0.row_count(self.1)))?;
         let mut rows = self.0.rows(self.1).map_err(S::Error::custom)?;
-        if self.2 {
-            for row in rows {
-                seq.serialize_element(&row.map_err(S::Error::custom)?)?;
-            }
-        } else {
-            while let Some(line) = rows.raw_row().map_err(S::Error::custom)? {
+        while let Some(line) = rows.compact_row().map_err(S::Error::custom)? {
+            if crate::engine::spooled::indexed(line) {
+                let peers = self
+                    .0
+                    .peers
+                    .as_deref()
+                    .ok_or_else(|| S::Error::custom("Missing finding index"))?;
+                let row = serde_json::from_slice(line).map_err(S::Error::custom)?;
+                seq.serialize_element(&crate::peers::Finding(&row, peers))?;
+            } else if self.2 {
+                let row: Value = serde_json::from_slice(line).map_err(S::Error::custom)?;
+                seq.serialize_element(&row)?;
+            } else {
                 let row: &RawValue = serde_json::from_slice(line).map_err(S::Error::custom)?;
                 seq.serialize_element(row)?;
             }

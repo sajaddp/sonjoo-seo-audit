@@ -5,7 +5,7 @@ use crate::{
     context::{parse_retry_after, Context, FetchedPage, Fetcher, LinkInfo, RequestOptions},
     crawl_store::CrawlJournal,
     engine::pipeline::PageSpool,
-    resource::{CrawlAdmission, CrawlReservation},
+    resource::{MemoryBudget, Reservation},
     sitemap::{self, SitemapResult},
     url_filter::{UrlFilter, UrlFilterOptions},
 };
@@ -521,9 +521,9 @@ enum Event {
         String,
         Box<Result<FetchedPage>>,
         Option<Box<Result<BrowserResult>>>,
-        CrawlReservation,
+        Reservation,
     ),
-    Deadline(String, CrawlReservation),
+    Deadline(String, Reservation),
 }
 fn epoch_ms() -> u64 {
     SystemTime::now()
@@ -1170,7 +1170,10 @@ fn crawl_internal(
         bail!("Crawler page/concurrency limits must be positive")
     }
     stopped(&cancel)?;
-    let mut admission = CrawlAdmission::new(renderer.is_some(), options.memory_budget_bytes)?;
+    let admission = MemoryBudget::new(renderer.is_some(), options.memory_budget_bytes)?;
+    if let Some(spool) = spool.as_deref_mut() {
+        spool.budget = admission.clone();
+    }
     fetcher.configure_cache(options.memory_budget_bytes)?;
     let started = Instant::now();
     let start = crate::context::validate_url(start_url)?;

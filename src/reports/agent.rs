@@ -195,9 +195,12 @@ pub(crate) fn summarize_version(
             computed.record_optional_url(index, row, result["url"].as_str());
         }
     }
-    let fixes = computed.finish(result, |index| {
+    let fixes = match computed.try_finish(result, |index| {
         array(&result["categoryResults"][index], "results").len()
-    });
+    }) {
+        Ok(fixes) => fixes,
+        Err(error) => return json!({"error":format!("Preparing audit summary: {error:#}")}),
+    };
     version.select(project(result, &fixes, version))
 }
 
@@ -391,7 +394,7 @@ pub fn read_summary(reader: impl Read) -> Result<Value> {
 
 pub fn read_summary_version(reader: impl Read, version: SummaryVersion) -> Result<Value> {
     let (mut header, scan) = read_report(reader, ReadMode::Summary, &mut |_, _| Ok(()))?;
-    scan.finish(&mut header, false);
+    scan.finish(&mut header, false)?;
     Ok(version.select(project(&header, &header["reportSummary"], version)))
 }
 
@@ -489,21 +492,24 @@ struct SummaryScan {
 }
 
 impl SummaryScan {
-    fn finish(self, header: &mut Value, export: bool) {
+    fn finish(mut self, header: &mut Value, export: bool) -> Result<()> {
         let aggregated = self.aggregated || header["coverage"]["detail"] == "aggregated";
         // A sample row cannot stand in for every page result when exporting old archives.
         if export && aggregated {
             header["coverage"]["detail"] = json!("aggregated");
-            return;
+            return Ok(());
         }
         if !header["ruleCoverage"].is_object() {
             header["ruleCoverage"] = self.coverage.finish();
         }
         if !header["reportSummary"]["fixQueue"].is_array() {
-            header["reportSummary"] = self.summary.finish(header, |index| self.counts[index]);
+            header["reportSummary"] = self
+                .summary
+                .try_finish(header, |index| self.counts[index])?;
         } else if !aggregated {
-            self.summary.restore_severity_counts(header);
+            self.summary.restore_severity_counts(header)?;
         }
+        Ok(())
     }
 }
 
@@ -579,7 +585,7 @@ pub(super) fn read_export(
         &mut |_, row| visit(row),
     )?;
     if !inventory_only {
-        scan.finish(&mut header, true);
+        scan.finish(&mut header, true)?;
     }
     Ok(header)
 }
@@ -595,15 +601,17 @@ pub(super) fn read_finding_rows(
 }
 
 pub(super) fn read_text_rows(reader: impl Read, visit: &mut RowVisitor<'_>) -> Result<Value> {
-    let (mut header, scan) = read_report(reader, ReadMode::Text, visit)?;
+    let (mut header, mut scan) = read_report(reader, ReadMode::Text, visit)?;
     if !header["ruleCoverage"].is_object() {
         header["ruleCoverage"] = scan.coverage.finish();
     }
     if !scan.aggregated && header["coverage"]["detail"] != "aggregated" {
-        scan.summary.restore_severity_counts(&mut header);
+        scan.summary.restore_severity_counts(&mut header)?;
     }
     if !summary::refresh_legacy(&mut header) {
-        header["reportSummary"] = scan.summary.finish(&header, |index| scan.counts[index]);
+        header["reportSummary"] = scan
+            .summary
+            .try_finish(&header, |index| scan.counts[index])?;
     }
     Ok(header)
 }
@@ -664,6 +672,33 @@ impl<'de> DeserializeSeed<'de> for ReportReader<'_, '_> {
     }
 }
 
+/// Projection of metadata without per-URL coverage and CI failure lists.
+pub(super) struct Metadata(pub(super) Value);
+impl<'de> Visitor<'de> for Metadata {
+    type Value = Metadata;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("audit metadata")
+    }
+    fn visit_unit<E: serde::de::Error>(self) -> std::result::Result<Metadata, E> {
+        Ok(Metadata(Value::Null))
+    }
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> std::result::Result<Metadata, M::Error> {
+        let mut fields = json!({});
+        while let Some(key) = map.next_key::<String>()? {
+            if matches!(key.as_str(), "pages" | "failedCiRules") {
+                map.next_value::<serde::de::IgnoredAny>()?;
+            } else {
+                fields[&key] = map.next_value()?;
+            }
+        }
+        Ok(Metadata(fields))
+    }
+}
+impl<'de> serde::Deserialize<'de> for Metadata {
+    fn deserialize<D: serde::Deserializer<'de>>(parser: D) -> std::result::Result<Self, D::Error> {
+        parser.deserialize_any(Self(Value::Null))
+    }
+}
 impl<'de> Visitor<'de> for ReportReader<'_, '_> {
     type Value = Value;
 
@@ -704,14 +739,17 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                 {
                     header[&key] = map.next_value()?;
                 }
+                "gate" | "coverage"
+                    if !matches!(self.mode, ReadMode::Evidence | ReadMode::Findings) =>
+                {
+                    header[&key] = map.next_value::<Metadata>()?.0;
+                }
                 "crawledPages"
                 | "completionState"
-                | "coverage"
                 | "ruleCoverage"
                 | "scoreReliability"
                 | "scoreHeadlineAvailable"
                 | "scoreCap"
-                | "gate"
                 | "reportSummary"
                 | "scoringRulesSelected"
                     if !matches!(self.mode, ReadMode::Evidence | ReadMode::Findings) =>
@@ -927,7 +965,11 @@ impl<'de> Visitor<'de> for Rows<'_, '_> {
 
     fn visit_seq<S: SeqAccess<'de>>(mut self, mut input: S) -> Result<usize, S::Error> {
         let mut count = 0;
-        while let Some(mut row) = input.next_element::<Value>()? {
+        while let Some(mut row) = match self.mode {
+            ReadMode::Summary => super::download::projected_row(&mut input, false)?,
+            ReadMode::Text => super::download::projected_row(&mut input, true)?,
+            _ => input.next_element::<Value>()?,
+        } {
             count += 1;
             if let Some(outcomes) = self.outcomes.as_deref_mut() {
                 outcomes.record(&row);

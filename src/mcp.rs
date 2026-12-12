@@ -59,13 +59,18 @@ impl AuditReport {
             Self::Single(report) => Ok(summary(report, &Value::Null)),
             Self::Crawl(report) => {
                 let mut unmeasured = HashMap::new();
-                let findings = reports::spooled_findings_json(report, |row| {
-                    if cancel.load(Ordering::Relaxed) {
-                        bail!("Audit cancelled");
-                    }
-                    record_unmeasured(&mut unmeasured, row);
-                    Ok(())
-                })?;
+                let findings = reports::spooled_samples(
+                    report,
+                    |row| {
+                        if cancel.load(Ordering::Relaxed) {
+                            bail!("Audit cancelled");
+                        }
+                        record_unmeasured(&mut unmeasured, row);
+                        Ok(())
+                    },
+                    0,
+                    None,
+                )?;
                 Ok(legacy_summary(&report.header, &findings, &unmeasured))
             }
         }
@@ -1041,10 +1046,9 @@ impl Service {
                 }
                 let page_filter = args["url"].as_str();
                 let findings = match source {
-                    ReportSource::Stored(id) => match self
-                        .store
-                        .read_agent_report(&id, |reader| reports::read_findings_json(reader))
-                    {
+                    ReportSource::Stored(id) => match self.store.read_agent_report(&id, |reader| {
+                        reports::read_samples(reader, 20, page_filter)
+                    }) {
                         Ok(findings) => findings,
                         Err(_) => match self.read_stored_report(&id) {
                             Ok(report) => reports::findings_json(&report),
@@ -1054,7 +1058,7 @@ impl Service {
                     ReportSource::Retained(report) => match report.as_ref() {
                         AuditReport::Single(report) => reports::findings_json(report),
                         AuditReport::Crawl(report) => {
-                            reports::spooled_findings_json(report, |_| Ok(()))?
+                            reports::spooled_samples(report, |_| Ok(()), 20, page_filter)?
                         }
                     },
                 }

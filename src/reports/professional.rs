@@ -164,8 +164,8 @@ impl ExportReport {
                 report["coverage"]["detail"] = json!("aggregated");
             }
             if need_summary && !aggregated {
-                report["reportSummary"] =
-                    summary.finish(&report, |index| array(&categories[index], "results").len());
+                report["reportSummary"] = summary
+                    .try_finish(&report, |index| array(&categories[index], "results").len())?;
             }
             if need_coverage && !aggregated {
                 report["ruleCoverage"] = coverage.finish();

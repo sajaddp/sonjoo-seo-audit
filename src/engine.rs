@@ -638,7 +638,8 @@ pub(crate) mod pipeline;
 mod runtime;
 mod scoring;
 mod scoring_policy;
-mod spooled;
+mod sections;
+pub(crate) mod spooled;
 pub use pipeline::SpoolCollected;
 pub use runtime::{
     analyze_contexts, analyze_contexts_configured, analyze_spooled_contexts, audit,

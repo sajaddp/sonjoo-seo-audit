@@ -2,7 +2,7 @@ use crate::context::{validate_url, BodyLimitExceeded, Context, RequestOptions};
 use crate::engine::robots_allowed;
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde_json::{json, Value};
-use std::collections::HashSet;
+
 use std::time::{Duration, Instant};
 use url::Url;
 
@@ -19,22 +19,25 @@ pub(crate) fn observe(
     source: &Url,
     config: &Value,
     opts: &crate::engine::AuditOptions,
-    seen: &mut HashSet<url::Origin>,
-) -> Value {
-    let mut target = source
+    seen: &mut crate::resource::Distinct,
+) -> anyhow::Result<Value> {
+    let target = source
         .join(PATH)
         .expect("a document URL has an HTTP origin");
-    let mut details =
-        json!({"url": target.as_str(), "origin": source.origin().ascii_serialization()});
+    let details = json!({"url": target.as_str(), "origin": source.origin().ascii_serialization()});
     if source.scheme() != "https" {
-        return unavailable("HTTPS origin was not observed", details, "not-applicable");
+        return Ok(unavailable(
+            "HTTPS origin was not observed",
+            details,
+            "not-applicable",
+        ));
     }
     if !context.collect_tls || config["_runtime"]["storedAnalysis"] == true {
-        return unavailable(
+        return Ok(unavailable(
             "No live origin measurement is available",
             details,
             "could-not-verify",
-        );
+        ));
     }
     let respect_robots = !opts.staging
         && config["crawler"]["respect_robots"]
@@ -48,19 +51,39 @@ pub(crate) fn observe(
     let robots_known =
         robots.is_some() || matches!(context.robots_response_status, Some(404 | 410));
     if respect_robots && !robots_known {
-        return unavailable(
+        return Ok(unavailable(
             "The origin's robots.txt policy could not be verified",
             details,
             "could-not-verify",
-        );
+        ));
     }
-    if !seen.insert(source.origin()) {
-        return unavailable(
+    if !seen.insert(0, 0, None, &source.origin().ascii_serialization())? {
+        return Ok(unavailable(
             "security.txt is recorded once for this origin",
             details,
             "not-applicable",
-        );
+        ));
     }
+    Ok(fetch(
+        context,
+        target,
+        details,
+        opts,
+        source,
+        user_agent,
+        respect_robots,
+    ))
+}
+
+fn fetch(
+    context: &Context,
+    mut target: Url,
+    mut details: Value,
+    opts: &crate::engine::AuditOptions,
+    source: &Url,
+    user_agent: &str,
+    respect_robots: bool,
+) -> Value {
     let crawler_filter = if opts.crawl
         && (!context.url_filter_options.include.is_empty()
             || !context.url_filter_options.exclude.is_empty())
@@ -104,7 +127,12 @@ pub(crate) fn observe(
                 "not-applicable",
             );
         }
-        if respect_robots && robots.is_some_and(|text| !robots_allowed(text, &target, user_agent)) {
+        if respect_robots
+            && context
+                .robots_txt
+                .as_deref()
+                .is_some_and(|text| !robots_allowed(text, &target, user_agent))
+        {
             details["redirectChain"] = json!(chain);
             details["state"] = json!("robots-disallowed");
             return not_measured(

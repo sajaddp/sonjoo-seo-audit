@@ -19,7 +19,7 @@ rand = "0.9"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip", "brotli", "deflate", "json", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rusqlite = { version = "0.41", default-features = false, features = ["blob", "bundled", "cache", "fallible_uint"] }
+rusqlite = { version = "0.41", default-features = false, features = ["blob", "bundled", "cache", "collation", "fallible_uint"] }
 scraper = "0.24"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value", "unbounded_depth"] }

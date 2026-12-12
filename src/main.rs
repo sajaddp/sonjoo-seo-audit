@@ -428,23 +428,6 @@ fn resolve_output_target(
     });
     (resolved, output)
 }
-fn emit(value: Value, format: &str, path: Option<PathBuf>, live: bool) -> Result<()> {
-    let text = if live {
-        reports::render_live_owned(value, format)?
-    } else {
-        reports::render_owned(value, format, false)?
-    };
-    if let Some(path) = path {
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&path, text)?;
-        eprintln!("Report saved to: {}", path.display());
-    } else {
-        println!("{text}");
-    }
-    Ok(())
-}
 fn write_json_stdout(write_json: impl FnOnce(&mut dyn Write) -> Result<()>) -> Result<()> {
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     // Match println!'s treatment of stdout write failures, including a closed pipe.
@@ -462,23 +445,6 @@ fn write_json_stdout(write_json: impl FnOnce(&mut dyn Write) -> Result<()>) -> R
         .unwrap_or_else(|error| panic!("failed printing to stdout: {error}"));
     Ok(())
 }
-fn persist(
-    result: &Value,
-    config: &Value,
-    no_save: bool,
-    explicit_save: bool,
-    console: bool,
-) -> Result<()> {
-    persist_audit(
-        result,
-        config,
-        no_save,
-        explicit_save,
-        console,
-        |store, project| store.save_with(result, "cli", Some(project), Some(config)),
-    )
-}
-
 fn persist_audit(
     header: &Value,
     config: &Value,
@@ -767,59 +733,23 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     eprintln!("{message}")
                 }
             }
-            if opts.crawl && (format == "json" || gzip) {
-                let mut report = engine::audit_spooled(&opts, &config, cancel.clone(), |state| {
-                    cli_progress(&state, format, a.verbose, opts.crawl)
-                })?;
-                let gate = report.gate(
-                    &config,
-                    a.fail_under.map(f64::from),
-                    a.min_coverage.map(f64::from),
-                );
-                let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
-                report.header["gate"] = gate;
-                persist_audit(
-                    &report.header,
-                    &config,
-                    a.no_save,
-                    a.save,
-                    false,
-                    |store, project| {
-                        store.save_spooled_with(&report, "cli", Some(project), Some(&config))
-                    },
-                )?;
-                write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
-                    reports::write_spooled_audit(&report, writer)
-                })?;
-                if a.summary {
-                    let summary =
-                        reports::agent::summarize(&report.header, Some(&report.report_summary));
-                    write_json_stdout(|writer| Ok(serde_json::to_writer(writer, &summary)?))?;
-                } else if let Some(reason) = report.header["gate"]["reason"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                {
-                    eprintln!("Exit 1: {reason}");
-                }
-                return Ok(code);
-            }
             let started = std::time::Instant::now();
-            let mut result = engine::audit_configured(&opts, &config, cancel.clone(), |state| {
+            let mut report = engine::audit_spooled(&opts, &config, cancel.clone(), |state| {
                 cli_progress(&state, format, a.verbose, opts.crawl)
             })?;
-            let gate = config::result_gate(
-                &result,
+            report.apply_gate(
                 &config,
                 a.fail_under.map(f64::from),
                 a.min_coverage.map(f64::from),
             );
+            let gate = &report.header["gate"];
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
-            result["gate"] = gate;
+            let header = &report.header;
             if format == "console" {
                 println!(
                     "\n✓ Audited {} {} in {:.1}s",
-                    result["crawledPages"],
-                    if result["crawledPages"] == 1 {
+                    header["crawledPages"],
+                    if header["crawledPages"] == 1 {
                         "page"
                     } else {
                         "pages"
@@ -827,25 +757,31 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     started.elapsed().as_secs_f64()
                 );
             }
-            persist(&result, &config, a.no_save, a.save, format == "console")?;
+            persist_audit(
+                header,
+                &config,
+                a.no_save,
+                a.save,
+                format == "console",
+                |store, project| {
+                    store.save_spooled_with(&report, "cli", Some(project), Some(&config))
+                },
+            )?;
             let writes_to_file = output.is_some();
-            let completed = result["completionState"]
+            let completed = header["completionState"]
                 .as_str()
                 .is_none_or(|state| state == "completed");
-            let gate_reason = result["gate"]["reason"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-            if format == "json" || gzip {
-                write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
-                    reports::write_audit_json(&mut result, writer)
-                })?;
-                if a.summary {
-                    let summary = reports::agent::summarize(&result, None);
-                    write_json_stdout(|writer| Ok(serde_json::to_writer(writer, &summary)?))?;
+            let gate_reason = header["gate"]["reason"].as_str().map(str::to_owned);
+            write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
+                if format == "json" || gzip {
+                    reports::write_spooled_audit(&report, writer)
+                } else {
+                    reports::write_spooled_presentation(&report, format, writer)
                 }
-            } else {
-                emit(result, format, output, true)?;
+            })?;
+            if a.summary {
+                let summary = reports::agent::summarize(header, Some(&report.report_summary));
+                write_json_stdout(|writer| Ok(serde_json::to_writer(writer, &summary)?))?;
             }
             if format == "console"
                 && !writes_to_file
@@ -1031,10 +967,10 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             if let Some(depth) = report.header["run"].get("maxDepth") {
                 config["crawler"]["max_depth"] = depth.clone();
             }
-            let gate = report.gate(&config, fail_under.map(f64::from), None);
+            report.apply_gate(&config, fail_under.map(f64::from), None);
+            let gate = &report.header["gate"];
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
             let gate_reason = gate["reason"].as_str().map(str::to_owned);
-            report.header["gate"] = gate;
             persist_audit(
                 &report.header,
                 &config,

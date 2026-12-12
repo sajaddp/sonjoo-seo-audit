@@ -4215,7 +4215,7 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
 fn crawled_anchor_urls(c: Option<&Context>, page: &Value, base: &Url) -> Vec<Url> {
     let html = c
         .map_or_else(
-            || page["html"].as_str().map(std::borrow::Cow::Borrowed),
+            || page["html"].as_str().map(Into::into),
             |context| context.peer_html(page),
         )
         .unwrap_or_default();
@@ -5321,8 +5321,35 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
             "could-not-verify",
         );
     }
+    let linkers = || {
+        let Some(peers) = c.peers.as_ref().filter(|_| total > 128) else {
+            let list = links.inbound(url);
+            return (list.iter().take(3).cloned().collect(), json!(list));
+        };
+        let key = resource_key(url);
+        let samples = links.db.read(|db| {
+            let staged = peers.has_linkers(&key)?;
+            let mut stmt = db.prepare("SELECT src FROM links WHERE dst=?1 ORDER BY rowid")?;
+            let mut rows = stmt.query([&key])?;
+            let mut first = Vec::new();
+            while let Some(row) = rows.next()? {
+                let source = row.get_ref(0)?.as_str()?;
+                if !staged {
+                    peers.linker(&key, source)?;
+                }
+                if first.len() < 3 {
+                    first.push(source.to_owned());
+                }
+            }
+            Ok(first)
+        });
+        (
+            samples,
+            json!({"_sonjooList":"inbound","own":key,"count":total}),
+        )
+    };
     if all_noindex {
-        let linkers = links.inbound(url);
+        let (linkers, evidence) = linkers();
         return fail(
             id,
             format!(
@@ -5334,11 +5361,11 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            json!({"isolationKind":"noindex-follow-only","discoverySources":sources,"inboundLinkers":linkers,"impact":"Once the noindex linking pages drop out of the index, search engines lose the only path to this URL.","recommendation":"Link to this page from at least one indexable page so the discovery path survives."}),
+            json!({"isolationKind":"noindex-follow-only","discoverySources":sources,"inboundLinkers":evidence,"impact":"Once the noindex linking pages drop out of the index, search engines lose the only path to this URL.","recommendation":"Link to this page from at least one indexable page so the discovery path survives."}),
         );
     }
     if all_isolated {
-        let linkers = links.inbound(url);
+        let (linkers, evidence) = linkers();
         return fail(
             id,
             format!(
@@ -5350,7 +5377,7 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
                     .collect::<Vec<_>>()
                     .join(", ")
             ),
-            json!({"isolationKind":"isolated-linkers-only","discoverySources":sources,"inboundLinkers":linkers,"impact":"The only links to this page come from pages that are themselves unreachable by links, so the whole chain is invisible to link-based discovery.","recommendation":"Link to this page - or to the pages linking to it - from ordinarily linked, indexable content."}),
+            json!({"isolationKind":"isolated-linkers-only","discoverySources":sources,"inboundLinkers":evidence,"impact":"The only links to this page come from pages that are themselves unreachable by links, so the whole chain is invisible to link-based discovery.","recommendation":"Link to this page - or to the pages linking to it - from ordinarily linked, indexable content."}),
         );
     }
     pass(

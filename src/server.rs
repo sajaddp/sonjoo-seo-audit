@@ -254,7 +254,10 @@ impl RetainedReport {
         match self {
             Self::Saved(id) => store.raw(id),
             Self::Spooled(report) => report.to_value(),
-            Self::Temporary(file) => Ok(serde_json::from_reader(retained_reader(file))?),
+            Self::Temporary(file) => crate::resource::OwnedDocument::new(
+                crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?,
+            )
+            .decode(&mut retained_reader(file)),
             Self::InMemory(result) => Ok((**result).clone()),
         }
     }
@@ -289,7 +292,9 @@ impl RetainedReport {
                 reports::write_archived_html_report(retained_reader(file), writer)
             }
             Self::Spooled(report) => {
-                reports::write_archived_html_report(spooled_reader(report)?, writer)
+                let mut header = report.header.clone();
+                header["reportSummary"] = report.report_summary.clone();
+                return reports::write_spooled_html(report, &header, writer, false);
             }
             Self::InMemory(_) => Ok(false),
         };
@@ -1990,6 +1995,33 @@ fn architecture_read_failed() -> Response {
     )
 }
 
+fn inventory_window(
+    query: &[(String, String)],
+    scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<Option<Value>>,
+) -> Response {
+    let selection = match crate::explorer::InventoryQuery::parse(|key| field(query, key)) {
+        Ok(selection) => selection,
+        Err(error) => return option_error(error),
+    };
+    let limit = match bounded(query, "limit", 25, 1, 200) {
+        Ok(n) => n,
+        Err(error) => return *error,
+    };
+    let offset = match bounded(query, "offset", 0, 0, 1_000_000) {
+        Ok(n) => n,
+        Err(error) => return *error,
+    };
+    match selection.listing(offset, limit, scan) {
+        Ok(Some(value)) => good(value),
+        Ok(None) => crawl_unavailable(),
+        Err(error) => fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            error.to_string(),
+        ),
+    }
+}
+
 fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> Response {
     if !inventory["rows"].is_array() {
         return crawl_unavailable();
@@ -2037,37 +2069,17 @@ fn crawl_inventory(inventory: &Value, id: &str, query: &[(String, String)]) -> R
             ),
         };
     }
-    let limit = match bounded(query, "limit", 25, 1, 200) {
-        Ok(value) => value,
-        Err(error) => return *error,
-    };
-    let offset = match bounded(query, "offset", 0, 0, 1_000_000) {
-        Ok(value) => value,
-        Err(error) => return *error,
-    };
-    let rows = selection.select(inventory);
-    let sources = inventory["rows"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|row| {
-            row["sources"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-        })
-        .collect::<std::collections::BTreeSet<_>>();
-    let mut listing = json!({"total":rows.len(),"sources":sources,"scope":inventory["scope"],
-        "coverage":inventory["coverage"],"invalidRows":inventory["invalidRows"]});
-    listing["rows"] = Value::Array(
-        rows.into_iter()
-            .skip(offset)
-            .take(limit)
-            .map(crate::explorer::inventory_listing_row)
-            .collect(),
-    );
-    good(listing)
+    inventory_window(query, |visit| {
+        for row in inventory["rows"].as_array().unwrap() {
+            visit(row)?;
+        }
+        Ok(Some(inventory_projection([
+            None,
+            inventory.get("scope").cloned(),
+            inventory.get("coverage").cloned(),
+            inventory.get("invalidRows").cloned(),
+        ])))
+    })
 }
 
 fn crawl_needs_links(query: &[(String, String)]) -> bool {
@@ -3170,6 +3182,29 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 };
             }
             if seg.get(3) == Some(&"crawl") {
+                if field(&query, "export").is_none() && !crawl_needs_links(&query) {
+                    match report {
+                        RetainedReport::Saved(saved) => {
+                            return inventory_window(&query, |visit| {
+                                app.store.visit_inventory_rows(saved, visit)
+                            })
+                        }
+                        RetainedReport::Spooled(report) => {
+                            if let Some(index) = &report.inventory {
+                                return inventory_window(&query, |visit| {
+                                    let _lease = report
+                                        .budget
+                                        .acquire("inventory listing", 4 * 1024 * 1024)?;
+                                    index.visit("rows", |_, raw| {
+                                        visit(&serde_json::from_str(raw)?)
+                                    })?;
+                                    Ok(Some(index.header.clone()))
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                }
                 return match report.crawl_inventory(&app.store, crawl_needs_links(&query)) {
                     Ok(inventory) => crawl_inventory(&inventory, id, &query),
                     Err(_) => missing_result(),
@@ -3267,6 +3302,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     };
                 }
                 if field(&query, "against").is_none() && !crawl_needs_links(&query) {
+                    if field(&query, "export").is_none() {
+                        return inventory_window(&query, |visit| {
+                            app.store.visit_inventory_rows(id, visit)
+                        });
+                    }
                     return match app.store.crawl_inventory_listing(id) {
                         Ok(Some(inventory)) => crawl_inventory(&inventory, id, &query),
                         Ok(None) => crawl_unavailable(),

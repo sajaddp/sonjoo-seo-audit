@@ -165,6 +165,7 @@ impl TryFrom<super::Collected> for AuditInput {
 }
 
 pub(crate) struct PageSpool {
+    pub(crate) budget: crate::resource::MemoryBudget,
     file: Arc<Mutex<File>>,
     body_index: Arc<Mutex<File>>,
     index: Mutex<rusqlite::Connection>,
@@ -191,6 +192,7 @@ impl PageSpool {
             CREATE TABLE captures(id INTEGER PRIMARY KEY, url TEXT NOT NULL, data BLOB NOT NULL);",
         )?;
         Ok(Self {
+            budget: crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?,
             file: Arc::new(Mutex::new(file)),
             body_index: Arc::new(Mutex::new(body_index)),
             index: Mutex::new(index),
@@ -338,6 +340,16 @@ impl PageSpool {
 
     pub(crate) fn read(&self, ordinal: usize) -> Result<Context> {
         let page = self.entry(ordinal)?;
+        // Allow decoded buffers, JSON conversion, DOM and link construction to
+        // coexist. Parser expansion is an estimate, not an allocator guarantee.
+        let bytes = page
+            .body
+            .decoded_bytes
+            .checked_add(page.evidence.decoded_bytes)
+            .and_then(|n| n.checked_mul(8))
+            .and_then(|n| n.checked_add(4 * BLOCK_BYTES))
+            .context("resource-exhausted: capture size overflow")?;
+        let lease = self.budget.acquire("capture decode", bytes)?;
         let mut handle = self
             .file
             .lock()
@@ -369,6 +381,7 @@ impl PageSpool {
         restored.assets = evidence.assets;
         restored.probes = evidence.probes.into_option();
         restored.cookies = evidence.cookies;
+        restored.capture_lease = Some(lease);
         restored.render_diagnostics = evidence.render_diagnostics.into_option();
         restored.robots_txt = page
             .robots_txt
@@ -410,6 +423,7 @@ impl PageSpool {
 
     pub(crate) fn body_source(&self) -> Arc<dyn CrawlBodySource> {
         Arc::new(PageBodies {
+            budget: self.budget.clone(),
             file: Arc::clone(&self.file),
             index: Arc::clone(&self.body_index),
             len: self.len,
@@ -418,6 +432,7 @@ impl PageSpool {
 }
 
 struct PageBodies {
+    budget: crate::resource::MemoryBudget,
     file: Arc<Mutex<File>>,
     index: Arc<Mutex<File>>,
     len: usize,
@@ -430,7 +445,7 @@ fn body_index_offset(ordinal: usize) -> Result<u64> {
 }
 
 impl CrawlBodySource for PageBodies {
-    fn read_body(&self, ordinal: usize) -> Result<String> {
+    fn read_body(&self, ordinal: usize) -> Result<crate::context::PeerHtml<'static>> {
         ensure!(ordinal < self.len, "Captured page is missing");
         let record = {
             let mut index = self
@@ -447,11 +462,19 @@ impl CrawlBodySource for PageBodies {
                 decoded_bytes: usize::try_from(decoded_bytes)?,
             }
         };
+        let size = record
+            .decoded_bytes
+            .checked_add(4 * super::spooled::BLOCK_BYTES)
+            .context("Peer decode size overflow")?;
+        let lease = self.budget.acquire("peer body", size)?;
         let mut handle = self
             .file
             .lock()
             .map_err(|_| anyhow!("Temporary captured page file lock failed"))?;
-        Ok(String::from_utf8(read_record(&mut handle, record)?)?)
+        Ok(crate::context::PeerHtml {
+            text: String::from_utf8(read_record(&mut handle, record)?)?.into(),
+            _lease: Some(lease),
+        })
     }
 }
 
@@ -475,6 +498,12 @@ fn read_record(file: &mut File, record: Record) -> Result<Vec<u8>> {
     file.seek(SeekFrom::Start(record.offset))?;
     let mut reader = FrameReader::new(file.take(record.stored_bytes))?;
     let mut bytes = Vec::new();
+    bytes.try_reserve_exact(
+        record
+            .decoded_bytes
+            .checked_add(1)
+            .context("Capture size overflow")?,
+    )?;
     let limit = u64::try_from(record.decoded_bytes)?
         .checked_add(1)
         .context("Overflow in captured page length")?;
@@ -539,7 +568,6 @@ pub(super) struct DiskPages {
     fetcher: Option<Fetcher>,
     rule_options: Value,
     site_cache: Arc<Mutex<HashMap<String, Value>>>,
-    external: Option<Arc<Value>>,
     site: Option<PeerInventory>,
 }
 
@@ -558,7 +586,6 @@ impl DiskPages {
             fetcher: None,
             rule_options: Value::Null,
             site_cache: Arc::default(),
-            external: None,
             site: None,
         }
     }
@@ -583,9 +610,6 @@ impl DiskPages {
         }
         page.rule_options = self.rule_options.clone();
         page.site_analysis_cache = Arc::clone(&self.site_cache);
-        if let Some(check) = &self.external {
-            page.external_link_check = Arc::clone(check);
-        }
         if let Some(site) = &self.site {
             page.site_pages = Arc::clone(&site.rows);
             page.peers = Some(Arc::clone(&site.peers));
@@ -600,6 +624,23 @@ impl DiskPages {
 impl AnalysisPages {
     pub(super) fn from_spool(spool: PageSpool) -> Self {
         Self::Disk(Box::new(DiskPages::new(Arc::new(spool), None)))
+    }
+
+    pub(super) fn bind_budget(&mut self, budget: &mut crate::resource::MemoryBudget) -> Result<()> {
+        if let Self::Memory(pages) = self {
+            if let Some(lease) = pages.first().and_then(|page| page.capture_lease.as_ref()) {
+                budget.share_with(&lease.budget);
+            }
+        }
+        if let Self::Disk(pages) = self {
+            budget.share_with(&pages.spool.budget);
+        }
+        if let Self::Disk(pages) = self {
+            Arc::get_mut(&mut pages.spool)
+                .context("Capture spool already shared")?
+                .budget = budget.clone();
+        }
+        Ok(())
     }
 
     pub(super) fn extract_if(
@@ -663,15 +704,7 @@ impl AnalysisPages {
         Ok(())
     }
 
-    pub(super) fn attach_external(&mut self, check: Value) {
-        match self {
-            Self::Memory(pages) => super::runtime::attach_external_check(pages, check),
-            Self::Disk(pages) => pages.external = Some(Arc::new(check)),
-        }
-    }
-
-    pub(super) fn attach_site(&mut self, peers: crate::peers::Peers) {
-        let peers = Arc::new(peers);
+    pub(super) fn attach_site(&mut self, peers: Arc<crate::peers::Peers>) {
         let rows = Arc::new(Vec::new());
         let links = Arc::new(CrawlLinksCache::new(&rows));
         match self {
@@ -839,7 +872,7 @@ mod tests {
         assert!(Arc::ptr_eq(&urls, &restored.sitemap_urls));
 
         drop(spool);
-        assert_eq!(body.read_body(ordinal).unwrap(), html);
+        assert_eq!(&*body.read_body(ordinal).unwrap(), html);
     }
 
     #[test]
