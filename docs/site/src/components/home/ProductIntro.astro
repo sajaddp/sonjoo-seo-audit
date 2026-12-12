@@ -1,0 +1,40 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import { accountInfo, homeSections, intro, licenseUrl, platforms, preview, sampleRule } from '../../lib/home';
+---
+
+<div class="product-intro product-home">
+  <div class="intro-copy">
+    <slot />
+    <p class="intro-description">
+      {intro}
+    </p>
+    <div class="intro-actions">
+      <a class="home-button home-button--primary" href={`#${homeSections.download.id}`}>
+        <Icon name="download" size="1rem" /> Download Sonjoo
+      </a>
+      <a class="home-button home-button--secondary" href={`#${homeSections.report.id}`}>Sample report</a>
+      <a class="intro-docs" href="#find-the-right-reference">Read the docs <Icon name="right-arrow" size="0.85rem" /></a>
+    </div>
+    <ul class="product-facts" aria-label="Availability and requirements" role="list">
+      <li><a href={licenseUrl}>MIT licensed</a></li>
+      <li>{accountInfo}</li>
+      <li>{new Intl.ListFormat('en').format(platforms)}</li>
+    </ul>
+  </div>
+  <div class="evidence-preview">
+    <div class="preview-top">
+      <span><Icon name="document" size="1rem" /> Saved sample crawl</span>
+      <span class="preview-scope">{preview.measured} URLs measured</span>
+    </div>
+    <div class="preview-body">
+      <div class="preview-status"><span aria-hidden="true"></span> Fail</div>
+      <div class="preview-title">Broken internal link</div>
+      <code class="preview-rule">{sampleRule}</code>
+      <dl class="preview-evidence">
+        <div><dt>Found on</dt><dd><code>{preview.page}</code></dd></div>
+        <div><dt>Points to</dt><dd><code>{new URL(preview.target.href).pathname}</code><span>HTTP {preview.target.statusCode}</span></dd></div>
+      </dl>
+    </div>
+  </div>
+</div>

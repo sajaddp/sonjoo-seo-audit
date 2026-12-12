@@ -10,8 +10,6 @@
   --color-canvas: light-dark(#f3f6fa,#111c2a);
   --color-surface: light-dark(#fff,#162335);
   --color-night-muted: #c1d4e6;
-  --color-warn-bg: light-dark(#fff0d6,#473623);
-  --color-warn-line: light-dark(#e7cc9d,#947649);
   --color-gold: #f3c171;
   --color-night: #142e49;
 }
@@ -62,9 +60,6 @@
   --docs-search-surface: var(--color-surface);
   --docs-code-bg: var(--color-soft);
   --docs-code-ink: var(--color-ink);
-  --docs-evidence-bg: var(--color-warn-bg);
-  --docs-evidence-line: var(--color-warn-line);
-  --docs-fail: light-dark(#82272d, #ffc4be);
 }
 
 .site-title {
@@ -152,10 +147,6 @@ h1 {
   grid-area: title;
   margin: 0;
   line-height: 1.13;
-}
-
-.docs-title:is([data-docs-home], [data-docs-kind='recovery']) {
-  grid-template-areas: 'title' 'markdown';
 }
 
 .docs-title[data-docs-kind='recovery'] {
@@ -279,7 +270,6 @@ main:has([data-docs-kind='landing']) .sl-markdown-content > p:first-child {
   line-height: 1.6;
 }
 
-main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2),
 .docs-primary-actions {
   display: flex;
   flex-wrap: wrap;
@@ -287,7 +277,6 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2),
   gap: 0.6rem 1rem;
 }
 
-main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a,
 .docs-primary-actions a {
   display: inline-flex;
   align-items: center;
@@ -296,7 +285,6 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a,
   text-underline-offset: 0.2em;
 }
 
-main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child,
 .docs-primary-actions a:first-child {
   padding-inline: 1rem;
   border-radius: 0.5rem;
@@ -305,32 +293,11 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child,
   text-decoration: none;
 }
 
-main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child:hover,
 .docs-primary-actions a:first-child:hover {
   text-decoration: underline;
 }
 
-.sl-heading-wrapper:has(#what-a-finding-looks-like) + blockquote {
-  border: 1px solid var(--docs-evidence-line);
-  border-radius: 0.75rem;
-  background: var(--docs-evidence-bg);
-  padding: 0.9rem 1.1rem;
-  color: var(--sl-color-white);
-}
-
-.sl-heading-wrapper:has(#what-a-finding-looks-like) + blockquote p:first-child {
-  font-size: 1.125rem;
-  color: var(--sl-color-white);
-}
-
-.sl-heading-wrapper:has(#what-a-finding-looks-like) + blockquote p:nth-child(2) {
-  margin-block-start: 0.25rem;
-  color: var(--docs-fail);
-  font-size: 0.875rem;
-  font-weight: 650;
-}
-
-.sl-heading-wrapper:has(:is(#choose-what-to-do, #choose-a-workflow)) + ul {
+.sl-heading-wrapper:has(#choose-a-workflow) + ul {
   list-style: none;
   padding: 0;
   display: grid;
@@ -338,7 +305,7 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child:h
   border-block-start: 1px solid var(--docs-line);
 }
 
-.sl-heading-wrapper:has(:is(#choose-what-to-do, #choose-a-workflow)) + ul > li {
+.sl-heading-wrapper:has(#choose-a-workflow) + ul > li {
   display: grid;
   align-content: start;
   margin: 0;
@@ -346,7 +313,7 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child:h
   padding: 0.75rem 0;
 }
 
-.sl-heading-wrapper:has(:is(#choose-what-to-do, #choose-a-workflow)) + ul a {
+.sl-heading-wrapper:has(#choose-a-workflow) + ul a {
   display: inline-flex;
   min-height: 2.75rem;
   align-items: center;
@@ -434,7 +401,7 @@ main:has([data-docs-home]) .sl-markdown-content > p:nth-child(2) a:first-child:h
     align-items: center;
   }
 
-  .sl-heading-wrapper:has(:is(#choose-what-to-do, #choose-a-workflow)) + ul > li {
+  .sl-heading-wrapper:has(#choose-a-workflow) + ul > li {
     grid-template-columns: 14rem minmax(0, 1fr);
     gap: 1rem;
     align-items: center;

@@ -1,0 +1,69 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import { pageUrl } from '../../../site.config.mjs';
+import dashboard from '../../../../images/sonjoo-overview.webp';
+
+import { benchmark, homeSections } from '../../lib/home';
+const capabilities = [
+  {
+    label: 'Crawl a site and check indexability',
+    summary: 'Follow internal links or audit a fixed URL list. Find broken destinations, redirects, noindex directives, and canonical conflicts.',
+    links: [['Website crawling', 'features/crawling'], ['Technical SEO checks', 'features/technical-seo']],
+  },
+  {
+    label: 'Inspect what the browser sees',
+    summary: 'With local Chromium enabled, compare fetched and rendered content and discover links added by JavaScript.',
+    links: [['Rendered-content analysis', 'features/accessibility-performance-rendering']],
+  },
+  {
+    label: 'Review AI search evidence',
+    summary: 'Inspect robots.txt directives for named AI crawlers and check observable signals such as llms.txt and page citations.',
+    links: [['AI Search Evidence (GEO)', 'features/ai-search-extraction']],
+  },
+];
+---
+
+<section class="home-section research" aria-labelledby={homeSections.benchmark.id}>
+  <div class="research-score">
+    <div class="research-number">{benchmark.score}<span> / {benchmark.total}</span></div>
+    <div class="research-label">Planted faults detected</div>
+  </div>
+  <div class="research-copy">
+    <h2 id={homeSections.benchmark.id}>{homeSections.benchmark.title}</h2>
+    <p>{benchmark.summary}</p>
+    <p class="research-method">{benchmark.method}</p>
+    <div class="detail-links">
+      <a href={`${benchmark.url}#method`}>Read CrawlCheck’s benchmark <Icon name="external" size="0.875rem" /></a>
+      <a href={benchmark.grade}>Sonjoo grade sheet <Icon name="external" size="0.875rem" /></a>
+    </div>
+  </div>
+</section>
+
+<section class="home-section" aria-labelledby={homeSections.capabilities.id}>
+  <h2 id={homeSections.capabilities.id}>{homeSections.capabilities.title}</h2>
+  <p class="home-lead">Start with one URL or crawl a site. Every audit runs from your machine, and saved reports stay in your local history.</p>
+  <div class="capability-layout">
+    <div class="capability-list">
+      {capabilities.map(({ label, summary, links }) => (
+        <section class="capability">
+          <h3>{label}</h3>
+          <p>{summary}</p>
+          <div class="detail-links">
+            {links.map(([label, slug]) => <a href={pageUrl(slug).pathname}>{label} <Icon name="right-arrow" size="0.8rem" /></a>)}
+          </div>
+        </section>
+      ))}
+    </div>
+    <figure class="dashboard-image">
+      <a href={dashboard.src} aria-label="Open the full-size Sonjoo dashboard screenshot">
+        <img src={dashboard.src} alt="Sonjoo’s local dashboard showing recent audits, a saved report, and scheduled crawls."
+          width={dashboard.width} height={dashboard.height} loading="lazy" decoding="async" />
+      </a>
+      <figcaption>
+        <span>The local Sonjoo dashboard</span>
+        <a href={pageUrl('features/dashboard-reports').pathname}>Dashboard and reports</a>
+      </figcaption>
+    </figure>
+  </div>
+  <p class="privacy-link"><a href={pageUrl('features/privacy-installation').pathname}>Where Sonjoo runs and stores data</a></p>
+</section>

@@ -13,6 +13,7 @@ const contentTypes = {
   '.css': 'text/css',
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript',
+  '.jpg': 'image/jpeg',
   '.json': 'application/json',
   '.md': 'text/markdown; charset=utf-8',
   '.mjs': 'text/javascript',
@@ -20,6 +21,7 @@ const contentTypes = {
   '.svg': 'image/svg+xml',
   '.txt': 'text/plain; charset=utf-8',
   '.wasm': 'application/wasm',
+  '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.xml': 'application/xml',
 };
@@ -77,6 +79,10 @@ test('desktop navigation, keyboard skip, Markdown copy and missing-page recovery
     await page.keyboard.press('Enter');
     await page.waitForURL((url) => url.hash === destination);
 
+    await page.getByRole('link', { name: 'Read the docs', exact: true }).click();
+    await page.waitForURL((url) => url.hash === '#find-the-right-reference');
+    await page.getByRole('main').getByRole('link', { name: 'Install Sonjoo', exact: true }).click();
+    await page.waitForURL(docs('start/install/'));
     const sidebar = page.locator('#starlight__sidebar');
     await sidebar.locator('summary').filter({ hasText: 'Build with AI' }).click();
     await sidebar.getByRole('link', { name: 'AI workflows', exact: true }).click();
@@ -178,17 +184,21 @@ test('mobile sidebar and table of contents work without viewport overflow', { ti
   }
 });
 
-test('first-audit actions and API use descriptions fit even at 320 CSS px', { timeout: 30_000 }, async () => {
+test('homepage installation actions and API use descriptions fit even at 320 CSS px', { timeout: 30_000 }, async () => {
   const page = await browser.newPage({ viewport: { width: 320, height: 700 }, isMobile: true, deviceScaleFactor: 1 });
   try {
     await page.goto(docs());
     const intro = page.getByRole('main');
-    const firstAudit = intro.getByRole('link', { name: 'Run your first audit', exact: true });
-    const callToAction = await firstAudit.boundingBox();
+    const download = intro.getByRole('link', { name: 'Download Sonjoo', exact: true });
+    const callToAction = await download.boundingBox();
     assert.ok(callToAction && callToAction.y + callToAction.height < 500);
     assert.ok(callToAction.height >= 44);
+    await download.click();
+    await page.waitForURL((url) => url.hash === '#download-sonjoo');
     assert.equal(await page.getByRole('navigation', { name: 'On this page' }).count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth));
+    await intro.getByRole('link', { name: /^run your first audit$/i }).click();
+    await page.waitForURL(docs('start/first-audit/'));
 
     await page.goto(docs('api/reference/'));
     const routes = page.getByRole('table').first();
@@ -231,7 +241,8 @@ test('representative pages pass automated accessibility checks in both color sch
           id,
           targets: nodes.map(({ target }) => target),
         })), [], colorScheme + ' ' + route);
-        const contrast = await page.locator('main .sl-markdown-content > p:first-child').evaluate((lead) => {
+        const leadSelector = route ? 'main .sl-markdown-content > p:first-child' : '.intro-description';
+        const contrast = await page.locator(leadSelector).evaluate((lead) => {
           const luminance = (color) => {
             const numbers = color.match(/[\d.]+/g).slice(0, 3).map((value) => Number(value) / 255);
             const linear = numbers.map((value) => value <= 0.04045
@@ -246,7 +257,7 @@ test('representative pages pass automated accessibility checks in both color sch
             }
             return 'rgb(255, 255, 255)';
           };
-          const content = lead.closest('.sl-markdown-content');
+          const content = document.querySelector('main .sl-markdown-content');
           return [
             lead, content.querySelector('p a'), content.querySelector('p code'),
             document.querySelector('#starlight__sidebar a[aria-current="page"]'),
@@ -265,5 +276,69 @@ test('representative pages pass automated accessibility checks in both color sch
     } finally {
       await context.close();
     }
+  }
+});
+
+
+test('the sample report filters the saved fix queue and exposes evidence to keyboard users', { timeout: 30_000 }, async () => {
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(docs());
+    await page.getByRole('main').getByRole('link', { name: 'Sample report', exact: true }).click();
+    await page.waitForURL((url) => url.hash === '#what-a-finding-looks-like');
+    const report = page.getByRole('region', { name: 'Explore a real audit report' });
+    const featured = report.locator('details[open][data-finding]');
+    assert.match(await featured.innerText(), /links-broken-internal.*HTTP 404/s);
+    const disclosure = featured.locator('summary').filter({ hasText: 'Recorded fields' });
+    await disclosure.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await disclosure.evaluate((node) => getComputedStyle(node).outlineStyle), 'solid');
+    assert.match(await featured.locator('pre').innerText(), /"statusCode": 404/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+    assert.equal(await report.locator('[data-finding]:visible').count(), 4);
+    await report.getByRole('button', { name: 'Show all 12 findings' }).focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await report.locator('[data-finding]:visible').count(), 12);
+    const firstNewFinding = report.locator('[data-finding]').nth(4).locator('summary').first();
+    assert.ok(await firstNewFinding.evaluate((summary) => summary === document.activeElement));
+    await report.getByRole('button', { name: 'Show fewer findings' }).click();
+    assert.equal(await report.locator('[data-finding]:visible').count(), 4);
+
+    const category = report.getByRole('combobox', { name: 'Category' });
+    await category.selectOption('Core');
+    await report.getByRole('combobox', { name: 'Status' }).selectOption('warn');
+    assert.equal(await report.getByRole('status').innerText(), '2 of 12 findings shown');
+    const visible = report.locator('[data-finding]:visible');
+    assert.deepEqual(await visible.locator('summary > .finding-title code').allTextContents(),
+      ['core-title-unique', 'core-robots-meta']);
+    await visible.first().locator('summary').first().focus();
+    await page.keyboard.press('Enter');
+    assert.match(await visible.first().innerText(), /Affected URLs and evidence.*How to fix it/s);
+    assert.match(await report.getByRole('complementary', { name: 'Audit coverage' }).innerText(), /4 of 4.*54 of 398.*0–100/s);
+  } finally {
+    await page.close();
+  }
+});
+
+test('the homepage keeps audit evidence and all manual installation paths available without JavaScript', { timeout: 30_000 }, async () => {
+  const page = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 390, height: 844 } });
+  try {
+    await page.goto(docs());
+    const report = page.getByRole('region', { name: 'Explore a real audit report' });
+    assert.equal(await report.getByRole('combobox').count(), 0);
+    await report.locator('details[data-finding] > summary').filter({ hasText: 'Missing meta description' }).click();
+    assert.match(await report.locator('details[data-finding][open]').innerText(), /core-description-present.*http:\/\/127\.0\.0\.1:18765\/broken/s);
+    const download = page.getByRole('region', { name: 'Download Sonjoo', exact: true });
+    for (const [label, slug] of [['macOS', 'macos'], ['Windows', 'windows'], ['Linux', 'linux']]) {
+      const link = download.getByRole('link', { name: new RegExp(label) });
+      assert.ok(await link.isVisible(), label);
+      assert.equal(await link.getAttribute('href'), base + '/start/install/#' + slug);
+    }
+    await download.getByRole('link', { name: /Windows/ }).click();
+    await page.waitForURL(docs('start/install/#windows'));
+    assert.ok(await page.locator('#windows').count());
+  } finally {
+    await page.close();
   }
 });

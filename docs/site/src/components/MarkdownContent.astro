@@ -1,0 +1,35 @@
+---
+import StarlightContent from '@astrojs/starlight/components/MarkdownContent.astro';
+import MarkdownActions from './MarkdownActions.astro';
+import SampleReport from './home/SampleReport.astro';
+import DownloadPanel from './home/DownloadPanel.astro';
+import ProductDetails from './home/ProductDetails.astro';
+import { pageUrl } from '../../site.config.mjs';
+import { homeSections, supportCopy, supportUrl } from '../lib/home';
+
+const isHome = !Astro.locals.starlightRoute.id;
+---
+
+{isHome ? (
+  <div class="product-home product-sections">
+    <SampleReport />
+    <ProductDetails />
+    <div class="home-section docs-paths">
+      <nav aria-labelledby="find-the-right-reference">
+        <StarlightContent><slot /></StarlightContent>
+      </nav>
+      <MarkdownActions slug="" />
+    </div>
+    <DownloadPanel />
+    <section class="home-section home-support" aria-labelledby={homeSections.support.id}>
+      <div>
+        <h2 id={homeSections.support.id}>{homeSections.support.title}</h2>
+        <p>{supportCopy}</p>
+      </div>
+      <div class="home-support-actions">
+        <a class="home-button home-button--secondary" href={supportUrl}>View donation instructions</a>
+        <a class="home-button home-button--secondary" href={pageUrl('contribute/development').pathname}>Read the contributor guide</a>
+      </div>
+    </section>
+  </div>
+) : <StarlightContent><slot /></StarlightContent>}

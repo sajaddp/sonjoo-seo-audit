@@ -1,0 +1,68 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import { pageUrl } from '../../../site.config.mjs';
+import { homeSections, releasesUrl } from '../../lib/home';
+
+const install = pageUrl('start/install').pathname;
+const platforms = [
+  { id: 'macos', name: 'macOS', packageType: 'DMG', requirements: 'Apple silicon' },
+  { id: 'windows', name: 'Windows', packageType: 'MSI', requirements: 'x64, unsigned installer' },
+  { id: 'linux', name: 'Linux', packageType: 'DEB', requirements: 'Ubuntu and Debian on x64' },
+];
+---
+
+<section class="download-panel" aria-labelledby={homeSections.download.id}>
+  <div class="download-copy">
+    <h2 id={homeSections.download.id}>{homeSections.download.title}</h2>
+    <p>Choose your operating system for installation instructions. Each desktop installer includes the CLI and local MCP server.</p>
+    <div class="download-actions">
+      <a class="latest-release" href={releasesUrl}>
+        Latest release on GitHub <Icon name="external" size="1.1rem" />
+      </a>
+      <a class="from-source" href={install + '#build-and-verify-the-cli'}>Build from source</a>
+    </div>
+  </div>
+  <ul class="installers" aria-label="Platform installation instructions" role="list">
+    {platforms.map(({ id, name, packageType, requirements }) => (
+      <li>
+        <a
+          class="installer"
+          href={install + '#' + id}
+          data-install-platform={id}
+        >
+          <span class="package-type">{packageType}</span>
+          <span>
+            <span class="installer-title">
+              <strong>{name}</strong>
+              <span class="suggestion" hidden>Suggested OS</span>
+            </span>
+            <span class="requirements">{requirements}</span>
+          </span>
+          <Icon name="right-arrow" size="1.2rem" />
+        </a>
+      </li>
+    ))}
+  </ul>
+</section>
+
+<script>
+  const { userAgentData, userAgent, platform, maxTouchPoints } = navigator as Navigator & {
+    userAgentData?: { mobile: boolean; platform: string };
+  };
+  const reportedOS = userAgentData?.platform || platform;
+  const isMobileOrChromebook = userAgentData?.mobile
+    || /Android|iPhone|iPad|iPod|CrOS/i.test(userAgent)
+    || (platform === 'MacIntel' && maxTouchPoints > 1);
+  if (!isMobileOrChromebook) {
+    const desktopOS = [
+      { pattern: /^Mac/i, id: 'macos' },
+      { pattern: /^Win/i, id: 'windows' },
+      { pattern: /^Linux/i, id: 'linux' },
+    ].find(({ pattern }) => pattern.test(reportedOS));
+    if (desktopOS) {
+      const installer = document.querySelector(`[data-install-platform="${desktopOS.id}"]`);
+      const suggestion = installer?.querySelector<HTMLElement>('.suggestion');
+      if (suggestion) suggestion.hidden = false;
+    }
+  }
+</script>
