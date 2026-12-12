@@ -284,7 +284,11 @@ impl<'a> CrawlQueue<'a> {
     }
 
     // The value-returning crawler can resume from its snapshot without a journal.
-    pub(super) fn snapshot_retries(&self, snapshot: &mut Value) -> Result<()> {
+    pub(super) fn snapshot_retries(
+        &self,
+        snapshot: &mut Value,
+        retained: &mut crate::resource::OwnedDocument,
+    ) -> Result<()> {
         let mut statement = self.db.prepare(
             "SELECT url,attempts,until_ms,backoffs,delay_ms,retry_after
              FROM crawl_retries ORDER BY rowid",
@@ -292,14 +296,16 @@ impl<'a> CrawlQueue<'a> {
         let mut rows = statement.query([])?;
         let mut retries = Vec::new();
         while let Some(row) = rows.next()? {
-            retries.push(serde_json::to_value(Retry {
+            let retry = Retry {
                 url: row.get(0)?,
                 attempts: row.get(1)?,
                 until_ms: row.get(2)?,
                 backoffs: row.get(3)?,
                 delay_ms: row.get(4)?,
                 retry_after: row.get(5)?,
-            })?);
+            };
+            serde_json::to_writer(&mut *retained, &retry)?;
+            retries.push(serde_json::to_value(retry)?);
         }
         if !retries.is_empty() {
             snapshot["_retries"] = Value::Array(retries);

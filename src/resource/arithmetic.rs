@@ -18,6 +18,18 @@ pub(super) fn release(used: u64, boundary: u64, bytes: u64) -> Option<u64> {
     }
 }
 
+pub(super) fn reserve_pair(
+    used: u64,
+    target: u64,
+    shared: u64,
+    cap: u64,
+    bytes: u64,
+) -> Option<(u64, u64)> {
+    let run = reserve(used, target, bytes)?;
+    let process = reserve(shared, cap, bytes)?;
+    Some((run, process))
+}
+
 pub(super) fn effective(used: u64, boundary: u64) -> u64 {
     used.max(boundary)
 }

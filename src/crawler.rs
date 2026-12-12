@@ -77,6 +77,7 @@ impl Default for CrawlOptions {
     }
 }
 pub struct CrawlOutcome {
+    _retained: Arc<crate::resource::OwnedDocument>,
     pub(crate) index: Inventory,
     pub pages: Vec<Context>,
     pub errors: Vec<Value>,
@@ -735,7 +736,12 @@ fn restore_context(
     fetcher: &Fetcher,
     filter: &UrlFilterOptions,
     discover_javascript: bool,
-) -> Context {
+    budget: &MemoryBudget,
+) -> Result<Context> {
+    let lease = budget.acquire(
+        "restored HTML",
+        crate::resource::html_cost(page["html"].as_str().unwrap_or(""))?,
+    )?;
     let html = page["html"].as_str().unwrap_or("").to_owned();
     let headers = page["headers"]
         .as_object()
@@ -776,7 +782,8 @@ fn restore_context(
     if let Some(cookies) = page.get("cookies") {
         context.cookies = cookies.as_array().cloned();
     }
-    context
+    context.capture_lease = Some(lease);
+    Ok(context)
 }
 
 fn restored_snapshot_updates(
@@ -1376,7 +1383,8 @@ fn crawl_internal(
                 &fetcher,
                 &options.filter,
                 discover_javascript,
-            ));
+                &admission,
+            )?);
         }
         Ok(())
     };
@@ -1467,8 +1475,14 @@ fn crawl_internal(
                 return Ok(());
             };
             let url = Url::parse(&url)?;
-            let context =
-                restore_context(&page, url, &fetcher, &options.filter, discover_javascript);
+            let context = restore_context(
+                &page,
+                url,
+                &fetcher,
+                &options.filter,
+                discover_javascript,
+                &admission,
+            )?;
             let depth = replay_discovery(&context)?;
             journal_pages.keep(
                 &index,
@@ -2012,7 +2026,10 @@ fn crawl_internal(
                                 queue.mark_visited(&filter.normalize_url(page.url.as_str()))?;
                             }
                             page.url = Url::parse(&url)?;
+                            let lease = admission
+                                .acquire("crawl HTML", crate::resource::html_cost(&page.html)?)?;
                             let mut context = Context::from_page(page, fetcher.clone());
+                            context.capture_lease = Some(lease);
                             context.url_filter_options = options.filter.clone();
                             if let Some(rendered) = rendered {
                                 match *rendered {
@@ -2188,8 +2205,10 @@ fn crawl_internal(
     if options.collect_sitemap || discover_sitemaps {
         sitemap::note_robots_status(&mut inventory, robots_resource.status);
     }
+    let mut retained = crate::resource::OwnedDocument::new(admission.clone());
+    serde_json::to_writer(&mut retained, &inventory)?;
     if materialize {
-        inventory.materialize()?;
+        inventory.materialize(&mut retained)?;
     }
     let shared_inventory = if journal_pages.is_none()
         && measured_pages > 0
@@ -2242,7 +2261,7 @@ fn crawl_internal(
             sitemap::apply_inventory(context, inventory);
         }
     }
-    if let Some(spool) = spool {
+    if let Some(spool) = spool.as_deref_mut() {
         let mut policies = HashMap::new();
         for (key, (resource, _)) in list_policies {
             policies.insert(key, (resource.body.map(Arc::from), resource.status));
@@ -2256,6 +2275,7 @@ fn crawl_internal(
         );
         spool.metadata = Some(crate::engine::pipeline::CrawlMetadata {
             robots: policies,
+            inventory_lease: None,
             sitemap: shared_inventory,
             sitemap_origin: list.then_some(origin),
         });
@@ -2294,13 +2314,16 @@ fn crawl_internal(
     // Only the explicit value-returning API requests owned maps and page bodies.
     // Journal export and spooled analysis consume the index directly.
     if materialize {
-        queue.snapshot_retries(&mut snapshot)?;
+        queue.snapshot_retries(&mut snapshot, &mut retained)?;
+        serde_json::to_writer(&mut retained, &Section(&index, "_frontier"))?;
         snapshot["_frontier"] = serde_json::to_value(Section(&index, "_frontier"))?;
         index.visit(DEPTH, |url, value| {
+            serde_json::to_writer(&mut retained, &(url, &value))?;
             depths.insert(url.to_owned(), serde_json::from_value(value)?);
             Ok(())
         })?;
         index.visit(SOURCES, |url, value| {
+            serde_json::to_writer(&mut retained, &(url, &value))?;
             sources.insert(url.to_owned(), serde_json::from_value(value)?);
             Ok(())
         })?;
@@ -2309,10 +2332,15 @@ fn crawl_internal(
         snapshot["pages"] = Value::Array(
             pages
                 .iter()
-                .map(|context| Ok(snapshot_page(context, index.depth(context.url.as_str())?)))
+                .map(|context| {
+                    let page = snapshot_page(context, index.depth(context.url.as_str())?);
+                    serde_json::to_writer(&mut retained, &page)?;
+                    Ok(page)
+                })
                 .collect::<Result<_>>()?,
         );
         index.visit_records(|record| {
+            serde_json::to_writer(&mut retained, &record)?;
             if record["error"].is_string() {
                 errors.push(record.clone());
             }
@@ -2386,13 +2414,22 @@ fn crawl_internal(
         });
         report["discovery"] = coverage;
         snapshot[MEASUREMENT] = if materialize {
+            serde_json::to_writer(&mut retained, &Section(&index, MEASUREMENT))?;
             serde_json::to_value(Section(&index, MEASUREMENT))?
         } else {
             Value::Null
         };
     }
+    let retained = Arc::new(retained);
+    for page in &mut pages {
+        page.inventory_lease = Some(retained.clone());
+    }
+    if let Some(metadata) = spool.and_then(|s| s.metadata.as_mut()) {
+        metadata.inventory_lease = Some(retained.clone());
+    }
     Ok((
         CrawlOutcome {
+            _retained: retained,
             index,
             pages,
             errors,

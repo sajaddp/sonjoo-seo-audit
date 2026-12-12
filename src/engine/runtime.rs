@@ -373,6 +373,12 @@ fn collect_pages_impl(
     progress(
         json!({"phase":"auditing","activity":"Fetching the entry page…","pages":{"completed":0,"total":1,"currentUrl":opts.url}}),
     );
+    let budget = crate::resource::MemoryBudget::new(
+        opts.measure_cwv,
+        crate::config::crawl_memory_budget(config)?,
+    )?;
+    budget.refresh();
+    let mut lease = budget.reserve().ok_or_else(|| budget.exhausted())?;
     let mut page = fetcher.fetch(url.as_str())?;
     if matches!(page.status, 429 | 503) {
         let requested = crate::context::parse_retry_after(
@@ -390,7 +396,9 @@ fn collect_pages_impl(
         );
     }
     page.url = url.clone();
+    lease.grow("entry HTML", crate::resource::html_cost(&page.html)?)?;
     let mut context = Context::from_page(page, fetcher);
+    context.capture_lease = Some(lease);
     validate_entry(&context)?;
     context.now = Some(started_at);
     context.collect_tls = true;
@@ -409,11 +417,14 @@ fn collect_pages_impl(
         context.robots_txt.as_deref(),
     )?;
     crate::sitemap::note_robots_status(&mut sitemap, context.robots_response_status);
+    let mut inventory_lease = crate::resource::OwnedDocument::new(budget);
+    serde_json::to_writer(&mut inventory_lease, &sitemap)?;
     if matches!(mode, CollectionMode::Owned(_)) {
-        sitemap.materialize()?;
+        sitemap.materialize(&mut inventory_lease)?;
     } else if let Some(rows) = &sitemap.rows {
         rows.index_urls(&context.url_filter_options)?;
     }
+    context.inventory_lease = Some(Arc::new(inventory_lease));
     let sitemap = crate::sitemap::share_inventory(sitemap);
     crate::sitemap::apply_inventory(&mut context, &sitemap);
     Ok((
@@ -591,12 +602,6 @@ fn collect_audit(
     if opts.crawl {
         return collect_spooled_audit(opts, config, cancel, progress).map(AuditInput::from);
     }
-    let budget = crate::resource::MemoryBudget::new(
-        opts.measure_cwv,
-        crate::config::crawl_memory_budget(config)?,
-    )?;
-    budget.refresh();
-    let lease = budget.reserve().ok_or_else(|| budget.exhausted())?;
     let (mut collected, _, _) = collect_pages_impl(
         opts,
         config,
@@ -605,9 +610,6 @@ fn collect_audit(
         &mut *progress,
     )?;
     render_single(opts, config, &mut collected, cancel, progress)?;
-    if let Some(page) = collected.pages.first_mut() {
-        page.capture_lease = Some(lease);
-    }
     collected.try_into()
 }
 pub fn analyze_contexts(

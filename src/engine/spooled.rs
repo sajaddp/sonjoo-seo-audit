@@ -242,6 +242,7 @@ pub struct SpooledAudit {
     pub header: Value,
     pub report_summary: Value,
     categories: Vec<SpooledCategory>,
+    _metadata: Box<crate::resource::OwnedDocument>,
     gate: GateFindings,
 }
 
@@ -275,6 +276,7 @@ impl SpooledAudit {
         self.materialize(header)
     }
 
+    #[cfg(test)]
     pub(crate) fn to_value(&self) -> Result<Value> {
         let mut admission = crate::resource::OwnedDocument::new(self.budget.clone());
         crate::reports::write_spooled_audit_raw(self, &mut admission)?;
@@ -319,7 +321,7 @@ impl SpooledAudit {
     ) -> Result<()> {
         if let Some(peers) = &self.peers {
             if crate::peers::has_list(&row["details"]) {
-                let finding = crate::peers::Finding(row, peers);
+                let finding = crate::peers::Finding(row, crate::peers::Lists::Live(peers));
                 serde_json::to_writer(admission, &finding)?;
                 *row = serde_json::to_value(&finding)?;
                 return Ok(());
@@ -359,6 +361,7 @@ impl SpooledAudit {
             budget: self.budget.clone(),
             expanded: Vec::new(),
             growth: None,
+            structural: 0,
             remaining: category.count,
             _lease: lease,
             largest_row: category.largest_row,
@@ -428,6 +431,7 @@ pub struct SpooledRows<R = SpoolFileReader> {
     budget: crate::resource::MemoryBudget,
     expanded: Vec<u8>,
     growth: Option<crate::resource::Reservation>,
+    structural: usize,
     reader: Option<FrameReader<BufReader<R>>>,
     line: Vec<u8>,
     remaining: usize,
@@ -466,18 +470,15 @@ impl<R: Read> SpooledRows<R> {
         }
         let peers = self.peers.as_deref().context("Missing finding index")?;
         let row: Value = serde_json::from_slice(&self.line)?;
-        let finding = crate::peers::Finding(&row, peers);
+        let finding = crate::peers::Finding(&row, crate::peers::Lists::Live(peers));
         // Owned row consumers need an explicit admission before expansion.
         // JSON export itself serializes straight from the index in one pass.
-        let mut counter = Counter(0);
+        let mut counter = Counter::default();
         serde_json::to_writer(&mut counter, &finding)?;
         self.expanded = Vec::new();
         self.growth = None;
-        self.growth = Some(self.budget.acquire(
-            "URL evidence",
-            counter.0.checked_mul(6).context("Evidence size overflow")?,
-        )?);
-        self.expanded.try_reserve_exact(counter.0)?;
+        self.growth = Some(self.budget.acquire("URL evidence", counter.cost.bytes)?);
+        self.expanded.try_reserve_exact(counter.len)?;
         serde_json::to_writer(&mut self.expanded, &finding)?;
         Ok(Some(&self.expanded))
     }
@@ -516,6 +517,13 @@ impl<R: Read> SpooledRows<R> {
         }
         self.remaining -= 1;
         self.line.pop();
+        let structural = crate::resource::JsonCost::estimate(&self.line)?
+            .saturating_sub(self.largest_row.saturating_mul(6));
+        if structural > self.structural {
+            self._lease
+                .grow("finding structure", structural - self.structural)?;
+            self.structural = structural;
+        }
         Ok(Some(&mut self.line))
     }
 }
@@ -523,11 +531,16 @@ impl<R: Read> SpooledRows<R> {
 pub(crate) fn indexed(line: &[u8]) -> bool {
     std::str::from_utf8(line).is_ok_and(|text| text.contains(r#""_sonjooList":"#))
 }
-struct Counter(usize);
+#[derive(Default)]
+struct Counter {
+    len: usize,
+    cost: crate::resource::JsonCost,
+}
 impl Write for Counter {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        self.0 = self
-            .0
+        self.cost.add(data)?;
+        self.len = self
+            .len
             .checked_add(data.len())
             .ok_or_else(|| io::Error::other("URL evidence too large"))?;
         Ok(data.len())
@@ -761,7 +774,10 @@ impl DiskRows {
         let report_summary = self
             .summary
             .try_finish(&header, |index| categories[index].count)?;
+        let mut metadata = crate::resource::OwnedDocument::new(self.budget.clone());
+        serde_json::to_writer(&mut metadata, &(&header, &report_summary))?;
         Ok(SpooledAudit {
+            _metadata: Box::new(metadata),
             lists: Box::new(self.lists),
             staged_gate: false,
             peers: self.peers,
@@ -888,6 +904,7 @@ mod tests {
             budget: crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES).unwrap(),
             expanded: Vec::new(),
             growth: None,
+            structural: 0,
             remaining: 2,
             _lease: crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)
                 .unwrap()

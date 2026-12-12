@@ -579,6 +579,7 @@ impl Architecture {
     pub(crate) fn from_indexed_json(input: &str) -> Result<Option<Self>> {
         Self::build(serde_json::from_str::<Archive<IgnoredAny>>(input)?)
     }
+    #[cfg(test)]
     pub(crate) fn from_value(input: &Value) -> Result<Option<Self>> {
         Self::from_archive(Archive::deserialize(input)?)
     }

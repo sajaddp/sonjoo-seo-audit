@@ -49,6 +49,7 @@ pub(crate) struct SpoolPage {
 }
 
 pub(crate) struct CrawlMetadata {
+    pub(crate) inventory_lease: Option<Arc<crate::resource::OwnedDocument>>,
     pub(crate) robots: HashMap<String, (Option<Arc<str>>, Option<u16>)>,
     pub(crate) sitemap: Option<Arc<SharedSitemapInventory>>,
     pub(crate) sitemap_origin: Option<url::Origin>,
@@ -349,7 +350,7 @@ impl PageSpool {
             .and_then(|n| n.checked_mul(8))
             .and_then(|n| n.checked_add(4 * BLOCK_BYTES))
             .context("resource-exhausted: capture size overflow")?;
-        let lease = self.budget.acquire("capture decode", bytes)?;
+        let mut lease = self.budget.acquire("capture decode", bytes)?;
         let mut handle = self
             .file
             .lock()
@@ -357,6 +358,16 @@ impl PageSpool {
         let html = String::from_utf8(read_record(&mut handle, page.body)?)?;
         let mut bytes = read_record(&mut handle, page.evidence)?;
         drop(handle);
+        let structural = crate::resource::JsonCost::estimate(&bytes)?
+            .saturating_sub(bytes.len().saturating_mul(8));
+        let markup =
+            crate::resource::html_cost(&html)?.saturating_sub(html.len().saturating_mul(8));
+        lease.grow(
+            "capture structure",
+            structural
+                .checked_add(markup)
+                .context("resource-exhausted: capture structure overflow")?,
+        )?;
         // Reuse the exact float parser for native temporary JSON. The default
         // float decoder may round some serialized f64 values by one ULP.
         let evidence: Evidence = serde_json::from_value(parse_row(&mut bytes)?)?;
@@ -412,6 +423,7 @@ impl PageSpool {
                     .as_ref()
                     .is_none_or(|o| *o == restored.url.origin())
             }) {
+                restored.inventory_lease = metadata.inventory_lease.clone();
                 apply_inventory(&mut restored, sitemap);
             }
         }

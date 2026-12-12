@@ -52,7 +52,10 @@ pub struct SitemapResult {
     pub issues: Vec<Value>,
 }
 impl SitemapResult {
-    pub(crate) fn materialize(&mut self) -> Result<()> {
+    pub(crate) fn materialize(
+        &mut self,
+        retained: &mut crate::resource::OwnedDocument,
+    ) -> Result<()> {
         let Some(rows) = self.rows.take() else {
             return Ok(());
         };
@@ -60,6 +63,7 @@ impl SitemapResult {
         for i in 0..rows.len {
             let (entry, source) = rows.item(i)?;
             let loc = rows.url(i)?;
+            serde_json::to_writer(&mut *retained, &(&entry, &loc, &source))?;
             if let Some(source) = source {
                 let values = sources
                     .entry(loc.clone())
@@ -718,7 +722,9 @@ pub fn fetch_sitemap(
     robots: Option<&str>,
 ) -> Result<SitemapResult> {
     let mut result = fetch_indexed(fetcher, site_url, robots)?;
-    result.materialize()?;
+    let mut retained = crate::resource::OwnedDocument::default();
+    serde_json::to_writer(&mut retained, &result)?;
+    result.materialize(&mut retained)?;
     Ok(result)
 }
 

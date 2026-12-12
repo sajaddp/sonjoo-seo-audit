@@ -171,7 +171,10 @@ impl Serialize for Rows<'_> {
                     .as_deref()
                     .ok_or_else(|| S::Error::custom("Missing finding index"))?;
                 let row = serde_json::from_slice(line).map_err(S::Error::custom)?;
-                seq.serialize_element(&crate::peers::Finding(&row, peers))?;
+                seq.serialize_element(&crate::peers::Finding(
+                    &row,
+                    crate::peers::Lists::Live(peers),
+                ))?;
             } else if self.2 {
                 let row: Value = serde_json::from_slice(line).map_err(S::Error::custom)?;
                 seq.serialize_element(&row)?;

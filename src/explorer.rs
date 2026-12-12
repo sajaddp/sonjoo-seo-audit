@@ -6,13 +6,150 @@ use crate::{
 use anyhow::{bail, Result};
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) mod architecture;
 mod detail;
 pub(crate) mod history;
 pub(crate) mod staged;
+
+/// Keep the saved SQLite snapshot open across both sections. Staged and
+/// historical data expose the same ordered visitor without an owned graph.
+pub(crate) struct Source<'a> {
+    pub(crate) header: Value,
+    pub(crate) run: Value,
+    pub(crate) rows: SourceRows<'a>,
+}
+
+pub(crate) enum SourceRows<'a> {
+    Indexed {
+        db: rusqlite::Connection,
+        id: String,
+        counts: (usize, usize),
+    },
+    Archived(rusqlite::Connection),
+    Staged(&'a staged::Staged, &'a crate::resource::MemoryBudget),
+    Borrowed(&'a Value),
+}
+
+impl<'a> Source<'a> {
+    pub(crate) fn borrowed(index: &'a Value) -> Option<Self> {
+        index["rows"].is_array().then(|| Self {
+            header:json!({"scope":index["scope"],"coverage":index["coverage"],"invalidRows":index["invalidRows"]}),
+            run:Value::Null, rows:SourceRows::Borrowed(index),
+        })
+    }
+    pub(crate) fn archived(
+        input: impl std::io::Read,
+        links: bool,
+    ) -> Result<Option<Source<'static>>> {
+        history::archived(input, links)
+    }
+    pub(crate) fn budget(&self) -> crate::resource::MemoryBudget {
+        match &self.rows {
+            SourceRows::Staged(_, budget) => (*budget).clone(),
+            _ => crate::resource::MemoryBudget::reader(),
+        }
+    }
+    /// Both volatile and saved indexes expose the same indexed views.
+    /// Historical arrays preserve occurrence order through the ordered visitor.
+    pub(crate) fn related(
+        &self,
+        field: &str,
+        url: &str,
+        mut visit: impl FnMut(&Value) -> Result<()>,
+    ) -> Result<()> {
+        let sql = match field {
+            "url" => "SELECT data FROM native_crawl_rows WHERE audit_id=?1 AND url=?2",
+            "sourceUrl" => "SELECT data FROM native_crawl_edges WHERE audit_id=?1 AND source=?2 ORDER BY ordinal",
+            "targetUrl" => "SELECT data FROM native_crawl_edges WHERE audit_id=?1 AND target=?2 ORDER BY ordinal",
+            _ => bail!("Invalid inventory identity"),
+        };
+        let guard;
+        let (db, id) = match &self.rows {
+            SourceRows::Indexed { db, id, .. } => (db, id.as_str()),
+            SourceRows::Staged(index, _) => {
+                guard = index.lock()?;
+                (&*guard, "")
+            }
+            _ => {
+                return self.visit(if field == "url" { "rows" } else { "links" }, |row| {
+                    if row[field] == url {
+                        visit(row)?;
+                    }
+                    Ok(())
+                })
+            }
+        };
+        let mut lease = self.budget().acquire("inventory relationship", 0)?;
+        let mut query = db.prepare(sql)?;
+        let mut cursor = query.query([id, url])?;
+        while let Some(row) = cursor.next()? {
+            let raw = row.get_ref(0)?.as_str()?;
+            lease.cover_json(raw.as_bytes())?;
+            let value: Value = serde_json::from_str(raw)?;
+            anyhow::ensure!(value[field] == url, "Inconsistent crawl index identity");
+            visit(&value)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn visit(
+        &self,
+        name: &str,
+        mut visit: impl FnMut(&Value) -> Result<()>,
+    ) -> Result<()> {
+        let pages = match name {
+            "rows" => true,
+            "links" => false,
+            _ => bail!("Unknown inventory section"),
+        };
+        let budget = self.budget();
+        let mut lease = budget.acquire("inventory reader", 0)?;
+        let mut decode = |raw: &str| {
+            lease.cover_json(raw.as_bytes())?;
+            visit(&serde_json::from_str(raw)?)
+        };
+        let (db, sql, id, expected) = match &self.rows {
+            SourceRows::Borrowed(index) => return rows(&index[name]).iter().try_for_each(visit),
+            SourceRows::Staged(index, _) => return index.visit(name, |_, raw| decode(raw)),
+            SourceRows::Archived(db) => (
+                db,
+                if pages {
+                    "SELECT data FROM pages ORDER BY rowid"
+                } else {
+                    "SELECT data FROM links ORDER BY rowid"
+                },
+                None,
+                None,
+            ),
+            SourceRows::Indexed { db, id, counts } => (
+                db,
+                if pages {
+                    "SELECT data FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url"
+                } else {
+                    "SELECT data FROM native_crawl_edges WHERE audit_id=?1 ORDER BY ordinal"
+                },
+                Some(id),
+                Some(if pages { counts.0 } else { counts.1 }),
+            ),
+        };
+        let mut stmt = db.prepare(sql)?;
+        let mut cursor = stmt.query(rusqlite::params_from_iter(id))?;
+        let mut count = 0usize;
+        while let Some(row) = cursor.next()? {
+            decode(row.get_ref(0)?.as_str()?)?;
+            count += 1;
+        }
+        anyhow::ensure!(
+            expected.is_none_or(|n| n == count),
+            "Incomplete saved crawl index section {name}"
+        );
+        Ok(())
+    }
+}
 
 fn rows(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
@@ -785,7 +922,7 @@ impl<'a> InventoryQuery<'a> {
         })
     }
 
-    fn matches(&self, row: &Value) -> bool {
+    pub(crate) fn matches(&self, row: &Value) -> bool {
         let status = row["status"].as_u64();
         self.status
             .is_none_or(|wanted| status.is_some_and(|code| code.to_string() == wanted))
@@ -848,6 +985,7 @@ impl<'a> InventoryQuery<'a> {
         &self,
         offset: usize,
         limit: usize,
+        retained: &mut crate::resource::OwnedDocument,
         scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<Option<Value>>,
     ) -> Result<Option<Value>> {
         let mut selected = Vec::new();
@@ -867,6 +1005,7 @@ impl<'a> InventoryQuery<'a> {
         let Some(header) = scan(&mut |row| {
             for source in rows(&row["sources"]).iter().filter_map(Value::as_str) {
                 if !sources.contains(source) {
+                    serde_json::to_writer(&mut *retained, &[source])?;
                     sources.insert(source.to_owned());
                 }
             }
@@ -881,7 +1020,9 @@ impl<'a> InventoryQuery<'a> {
                     serde_json::to_string(&inventory_listing_row(row))?
                 ])?;
             } else if total >= offset && selected.len() < limit {
-                selected.push(inventory_listing_row(row));
+                let item = inventory_listing_row(row);
+                serde_json::to_writer(&mut *retained, &item)?;
+                selected.push(item);
             }
             total += 1;
             Ok(())
@@ -898,9 +1039,9 @@ impl<'a> InventoryQuery<'a> {
             })?;
             let mut rows = query.query([limit, offset])?;
             while let Some(row) = rows.next()? {
-                selected.push(crate::engine::parse_preserved_row(
-                    &mut row.get::<_, String>(0)?.into_bytes(),
-                )?);
+                let bytes = row.get_ref(0)?.as_str()?.as_bytes();
+                std::io::Write::write_all(retained, bytes)?;
+                selected.push(crate::engine::parse_preserved_row(&mut bytes.to_vec())?);
             }
         }
         let mut listing = json!({"total":total,"sources":sources,"scope":header["scope"],
@@ -909,6 +1050,7 @@ impl<'a> InventoryQuery<'a> {
         Ok(Some(listing))
     }
 
+    #[cfg(test)]
     pub(crate) fn select<'row>(&self, inventory: &'row Value) -> Vec<&'row Value> {
         let selected = rows(&inventory["rows"])
             .iter()
@@ -1013,6 +1155,7 @@ impl SortKey {
         }
     }
 
+    #[cfg(test)]
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         use std::cmp::Ordering::{Greater, Less};
         use SortKey::{Bool, Number, Text};
@@ -1062,6 +1205,7 @@ fn sort_key(row: &Value, field: &str) -> Option<SortKey> {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn page(inventory: &Value, url: &str) -> Option<Value> {
     let row = rows(&inventory["rows"])
         .iter()
@@ -1176,11 +1320,126 @@ pub(crate) enum InventoryExport {
     BrokenInlinks,
 }
 
-pub(crate) fn csv(
-    inventory: &Value,
-    selected: &[&Value],
+/// Order on the original (unredacted) keys and retain only the requested
+/// projection. Repeated scans do not reconstruct the selected population.
+pub(crate) struct Selected {
+    budget: crate::resource::MemoryBudget,
+    db: rusqlite::Connection,
+    order: &'static str,
+    pub(crate) count: usize,
+    pub(crate) extractions: bool,
+}
+
+impl Selected {
+    pub(crate) fn new(
+        query: &InventoryQuery<'_>,
+        budget: crate::resource::MemoryBudget,
+    ) -> Result<Self> {
+        let db = crate::resource::scratch()?;
+        db.execute_batch("CREATE TABLE selected(k,url TEXT,data TEXT)")?;
+        let order = if query.sort.is_none() {
+            "SELECT data FROM selected ORDER BY rowid"
+        } else if query.descending {
+            "SELECT data FROM selected ORDER BY k DESC NULLS LAST,url,rowid"
+        } else {
+            "SELECT data FROM selected ORDER BY k NULLS LAST,url,rowid"
+        };
+        Ok(Self {
+            db,
+            budget,
+            order,
+            count: 0,
+            extractions: false,
+        })
+    }
+    pub(crate) fn push(
+        &mut self,
+        query: &InventoryQuery<'_>,
+        row: &Value,
+        projected: &Value,
+    ) -> Result<()> {
+        let key = query
+            .sort
+            .and_then(|field| sort_key(row, field))
+            .map(SortKey::sqlite);
+        self.db
+            .prepare_cached("INSERT INTO selected VALUES (?1,?2,?3)")?
+            .execute(rusqlite::params![
+                key,
+                text(row, "url"),
+                serde_json::to_string(projected)?
+            ])?;
+        self.count += 1;
+        self.extractions |= !extraction_entries(projected).is_empty();
+        Ok(())
+    }
+    pub(crate) fn visit(&self, mut visit: impl FnMut(usize, &Value) -> Result<()>) -> Result<()> {
+        let mut query = self.db.prepare(self.order)?;
+        let mut cursor = query.query([])?;
+        let mut index = 0;
+        let mut lease = self.budget.acquire("inventory export", 0)?;
+        while let Some(record) = cursor.next()? {
+            let raw = record.get_ref(0)?.as_str()?;
+            lease.cover_json(raw.as_bytes())?;
+            visit(index, &serde_json::from_str(raw)?)?;
+            index += 1;
+        }
+        anyhow::ensure!(index == self.count, "Missing inventory export rows");
+        Ok(())
+    }
+}
+
+/// Spool only matching rows. Extraction columns come from the first
+/// unfiltered observation, even when no row matches the export.
+pub(crate) fn write_csv(
+    inventory: &Source<'_>,
+    selection: &InventoryQuery<'_>,
     export: InventoryExport,
-) -> Result<Vec<u8>> {
+    output: impl std::io::Write,
+) -> Result<()> {
+    let mut selected = Selected::new(selection, inventory.budget())?;
+    selected
+        .db
+        .execute_batch("CREATE TABLE broken(url TEXT PRIMARY KEY) WITHOUT ROWID;")?;
+    let mut extraction_columns = Vec::new();
+    inventory.visit("rows", |row| {
+        if extraction_columns.is_empty() && export == InventoryExport::Inventory {
+            extraction_columns.extend(extraction_entries(row).iter().map(|entry| {
+                (
+                    text(entry, "name").to_owned(),
+                    text(entry, "source").to_owned(),
+                )
+            }));
+        }
+        if selection.matches(row) {
+            let url = text(row, "url");
+            if export == InventoryExport::BrokenInlinks {
+                if row["finalStatus"]
+                    .as_u64()
+                    .and_then(|status| u16::try_from(status).ok())
+                    .is_some_and(crate::rules::group3::is_broken_internal_status)
+                {
+                    selected
+                        .db
+                        .prepare_cached("INSERT OR IGNORE INTO broken VALUES (?1)")?
+                        .execute([url])?;
+                }
+            } else {
+                selected.push(selection, row, row)?;
+            }
+        }
+        Ok(())
+    })?;
+    write_csv_rows(inventory, &selected, export, &extraction_columns, output)
+}
+
+fn write_csv_rows(
+    inventory: &Source<'_>,
+    selected: &Selected,
+    export: InventoryExport,
+    extraction_columns: &[(String, String)],
+    output: impl std::io::Write,
+) -> Result<()> {
     fn bytes(value: Cow<'_, str>) -> Cow<'_, [u8]> {
         match value {
             Cow::Borrowed(value) => Cow::Borrowed(value.as_bytes()),
@@ -1211,42 +1470,19 @@ pub(crate) fn csv(
         };
         safe_cell(value.into()).into_owned()
     }
-    let mut writer = csv::Writer::from_writer(vec![]);
+    let mut writer = csv::Writer::from_writer(output);
     if export == InventoryExport::BrokenInlinks {
         let columns = ["sourceUrl", "targetUrl", "anchor", "linkType"];
         writer.write_record(columns)?;
-        let targets: BTreeSet<_> = selected
-            .iter()
-            .filter(|row| {
-                row["finalStatus"]
-                    .as_u64()
-                    .and_then(|status| u16::try_from(status).ok())
-                    .is_some_and(crate::rules::group3::is_broken_internal_status)
-            })
-            .map(|row| text(row, "url"))
-            .collect();
-        for link in rows(&inventory["links"])
-            .iter()
-            .filter(|link| targets.contains(text(link, "targetUrl")))
-        {
-            writer.write_record(columns.map(|key| field(&link[key])))?;
-        }
+        let mut targets = selected.db.prepare("SELECT 1 FROM broken WHERE url=?1")?;
+        inventory.visit("links", |link| {
+            if targets.exists([text(link, "targetUrl")])? {
+                writer.write_record(columns.map(|key| field(&link[key])))?;
+            }
+            Ok(())
+        })?;
     } else {
         let fields = || columns(export == InventoryExport::Inventory);
-        // All URLs in an audit use the same named rules. Discover the columns
-        // outside the filtered selection, so filtered and empty exports agree.
-        let extraction_columns: Vec<_> = (export == InventoryExport::Inventory)
-            .then(|| {
-                rows(&inventory["rows"])
-                    .iter()
-                    .map(extraction_entries)
-                    .find(|entries| !entries.is_empty())
-                    .unwrap_or_default()
-            })
-            .into_iter()
-            .flatten()
-            .map(|entry| (text(entry, "name"), text(entry, "source")))
-            .collect();
         let extraction_headers =
             extraction_columns
                 .iter()
@@ -1254,7 +1490,7 @@ pub(crate) fn csv(
                 .flat_map(|(index, (name, source))| {
                     let label = if extraction_columns
                         .iter()
-                        .filter(|column| **column == (*name, *source))
+                        .filter(|(n, s)| n == name && s == source)
                         .count()
                         > 1
                     {
@@ -1271,7 +1507,7 @@ pub(crate) fn csv(
                 .chain(extraction_headers)
                 .map(bytes),
         )?;
-        for row in selected {
+        selected.visit(|_, row| {
             let base_fields = fields().map(|key| {
                 if key == "measurement" {
                     field(&json!(measurement(row)))
@@ -1312,9 +1548,11 @@ pub(crate) fn csv(
                     .chain(extraction_fields)
                     .map(bytes),
             )?;
-        }
+            Ok(())
+        })?;
     }
-    Ok(writer.into_inner()?)
+    writer.flush()?;
+    Ok(())
 }
 
 const COMPARED_PAGE_FIELDS: [&str; 5] = [
@@ -1325,8 +1563,10 @@ const COMPARED_PAGE_FIELDS: [&str; 5] = [
     "indexability",
 ];
 
+#[cfg(test)]
 type InboundLink<'a> = (&'a str, &'a str, &'a str);
 
+#[cfg(test)]
 fn pages_by_url(inventory: &Value) -> BTreeMap<&str, &Value> {
     rows(&inventory["rows"])
         .iter()
@@ -1334,6 +1574,7 @@ fn pages_by_url(inventory: &Value) -> BTreeMap<&str, &Value> {
         .collect()
 }
 
+#[cfg(test)]
 fn inbound_links(inventory: &Value) -> BTreeMap<&str, Vec<InboundLink<'_>>> {
     let mut by_target = BTreeMap::<_, Vec<_>>::new();
     for link in rows(&inventory["links"]) {
@@ -1350,6 +1591,7 @@ fn inbound_links(inventory: &Value) -> BTreeMap<&str, Vec<InboundLink<'_>>> {
     by_target
 }
 
+#[cfg(test)]
 pub(crate) fn comparison(before: &Value, after: &Value, prior_run: &Value, run: &Value) -> Value {
     let previous = pages_by_url(before);
     let current = pages_by_url(after);
@@ -1389,6 +1631,21 @@ pub(crate) fn comparison(before: &Value, after: &Value, prior_run: &Value, run: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn csv(
+        inventory: &Value,
+        query: &InventoryQuery<'_>,
+        export: InventoryExport,
+    ) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        write_csv(
+            &Source::borrowed(inventory).unwrap(),
+            query,
+            export,
+            &mut out,
+        )?;
+        Ok(out)
+    }
 
     #[test]
     fn page_inventory_reuses_collected_html_http_robots_and_lab_evidence() {
@@ -1593,7 +1850,12 @@ mod tests {
             row["customExtraction"]
         );
 
-        let bytes = csv(&inventory, &[row], InventoryExport::Inventory).unwrap();
+        let bytes = csv(
+            &inventory,
+            &InventoryQuery::parse(|_| None).unwrap(),
+            InventoryExport::Inventory,
+        )
+        .unwrap();
         let mut reader = csv::Reader::from_reader(bytes.as_slice());
         let header = reader.headers().unwrap().clone();
         let record = reader.records().next().unwrap().unwrap();
@@ -1609,14 +1871,24 @@ mod tests {
             "unavailable"
         );
         assert_eq!(
-            csv(&inventory, &[], InventoryExport::Inventory).unwrap(),
+            csv(
+                &inventory,
+                &InventoryQuery::parse(|key| (key == "status").then_some("404")).unwrap(),
+                InventoryExport::Inventory
+            )
+            .unwrap(),
             bytes.split_inclusive(|&byte| byte == b'\n').next().unwrap(),
         );
-        assert!(
-            !String::from_utf8(csv(&inventory, &[row], InventoryExport::Urls).unwrap())
-                .unwrap()
-                .contains("Extraction")
-        );
+        assert!(!String::from_utf8(
+            csv(
+                &inventory,
+                &InventoryQuery::parse(|_| None).unwrap(),
+                InventoryExport::Urls
+            )
+            .unwrap()
+        )
+        .unwrap()
+        .contains("Extraction"));
     }
 
     #[test]
@@ -1635,10 +1907,8 @@ mod tests {
             "rows":[{"url":target,"status":404,"finalStatus":404},{"url":"https://example.com/healthy","status":200,"finalStatus":200}],
             "links":anchors.map(|anchor| json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":"follow"}))
         });
-        let selected = InventoryQuery::parse(|key| (key == "status").then_some("404"))
-            .unwrap()
-            .select(&inventory);
-        assert_eq!(selected.len(), 1);
+        let selected = InventoryQuery::parse(|key| (key == "status").then_some("404")).unwrap();
+        assert_eq!(selected.select(&inventory).len(), 1);
         let bytes = csv(&inventory, &selected, InventoryExport::BrokenInlinks).unwrap();
         let mut reader = csv::Reader::from_reader(bytes.as_slice());
         let actual: Vec<_> = reader
@@ -1668,7 +1938,7 @@ mod tests {
             json!({"sourceUrl":"https://example.com/","targetUrl":row["url"],"anchor":"Reference","linkType":"follow"})
         });
         let inventory = json!({"rows":rows,"links":links});
-        let read_targets = |selected: Vec<&Value>| {
+        let read_targets = |selected: InventoryQuery| {
             let bytes = csv(&inventory, &selected, InventoryExport::BrokenInlinks).unwrap();
             csv::Reader::from_reader(bytes.as_slice())
                 .records()
@@ -1676,7 +1946,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            read_targets(InventoryQuery::parse(|_| None).unwrap().select(&inventory)),
+            read_targets(InventoryQuery::parse(|_| None).unwrap()),
             [
                 "https://example.com/404",
                 "https://example.com/410",
@@ -1684,11 +1954,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            read_targets(
-                InventoryQuery::parse(|key| (key == "status").then_some("410"))
-                    .unwrap()
-                    .select(&inventory)
-            ),
+            read_targets(InventoryQuery::parse(|key| (key == "status").then_some("410")).unwrap()),
             ["https://example.com/410"]
         );
     }
@@ -1764,15 +2030,14 @@ mod tests {
                 _ => None,
             })
             .unwrap()
-            .select(&inventory)
         };
         let paths = |rows: Vec<&Value>| {
             rows.into_iter()
                 .map(|row| text(row, "url").chars().last().unwrap())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(paths(sort("asc")), ['b', 'a', 'c', 'd']);
-        assert_eq!(paths(sort("desc")), ['a', 'c', 'b', 'd']);
+        assert_eq!(paths(sort("asc").select(&inventory)), ['b', 'a', 'c', 'd']);
+        assert_eq!(paths(sort("desc").select(&inventory)), ['a', 'c', 'b', 'd']);
         let bytes = csv(&inventory, &sort("desc"), InventoryExport::Inventory).unwrap();
         let mut reader = csv::Reader::from_reader(bytes.as_slice());
         let title = reader

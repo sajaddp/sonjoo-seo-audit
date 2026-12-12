@@ -1,6 +1,7 @@
 //! Saved audit detail and comparison projections. Consume findings in their
 //! recorded order and retain only the public per-rule aggregates.
 use super::rank;
+use crate::reports::{download, Deferred};
 use crate::{crawl_store::DiscardJson, engine, reports::summary};
 use anyhow::Result;
 use rusqlite::{params, Connection, Statement};
@@ -206,6 +207,7 @@ pub(super) fn aggregate(raw: &mut Value, metadata: &HashMap<String, Value>) {
 pub(super) fn spooled(
     report: &engine::SpooledAudit,
     metadata: &HashMap<String, Value>,
+    deferred: &mut Deferred,
 ) -> Result<Value> {
     let fields = report.header.as_object().expect("spooled audit header");
     let mut raw = Value::Object(
@@ -234,27 +236,39 @@ pub(super) fn spooled(
             })
             .collect(),
     );
-    let mut admission = crate::resource::OwnedDocument::new(report.budget.clone());
-    if raw["extras"]["custom"].is_object() {
-        serde_json::to_writer(
-            &mut admission,
-            &report
-                .lists
-                .section(&raw["extras"]["custom"], "extractions"),
-        )?;
-        raw["extras"]["custom"] = serde_json::to_value(
-            report
-                .lists
-                .section(&raw["extras"]["custom"], "extractions"),
-        )?;
+    // Replace the known large slots even for a non-staged, inline value.
+    // The response writer only follows ranges in these schema positions.
+    if let Some(value) = raw.get_mut("gate") {
+        *value = deferred.capture(|out| {
+            if report.staged_gate {
+                serde_json::to_writer(out, &report.lists.section(value, "failedCiRules"))?;
+            } else {
+                serde_json::to_writer(out, value)?;
+            }
+            Ok(())
+        })?;
+    }
+    if let Some(value) = raw["extras"].get_mut("custom") {
+        *value = deferred.capture(|out| {
+            if value.is_object() {
+                serde_json::to_writer(out, &report.lists.section(value, "extractions"))?;
+            } else {
+                serde_json::to_writer(out, value)?;
+            }
+            Ok(())
+        })?;
     }
     if let Some(covered) = &report.covered {
-        serde_json::to_writer(&mut admission, covered)?;
-        raw["coverage"]["pages"] = serde_json::to_value(covered)?;
+        raw["coverage"]["pages"] =
+            deferred.capture(|out| Ok(serde_json::to_writer(out, covered)?))?;
+    } else if let Some(value) = raw["coverage"].get_mut("pages") {
+        *value = deferred.capture(|out| Ok(serde_json::to_writer(out, value)?))?;
     }
     if let Some(scores) = &report.scores {
-        serde_json::to_writer(&mut admission, scores)?;
-        raw["extras"]["linkScores"] = serde_json::to_value(scores)?;
+        raw["extras"]["linkScores"] =
+            deferred.capture(|out| Ok(serde_json::to_writer(out, scores)?))?;
+    } else if let Some(value) = raw["extras"].get_mut("linkScores") {
+        *value = deferred.capture(|out| Ok(serde_json::to_writer(out, value)?))?;
     }
     if !summary::refresh_legacy(&mut raw) {
         raw["reportSummary"] = report.report_summary.clone();
@@ -273,12 +287,42 @@ pub(super) fn spooled(
         }
         finish_category(category, rules, metadata, Projection::Dashboard);
         for row in category["results"].as_array_mut().unwrap() {
-            report.admit_row(row, &mut admission)?;
+            let lists = report
+                .peers
+                .as_deref()
+                .map_or(crate::peers::Lists::Inline, crate::peers::Lists::Live);
+            defer_lists(deferred, row, lists)?;
+            for sample in row["samplePages"].as_array_mut().into_iter().flatten() {
+                defer_lists(deferred, sample, lists)?;
+            }
         }
     }
     apply_recorded_impacts(&mut raw);
     raw["coverage"]["detail"] = json!("aggregated");
     Ok(raw)
+}
+
+fn defer_lists(
+    deferred: &mut Deferred,
+    row: &mut Value,
+    lists: crate::peers::Lists<'_>,
+) -> Result<()> {
+    let Some(details) = row.get_mut("details") else {
+        return Ok(());
+    };
+    for field in crate::peers::LIST_FIELDS {
+        if let Some(value) = details.get_mut(field) {
+            *value = deferred.capture(|out| {
+                if value.get("_sonjooList").is_some() {
+                    serde_json::to_writer(out, &crate::peers::Urls(value, lists))?;
+                } else {
+                    serde_json::to_writer(out, value)?;
+                }
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) struct StoredDetail {
@@ -374,7 +418,18 @@ pub(super) fn read(
     metadata: &HashMap<String, Value>,
     pages: Option<&mut CoveragePages<'_>>,
 ) -> Result<Option<StoredDetail>> {
+    read_with_fields(input, projection, metadata, pages, None)
+}
+
+pub(super) fn read_with_fields<'a>(
+    input: impl Read,
+    projection: Projection,
+    metadata: &HashMap<String, Value>,
+    pages: Option<&'a mut CoveragePages<'_>>,
+    deferred: Option<&'a mut Deferred>,
+) -> Result<Option<StoredDetail>> {
     let mut scan = Scan::new(projection, metadata.len(), pages);
+    scan.deferred = deferred;
     let mut parser = serde_json::Deserializer::from_reader(input);
     let result = Seed {
         scan: &mut scan,
@@ -410,6 +465,7 @@ pub(super) fn read(
 }
 
 struct Scan<'a, 'db> {
+    deferred: Option<&'a mut Deferred>,
     projection: Projection,
     fallback: bool,
     rules: Vec<Rules>,
@@ -428,6 +484,7 @@ impl<'a, 'db> Scan<'a, 'db> {
         Self {
             projection,
             fallback: false,
+            deferred: None,
             rules: Vec::new(),
             counts: Vec::new(),
             coverage: summary::RuleCoverage::new(catalog_size, None),
@@ -478,6 +535,17 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
         let mut fields = Map::new();
         while let Some(key) = map.next_key::<String>()? {
+            if let Some(deferred) = self.scan.deferred.as_deref_mut() {
+                if matches!(
+                    (self.part, key.as_str()),
+                    (Part::Report, "gate")
+                        | (Part::Extras, "linkScores" | "custom")
+                        | (Part::Coverage, "pages")
+                ) {
+                    fields.insert(key, download::defer_field(deferred, &mut map)?);
+                    continue;
+                }
+            }
             let part = match (self.part, key.as_str()) {
                 (Part::Report, "categoryResults") => Some(Part::Categories),
                 (Part::Category, "results") => Some(Part::Rows),
@@ -485,7 +553,10 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                     Some(Part::Extras)
                 }
                 (Part::Extras, "crawlIndex") => Some(Part::CrawlIndex),
-                (Part::Report, "coverage") if self.scan.projection == Projection::Comparison => {
+                (Part::Report, "coverage")
+                    if self.scan.projection == Projection::Comparison
+                        || self.scan.deferred.is_some() =>
+                {
                     Some(Part::Coverage)
                 }
                 (Part::Coverage, "pages") if self.scan.pages.is_some() => Some(Part::CoveredPages),
@@ -510,7 +581,9 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 );
             } else if match self.part {
                 Part::CrawlIndex => matches!(key.as_str(), "scope" | "coverage"),
-                Part::Coverage => key == "measured",
+                Part::Coverage => {
+                    self.scan.projection == Projection::Dashboard || key == "measured"
+                }
                 Part::CoveredPages => false,
                 Part::Report if self.scan.projection == Projection::Comparison => {
                     matches!(
@@ -556,7 +629,24 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 let index = self.scan.rules.len();
                 let mut rules = Rules::default();
                 let mut count = 0;
-                while let Some(row) = input.next_element::<Value>()? {
+                let mut lease = crate::resource::MemoryBudget::reader()
+                    .acquire("dashboard finding", 0)
+                    .map_err(S::Error::custom)?;
+                while let Some(row) = if self.scan.deferred.is_some()
+                    || self.scan.projection == Projection::Comparison
+                {
+                    download::read_row(&mut input, false, self.scan.deferred.as_deref_mut())?
+                } else {
+                    match input.next_element::<Box<serde_json::value::RawValue>>()? {
+                        Some(raw) => {
+                            lease
+                                .cover_json(raw.get().as_bytes())
+                                .map_err(S::Error::custom)?;
+                            Some(serde_json::from_str(raw.get()).map_err(S::Error::custom)?)
+                        }
+                        None => None,
+                    }
+                } {
                     let id = row["ruleId"]
                         .as_str()
                         .ok_or_else(|| S::Error::custom("Stored rule ID is missing"))?;

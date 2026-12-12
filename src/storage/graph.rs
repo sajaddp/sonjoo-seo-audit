@@ -62,41 +62,6 @@ pub(super) fn counts(db: &Connection, id: &str) -> Result<Option<(usize, usize)>
         .optional()?)
 }
 
-// Only the existing callers requesting a complete JSON collection use this adapter.
-pub(super) fn fill(db: &Connection, id: &str, index: &mut Value, with_links: bool) -> Result<()> {
-    let Some((pages, links)) = counts(db, id)? else {
-        return Ok(());
-    };
-    for (name, expected, sql) in [
-        (
-            "rows",
-            pages,
-            "SELECT data FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url",
-        ),
-        (
-            "links",
-            links,
-            "SELECT data FROM native_crawl_edges WHERE audit_id=?1 ORDER BY ordinal",
-        ),
-    ] {
-        if name == "links" && !with_links {
-            continue;
-        }
-        let mut query = db.prepare(sql)?;
-        let mut rows = query.query([id])?;
-        let mut values = Vec::new();
-        while let Some(row) = rows.next()? {
-            values.push(serde_json::from_str(row.get_ref(0)?.as_str()?)?);
-        }
-        ensure!(
-            values.len() == expected,
-            "Incomplete saved crawl index section {name}"
-        );
-        index[name] = Value::Array(values);
-    }
-    Ok(())
-}
-
 pub(super) fn detail(db: &Connection, id: &str, request: Request<'_>) -> Result<Inventory> {
     let measured=db.query_row("SELECT coalesce(json_extract(result,'$.extras.crawlIndex.coverage.measured')>0,0) FROM native_audits WHERE audit_id=?1",[id],|r|r.get(0))?;
     let mut inventory = Inventory {
@@ -181,10 +146,7 @@ mod tests {
         write(&db, "test", &staged)?;
         assert_eq!(counts(&db, "test")?, Some((2, 3)));
         let expected = serde_json::to_value(&staged)?;
-        let mut index = staged.header.clone();
-        fill(&db, "test", &mut index, true)?;
-        assert_eq!(index["rows"], expected["rows"]);
-        assert_eq!(index["links"], expected["links"]);
+
         for section in [Section::Overview, Section::Outlinks, Section::Inlinks] {
             for offset in [0, 1, 2] {
                 let request = Request {
@@ -199,8 +161,27 @@ mod tests {
                 assert_eq!(direct, view(detail(&db, "test", request)?));
             }
         }
-        db.execute("DELETE FROM native_crawl_edges WHERE ordinal=0", [])?;
-        assert!(fill(&db, "test", &mut index, true).is_err());
+        let source = explorer::Source {
+            header: staged.header.clone(),
+            run: Value::Null,
+            rows: explorer::SourceRows::Indexed {
+                db,
+                id: "test".into(),
+                counts: (2, 3),
+            },
+        };
+        for name in ["rows", "links"] {
+            let mut actual = Vec::new();
+            source.visit(name, |row| {
+                actual.push(row.clone());
+                Ok(())
+            })?;
+            assert_eq!(Value::Array(actual), expected[name]);
+        }
+        if let explorer::SourceRows::Indexed { db, .. } = &source.rows {
+            db.execute("DELETE FROM native_crawl_edges WHERE ordinal=0", [])?;
+        }
+        assert!(source.visit("links", |_| Ok(())).is_err());
         Ok(())
     }
 }

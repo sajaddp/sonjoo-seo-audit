@@ -33,7 +33,10 @@ In progress, In review, and Done.
 
 Use explicit page budgets without a fixed engine ceiling. Set
 `crawler.memory_budget_bytes` between 512 MiB and 2 GiB (2,147,483,648 bytes).
-A run reserves 256 MiB for infrastructure. Linux sampling keeps a further
+The local budget includes 256 MiB for infrastructure. Concurrent runs,
+saved-report readers and exports also share a process counter capped at
+2 GiB, including one infrastructure allowance. Both checks must succeed
+before a reservation grows. Linux sampling keeps a further
 128 MiB of headroom and considers visible cgroup limits. Reductions stop new
 admissions until the live reservations fit. Work that cannot progress
 returns a recoverable resource error. The [Lean suite](../proofs/README.md)
@@ -95,18 +98,31 @@ and incoming URL lists from indexes. A saved audit stores each referenced
 cohort once in the rule index and serializes every observation in its full
 archive. The report writer streams CI failure pages and extraction values.
 Console, Markdown and LLM grouping count distinct pages on disk.
-Dashboard URL lists scan indexed rows and sort in temporary SQLite storage
-when requested. Rule pagination expands only selected evidence. Archived
-HTML stages the Explorer table separately from its complete extras JSON.
-APIs that explicitly return an owned report charge for the decoded size in
-blocks and can fail with a resource error. Callers that retain several
-responses must account for their combined lifetime.
+Dashboard listings, CSV, PDF and XLSX read the same ordered inventory.
+A temporary SQLite table orders selected rows by the original keys before
+publication. Page lookup can use the indexed source and destination of
+each link. The dashboard stages large coverage, score, custom extraction
+and URL evidence fields in private files and checks each referenced range
+before returning the response. Rule pagination serializes the selected
+cohorts from their index. Saved JSON and JSON.GZ downloads use the same
+streaming serializer for native text and compressed archives, including
+archives whose URL follows the findings. MCP keeps the group reservation
+while it filters and pages results. It resolves indexed URL evidence only
+for selected findings. Fix validation counts all outcomes and retains the
+first 100 changes in the published priority order.
 
-Remaining work includes bounding distinct message groups, complete CSV
-and professional inventory projections, older archive imports, caller-retained
-results and single observations with very large nested data. Validate peak
-memory for simultaneous operations and account for parser expansion,
-SQLite caches and native buffers. Provision disk for URL and edge indexes,
+HTML admission includes markup density. JSON estimates count structural
+tokens outside strings as well as encoded bytes. A sequential reader can
+reuse one reservation sized for the largest record it has seen. Retained
+groups, validation projections and explicitly owned outputs use cumulative
+reservations and may fail with a resource error. A caller retaining an
+owned value after the API returns must budget for it separately.
+
+Remaining work includes moving high-cardinality message groups and
+validation comparisons fully to disk. Bound individual large nested
+observations and old archive normalization paths before decoding. Verify
+simultaneous operations, parser expansion, SQLite caches and native buffers
+under pressure. Provision disk for the response spool, URL and edge indexes,
 candidates and the full report. Complete evidence can be quadratic in the
 number of pages when every page cites every peer.
 

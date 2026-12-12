@@ -87,7 +87,7 @@ impl Staged {
             header,
         })
     }
-    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
+    pub(super) fn lock(&self) -> Result<std::sync::MutexGuard<'_, Connection>> {
         self.db
             .lock()
             .map_err(|_| anyhow!("Crawl index lock failed"))
@@ -117,23 +117,6 @@ impl Staged {
             f(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?)?;
         }
         Ok(())
-    }
-    pub(crate) fn projection(&self, links: bool) -> Result<Value> {
-        let mut result = self.header.clone();
-        result.as_object_mut().unwrap().shift_remove("details");
-        for name in ["rows", "links"] {
-            if !links && name == "links" {
-                result.as_object_mut().unwrap().shift_remove(name);
-                continue;
-            }
-            let mut values = Vec::new();
-            self.visit(name, |_, raw| {
-                values.push(serde_json::from_str(raw)?);
-                Ok(())
-            })?;
-            result[name] = Value::Array(values);
-        }
-        Ok(result)
     }
     pub(crate) fn url_detail(&self, request: Request<'_>) -> Result<Inventory> {
         let db = self.lock()?;

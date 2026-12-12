@@ -3,6 +3,7 @@ use crate::engine::{self, registry};
 use crate::explorer::architecture::Architecture;
 use crate::reports::professional::{ExportInventory, ExportReport};
 use crate::reports::url_detail::{self, Findings, Inventory, Request, Section};
+use crate::reports::Deferred;
 use anyhow::{anyhow, ensure, Result};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
 use rusqlite::{params, Connection, OptionalExtension, MAIN_DB};
@@ -10,7 +11,7 @@ use serde::{ser::SerializeMap, Serialize, Serializer};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     fs::File,
     io::{self, BufReader, BufWriter, Read, Seek, Write},
     path::PathBuf,
@@ -134,6 +135,7 @@ pub struct Store {
 }
 
 pub(crate) struct ValidationRecord {
+    pub(crate) retained: crate::resource::OwnedDocument,
     pub number: i64,
     pub exact: bool,
     pub source: Option<String>,
@@ -182,6 +184,7 @@ impl Store {
     pub(crate) fn connection(&self) -> Result<Connection> {
         let mut c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_millis(500))?;
+        c.execute_batch("PRAGMA cache_size=-1024; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;")?;
         c.execute_batch(AUDIT_SCHEMA)?;
         c.execute_batch(archive::SCHEMA)?;
         c.execute_batch(graph::SCHEMA)?;
@@ -233,29 +236,10 @@ impl Store {
         Ok(())
     }
     pub fn raw(&self, id: &str) -> Result<Value> {
-        let budget = crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?;
+        let budget = crate::resource::MemoryBudget::reader();
         self.read_agent_report(id, |reader| {
             crate::resource::OwnedDocument::new(budget).decode(reader)
         })
-    }
-
-    pub(crate) fn transient_detail_with_state(
-        &self,
-        audit_id: &str,
-        run_id: &str,
-        state: &Value,
-    ) -> Result<Value> {
-        let projection = self.read_agent_report(audit_id, |reader| {
-            transient_archived_detail_with_state(reader, run_id, state)
-        })?;
-        match projection {
-            Some(projected) => Ok(projected),
-            None => Ok(transient_detail_with_state(
-                self.raw(audit_id)?,
-                run_id,
-                state,
-            )),
-        }
     }
 
     pub(crate) fn audit_run_snapshot(&self, id: &str) -> Result<Option<(String, Value)>> {
@@ -300,23 +284,43 @@ impl Store {
         ).optional()?;
         record
             .map(|(number, exact, source, engine_version, config, report)| {
-                let mut report: Value = serde_json::from_str(&report)?;
+                let mut retained = crate::resource::OwnedDocument::default();
+                let mut report = retained.decode(&mut report.as_bytes())?;
                 if report["coverage"]["pages"].is_null() {
                     let mut stmt = connection.prepare(
                         "SELECT url FROM native_covered_pages WHERE audit_id=?1 ORDER BY ordinal",
                     )?;
-                    let urls = stmt
-                        .query_map([id], |r| r.get::<_, String>(0).map(Value::String))?
-                        .collect::<rusqlite::Result<Vec<_>>>()?;
+                    let mut rows = stmt.query([id])?;
+                    let mut urls = Vec::new();
+                    while let Some(row) = rows.next()? {
+                        let url = row.get_ref(0)?.as_str()?;
+                        serde_json::to_writer(&mut retained, &[url])?;
+                        urls.push(Value::String(url.into()));
+                    }
                     if !urls.is_empty() {
                         report["coverage"]["pages"] = Value::Array(urls);
                     }
                 }
-                graph::fill(&connection, id, &mut report["extras"]["crawlIndex"], false)?;
+                if let Some((count,_)) = graph::counts(&connection,id)? {
+                    let mut query = connection.prepare("SELECT url,data -> '$.finalUrl',data -> '$.status',data -> '$.finalStatus' FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url")?;
+                    let mut cursor = query.query([id])?;
+                    let mut rows = Vec::new();
+                    while let Some(row) = cursor.next()? {
+                        let field = |i:usize| -> Result<Value> {
+                            Ok(row.get_ref(i)?.as_str_or_null()?.map(serde_json::from_str).transpose()?.unwrap_or(Value::Null))
+                        };
+                        let item = json!({"url":row.get_ref(0)?.as_str()?,"finalUrl":field(1)?,"status":field(2)?,"finalStatus":field(3)?});
+                        serde_json::to_writer(&mut retained,&item)?;
+                        rows.push(item);
+                    }
+                    ensure!(rows.len()==count,"Incomplete validation inventory");
+                    report["extras"]["crawlIndex"]["rows"]=Value::Array(rows);
+                }
                 if exact && report["coverage"].is_object() {
                     report["coverage"]["detail"] = json!("per-page");
                 }
                 Ok(ValidationRecord {
+                    retained,
                     number,
                     exact,
                     source,
@@ -350,6 +354,7 @@ impl Store {
 
     pub(crate) fn validation_evidence(
         &self,
+        retained: &mut crate::resource::OwnedDocument,
         id: i64,
         rules: &[&str],
         url: Option<&str>,
@@ -421,6 +426,7 @@ impl Store {
             if let Some(role) = score_role_name(row.get(10)?) {
                 finding["scoringRole"] = json!(role);
             }
+            serde_json::to_writer(&mut *retained, &finding)?;
             evidence.push(finding);
         }
         Ok(evidence)
@@ -466,23 +472,12 @@ impl Store {
         id: &str,
         filter: crate::reports::agent::EvidenceFilter<'_>,
     ) -> Result<Value> {
-        if let Ok(Some(rows)) = self.indexed_rule_pages(
-            id,
-            filter.rule,
-            filter.status,
-            filter.url,
-            filter.limit as i64,
+        let result = self.rule_pages(id, filter, 0, Some(crate::reports::agent::EVIDENCE_BYTES))?;
+        Ok(crate::reports::agent::limit_evidence(
+            result,
+            crate::reports::agent::EVIDENCE_BYTES,
             0,
-        ) {
-            return Ok(crate::reports::agent::limit_evidence(
-                rows,
-                crate::reports::agent::EVIDENCE_BYTES,
-                0,
-            ));
-        }
-        self.read_agent_report(id, |reader| {
-            crate::reports::agent::read_evidence(reader, filter)
-        })
+        ))
     }
 
     pub(crate) fn read_agent_report<T>(
@@ -495,12 +490,20 @@ impl Store {
         if let Some(archive) = archive::Reader::open(&snapshot, id)? {
             return read(&mut BufReader::new(GzDecoder::new(archive)));
         }
+        Self::read_native(&connection, id, read)
+    }
+
+    fn read_native<T>(
+        connection: &Connection,
+        id: &str,
+        read: impl FnOnce(&mut dyn Read) -> Result<T>,
+    ) -> Result<T> {
         let (rowid, is_text): (i64, bool) = connection.query_row(
             "SELECT rowid, typeof(result) = 'text' FROM native_audits WHERE audit_id=?1",
             [id],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        if is_text && sqlite_uses_utf8(&connection)? {
+        if is_text && sqlite_uses_utf8(connection)? {
             let mut text = connection.blob_open(MAIN_DB, "native_audits", "result", rowid, true)?;
             if validate_legacy_text_and_rewind(&mut text)? {
                 return read(&mut BufReader::new(text));
@@ -529,15 +532,75 @@ impl Store {
         self.read_agent_report(id, |reader| ExportReport::read(reader, rule, inventory))
     }
 
+    pub(crate) fn rule_pages(
+        &self,
+        id: &str,
+        filter: crate::reports::agent::EvidenceFilter<'_>,
+        offset: usize,
+        bytes: Option<usize>,
+    ) -> Result<Value> {
+        let budget = crate::resource::MemoryBudget::reader();
+        crate::reports::owned_pages(budget, bytes, |visit| {
+            self.visit_rule_pages(id, &filter, offset, visit).map(Some)
+        })?
+        .ok_or_else(|| anyhow!("Missing audit evidence"))
+    }
+    #[cfg(test)]
     pub(crate) fn indexed_rule_pages(
         &self,
-        audit_id: &str,
-        rule_id: &str,
+        id: &str,
+        rule: &str,
         status: Option<&str>,
         url: Option<&str>,
-        limit: i64,
-        offset: i64,
+        limit: usize,
+        offset: usize,
     ) -> Result<Option<Value>> {
+        let filter = crate::reports::agent::EvidenceFilter {
+            rule,
+            status,
+            url,
+            limit,
+        };
+        let budget = crate::resource::MemoryBudget::reader();
+        crate::reports::owned_pages(budget, None, |visit| {
+            self.indexed_pages(id, &filter, offset, visit)
+        })
+    }
+    pub(crate) fn visit_rule_pages(
+        &self,
+        id: &str,
+        filter: &crate::reports::agent::EvidenceFilter<'_>,
+        offset: usize,
+        mut visit: impl FnMut(crate::peers::Finding<'_>) -> Result<()>,
+    ) -> Result<usize> {
+        if let Some(total) = self.indexed_pages(id, filter, offset, &mut visit)? {
+            return Ok(total);
+        }
+        self.read_agent_report(id, |reader| {
+            crate::reports::visit_rule_pages(
+                crate::reports::RuleSource::Archive(reader),
+                *filter,
+                offset,
+                visit,
+            )
+        })
+    }
+
+    fn indexed_pages(
+        &self,
+        audit_id: &str,
+        query: &crate::reports::agent::EvidenceFilter<'_>,
+        offset: usize,
+        mut visit: impl FnMut(crate::peers::Finding<'_>) -> Result<()>,
+    ) -> Result<Option<usize>> {
+        let crate::reports::agent::EvidenceFilter {
+            rule: rule_id,
+            status,
+            url,
+            limit,
+        } = *query;
+        let limit = i64::try_from(limit)?;
+        let offset = i64::try_from(offset)?;
         let mut c = self.connection()?;
         let tx = c.transaction()?;
         let Some(id) = tx
@@ -576,7 +639,7 @@ impl Store {
             args.push(rusqlite::types::Value::Text(hash[..16].into()));
             args.push(rusqlite::types::Value::Text(url.into()));
         }
-        let total: i64 = tx.query_row(
+        let total: usize = tx.query_row(
             &format!("SELECT COUNT(*) {filter}"),
             rusqlite::params_from_iter(&args),
             |row| row.get(0),
@@ -590,16 +653,13 @@ impl Store {
             rusqlite::types::Value::Integer(offset),
         ]);
         let mut rows = statement.query(rusqlite::params_from_iter(&args))?;
-        let mut pages = Vec::new();
-        let budget = crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?;
-        let mut leases = Vec::new();
+        let budget = crate::resource::MemoryBudget::reader();
+        let mut lease = budget.acquire("saved rule reader", 0)?;
         while let Some(row) = rows.next()? {
+            let raw = row.get_ref(4)?.as_str()?;
+            lease.cover_json(raw.as_bytes())?;
             let status: String = row.get(1)?;
-            let mut details: Value = serde_json::from_str(row.get_ref(4)?.as_str()?)?;
-            crate::peers::restore_lists(&tx, id, &mut details, None, |bytes| {
-                leases.push(budget.acquire("saved rule evidence", bytes)?);
-                Ok(())
-            })?;
+            let details: Value = serde_json::from_str(raw)?;
             let mut page = json!({
                 "pageUrl":row.get::<_, String>(0)?, "status":status, "score":stored_score(row.get(2)?),
                 "message":row.get::<_, String>(3)?, "details":details,
@@ -614,79 +674,43 @@ impl Store {
                     page["reason"] = json!(reason);
                 }
             }
-            pages.push(page);
+            visit(crate::peers::Finding(
+                &page,
+                crate::peers::Lists::Saved(&tx, id),
+            ))?;
         }
-        let mut result = json!({"total":total,"pages":null});
-        result["pages"] = Value::Array(pages);
-        Ok(Some(result))
+        Ok(Some(total))
     }
-    pub(crate) fn crawl_inventory(&self, id: &str) -> Result<Option<(Value, Value)>> {
-        let c = self.connection()?;
-        let row = c.query_row(
-            "SELECT json_remove(json_extract(result, '$.extras.crawlIndex'), '$.details'), json_extract(result, '$.run') FROM native_audits WHERE audit_id=?1",
-            [id],
-            |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?)),
-        ).optional()?;
-        row.and_then(|(inventory, run)| inventory.map(|data| (data, run)))
-            .map(|(data, run)| {
-                let mut index = serde_json::from_str(&data)?;
-                graph::fill(&c, id, &mut index, true)?;
-                Ok((
-                    index,
-                    serde_json::from_str(run.as_deref().unwrap_or("null"))?,
-                ))
-            })
-            .transpose()
-    }
-
-    /// Listing requests need the inventory rows and summary.
-    pub(crate) fn visit_inventory_rows(
+    pub(crate) fn inventory_source(
         &self,
         id: &str,
-        visit: &mut dyn FnMut(&Value) -> Result<()>,
-    ) -> Result<Option<Value>> {
-        let mut connection = self.connection()?;
-        let tx = connection.transaction()?;
-        let Some(raw)=tx.query_row("SELECT json_remove(result -> '$.extras.crawlIndex', '$.links', '$.details') FROM native_audits WHERE audit_id=?1",[id],|row|row.get::<_,Option<String>>(0)).optional()?.flatten() else{return Ok(None)};
-        let mut header: Value = serde_json::from_str(&raw)?;
-        if let Some((expected, _)) = graph::counts(&tx, id)? {
-            let mut stmt =
-                tx.prepare("SELECT data FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url")?;
-            let mut rows = stmt.query([id])?;
-            let mut count = 0;
-            while let Some(row) = rows.next()? {
-                visit(&serde_json::from_str(row.get_ref(0)?.as_str()?)?)?;
-                count += 1;
-            }
-            ensure!(count == expected, "Incomplete stored URL inventory");
-        } else if let Value::Array(rows) = header["rows"].take() {
-            for row in rows {
-                visit(&row)?;
-            }
-        } else {
+        links: bool,
+    ) -> Result<Option<crate::explorer::Source<'static>>> {
+        use crate::explorer::{Source, SourceRows};
+        let db = self.connection()?;
+        db.execute_batch("BEGIN")?;
+        if let Some(counts) = graph::counts(&db, id)? {
+            let (header,run):(String,Option<String>)=db.query_row(
+                "SELECT result -> '$.extras.crawlIndex', result -> '$.run' FROM native_audits WHERE audit_id=?1",[id],
+                |r|Ok((r.get(0)?,r.get(1)?)))?;
+            return Ok(Some(Source {
+                header: serde_json::from_str(&header)?,
+                run: serde_json::from_str(run.as_deref().unwrap_or("null"))?,
+                rows: SourceRows::Indexed {
+                    db,
+                    id: id.into(),
+                    counts,
+                },
+            }));
+        }
+        if !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM native_audits WHERE audit_id=?1)",
+            [id],
+            |r| r.get::<_, bool>(0),
+        )? {
             return Ok(None);
         }
-        Ok(Some(header))
-    }
-
-    pub(crate) fn crawl_inventory_listing(&self, id: &str) -> Result<Option<Value>> {
-        let connection = self.connection()?;
-        let listing = connection
-            .query_row(
-                "SELECT json_remove(result -> '$.extras.crawlIndex', '$.links', '$.details')
-                 FROM native_audits WHERE audit_id=?1",
-                [id],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()?
-            .flatten();
-        listing
-            .map(|listing| {
-                let mut index = serde_json::from_str(&listing)?;
-                graph::fill(&connection, id, &mut index, false)?;
-                Ok(index)
-            })
-            .transpose()
+        Self::read_native(&db, id, |reader| Source::archived(reader, links))
     }
 
     pub(crate) fn has_native_audit(&self, id: &str) -> Result<bool> {
@@ -882,10 +906,10 @@ impl Store {
         Ok(out)
     }
     pub fn detail(&self, id: &str) -> Result<Value> {
-        self.audit_detail(id, true)
+        self.audit_detail(id, true, None)
     }
     pub fn report(&self, id: &str) -> Result<Value> {
-        self.audit_detail(id, false)
+        self.audit_detail(id, false, None)
     }
 
     /// Render a saved text report by scanning its recorded page results.
@@ -900,15 +924,12 @@ impl Store {
     }
 
     /// Prepare a large saved JSON report on disk, keeping its findings out of memory.
-    /// Only a supported layout requiring the materialized renderer returns `Ok(None)`.
     /// Never retry a failed archive read or scratch write by loading the full report.
     pub fn spool_json_report(&self, id: &str) -> Result<Option<(File, u64)>> {
         let mut file = tempfile::tempfile()?;
         {
             let mut writer = BufWriter::with_capacity(64 * 1024, &mut file);
-            if !self.write_streamed_json_report(id, &mut writer)? {
-                return Ok(None);
-            }
+            self.write_streamed_json_report(id, &mut writer)?;
             writer.flush()?;
         }
         let length = file.stream_position()?;
@@ -919,42 +940,24 @@ impl Store {
     /// Prepare a saved JSON download as gzip, using only compressed scratch data.
     pub fn spool_gzip_json_report(&self, id: &str, newline: bool) -> Result<(File, u64)> {
         let mut file = tempfile::tempfile()?;
-        let streamed = crate::reports::write_gzip_json(&mut file, |writer| {
-            let streamed = self.write_streamed_json_report(id, &mut *writer)?;
-            if streamed && newline {
+        crate::reports::write_gzip_json(&mut file, |writer| {
+            self.write_streamed_json_report(id, &mut *writer)?;
+            if newline {
                 writeln!(writer)?;
             }
-            Ok(streamed)
+            Ok(())
         })?;
-        if !streamed {
-            file.set_len(0)?;
-            file.rewind()?;
-            let mut report = self.report(id)?;
-            crate::reports::write_gzip_json(&mut file, |writer| {
-                crate::reports::write_audit_json(&mut report, &mut *writer)?;
-                if newline {
-                    writeln!(writer)?;
-                }
-                Ok(())
-            })?;
-        }
         let length = file.stream_position()?;
         file.rewind()?;
         Ok((file, length))
     }
 
-    /// Return false for a text archive or a layout requiring the materialized renderer.
-    fn write_streamed_json_report(&self, id: &str, writer: impl Write) -> Result<bool> {
+    fn write_streamed_json_report(&self, id: &str, writer: impl Write) -> Result<()> {
         let connection = self.connection()?;
         let snapshot = connection.unchecked_transaction()?;
-        let Some(archive) = archive::Reader::open(&snapshot, id)? else {
-            return Ok(false);
-        };
-        let mut meta = audit_history_row(&connection, id)?;
-        crate::reports::download::write(
-            BufReader::with_capacity(64 * 1024, GzDecoder::new(archive)),
-            writer,
-            |header, count, selected| {
+        let mut meta = audit_history_row(&snapshot, id)?;
+        let write = |reader: &mut dyn Read| {
+            crate::reports::download::write(reader, writer, |header, count, selected| {
                 meta["totalRules"] = json!(count);
                 meta["run"] = header["run"].clone();
                 let metadata = registry();
@@ -969,16 +972,41 @@ impl Store {
                     ("ruleMetadata".into(), Value::Object(rule_metadata)),
                     ("categoryWeights".into(), json!(category_weights(header))),
                 ])
-            },
-        )
+            })
+        };
+        if let Some(archive) = archive::Reader::open(&snapshot, id)? {
+            write(&mut BufReader::with_capacity(
+                64 * 1024,
+                GzDecoder::new(archive),
+            ))?;
+        } else {
+            Self::read_native(&snapshot, id, write)?;
+        }
+        Ok(())
     }
 
-    fn audit_detail(&self, id: &str, aggregate: bool) -> Result<Value> {
+    pub(crate) fn write_detail(&self, id: &str, out: &mut dyn Write) -> Result<()> {
+        let mut fields = Deferred::new()?;
+        let detail = self.audit_detail(id, true, Some(&mut fields))?;
+        fields.write(&detail, out)
+    }
+    fn audit_detail(
+        &self,
+        id: &str,
+        aggregate: bool,
+        mut fields: Option<&mut Deferred>,
+    ) -> Result<Value> {
         let mut meta = audit_history_row(&self.connection()?, id)?;
         let metadata = audit_rule_metadata();
         let projection = if aggregate {
             self.read_agent_report(id, |reader| {
-                detail::read(reader, detail::Projection::Dashboard, &metadata, None)
+                detail::read_with_fields(
+                    reader,
+                    detail::Projection::Dashboard,
+                    &metadata,
+                    None,
+                    fields.as_deref_mut(),
+                )
             })?
         } else {
             None
@@ -989,6 +1017,7 @@ impl Store {
             let weights = category_weights(&projected.raw);
             wrap_audit(projected.raw, meta, weights, &metadata)
         } else {
+            ensure!(fields.is_none(), "Ambiguous stored audit");
             let raw = self.raw(id)?;
             meta["totalRules"] = json!(finding_count(&raw));
             meta["run"] = raw["run"].clone();
@@ -1029,9 +1058,9 @@ impl Store {
             result.insert("page".into(), json!({"customExtraction": extraction}));
         }
         let mut extras = result
-            .get("extras")
-            .and_then(Value::as_object)
-            .cloned()
+            .get_mut("extras")
+            .and_then(Value::as_object_mut)
+            .map(std::mem::take)
             .unwrap_or_default();
         for key in ["scoreCap", "waivedCaps"] {
             if let Some(v) = result.get(key) {
@@ -1399,7 +1428,7 @@ fn indexed_url_findings(
         while let Some(row) = rows.next()? {
             let mut details: Value = serde_json::from_str(row.get_ref(5)?.as_str()?)?;
             // URL detail shows only the first six items of any evidence array.
-            crate::peers::restore_lists(connection, id, &mut details, Some(6), |_| Ok(()))?;
+            crate::peers::preview_saved(connection, id, &mut details, 6)?;
             let mut issue = json!({"ruleId":row.get_ref(1)?.as_str()?,"ruleName":row.get_ref(2)?.as_str()?,
                 "status":row.get_ref(3)?.as_str()?,"message":row.get_ref(4)?.as_str()?,
                 "details":details,"advisory":row.get::<_, Option<i64>>(6)? == Some(1)});
@@ -1566,7 +1595,7 @@ fn audit_rule_metadata() -> HashMap<String, Value> {
 fn wrap_audit(
     raw: Value,
     meta: Value,
-    cat_weights: HashMap<String, f64>,
+    cat_weights: BTreeMap<String, f64>,
     metadata: &HashMap<String, Value>,
 ) -> Value {
     let selected = raw["categoryResults"]
@@ -1589,7 +1618,7 @@ fn wrap_audit(
     detail["result"] = raw;
     detail
 }
-fn category_weights(report: &Value) -> HashMap<String, f64> {
+fn category_weights(report: &Value) -> BTreeMap<String, f64> {
     engine::categories()
         .into_iter()
         .map(|category| {
@@ -1606,12 +1635,14 @@ fn selected_rule_metadata<'a>(
     metadata: impl Iterator<Item = (&'a str, &'a Value)>,
     selected: impl Fn(&str) -> bool,
 ) -> Map<String, Value> {
-    metadata
+    let mut selected: Map<_, _> = metadata
         .filter(|(id, _)| selected(id))
         .map(|(id, rule)| {
             (id.to_owned(), json!({"name":rule["name"],"description":rule["description"],"fix":crate::reports::fix(id)}))
         })
-        .collect()
+        .collect();
+    selected.sort_keys();
+    selected
 }
 
 fn compare_details(a: &Value, b: &Value, current: Value, previous: Value) -> Value {
@@ -2575,44 +2606,46 @@ pub fn transient_detail_with_state(result: Value, id: &str, state: &Value) -> Va
     add_transient_state(transient_detail(result, id), state)
 }
 
-pub(crate) fn transient_archived_detail_with_state(
+pub(crate) fn write_transient_archive(
     reader: impl Read,
     id: &str,
     state: &Value,
-) -> Result<Option<Value>> {
+    out: &mut dyn Write,
+) -> Result<()> {
     let metadata = audit_rule_metadata();
-    let Some(projected) = detail::read(reader, detail::Projection::Dashboard, &metadata, None)?
-    else {
-        return Ok(None);
-    };
-    let weights = category_weights(&projected.raw);
-    Ok(Some(transient_projected_detail(
-        projected.raw,
-        id,
-        state,
-        weights,
+    let mut fields = Deferred::new()?;
+    let projected = detail::read_with_fields(
+        reader,
+        detail::Projection::Dashboard,
         &metadata,
-    )))
+        None,
+        Some(&mut fields),
+    )?
+    .ok_or_else(|| anyhow!("Ambiguous stored audit"))?;
+    let weights = category_weights(&projected.raw);
+    let detail = transient_projected_detail(projected.raw, id, state, weights, &metadata);
+    fields.write(&detail, out)
 }
 
-pub(crate) fn transient_spooled_detail_with_state(
+pub(crate) fn write_transient_spool(
     result: &engine::SpooledAudit,
     id: &str,
     state: &Value,
-) -> Result<Value> {
+    out: &mut dyn Write,
+) -> Result<()> {
     let metadata = audit_rule_metadata();
+    let mut fields = Deferred::new()?;
     let weights = category_weights(&result.header);
-    let raw = detail::spooled(result, &metadata)?;
-    Ok(transient_projected_detail(
-        raw, id, state, weights, &metadata,
-    ))
+    let raw = detail::spooled(result, &metadata, &mut fields)?;
+    let detail = transient_projected_detail(raw, id, state, weights, &metadata);
+    fields.write(&detail, out)
 }
 
 fn transient_projected_detail(
     raw: Value,
     id: &str,
     state: &Value,
-    weights: HashMap<String, f64>,
+    weights: BTreeMap<String, f64>,
     metadata: &HashMap<String, Value>,
 ) -> Value {
     let meta = transient_metadata(&raw, id, 0);
@@ -3023,15 +3056,21 @@ mod tests {
             .unwrap();
         let expected = transient_detail_with_state(store.raw(&audit_id).unwrap(), "run", &state);
 
+        let mut bytes = Vec::new();
+        write_transient_spool(&report, "run", &state, &mut bytes).unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), expected);
+        bytes.clear();
+        store
+            .read_agent_report(&audit_id, |reader| {
+                write_transient_archive(reader, "run", &state, &mut bytes)
+            })
+            .unwrap();
+        assert_eq!(serde_json::from_slice::<Value>(&bytes).unwrap(), expected);
+        bytes.clear();
+        store.write_detail(&audit_id, &mut bytes).unwrap();
         assert_eq!(
-            transient_spooled_detail_with_state(&report, "run", &state).unwrap(),
-            expected
-        );
-        assert_eq!(
-            store
-                .transient_detail_with_state(&audit_id, "run", &state)
-                .unwrap(),
-            expected
+            serde_json::from_slice::<Value>(&bytes).unwrap(),
+            store.detail(&audit_id).unwrap()
         );
         // The compressed path keeps ordered coverage available for validation.
         report.header["crawledPages"] = json!(LARGE_CRAWL_PAGES + 1);
@@ -3197,7 +3236,10 @@ mod tests {
         crate::reports::write_audit_json(&mut materialized, &mut expected).unwrap();
         let (file, length) = store.spool_json_report(&id).unwrap().unwrap();
         assert_eq!(length, file.metadata().unwrap().len());
-        let download: Value = serde_json::from_reader(file).unwrap();
+        let first = std::io::read_to_string(file).unwrap();
+        let (repeat, _) = store.spool_json_report(&id).unwrap().unwrap();
+        assert_eq!(first, std::io::read_to_string(repeat).unwrap());
+        let download: Value = serde_json::from_str(&first).unwrap();
         assert_eq!(
             download,
             serde_json::from_slice::<Value>(&expected).unwrap()
@@ -3209,16 +3251,37 @@ mod tests {
     }
 
     #[test]
-    fn compressed_json_download_defers_to_legacy_renderer_for_late_url() {
+    fn compressed_json_download_resolves_late_url_while_streaming() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::at(directory.path().join("audits.db")).unwrap();
         let mut result = audit_for(vec![result_for("fail", "Missing", "https://example.com/")]);
         result["crawledPages"] = json!(LARGE_CRAWL_PAGES + 1);
+        let peers: Vec<_> = (0..4096)
+            .map(|n| format!("https://example.com/صفحه/{n}"))
+            .collect();
+        let details = &mut result["categoryResults"][0]["results"][0]["details"];
+        details["sameTitleUrls"] = json!(peers);
+        details["pageType"] = json!("article");
+        details["nested"] = json!({"sameTitleUrls":[0,5]});
+        result["extras"]["custom"] =
+            json!({"extractions":[{"pages":[{"url":"https://example.com/"}]}]});
+        result["extras"]["linkScores"] = json!({"https://example.com/":73.5});
         let url = result.as_object_mut().unwrap().shift_remove("url").unwrap();
         result["url"] = url;
         let id = store.save(&result, "cli").unwrap();
-        assert!(store.spool_json_report(&id).unwrap().is_none());
-        assert_eq!(store.report(&id).unwrap()["result"], result);
+        let (file, _) = store.spool_json_report(&id).unwrap().unwrap();
+        let streamed: Value = serde_json::from_reader(file).unwrap();
+        let mut expected = store.report(&id).unwrap();
+        assert_eq!(expected["result"], result);
+        let mut bytes = Vec::new();
+        crate::reports::write_audit_json(&mut expected, &mut bytes).unwrap();
+        let mut dashboard = Vec::new();
+        store.write_detail(&id, &mut dashboard).unwrap();
+        assert_eq!(
+            serde_json::from_slice::<Value>(&dashboard).unwrap(),
+            store.detail(&id).unwrap()
+        );
+        assert_eq!(streamed, serde_json::from_slice::<Value>(&bytes).unwrap());
     }
 
     #[test]
@@ -3235,7 +3298,17 @@ mod tests {
             "rows":[{"url":url,"status":200}],"details":{(url):evidence}});
         let audit_id = store.save(&result, "cli").unwrap();
         assert_eq!(store.raw(&audit_id).unwrap(), result);
-        let (inventory, run) = store.crawl_inventory(&audit_id).unwrap().unwrap();
+        let source = store.inventory_source(&audit_id, true).unwrap().unwrap();
+        let mut inventory = source.header.clone();
+        inventory["rows"] = json!([]);
+        source
+            .visit("rows", |row| {
+                inventory["rows"].as_array_mut().unwrap().push(row.clone());
+                Ok(())
+            })
+            .unwrap();
+        let run = source.run.clone();
+        drop(source);
         assert_eq!(inventory["rows"], result["extras"]["crawlIndex"]["rows"]);
         assert!(inventory.get("details").is_none());
         assert_eq!(run, result["run"]);
@@ -3263,7 +3336,7 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        let exported = report.inventory.unwrap();
+        let exported = report.inventory.unwrap().snapshot();
         assert_eq!(exported["rows"][0]["url"], url);
         assert!(exported.get("details").is_none());
         let db = store.connection().unwrap();
@@ -3743,7 +3816,7 @@ mod tests {
         let _ = std::fs::remove_file(path);
     }
     #[test]
-    fn crawl_inventory_reads_the_full_stored_report() {
+    fn crawl_inventory_visits_every_stored_row() {
         let path = std::env::temp_dir().join(format!("sonjoo-inventory-{}.db", id()));
         let store = Store::at(path.clone()).unwrap();
         let mut result = audit_for(Vec::new());
@@ -3756,7 +3829,17 @@ mod tests {
             })).collect::<Vec<_>>()
         });
         let audit_id = store.save(&result, "cli").unwrap();
-        let (inventory, run) = store.crawl_inventory(&audit_id).unwrap().unwrap();
+        let source = store.inventory_source(&audit_id, true).unwrap().unwrap();
+        let mut inventory = source.header.clone();
+        inventory["rows"] = json!([]);
+        source
+            .visit("rows", |row| {
+                inventory["rows"].as_array_mut().unwrap().push(row.clone());
+                Ok(())
+            })
+            .unwrap();
+        let run = source.run.clone();
+        drop(source);
         assert_eq!(inventory, result["extras"]["crawlIndex"]);
         assert_eq!(run, result["run"]);
         assert_eq!(
@@ -3789,7 +3872,12 @@ mod tests {
         assert_eq!(record.report["coverage"], original["coverage"]);
         assert_eq!(record.report["page"], original["page"]);
         let rows = store
-            .validation_evidence(record.number, &["core-title-present"], Some(url))
+            .validation_evidence(
+                &mut crate::resource::OwnedDocument::default(),
+                record.number,
+                &["core-title-present"],
+                Some(url),
+            )
             .unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["details"]["pageUrl"], url);

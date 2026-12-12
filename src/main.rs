@@ -1720,22 +1720,7 @@ fn report_command(args: ReportArgs) -> Result<u8> {
         io::copy(&mut file, &mut io::stdout().lock())?;
         return Ok(0);
     }
-    if format == "json" {
-        if let Some((mut file, _)) = store.spool_json_report(&id).map_err(|error| {
-            failure(
-                "export-error",
-                format!("Could not prepare JSON export: {error}"),
-                None,
-            )
-        })? {
-            write_json_stdout(|writer| {
-                io::copy(&mut file, writer).map_err(serde_json::Error::io)?;
-                Ok(())
-            })?;
-            return Ok(0);
-        }
-    }
-    let not_found = |_| {
+    let not_found = || {
         failure(
             "audit-not-found",
             format!("Audit not found: {id}"),
@@ -1743,10 +1728,27 @@ fn report_command(args: ReportArgs) -> Result<u8> {
         )
     };
     if format == "json" {
-        let mut detail = store.report(&id).map_err(not_found)?;
-        write_json_stdout(|writer| reports::write_audit_json(&mut detail, writer))?;
+        let (mut file, _) = store
+            .spool_json_report(&id)
+            .map_err(|error| {
+                if error.to_string() == "not-found" {
+                    return not_found();
+                }
+                failure(
+                    "export-error",
+                    format!("Could not prepare JSON export: {error}"),
+                    None,
+                )
+            })?
+            .ok_or_else(not_found)?;
+        write_json_stdout(|writer| {
+            io::copy(&mut file, writer).map_err(serde_json::Error::io)?;
+            Ok(())
+        })?;
     } else {
-        let text = store.text_report(&id, "console", 0).map_err(not_found)?;
+        let text = store
+            .text_report(&id, "console", 0)
+            .map_err(|_| not_found())?;
         println!("{text}");
     }
     Ok(0)

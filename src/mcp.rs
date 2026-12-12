@@ -48,43 +48,29 @@ enum ReportSource {
     Retained(Arc<AuditReport>),
 }
 
-enum AuditReport {
-    Single(Value),
-    Crawl(SpooledAudit),
-}
+struct AuditReport(SpooledAudit);
 
 impl AuditReport {
     fn summary(&self, cancel: &AtomicBool) -> Result<Value> {
-        match self {
-            Self::Single(report) => Ok(summary(report, &Value::Null)),
-            Self::Crawl(report) => {
-                let mut unmeasured = HashMap::new();
-                let findings = reports::spooled_samples(
-                    report,
-                    |row| {
-                        if cancel.load(Ordering::Relaxed) {
-                            bail!("Audit cancelled");
-                        }
-                        record_unmeasured(&mut unmeasured, row);
-                        Ok(())
-                    },
-                    0,
-                    None,
-                )?;
-                Ok(legacy_summary(&report.header, &findings, &unmeasured))
-            }
-        }
+        let report = &self.0;
+        let mut unmeasured = HashMap::new();
+        let findings = reports::spooled_samples(
+            report,
+            |row| {
+                if cancel.load(Ordering::Relaxed) {
+                    bail!("Audit cancelled");
+                }
+                record_unmeasured(&mut unmeasured, row);
+                Ok(())
+            },
+            0,
+            None,
+        )?;
+        Ok(legacy_summary(&report.header, &findings.rows, &unmeasured))
     }
 
     fn agent_summary(&self, version: SummaryVersion) -> Value {
-        match self {
-            Self::Single(report) => reports::agent::summarize_version(report, None, version),
-            Self::Crawl(report) => reports::agent::summarize_version(
-                &report.header,
-                Some(&report.report_summary),
-                version,
-            ),
-        }
+        reports::agent::summarize_version(&self.0.header, Some(&self.0.report_summary), version)
     }
 
     fn save(&self, store: &Store, config: &Value) -> Result<String> {
@@ -92,12 +78,7 @@ impl AuditReport {
             .as_str()
             .filter(|s| !s.is_empty())
             .unwrap_or("default");
-        match self {
-            Self::Single(report) => store.save_with(report, "mcp", Some(project), Some(config)),
-            Self::Crawl(report) => {
-                store.save_spooled_with(report, "mcp", Some(project), Some(config))
-            }
-        }
+        store.save_spooled_with(&self.0, "mcp", Some(project), Some(config))
     }
 }
 fn string<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -315,6 +296,7 @@ fn validate_args(name: &str, args: &Value) -> Result<()> {
         .ok_or_else(|| anyhow!("Unknown tool: {name}"))?;
     check(&descriptor["inputSchema"], args, "arguments")
 }
+#[cfg(test)]
 fn summary(result: &Value, audit_id: &Value) -> Value {
     let rows = result["categoryResults"]
         .as_array()
@@ -506,45 +488,32 @@ impl Service {
         }
     }
 
-    fn read_stored_report(&self, id: &str) -> Result<Value, Value> {
-        self.store
-            .raw(id)
-            .map_err(|error| Self::stored_report_error(id, error))
-    }
-
     fn get_rule_pages(&self, args: &Value) -> Result<Value, Value> {
-        let source = self.report_source(args)?;
-        let rule = string(args, "ruleId");
-        let status = args["status"].as_str();
-        let url = args["url"].as_str();
-        let limit = args["limit"].as_f64().unwrap_or(100.) as usize;
+        let filter = reports::agent::EvidenceFilter {
+            rule: string(args, "ruleId"),
+            status: args["status"].as_str(),
+            url: args["url"].as_str(),
+            limit: args["limit"].as_f64().unwrap_or(100.) as usize,
+        };
         let offset = args["offset"].as_f64().unwrap_or(0.) as usize;
-        match source {
-            ReportSource::Retained(report) => match report.as_ref() {
-                AuditReport::Single(report) => Ok(reports::rule_pages_json(
-                    report, rule, status, url, offset, limit,
-                )),
-                AuditReport::Crawl(report) => {
-                    reports::spooled_rule_pages_json(report, rule, status, url, offset, limit)
-                        .map_err(|error| unexpected(&error))
-                }
-            },
-            ReportSource::Stored(id) => {
-                // Older reports and unavailable derived rows can still be read from the payload.
-                if let Ok(Some(pages)) = self.store.indexed_rule_pages(
-                    &id,
-                    rule,
-                    status,
-                    url,
-                    limit as i64,
-                    offset as i64,
-                ) {
-                    return Ok(pages);
-                }
-                let report = self.read_stored_report(&id)?;
-                Ok(reports::rule_pages_json(
-                    &report, rule, status, url, offset, limit,
-                ))
+        let bytes = args["maxBytes"].as_u64().map(|n| n as usize);
+        match self.report_source(args)? {
+            ReportSource::Stored(id) => self
+                .store
+                .rule_pages(&id, filter, offset, bytes)
+                .map_err(|e| Self::stored_report_error(&id, e)),
+            ReportSource::Retained(report) => {
+                reports::owned_pages(report.0.budget.clone(), bytes, |visit| {
+                    reports::visit_rule_pages(
+                        reports::RuleSource::Spool(&report.0),
+                        filter,
+                        offset,
+                        visit,
+                    )
+                    .map(Some)
+                })
+                .map_err(|e| unexpected(&e))?
+                .ok_or_else(|| unexpected(&anyhow::anyhow!("Missing rule evidence")))
             }
         }
     }
@@ -845,13 +814,12 @@ impl Service {
                                 }
                             }
                         };
-                        let report = if opts.crawl {
-                            engine::audit_spooled(&opts, &config, cancel.clone(), progress)
-                                .map(AuditReport::Crawl)?
-                        } else {
-                            engine::audit_configured(&opts, &config, cancel.clone(), progress)
-                                .map(AuditReport::Single)?
-                        };
+                        let report = AuditReport(engine::audit_spooled(
+                            &opts,
+                            &config,
+                            cancel.clone(),
+                            progress,
+                        )?);
                         let summary = report.summary(&cancel)?;
                         let agent_summaries = (
                             report.agent_summary(SummaryVersion::V2),
@@ -1031,39 +999,32 @@ impl Service {
                             Ok(report) => report,
                             Err(error) => return Ok(Self::stored_report_error(&id, error)),
                         },
-                        ReportSource::Retained(report) => match report.as_ref() {
-                            AuditReport::Single(report) => {
-                                reports::render_llm_limited(report, limit)?
-                            }
-                            AuditReport::Crawl(report) => {
-                                reports::render_spooled_llm_limited(report, limit)?
-                            }
-                        },
+                        ReportSource::Retained(report) => {
+                            reports::render_spooled_llm_limited(&report.0, limit)?
+                        }
                     };
                     return Ok(
                         json!({"content":[{"type":"text","text":report}],"structuredContent":{"report":report,"note":UNTRUSTED}}),
                     );
                 }
                 let page_filter = args["url"].as_str();
-                let findings = match source {
-                    ReportSource::Stored(id) => match self.store.read_agent_report(&id, |reader| {
+                let mut deferred = None;
+                let mut samples = match &source {
+                    ReportSource::Stored(id) => match self.store.read_agent_report(id, |reader| {
                         reports::read_samples(reader, 20, page_filter)
                     }) {
-                        Ok(findings) => findings,
-                        Err(_) => match self.read_stored_report(&id) {
-                            Ok(report) => reports::findings_json(&report),
-                            Err(error) => return Ok(error),
-                        },
-                    },
-                    ReportSource::Retained(report) => match report.as_ref() {
-                        AuditReport::Single(report) => reports::findings_json(report),
-                        AuditReport::Crawl(report) => {
-                            reports::spooled_samples(report, |_| Ok(()), 20, page_filter)?
+                        Ok((findings, fields)) => {
+                            deferred = Some(fields);
+                            findings
                         }
+                        Err(error) => return Ok(Self::stored_report_error(id, error)),
                     },
-                }
-                .into_iter()
-                .filter(|f| {
+                    ReportSource::Retained(report) => {
+                        reports::spooled_samples(&report.0, |_| Ok(()), 20, page_filter)?
+                    }
+                };
+                let findings = &mut samples.rows;
+                findings.retain(|f| {
                     args["ruleId"].as_str().is_none_or(|v| f["ruleId"] == v)
                         && args["status"].as_str().is_none_or(|v| f["status"] == v)
                         && page_filter.is_none_or(|u| {
@@ -1071,13 +1032,18 @@ impl Service {
                                 .as_array()
                                 .is_some_and(|p| p.iter().any(|v| v == u))
                         })
-                })
-                .collect::<Vec<_>>();
+                });
                 let offset = cursor_offset(string(args, "cursor"));
                 let size = args["limit"].as_f64().unwrap_or(50.) as usize;
                 let next = offset + size as f64;
                 let start = slice_index(offset, findings.len());
                 let end = slice_index(next, findings.len()).max(start);
+                let mut admission = match &source {
+                    ReportSource::Retained(report) => {
+                        crate::resource::OwnedDocument::new(report.0.budget.clone())
+                    }
+                    ReportSource::Stored(_) => Default::default(),
+                };
                 let selected = findings[start..end]
                     .iter()
                     .map(|f| {
@@ -1107,9 +1073,20 @@ impl Service {
                         }) {
                             finding["details"] = details.clone();
                         }
-                        finding
+                        match &source {
+                            ReportSource::Retained(report) => {
+                                report.0.admit_row(&mut finding, &mut admission)?
+                            }
+                            ReportSource::Stored(_) => {
+                                deferred
+                                    .as_mut()
+                                    .expect("stored findings have a backing file")
+                                    .restore(&mut finding, &mut admission)?;
+                            }
+                        }
+                        Ok(finding)
                     })
-                    .collect::<Vec<_>>();
+                    .collect::<Result<Vec<_>>>()?;
                 let mut payload = json!({"total":findings.len(),"truncated":next<(findings.len()as f64),"findings":selected,"note":UNTRUSTED});
                 if next < findings.len() as f64 {
                     payload["cursor"] = json!(cursor_string(next));
@@ -1365,7 +1342,7 @@ mod tests {
             reports::render_crawl_analysis(expected.clone(), "console").unwrap()
         );
 
-        let actual = AuditReport::Crawl(report);
+        let actual = AuditReport(report);
         assert_eq!(
             actual.summary(&AtomicBool::new(false)).unwrap(),
             summary(&expected, &Value::Null)

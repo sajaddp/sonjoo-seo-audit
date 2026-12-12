@@ -6,20 +6,22 @@ use crate::{
     storage::{compare_run_profiles, Store},
 };
 use anyhow::Result;
-use rusqlite::{params, Connection, OptionalExtension, Statement, MAIN_DB};
-use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
+use rusqlite::{params, Connection, Statement};
+use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::{Deserializer, Serialize};
 use serde_json::{json, Value};
 use std::fmt;
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Seek, Write};
 
+#[cfg(test)]
 const DISK_COMPARISON_BYTES: i64 = 8 * 1024 * 1024;
 const STAGING_ERROR: &str = "Could not index archived crawl";
 
 #[derive(Default)]
 struct Metadata {
     inventory: bool,
+    header: Value,
     run: Value,
     scope: Value,
     coverage: Value,
@@ -49,28 +51,40 @@ impl Index {
         Ok(Self { database })
     }
 
-    fn import(&mut self, input: impl std::io::Read, side: i64) -> Result<Metadata> {
+    fn import(&mut self, source: &super::Source<'_>, side: i64) -> Result<Metadata> {
         let transaction = self.database.transaction()?;
-        let mut metadata = Metadata::default();
         {
-            let mut reader = serde_json::Deserializer::from_reader(BufReader::new(input));
             let mut pages =
                 transaction.prepare("INSERT OR REPLACE INTO pages VALUES (?1,?2,?3)")?;
+            source.visit("rows", |row| {
+                let fields = COMPARED_PAGE_FIELDS.map(|field| &row[field]);
+                pages.execute(params![
+                    side,
+                    text(row, "url"),
+                    serde_json::to_string(&fields)?
+                ])?;
+                Ok(())
+            })?;
             let mut links =
                 transaction.prepare("INSERT OR IGNORE INTO links VALUES (?1,?2,?3,?4,?5)")?;
-            Archive {
-                level: Level::Root,
-                side,
-                connection: &transaction,
-                pages: &mut pages,
-                links: &mut links,
-                metadata: &mut metadata,
-            }
-            .deserialize(&mut reader)?;
-            reader.end()?;
+            source.visit("links", |row| {
+                links.execute(params![
+                    side,
+                    text(row, "targetUrl"),
+                    text(row, "sourceUrl"),
+                    text(row, "anchor"),
+                    text(row, "linkType")
+                ])?;
+                Ok(())
+            })?;
         }
         transaction.commit()?;
-        Ok(metadata)
+        Ok(Metadata {
+            run: source.run.clone(),
+            scope: source.header["scope"].clone(),
+            coverage: source.header["coverage"].clone(),
+            ..Default::default()
+        })
     }
 
     fn write(&self, before: &Metadata, after: &Metadata, writer: &mut impl Write) -> Result<()> {
@@ -255,9 +269,36 @@ macro_rules! ignore_scalars {
     };
 }
 
+/// Stage old or temporary archives one raw item at a time. Keep duplicate
+/// occurrences and original order, even for a link preceding its target.
+pub(super) fn archived(
+    input: impl std::io::Read,
+    with_links: bool,
+) -> Result<Option<super::Source<'static>>> {
+    let db = crate::resource::scratch()?;
+    db.execute_batch("CREATE TABLE pages(data TEXT); CREATE TABLE links(data TEXT)")?;
+    let mut metadata = Metadata::default();
+    let mut parser = serde_json::Deserializer::from_reader(BufReader::new(input));
+    Archive {
+        level: Level::Root,
+        with_links,
+        connection: &db,
+        pages: &mut db.prepare("INSERT INTO pages VALUES(?1)")?,
+        links: &mut db.prepare("INSERT INTO links VALUES(?1)")?,
+        metadata: &mut metadata,
+    }
+    .deserialize(&mut parser)?;
+    parser.end()?;
+    Ok(metadata.inventory.then(|| super::Source {
+        header: metadata.header,
+        run: metadata.run,
+        rows: super::SourceRows::Archived(db),
+    }))
+}
+
 struct Archive<'a, 'db> {
     level: Level,
-    side: i64,
+    with_links: bool,
     connection: &'db Connection,
     pages: &'a mut Statement<'db>,
     links: &'a mut Statement<'db>,
@@ -306,25 +347,31 @@ impl<'de> Visitor<'de> for Archive<'_, '_> {
                     self.metadata.run = fields.next_value()?;
                     run_seen = true;
                 }
-                (Level::Inventory, "scope") => self.metadata.scope = fields.next_value()?,
-                (Level::Inventory, "coverage") => self.metadata.coverage = fields.next_value()?,
+                (Level::Inventory, "links") if !self.with_links => {
+                    fields.next_value::<DiscardJson>()?;
+                }
+                (Level::Inventory, "scope" | "coverage" | "invalidRows" | "available") => {
+                    self.metadata.header[&name] = fields.next_value()?;
+                }
                 (Level::Inventory, "rows" | "links") => {
                     let pages = name == "rows";
+                    if pages {
+                        self.metadata.inventory = false;
+                    }
                     // A legacy object can repeat a key. Preserve the last array,
                     // while the first extras/crawlIndex lookup matches SQLite.
                     self.connection
                         .execute(
                             if pages {
-                                "DELETE FROM pages WHERE side=?1"
+                                "DELETE FROM pages"
                             } else {
-                                "DELETE FROM links WHERE side=?1"
+                                "DELETE FROM links"
                             },
-                            [self.side],
+                            [],
                         )
                         .map_err(stage_error)?;
                     fields.next_value_seed(Entries {
-                        side: self.side,
-                        pages,
+                        rows: pages.then_some(&mut self.metadata.inventory),
                         insert: if pages { self.pages } else { self.links },
                     })?;
                 }
@@ -332,9 +379,6 @@ impl<'de> Visitor<'de> for Archive<'_, '_> {
                     fields.next_value::<DiscardJson>()?;
                 }
             }
-        }
-        if matches!(self.level, Level::Inventory) {
-            self.metadata.inventory = true;
         }
         Ok(())
     }
@@ -344,7 +388,7 @@ impl<'db> Archive<'_, 'db> {
     fn reborrow(&mut self) -> Archive<'_, 'db> {
         Archive {
             level: Level::Root,
-            side: self.side,
+            with_links: self.with_links,
             connection: self.connection,
             pages: self.pages,
             links: self.links,
@@ -354,8 +398,7 @@ impl<'db> Archive<'_, 'db> {
 }
 
 struct Entries<'a, 'db> {
-    side: i64,
-    pages: bool,
+    rows: Option<&'a mut bool>,
     insert: &'a mut Statement<'db>,
 }
 
@@ -382,24 +425,11 @@ impl<'de> Visitor<'de> for Entries<'_, '_> {
     }
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut entries: S) -> Result<(), S::Error> {
-        while let Some(row) = entries.next_element::<Value>()? {
-            if self.pages {
-                let fields = COMPARED_PAGE_FIELDS.map(|field| &row[field]);
-                let fields = serde_json::to_string(&fields).map_err(S::Error::custom)?;
-                self.insert
-                    .execute(params![self.side, text(&row, "url"), fields])
-                    .map_err(stage_error)?;
-            } else {
-                self.insert
-                    .execute(params![
-                        self.side,
-                        text(&row, "targetUrl"),
-                        text(&row, "sourceUrl"),
-                        text(&row, "anchor"),
-                        text(&row, "linkType"),
-                    ])
-                    .map_err(stage_error)?;
-            }
+        if let Some(rows) = self.rows {
+            *rows = true;
+        }
+        while let Some(row) = entries.next_element::<Box<serde_json::value::RawValue>>()? {
+            self.insert.execute([row.get()]).map_err(stage_error)?;
         }
         Ok(())
     }
@@ -409,65 +439,23 @@ fn stage_error<E: serde::de::Error>(error: rusqlite::Error) -> E {
     E::custom(format_args!("{STAGING_ERROR}: {error}"))
 }
 
-/// Small and legacy reports keep the established comparison path.
+/// Use the same ordered disk reduction for all saved crawl comparisons.
 pub(crate) fn spool(store: &Store, current: &str, prior: &str) -> Result<Option<(File, u64)>> {
-    let mut connection = store.connection()?;
-    let transaction = connection.transaction()?;
-    let identify = |id| {
-        transaction
-            .query_row(
-                "SELECT rowid, octet_length(result) FROM native_audits WHERE audit_id=?1",
-                [id],
-                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
-            )
-            .optional()
-    };
-    let (Some((before, left_bytes)), Some((after, right_bytes))) =
-        (identify(prior)?, identify(current)?)
-    else {
-        return Ok(None);
-    };
-    if left_bytes.saturating_add(right_bytes) < DISK_COMPARISON_BYTES {
-        return Ok(None);
-    }
-    let encoding: String = transaction.pragma_query_value(None, "encoding", |row| row.get(0))?;
-    if encoding != "UTF-8" {
-        return Ok(None);
-    }
+    let budget = crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?;
+    let _lease = budget.acquire("crawl comparison", 12 * 1024 * 1024)?;
     let mut index = Index::new()?;
-    let read = |index: &mut Index, row, side| -> Result<Option<Metadata>> {
-        let mut input = transaction.blob_open(MAIN_DB, "native_audits", "result", row, true)?;
-        if !crate::storage::validate_legacy_text_and_rewind(&mut input)? {
-            return Ok(None);
-        }
-        match index.import(input, side) {
-            Ok(metadata)
-                if metadata.inventory && (metadata.run.is_object() || metadata.run.is_null()) =>
-            {
-                Ok(Some(metadata))
-            }
-            Ok(_) => Ok(None),
-            Err(error)
-                if error
-                    .downcast_ref::<serde_json::Error>()
-                    .is_some_and(|error| {
-                        !error.is_io() && !error.to_string().starts_with(STAGING_ERROR)
-                    }) =>
-            {
-                Ok(None)
-            }
-            Err(error) => Err(error),
-        }
+    let read = |index: &mut Index, id, side| {
+        store
+            .inventory_source(id, true)?
+            .map(|source| index.import(&source, side))
+            .transpose()
     };
-    // Preserve the established SQLite projection and error format for legacy
-    // scalar fields and invalid payloads. Storage failures still propagate.
-    let Some(before) = read(&mut index, before, 0)? else {
+    let Some(before) = read(&mut index, prior, 0)? else {
         return Ok(None);
     };
-    let Some(after) = read(&mut index, after, 1)? else {
+    let Some(after) = read(&mut index, current, 1)? else {
         return Ok(None);
     };
-    transaction.commit()?;
     let mut file = tempfile::tempfile()?;
     {
         let mut writer = BufWriter::with_capacity(64 * 1024, &mut file);
@@ -518,8 +506,8 @@ mod tests {
         let mut staging = Index::new()?;
         let left = serde_json::to_vec(&json!({"extras":{"crawlIndex":before},"run":before_run}))?;
         let right = serde_json::to_vec(&json!({"run":after_run,"extras":{"crawlIndex":after}}))?;
-        let before = staging.import(left.as_slice(), 0)?;
-        let after = staging.import(right.as_slice(), 1)?;
+        let before = staging.import(&archived(left.as_slice(), true)?.unwrap(), 0)?;
+        let after = staging.import(&archived(right.as_slice(), true)?.unwrap(), 1)?;
         let mut bytes = vec![];
         staging.write(&before, &after, &mut bytes)?;
         assert_eq!(String::from_utf8(bytes)?, serde_json::to_string(&want)?);

@@ -490,6 +490,7 @@ pub struct Context {
     pub site_analysis_cache: Arc<Mutex<HashMap<String, Value>>>,
     pub external_link_check: Arc<Value>,
     pub sitemap_inventory: Option<Arc<Value>>,
+    pub(crate) inventory_lease: Option<Arc<crate::resource::OwnedDocument>>,
     pub(crate) capture_lease: Option<crate::resource::Reservation>,
 }
 impl Context {
@@ -591,6 +592,7 @@ impl Context {
             crawl_links: None,
             crawl_bodies: None,
             crawl_body_ordinal: None,
+            inventory_lease: None,
             capture_lease: None,
             rendered_html: None,
             expects_rendered_document: false,

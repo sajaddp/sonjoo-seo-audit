@@ -30,14 +30,20 @@ run the following from the repository root.
 - `reserve_exact` grants a reservation exactly when `used + bytes ≤ target`.
   The Rust guard checks the difference first. `accepted_addition_fits` proves
   that the successful sum fits in a `u64` under the ledger ceiling.
+- `reserve_pair_exact` returns both updated totals exactly when the same
+  increment fits the local target and the shared ceiling. A failure returns
+  no totals to publish. The generated Rust function uses the checked
+  `reserve` operation for each total.
 - `release_exact` subtracts bytes only if the result covers fixed costs.
   `admitted_release_exists` proves that releasing any one owned entry subtracts
   exactly that entry, leaving the sum of the remaining entries and fixed costs.
 - `initial_valid`, `step_preserves`, and `execution_bound` establish that the
   sum of live reservations and fixed bytes always equals `used`, and that
   `used ≤ effective ≤ 2 GiB` for any finite sequence of admissions, rejections,
-  releases, transfers, or target changes. The model has no page-count parameter.
-  A transfer preserves the multiset of live lease sizes.
+  releases, increases to a live lease, transfers, or target changes. The
+  model has no page-count parameter. A transfer preserves the multiset of
+  live lease sizes. Growth replaces exactly one owned entry by that entry
+  plus the admitted increment.
 - `target_effective_iff_drained` proves that a pending lower target becomes the
   effective budget when outstanding reservations and fixed costs fit within it.
 
@@ -55,17 +61,25 @@ generate Rust directly. This keeps verification on the repository's existing
 Lean pin and adds no Rust runtime dependency. [Aeneas limits](https://github.com/AeneasVerif/aeneas#targeted-subset-and-current-limitations) · [hax Lean backend](https://github.com/cryspen/hax#backends)
 
 The Lean evaluator and Rust generator consume the same expressions and guard
-specifications. Production calls the generated `reserve`, `release`, and
-`effective` functions in `src/resource.rs`. The Rust coordinator serializes
-ledger updates with a mutex and moves a non-cloneable lease through the worker
-and its terminal event. The coordinator holds the lease through synchronous
-processing of the event. Rust's move and drop semantics enforce single use of
+specifications. Production calls the generated `reserve_pair`, `release` and
+`effective` functions in `src/resource.rs`. The pair generator emits the two
+guarded calls in the order specified by `reservePair`. The Rust adapter locks
+the run ledger before the process counter, commits both results under those
+locks and releases both charges on drop. Growing an existing reservation
+checks the new lease size before committing the increment. The invariant
+applies separately to each ledger. Agreement across mutexes, pairing of
+releases, and correspondence between a live buffer and its lease depend on
+Rust code review and tests. The coordinator moves a non-cloneable lease
+through the worker and its terminal event. The coordinator holds the lease
+through synchronous processing of the event. Rust's move and drop semantics enforce single use of
 that lease. The model treats ownership moves as a change in ordering of live
 entries. The adapter, generator backend, Rust compiler, and synchronization and
 unwind behavior are trusted, with integration checked in Rust.
 
 `crawler.memory_budget_bytes` defaults to 2 GiB and accepts 512 MiB through
-2 GiB. The ledger starts with a 256 MiB allowance for infrastructure and admits
+2 GiB. A shared counter charges the 256 MiB infrastructure allowance once
+across concurrent runs and readers. The local limit includes that allowance
+as well. The shared ceiling is 2 GiB. Each local ledger admits
 work against the smaller of the configured maximum and sampled headroom minus
 128 MiB. On Linux, headroom uses host `MemAvailable` and visible cgroup v2
 limits and charges. The fallback target is 512 MiB. Worker admission charges a
@@ -82,9 +96,12 @@ Capture leases move into restored contexts. Peer reads keep their leases
 until the returned text is dropped. Finding readers hold a lease based on
 the largest encoded row in their category. An explicit request to expand a
 large indexed URL list gets a separate reservation. The streaming JSON
-writer visits those URLs directly. The generated operations do not establish
-that an estimate covers every allocation or that a caller releases a
-delivered value before requesting another.
+writer visits those URLs directly. Owned JSON, retained group samples and
+record readers estimate the cost of encoded bytes and structural tokens
+outside quoted strings. HTML admission estimates node growth from markup
+density. Neither estimate is a formal allocation bound. The generated
+operations do not establish that an estimate covers every allocation or that
+a caller releases a delivered value before requesting another.
 
 The ledger accounts for reservation bytes. Those are different from allocator
 capacity, process RSS, and cgroup charges such as the file cache. The allowances

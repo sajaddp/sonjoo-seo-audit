@@ -199,6 +199,7 @@ fn rank(status: &str, advisory: bool) -> usize {
 }
 
 impl Findings {
+    #[cfg(test)]
     pub fn from_value(result: &Value, request: Request<'_>) -> Self {
         let scan = |window| {
             let mut findings = Self {
@@ -652,19 +653,21 @@ impl<'de> Visitor<'de> for Scan<'_, '_> {
                     self.projection.inventory.record_url(&row, self.request);
                 }
             }
-            Stage::Links | Stage::Rules => {
-                let links = matches!(self.stage, Stage::Links);
-                self.projection.inventory.graph |= links;
+            Stage::Rules => {
+                // The dashboard shows at most six members per evidence array.
+                // Reuse the longer text preview and validate the remaining tokens.
+                while let Some(row) = super::download::projected_row(&mut seq, true)? {
+                    self.projection.findings.record(&row, None, self.request);
+                }
+            }
+            Stage::Links => {
+                self.projection.inventory.graph = true;
                 while let Some(raw) = seq.next_element::<Box<RawValue>>()? {
                     if !raw.get().contains(self.url_token) {
                         continue;
                     }
                     let row = serde_json::from_str(raw.get()).map_err(serde::de::Error::custom)?;
-                    if links {
-                        self.projection.inventory.record_edge(&row, self.request);
-                    } else {
-                        self.projection.findings.record(&row, None, self.request);
-                    }
+                    self.projection.inventory.record_edge(&row, self.request);
                 }
             }
             _ => while seq.next_element::<IgnoredAny>()?.is_some() {},

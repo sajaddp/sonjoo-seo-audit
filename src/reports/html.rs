@@ -441,7 +441,10 @@ fn write_row(
         }
         out.write_all(b"<details><summary>Technical evidence</summary><pre tabindex=\"0\" aria-label=\"Technical evidence\">")?;
         if let Some(index) = peers.filter(|_| details.is_object()) {
-            serde_json::to_writer_pretty(Escaped(out), &crate::peers::Details(details, index))?;
+            serde_json::to_writer_pretty(
+                Escaped(out),
+                &crate::peers::Details(details, crate::peers::Lists::Live(index)),
+            )?;
         } else {
             serde_json::to_writer_pretty(Escaped(out), details)?;
         }

@@ -15,7 +15,6 @@ use std::{
 struct Scan {
     failure: Option<anyhow::Error>,
     header: Value,
-    late_url: bool,
     counts: Vec<usize>,
     rules: HashSet<String>,
     summary: summary::ReportSummary,
@@ -27,11 +26,11 @@ pub(crate) fn write(
     reader: impl Read,
     writer: impl Write,
     metadata: impl FnOnce(&Value, usize, &HashSet<String>) -> Map<String, Value>,
-) -> Result<bool> {
+) -> Result<()> {
     write_report(reader, writer, Some(metadata))
 }
 
-pub(crate) fn write_raw(reader: impl Read, writer: impl Write) -> Result<bool> {
+pub(crate) fn write_raw(reader: impl Read, writer: impl Write) -> Result<()> {
     struct Sink<W> {
         writer: W,
         error: Option<std::io::Error>,
@@ -52,8 +51,7 @@ pub(crate) fn write_raw(reader: impl Read, writer: impl Write) -> Result<bool> {
         }
     }
 
-    // The visitor converts output errors to serde errors. Keep the distinction so
-    // an exhausted sink never triggers full-report materialization as a fallback.
+    // Preserve the sink error kind across serde's visitor boundary.
     let mut sink = Sink {
         writer,
         error: None,
@@ -66,23 +64,14 @@ pub(crate) fn write_raw(reader: impl Read, writer: impl Write) -> Result<bool> {
     if let Some(error) = sink.error {
         return Err(error.into());
     }
-    match streamed {
-        Err(error)
-            if error
-                .downcast_ref::<serde_json::Error>()
-                .is_some_and(|err| err.is_data()) =>
-        {
-            Ok(false)
-        }
-        result => result,
-    }
+    streamed
 }
 
 fn write_report(
     reader: impl Read,
     writer: impl Write,
     metadata: Option<impl FnOnce(&Value, usize, &HashSet<String>) -> Map<String, Value>>,
-) -> Result<bool> {
+) -> Result<()> {
     let mut output = Output {
         inventory: None,
         writer,
@@ -95,7 +84,6 @@ fn write_report(
     let mut scan = Scan {
         failure: None,
         header: json!({}),
-        late_url: false,
         counts: Vec::new(),
         rules: HashSet::new(),
         summary: summary::ReportSummary::default(),
@@ -112,9 +100,6 @@ fn write_report(
         return Err(error);
     }
     scan.summary.check()?;
-    if scan.late_url {
-        return Ok(false);
-    }
     parsed?;
     parser.end()?;
     if let Some(metadata) = metadata {
@@ -124,7 +109,7 @@ fn write_report(
         }
         output.formatter.end_object(&mut output.writer)?;
     }
-    Ok(true)
+    Ok(())
 }
 
 type InventoryRows = (BufWriter<File>, usize);
@@ -183,6 +168,7 @@ enum Keep {
     InventoryRows,
 }
 struct Forward<'a, W> {
+    deferred: Option<&'a mut super::Deferred>,
     output: &'a mut Output<W>,
     keep: Keep,
     first: Option<bool>,
@@ -198,6 +184,7 @@ impl<'de, W: Write> DeserializeSeed<'de> for Forward<'_, W> {
                 .map_err(D::Error::custom)?;
         }
         let value = parser.deserialize_any(Forward {
+            deferred: self.deferred,
             output: self.output,
             keep: self.keep,
             first: None,
@@ -217,7 +204,7 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("a JSON value")
     }
-    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
+    fn visit_map<M: MapAccess<'de>>(mut self, mut map: M) -> Result<Value, M::Error> {
         let out = self.output;
         out.formatter
             .begin_object(&mut out.writer)
@@ -227,12 +214,10 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
         while let Some(key) = map.next_key::<String>()? {
             out.field(&key, first).map_err(M::Error::custom)?;
             let child = match (self.keep, key.as_str()) {
-                (Keep::None, _)
-                | (Keep::Coverage, "pages")
-                | (
-                    Keep::Details,
-                    "sameTitleUrls" | "sameDescriptionUrls" | "duplicateUrls" | "inboundLinkers",
-                ) => Some(Keep::None),
+                (Keep::None, _) | (Keep::Coverage, "pages") => Some(Keep::None),
+                (Keep::Details, key) if crate::peers::LIST_FIELDS.contains(&key) => {
+                    Some(Keep::None)
+                }
                 (Keep::Row, "details") => Some(Keep::Details),
                 (Keep::Extras, "crawlIndex") => Some(Keep::Inventory),
                 (Keep::Inventory, "rows") => Some(Keep::InventoryRows),
@@ -245,8 +230,15 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
                 ) => Some(Keep::Preview),
                 _ => None,
             };
-            if let Some(keep) = child {
+            if let Some(deferred) = self
+                .deferred
+                .as_deref_mut()
+                .filter(|_| self.keep == Keep::Details && child == Some(Keep::None))
+            {
+                fields.insert(key, defer_field(deferred, &mut map)?);
+            } else if let Some(keep) = child {
                 let value = map.next_value_seed(Forward {
+                    deferred: self.deferred.as_deref_mut(),
                     output: out,
                     keep,
                     first: None,
@@ -280,7 +272,10 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
                 };
                 prefix.push(item);
             }
-            while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+            while seq
+                .next_element::<crate::crawl_store::DiscardJson>()?
+                .is_some()
+            {}
             return Ok(Value::Array(prefix));
         }
         let out = self.output;
@@ -308,6 +303,7 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
         while self.keep != Keep::InventoryRows
             && seq
                 .next_element_seed(Forward {
+                    deferred: None,
                     output: out,
                     keep: Keep::None,
                     first: Some(first),
@@ -347,11 +343,41 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
     }
 }
 
+pub(crate) fn defer_field<'de, M: MapAccess<'de>>(
+    deferred: &mut super::Deferred,
+    map: &mut M,
+) -> Result<Value, M::Error> {
+    deferred
+        .capture(|writer| {
+            let mut output = Output {
+                inventory: None,
+                writer,
+                formatter: PrettyFormatter::new(),
+            };
+            map.next_value_seed(Forward {
+                output: &mut output,
+                keep: Keep::None,
+                first: None,
+                deferred: None,
+            })
+            .map_err(|err| anyhow::anyhow!(err.to_string()))?;
+            Ok(())
+        })
+        .map_err(M::Error::custom)
+}
+
 /// Reuse the download field selection for stored summaries and text views.
 /// The discarded part of a URL sequence is never assembled into a Value.
 pub(super) fn projected_row<'de, S: SeqAccess<'de>>(
     seq: &mut S,
     text: bool,
+) -> Result<Option<Value>, S::Error> {
+    read_row(seq, text, None)
+}
+pub(crate) fn read_row<'de, S: SeqAccess<'de>>(
+    seq: &mut S,
+    text: bool,
+    deferred: Option<&mut super::Deferred>,
 ) -> Result<Option<Value>, S::Error> {
     let mut output = Output {
         inventory: None,
@@ -359,6 +385,7 @@ pub(super) fn projected_row<'de, S: SeqAccess<'de>>(
         formatter: PrettyFormatter::new(),
     };
     seq.next_element_seed(Forward {
+        deferred,
         output: &mut output,
         keep: if text { Keep::Text } else { Keep::Row },
         first: None,
@@ -379,6 +406,7 @@ impl ArchivedExtras {
             inventory: None,
         };
         let value = map.next_value_seed(Forward {
+            deferred: None,
             output: &mut out,
             keep: Keep::Extras,
             first: None,
@@ -461,12 +489,8 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
             }
             match (part, key.as_str()) {
                 (Part::Report, "categoryResults") | (Part::Category, "results") => {
-                    // A legacy archive can put its URL after the findings. In that case
-                    // the caller uses the materialized renderer for URL attribution.
-                    if matches!(part, Part::Report) && !scan.header["url"].is_string() {
-                        scan.late_url = true;
-                        return Err(M::Error::custom("Stored audit URL follows its categories"));
-                    }
+                    // ReportSummary resolves unattributed rows once the root URL
+                    // is available, including reports with categories first.
                     output.field(&key, first).map_err(M::Error::custom)?;
                     map.next_value_seed(Seed {
                         scan,
@@ -486,6 +510,7 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
                         Keep::None
                     };
                     let value = map.next_value_seed(Forward {
+                        deferred: None,
                         output,
                         keep,
                         first: None,
@@ -602,6 +627,7 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
                 .begin_array(&mut output.writer)
                 .map_err(S::Error::custom)?;
             while let Some(row) = input.next_element_seed(Forward {
+                deferred: None,
                 output,
                 keep: Keep::Row,
                 first: Some(count == 0),
@@ -670,7 +696,7 @@ mod tests {
         let mut expected = Vec::new();
         super::super::write_audit_json(&mut report.clone(), &mut expected).unwrap();
         let mut output = Vec::new();
-        assert!(write_raw(&raw[..], &mut output).unwrap());
+        write_raw(&raw[..], &mut output).unwrap();
         assert_eq!(
             serde_json::from_slice::<Value>(&output).unwrap(),
             serde_json::from_slice::<Value>(&expected).unwrap()

@@ -398,6 +398,7 @@ pub fn read_summary_version(reader: impl Read, version: SummaryVersion) -> Resul
     Ok(version.select(project(&header, &header["reportSummary"], version)))
 }
 
+#[derive(Clone, Copy)]
 pub struct EvidenceFilter<'a> {
     pub rule: &'a str,
     pub url: Option<&'a str>,
@@ -425,6 +426,38 @@ pub fn read_evidence(reader: impl Read, filter: EvidenceFilter<'_>) -> Result<Va
     }))
 }
 
+/// A response row must fit in full, including its JSON array separator.
+pub(crate) struct EvidenceBuffer {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) full: bool,
+    remaining: usize,
+}
+impl EvidenceBuffer {
+    pub(crate) fn new(remaining: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            full: false,
+            remaining,
+        }
+    }
+}
+impl std::io::Write for EvidenceBuffer {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if bytes.len() >= self.remaining {
+            self.full = true;
+            return Err(std::io::Error::other(
+                "Evidence exceeds the requested preview",
+            ));
+        }
+        self.remaining -= bytes.len();
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// Keep a contiguous page of complete evidence rows within the byte budget.
 pub(crate) fn limit_evidence(mut result: Value, bytes: usize, offset: usize) -> Value {
     let mut remaining = bytes.saturating_sub(256);
@@ -446,7 +479,9 @@ fn fits(row: &Value, remaining: &mut usize) -> bool {
     if *remaining == 0 {
         return false;
     }
-    let size = serde_json::to_vec(row).map_or(usize::MAX, |row| row.len() + 1);
+    let mut buffer = EvidenceBuffer::new(*remaining);
+    let size =
+        serde_json::to_writer(&mut buffer, row).map_or(usize::MAX, |_| buffer.bytes.len() + 1);
     if let Some(left) = remaining.checked_sub(size) {
         *remaining = left;
         true
@@ -484,6 +519,8 @@ impl Evidence<'_> {
 }
 
 struct SummaryScan {
+    deferred: Option<super::Deferred>,
+    inventory: Option<ExportRows>,
     summary: summary::ReportSummary,
     coverage: summary::RuleCoverage,
     counts: Vec<usize>,
@@ -517,11 +554,14 @@ impl SummaryScan {
 enum ReadMode {
     Summary,
     Evidence,
-    Findings,
+    Findings {
+        defer: bool,
+    },
     Text,
     Export {
         inventory: bool,
         inventory_only: bool,
+        issue: bool,
     },
 }
 
@@ -570,34 +610,82 @@ struct ExportCrawlIndex<T> {
     coverage: Option<Value>,
 }
 
+/// Store the original rows before the export filter and redaction passes.
+struct ExportRows(rusqlite::Connection);
+impl<'de> Deserialize<'de> for ExportRows {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Rows;
+        impl<'de> Visitor<'de> for Rows {
+            type Value = ExportRows;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("inventory rows")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut items: A) -> Result<ExportRows, A::Error> {
+                let db = crate::resource::scratch().map_err(A::Error::custom)?;
+                db.execute_batch("CREATE TABLE pages(data TEXT)")
+                    .map_err(A::Error::custom)?;
+                let mut insert = db
+                    .prepare("INSERT INTO pages VALUES(?1)")
+                    .map_err(A::Error::custom)?;
+                while let Some(raw) = items.next_element::<Box<serde_json::value::RawValue>>()? {
+                    insert.execute([raw.get()]).map_err(A::Error::custom)?;
+                }
+                drop(insert);
+                Ok(ExportRows(db))
+            }
+        }
+        d.deserialize_seq(Rows)
+    }
+}
+
 pub(super) fn read_export(
     reader: impl Read,
     inventory: bool,
     inventory_only: bool,
+    issue: bool,
     visit: &mut impl FnMut(&Value) -> Result<()>,
-) -> Result<Value> {
-    let (mut header, scan) = read_report(
+) -> Result<(Value, Option<crate::explorer::Source<'static>>)> {
+    let (mut header, mut scan) = read_report(
         reader,
         ReadMode::Export {
             inventory,
             inventory_only,
+            issue,
         },
         &mut |_, row| visit(row),
     )?;
+    let source = scan.inventory.take().map(|rows| crate::explorer::Source {
+        rows: crate::explorer::SourceRows::Archived(rows.0),
+        header: header["extras"]["crawlIndex"].clone(),
+        run: Value::Null,
+    });
     if !inventory_only {
         scan.finish(&mut header, true)?;
     }
-    Ok(header)
+    Ok((header, source))
 }
 
 pub(super) fn read_finding_rows(
     reader: impl Read,
     visit: &mut impl FnMut(usize, &Value) -> Result<()>,
 ) -> Result<Value> {
-    let (header, _) = read_report(reader, ReadMode::Findings, &mut |index, row| {
-        visit(index, row)
-    })?;
+    let (header, _) = read_report(
+        reader,
+        ReadMode::Findings { defer: false },
+        &mut |index, row| visit(index, row),
+    )?;
     Ok(header)
+}
+
+pub(super) fn read_group_rows(
+    reader: impl Read,
+    visit: &mut RowVisitor<'_>,
+) -> Result<(Value, super::Deferred)> {
+    let (header, scan) = read_report(reader, ReadMode::Findings { defer: true }, visit)?;
+    Ok((
+        header,
+        scan.deferred.expect("group reader stages URL lists"),
+    ))
 }
 
 pub(super) fn read_text_rows(reader: impl Read, visit: &mut RowVisitor<'_>) -> Result<Value> {
@@ -624,6 +712,12 @@ fn read_report(
     visit: &mut RowVisitor<'_>,
 ) -> Result<(Value, SummaryScan)> {
     let mut scan = SummaryScan {
+        deferred: if matches!(mode, ReadMode::Findings { defer: true }) {
+            Some(super::Deferred::new()?)
+        } else {
+            None
+        },
+        inventory: None,
         summary: summary::ReportSummary::default(),
         coverage: summary::RuleCoverage::new(registry().len(), None),
         counts: Vec::new(),
@@ -740,7 +834,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                     header[&key] = map.next_value()?;
                 }
                 "gate" | "coverage"
-                    if !matches!(self.mode, ReadMode::Evidence | ReadMode::Findings) =>
+                    if !matches!(self.mode, ReadMode::Evidence | ReadMode::Findings { .. }) =>
                 {
                     header[&key] = map.next_value::<Metadata>()?.0;
                 }
@@ -752,7 +846,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                 | "scoreCap"
                 | "reportSummary"
                 | "scoringRulesSelected"
-                    if !matches!(self.mode, ReadMode::Evidence | ReadMode::Findings) =>
+                    if !matches!(self.mode, ReadMode::Evidence | ReadMode::Findings { .. }) =>
                 {
                     header[&key] = map.next_value()?;
                 }
@@ -787,7 +881,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                             ..
                         }
                     ) {
-                        let extras: Option<ExportExtras<Value>> = map.next_value()?;
+                        let extras: Option<ExportExtras<ExportRows>> = map.next_value()?;
                         if extras
                             .as_ref()
                             .is_some_and(|extras| extras.fix_validation.is_some())
@@ -795,8 +889,9 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                             header["extras"]["hasFixValidation"] = json!(true);
                         }
                         if let Some(inventory) = extras.and_then(|extras| extras.crawl_index) {
+                            self.scan.inventory = inventory.rows;
                             header["extras"]["crawlIndex"] = json!({
-                                "rows":inventory.rows,"scope":inventory.scope,"coverage":inventory.coverage
+                                "scope":inventory.scope,"coverage":inventory.coverage
                             });
                         }
                     } else {
@@ -814,7 +909,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                         }
                     }
                 }
-                _ if matches!(self.mode, ReadMode::Findings | ReadMode::Text) => {
+                _ if matches!(self.mode, ReadMode::Findings { .. } | ReadMode::Text) => {
                     map.next_value::<DiscardJson>()?;
                 }
                 _ => {
@@ -899,7 +994,7 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
                         }
                     ) =>
                 {
-                    if matches!(self.mode, ReadMode::Findings | ReadMode::Text) && saw_rows {
+                    if matches!(self.mode, ReadMode::Findings { .. } | ReadMode::Text) && saw_rows {
                         return Err(M::Error::custom("Audit category has duplicate results"));
                     }
                     saw_rows = true;
@@ -916,7 +1011,7 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
                     category[&key] = map.next_value()?;
                 }
                 "passCount" | "warnCount" | "failCount" | "outcomes"
-                    if !matches!(self.mode, ReadMode::Findings) =>
+                    if !matches!(self.mode, ReadMode::Findings { .. }) =>
                 {
                     category[&key] = map.next_value()?;
                 }
@@ -926,7 +1021,7 @@ impl<'de> Visitor<'de> for Category<'_, '_> {
                 {
                     category[&key] = map.next_value()?;
                 }
-                _ if matches!(self.mode, ReadMode::Findings | ReadMode::Text) => {
+                _ if matches!(self.mode, ReadMode::Findings { .. } | ReadMode::Text) => {
                     map.next_value::<DiscardJson>()?;
                 }
                 _ => {
@@ -965,11 +1060,47 @@ impl<'de> Visitor<'de> for Rows<'_, '_> {
 
     fn visit_seq<S: SeqAccess<'de>>(mut self, mut input: S) -> Result<usize, S::Error> {
         let mut count = 0;
+        let mut lease = crate::resource::MemoryBudget::reader()
+            .acquire("archive row", 0)
+            .map_err(S::Error::custom)?;
         while let Some(mut row) = match self.mode {
-            ReadMode::Summary => super::download::projected_row(&mut input, false)?,
+            ReadMode::Summary | ReadMode::Export { issue: false, .. } => {
+                super::download::projected_row(&mut input, false)?
+            }
             ReadMode::Text => super::download::projected_row(&mut input, true)?,
-            _ => input.next_element::<Value>()?,
+            ReadMode::Findings { defer: true } => {
+                super::download::read_row(&mut input, false, self.scan.deferred.as_mut())?
+            }
+            _ => match input.next_element::<Box<serde_json::value::RawValue>>()? {
+                Some(raw) => {
+                    lease
+                        .cover_json(raw.get().as_bytes())
+                        .map_err(S::Error::custom)?;
+                    Some(serde_json::from_str(raw.get()).map_err(S::Error::custom)?)
+                }
+                None => None,
+            },
         } {
+            // Historical aggregates can synthesize a warning group from a
+            // sample. Convert its literal lists to the same private ranges.
+            if let Some(deferred) = &mut self.scan.deferred {
+                for sample in row
+                    .get_mut("samplePages")
+                    .and_then(Value::as_array_mut)
+                    .into_iter()
+                    .flatten()
+                {
+                    if let Some(details) = sample.get_mut("details") {
+                        for name in crate::peers::LIST_FIELDS {
+                            if let Some(value) = details.get_mut(name) {
+                                *value = deferred
+                                    .capture(|out| Ok(serde_json::to_writer(out, value)?))
+                                    .map_err(S::Error::custom)?;
+                            }
+                        }
+                    }
+                }
+            }
             count += 1;
             if let Some(outcomes) = self.outcomes.as_deref_mut() {
                 outcomes.record(&row);

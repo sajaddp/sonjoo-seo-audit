@@ -627,6 +627,7 @@ pub(crate) fn fail_run(store: &Store, id: i64, status: &str, error: &str) -> Res
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn save_result(
     store: &Store,
     id: i64,

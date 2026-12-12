@@ -1,7 +1,7 @@
 //! Compare original and re-audited observations without replacing either report.
 use super::plan::{measured, requires_site, Plan, Scope};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 const MAX_ITEMS: usize = 100;
 const NO_ORIGINAL: &str = "The original audit has no exact observation for this URL and rule.";
@@ -332,7 +332,6 @@ struct Change<'a> {
     after: Option<&'a Value>,
     outcome: Outcome,
     reason: Option<&'static str>,
-    target: bool,
 }
 
 impl Change<'_> {
@@ -428,29 +427,36 @@ pub(crate) fn compare(baseline: &Value, current: &Value, plan: &Plan) -> Value {
     } else {
         None
     };
-    let mut keys = BTreeSet::new();
-    for (&(rule, url), row) in before.observations.iter().chain(&after.observations) {
-        if plan
-            .selected_url
-            .as_deref()
-            .is_none_or(|selected| selected == url)
-            && row.is_some_and(|row| Rating::read(row).issue())
-        {
-            keys.insert((rule, url));
-        }
-    }
-    for &url in &targets {
-        for &rule in &rules {
-            let old = before.row(rule, url);
-            let new = after.row(rule, url);
-            if old.is_none()
-                || old.is_some_and(|row| Rating::read(row).issue())
-                || new.is_some_and(|row| Rating::read(row).issue())
-            {
-                keys.insert((rule, url));
-            }
-        }
-    }
+    // Partition the union so each pair is counted once without a third
+    // site-wide set. Explicit targets also include missing observations.
+    let issues = |rule, url| {
+        [before.row(rule, url), after.row(rule, url)]
+            .into_iter()
+            .flatten()
+            .any(|row| Rating::read(row).issue())
+    };
+    let observed = before
+        .observations
+        .keys()
+        .chain(
+            after
+                .observations
+                .keys()
+                .filter(|key| !before.observations.contains_key(*key)),
+        )
+        .copied()
+        .filter(|&(rule, url)| {
+            !targets.contains(url)
+                && plan
+                    .selected_url
+                    .as_deref()
+                    .is_none_or(|selected| selected == url)
+                && issues(rule, url)
+        });
+    let explicit = targets
+        .iter()
+        .flat_map(|&url| rules.iter().map(move |&rule| (rule, url)))
+        .filter(|&(rule, url)| before.row(rule, url).is_none() || issues(rule, url));
     let mut rule_gaps = HashMap::new();
     for &rule in &rules {
         let scoped = requires_site(rule);
@@ -469,9 +475,9 @@ pub(crate) fn compare(baseline: &Value, current: &Value, plan: &Plan) -> Value {
         };
         rule_gaps.insert(rule, reason);
     }
-    let mut changes = Vec::new();
-    let mut counts = [0; 6];
-    for (rule, url) in keys {
+    let mut changes = BTreeMap::new();
+    let mut counts = [0usize; 6];
+    for (rule, url) in observed.chain(explicit) {
         let old = before.row(rule, url);
         let new = after.row(rule, url);
         let unknown = rule_gaps[rule].or_else(|| {
@@ -528,18 +534,22 @@ pub(crate) fn compare(baseline: &Value, current: &Value, plan: &Plan) -> Value {
                 && !before.observations.contains_key(&(rule, url)),
         );
         counts[outcome as usize] += 1;
-        changes.push(Change {
-            rule,
-            url,
-            before: old,
-            after: new,
-            outcome,
-            reason,
-            target: targets.contains(url),
-        });
+        changes.insert(
+            (!targets.contains(url), outcome, url, rule),
+            Change {
+                rule,
+                url,
+                before: old,
+                after: new,
+                outcome,
+                reason,
+            },
+        );
+        if changes.len() > MAX_ITEMS {
+            changes.pop_last();
+        }
     }
-    changes.sort_unstable_by_key(|item| (!item.target, item.outcome, item.url, item.rule));
-    let total = changes.len();
+    let total: usize = counts.iter().sum();
     let status = Outcome::ALL
         .into_iter()
         .find(|&outcome| counts[outcome as usize] > 0)
@@ -550,8 +560,7 @@ pub(crate) fn compare(baseline: &Value, current: &Value, plan: &Plan) -> Value {
         .filter_map(|rule| Some((rule["id"].as_str()?, rule["name"].as_str()?)))
         .collect();
     let items = changes
-        .iter()
-        .take(MAX_ITEMS)
+        .values()
         .map(|item| item.value(&names))
         .collect::<Vec<_>>();
     let counts = Outcome::ALL

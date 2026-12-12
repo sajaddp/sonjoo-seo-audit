@@ -5,6 +5,8 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 pub mod agent;
+mod deferred;
+pub(crate) use deferred::Deferred;
 pub(crate) mod download;
 mod html;
 pub(crate) mod professional;
@@ -668,6 +670,7 @@ fn role_label(row: &Value) -> Option<&'static str> {
 }
 #[derive(Clone)]
 struct Finding {
+    _retained: Option<std::sync::Arc<crate::resource::OwnedDocument>>,
     rule: Value,
     category: String,
     status: String,
@@ -705,6 +708,7 @@ fn normalize_message(message: &str) -> String {
     out
 }
 struct FindingGroups {
+    retained: crate::resource::OwnedDocument,
     groups: Vec<Finding>,
     indices: HashMap<String, usize>,
     measured: HashMap<String, u64>,
@@ -725,6 +729,7 @@ impl Default for FindingGroups {
 impl FindingGroups {
     fn with_page_samples(page_samples: usize) -> Self {
         Self {
+            retained: Default::default(),
             groups: Vec::new(),
             indices: HashMap::new(),
             measured: HashMap::new(),
@@ -737,6 +742,9 @@ impl FindingGroups {
     }
 
     fn record(&mut self, cid: &str, row: &Value, include_pass: bool) {
+        if self.error.is_some() {
+            return;
+        }
         let st = status(row);
         let id = s(row, "ruleId");
         if st != "not-measured" {
@@ -809,6 +817,12 @@ impl FindingGroups {
             key.push_str(role);
         }
         let aggregated = row["affectedPages"].is_u64();
+        if self.page_samples != usize::MAX && !self.indices.contains_key(&key) {
+            if let Err(err) = serde_json::to_writer(&mut self.retained, &(&key, row)) {
+                self.error = Some(err.into());
+                return;
+            }
+        }
         let index = *self.indices.entry(key).or_insert_with(|| {
             let mut rule = row.clone();
             if self.page_samples == usize::MAX {
@@ -822,6 +836,7 @@ impl FindingGroups {
             }
             let index = self.groups.len();
             self.groups.push(Finding {
+                _retained: None,
                 rule,
                 category: cid.into(),
                 status: st.into(),
@@ -885,6 +900,10 @@ impl FindingGroups {
                 .as_ref()
                 .is_none_or(|filter| filter == page)
         {
+            if let Err(err) = serde_json::to_writer(&mut self.retained, &[page]) {
+                self.error = Some(err.into());
+                return false;
+            }
             group.pages.push(page.to_owned());
         }
         true
@@ -918,7 +937,9 @@ impl FindingGroups {
             group.pages = pages.into_iter().map(|(page, _)| page).collect();
         }
         let impacts = scoring_impacts(result);
+        let retained = std::sync::Arc::new(self.retained);
         for finding in &mut self.groups {
+            finding._retained = Some(retained.clone());
             finding.priority = finding_priority(&finding.rule, impacts);
         }
         self.groups.sort_by(|a, b| {
@@ -955,15 +976,12 @@ fn spooled_findings(
     filter: Option<&str>,
 ) -> Result<Vec<Finding>> {
     let mut groups = FindingGroups::with_page_samples(samples);
+    groups.retained = crate::resource::OwnedDocument::new(report.budget.clone());
     groups.page_filter = filter.map(str::to_owned);
     for (index, category) in array(&report.header, "categoryResults").iter().enumerate() {
         let first_group = groups.groups.len();
         let mut rows = report.rows(index)?;
-        while let Some(mut row) = if samples == 0 {
-            rows.next_compact()?
-        } else {
-            rows.next().transpose()?
-        } {
+        while let Some(mut row) = rows.next_compact()? {
             visit(&row)?;
             if samples == 0 {
                 if let Some(details) = row["details"].as_object_mut() {
@@ -971,6 +989,7 @@ fn spooled_findings(
                 }
             }
             groups.record(s(category, "categoryId"), &row, false);
+            groups.check()?;
         }
         groups.finish_category(first_group);
     }
@@ -1647,6 +1666,7 @@ struct TerminalCategory {
 
 #[derive(Default)]
 struct TerminalGroups {
+    retained: crate::resource::OwnedDocument,
     seen: crate::resource::Distinct,
     categories: Vec<TerminalCategory>,
     needs_render: HashSet<String>,
@@ -1691,24 +1711,34 @@ impl TerminalGroups {
         }
         let rule = s(row, "ruleId");
         let message = normalize_message(s(row, "message"));
-        let index = *c
-            .indices
-            .entry((rule.to_owned(), st.to_owned(), message))
-            .or_insert_with(|| {
-                let rule = serde_json::json!({
-                    "ruleId":row["ruleId"], "message":row["message"],
-                    "scoringRole":row["scoringRole"], "priority":row["priority"],
-                    "overridden":row["overridden"],
-                });
-                c.issues.push(TerminalIssue {
-                    rule,
-                    status: st.to_owned(),
-                    pages: TerminalSamples::default(),
-                    details: TerminalSamples::default(),
-                    priority: 0.,
-                });
-                c.issues.len() - 1
+        let key = (rule.to_owned(), st.to_owned(), message);
+        if !c.indices.contains_key(&key) {
+            serde_json::to_writer(
+                &mut self.retained,
+                &(
+                    &key,
+                    &row["message"],
+                    &row["overridden"],
+                    &row["priority"],
+                    &row["scoringRole"],
+                ),
+            )?;
+        }
+        let index = *c.indices.entry(key).or_insert_with(|| {
+            let rule = serde_json::json!({
+                "ruleId":row["ruleId"], "message":row["message"],
+                "scoringRole":row["scoringRole"], "priority":row["priority"],
+                "overridden":row["overridden"],
             });
+            c.issues.push(TerminalIssue {
+                rule,
+                status: st.to_owned(),
+                pages: TerminalSamples::default(),
+                details: TerminalSamples::default(),
+                priority: 0.,
+            });
+            c.issues.len() - 1
+        });
         let issue = &mut c.issues[index];
         if let Some(page) = row
             .pointer("/details/pageUrl")
@@ -1721,6 +1751,9 @@ impl TerminalGroups {
                 issue.details = TerminalSamples::default();
             }
             if self.seen.insert(ci, index, None, page)? {
+                if issue.pages.first.len() < TERMINAL_SAMPLE_LIMIT {
+                    serde_json::to_writer(&mut self.retained, &[page])?;
+                }
                 issue.pages.record(page.to_owned());
             }
         }
@@ -1730,6 +1763,9 @@ impl TerminalGroups {
                     if key != "pageUrl" && key != "url" {
                         let text = display(value);
                         if self.seen.insert(ci, index, Some(key), &text)? {
+                            if issue.details.first.len() < TERMINAL_SAMPLE_LIMIT {
+                                serde_json::to_writer(&mut self.retained, &(key, &text))?;
+                            }
                             issue.details.record((key.to_owned(), text));
                         }
                     }
@@ -2725,35 +2761,61 @@ pub(crate) fn spooled_findings_json(
     report: &crate::engine::SpooledAudit,
     visit: impl FnMut(&Value) -> Result<()>,
 ) -> Result<Vec<Value>> {
-    spooled_samples(report, visit, usize::MAX, None)
+    let mut findings = spooled_samples(report, visit, usize::MAX, None)?.rows;
+    let mut admission = crate::resource::OwnedDocument::new(report.budget.clone());
+    for row in &mut findings {
+        report.admit_row(row, &mut admission)?;
+    }
+    Ok(findings)
 }
+/// Keep the group reservation through filtering, pagination and serialization.
+pub(crate) struct Samples {
+    pub(crate) rows: Vec<Value>,
+    _retained: Option<std::sync::Arc<crate::resource::OwnedDocument>>,
+}
+
+impl Samples {
+    fn new(groups: Vec<Finding>) -> Self {
+        let retained = groups.first().and_then(|group| group._retained.clone());
+        Self {
+            rows: groups.into_iter().map(finding_json).collect(),
+            _retained: retained,
+        }
+    }
+}
+
+/// Keep indexed cohorts compact until the caller selects its response window.
 pub(crate) fn spooled_samples(
     report: &crate::engine::SpooledAudit,
     visit: impl FnMut(&Value) -> Result<()>,
     samples: usize,
     filter: Option<&str>,
-) -> Result<Vec<Value>> {
-    Ok(spooled_findings(report, visit, samples, filter)?
-        .into_iter()
-        .map(finding_json)
-        .collect())
+) -> Result<Samples> {
+    Ok(Samples::new(spooled_findings(
+        report, visit, samples, filter,
+    )?))
 }
 
 #[cfg(test)]
 pub(crate) fn read_findings_json(reader: impl std::io::Read) -> Result<Vec<Value>> {
-    read_samples(reader, usize::MAX, None)
+    let (mut findings, mut deferred) = read_samples(reader, usize::MAX, None)?;
+    let mut retained = crate::resource::OwnedDocument::default();
+    for finding in &mut findings.rows {
+        deferred.restore(finding, &mut retained)?;
+    }
+    Ok(findings.rows)
 }
 pub(crate) fn read_samples(
     reader: impl std::io::Read,
     samples: usize,
     filter: Option<&str>,
-) -> Result<Vec<Value>> {
+) -> Result<(Samples, Deferred)> {
     let mut groups = FindingGroups::with_page_samples(samples);
     groups.page_filter = filter.map(str::to_owned);
     let mut current = None;
     let mut first_group = 0;
     let mut category_key = String::new();
-    let header = agent::read_finding_rows(reader, &mut |index, row| {
+    let (header, deferred) = agent::read_group_rows(reader, &mut |index, row| {
         if current != Some(index) {
             groups.finish_text_category(first_group);
             first_group = groups.groups.len();
@@ -2761,7 +2823,7 @@ pub(crate) fn read_samples(
             category_key = index.to_string();
         }
         groups.record(&category_key, row, false);
-        Ok(())
+        groups.check()
     })?;
     groups.finish_text_category(first_group);
     groups.check()?;
@@ -2779,11 +2841,7 @@ pub(crate) fn read_samples(
         let index = group.category.parse::<usize>()?;
         group.category = s(&categories[index], "categoryId").to_owned();
     }
-    Ok(groups
-        .finish(&header)
-        .into_iter()
-        .map(finding_json)
-        .collect())
+    Ok((Samples::new(groups.finish(&header)), deferred))
 }
 
 fn finding_json(mut finding: Finding) -> Value {
@@ -2804,103 +2862,151 @@ fn finding_json(mut finding: Finding) -> Value {
     result
 }
 
+/// API responses own only the selected window. Bounded agent requests
+/// serialize a cohort directly into the remaining preview space.
+pub(crate) fn owned_pages(
+    budget: crate::resource::MemoryBudget,
+    bytes: Option<usize>,
+    scan: impl FnOnce(&mut dyn FnMut(crate::peers::Finding<'_>) -> Result<()>) -> Result<Option<usize>>,
+) -> Result<Option<Value>> {
+    let mut admission = crate::resource::OwnedDocument::new(budget);
+    let mut pages = Vec::new();
+    let mut remaining = bytes.map(|n| n.saturating_sub(256));
+    let total = scan(&mut |page| {
+        if let Some(left) = &mut remaining {
+            if *left == 0 {
+                return Ok(());
+            }
+            let mut writer = agent::EvidenceBuffer::new(*left);
+            let result = serde_json::to_writer(&mut writer, &page);
+            if writer.full {
+                *left = 0;
+                return Ok(());
+            }
+            result?;
+            *left -= writer.bytes.len() + 1;
+            pages.push(admission.decode(&mut writer.bytes.as_slice())?);
+        } else {
+            serde_json::to_writer(&mut admission, &page)?;
+            pages.push(serde_json::to_value(&page)?);
+        }
+        Ok(())
+    })?;
+    Ok(total.map(|total| {
+        let mut result = serde_json::json!({"total":total});
+        result["pages"] = Value::Array(pages);
+        result
+    }))
+}
+
+pub(crate) enum RuleSource<'a> {
+    #[cfg(test)]
+    Memory(&'a Value),
+    Spool(&'a crate::engine::SpooledAudit),
+    Archive(&'a mut dyn std::io::Read),
+}
+
+pub(crate) fn visit_rule_pages(
+    source: RuleSource<'_>,
+    filter: agent::EvidenceFilter<'_>,
+    offset: usize,
+    mut visit: impl FnMut(crate::peers::Finding<'_>) -> Result<()>,
+) -> Result<usize> {
+    let mut total = 0usize;
+    let mut record = |row: &Value, lists: crate::peers::Lists<'_>| -> Result<()> {
+        if row["ruleId"] == filter.rule
+            && filter
+                .url
+                .is_none_or(|url| row["details"]["pageUrl"] == url)
+            && rule_page_matches_status(row, filter.status)
+        {
+            if total >= offset && total - offset < filter.limit {
+                let page = rule_page_row(row);
+                visit(crate::peers::Finding(&page, lists))?;
+            }
+            total += 1;
+        }
+        Ok(())
+    };
+    match source {
+        #[cfg(test)]
+        RuleSource::Memory(report) => {
+            for category in array(report, "categoryResults") {
+                for row in array(category, "results") {
+                    record(row, crate::peers::Lists::Inline)?;
+                }
+            }
+        }
+        RuleSource::Archive(reader) => {
+            agent::read_finding_rows(reader, &mut |_, row| {
+                record(row, crate::peers::Lists::Inline)
+            })?;
+        }
+        RuleSource::Spool(report) => {
+            if let Some(index) = crate::engine::rule_definitions()
+                .iter()
+                .find(|rule| rule.id == filter.rule)
+                .and_then(|rule| {
+                    array(&report.header, "categoryResults")
+                        .iter()
+                        .position(|category| category["categoryId"] == rule.category)
+                })
+            {
+                let mut rows = report.rows(index)?;
+                let lists = report
+                    .peers
+                    .as_deref()
+                    .map_or(crate::peers::Lists::Inline, crate::peers::Lists::Live);
+                while let Some(row) = rows.next_compact()? {
+                    record(&row, lists)?;
+                }
+            }
+        }
+    }
+    Ok(total)
+}
+
+#[cfg(test)]
 pub(crate) fn rule_pages_json(
     result: &Value,
-    rule_id: &str,
+    rule: &str,
     status: Option<&str>,
     url: Option<&str>,
     offset: usize,
     limit: usize,
 ) -> Value {
-    let rows = array(result, "categoryResults")
-        .iter()
-        .flat_map(|category| array(category, "results"))
-        .map(Ok);
-    collect_rule_pages(rows, rule_id, status, url, offset, limit, None)
-        .expect("in-memory rule rows are infallible")
+    let filter = agent::EvidenceFilter {
+        rule,
+        status,
+        url,
+        limit,
+    };
+    let budget = crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES).unwrap();
+    owned_pages(budget, None, |visit| {
+        visit_rule_pages(RuleSource::Memory(result), filter, offset, visit).map(Some)
+    })
+    .unwrap()
+    .unwrap()
 }
-
+#[cfg(test)]
 pub(crate) fn spooled_rule_pages_json(
     report: &crate::engine::SpooledAudit,
-    rule_id: &str,
+    rule: &str,
     status: Option<&str>,
     url: Option<&str>,
     offset: usize,
     limit: usize,
 ) -> Result<Value> {
-    let mut rows = spooled_rule_rows(report, rule_id)?;
-    let rows = std::iter::from_fn(|| rows.as_mut()?.next_compact().transpose());
-    collect_rule_pages(rows, rule_id, status, url, offset, limit, Some(report))
-}
-
-pub(crate) fn dashboard_spooled_rule_pages_json(
-    report: &crate::engine::SpooledAudit,
-    rule_id: &str,
-    status: Option<&str>,
-    url: Option<&str>,
-    offset: usize,
-    limit: usize,
-) -> Result<Value> {
-    let mut rows = spooled_rule_rows(report, rule_id)?;
-    // The dashboard historically read a serialized report using serde_json's default parser.
-    let rows = std::iter::from_fn(|| {
-        rows.as_mut()?
-            .compact_row()
-            .transpose()
-            .map(|line| Ok(serde_json::from_slice::<Value>(line?)?))
-    });
-    collect_rule_pages(rows, rule_id, status, url, offset, limit, Some(report))
-}
-
-fn spooled_rule_rows(
-    report: &crate::engine::SpooledAudit,
-    rule_id: &str,
-) -> Result<Option<crate::engine::SpooledRows>> {
-    crate::engine::rule_definitions()
-        .iter()
-        .find(|rule| rule.id == rule_id)
-        .and_then(|rule| {
-            array(&report.header, "categoryResults")
-                .iter()
-                .position(|category| category["categoryId"] == rule.category)
-        })
-        .map(|index| report.rows(index))
-        .transpose()
-}
-
-fn collect_rule_pages<T: std::borrow::Borrow<Value>>(
-    rows: impl Iterator<Item = Result<T>>,
-    rule_id: &str,
-    status: Option<&str>,
-    url: Option<&str>,
-    offset: usize,
-    limit: usize,
-    report: Option<&crate::engine::SpooledAudit>,
-) -> Result<Value> {
-    let mut admission = report.map(|r| (r, crate::resource::OwnedDocument::new(r.budget.clone())));
-    let mut total = 0;
-    let mut pages = Vec::new();
-    for row in rows {
-        let row = row?;
-        let row = row.borrow();
-        if row["ruleId"] != rule_id
-            || url.is_some_and(|url| row["details"]["pageUrl"] != url)
-            || !rule_page_matches_status(row, status)
-        {
-            continue;
-        }
-        if total >= offset && pages.len() < limit {
-            let mut page = rule_page_row(row);
-            if let Some((report, charge)) = &mut admission {
-                report.admit_row(&mut page, charge)?;
-            }
-            pages.push(page);
-        }
-        total += 1;
-    }
-    let mut result = serde_json::json!({"total":total});
-    result["pages"] = Value::Array(pages);
-    Ok(result)
+    let filter = agent::EvidenceFilter {
+        rule,
+        status,
+        url,
+        limit,
+    };
+    Ok(owned_pages(report.budget.clone(), None, |visit| {
+        visit_rule_pages(RuleSource::Spool(report), filter, offset, visit).map(Some)
+    })?
+    .unwrap())
 }
 
 fn rule_page_matches_status(row: &Value, status: Option<&str>) -> bool {
@@ -3144,6 +3250,7 @@ pub(crate) fn render_spooled_text_report(
     max_findings: usize,
 ) -> Result<String> {
     let mut text = TextFindings::new();
+    text.groups.retained = crate::resource::OwnedDocument::new(report.budget.clone());
     for (index, category) in array(&report.header, "categoryResults").iter().enumerate() {
         let mut rows = report.rows(index)?;
         while let Some(row) = rows.next_text()? {
@@ -3167,7 +3274,10 @@ pub fn render_spooled_crawl_console(report: &crate::engine::SpooledAudit) -> Res
     header["reportSummary"] = report.report_summary.clone();
     omit_analysis_run(&mut header);
     clean_report_value(&mut header, 0);
-    let mut terminal = TerminalGroups::default();
+    let mut terminal = TerminalGroups {
+        retained: crate::resource::OwnedDocument::new(report.budget.clone()),
+        ..Default::default()
+    };
     let mut ignored = Vec::new();
     for (index, category) in array(&header, "categoryResults").iter().enumerate() {
         let cid = s(category, "categoryId");
@@ -3230,8 +3340,12 @@ pub fn write_spooled_presentation(
     if console {
         clean_report_value(&mut header, 0);
     }
-    let mut terminal = TerminalGroups::default();
+    let mut terminal = TerminalGroups {
+        retained: crate::resource::OwnedDocument::new(report.budget.clone()),
+        ..Default::default()
+    };
     let mut text = TextFindings::new();
+    text.groups.retained = crate::resource::OwnedDocument::new(report.budget.clone());
     for (index, category) in array(&header, "categoryResults").iter().enumerate() {
         let id = s(category, "categoryId");
         let mut rows = report.rows(index)?;

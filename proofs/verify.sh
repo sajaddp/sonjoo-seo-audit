@@ -8,7 +8,7 @@ lean --version
 lean --trust=0 -DwarningAsError=true --run AdaptiveMemory.lean "$verified/arithmetic.rs" \
     | tee "$verified/axioms.txt"
 
-for theorem in reserve_exact release_exact accepted_addition_fits admitted_release_exists \
+for theorem in reserve_exact reserve_pair_exact release_exact accepted_addition_fits admitted_release_exists \
     step_preserves target_effective_iff_drained execution_bound; do
     if ! grep -Fxq "'SonjooMemory.$theorem' depends on axioms: [propext, Classical.choice, Quot.sound]" "$verified/axioms.txt" \
         && ! grep -Fxq "'SonjooMemory.$theorem' does not depend on any axioms" "$verified/axioms.txt"; then

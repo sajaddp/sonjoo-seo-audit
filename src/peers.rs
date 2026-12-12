@@ -46,8 +46,14 @@ impl Matches {
     }
 }
 
-pub(crate) struct Finding<'a>(pub(crate) &'a Value, pub(crate) &'a Peers);
-struct Urls<'a>(&'a Value, &'a Peers);
+#[derive(Clone, Copy)]
+pub(crate) enum Lists<'a> {
+    Inline,
+    Live(&'a Peers),
+    Saved(&'a Connection, i64),
+}
+pub(crate) struct Finding<'a>(pub(crate) &'a Value, pub(crate) Lists<'a>);
+pub(crate) struct Urls<'a>(pub(crate) &'a Value, pub(crate) Lists<'a>);
 
 impl Serialize for Urls<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
@@ -55,21 +61,20 @@ impl Serialize for Urls<'_> {
             .as_u64()
             .ok_or_else(|| S::Error::custom("Missing URL count"))?;
         let mut seq = serializer.serialize_seq(None)?;
-        self.1
-            .visit_list(
-                self.0,
-                |url| {
-                    seq.serialize_element(url)
-                        .map_err(|e| anyhow!(e.to_string()))
-                },
-                expected,
-                None,
-            )
-            .map_err(S::Error::custom)?;
+        let emit = |url: &str| {
+            seq.serialize_element(url)
+                .map_err(|e| anyhow!(e.to_string()))
+        };
+        match self.1 {
+            Lists::Inline => Err(anyhow!("Unexpected URL reference")),
+            Lists::Live(peers) => peers.visit_list(self.0, emit, expected, None),
+            Lists::Saved(db, id) => visit_saved(db, id, self.0, expected, emit),
+        }
+        .map_err(S::Error::custom)?;
         seq.end()
     }
 }
-const LIST_FIELDS: [&str; 4] = [
+pub(crate) const LIST_FIELDS: [&str; 4] = [
     "sameTitleUrls",
     "sameDescriptionUrls",
     "duplicateUrls",
@@ -97,49 +102,55 @@ fn cohort(list: &Value) -> Result<String> {
     }
 }
 
-/// A saved audit and its evidence share one transaction. Per-URL detail
-/// has a fixed display window. Explicit full-row callers admit the result
-/// before expanding it, accounting for the simultaneous response copy.
-pub(crate) fn restore_lists(
+/// Stream a cohort in recording order while the caller holds its read snapshot.
+fn visit_saved(
+    db: &Connection,
+    audit: i64,
+    list: &Value,
+    expected: u64,
+    mut emit: impl FnMut(&str) -> Result<()>,
+) -> Result<()> {
+    let key = cohort(list)?;
+    let own = list["own"]
+        .as_str()
+        .context("Missing URL evidence identity")?;
+    let mut select=db.prepare_cached("SELECT url FROM audit_url_evidence WHERE audit_id=?1 AND cohort=?2 AND identity IS NOT ?3 ORDER BY ordinal LIMIT ?4")?;
+    let mut rows = select.query(params![audit, key, own, expected])?;
+    let mut count = 0;
+    while let Some(row) = rows.next()? {
+        emit(row.get_ref(0)?.as_str()?)?;
+        count += 1;
+    }
+    anyhow::ensure!(count == expected, "Saved URL evidence is incomplete");
+    Ok(())
+}
+
+pub(crate) fn preview_saved(
     db: &Connection,
     audit: i64,
     details: &mut Value,
-    limit: Option<usize>,
-    mut reserve: impl FnMut(usize) -> Result<()>,
+    limit: u64,
 ) -> Result<()> {
     for field in LIST_FIELDS {
         let list = &details[field];
         if list.get("_sonjooList").is_none() {
             continue;
         }
-        let key = cohort(list)?;
-        let own = list["own"]
-            .as_str()
-            .context("Missing URL evidence identity")?;
-        let count = usize::try_from(list["count"].as_u64().context("Missing URL count")?)?;
-        let expected = limit.unwrap_or(count).min(count);
-        if limit.is_none() {
-            let bytes:usize=db.prepare_cached("SELECT coalesce(sum(length(CAST(url AS BLOB))+64),0) FROM audit_url_evidence WHERE audit_id=?1 AND cohort=?2 AND identity IS NOT ?3")?
-                .query_row(params![audit,key,own],|row|row.get(0))?;
-            reserve(
-                bytes
-                    .checked_mul(3)
-                    .context("Evidence allocation overflow")?,
-            )?;
-        }
-        let mut select=db.prepare_cached("SELECT url FROM audit_url_evidence WHERE audit_id=?1 AND cohort=?2 AND identity IS NOT ?3 ORDER BY ordinal LIMIT ?4")?;
-        let mut rows = select.query(params![audit, key, own, expected])?;
+        let expected = list["count"]
+            .as_u64()
+            .context("Missing URL count")?
+            .min(limit);
         let mut urls = Vec::new();
-        while let Some(row) = rows.next()? {
-            urls.push(Value::String(row.get(0)?));
-        }
-        anyhow::ensure!(urls.len() == expected, "Saved URL evidence is incomplete");
+        visit_saved(db, audit, list, expected, |url| {
+            urls.push(Value::String(url.into()));
+            Ok(())
+        })?;
         details[field] = Value::Array(urls);
     }
     Ok(())
 }
 
-pub(crate) struct Details<'a>(pub(crate) &'a Value, pub(crate) &'a Peers);
+pub(crate) struct Details<'a>(pub(crate) &'a Value, pub(crate) Lists<'a>);
 impl Serialize for Details<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         let fields = self
@@ -159,6 +170,9 @@ impl Serialize for Details<'_> {
 }
 impl Serialize for Finding<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        if matches!(self.1, Lists::Inline) {
+            return self.0.serialize(serializer);
+        }
         let fields = self
             .0
             .as_object()

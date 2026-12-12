@@ -25,10 +25,10 @@ impl fmt::Display for ArchiveReadError {
 
 impl std::error::Error for ArchiveReadError {}
 
-/// A late URL or duplicate key delegates legacy normalization to the materialized
+/// A duplicate key or wrapped input delegates legacy normalization to the owned
 /// reader. No output has been written when such a layout is detected.
 pub(crate) fn write(reader: impl Read, out: &mut impl Write) -> Result<bool> {
-    let mut stage = Stage::new()?;
+    let mut stage = Stage::new(&crate::resource::MemoryBudget::reader())?;
     let mut scan = Scan {
         stage: &mut stage,
         overview: Overview::default(),
@@ -81,7 +81,7 @@ pub(crate) fn write_spooled(
     live: bool,
 ) -> Result<()> {
     let _lease = report.budget.acquire("HTML staging", 8 * 1024 * 1024)?;
-    let mut stage = Stage::new()?;
+    let mut stage = Stage::new(&report.budget)?;
     stage.peers = report.peers.clone();
     let mut overview = Overview::default();
     for index in 0..crate::reports::array(header, "categoryResults").len() {
@@ -100,6 +100,7 @@ pub(crate) fn write_spooled(
 }
 
 struct Stage {
+    lease: crate::resource::Reservation,
     extras: Option<crate::reports::download::ArchivedExtras>,
     peers: Option<std::sync::Arc<crate::peers::Peers>>,
     db: Connection,
@@ -111,7 +112,7 @@ struct Stage {
 }
 
 impl Stage {
-    fn new() -> Result<Self> {
+    fn new(budget: &crate::resource::MemoryBudget) -> Result<Self> {
         // An empty SQLite filename selects a private, file-backed database.
         let db = Connection::open("")?;
         db.execute_batch(
@@ -129,6 +130,7 @@ impl Stage {
              );",
         )?;
         Ok(Self {
+            lease: budget.acquire("HTML row", 0)?,
             db,
             extras: None,
             peers: None,
@@ -153,6 +155,7 @@ impl Stage {
             }
         });
         let input = raw.get().as_bytes();
+        self.lease.cover_json(input)?;
         self.compressed.clear();
         self.compressed
             .reserve(zstd::zstd_safe::compress_bound(input.len()));
@@ -287,10 +290,6 @@ impl<'de> Visitor<'de> for Input<'_, '_> {
                 }
                 (Part::Report, "url") => {
                     let url: Value = values.next_value()?;
-                    if url.is_string() && fields.contains_key("categoryResults") {
-                        self.scan.fallback = true;
-                        return Err(M::Error::custom("Audit URL follows its findings"));
-                    }
                     self.scan.url = url.as_str().map(str::to_owned);
                     fields.insert(key, url);
                 }
@@ -337,6 +336,10 @@ impl<'de> Visitor<'de> for Input<'_, '_> {
             while let Some(raw) = values.next_element::<Box<RawValue>>()? {
                 // Both passes decode the original lexemes, keeping float parsing
                 // identical to older reports read by serde_json's usual parser.
+                if let Err(error) = self.scan.stage.lease.cover_json(raw.get().as_bytes()) {
+                    self.scan.stage_error = Some(error);
+                    return Err(S::Error::custom("Could not reserve HTML evidence"));
+                }
                 let finding = serde_json::from_str(raw.get()).map_err(S::Error::custom)?;
                 self.scan.counts[index] += 1;
                 self.scan.coverage.record(&finding);

@@ -22,39 +22,92 @@ pub(crate) fn scratch() -> anyhow::Result<rusqlite::Connection> {
     Ok(db)
 }
 
+/// Independent runs, saved-report readers and exports can overlap. Charge
+/// fixed infrastructure once here and once in each run's local upper bound.
+/// Always lock the local ledger before this one, never in reverse order.
+static PROCESS_USED: Mutex<u64> = Mutex::new(FIXED_BYTES);
+
+/// Count JSON structure as well as payload. An array of tiny values or a map
+/// of short keys can cost much more than a multiplier on the encoded bytes.
+/// This is an allowance for Value slots, map entries, growth and copies.
+#[derive(Default)]
+pub(crate) struct JsonCost {
+    quoted: bool,
+    escaped: bool,
+    pub(crate) bytes: usize,
+}
+impl JsonCost {
+    pub(crate) fn add(&mut self, data: &[u8]) -> std::io::Result<()> {
+        let mut slots = 0usize;
+        for &b in data {
+            if self.escaped {
+                self.escaped = false;
+            } else if self.quoted && b == b'\\' {
+                self.escaped = true;
+            } else if b == b'"' {
+                self.quoted = !self.quoted;
+            } else if !self.quoted && matches!(b, b'{' | b'[' | b',' | b':') {
+                slots += 1;
+            }
+        }
+        self.bytes = data
+            .len()
+            .checked_mul(6)
+            .and_then(|n| n.checked_add(slots.checked_mul(192)?))
+            .and_then(|n| self.bytes.checked_add(n))
+            .ok_or_else(|| std::io::Error::other("resource-exhausted: JSON size overflow"))?;
+        Ok(())
+    }
+    pub(crate) fn estimate(data: &[u8]) -> std::io::Result<usize> {
+        let mut cost = Self::default();
+        cost.add(data)?;
+        Ok(cost.bytes)
+    }
+}
+
+/// Allow for raw text, transient copies and parsed nodes before invoking
+/// the DOM parser. Dense markup needs more room than equally long text.
+pub(crate) fn html_cost(html: &str) -> anyhow::Result<usize> {
+    let tags = html.as_bytes().iter().filter(|&&b| b == b'<').count();
+    html.len()
+        .checked_mul(8)
+        .and_then(|n| n.checked_add(tags.checked_mul(512)?))
+        .and_then(|n| n.checked_add(4096))
+        .ok_or_else(|| anyhow::anyhow!("resource-exhausted: HTML size overflow"))
+}
+
 /// Admission for APIs whose callers explicitly request an owned document.
 /// Charge in chunks to keep the ledger out of the per-token JSON hot path.
 pub(crate) struct OwnedDocument {
     budget: MemoryBudget,
-    consumed: usize,
+    cost: JsonCost,
     admitted: usize,
-    leases: Vec<Reservation>,
+    lease: Option<Reservation>,
 }
 impl OwnedDocument {
     pub(crate) fn new(budget: MemoryBudget) -> Self {
         Self {
             budget,
-            consumed: 0,
+            cost: JsonCost::default(),
             admitted: 0,
-            leases: Vec::new(),
+            lease: None,
         }
     }
-    fn charge(&mut self, n: usize) -> std::io::Result<()> {
-        const BLOCK: usize = 256 * 1024;
-        self.consumed = self
-            .consumed
-            .checked_add(n)
-            .ok_or_else(|| std::io::Error::other("Report size overflow"))?;
-        if self.consumed > self.admitted {
-            let bytes = (self.consumed - self.admitted).max(BLOCK);
-            let allowance = bytes
-                .checked_mul(6)
-                .ok_or_else(|| std::io::Error::other("Report size overflow"))?;
-            self.leases.push(
-                self.budget
-                    .acquire("owned report", allowance)
-                    .map_err(std::io::Error::other)?,
-            );
+    fn charge(&mut self, data: &[u8]) -> std::io::Result<()> {
+        self.cost.add(data)?;
+        if self.cost.bytes > self.admitted {
+            let bytes = (self.cost.bytes - self.admitted).max(256 * 1024);
+            if let Some(lease) = &mut self.lease {
+                lease
+                    .grow("owned report", bytes)
+                    .map_err(std::io::Error::other)?;
+            } else {
+                self.lease = Some(
+                    self.budget
+                        .acquire("owned report", bytes)
+                        .map_err(std::io::Error::other)?,
+                );
+            }
             self.admitted += bytes;
         }
         Ok(())
@@ -67,7 +120,7 @@ impl OwnedDocument {
         impl std::io::Read for Input<'_> {
             fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
                 let n = self.0.read(out)?;
-                self.1.charge(n)?;
+                self.1.charge(&out[..n])?;
                 Ok(n)
             }
         }
@@ -76,9 +129,15 @@ impl OwnedDocument {
         )))?)
     }
 }
+impl Default for OwnedDocument {
+    fn default() -> Self {
+        Self::new(MemoryBudget::reader())
+    }
+}
+
 impl std::io::Write for OwnedDocument {
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
-        self.charge(data.len())?;
+        self.charge(data)?;
         Ok(data.len())
     }
     fn flush(&mut self) -> std::io::Result<()> {
@@ -132,9 +191,40 @@ pub(crate) struct Reservation {
     bytes: u64,
 }
 
+impl Reservation {
+    /// Sequential scans reuse the peak charge for one decoded record. The
+    /// visitor must own a separate reservation for anything it retains.
+    pub(crate) fn cover_json(&mut self, data: &[u8]) -> anyhow::Result<()> {
+        let bytes = u64::try_from(JsonCost::estimate(data)?)?;
+        if bytes > self.bytes {
+            self.grow("JSON record", usize::try_from(bytes - self.bytes)?)?;
+        }
+        Ok(())
+    }
+
+    /// Extend the same lifetime without releasing and reacquiring live bytes.
+    pub(crate) fn grow(&mut self, phase: &str, bytes: usize) -> anyhow::Result<()> {
+        self.budget.refresh();
+        let bytes = u64::try_from(bytes)?;
+        let total = self
+            .bytes
+            .checked_add(bytes)
+            .ok_or_else(|| anyhow::anyhow!("resource-exhausted: {phase} size overflow"))?;
+        anyhow::ensure!(
+            self.budget.admit(bytes).is_some(),
+            "resource-exhausted: {phase} needs {bytes} additional bytes"
+        );
+        self.bytes = total;
+        Ok(())
+    }
+}
+
 impl Drop for Reservation {
     fn drop(&mut self) {
         let mut ledger = self.budget.ledger.lock().unwrap();
+        let mut process = PROCESS_USED.lock().unwrap();
+        *process = arithmetic::release(*process, FIXED_BYTES, self.bytes)
+            .expect("a live reservation belongs to the process");
         ledger.used = arithmetic::release(ledger.used, FIXED_BYTES, self.bytes)
             .expect("a live reservation belongs to its ledger");
     }
@@ -150,6 +240,10 @@ pub(crate) struct MemoryBudget {
 }
 
 impl MemoryBudget {
+    pub(crate) fn reader() -> Self {
+        Self::new(false, MAX_BYTES).expect("valid report budget")
+    }
+
     pub(crate) fn new(rendered: bool, ceiling: u64) -> anyhow::Result<Self> {
         anyhow::ensure!(
             (MIN_BYTES..=MAX_BYTES).contains(&ceiling),
@@ -182,8 +276,8 @@ impl MemoryBudget {
 
     #[cfg(any(target_os = "linux", test))]
     fn observe_headroom(&self, headroom: u64) {
-        self.ledger.lock().unwrap().target =
-            self.ceiling.min(headroom.saturating_sub(HEADROOM_MARGIN));
+        let mut ledger = self.ledger.lock().unwrap();
+        ledger.target = self.ceiling.min(headroom.saturating_sub(HEADROOM_MARGIN));
     }
 
     pub(crate) fn refresh(&self) {
@@ -208,9 +302,18 @@ impl MemoryBudget {
         self.try_reserve(self.worker_bytes)
     }
 
-    fn try_reserve(&self, bytes: u64) -> Option<Reservation> {
+    fn admit(&self, bytes: u64) -> Option<()> {
         let mut ledger = self.ledger.lock().unwrap();
-        ledger.used = arithmetic::reserve(ledger.used, ledger.target, bytes)?;
+        let mut process = PROCESS_USED.lock().unwrap();
+        let (local, shared) =
+            arithmetic::reserve_pair(ledger.used, ledger.target, *process, MAX_BYTES, bytes)?;
+        ledger.used = local;
+        *process = shared;
+        Some(())
+    }
+
+    fn try_reserve(&self, bytes: u64) -> Option<Reservation> {
+        self.admit(bytes)?;
         Some(Reservation {
             budget: self.clone(),
             bytes,
@@ -222,15 +325,18 @@ impl MemoryBudget {
         let bytes = u64::try_from(bytes)?;
         self.try_reserve(bytes).ok_or_else(|| {
             let state = self.ledger.lock().unwrap();
-            anyhow::anyhow!("resource-exhausted: {phase} needs {bytes} bytes, {} reserved, {} effective, {} requested",
-                state.used, arithmetic::effective(state.used, state.target), state.target)
+            anyhow::anyhow!("resource-exhausted: {phase} needs {bytes} bytes, {} reserved, {} effective, {} requested, {} process-wide",
+                state.used, arithmetic::effective(state.used, state.target), state.target, *PROCESS_USED.lock().unwrap())
         })
     }
 
     pub(crate) fn available(&self) -> usize {
         self.refresh();
         let state = self.ledger.lock().unwrap();
-        state.target.saturating_sub(state.used) as usize
+        state
+            .target
+            .saturating_sub(state.used)
+            .min(MAX_BYTES.saturating_sub(*PROCESS_USED.lock().unwrap())) as usize
     }
 
     pub(crate) fn exhausted(&self) -> anyhow::Error {
@@ -405,13 +511,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn structural_charge_survives_split_escapes_and_counts_dense_arrays() {
+        let input = br#"["a\",{}",[0,1,2]]"#;
+        let mut cost = JsonCost::default();
+        for b in input.chunks(1) {
+            cost.add(b).unwrap();
+        }
+        assert_eq!(cost.bytes, JsonCost::estimate(input).unwrap());
+        assert_eq!(cost.bytes, 6 * input.len() + 5 * 192);
+    }
+
+    #[test]
     fn admission_stops_at_target_and_cannot_overflow() {
         let admission = MemoryBudget::new(true, MAX_BYTES).unwrap();
         admission.observe_headroom(FIXED_BYTES + 2 * admission.worker_bytes + HEADROOM_MARGIN);
-        let first = admission.reserve().unwrap();
+        let mut first = admission.reserve().unwrap();
         let second = admission.reserve().unwrap();
         assert!(admission.reserve().is_none());
+        let before = admission.ledger.lock().unwrap().used;
+        assert!(first.grow("overflow", usize::MAX).is_err());
+        assert_eq!(admission.ledger.lock().unwrap().used, before);
         assert_eq!(arithmetic::reserve(1, MAX_BYTES, u64::MAX), None);
+        assert_eq!(
+            arithmetic::reserve_pair(0, 8, MAX_BYTES, MAX_BYTES, 1),
+            None
+        );
+        assert_eq!(
+            arithmetic::reserve_pair(1, 3, MAX_BYTES - 2, MAX_BYTES, 2),
+            Some((3, MAX_BYTES))
+        );
         drop(first);
         assert!(admission.reserve().is_some());
         drop(second);

@@ -65,9 +65,11 @@ fn archived_aggregate_reuses_legacy_summary_unchanged() {
 }
 
 #[test]
-fn legacy_late_url_and_duplicate_keys_fall_back_before_writing() {
-    for raw in [
+fn late_url_streams_and_ambiguous_archives_fall_back_before_writing() {
+    check_output(
         r#"{"categoryResults":[{"categoryId":"core","results":[{}]}],"url":"https://example.test/"}"#,
+    );
+    for raw in [
         r#"{"url":"https://one.test/","url":"https://two.test/","categoryResults":[]}"#,
         r#"{"result":{"url":"https://example.test/","categoryResults":[]}}"#,
         r#"{}"#,
