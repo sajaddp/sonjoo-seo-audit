@@ -663,6 +663,63 @@ fn reduced_memory_budget_limits_workers_without_dropping_pages() {
 }
 
 #[test]
+fn failed_audit_transaction_does_not_publish_a_report() {
+    let site = Server::new(|request| match request.path.as_str() {
+        "/" => Response::new(200, "<title>Audit fixture</title><p>Observed content.</p>")
+            .header("Content-Type", "text/html"),
+        _ => Response::new(404, ""),
+    });
+    let directory = tempfile::tempdir().unwrap();
+    let db = directory.path().join("audits.db");
+    sonjoo::storage::Store::at(db.clone()).unwrap();
+    let connection = rusqlite::Connection::open(db).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TRIGGER reject_finding
+             BEFORE INSERT ON audit_results
+             BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END;",
+        )
+        .unwrap();
+    let report = directory.path().join("audit.json.gz");
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_sonjoo"))
+        .current_dir(directory.path())
+        .env("SONJOO_HOME", directory.path())
+        .args([
+            "audit",
+            &site.url("/"),
+            "--crawl",
+            "--max-pages",
+            "1",
+            "--categories",
+            "core",
+            "--no-render",
+            "--format",
+            "json.gz",
+            "--save",
+            "--output",
+        ])
+        .arg(&report)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success(), "{stderr}");
+    assert!(stderr.contains("fixture write failure"), "{stderr}");
+    assert!(!report.exists());
+    for sql in [
+        "SELECT count(*) FROM audits",
+        "SELECT count(*) FROM audit_results",
+        "SELECT count(*) FROM native_audit_payloads",
+    ] {
+        assert_eq!(
+            connection
+                .query_row(sql, [], |row| row.get::<_, u64>(0))
+                .unwrap(),
+            0
+        );
+    }
+}
+
+#[test]
 fn long_paused_host_does_not_hold_global_slot_and_cancel_is_responsive() {
     let busy = Server::new(|_| Response::new(429, "").header("Retry-After", "60"));
     let okay = Server::new(|_| Response::new(200, "OK"));

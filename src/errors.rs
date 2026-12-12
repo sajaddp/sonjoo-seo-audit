@@ -11,6 +11,7 @@ pub fn hint(code: &str) -> Option<&'static str> {
 "config"=>"Check the --config path, or drop the flag to search for sonjoo.toml.",
 "rate-limited"=>"Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out.",
 "resource-exhausted"=>"Free available memory or increase crawler.memory_budget_bytes. Resume the crawl if it has a journal.",
+"save-failed"=>"Run `sonjoo self doctor` to check the audit data directory.",
 "crawl-too-slow"=>"The site's Crawl-delay makes this crawl longer than allowed. Crawl fewer pages, raise the duration limit, or skip the Crawl-delay.",
 "private-address"=>"The address is loopback, private or link-local. From the CLI, dashboard or desktop app, a local or intranet site and the private hosts its start page redirects to are audited; other private hosts its pages point to are refused. Over MCP, every private host the run needs must be allowed: `sonjoo mcp --allow-private`, or one `--allow-host <host:port>` per host.",
 "playwright-missing"=>"Run `npx playwright install chromium`, or audit without --cwv to skip the browser render.",
@@ -44,6 +45,7 @@ pub fn agent_error(code: &str) -> Value {
         "render-unavailable" | "playwright-missing" => {
             ("render-unavailable", "Browser rendering is unavailable.")
         }
+        "save-failed" => ("save-failed", "The audit report could not be saved."),
         "run-not-completed" => ("run-not-completed", "The run has no completed report."),
         "run-not-found" => ("run-not-found", "The run was not found."),
         "run-result-expired" => ("run-result-expired", "The unsaved report has expired."),
@@ -69,7 +71,7 @@ pub fn typed(code: &str, message: &str, explicit_hint: Option<&str>) -> Value {
     value
 }
 pub fn classify_message(message: &str) -> Value {
-    const CODES: [&str; 20] = [
+    const CODES: [&str; 21] = [
         "dns",
         "unreachable",
         "tls",
@@ -83,6 +85,7 @@ pub fn classify_message(message: &str) -> Value {
         "private-address",
         "rate-limited",
         "resource-exhausted",
+        "save-failed",
         "crawl-too-slow",
         "busy",
         "run-not-found",

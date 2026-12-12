@@ -574,7 +574,7 @@ impl Service {
                     SummaryVersion::V3 => v3.clone(),
                 };
                 response["auditId"] = s["auditId"].clone();
-                response["saveFailed"] = s.get("saveError").is_some().into();
+                response["saveFailed"] = false.into();
             }
             if let Some(error) = &run.failure {
                 response["error"] = crate::errors::agent_error(string(error, "code"));
@@ -590,9 +590,6 @@ impl Service {
         }
         if let Some(summary) = &run.summary {
             out["summary"] = summary.clone();
-            if let Some(error) = s.get("saveError") {
-                out["summary"]["saveError"] = error.clone();
-            }
         }
         if let Some(error) = &run.failure {
             out["error"] = error.clone();
@@ -867,18 +864,30 @@ impl Service {
                     } else {
                         match result {
                             Ok(Ok((result, mut summary, agent_summaries))) => {
-                                if opts.save {
-                                    match result.save(&service.store, &config) {
-                                        Ok(id) => run.state["auditId"] = json!(id),
-                                        Err(e) => run.state["saveError"] = json!(e.to_string()),
+                                let saved = if opts.save {
+                                    result.save(&service.store, &config).map(Some)
+                                } else {
+                                    Ok(None)
+                                };
+                                match saved {
+                                    Ok(id) => {
+                                        run.state["status"] = json!("complete");
+                                        run.state["auditId"] = json!(id);
+                                        summary["auditId"] = run.state["auditId"].clone();
+                                        run.summary = Some(summary);
+                                        run.agent_summaries = Some(agent_summaries);
+                                        if id.is_none() {
+                                            run.retained_result = Some(Arc::new(result));
+                                        }
                                     }
-                                }
-                                run.state["status"] = json!("complete");
-                                summary["auditId"] = run.state["auditId"].clone();
-                                run.summary = Some(summary);
-                                run.agent_summaries = Some(agent_summaries);
-                                if run.state["auditId"].is_null() {
-                                    run.retained_result = Some(Arc::new(result));
+                                    Err(error) => {
+                                        run.state["status"] = json!("error");
+                                        run.failure = Some(crate::errors::typed(
+                                            "save-failed",
+                                            &format!("Could not save the audit report: {error}"),
+                                            None,
+                                        ));
+                                    }
                                 }
                             }
                             Ok(Err(error)) => {

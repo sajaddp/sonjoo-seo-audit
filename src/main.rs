@@ -462,7 +462,13 @@ fn write_json_stdout(write_json: impl FnOnce(&mut dyn Write) -> Result<()>) -> R
         .unwrap_or_else(|error| panic!("failed printing to stdout: {error}"));
     Ok(())
 }
-fn persist(result: &Value, config: &Value, no_save: bool, explicit_save: bool, console: bool) {
+fn persist(
+    result: &Value,
+    config: &Value,
+    no_save: bool,
+    explicit_save: bool,
+    console: bool,
+) -> Result<()> {
     persist_audit(
         result,
         config,
@@ -470,7 +476,7 @@ fn persist(result: &Value, config: &Value, no_save: bool, explicit_save: bool, c
         explicit_save,
         console,
         |store, project| store.save_with(result, "cli", Some(project), Some(config)),
-    );
+    )
 }
 
 fn persist_audit(
@@ -480,32 +486,32 @@ fn persist_audit(
     explicit_save: bool,
     console: bool,
     save: impl FnOnce(Store, &str) -> Result<String>,
-) {
+) -> Result<()> {
     if no_save || (!explicit_save && config["output"]["save"] == false) {
-        return;
+        return Ok(());
     }
     let project = config["project"]["name"]
         .as_str()
         .filter(|s| !s.is_empty())
         .unwrap_or("default");
-    match Store::open().and_then(|store| save(store, project)) {
-        Ok(id) if console => {
-            let domain = url::Url::parse(header["url"].as_str().unwrap_or(""))
-                .ok()
-                .and_then(|u| u.host_str().map(str::to_owned))
-                .unwrap_or_default();
-            println!("  Saved as {id} — compare with: sonjoo compare {domain}");
-        }
-        Ok(_) => {}
-        Err(e) => {
-            eprintln!(
-                "  Could not store this audit in {}: {e}",
+    let id = Store::open()
+        .and_then(|store| save(store, project))
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "save-failed: Could not store the audit in {}: {error:#}",
                 storage::home().join("audits.db").display()
-            );
-            eprintln!("  The report below is complete. Run `sonjoo self doctor` to check the data directory.");
-        }
+            )
+        })?;
+    if console {
+        let domain = url::Url::parse(header["url"].as_str().unwrap_or(""))
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .unwrap_or_default();
+        println!("  Saved as {id} — compare with: sonjoo compare {domain}");
     }
+    Ok(())
 }
+
 fn write_audit_json_output(
     output: Option<&Path>,
     new_file: bool,
@@ -781,7 +787,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     |store, project| {
                         store.save_spooled_with(&report, "cli", Some(project), Some(&config))
                     },
-                );
+                )?;
                 write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
                     reports::write_spooled_audit(&report, writer)
                 })?;
@@ -821,7 +827,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     started.elapsed().as_secs_f64()
                 );
             }
-            persist(&result, &config, a.no_save, a.save, format == "console");
+            persist(&result, &config, a.no_save, a.save, format == "console")?;
             let writes_to_file = output.is_some();
             let completed = result["completionState"]
                 .as_str()
@@ -1053,7 +1059,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 |store, project| {
                     store.save_spooled_with(&report, "cli", Some(project), Some(&config))
                 },
-            );
+            )?;
             if let Some(o) = report.header.as_object_mut() {
                 o.remove("completionState");
             }

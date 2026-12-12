@@ -2601,8 +2601,8 @@ fn launch_run(
                             }
                         }
                         Err(e) => {
-                            session.state["status"] = json!("complete");
-                            session.state["error"] = json!({"code":"save-failed","message":format!("Audit completed but saving failed: {e}")});
+                            session.state["status"] = json!("error");
+                            session.state["error"] = json!({"code":"save-failed","message":format!("Could not save the audit report: {e}")});
                             record_failure(
                                 "failed",
                                 "The scheduled audit ran, but its report could not be saved.",
