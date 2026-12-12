@@ -1026,7 +1026,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
         .to_owned();
     if desc.is_empty() {
         out.push(fail("content-duplicate-description","Page has no meta description",json!({"description":Value::Null,"url":ctx.url.as_str(),"impact":"Missing meta description reduces control over how the page appears in search results","recommendation":"Add a unique, compelling meta description between 120-160 characters"})))
-    } else if ctx.site_pages.is_empty() {
+    } else if ctx.peer_count() == 0 {
         out.push(not_measured(
             "content-duplicate-description",
             "Description uniqueness needs other pages to compare against - run with --crawl",
@@ -1081,7 +1081,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             ));
         }
     }
-    if ctx.site_pages.is_empty() {
+    if ctx.peer_count() == 0 {
         for(id,msg)in [("content-duplicate-exact","Duplicate content detection needs other pages to compare against - run with --crawl"),("content-duplicate-near","Near-duplicate detection needs other pages to compare against - run with --crawl"),("content-duplicate-h1","Cross-page H1 comparison needs the crawl page inventory - run with --crawl to build it")]{out.push(not_measured(id,msg,Value::Null,"needs-crawl"));}
     } else {
         let nfc = ComposingNormalizerBorrowed::new_nfc();
@@ -1137,7 +1137,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             let urls = other_pages(ctx, "content-duplicate-h1", &nfc.normalize(&h1), |p| {
                 nfc.normalize(&p.text("h1")).into_owned()
             });
-            let mut d = json!({"url":ctx.url.as_str(),"h1":h1,"pagesCrawled":ctx.site_pages.len()});
+            let mut d = json!({"url":ctx.url.as_str(),"h1":h1,"pagesCrawled":ctx.peer_count()});
             if !urls.is_empty() {
                 d["duplicateCount"] = json!(urls.len());
                 d["duplicateUrls"] = json!(urls.iter().take(10).collect::<Vec<_>>());
@@ -1222,7 +1222,8 @@ fn near(ctx: &Context) -> Value {
         .min(fail_above);
     let own_key = ctx.normalize_site_url(ctx.url.as_str());
     let fallback;
-    let own = match ctx.normalized_crawl_record(&own_key) {
+    let own_row = ctx.normalized_crawl_record(&own_key);
+    let own = match own_row.as_ref() {
         Some(record) => record,
         None => {
             fallback = json!({"url":ctx.url,"html":ctx.html,"statusCode":ctx.status});
@@ -1259,12 +1260,11 @@ fn near(ctx: &Context) -> Value {
     }
     let build = || {
         let pages = ctx
-            .site_pages
-            .iter()
+            .peer_rows()
             .filter(|p| crate::config::page_eligibility(ctx, p, id).is_none())
             .filter_map(|p| {
                 let url = p["url"].as_str()?;
-                let shingles = shingles(p);
+                let shingles = shingles(&p);
                 (shingles.len() >= 5).then(|| near_duplicates::ShingledPage {
                     url: ctx.normalize_site_url(url),
                     shingles,
@@ -1366,7 +1366,7 @@ fn page_kind(ctx: &Context) -> &'static str {
     }
 }
 fn thin_site(ctx: &Context) -> Value {
-    if ctx.site_pages.len() < 4 {
+    if ctx.peer_count() < 4 {
         return not_measured(
             "content-thin-vs-site",
             "Comparing length with the rest of the site needs a crawl of at least four pages",
@@ -1401,14 +1401,14 @@ fn thin_site(ctx: &Context) -> Value {
             .entry("content-length-cohorts".into())
             .or_insert_with(|| {
                 let mut cohorts: HashMap<_, Vec<usize>> = HashMap::new();
-                for p in ctx.site_pages.iter() {
+                for p in ctx.peer_rows() {
                     if p["statusCode"]
                         .as_u64()
                         .is_some_and(|status| !(200..300).contains(&status))
                     {
                         continue;
                     }
-                    let Some(html) = ctx.peer_html(p).filter(|html| !html.is_empty()) else {
+                    let Some(html) = ctx.peer_html(&p).filter(|html| !html.is_empty()) else {
                         continue;
                     };
                     let page =
@@ -1492,7 +1492,7 @@ fn suffix(title: &str) -> Option<String> {
     }
 }
 fn title_pattern(ctx: &Context) -> Value {
-    if ctx.site_pages.len() < 4 {
+    if ctx.peer_count() < 4 {
         return not_measured(
             "content-title-pattern",
             "A title template needs a crawl of at least four titled pages",
@@ -1502,15 +1502,14 @@ fn title_pattern(ctx: &Context) -> Value {
     }
     let pattern = ctx.crawl_result("content-title-pattern-inventory", || {
         let titles = ctx
-            .site_pages
-            .iter()
-            .filter_map(|page| page["title"].as_str())
+            .peer_rows()
+            .filter_map(|page| page["title"].as_str().map(str::to_owned))
             .filter(|title| !title.is_empty());
         let mut total = 0;
         let mut counts = HashMap::<String, usize>::new();
         for title in titles {
             total += 1;
-            if let Some(suffix) = suffix(title) {
+            if let Some(suffix) = suffix(&title) {
                 *counts.entry(suffix).or_default() += 1;
             }
         }

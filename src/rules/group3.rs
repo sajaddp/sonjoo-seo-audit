@@ -2027,7 +2027,7 @@ pub(crate) struct InboundGraph {
 
 impl InboundGraph {
     pub(crate) fn shared(c: &Context) -> Option<Arc<Self>> {
-        if c.site_pages.is_empty() {
+        if c.peer_count() == 0 {
             return None;
         }
         Some(
@@ -2048,7 +2048,7 @@ impl InboundGraph {
 
     pub(crate) fn new(c: &Context) -> Self {
         let mut edges = HashMap::<String, Vec<Value>>::new();
-        let first = &c.site_pages[0];
+        let first = &c.peer_at(0).unwrap_or_default();
         let entry = first
             .get("linkedGraphEntry")
             .unwrap_or(&first["url"])
@@ -2056,16 +2056,13 @@ impl InboundGraph {
             .map(|url| c.normalize_site_url(url))
             .unwrap_or_default();
         let audited = c
-            .site_pages
-            .iter()
-            .filter_map(|page| page["url"].as_str())
-            .chain(std::iter::once(c.url.as_str()))
-            .map(|url| c.normalize_site_url(url))
+            .peer_rows()
+            .filter_map(|page| page["url"].as_str().map(|url| c.normalize_site_url(url)))
+            .chain(std::iter::once(c.normalize_site_url(c.url.as_str())))
             .collect::<HashSet<_>>();
         let mut adjacency: HashMap<String, Vec<String>> = HashMap::new();
         let redirects: HashMap<_, _> = c
-            .site_pages
-            .iter()
+            .peer_rows()
             .filter_map(|page| {
                 if page["redirectPolicyBlocked"] == true || page["statusCode"] == 0 {
                     return None;
@@ -2080,7 +2077,7 @@ impl InboundGraph {
             })
             .collect();
         let canonical_selector = Selector::parse("link[rel=canonical]").unwrap();
-        for p in c.site_pages.iter() {
+        for p in c.peer_rows() {
             let from = p["url"].as_str().unwrap_or("");
             let Ok(requested) = Url::parse(from) else {
                 continue;
@@ -2098,7 +2095,7 @@ impl InboundGraph {
             if base.origin() != requested.origin() && from != entry {
                 continue;
             }
-            let doc = scraper::Html::parse_document(&c.peer_html(p).unwrap_or_default());
+            let doc = scraper::Html::parse_document(&c.peer_html(&p).unwrap_or_default());
             let canonical = doc
                 .select(&canonical_selector)
                 .next()
@@ -2257,7 +2254,7 @@ fn inbound(c: &Context) -> Vec<Value> {
     };
     let current = c.normalize_site_url(c.url.as_str());
     let entry = graph.entry.as_str();
-    let count = c.site_pages.len();
+    let count = c.peer_count();
     let edges = graph
         .edges
         .get(&current)
@@ -2285,7 +2282,7 @@ fn inbound(c: &Context) -> Vec<Value> {
         pass(rule, "Crawl entry point - pages inside the crawl are not expected to link back to where it started", details)
     } else if count < 2 {
         not_measured(rule, "Only one page was crawled, which is too few to measure inbound linking", details, "")
-    } else if from.is_empty() && c.site_pages.first().is_some_and(|page| {
+    } else if from.is_empty() && c.peer_at(0).as_ref().is_some_and(|page| {
         page["linkedGraphIncomplete"] == true && page["linkedGraphEntry"].is_string()
     }) {
         not_measured(rule, "No inbound links were observed in the incomplete crawl", details, "could-not-verify")

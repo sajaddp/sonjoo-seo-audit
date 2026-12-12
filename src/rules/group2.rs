@@ -221,7 +221,7 @@ fn first_match(patterns: &Value, text: &str) -> Option<String> {
 
 fn own_eligibility(ctx: &Context, rule_id: &str) -> Option<String> {
     let page = ctx.exact_crawl_record()?;
-    crate::config::page_eligibility(ctx, page, rule_id)
+    crate::config::page_eligibility(ctx, &page, rule_id)
 }
 
 // A crawl retains at most forty distinct identity nodes per page, as the reference does.

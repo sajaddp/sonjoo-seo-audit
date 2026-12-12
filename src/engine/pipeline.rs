@@ -526,6 +526,7 @@ pub(super) struct DiskPages {
 
 struct PeerInventory {
     rows: Arc<Vec<Value>>,
+    peers: Arc<crate::peers::Peers>,
     links: Arc<CrawlLinksCache>,
     bodies: Arc<CrawlBodies>,
 }
@@ -568,6 +569,7 @@ impl DiskPages {
         }
         if let Some(site) = &self.site {
             page.site_pages = Arc::clone(&site.rows);
+            page.peers = Some(Arc::clone(&site.peers));
             page.crawl_links = Some(Arc::clone(&site.links));
             page.crawl_bodies = Some(Arc::clone(&site.bodies));
             page.crawl_body_ordinal = Some(ordinal);
@@ -649,13 +651,22 @@ impl AnalysisPages {
         }
     }
 
-    pub(super) fn attach_site(&mut self, rows: Vec<Value>) {
+    pub(super) fn attach_site(&mut self, peers: crate::peers::Peers) {
+        let peers = Arc::new(peers);
+        let rows = Arc::new(Vec::new());
+        let links = Arc::new(CrawlLinksCache::new(&rows));
         match self {
-            Self::Memory(pages) => super::runtime::attach_site_pages(pages, rows),
+            Self::Memory(pages) => {
+                for p in pages {
+                    p.site_pages = rows.clone();
+                    p.crawl_links = Some(links.clone());
+                    p.peers = Some(peers.clone());
+                }
+            }
             Self::Disk(pages) => {
-                let rows = Arc::new(rows);
                 pages.site = Some(PeerInventory {
-                    links: Arc::new(CrawlLinksCache::new(&rows)),
+                    links,
+                    peers,
                     bodies: Arc::new(CrawlBodies::new(pages.spool.body_source())),
                     rows,
                 });

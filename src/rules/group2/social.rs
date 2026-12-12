@@ -447,7 +447,7 @@ fn profiles(ctx: &Context) -> Value {
 }
 fn duplicate_og(ctx: &Context) -> Value {
     let id = "social-duplicate-og";
-    if ctx.site_pages.is_empty() {
+    if ctx.peer_count() == 0 {
         return not_measured(
             id,
             "Needs other pages to compare against - run with --crawl",
@@ -475,12 +475,12 @@ fn duplicate_og(ctx: &Context) -> Value {
     }
     let mut same_title = vec![];
     let mut same_desc = vec![];
-    for page in ctx.site_pages.iter() {
+    for page in ctx.peer_rows() {
         let url = page["url"].as_str().unwrap_or("");
-        if url == ctx.url.as_str() || crate::config::page_eligibility(ctx, page, id).is_some() {
+        if url == ctx.url.as_str() || crate::config::page_eligibility(ctx, &page, id).is_some() {
             continue;
         }
-        let p = Context::from_html(url, &ctx.peer_html(page).unwrap_or_default());
+        let p = Context::from_html(url, &ctx.peer_html(&page).unwrap_or_default());
         if !title.is_empty()
             && og(&p, "og:title").is_some_and(|v| normalize(&v.0) == normalize(&title))
         {

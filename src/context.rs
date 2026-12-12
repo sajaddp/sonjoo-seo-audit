@@ -453,6 +453,7 @@ pub struct Context {
     pub sitemap_urls: Arc<Vec<String>>,
     pub redirect_chain: Vec<Value>,
     /// Shared immutable crawl records; all pages in a run reference one allocation.
+    pub(crate) peers: Option<Arc<crate::peers::Peers>>,
     pub site_pages: Arc<Vec<Value>>,
     pub(crate) crawl_links: Option<Arc<crate::rules::group1::CrawlLinksCache>>,
     pub(crate) crawl_bodies: Option<Arc<CrawlBodies>>,
@@ -574,6 +575,7 @@ impl Context {
             sitemap_urls: Arc::new(vec![]),
             redirect_chain: p.redirect_chain,
             site_pages: Arc::new(vec![]),
+            peers: None,
             crawl_links: None,
             crawl_bodies: None,
             crawl_body_ordinal: None,
@@ -770,39 +772,11 @@ impl Context {
         crate::url_filter::UrlFilter::normalize_with_options(url, &self.url_filter_options)
     }
 
-    pub(crate) fn exact_crawl_record(&self) -> Option<&Value> {
-        let url = self.url.as_str();
-        if let Some(cache) = self
-            .crawl_links
-            .as_ref()
-            .filter(|cache| cache.matches(self))
-        {
-            return cache
-                .exact_records(self)
-                .get(url)
-                .and_then(|&index| self.site_pages.get(index));
-        }
-        self.site_pages
-            .iter()
-            .find(|page| page["url"].as_str() == Some(url))
+    pub(crate) fn exact_crawl_record(&self) -> Option<Value> {
+        self.lookup_peer(crate::peers::Identity::Exact, self.url.as_str())
     }
-
-    pub(crate) fn normalized_crawl_record(&self, key: &str) -> Option<&Value> {
-        if let Some(records) = self
-            .crawl_links
-            .as_ref()
-            .filter(|cache| cache.matches(self))
-            .and_then(|cache| cache.normalized_records(self))
-        {
-            return records
-                .get(key)
-                .and_then(|&index| self.site_pages.get(index));
-        }
-        self.site_pages.iter().find(|page| {
-            page["url"]
-                .as_str()
-                .is_some_and(|url| self.normalize_site_url(url) == key)
-        })
+    pub(crate) fn normalized_crawl_record(&self, key: &str) -> Option<Value> {
+        self.lookup_peer(crate::peers::Identity::Normalized, key)
     }
 
     pub(crate) fn tls_peer(&self) -> Option<TlsObservation> {

@@ -1206,7 +1206,7 @@ fn nap(ctx: &Context) -> Value {
 
 fn nap_site(ctx: &Context) -> Value {
     let id = "eeat-nap-consistency";
-    if ctx.site_pages.len() < 2 {
+    if ctx.peer_count() < 2 {
         return not_measured(
             id,
             "Schema identity across pages needs a crawl of at least two pages — run with --crawl",
@@ -1215,10 +1215,10 @@ fn nap_site(ctx: &Context) -> Value {
         );
     }
     let mut all = vec![];
-    for p in ctx.site_pages.iter() {
+    for p in ctx.peer_rows() {
         all.extend(summary_items(&Context::from_html(
             p["url"].as_str().unwrap_or(ctx.url.as_str()),
-            &ctx.peer_html(p).unwrap_or_default(),
+            &ctx.peer_html(&p).unwrap_or_default(),
         )))
     }
     if all.is_empty() {

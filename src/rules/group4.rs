@@ -601,13 +601,11 @@ fn localized_document_identity(mut url: url::Url) -> String {
         })
         .into_owned()
 }
-fn crawled_alternate<'a>(c: &'a Context, target: &url::Url) -> Option<&'a Value> {
-    c.site_pages.iter().find(|page| {
-        page["url"]
-            .as_str()
-            .and_then(|url| url::Url::parse(url).ok())
-            .is_some_and(|url| same_document(&url, target))
-    })
+fn crawled_alternate(c: &Context, target: &url::Url) -> Option<Value> {
+    c.lookup_peer(
+        crate::peers::Identity::Document,
+        &crate::peers::document(target.as_str()),
+    )
 }
 
 fn return_links(
@@ -662,7 +660,8 @@ fn return_links(
         {
             continue;
         }
-        let peer = crawled_alternate(c, &target);
+        let peer_row = crawled_alternate(c, &target);
+        let peer = peer_row.as_ref();
         let document = peer
             .filter(|p| {
                 p["statusCode"]
@@ -1004,9 +1003,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                     .and_then(|hop| hop["statusCode"].as_u64())
                     .or(Some(u64::from(c.status)))
             } else {
-                c.site_pages
-                    .iter()
-                    .find(|p| p["url"].as_str() == Some(u.as_str()))
+                c.lookup_peer(crate::peers::Identity::Exact, u.as_str())
                     .filter(|page| page["blocked"] != true && page["error"].is_null())
                     .and_then(|page| {
                         page["redirectChain"][0]["statusCode"]
@@ -1225,7 +1222,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
     let id = "i18n-hreflang-multiple-methods";
     out.push(match(count>0,header_hreflang){(false,false)=>pass(id,"No hreflang declarations found",json!({"htmlHreflang":false,"headerHreflang":false})),(true,false)=>pass(id,"Hreflang declared via HTML link tags only (consistent method)",json!({"htmlHreflang":true,"headerHreflang":false,"method":"html","htmlCount":count})),(false,true)=>pass(id,"Hreflang declared via HTTP Link header only (consistent method)",json!({"htmlHreflang":false,"headerHreflang":true,"method":"header"})),(true,true)=>warn(id,"Hreflang declared via both HTML link tags and HTTP Link header (risk of inconsistency)",json!({"htmlHreflang":true,"headerHreflang":true,"htmlCount":count,"linkHeader":header,"recommendation":"Use a single method for hreflang declaration to avoid conflicting annotations"}))});
     let id = "i18n-hreflang-incoming-invalid";
-    if c.site_pages.is_empty() {
+    if c.peer_count() == 0 {
         out.push(nm(id,"Validating incoming hreflang annotations needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl"))
     } else {
         let mut incoming = 0;
@@ -1233,7 +1230,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
         let current = c.document_url();
         let annotations = c.crawl_result("incoming-i18n-annotations", || {
             let mut rows = Vec::new();
-            for page in c.site_pages.iter() {
+            for page in c.peer_rows() {
             let Some(source) = page["url"].as_str() else {
                 continue;
             };
@@ -1246,7 +1243,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                 .and_then(|hop| hop["url"].as_str())
                 .and_then(|address| url::Url::parse(address).ok())
                 .unwrap_or(source_url);
-            let doc = Html::parse_document(&c.peer_html(page).unwrap_or_default());
+            let doc = Html::parse_document(&c.peer_html(&page).unwrap_or_default());
             for e in doc.select(&Selector::parse("link[rel~='alternate' i][hreflang]").unwrap()) {
                 let code = attr(e, "hreflang");
                 let href = attr(e, "href");

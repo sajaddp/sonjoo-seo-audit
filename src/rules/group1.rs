@@ -28,7 +28,7 @@ fn resource_url(url: &str) -> Option<Url> {
     url.set_fragment(None);
     Some(url)
 }
-fn resource_key(value: &str) -> String {
+pub(crate) fn resource_key(value: &str) -> String {
     resource_url(value).map_or_else(
         || value.to_owned(),
         |url| {
@@ -1104,7 +1104,7 @@ fn title_unique(c: &Context, title: &str) -> Value {
             "not-applicable",
         );
     }
-    if c.site_pages.is_empty() {
+    if c.peer_count() == 0 {
         return not_measured(
             id,
             "Title uniqueness needs other pages to compare against - run with --crawl",
@@ -1112,13 +1112,10 @@ fn title_unique(c: &Context, title: &str) -> Value {
             "needs-crawl",
         );
     }
-    let page_url = &c.url;
-    let same_url = |value: &str| Url::parse(value).is_ok_and(|url| same_page(&url, page_url));
-    let Some(own) = c
-        .site_pages
-        .iter()
-        .find(|page| page["url"].as_str().is_some_and(same_url))
-    else {
+    let Some(own) = c.lookup_peer(
+        crate::peers::Identity::Document,
+        &crate::peers::document(c.url.as_str()),
+    ) else {
         return not_measured(
             id,
             "Not compared: not in the crawl records",
@@ -1126,7 +1123,7 @@ fn title_unique(c: &Context, title: &str) -> Value {
             "not-compared",
         );
     };
-    if let Some(reason) = crate::config::page_eligibility(c, own, id) {
+    if let Some(reason) = crate::config::page_eligibility(c, &own, id) {
         return not_measured(
             id,
             format!("Not compared: {reason}"),
@@ -1139,7 +1136,7 @@ fn title_unique(c: &Context, title: &str) -> Value {
         page["title"].as_str().map(key)
     })
     .into_iter()
-    .filter(|url| !same_url(url))
+    .filter(|url| !Url::parse(url).is_ok_and(|u| same_page(&u, &c.url)))
     .collect::<Vec<_>>();
     if dup.is_empty() {
         pass(
@@ -3782,7 +3779,7 @@ fn orphan_ineligibility(c: &Context, page: &Value) -> Option<(&'static str, &'st
 
 pub(crate) fn orphan_url_ineligibility(c: &Context) -> Option<(&'static str, &'static str)> {
     match find_page(c, c.url.as_str()) {
-        Some(page) => orphan_ineligibility(c, page),
+        Some(page) => orphan_ineligibility(c, &page),
         None => Some((
             "The original URL is missing from the crawl evidence",
             "could-not-verify",
@@ -3790,18 +3787,8 @@ pub(crate) fn orphan_url_ineligibility(c: &Context) -> Option<(&'static str, &'s
     }
 }
 
-fn find_page<'a>(c: &'a Context, url: &str) -> Option<&'a Value> {
-    if let Some(cache) = c.crawl_links.as_ref().filter(|cache| cache.matches(c)) {
-        let records = cache
-            .records
-            .get_or_init(|| first_record_indices(&c.site_pages, resource_key));
-        return records
-            .get(&resource_key(url))
-            .and_then(|&index| c.site_pages.get(index));
-    }
-    c.site_pages
-        .iter()
-        .find(|p| p["url"].as_str().is_some_and(|u| same_resource(u, url)))
+fn find_page(c: &Context, url: &str) -> Option<Value> {
+    c.lookup_peer(crate::peers::Identity::Resource, &resource_key(url))
 }
 fn sitemap_absent(gaps: &[Value]) -> bool {
     gaps.iter().all(crate::sitemap::sitemap_absent)
@@ -4190,9 +4177,6 @@ fn crawled_anchor_urls(c: Option<&Context>, page: &Value, base: &Url) -> Vec<Url
 }
 pub(crate) struct CrawlLinksCache {
     inventory: Weak<Vec<Value>>,
-    records: OnceLock<HashMap<String, usize>>,
-    exact_records: OnceLock<HashMap<String, usize>>,
-    normalized_records: OnceLock<NormalizedCrawlRecords>,
     links: OnceLock<Arc<CrawlLinks>>,
     inbound: Mutex<HashMap<Option<String>, Arc<super::group3::InboundGraph>>>,
     near_duplicates: Mutex<HashMap<String, Arc<super::group2::near_duplicates::RuleAnalysis>>>,
@@ -4238,12 +4222,6 @@ impl SitemapCrossRows {
     }
 }
 
-struct NormalizedCrawlRecords {
-    allow_query_params: Vec<String>,
-    drop_query_prefixes: Vec<String>,
-    records: HashMap<String, usize>,
-}
-
 struct NormalizedSitemapUrls {
     urls: Arc<Vec<String>>,
     allow_query_params: Vec<String>,
@@ -4277,23 +4255,10 @@ pub(crate) fn sitemap_contains_page(c: &Context) -> bool {
         .any(|url| c.normalize_site_url(url) == key)
 }
 
-fn first_record_indices(pages: &[Value], key: impl Fn(&str) -> String) -> HashMap<String, usize> {
-    let mut records = HashMap::new();
-    for (index, page) in pages.iter().enumerate() {
-        if let Some(url) = page["url"].as_str() {
-            records.entry(key(url)).or_insert(index);
-        }
-    }
-    records
-}
-
 impl CrawlLinksCache {
     pub(crate) fn new(inventory: &Arc<Vec<Value>>) -> Self {
         Self {
             inventory: Arc::downgrade(inventory),
-            records: OnceLock::new(),
-            exact_records: OnceLock::new(),
-            normalized_records: OnceLock::new(),
             links: OnceLock::new(),
             inbound: Mutex::default(),
             near_duplicates: Mutex::default(),
@@ -4305,28 +4270,6 @@ impl CrawlLinksCache {
 
     pub(crate) fn matches(&self, context: &Context) -> bool {
         std::ptr::eq(self.inventory.as_ptr(), Arc::as_ptr(&context.site_pages))
-    }
-
-    pub(crate) fn exact_records(&self, context: &Context) -> &HashMap<String, usize> {
-        self.exact_records
-            .get_or_init(|| first_record_indices(&context.site_pages, str::to_owned))
-    }
-
-    pub(crate) fn normalized_records(&self, context: &Context) -> Option<&HashMap<String, usize>> {
-        let options = &context.url_filter_options;
-        let index = self
-            .normalized_records
-            .get_or_init(|| NormalizedCrawlRecords {
-                allow_query_params: options.allow_query_params.clone(),
-                drop_query_prefixes: options.drop_query_prefixes.clone(),
-                records: first_record_indices(&context.site_pages, |url| {
-                    context.normalize_site_url(url)
-                }),
-            });
-        // A shared audit uses one URL policy. A context with different settings scans its inventory.
-        (index.allow_query_params == options.allow_query_params
-            && index.drop_query_prefixes == options.drop_query_prefixes)
-            .then_some(&index.records)
     }
 
     pub(crate) fn inbound(&self, context: &Context) -> Arc<super::group3::InboundGraph> {
@@ -4362,7 +4305,7 @@ struct CrawlLinks {
 }
 
 fn crawl_links(c: &Context) -> Arc<CrawlLinks> {
-    let build = || Arc::new(CrawlLinks::from_source(&c.site_pages, Some(c)));
+    let build = || Arc::new(CrawlLinks::from_source(c.peer_rows(), Some(c)));
     if let Some(cache) = &c.crawl_links {
         if cache.matches(c) {
             return Arc::clone(cache.links.get_or_init(build));
@@ -4382,10 +4325,10 @@ fn has_link_source(sources: &[Value]) -> bool {
 impl CrawlLinks {
     #[cfg(test)]
     fn from_inventory(pages: &[Value]) -> Self {
-        Self::from_source(pages, None)
+        Self::from_source(pages.iter().cloned(), None)
     }
 
-    fn from_source(pages: &[Value], context: Option<&Context>) -> Self {
+    fn from_source(pages: impl Iterator<Item = Value>, context: Option<&Context>) -> Self {
         let mut links = Self::default();
         let mut candidates = HashSet::new();
         for page in pages {
@@ -4393,7 +4336,7 @@ impl CrawlLinks {
                 continue;
             };
             let mut targets = HashSet::new();
-            for target in crawled_anchor_urls(context, page, &base) {
+            for target in crawled_anchor_urls(context, &page, &base) {
                 let key = resource_key(target.as_str());
                 if targets.insert(key.clone()) {
                     links
@@ -4531,7 +4474,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
             canonicals_unavailable.push(u);
             continue;
         };
-        let status = original_response_status(p).filter(|status| *status > 0);
+        let status = original_response_status(&p).filter(|status| *status > 0);
         checked += usize::from(status.is_some());
         match status {
             Some(s) if s >= 500 => errors5.push(json!({"url":u,"statusCode":s})),
@@ -4540,9 +4483,9 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
             None => timed.push(u),
             _ => {}
         }
-        if !page_is_observed(c, p) || status.is_some_and(|status| !(200..300).contains(&status)) {
+        if !page_is_observed(c, &p) || status.is_some_and(|status| !(200..300).contains(&status)) {
             canonicals_unavailable.push(u);
-        } else if let Some(can) = page_can(c, p) {
+        } else if let Some(can) = page_can(c, &p) {
             if !same_resource(&can, u) {
                 canonicals.push(json!({"url":u,"canonical":can}));
             }
@@ -4554,7 +4497,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
         "crawl-sitemap-disallowed",
         "crawl-sitemap-cross-duplicates",
     ] {
-        if c.site_pages.is_empty()
+        if c.peer_count() == 0
             && (urls.is_empty()
                 || matches!(id, "crawl-sitemap-non-200" | "crawl-sitemap-non-canonical"))
         {
@@ -4654,7 +4597,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
         });
     }
     let id = "crawl-sitemap-orphan-urls";
-    if c.site_pages.is_empty() {
+    if c.peer_count() == 0 {
         o.push(not_measured(
             id,
             "Orphan detection needs links from a crawl",
@@ -4676,7 +4619,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
         ));
         return o;
     }
-    let first = &c.site_pages[0];
+    let first = &c.peer_at(0).unwrap_or_default();
     let entry = first
         .get("linkedGraphEntry")
         .unwrap_or(&first["url"])
@@ -4696,7 +4639,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
         if entry.as_ref() == Some(&key) || !seen_orphans.insert(key.clone()) {
             continue;
         }
-        let eligibility = find_page(c, url).map(|page| orphan_ineligibility(c, page));
+        let eligibility = find_page(c, url).map(|page| orphan_ineligibility(c, &page));
         match eligibility {
             Some(Some((_, "not-applicable"))) => {}
             Some(None) if linked(&key) => eligible += 1,
@@ -4822,9 +4765,9 @@ fn sitemap_page_membership(c: &Context, o: &mut Vec<Value>) {
     let why = crate::sitemap::describe_sitemap_gaps(gaps);
     let eligibility = find_page(c, c.url.as_str()).map_or_else(
         || Some("not in the crawl records".into()),
-        |page| crate::config::page_eligibility(c, page, id),
+        |page| crate::config::page_eligibility(c, &page, id),
     );
-    o.push(if c.site_pages.is_empty() {
+    o.push(if c.peer_count()==0 {
         not_measured(id, "Needs a crawl to compare pages with the sitemap - run with --crawl", Value::Null, "needs-crawl")
     } else if let Some(reason) = eligibility {
         not_measured(id, format!("Not checked: {reason}"), Value::Null, "not-compared")
@@ -4875,7 +4818,7 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         let check_robots = id.ends_with("disallowed");
         o.push(if authored_canonical.is_none() {
             not_measured(id, "No canonical destination was declared", json!({"canonical":null}), "not-applicable")
-        } else if c.site_pages.is_empty() {
+        } else if c.peer_count()==0 {
             not_measured(id, "Checking the canonical target needs per-page crawl state - run with --crawl to build it", Value::Null, "needs-crawl")
         } else if let Some(target) = &can {
             let mut details = json!({"canonical":target});
@@ -4887,7 +4830,7 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
                     target_robots_permission(c, target).map(|allowed| !allowed)
                 } else {
                     find_page(c, target).filter(|page| page_response_is_observed(page))
-                        .and_then(|page| observed_peer_noindex(c, page))
+                        .and_then(|page| observed_peer_noindex(c, &page))
                 };
                 match blocked {
                     Some(true) => {
@@ -4917,7 +4860,7 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
                 if let Some(p) = find_page(c, &current)
                     .filter(|page| page_is_observed(c, page) || page["canonical"].is_string())
                 {
-                    if let Some(n) = page_can(c, p) {
+                    if let Some(n) = page_can(c, &p) {
                         if same_resource(&n, &current) {
                             break;
                         }
@@ -4943,7 +4886,7 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         }
     }
     for id in ["crawl-canonical-chain", "crawl-canonical-loop"] {
-        o.push(if c.site_pages.is_empty(){not_measured(id,"Following the canonical chain needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if can.is_none(){pass(id,"No canonical tag declared",Value::Null)}else if can.as_ref().is_some_and(|s|same_resource(s,url)){pass(id,"Canonical is self-referencing",Value::Null)}else if looped{if id.ends_with("chain"){pass(id,"Canonical forms a loop - reported by crawl-canonical-loop",json!({"path":path}))}else{fail(id,"Canonical targets form a loop with no final destination",json!({"path":path,"impact":"A canonical loop gives search engines no URL to index; they pick a canonical themselves or index neither page.","recommendation":"Make every page in the loop canonicalize to a single final URL."}))}}else if chained{let mut d=json!({"canonical":can,"targetCanonical":target_can});if id.ends_with("chain"){d["chainResolved"]=json!(!unknown);d["impact"]=json!("Canonical chains dilute the signal and may resolve to a different URL than intended.");d["recommendation"]=json!(format!("Point the canonical directly at {}.",target_can.as_deref().unwrap_or("")));warn(id,"Canonical points to a URL that is itself canonicalized elsewhere",d)}else if unknown{not_measured(id,"Canonical chain leaves the crawled set, so a loop cannot be ruled out",d,"could-not-verify")}else{pass(id,"Canonical chain does not loop",d)}}else if unknown{not_measured(id,if id.ends_with("chain"){"Canonical chain leaves the crawled set, so its end is unknown"}else{"Canonical chain leaves the crawled set, so a loop cannot be ruled out"},json!({"canonical":can}),"could-not-verify")}else{pass(id,if id.ends_with("chain"){"Canonical target is a final destination"}else{"Canonical chain resolves to a final destination"},json!({"canonical":can}))});
+        o.push(if c.peer_count()==0{not_measured(id,"Following the canonical chain needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if can.is_none(){pass(id,"No canonical tag declared",Value::Null)}else if can.as_ref().is_some_and(|s|same_resource(s,url)){pass(id,"Canonical is self-referencing",Value::Null)}else if looped{if id.ends_with("chain"){pass(id,"Canonical forms a loop - reported by crawl-canonical-loop",json!({"path":path}))}else{fail(id,"Canonical targets form a loop with no final destination",json!({"path":path,"impact":"A canonical loop gives search engines no URL to index; they pick a canonical themselves or index neither page.","recommendation":"Make every page in the loop canonicalize to a single final URL."}))}}else if chained{let mut d=json!({"canonical":can,"targetCanonical":target_can});if id.ends_with("chain"){d["chainResolved"]=json!(!unknown);d["impact"]=json!("Canonical chains dilute the signal and may resolve to a different URL than intended.");d["recommendation"]=json!(format!("Point the canonical directly at {}.",target_can.as_deref().unwrap_or("")));warn(id,"Canonical points to a URL that is itself canonicalized elsewhere",d)}else if unknown{not_measured(id,"Canonical chain leaves the crawled set, so a loop cannot be ruled out",d,"could-not-verify")}else{pass(id,"Canonical chain does not loop",d)}}else if unknown{not_measured(id,if id.ends_with("chain"){"Canonical chain leaves the crawled set, so its end is unknown"}else{"Canonical chain leaves the crawled set, so a loop cannot be ruled out"},json!({"canonical":can}),"could-not-verify")}else{pass(id,if id.ends_with("chain"){"Canonical target is a final destination"}else{"Canonical chain resolves to a final destination"},json!({"canonical":can}))});
     }
     let own = json!({"url":url,"html":c.html});
     let annotations = page_hreflang(c, &own);
@@ -4961,7 +4904,7 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
             ));
             continue;
         }
-        if c.site_pages.is_empty() {
+        if c.peer_count() == 0 {
             o.push(not_measured(id,if id.ends_with("reciprocity"){"Checking hreflang return tags needs per-page crawl state - run with --crawl to build it"}else{"Checking hreflang targets needs per-page crawl state - run with --crawl to build it"},Value::Null,"needs-crawl"));
             continue;
         }
@@ -4975,10 +4918,10 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
                     .filter(|page| page_response_is_observed(page))
                     .and_then(|page| {
                         if id.ends_with("noindex") {
-                            observed_peer_noindex(c, page)
+                            observed_peer_noindex(c, &page)
                         } else {
-                            c.peer_has_nonblank_html(page).then(|| {
-                                !page_hreflang(c, page)
+                            c.peer_has_nonblank_html(&page).then(|| {
+                                !page_hreflang(c, &page)
                                     .iter()
                                     .any(|(_, target)| same_resource(target, url))
                             })
@@ -5023,9 +4966,9 @@ type IncomingHreflang = HashMap<String, Vec<IncomingAnnotation>>;
 
 fn index_incoming_hreflang(c: &Context) -> IncomingHreflang {
     let mut index = IncomingHreflang::new();
-    for (ordinal, page) in c.site_pages.iter().enumerate() {
-        if page_is_observed(c, page) {
-            for (code, target) in page_hreflang(c, page) {
+    for (ordinal, page) in c.peer_rows().enumerate() {
+        if page_is_observed(c, &page) {
+            for (code, target) in page_hreflang(c, &page) {
                 index
                     .entry(resource_key(&target))
                     .or_default()
@@ -5050,20 +4993,21 @@ fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         fallback = index_incoming_hreflang(c);
         &fallback
     };
-    let mut codes: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut codes: Vec<(&str, Vec<String>)> = Vec::new();
     let mut code_positions = HashMap::new();
     let mut referring = Vec::new();
     let mut referring_count = 0;
     let key = resource_key(url);
     let annotations = indexed.get(&key).map(Vec::as_slice).unwrap_or_default();
     for source in annotations.chunk_by(|a, b| a.page == b.page) {
-        let u = c.site_pages[source[0].page]["url"].as_str().unwrap_or("");
+        let row = c.peer_at(source[0].page).unwrap_or_default();
+        let u = row["url"].as_str().unwrap_or("");
         if u == url || resource_key(u) == key {
             continue;
         }
         referring_count += 1;
         if referring.len() < 10 {
-            referring.push(u);
+            referring.push(u.to_owned());
         }
         for annotation in source {
             let code = annotation.code.as_str();
@@ -5075,15 +5019,15 @@ fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
                 codes.len() - 1
             });
             let sources = &mut codes[position].1;
-            if sources.len() < 10 && !sources.contains(&u) {
-                sources.push(u);
+            if sources.len() < 10 && !sources.iter().any(|s| s == u) {
+                sources.push(u.to_owned());
             }
         }
     }
     let id = "crawl-hreflang-incoming-conflict";
-    o.push(if c.site_pages.is_empty(){not_measured(id,"Comparing incoming hreflang annotations needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if codes.is_empty(){pass(id,"No other crawled page annotates this URL with hreflang",json!({"incomingCodes":[]}))}else if codes.len()==1{pass(id,format!("Incoming hreflang annotations agree: this URL is \"{}\"",codes[0].0),json!({"incomingCodes":[codes[0].0],"sources":codes[0].1.iter().take(10).collect::<Vec<_>>()}))}else{fail(id,format!("Other pages annotate this URL with {} different hreflang codes",codes.len()),json!({"conflicts":codes.iter().map(|(code,s)|json!({"hreflang":code,"sources":s.iter().take(5).collect::<Vec<_>>()})).collect::<Vec<_>>(),"impact":"Search engines receive contradictory signals about which language/region version this URL is, and may ignore the hreflang cluster entirely.","recommendation":"Make every page in the hreflang cluster annotate each member URL with the same single language/region code."}))});
+    o.push(if c.peer_count()==0{not_measured(id,"Comparing incoming hreflang annotations needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if codes.is_empty(){pass(id,"No other crawled page annotates this URL with hreflang",json!({"incomingCodes":[]}))}else if codes.len()==1{pass(id,format!("Incoming hreflang annotations agree: this URL is \"{}\"",codes[0].0),json!({"incomingCodes":[codes[0].0],"sources":codes[0].1.iter().take(10).collect::<Vec<_>>()}))}else{fail(id,format!("Other pages annotate this URL with {} different hreflang codes",codes.len()),json!({"conflicts":codes.iter().map(|(code,s)|json!({"hreflang":code,"sources":s.iter().take(5).collect::<Vec<_>>()})).collect::<Vec<_>>(),"impact":"Search engines receive contradictory signals about which language/region version this URL is, and may ignore the hreflang cluster entirely.","recommendation":"Make every page in the hreflang cluster annotate each member URL with the same single language/region code."}))});
     let id = "crawl-hreflang-disallowed-target";
-    o.push(if c.site_pages.is_empty() {
+    o.push(if c.peer_count()==0 {
         not_measured(id,"Checking incoming hreflang needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")
     } else if find_page(c, url).is_none() || target_robots_permission(c, url).is_none() {
         not_measured(id,"The robots.txt state for this page is unknown",json!({"referringCount":referring_count}),"could-not-verify")
@@ -5109,11 +5053,11 @@ fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     });
     let inbound = links.inbound(url);
     let entry = c
-        .site_pages
-        .first()
+        .peer_at(0)
+        .as_ref()
         .and_then(|p| p["url"].as_str())
         .is_some_and(|u| same_resource(u, url));
-    o.push(if c.site_pages.is_empty(){not_measured(id,"Counting incoming links needs the site-wide crawl graph - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(label)=label{if entry{pass(id,"Crawl entry point",json!({"isPaginated":true,"matchedPattern":label}))}else if let Some((message, reason))=orphan_url_ineligibility(c){not_measured(id,message,json!({"isPaginated":true,"matchedPattern":label}),reason)}else if inbound.is_empty(){fail(id,format!("Paginated URL ({label}) has no incoming internal links"),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":0,"impact":"Without anchor links, crawlers may never reach this page and it receives no internal link equity.","recommendation":"Link to the pagination series from ordinary anchors (e.g. a pager in the body), not only rel=\"next\"/\"prev\" tags."}))}else{pass(id,format!("Paginated URL has {} incoming internal link(s)",inbound.len()),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":inbound.len()}))}}else{pass(id,"Page does not appear to be paginated",json!({"isPaginated":false}))});
+    o.push(if c.peer_count()==0{not_measured(id,"Counting incoming links needs the site-wide crawl graph - run with --crawl to build it",Value::Null,"needs-crawl")}else if let Some(label)=label{if entry{pass(id,"Crawl entry point",json!({"isPaginated":true,"matchedPattern":label}))}else if let Some((message, reason))=orphan_url_ineligibility(c){not_measured(id,message,json!({"isPaginated":true,"matchedPattern":label}),reason)}else if inbound.is_empty(){fail(id,format!("Paginated URL ({label}) has no incoming internal links"),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":0,"impact":"Without anchor links, crawlers may never reach this page and it receives no internal link equity.","recommendation":"Link to the pagination series from ordinary anchors (e.g. a pager in the body), not only rel=\"next\"/\"prev\" tags."}))}else{pass(id,format!("Paginated URL has {} incoming internal link(s)",inbound.len()),json!({"isPaginated":true,"matchedPattern":label,"inboundLinkCount":inbound.len()}))}}else{pass(id,"Page does not appear to be paginated",json!({"isPaginated":false}))});
     o.push(isolated_result(c, links));
 }
 fn page_nofollow(c: &Context, p: &Value) -> bool {
@@ -5122,9 +5066,8 @@ fn page_nofollow(c: &Context, p: &Value) -> bool {
 fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
     let id = "crawl-isolated-url";
     let url = c.url.as_str();
-    if c.site_pages.is_empty()
-        || c.site_pages
-            .iter()
+    if c.peer_count() == 0
+        || c.peer_rows()
             .all(|p| p["discoverySources"].as_array().is_none())
     {
         return not_measured(
@@ -5134,7 +5077,9 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
             "needs-crawl",
         );
     }
-    let Some(sources) = find_page(c, url).and_then(|p| p["discoverySources"].as_array()) else {
+    let Some(ref sources) =
+        find_page(c, url).and_then(|p| p["discoverySources"].as_array().cloned())
+    else {
         return not_measured(
             id,
             "No discovery record for this URL - its reachability cannot be judged",
@@ -5143,8 +5088,8 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
         );
     };
     let entry = c
-        .site_pages
-        .first()
+        .peer_at(0)
+        .as_ref()
         .and_then(|p| p["url"].as_str())
         .is_some_and(|u| norm(u) == norm(url));
     if has_source(sources, "entry") || entry {
@@ -5192,7 +5137,7 @@ fn isolated_result(c: &Context, links: &CrawlLinks) -> Value {
     }
     if linkers
         .iter()
-        .all(|u| find_page(c, u).is_some_and(|p| page_ni(c, p) && !page_nofollow(c, p)))
+        .all(|u| find_page(c, u).is_some_and(|p| page_ni(c, &p) && !page_nofollow(c, &p)))
     {
         return fail(
             id,
@@ -5237,7 +5182,7 @@ fn canonical_forms(c: &Context, o: &mut Vec<Value>) {
 }
 fn canonical_forms_site(c: &Context) -> Value {
     let id = "crawl-canonical-form-drift";
-    if c.site_pages.len() < 2 {
+    if c.peer_count() < 2 {
         return not_measured(
             id,
             "Canonical form comparison needs a crawl of at least two pages — run with --crawl",
@@ -5246,9 +5191,8 @@ fn canonical_forms_site(c: &Context) -> Value {
         );
     }
     let forms: Vec<_> = c
-        .site_pages
-        .iter()
-        .filter_map(|page| page_can(c, page))
+        .peer_rows()
+        .filter_map(|page| page_can(c, &page))
         .filter_map(|s| Url::parse(&s).ok())
         .collect();
     if forms.len() < 2 {

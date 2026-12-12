@@ -11,6 +11,7 @@ use crate::reports::summary::RuleCoverage;
 use std::time::{Duration, Instant};
 
 /// Attach the shared crawl inventory without copying its per-page HTML.
+#[cfg(test)]
 pub(super) fn attach_site_pages(pages: &mut [Context], site: Vec<Value>) {
     let shared = Arc::new(site);
     let crawl_links = Arc::new(rules::group1::CrawlLinksCache::new(&shared));
@@ -743,7 +744,8 @@ fn analyze_contexts_with_rows(
     if opts.crawl && !stored_analysis {
         let mut seen_inventories = HashSet::new();
         let mut missing_url = false;
-        let mut site = Vec::with_capacity(pages.len().max(page_records.len()));
+        let mut site = crate::peers::Peers::new()?;
+        let filters = crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]);
         let rendered_discovery = crawl_report["discovery"]["javascript"]["enabled"] == true;
         let sitemap_discovery = crawl_report["discovery"]["sitemap"]["enabled"] == true;
         for index in 0..pages.len() {
@@ -783,9 +785,11 @@ fn analyze_contexts_with_rows(
                 }
                 Ok(row)
             })??;
-            site.push(row);
+            site.append(&row, &filters)?;
         }
-        for (index, row) in site.iter_mut().enumerate() {
+        for index in 0..pages.len() {
+            let mut row = site.get(index)?;
+            let mut changed = false;
             let sources = row["discoverySources"]
                 .as_array_mut()
                 .expect("inventory sources are arrays");
@@ -794,11 +798,16 @@ fn analyze_contexts_with_rows(
                 && !sources.iter().any(|v| v == "canonical")
             {
                 sources.push(json!("canonical"));
+                changed = true;
             }
             if page_records.get("sitemapTarget", &url)? == true
                 && !sources.iter().any(|v| v == "sitemap")
             {
                 sources.push(json!("sitemap"));
+                changed = true;
+            }
+            if changed {
+                site.update(index, &row)?;
             }
         }
         page_records.visit_records(|record| {
@@ -812,13 +821,12 @@ fn analyze_contexts_with_rows(
                 let mut page = record;
                 page["html"] = json!("");
                 page["title"] = json!("");
-                site.push(page);
+                site.append(&page, &filters)?;
             }
             Ok(())
         })?;
-        if let Some(first) = site.first_mut() {
-            let filters =
-                crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]);
+        if !pages.is_empty() || !page_records.is_empty() {
+            let mut first = site.get(0)?;
             first["linkedGraphIncomplete"] = json!(
                 list_mode
                     || !filters.include.is_empty()
@@ -851,6 +859,7 @@ fn analyze_contexts_with_rows(
                     &filters,
                 ))
             };
+            site.update(0, &first)?;
         }
         pages.attach_site(site);
     }
@@ -961,6 +970,7 @@ fn analyze_contexts_with_rows(
                 extracted.insert(page.url.as_str().to_owned(), fields);
             }
             active_ids = page.active_rule_ids.take();
+            if let Some(peers) = &page.peers { peers.check()?; }
             if let Some(bodies) = &page.crawl_bodies {
                 bodies.check()?;
             }

@@ -1383,16 +1383,16 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
         "schema-entity-type-drift",
         "schema-entity-split",
     ];
-    if ctx.site_pages.len() < 2 {
+    if ctx.peer_count() < 2 {
         return ids.iter().map(|id|not_measured(id,"Schema identity across pages needs a crawl of at least two pages — run with --crawl",Value::Null,"needs-crawl")).collect();
     }
     let mut all = vec![];
     let mut types: Vec<(String, Vec<Vec<String>>)> = vec![];
     let mut declared = HashSet::new();
-    for p in ctx.site_pages.iter() {
+    for p in ctx.peer_rows() {
         let c = Context::from_html(
             p["url"].as_str().unwrap_or(ctx.url.as_str()),
-            &ctx.peer_html(p).unwrap_or_default(),
+            &ctx.peer_html(&p).unwrap_or_default(),
         );
         let items = summary_items(&c);
         if ctx.rule_enabled(ids[1]) {
