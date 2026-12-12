@@ -77,6 +77,45 @@ SQLite, resumes by crawl ID, and validates the final journal and snapshot
 against the 10,000-page fixture. In-flight requests can be retried if
 their results had yet to commit.
 
+### Phase 0 practical checks
+
+The [verification driver](../tests/fixtures/crawl_benchmark/verify_phase_zero.py)
+runs the production CLI against real HTTP responses from the indexed loopback
+fixture. It verifies the exact URL set against the fixture, checks SQLite
+integrity, and compares the directly exported JSON.GZ report with the result
+read back from the saved audit. The gzip verification streams finding rows
+and JSON events. The fixture and verifier keep an in-memory URL set for these
+practical workload sizes.
+
+Run each command with a fresh work directory.
+
+```sh
+cargo build --locked --release --bin sonjoo
+python3 -m venv /tmp/sonjoo-verification
+/tmp/sonjoo-verification/bin/python -m pip install ijson==3.4.0.post0
+verify=tests/fixtures/crawl_benchmark/verify_phase_zero.py
+python=/tmp/sonjoo-verification/bin/python
+binary=target/release/sonjoo
+"$python" "$verify" --binary "$binary" --pages 1000 --work /tmp/sonjoo-audit-1000
+"$python" "$verify" --binary "$binary" --pages 10000 --work /tmp/sonjoo-audit-10000
+"$python" "$verify" --binary "$binary" --pages 10001 --mode collection \
+  --work /tmp/sonjoo-collection-10001
+SONJOO_CHROMIUM=/usr/bin/chromium "$python" "$verify" --binary "$binary" --pages 5 \
+  --mode render --work /tmp/sonjoo-render-5
+```
+
+The complete 1,000- and 10,000-page cases run with rendering disabled by
+explicit test configuration. The rendered case requires Chromium and verifies
+the requested JavaScript captures, persistence, and report equality. The
+10,001-page case verifies the capture budget and durable records. Each
+`receipt.json` records the command, elapsed and CPU times, RSS, logical
+workspace disk usage, throughput, and verification outcome. Unnamed temporary
+files and kernel file-cache charges are outside the workspace size sample.
+RSS can double-count shared pages. Use a delegated cgroup v2 with independent
+Sonjoo and Chromium placement for the five-million-page acceptance run.
+Successful practical checks cover the sampled workloads. Architectural and
+empirical capacity gates are defined in the [Phase 0 roadmap](todo.md#phase-0--large-audit-architecture).
+
 ## Measurement method
 
 The driver starts an on-demand HTTP fixture on an ephemeral loopback port
