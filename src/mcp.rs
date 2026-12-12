@@ -1304,7 +1304,7 @@ mod tests {
                 pages: spool,
                 failures: 0,
                 crawl_report: Value::Null,
-                page_records: Vec::new(),
+                page_records: crate::crawl_inventory::Inventory::new().unwrap(),
                 crawl_snapshot: None,
             },
             Arc::new(AtomicBool::new(false)),

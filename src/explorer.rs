@@ -73,6 +73,7 @@ pub(crate) fn parse_seeds(input: &str, csv: bool) -> Result<(Vec<String>, Vec<Va
     Ok((valid, invalid))
 }
 
+use crate::crawl_inventory::{Inventory, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
 #[cfg(test)]
 pub(crate) fn capture(
     opts: &AuditOptions,
@@ -91,8 +92,7 @@ pub(crate) fn capture(
         opts,
         pages,
         excluded_pages,
-        records,
-        snapshot,
+        &Inventory::import(records, snapshot).unwrap(),
         coverage,
         normalize,
     )
@@ -103,18 +103,13 @@ pub(crate) fn capture_from_source(
     opts: &AuditOptions,
     pages: &(impl ContextAccess + ?Sized),
     excluded_pages: &(impl ContextAccess + ?Sized),
-    records: &[Value],
-    snapshot: &Value,
+    records: &Inventory,
     coverage: &Value,
     normalize: impl Fn(&str) -> String,
 ) -> Result<Value> {
     let pages_by_url: HashMap<_, _> = (0..pages.len())
         .map(|index| (pages.url(index), (index, true)))
         .chain((0..excluded_pages.len()).map(|index| (excluded_pages.url(index), (index, false))))
-        .collect();
-    let snapshots_by_url: HashMap<_, _> = rows(&snapshot["pages"])
-        .iter()
-        .filter_map(|page| Some((page["url"].as_str()?, page)))
         .collect();
     let mut inventory = BTreeMap::new();
     let mut details = Map::new();
@@ -124,7 +119,6 @@ pub(crate) fn capture_from_source(
     let mut sitemap_inventories = BTreeSet::new();
     let discover_sitemaps = coverage["discovery"]["sitemap"]["enabled"] == true;
     let discover_javascript = coverage["discovery"]["javascript"]["enabled"] == true;
-    let discovery_measurements = &snapshot["_discoveryMeasurement"];
     let graph = if opts.seed_urls.is_empty() && !pages.is_empty() {
         pages.with_context(0, crate::rules::group3::InboundGraph::shared)?
     } else {
@@ -177,12 +171,14 @@ pub(crate) fn capture_from_source(
     let entry = normalize(&opts.url);
     let mut measured_aliases = HashMap::new();
     let mut robots_by_body = HashMap::new();
-    for record in records {
+    records.visit_records(|record| {
+        let record=&record;
         let url = text(record, "url");
-        if url.is_empty() {
-            continue;
-        }
-        let mut capture_record = |captured: Option<(&Context, bool)>| {
+        if url.is_empty() { return Ok(()); }
+        let stored=records.get(OBSERVATION,url)?;
+        let stored=(!stored.is_null()).then_some(&stored);
+        let discovery=records.get(SOURCES,url)?;
+        let mut capture_record = |captured: Option<(&Context, bool)>| -> Result<()> {
             let page = captured.map(|(page, _)| page);
             let final_url = page.map(Context::document_url);
             let canonical = page
@@ -242,20 +238,15 @@ pub(crate) fn capture_from_source(
                     .map(|(page, has_links)| {
                         page_observations(
                             page,
-                            snapshots_by_url.get(url).copied(),
+                            stored,
                             canonical.as_deref(),
                             robots_directives.as_deref().unwrap_or_default(),
                             discover_javascript,
                             has_links,
                         )
                     });
-            if let Some(final_url) = final_url
-                .as_ref()
-                .map(|url| normalize(url.as_str()))
-                .filter(|final_url| {
-                    final_url != url && discovery_measurements[final_url] == "measured"
-                })
-            {
+            if let Some(final_url) = final_url.as_ref().map(|url|normalize(url.as_str())).filter(|dest|dest!=url) {
+                if records.get(MEASUREMENT,&final_url)?=="measured" {
                 let indexability = page_indexability(
                     final_status,
                     page,
@@ -267,7 +258,7 @@ pub(crate) fn capture_from_source(
                 let mut alias = json!({
                     "url":final_url,"status":final_status,"finalStatus":final_status,
                     "finalUrl":final_url,"canonical":canonical,"indexability":indexability,
-                    "depth":snapshot["_depthByUrl"][&final_url]
+                    "depth":records.get(DEPTH,&final_url)?
                 });
                 if let Some(observations) = &observations {
                     // This final document was observed through the redirect.
@@ -290,13 +281,14 @@ pub(crate) fn capture_from_source(
                             .map(|(key, value)| (key.clone(), value.clone())),
                     );
                 }
-                measured_aliases.insert(final_url.clone(), (alias, url));
+                measured_aliases.insert(final_url, (alias, url.to_owned()));
+                }
             }
             let html = observations
                 .as_ref()
                 .is_some_and(|fields| fields.contains_key("title"));
             if let Some(evidence) =
-                detail::capture(page, record, snapshots_by_url.get(url).copied(), html)
+                detail::capture(page, record, stored, html)
             {
                 details.insert(url.to_owned(), evidence);
             }
@@ -305,7 +297,7 @@ pub(crate) fn capture_from_source(
                 .filter_map(Value::as_str)
                 .collect();
             sources.extend(
-                rows(&snapshot["_discoverySources"][url])
+                rows(&discovery)
                     .iter()
                     .filter_map(Value::as_str),
             );
@@ -333,6 +325,7 @@ pub(crate) fn capture_from_source(
                 row["redirectCount"] = json!(chain.len().saturating_sub(1));
             }
             inventory.insert(url.to_owned(), row);
+            Ok(())
         };
         match pages_by_url.get(url).copied() {
             Some((index, true)) => {
@@ -343,13 +336,13 @@ pub(crate) fn capture_from_source(
             }
             None => capture_record(None),
         }
-    }
+    })?;
     for (url, sources) in &candidates {
         inventory
             .entry(url.clone())
             .or_insert_with(|| json!({"url":url,"indexability":"not-fetched","sources":sources}));
     }
-    if let Some(discovery) = snapshot["_discoverySources"].as_object() {
+    {
         let matcher = if let Some(index) = (0..pages.len()).find(|&index| pages.url(index) == entry)
         {
             pages.with_context(index, |page| {
@@ -360,23 +353,25 @@ pub(crate) fn capture_from_source(
         } else {
             None
         };
-        for (url, sources) in discovery {
+        records.visit(SOURCES, |url,sources| {
+            let sources=&sources;
             if !inventory.contains_key(url)
                 && rows(sources).iter().all(|source| source == "redirect")
             {
-                continue;
+                return Ok(());
             }
-            let row = inventory.entry(url.clone()).or_insert_with(|| {
+            let depth=records.get(DEPTH,url)?;
+            let row = inventory.entry(url.to_owned()).or_insert_with(|| {
                 if let Some((alias, source)) = measured_aliases.remove(url) {
                     // This destination was seen through the recorded request. Do
                     // not attribute its redirect timing to an independent fetch.
-                    if details.contains_key(source) {
-                        details.insert(url.clone(), json!({"documentSourceUrl":source}));
+                    if details.contains_key(&source) {
+                        details.insert(url.to_owned(), json!({"documentSourceUrl":source}));
                     }
                     return alias;
                 }
                 let blocked = matcher.as_ref().is_some_and(|robots| !robots.is_allowed(url));
-                json!({"url":url,"indexability":if blocked{"robots-blocked"}else{"not-fetched"},"depth":snapshot["_depthByUrl"][url]})
+                json!({"url":url,"indexability":if blocked{"robots-blocked"}else{"not-fetched"},"depth":depth})
             });
             let known: BTreeSet<_> = rows(&row["sources"])
                 .iter()
@@ -384,13 +379,14 @@ pub(crate) fn capture_from_source(
                 .filter_map(Value::as_str)
                 .collect();
             row["sources"] = json!(known);
-            if let Some(state) = discovery_measurements[url].as_str() {
+            if let Some(state) = records.get(MEASUREMENT,url)?.as_str() {
                 row["measurement"] = json!(state);
                 if row["status"].is_null() && state == "robots-blocked" {
                     row["indexability"] = json!("robots-blocked");
                 }
             }
-        }
+            Ok(())
+        })?;
     }
     for row in inventory.values_mut() {
         let url = normalize(text(row, "url"));
@@ -402,7 +398,7 @@ pub(crate) fn capture_from_source(
             indexability,
             "robots-blocked" | "noindex" | "canonical-elsewhere" | "redirect" | "non-html"
         ) || matches!(
-            discovery_measurements[&url].as_str(),
+            records.get(MEASUREMENT, &url)?.as_str(),
             Some("filtered" | "redirect-policy-blocked")
         );
         let has_seed = rows(&row["sources"])

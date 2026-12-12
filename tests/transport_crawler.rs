@@ -2462,3 +2462,56 @@ fn journal_resume_preserves_retry_priority_and_does_not_restart_the_allowance() 
     assert_eq!(site.count("/busy"), 4);
     assert_eq!(site.count("/later"), 0);
 }
+
+#[test]
+fn streamed_journal_projects_ordered_sources_depth_and_pending_pages_on_resume() {
+    use sonjoo::{config, crawl_store, engine};
+    let site = Server::new(|request| match request.path.as_str() {
+        "/" => Response::html("<a href='/child'>Child</a>"),
+        "/child" => Response::html("<link rel='canonical' href='/'><a href='/leaf'>Leaf</a>"),
+        _ => Response::new(404, ""),
+    });
+    let config = config::default_config();
+    let options = engine::AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        max_pages: 2,
+        concurrency: 1,
+        discover_sitemaps: Some(false),
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let journal = crawl_store::CrawlJournal::create(Some(dir.path()), &options, &config).unwrap();
+    let id = journal.id().to_owned();
+    for journal in [journal].into_iter().chain(std::iter::once_with(|| {
+        crawl_store::CrawlJournal::resume(Some(dir.path()), &id).unwrap()
+    })) {
+        let run =
+            engine::collect_journal_snapshot(&options, &config, Arc::default(), &journal, |_| {})
+                .unwrap();
+        let path = crawl_store::save_streamed_journal_snapshot(
+            &journal,
+            &options,
+            run,
+            &config,
+            Some(dir.path()),
+        )
+        .unwrap();
+        let value: serde_json::Value =
+            serde_json::from_reader(std::fs::File::open(path).unwrap()).unwrap();
+        assert_eq!(value["pages"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            value["pageRecords"][0]["discoverySources"],
+            serde_json::json!(["entry", "canonical"])
+        );
+        assert_eq!(
+            value["_discoverySources"][site.url("/")],
+            value["pageRecords"][0]["discoverySources"]
+        );
+        assert_eq!(value["_depthByUrl"][site.url("/leaf")], 2);
+        assert_eq!(value["pageRecords"][1]["depth"], 1);
+        assert_eq!(value["_frontier"], serde_json::json!([site.url("/leaf")]));
+    }
+    assert_eq!(site.count("/child"), 1);
+}

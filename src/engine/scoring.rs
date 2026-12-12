@@ -722,15 +722,15 @@ impl AuditScore {
         &mut self,
         options: &AuditOptions,
         captured: &HashSet<&str>,
-        records: &[Value],
+        records: &crate::crawl_inventory::Inventory,
         uncaptured: usize,
         robots: Option<(&url::Url, &str)>,
-    ) {
+    ) -> anyhow::Result<()> {
         let mut uncaptured_urls = HashMap::new();
         let mut accounted = 0;
-        for record in records {
+        records.visit_records(|record| {
             let Some(url) = record["url"].as_str().filter(|url| !captured.contains(url)) else {
-                continue;
+                return Ok(());
             };
             accounted += 1;
             let entry = options.seed_urls.is_empty() && url == self.entry_url;
@@ -763,10 +763,11 @@ impl AuditScore {
             };
             // Count a URL once even if independent records describe multiple blockers.
             uncaptured_urls
-                .entry(url)
+                .entry(url.to_owned())
                 .and_modify(|previous| *previous = access.max(*previous))
                 .or_insert(access);
-        }
+            Ok(())
+        })?;
         for (url, access) in uncaptured_urls {
             self.missing_documents |= matches!(access, Access::Unknown | Access::Unmeasured);
             self.access.record(
@@ -780,6 +781,7 @@ impl AuditScore {
         for group in self.sites.iter().flat_map(|site| site.values()) {
             Self::merge(&mut self.categories, group);
         }
+        Ok(())
     }
 
     pub(super) fn publish(self, report: &mut Value) {
@@ -1178,7 +1180,15 @@ mod tests {
                 json!({"url":"https://example.test/offline","statusCode":410,"discoverySources":["sitemap"]}),
                 json!({"url":"https://example.test/offline","blocked":true}),
             ];
-            scoring.finish(&options, &HashSet::new(), &records, 2, None);
+            scoring
+                .finish(
+                    &options,
+                    &HashSet::new(),
+                    &crate::crawl_inventory::Inventory::import(&records, &Value::Null).unwrap(),
+                    2,
+                    None,
+                )
+                .unwrap();
             let mut report = json!({"run":{}});
             scoring.publish(&mut report);
             assert_eq!(report["overallScoreExact"], expected);

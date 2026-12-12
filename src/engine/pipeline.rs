@@ -126,7 +126,7 @@ pub struct SpoolCollected {
     pub(crate) attempted: usize,
     pub(crate) failures: usize,
     pub(crate) crawl_report: Value,
-    pub(crate) page_records: Vec<Value>,
+    pub(crate) page_records: crate::crawl_inventory::Inventory,
     pub(crate) crawl_snapshot: Option<Value>,
 }
 
@@ -135,7 +135,7 @@ pub(super) struct AuditInput {
     pub(super) attempted: usize,
     pub(super) failures: usize,
     pub(super) crawl_report: Value,
-    pub(super) page_records: Vec<Value>,
+    pub(super) page_records: crate::crawl_inventory::Inventory,
     pub(super) crawl_snapshot: Option<Value>,
 }
 
@@ -152,16 +152,21 @@ impl From<SpoolCollected> for AuditInput {
     }
 }
 
-impl From<super::Collected> for AuditInput {
-    fn from(collected: super::Collected) -> Self {
-        Self {
+impl TryFrom<super::Collected> for AuditInput {
+    type Error = anyhow::Error;
+    fn try_from(collected: super::Collected) -> Result<Self> {
+        let page_records = crate::crawl_inventory::Inventory::import(
+            &collected.page_records,
+            collected.crawl_snapshot.as_ref().unwrap_or(&Value::Null),
+        )?;
+        Ok(Self {
             pages: AnalysisPages::Memory(collected.pages),
             attempted: collected.attempted,
             failures: collected.failures,
             crawl_report: collected.crawl_report,
-            page_records: collected.page_records,
+            page_records,
             crawl_snapshot: collected.crawl_snapshot,
-        }
+        })
     }
 }
 

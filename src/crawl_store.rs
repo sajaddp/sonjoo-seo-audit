@@ -1,4 +1,5 @@
 //! Upstream StoredCrawl snapshots, with additive native measurement evidence.
+use crate::crawl_inventory::{Inventory, Section, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
 use crate::{
     context::{validate_url, Context, FetchedPage, Fetcher},
     engine::{self, AuditOptions, Collected},
@@ -82,7 +83,11 @@ pub fn save_streamed_journal_snapshot(
     snapshot["attempted"] = json!(collected.attempted);
     snapshot["failed"] = json!(collected.failures);
     snapshot["crawlReport"] = std::mem::take(&mut collected.crawl_report);
-    snapshot["pageRecords"] = json!(std::mem::take(&mut collected.page_records));
+    snapshot["pageRecords"] = Value::Null;
+    snapshot
+        .as_object_mut()
+        .unwrap()
+        .shift_remove("_frontierPending");
     if run.pages.entry_included() {
         snapshot["robotsTxtContent"] = json!(run.robots_txt);
         snapshot["sitemapUrls"] = json!(run.sitemap_urls);
@@ -91,6 +96,7 @@ pub fn save_streamed_journal_snapshot(
     struct Pages<'a>(
         &'a CrawlJournal,
         RefCell<&'a mut crate::crawler::JournalPages>,
+        &'a Inventory,
     );
     impl Serialize for Pages<'_> {
         fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
@@ -98,7 +104,7 @@ pub fn save_streamed_journal_snapshot(
             let mut rows = serializer.serialize_seq(Some(pages.len()))?;
             self.0
                 .visit_pages(|page| {
-                    if let Some(page) = pages.snapshot_page(page)? {
+                    if let Some(page) = pages.snapshot_page(self.2, page)? {
                         rows.serialize_element(&page)
                             .map_err(|error| anyhow::anyhow!(error.to_string()))?;
                     }
@@ -120,6 +126,11 @@ pub fn save_streamed_journal_snapshot(
             for (key, value) in fields {
                 if key == "pages" {
                     map.serialize_entry(key, &self.1)?;
+                } else if matches!(
+                    key.as_str(),
+                    "pageRecords" | "_frontier" | DEPTH | SOURCES | MEASUREMENT
+                ) {
+                    map.serialize_entry(key, &Section(self.1 .2, key))?;
                 } else {
                     map.serialize_entry(key, value)?;
                 }
@@ -132,7 +143,10 @@ pub fn save_streamed_journal_snapshot(
         journal.id(),
         output,
         Some(journal),
-        &Snapshot(&snapshot, Pages(journal, RefCell::new(&mut run.pages))),
+        &Snapshot(
+            &snapshot,
+            Pages(journal, RefCell::new(&mut run.pages), &run.inventory),
+        ),
     )
 }
 
@@ -506,7 +520,9 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
     use std::io::{BufReader, Seek};
 
     let mut reader = BufReader::new(std::fs::File::open(path)?);
+    let mut records = Inventory::new()?;
     let mut header = SnapshotReader {
+        index: Some(&mut records),
         fields: serde_json::Map::new(),
         page_array: 0,
         pages: None,
@@ -519,13 +535,9 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
     if header.page_array == 0 {
         bail!("Stored crawl is missing pages");
     }
-    let use_page_records = !header
-        .fields
-        .get("pageRecords")
-        .is_some_and(Value::is_array);
-    let mut records = Vec::new();
-    let mut observations = Vec::new();
-    let mut snapshot = Value::Object(header.fields);
+    let page_array = header.page_array;
+    let use_page_records = header.fields.remove("pageRecords").is_none();
+    let snapshot = Value::Object(header.fields);
     let mut opts = stored_options(&snapshot, None)?;
     let target = validate_url(&opts.url)?;
     let fetcher = Fetcher::new(&target, opts.timeout);
@@ -564,7 +576,9 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
             if page["headers"].is_object() {
                 observed["headers"] = json!({});
             }
-            observations.push(observed);
+            if let Some(url) = page["url"].as_str() {
+                records.set(OBSERVATION, url, &observed)?;
+            }
             if use_page_records {
                 let mut record = json!({"statusCode": page.get("statusCode").or_else(|| page.get("status")).cloned().unwrap_or(json!(200))});
                 for key in [
@@ -581,14 +595,15 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
                         record[key] = value.clone();
                     }
                 }
-                records.push(record);
+                records.append(&record)?;
             }
             Ok(())
         };
         let mut read_pages = SnapshotReader {
+            index: None,
             fields: serde_json::Map::new(),
             page_array: 0,
-            pages: Some((header.page_array, &mut consume_page)),
+            pages: Some((page_array, &mut consume_page)),
         };
         let mut deserializer = serde_json::Deserializer::from_reader(&mut reader);
         read_pages.deserialize(&mut deserializer)?;
@@ -606,18 +621,11 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
         .as_u64()
         .or_else(|| snapshot["stats"]["errorCount"].as_u64())
         .unwrap_or_default() as usize;
-    if let Some(Value::Array(rows)) = snapshot
-        .as_object_mut()
-        .and_then(|fields| fields.shift_remove("pageRecords"))
-    {
-        records = rows;
-    }
     let id = snapshot["id"].as_str().unwrap_or("").to_owned();
     let crawl_report = snapshot
         .get("crawlReport")
         .cloned()
         .unwrap_or_else(|| json!({}));
-    snapshot["pages"] = Value::Array(observations);
     Ok((
         opts,
         StoredCrawl {
@@ -637,6 +645,7 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
 type ConsumePage<'a> = &'a mut dyn FnMut(Value) -> Result<()>;
 
 struct SnapshotReader<'a> {
+    index: Option<&'a mut Inventory>,
     fields: serde_json::Map<String, Value>,
     page_array: usize,
     pages: Option<(usize, ConsumePage<'a>)>,
@@ -671,6 +680,18 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                         continue;
                     }
                 }
+            } else if self.pages.is_none()
+                && matches!(key.as_str(), "pageRecords" | DEPTH | SOURCES | MEASUREMENT)
+            {
+                let index = self.index.as_deref_mut().expect("header has an inventory");
+                index.clear(&key).map_err(A::Error::custom)?;
+                let present = map.next_value_seed(InventoryField(index, &key))?;
+                if key == "pageRecords" && present {
+                    self.fields.insert(key, Value::Bool(true));
+                } else {
+                    self.fields.remove(&key);
+                }
+                continue;
             } else if key == "_frontier" && self.pages.is_none() {
                 let frontier = map.next_value::<DiscardJson>()?;
                 self.fields
@@ -690,11 +711,7 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                         | "attempted"
                         | "failed"
                         | "stats"
-                        | "pageRecords"
                         | "crawlReport"
-                        | "_depthByUrl"
-                        | "_discoverySources"
-                        | "_discoveryMeasurement"
                 )
             {
                 self.fields.insert(key, map.next_value()?);
@@ -716,6 +733,46 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
             ));
         }
         Ok(())
+    }
+}
+
+struct InventoryField<'a>(&'a mut Inventory, &'a str);
+impl<'de> serde::de::DeserializeSeed<'de> for InventoryField<'_> {
+    type Value = bool;
+    fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> std::result::Result<bool, D::Error> {
+        d.deserialize_any(self)
+    }
+}
+impl<'de> Visitor<'de> for InventoryField<'_> {
+    type Value = bool;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a crawl inventory field")
+    }
+    fn visit_unit<E: serde::de::Error>(self) -> std::result::Result<bool, E> {
+        Ok(false)
+    }
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> std::result::Result<bool, A::Error> {
+        use serde::de::Error as _;
+        if self.1 == "pageRecords" {
+            return Err(A::Error::custom("Expected a page records array"));
+        }
+        while let Some((url, value)) = map.next_entry::<String, Value>()? {
+            self.0.set(self.1, &url, &value).map_err(A::Error::custom)?;
+        }
+        Ok(true)
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(
+        self,
+        mut seq: A,
+    ) -> std::result::Result<bool, A::Error> {
+        use serde::de::Error as _;
+        if self.1 != "pageRecords" {
+            return Err(A::Error::custom("Expected a URL map"));
+        }
+        while let Some(record) = seq.next_element()? {
+            self.0.append(&record).map_err(A::Error::custom)?;
+        }
+        Ok(true)
     }
 }
 
@@ -839,9 +896,22 @@ mod out_of_core_tests {
         assert_eq!(page.document_title().as_deref(), Some("Entry"));
         assert_eq!(page.robots_txt.as_deref(), Some("User-agent: *"));
         assert_eq!(&*page.sitemap_urls, &["https://example.test/"]);
-        assert_eq!(loaded.collected.page_records[0]["statusCode"], 200);
+        assert_eq!(
+            loaded
+                .collected
+                .page_records
+                .record(page.url.as_str())
+                .unwrap()
+                .unwrap()["statusCode"],
+            200
+        );
         let snapshot = loaded.collected.crawl_snapshot.unwrap();
-        assert!(snapshot["pages"][0]["html"].is_null());
+        assert!(loaded
+            .collected
+            .page_records
+            .get(OBSERVATION, page.url.as_str())
+            .unwrap()["html"]
+            .is_null());
         assert_eq!(snapshot["_frontierPending"], true);
     }
 }

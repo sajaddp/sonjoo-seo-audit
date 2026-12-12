@@ -1,4 +1,5 @@
 //! Queue crawler matching the pinned reference's discovery, retry, robots and coverage behavior.
+use crate::crawl_inventory::{Inventory, Section, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
 use crate::{
     browser::BrowserResult,
     context::{parse_retry_after, Context, FetchedPage, Fetcher, LinkInfo, RequestOptions},
@@ -75,6 +76,7 @@ impl Default for CrawlOptions {
     }
 }
 pub struct CrawlOutcome {
+    pub(crate) index: Inventory,
     pub pages: Vec<Context>,
     pub errors: Vec<Value>,
     pub records: Vec<Value>,
@@ -86,11 +88,11 @@ pub struct CrawlOutcome {
     pub discovery_sources: HashMap<String, Vec<String>>,
 }
 
-type SnapshotPageUpdates = Vec<(String, Option<Value>)>;
+pub(crate) type SnapshotPageUpdates = Vec<(String, Option<Value>)>;
 
 #[derive(Default)]
 pub(crate) struct JournalPages {
-    rows: Vec<Option<SnapshotPageUpdates>>,
+    rows: usize,
     next_row: usize,
     total: usize,
     entry_included: bool,
@@ -106,22 +108,28 @@ impl JournalPages {
         self.entry_included
     }
 
-    fn keep(&mut self, entry_page: bool, updates: SnapshotPageUpdates) {
-        self.rows.push(Some(updates));
+    fn keep(
+        &mut self,
+        index: &Inventory,
+        entry_page: bool,
+        updates: SnapshotPageUpdates,
+    ) -> Result<()> {
+        index.save_updates(Some(&updates))?;
+        self.rows += 1;
         self.total += 1;
         self.entry_included |= entry_page;
+        Ok(())
     }
 
     /// Project a page from the journal's ordered page visitation into the final snapshot.
-    pub(crate) fn snapshot_page(&mut self, mut page: Value) -> Result<Option<Value>> {
+    pub(crate) fn snapshot_page(
+        &mut self,
+        index: &Inventory,
+        mut page: Value,
+    ) -> Result<Option<Value>> {
         let row = self.next_row;
         self.next_row += 1;
-        let Some(updates) = self
-            .rows
-            .get_mut(row)
-            .ok_or_else(|| anyhow!("Unexpected crawl journal page at row {}", row + 1))?
-            .take()
-        else {
+        let Some(updates) = index.updates(self.next_row)? else {
             return Ok(None);
         };
         let fields = page
@@ -144,7 +152,7 @@ impl JournalPages {
 
     pub(crate) fn finish(&self) -> Result<()> {
         anyhow::ensure!(
-            self.next_row == self.rows.len(),
+            self.next_row == self.rows,
             "Crawl journal page count changed while writing the snapshot"
         );
         Ok(())
@@ -526,21 +534,13 @@ fn eligible_resource(input: &str, hostname: &str) -> bool {
             })
     })
 }
-fn source(sources: &mut HashMap<String, Vec<String>>, url: &str, kind: &str) {
-    let known = sources.entry(url.into()).or_default();
-    if !known.iter().any(|s| s == kind) {
-        known.push(kind.into());
-    }
-}
 struct Discovery<'a, 'queue> {
     hostname: &'a str,
     origin: &'a url::Origin,
     filter: &'a UrlFilter,
     robots: Option<&'a RobotsMatcher>,
     queue: &'a mut CrawlQueue<'queue>,
-    depth: &'a mut HashMap<String, usize>,
-    sources: &'a mut HashMap<String, Vec<String>>,
-    extra: &'a mut HashMap<String, Option<&'static str>>,
+    index: &'a Inventory,
     max_depth: Option<usize>,
     use_html_base: bool,
 }
@@ -548,15 +548,13 @@ impl Discovery<'_, '_> {
     fn enqueue(&mut self, normalized: String, depth: usize) -> Result<()> {
         if self.max_depth.is_some_and(|limit| depth > limit) {
             if !self.queue.was_visited(&normalized)? {
-                self.extra.insert(normalized, Some("depth-limit"));
+                self.index.extra(&normalized, Some("depth-limit"))?;
             }
             return Ok(());
         }
         if self.queue.mark_visited(&normalized)? {
-            if self.extra.get(&normalized) == Some(&Some("depth-limit")) {
-                self.extra.remove(&normalized);
-            }
-            self.depth.insert(normalized.clone(), depth);
+            self.index.clear_depth_limit(&normalized)?;
+            self.index.set(DEPTH, &normalized, &json!(depth))?;
             self.queue.push_back(&normalized, depth)?;
         }
         Ok(())
@@ -576,7 +574,7 @@ impl Discovery<'_, '_> {
         {
             return Ok(());
         }
-        source(self.sources, &normalized, kind);
+        self.index.source(&normalized, kind)?;
         let skipped = if !self.filter.should_crawl(&normalized) {
             Some("filtered")
         } else if self
@@ -589,19 +587,17 @@ impl Discovery<'_, '_> {
         } else {
             None
         };
-        let known = self.extra.entry(normalized.clone()).or_insert(skipped);
+        self.index.extra(&normalized, skipped)?;
         if skipped.is_none() {
-            *known = None;
             self.enqueue(normalized, depth)?;
         }
         Ok(())
     }
 
     fn discover(&mut self, context: &Context) -> Result<()> {
-        let parent = *self
-            .depth
-            .get(&self.filter.normalize_url(context.url.as_str()))
-            .unwrap_or(&0);
+        let parent = self
+            .index
+            .depth(&self.filter.normalize_url(context.url.as_str()))?;
         if self.use_html_base {
             for (url, nofollow) in context.raw_discovery_links() {
                 self.discover_link(url.as_str(), parent + 1, nofollow)?;
@@ -615,7 +611,7 @@ impl Discovery<'_, '_> {
             if let Ok(url) = context.document_url().join(&href) {
                 let normalized = self.filter.normalize_url(url.as_str());
                 if eligible_resource(&normalized, self.hostname) {
-                    source(self.sources, &normalized, "canonical");
+                    self.index.source(&normalized, "canonical")?;
                     if self.filter.should_crawl(&normalized)
                         && self.robots.is_none_or(|r| r.is_allowed(&normalized))
                     {
@@ -630,7 +626,8 @@ impl Discovery<'_, '_> {
                     if matches!(url.scheme(), "http" | "https")
                         && url.host_str() == Some(self.hostname)
                     {
-                        source(self.sources, &self.filter.normalize_url(raw), "redirect");
+                        self.index
+                            .source(&self.filter.normalize_url(raw), "redirect")?;
                     }
                 }
             }
@@ -646,7 +643,7 @@ impl Discovery<'_, '_> {
         if eligible_resource(&normalized, self.hostname)
             && (!self.use_html_base || crate::context::validate_url(&normalized).is_ok())
         {
-            source(self.sources, &normalized, "link");
+            self.index.source(&normalized, "link")?;
             if !nofollow
                 && self.filter.should_crawl(&normalized)
                 && self
@@ -684,19 +681,27 @@ fn render_discovery_eligible(context: &Context) -> bool {
 
 #[derive(Default)]
 struct MeasuredDiscovery {
-    urls: HashSet<String>,
     rendered: usize,
     render_eligible: usize,
 }
 
 impl MeasuredDiscovery {
-    fn record(&mut self, context: &Context, filter: &UrlFilter, origin: &url::Origin) {
+    fn record(
+        &mut self,
+        index: &Inventory,
+        context: &Context,
+        filter: &UrlFilter,
+        origin: &url::Origin,
+    ) -> Result<()> {
         let destination = context.document_url();
-        self.urls.insert(context.url.to_string());
-        self.urls.insert(filter.normalize_url(destination.as_str()));
+        index.measured(
+            context.url.as_str(),
+            &filter.normalize_url(destination.as_str()),
+        )?;
         self.rendered += usize::from(context.crawl_rendered_links.is_some());
         self.render_eligible +=
             usize::from(destination.origin() == *origin && render_discovery_eligible(context));
+        Ok(())
     }
 }
 
@@ -1127,6 +1132,7 @@ fn crawl_internal(
     persistence: CrawlPersistence<'_>,
     mut callback: impl FnMut(Value),
 ) -> Result<(CrawlOutcome, Option<JournalPages>)> {
+    let materialize = matches!(persistence, CrawlPersistence::Materialized(_));
     let (journal, mut journal_pages, mut spool) = match persistence {
         CrawlPersistence::Materialized(journal) => (journal, None, None),
         CrawlPersistence::JournalOnly(journal) => {
@@ -1268,12 +1274,8 @@ fn crawl_internal(
         }
     };
     let mut queue = CrawlQueue::new(connection, max_depth.is_some())?;
-    let mut depths = HashMap::new();
-    let mut sources = HashMap::new();
-    let mut extra = HashMap::new();
+    let mut index = Inventory::new()?;
     let mut pages = vec![];
-    let mut records = vec![];
-    let mut errors = vec![];
     let mut list_policies = HashMap::new();
     let mut measured_discovery = (discover_sitemaps || discover_javascript || max_depth.is_some())
         .then(MeasuredDiscovery::default);
@@ -1281,20 +1283,18 @@ fn crawl_internal(
         let url = record["url"]
             .as_str()
             .ok_or_else(|| anyhow!("Stored crawl record has no URL"))?;
-        if record["error"].is_string() {
-            errors.push(record.clone());
-        }
         if record["rateLimited"] == true {
             report["rateLimitedPages"]
                 .as_array_mut()
                 .unwrap()
                 .push(json!(url));
         }
-        depths.insert(
-            url.to_owned(),
-            record["depth"].as_u64().unwrap_or_default() as usize,
-        );
-        records.push(record);
+        index.set(
+            DEPTH,
+            url,
+            &json!(record["depth"].as_u64().unwrap_or_default()),
+        )?;
+        index.append(&record)?;
         Ok(())
     };
     if let Some(journal) = journal {
@@ -1305,7 +1305,6 @@ fn crawl_internal(
         }
     }
 
-    let mut journal_resume_urls = Vec::new();
     let mut register_restored_page = |page: Value| -> Result<()> {
         let url = page["url"].as_str().map(|raw| filter.normalize_url(raw));
         let url = match url {
@@ -1317,7 +1316,7 @@ fn crawl_internal(
             }
             _ => {
                 if journal_pages.is_some() {
-                    journal_resume_urls.push(None);
+                    index.save_replay(None)?;
                 }
                 return Ok(());
             }
@@ -1332,9 +1331,9 @@ fn crawl_internal(
             let destination = crate::context::final_response_url(&parsed, chain);
             queue.mark_visited(&filter.normalize_url(destination.as_str()))?;
         }
-        depths.insert(url, page["depth"].as_u64().unwrap_or(0) as usize);
+        index.set(DEPTH, &url, &json!(page["depth"].as_u64().unwrap_or(0)))?;
         if journal_pages.is_some() {
-            journal_resume_urls.push(Some(parsed));
+            index.save_replay(Some(parsed.as_str()))?;
         } else {
             pages.push(restore_context(
                 &page,
@@ -1354,17 +1353,18 @@ fn crawl_internal(
         }
     }
 
-    for record in &records {
+    index.visit_records(|record| {
         if let Some(url) = record["url"].as_str() {
             queue.mark_visited(url)?;
         }
-    }
+        Ok(())
+    })?;
     let mut restore_pending = |url: &str, depth: usize| {
         if (url == entry || eligible_resource(url, &hostname))
             && (url == entry || robots.as_ref().is_none_or(|policy| policy.is_allowed(url)))
             && queue.mark_visited(url)?
         {
-            depths.insert(url.to_owned(), depth);
+            index.set(DEPTH, url, &json!(depth))?;
             queue.push_back(url, depth)?;
         }
         Ok(())
@@ -1380,42 +1380,67 @@ fn crawl_internal(
         }
     }
 
+    if !list {
+        index.source(&entry, "entry")?;
+    }
+    let checkpoint_sitemap = if discover_sitemaps {
+        journal
+            .map(CrawlJournal::sitemap_discovery)
+            .transpose()?
+            .flatten()
+    } else {
+        None
+    };
+    let (mut early_sitemap, mut previous_sitemap_urls) = match checkpoint_sitemap {
+        Some((inventory, mut urls)) if sitemap_interrupted(&inventory) => {
+            urls.extend(inventory.urls);
+            (None, urls)
+        }
+        Some((inventory, urls)) => (Some(inventory), urls),
+        None => (None, Vec::new()),
+    };
+    let mut unique_sitemap_urls = HashSet::new();
+    previous_sitemap_urls.retain(|url| unique_sitemap_urls.insert(filter.normalize_url(url)));
     let mut replay_discovery = |context: &Context| -> Result<usize> {
-        Discovery {
+        let mut discovery = Discovery {
             hostname: &hostname,
             origin: &effective_start.origin(),
             filter: &filter,
             robots: robots.as_ref(),
             queue: &mut queue,
-            depth: &mut depths,
-            sources: &mut sources,
-            extra: &mut extra,
+            index: &index,
             max_depth,
             use_html_base: discover_javascript,
+        };
+        discovery.discover(context)?;
+        // Recreate the same source order as the initial crawl, before later pages add links.
+        if context.url.as_str() == entry && (200..300).contains(&context.status) {
+            discovery.sitemap_urls(&previous_sitemap_urls)?;
+            if let Some(inventory) = &early_sitemap {
+                discovery.sitemap(inventory)?;
+            }
         }
-        .discover(context)?;
         if let Some(measured) = &mut measured_discovery {
-            measured.record(context, &filter, &effective_start.origin());
+            measured.record(&index, context, &filter, &effective_start.origin())?;
         }
-        Ok(depths.get(context.url.as_str()).copied().unwrap_or(0))
+        index.depth(context.url.as_str())
     };
     if let (Some(journal), Some(journal_pages)) = (journal, &mut journal_pages) {
-        let mut urls = journal_resume_urls.into_iter();
         journal.visit_pages(|page| {
-            let Some(url) = urls
-                .next()
-                .expect("journal pages are unchanged during replay")
-            else {
-                journal_pages.rows.push(None);
+            let Some(url) = index.replay(journal_pages.rows + 1)? else {
+                index.save_updates(None)?;
+                journal_pages.rows += 1;
                 return Ok(());
             };
+            let url = Url::parse(&url)?;
             let context =
                 restore_context(&page, url, &fetcher, &options.filter, discover_javascript);
             let depth = replay_discovery(&context)?;
             journal_pages.keep(
+                &index,
                 context.url.as_str() == entry,
                 restored_snapshot_updates(&page, &context, depth),
-            );
+            )?;
             Ok(())
         })?;
     } else {
@@ -1437,8 +1462,8 @@ fn crawl_internal(
             if !queue.mark_visited(&url)? {
                 continue;
             }
-            depths.insert(url.clone(), 0);
-            source(&mut sources, &url, "import");
+            index.set(DEPTH, &url, &json!(0))?;
+            index.source(&url, "import")?;
             let parsed = crate::context::validate_url(&url)?;
             let origin = parsed.origin().ascii_serialization();
             if options.respect_robots && !list_policies.contains_key(&origin) {
@@ -1462,17 +1487,14 @@ fn crawl_internal(
                 .get(&origin)
                 .is_some_and(|(_, robots)| !robots.is_allowed(&url))
             {
-                records.push(json!({"url":url,"blocked":true,"depth":0}));
+                index.append(&json!({"url":url,"blocked":true,"depth":0}))?;
             } else {
                 queue.push_back(&url, 0)?;
             }
         }
     } else if queue.mark_visited(&entry)? {
-        depths.insert(entry.clone(), 0);
+        index.set(DEPTH, &entry, &json!(0))?;
         queue.push_front(&entry, 0)?;
-    }
-    if !list {
-        source(&mut sources, &entry, "entry");
     }
     if let Some(journal) = journal {
         queue.enqueue_in_journal(journal)?;
@@ -1488,24 +1510,6 @@ fn crawl_internal(
     let mut host_order = vec![];
     queue.restore_backoff(&mut hosts, &mut host_order, &mut pacing)?;
     let pacing = Arc::new(Mutex::new(pacing));
-    let checkpoint_sitemap = if discover_sitemaps {
-        journal
-            .map(CrawlJournal::sitemap_discovery)
-            .transpose()?
-            .flatten()
-    } else {
-        None
-    };
-    let (mut early_sitemap, mut previous_sitemap_urls) = match checkpoint_sitemap {
-        Some((inventory, mut urls)) if sitemap_interrupted(&inventory) => {
-            urls.extend(inventory.urls);
-            (None, urls)
-        }
-        Some((inventory, urls)) => (Some(inventory), urls),
-        None => (None, Vec::new()),
-    };
-    let mut unique_sitemap_urls = HashSet::new();
-    previous_sitemap_urls.retain(|url| unique_sitemap_urls.insert(filter.normalize_url(url)));
     let load_discovery_sitemap = |start: &Url,
                                   body: Option<&str>,
                                   robots: Option<&RobotsMatcher>,
@@ -1558,9 +1562,7 @@ fn crawl_internal(
             filter: &filter,
             robots: robots.as_ref(),
             queue: &mut queue,
-            depth: &mut depths,
-            sources: &mut sources,
-            extra: &mut extra,
+            index: &index,
             max_depth,
             use_html_base: discover_javascript,
         };
@@ -1587,7 +1589,7 @@ fn crawl_internal(
             if deadline_hit {
                 report["stoppedByDeadline"] = json!(true);
             }
-            if records.len() >= options.max_pages && active == 0 {
+            if index.len() >= options.max_pages && active == 0 {
                 break;
             }
             admission.refresh();
@@ -1595,7 +1597,7 @@ fn crawl_internal(
             while !deadline_hit
                 && !cancel.load(Ordering::Relaxed)
                 && active < options.concurrency
-                && active < options.max_pages.saturating_sub(records.len())
+                && active < options.max_pages.saturating_sub(index.len())
                 && queue.len() != 0
             {
                 let next_depth = queue.next_depth();
@@ -1644,7 +1646,7 @@ fn crawl_internal(
                     next
                 };
                 let mut worker_fetcher = fetcher.clone();
-                let extra_navigation = extra.contains_key(&url);
+                let extra_navigation = index.is_extra(&url)?;
                 let navigation =
                     (extra_navigation || discover_javascript).then(|| CrawlNavigation {
                         start: effective_start.clone(),
@@ -1780,7 +1782,7 @@ fn crawl_internal(
                     &mut callback,
                     CrawlCounts {
                         pages: measured_pages,
-                        records: records.len(),
+                        records: index.len(),
                         queue: queue.len(),
                         active,
                         visited: queue.visited_len(),
@@ -1834,7 +1836,7 @@ fn crawl_internal(
                                 state.consecutive_failures += 1;
                                 state.abandoned = state.consecutive_failures >= HOST_FAILURE_LIMIT;
                             }
-                            let mut record = json!({"url":url,"error":error.to_string(),"rateLimited":false,"statusCode":0,"depth":depths.get(&url).copied().unwrap_or(0)});
+                            let mut record = json!({"url":url,"error":error.to_string(),"rateLimited":false,"statusCode":0,"depth":index.depth(&url)?});
                             if denied {
                                 record["redirectPolicyBlocked"] = json!(true);
                             }
@@ -1849,8 +1851,8 @@ fn crawl_internal(
                             } else {
                                 queue.finish_retry(&url)?;
                             }
-                            errors.push(record.clone());
-                            records.push(record);
+
+                            index.append(&record)?;
                         }
                         Ok(mut page) => {
                             if matches!(page.status, 429 | 503) {
@@ -1890,7 +1892,7 @@ fn crawl_internal(
                                             .max(state.extra_delay_ms.saturating_mul(2))
                                             .min(60000);
                                     }
-                                    let depth = depths.get(&url).copied().unwrap_or_default();
+                                    let depth = index.depth(&url)?;
                                     queue.retry(&url, depth, attempt, wait, state)?;
                                     callback(
                                         json!({"event":"waiting","host":h,"waitMs":wait,"reason":"rate-limited","status":page.status}),
@@ -1904,7 +1906,7 @@ fn crawl_internal(
                                     .as_array_mut()
                                     .unwrap()
                                     .push(json!(url));
-                                let error = json!({"url":url,"error":format!("rate-limited (HTTP {}) after 3 retries",page.status),"rateLimited":true,"statusCode":page.status,"depth":depths.get(&url).copied().unwrap_or(0)});
+                                let error = json!({"url":url,"error":format!("rate-limited (HTTP {}) after 3 retries",page.status),"rateLimited":true,"statusCode":page.status,"depth":index.depth(&url)?});
                                 if url == entry && !list {
                                     fatal = Some(anyhow!(
                                         "rate-limited: {}",
@@ -1921,8 +1923,8 @@ fn crawl_internal(
                                 } else {
                                     queue.finish_retry(&url)?;
                                 }
-                                errors.push(error.clone());
-                                records.push(error);
+
+                                index.append(&error)?;
                                 continue;
                             }
                             if page.status >= 500 {
@@ -1982,7 +1984,7 @@ fn crawl_internal(
                                     }
                                 }
                             }
-                            let depth = depths.get(&url).copied().unwrap_or(0);
+                            let depth = index.depth(&url)?;
                             let record =
                                 json!({"url":url,"statusCode":context.status,"depth":depth});
                             let previously_queued = queue.mark_tail();
@@ -1993,9 +1995,7 @@ fn crawl_internal(
                                     filter: &filter,
                                     robots: robots.as_ref(),
                                     queue: &mut queue,
-                                    depth: &mut depths,
-                                    sources: &mut sources,
-                                    extra: &mut extra,
+                                    index: &index,
                                     max_depth,
                                     use_html_base: discover_javascript,
                                 };
@@ -2038,9 +2038,14 @@ fn crawl_internal(
                             } else {
                                 queue.finish_retry(&url)?;
                             }
-                            records.push(record);
+                            index.append(&record)?;
                             if let Some(measured) = &mut measured_discovery {
-                                measured.record(&context, &filter, &effective_start.origin());
+                                measured.record(
+                                    &index,
+                                    &context,
+                                    &filter,
+                                    &effective_start.origin(),
+                                )?;
                             }
                             if let Some(journal_pages) = &mut journal_pages {
                                 // Preserve the fresh renderer's exact numeric values. Replaying a
@@ -2049,7 +2054,11 @@ fn crawl_internal(
                                     .cwv
                                     .take()
                                     .map_or_else(Vec::new, |cwv| vec![("cwv".into(), Some(cwv))]);
-                                journal_pages.keep(context.url.as_str() == entry, measurements);
+                                journal_pages.keep(
+                                    &index,
+                                    context.url.as_str() == entry,
+                                    measurements,
+                                )?;
                             } else if let Some(spool) = spool.as_deref_mut() {
                                 spool.append(context)?;
                             } else {
@@ -2066,30 +2075,23 @@ fn crawl_internal(
     if let Some(error) = fatal {
         return Err(error);
     }
-    let mut frontier = Vec::with_capacity(queue.len());
     let mut pending = Vec::new();
-    let remaining_records = options.max_pages.saturating_sub(records.len());
+    let remaining_records = options.max_pages.saturating_sub(index.len());
     let remaining_pending =
         remaining_records.saturating_sub(report["notFetched"].as_array().map_or(0, Vec::len));
     queue.visit(|url, host| {
-        frontier.push(url.to_owned());
+        index.pending(url)?;
         if pending.len() < remaining_pending
             && (report["stoppedByDeadline"] == true
                 || hosts.get(host).is_some_and(|state| state.abandoned))
         {
             pending.push(json!(url));
         }
+        Ok(())
     })?;
     let not_fetched = report["notFetched"].as_array_mut().unwrap();
-    if !not_fetched.is_empty() {
-        let mut frontier_seen: HashSet<_> = frontier.iter().map(String::as_str).collect();
-        let additionally_pending = not_fetched
-            .iter()
-            .filter_map(Value::as_str)
-            .filter(|url| frontier_seen.insert(*url))
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        frontier.extend(additionally_pending);
+    for url in not_fetched.iter().filter_map(Value::as_str) {
+        index.pending(url)?;
     }
     not_fetched.extend(pending);
     not_fetched.truncate(remaining_records);
@@ -2109,7 +2111,7 @@ fn crawl_internal(
         &mut callback,
         CrawlCounts {
             pages: measured_pages,
-            records: records.len(),
+            records: index.len(),
             queue: 0,
             active: 0,
             visited: queue.visited_len(),
@@ -2159,7 +2161,7 @@ fn crawl_internal(
             sitemap::apply_inventory(context, inventory);
         }
     }
-    let snapshot_pages = if let Some(spool) = spool {
+    if let Some(spool) = spool {
         let entry_robots = robots_resource.body.as_deref().map(Arc::from);
         let list_robots: HashMap<_, _> = list_policies
             .iter()
@@ -2191,22 +2193,10 @@ fn crawl_internal(
                     .cloned(),
             );
         }
-        spool
-            .entries()
-            .iter()
-            .map(|page| page.snapshot_observation())
-            .collect()
-    } else {
-        pages
-            .iter()
-            .map(|context| {
-                snapshot_page(
-                    context,
-                    depths.get(context.url.as_str()).copied().unwrap_or(0),
-                )
-            })
-            .collect()
-    };
+        for page in spool.entries() {
+            index.set(OBSERVATION, page.url.as_str(), &page.snapshot_observation())?;
+        }
+    }
     let id = journal
         .map(|journal| journal.id().to_owned())
         .or_else(|| {
@@ -2226,59 +2216,91 @@ fn crawl_internal(
         .and_then(|snapshot| snapshot.get("config"))
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let mut snapshot = json!({"id":id,"url":start_url,"project":project,"timestamp":crate::engine::now(),"config":config,"pages":null,"stats":{"totalPages":measured_pages,"duration":started.elapsed().as_millis()as u64,"errorCount":errors.len()},"_frontier":null,"_depthByUrl":depths,"_discoverySources":sources});
+    let mut snapshot = json!({"id":id,"url":start_url,"project":project,"timestamp":crate::engine::now(),"config":config,"pages":null,"stats":{"totalPages":measured_pages,"duration":started.elapsed().as_millis()as u64,"errorCount":index.errors},"_frontier":null,"_depthByUrl":null,"_discoverySources":null});
     if let Some(depth) = max_depth {
         snapshot["maxDepth"] = json!(depth);
     }
-    snapshot["_frontier"] = Value::Array(frontier.into_iter().map(Value::String).collect());
-    if journal_pages.is_none() {
-        snapshot["pages"] = Value::Array(snapshot_pages);
+    let mut depths = HashMap::new();
+    let mut sources = HashMap::new();
+    let mut records = Vec::new();
+    let mut errors = Vec::new();
+    // Only the explicit value-returning API requests owned maps and page bodies.
+    // Journal export and spooled analysis consume the index directly.
+    if materialize {
+        snapshot["_frontier"] = serde_json::to_value(Section(&index, "_frontier"))?;
+        index.visit(DEPTH, |url, value| {
+            depths.insert(url.to_owned(), serde_json::from_value(value)?);
+            Ok(())
+        })?;
+        index.visit(SOURCES, |url, value| {
+            sources.insert(url.to_owned(), serde_json::from_value(value)?);
+            Ok(())
+        })?;
+        snapshot[DEPTH] = json!(depths);
+        snapshot[SOURCES] = json!(sources);
+        snapshot["pages"] = Value::Array(
+            pages
+                .iter()
+                .map(|context| Ok(snapshot_page(context, index.depth(context.url.as_str())?)))
+                .collect::<Result<_>>()?,
+        );
+        index.visit_records(|record| {
+            if record["error"].is_string() {
+                errors.push(record.clone());
+            }
+            records.push(record);
+            Ok(())
+        })?;
+    } else {
+        snapshot["_frontierPending"] = json!(index.has_pending()?);
+        index.attach_sources()?;
     }
     if let Some(journal_pages) = &mut journal_pages {
         journal_pages.robots_status = robots_resource.status;
     }
     if let Some(measured) = measured_discovery {
-        let attempted: HashMap<_, _> = records
-            .iter()
-            .filter_map(|record| {
-                Some((
-                    record["url"].as_str()?,
-                    record["redirectPolicyBlocked"] == true,
-                ))
-            })
-            .collect();
         let mut totals = DiscoveryCoverage::default();
         let mut from_sitemap = DiscoveryCoverage::default();
         let mut from_javascript = DiscoveryCoverage::default();
-        let mut states = serde_json::Map::new();
         let mut depth_limited = 0usize;
-        for (url, skip) in extra {
-            let skip = if skip == Some("nofollow") && queue.was_visited(&url)? {
+        index.visit_extra(|url, skip, was_measured| {
+            let skip = if skip == Some("nofollow") && queue.was_visited(url)? {
                 None
             } else {
                 skip
             };
-            let was_measured = measured.urls.contains(&url);
+            let attempted = index.record(url)?;
             let state = match skip {
                 Some(reason) => reason,
                 None if was_measured => "measured",
-                None if attempted.get(url.as_str()) == Some(&true) => "redirect-policy-blocked",
-                None if attempted.contains_key(url.as_str()) => "fetch-failed",
+                None if attempted
+                    .as_ref()
+                    .is_some_and(|r| r["redirectPolicyBlocked"] == true) =>
+                {
+                    "redirect-policy-blocked"
+                }
+                None if attempted.is_some() => "fetch-failed",
                 None => "not-fetched",
             };
             depth_limited += usize::from(state == "depth-limit");
             if skip.is_none() {
                 totals.record(was_measured);
-                for kind in &sources[&url] {
-                    match kind.as_str() {
+                for kind in index
+                    .get(SOURCES, url)?
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    match kind {
                         "sitemap" => from_sitemap.record(was_measured),
                         "javascript" => from_javascript.record(was_measured),
                         _ => {}
                     }
                 }
             }
-            states.insert(url, json!(state));
-        }
+            index.set(MEASUREMENT, url, &json!(state))
+        })?;
         let mut coverage = serde_json::to_value(totals)?;
         if max_depth.is_some() {
             coverage["depthLimited"] = json!(depth_limited);
@@ -2295,10 +2317,15 @@ fn crawl_internal(
             "pagesUnmeasured":if discover_javascript { measured.render_eligible.saturating_sub(measured.rendered) } else { 0 },
         });
         report["discovery"] = coverage;
-        snapshot["_discoveryMeasurement"] = Value::Object(states);
+        snapshot[MEASUREMENT] = if materialize {
+            serde_json::to_value(Section(&index, MEASUREMENT))?
+        } else {
+            Value::Null
+        };
     }
     Ok((
         CrawlOutcome {
+            index,
             pages,
             errors,
             records,

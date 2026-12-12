@@ -1,6 +1,7 @@
 use super::pipeline::{AnalysisPages, AuditInput, PageSpool, SpoolCollected};
 use super::spooled::DiskRows;
 use super::*;
+use crate::crawl_inventory::Inventory;
 use crate::crawler::diagnostics;
 use anyhow::Context as _;
 #[path = "aeo.rs"]
@@ -37,6 +38,7 @@ pub struct Collected {
 }
 
 pub struct JournalCollection {
+    pub(crate) inventory: Inventory,
     pub collected: Collected,
     pub(crate) pages: crate::crawler::JournalPages,
     pub(crate) robots_txt: Option<String>,
@@ -152,7 +154,7 @@ pub fn collect_pages_with_journal(
     progress: impl FnMut(Value),
 ) -> Result<Collected> {
     collect_pages_impl(opts, config, cancel, journal, false, None, progress)
-        .map(|(collected, _)| collected)
+        .map(|(collected, _, _)| collected)
 }
 
 pub fn collect_journal_snapshot(
@@ -162,11 +164,12 @@ pub fn collect_journal_snapshot(
     journal: &crate::crawl_store::CrawlJournal,
     progress: impl FnMut(Value),
 ) -> Result<JournalCollection> {
-    let (collected, details) =
+    let (collected, details, index) =
         collect_pages_impl(opts, config, cancel, Some(journal), true, None, progress)?;
     let (pages, robots_txt, sitemap_urls) =
         details.context("Journal crawl did not return page metadata")?;
     Ok(JournalCollection {
+        inventory: index.context("Missing journal inventory")?,
         collected,
         pages,
         robots_txt,
@@ -184,7 +187,7 @@ fn collect_pages_impl(
     journal_only: bool,
     mut page_spool: Option<&mut PageSpool>,
     mut progress: impl FnMut(Value),
-) -> Result<(Collected, Option<JournalDetails>)> {
+) -> Result<(Collected, Option<JournalDetails>, Option<Inventory>)> {
     opts.validate()?;
     crate::config::assert_runnable_config(config, None, &opts.categories)?;
     aborted(&cancel)?;
@@ -349,21 +352,21 @@ fn collect_pages_impl(
             .as_array()
             .map(Vec::len)
             .unwrap_or(0);
-        let blocked = records.iter().filter(|row| row["blocked"] == true).count();
+        let blocked = outcome.index.blocked;
         let mut report = json!({"rateLimitedPages":outcome.report["rateLimitedPages"].as_array().map(Vec::len).unwrap_or(0),"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
         if let Some(discovery) = outcome.report.get("discovery") {
             report["discovery"] = discovery.clone();
         }
         let collected = Collected {
             pages: outcome.pages,
-            attempted: records.len() + not_fetched,
-            failures: outcome.errors.len() + not_fetched + blocked,
+            attempted: outcome.index.len() + not_fetched,
+            failures: outcome.index.errors + not_fetched + blocked,
             crawl_report: report,
             page_records: records,
             crawl_snapshot: Some(outcome.snapshot),
         };
         let details = streamed.map(|pages| (pages, outcome.robots_txt, outcome.sitemap.urls));
-        return Ok((collected, details));
+        return Ok((collected, details, Some(outcome.index)));
     }
     progress(
         json!({"phase":"auditing","activity":"Fetching the entry page…","pages":{"completed":0,"total":1,"currentUrl":opts.url}}),
@@ -412,6 +415,7 @@ fn collect_pages_impl(
             attempted: 1,
             ..Default::default()
         },
+        None,
         None,
     ))
 }
@@ -554,7 +558,7 @@ fn collect_spooled_audit(
     progress: &mut impl FnMut(Value),
 ) -> Result<SpoolCollected> {
     let mut pages = PageSpool::new()?;
-    let (collected, _) = collect_pages_impl(
+    let (collected, _, index) = collect_pages_impl(
         opts,
         config,
         cancel,
@@ -576,7 +580,7 @@ fn collect_spooled_audit(
         attempted: collected.attempted,
         failures: collected.failures,
         crawl_report: collected.crawl_report,
-        page_records: collected.page_records,
+        page_records: index.context("Missing audit inventory")?,
         crawl_snapshot: collected.crawl_snapshot,
     })
 }
@@ -592,7 +596,7 @@ fn collect_audit(
     }
     let mut collected = collect_pages_configured(opts, config, cancel.clone(), &mut *progress)?;
     render_single(opts, config, &mut collected, cancel, progress)?;
-    Ok(collected.into())
+    collected.try_into()
 }
 pub fn analyze_contexts(
     opts: &AuditOptions,
@@ -615,7 +619,15 @@ pub fn analyze_contexts_configured(
     cancel: Arc<AtomicBool>,
     progress: impl FnMut(Value),
 ) -> Result<Value> {
-    analyze_contexts_with_rows(opts, config, collected, cancel, progress, None, false)
+    analyze_contexts_with_rows(
+        opts,
+        config,
+        collected.try_into()?,
+        cancel,
+        progress,
+        None,
+        false,
+    )
 }
 
 /// Analyze captured pages and write their findings to the existing report spool.
@@ -630,7 +642,7 @@ pub fn analyze_spooled_contexts(
     let header = analyze_contexts_with_rows(
         opts,
         config,
-        collected,
+        collected.into(),
         cancel,
         progress,
         Some(&mut rows),
@@ -642,7 +654,7 @@ pub fn analyze_spooled_contexts(
 fn analyze_contexts_with_rows(
     opts: &AuditOptions,
     config: &Value,
-    collected: impl Into<AuditInput>,
+    collected: AuditInput,
     cancel: Arc<AtomicBool>,
     mut progress: impl FnMut(Value),
     mut disk: Option<&mut DiskRows>,
@@ -654,9 +666,9 @@ fn analyze_contexts_with_rows(
         attempted,
         mut failures,
         crawl_report,
-        mut page_records,
+        page_records,
         crawl_snapshot,
-    } = collected.into();
+    } = collected;
     let list_mode = !opts.seed_urls.is_empty();
     let mut excluded_pages = AnalysisPages::Memory(Vec::new());
     if list_mode {
@@ -678,10 +690,8 @@ fn analyze_contexts_with_rows(
             );
         }
         failures += excluded_pages.len();
-        for record in &mut page_records {
-            if let Some(reason) = record["url"].as_str().and_then(|url| reasons.get(url)) {
-                record["error"] = json!(reason);
-            }
+        for (url, reason) in reasons {
+            page_records.mark_error(&url, &reason)?;
         }
     }
     if pages.is_empty() && page_records.is_empty() {
@@ -736,12 +746,6 @@ fn analyze_contexts_with_rows(
     }
     let stored_analysis = config["_runtime"]["storedAnalysis"] == true;
     if opts.crawl && !stored_analysis {
-        let mut records_by_url = HashMap::new();
-        for record in &page_records {
-            if let Some(url) = record["url"].as_str() {
-                records_by_url.entry(url).or_insert(record);
-            }
-        }
         let mut canonical_targets = HashSet::new();
         let mut sitemap_targets = HashSet::new();
         let mut seen_inventories = HashSet::new();
@@ -751,7 +755,8 @@ fn analyze_contexts_with_rows(
         let sitemap_discovery = crawl_report["discovery"]["sitemap"]["enabled"] == true;
         for index in 0..pages.len() {
             let ordinal = pages.ordinal(index);
-            let record = records_by_url.get(pages.url(index));
+            let stored = page_records.record(pages.url(index))?;
+            let record = stored.as_ref();
             let row = pages.with_context(index, |page| {
                 observed.insert(Some(page.url.as_str().to_owned()));
                 if let Some(target) = page
@@ -800,14 +805,15 @@ fn analyze_contexts_with_rows(
                 sources.push(json!("sitemap"));
             }
         }
-        for record in &page_records {
+        page_records.visit_records(|record| {
             if observed.insert(record["url"].as_str().map(str::to_owned)) {
-                let mut page = record.clone();
+                let mut page = record;
                 page["html"] = json!("");
                 page["title"] = json!("");
                 site.push(page);
             }
-        }
+            Ok(())
+        })?;
         if let Some(first) = site.first_mut() {
             let filters =
                 crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]);
@@ -830,8 +836,10 @@ fn analyze_contexts_with_rows(
                         > 0
                     || crawl_snapshot
                         .as_ref()
-                        .and_then(|snapshot| snapshot["_frontier"].as_array())
-                        .is_some_and(|urls| !urls.is_empty())
+                        .is_some_and(|snapshot| snapshot["_frontierPending"] == true
+                            || snapshot["_frontier"]
+                                .as_array()
+                                .is_some_and(|urls| !urls.is_empty()))
             );
             first["linkedGraphEntry"] = if list_mode {
                 Value::Null
@@ -1002,10 +1010,10 @@ fn analyze_contexts_with_rows(
     }
     progress(json!({"activity":"Preparing the report…","lastCheckedCategory":null}));
     if let Some(rule) = active_rules.iter().find(|rule| rule.id == "redirect-loop") {
-        for record in page_records
-            .iter()
-            .filter(|row| row["redirectLoop"] == true)
-        {
+        page_records.visit_records(|record| {
+            if record["redirectLoop"] != true {
+                return Ok(());
+            }
             if let (Some(url), Some(chain)) =
                 (record["url"].as_str(), record["redirectChain"].as_array())
             {
@@ -1020,22 +1028,23 @@ fn analyze_contexts_with_rows(
                     by_category.entry(rule.category).or_default().push(finding);
                 }
             }
-        }
+            Ok(())
+        })?;
     }
     let captured = (0..pages.len())
         .map(|index| pages.url(index))
         .collect::<HashSet<_>>();
-    if page_count != 0 && page_records.iter().any(|row| row["blocked"] == true) {
+    if page_count != 0 && page_records.blocked != 0 {
         pages.with_context(0, |entry| {
             let origin = entry.document_url();
             let robots = entry
                 .robots_txt
                 .as_deref()
                 .map(|text| (origin.as_ref(), text));
-            scoring.finish(opts, &captured, &page_records, failures, robots);
-        })?;
+            scoring.finish(opts, &captured, &page_records, failures, robots)
+        })??;
     } else {
-        scoring.finish(opts, &captured, &page_records, failures, None);
+        scoring.finish(opts, &captured, &page_records, failures, None)?;
     }
     let recorded_page_limit = !stored_analysis
         || crawl_snapshot.as_ref().is_some_and(|snapshot| {
@@ -1059,16 +1068,21 @@ fn analyze_contexts_with_rows(
         results.push(value);
     }
     let covered = if opts.crawl && !page_records.is_empty() {
-        page_records
-            .iter()
-            .filter_map(|p| p["url"].as_str())
-            .collect::<Vec<_>>()
+        let mut covered = Vec::new();
+        page_records.visit_records(|mut record| {
+            if record["url"].is_string() {
+                covered.push(record["url"].take());
+            }
+            Ok(())
+        })?;
+        covered
     } else {
         (0..pages.len())
-            .map(|index| pages.url(index))
+            .map(|index| json!(pages.url(index)))
             .collect::<Vec<_>>()
     };
-    let mut result = json!({"schemaVersion":4,"url":opts.url,"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":covered,"detail":"per-page"},"completionState":if failures>0||collection_incomplete{"completed-with-gaps"}else{"completed"}});
+    let mut result = json!({"schemaVersion":4,"url":opts.url,"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":null,"detail":"per-page"},"completionState":if failures>0||collection_incomplete{"completed-with-gaps"}else{"completed"}});
+    result["coverage"]["pages"] = Value::Array(covered);
     let rendering_profile = if opts.crawl {
         crawl_snapshot
             .as_ref()
@@ -1155,13 +1169,12 @@ fn analyze_contexts_with_rows(
             json!((failures as u64).saturating_sub(not_fetched + rate_limited));
         result["coverage"]["notFetched"] = json!(not_fetched);
         result["coverage"]["rateLimited"] = json!(rate_limited);
-        if let Some(snapshot) = crawl_snapshot.as_ref() {
+        if crawl_snapshot.is_some() {
             let mut inventory = crate::explorer::capture_from_source(
                 opts,
                 &pages,
                 &excluded_pages,
                 &page_records,
-                snapshot,
                 &result["coverage"],
                 normalize,
             )?;
@@ -1345,7 +1358,7 @@ mod result_sink_tests {
             analyze_contexts_with_rows(
                 &opts,
                 &config,
-                collected,
+                collected.try_into().unwrap(),
                 Arc::new(AtomicBool::new(false)),
                 |_| {},
                 disk,

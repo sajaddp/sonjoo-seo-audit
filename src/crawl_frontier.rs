@@ -127,13 +127,13 @@ impl<'a> CrawlQueue<'a> {
             .optional()?)
     }
 
-    pub(super) fn visit(&self, mut visit: impl FnMut(&str, &str)) -> Result<()> {
+    pub(super) fn visit(&self, mut visit: impl FnMut(&str, &str) -> Result<()>) -> Result<()> {
         let mut statement = self
             .db
             .prepare_cached("SELECT url,host FROM temp.crawl_ready_frontier ORDER BY position")?;
         let mut rows = statement.query([])?;
         while let Some(row) = rows.next()? {
-            visit(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?);
+            visit(row.get_ref(0)?.as_str()?, row.get_ref(1)?.as_str()?)?;
         }
         Ok(())
     }
@@ -365,7 +365,12 @@ mod tests {
             assert_eq!(queue.pop_dispatchable(&hosts, 1).unwrap().unwrap().0, first);
             queue.push_front(first, 1).unwrap();
             let mut order = Vec::new();
-            queue.visit(|url, _| order.push(url.to_owned())).unwrap();
+            queue
+                .visit(|url, _| {
+                    order.push(url.to_owned());
+                    Ok(())
+                })
+                .unwrap();
             assert_eq!(order, [first, later]);
             assert_eq!(queue.pop_dispatchable(&hosts, 1).unwrap().unwrap().0, first);
             assert_eq!(queue.pop_dispatchable(&hosts, 1).unwrap().unwrap().0, later);

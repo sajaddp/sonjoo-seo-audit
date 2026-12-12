@@ -1085,7 +1085,7 @@ mod tests {
                 attempted: 1,
                 failures: 0,
                 crawl_report: json!({}),
-                page_records: Vec::new(),
+                page_records: crate::crawl_inventory::Inventory::new().unwrap(),
                 crawl_snapshot: None,
             },
             std::sync::Arc::default(),
