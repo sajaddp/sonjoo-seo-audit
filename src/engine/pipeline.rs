@@ -731,17 +731,6 @@ impl ContextAccess for AnalysisPages {
             Self::Disk(pages) => Ok(use_context(&pages.read(index)?)),
         }
     }
-
-    fn site_inventory(&self, index: usize) -> Result<Arc<Vec<Value>>> {
-        Ok(match self {
-            Self::Memory(pages) => Arc::clone(&pages[index].site_pages),
-            Self::Disk(pages) => pages
-                .site
-                .as_ref()
-                .map(|site| Arc::clone(&site.rows))
-                .unwrap_or_default(),
-        })
-    }
 }
 
 #[cfg(test)]

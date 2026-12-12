@@ -382,10 +382,6 @@ pub(crate) trait ContextAccess {
     fn url(&self, index: usize) -> Result<String>;
     fn with_context<T>(&self, index: usize, use_context: impl FnOnce(&Context) -> T) -> Result<T>;
 
-    fn site_inventory(&self, index: usize) -> Result<Arc<Vec<Value>>> {
-        self.with_context(index, |page| Arc::clone(&page.site_pages))
-    }
-
     fn is_empty(&self) -> bool {
         self.len() == 0
     }

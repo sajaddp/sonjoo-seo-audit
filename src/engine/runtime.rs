@@ -1156,19 +1156,18 @@ fn analyze_contexts_with_rows(
             result["run"]["discoverJavascript"] = discovery["javascript"]["enabled"].clone();
             result["coverage"]["discovery"] = discovery.clone();
         }
-        let extras = if stored_analysis {
-            json!({})
-        } else {
-            crate::site::link_score_summary_from_source(&pages, normalize)?
-        };
-        result["extras"] = if extras["linkScores"]
-            .as_object()
-            .is_some_and(|m| !m.is_empty())
-        {
-            extras
-        } else {
-            json!({})
-        };
+        result["extras"] = json!({});
+        if !stored_analysis {
+            let scores = crate::site::link_scores(&pages, normalize)?;
+            if scores.len != 0 {
+                if let Some(disk) = disk.as_deref_mut() {
+                    result["extras"] = json!({"linkScores":null,"linkScoreSummary":scores.summary});
+                    disk.scores = Some(scores);
+                } else {
+                    result["extras"] = scores.value()?;
+                }
+            }
+        }
         result["extras"]["crawl"] = crawl_report.clone();
         result["coverage"]["attempted"] = json!(attempted);
         result["coverage"]["measured"] = json!(pages.len());

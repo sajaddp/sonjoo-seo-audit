@@ -44,6 +44,9 @@ impl Serialize for AuditJson<'_> {
             serializer.serialize_map(Some(header.len() + usize::from(append_summary)))?;
         for (key, value) in header {
             match key.as_str() {
+                "extras" if self.report.scores.is_some() => {
+                    object.serialize_entry(key, &Extras(self.report, value))?
+                }
                 "categoryResults" => {
                     object.serialize_entry(key, &Categories(self.report, value, self.summary))?
                 }
@@ -57,6 +60,25 @@ impl Serialize for AuditJson<'_> {
             object.serialize_entry("reportSummary", &self.report.report_summary)?;
         }
         object.end()
+    }
+}
+
+struct Extras<'a>(&'a SpooledAudit, &'a Value);
+impl Serialize for Extras<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let extras = self
+            .1
+            .as_object()
+            .ok_or_else(|| S::Error::custom("Invalid report extras"))?;
+        let mut map = serializer.serialize_map(Some(extras.len()))?;
+        for (key, item) in extras {
+            if key == "linkScores" {
+                map.serialize_entry(key, &self.0.scores)?;
+            } else {
+                map.serialize_entry(key, item)?;
+            }
+        }
+        map.end()
     }
 }
 

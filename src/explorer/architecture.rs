@@ -712,6 +712,15 @@ impl Architecture {
         let Some(mut graph) = Self::build(archive) else {
             return Ok(None);
         };
+        if let Some(scores) = &report.scores {
+            let mut available = false;
+            for node in &mut graph.nodes {
+                node.link_score = scores.score(node.url())?;
+                available |= node.link_score.is_some();
+            }
+            graph.scores_recorded = true;
+            graph.coverage["linkScoresAvailable"] = json!(available);
+        }
         if report.header["coverage"]["detail"] != "aggregated" {
             for (index, category) in super::rows(&report.header["categoryResults"])
                 .iter()
