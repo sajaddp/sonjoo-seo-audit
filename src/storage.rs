@@ -5,7 +5,7 @@ use crate::reports::professional::{ExportInventory, ExportReport};
 use crate::reports::url_detail::{self, Findings, Inventory, Request, Section};
 use anyhow::{anyhow, ensure, Result};
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
-use rusqlite::{blob::ZeroBlob, params, Connection, OptionalExtension, MAIN_DB};
+use rusqlite::{params, Connection, OptionalExtension, MAIN_DB};
 use serde::{ser::SerializeMap, Serialize, Serializer};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -16,6 +16,7 @@ use std::{
     path::PathBuf,
 };
 
+mod archive;
 mod detail;
 
 const LARGE_CRAWL_PAGES: u64 = 1_000;
@@ -131,11 +132,6 @@ pub struct Store {
     pub path: PathBuf,
 }
 
-enum AuditPayload<'a> {
-    Text(&'a str),
-    Gzip(rusqlite::blob::Blob<'a>),
-}
-
 pub(crate) struct ValidationRecord {
     pub number: i64,
     pub exact: bool,
@@ -186,6 +182,7 @@ impl Store {
         let mut c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_millis(500))?;
         c.execute_batch(AUDIT_SCHEMA)?;
+        c.execute_batch(archive::SCHEMA)?;
         enable_indexed_score_roles(&mut c)?;
         c.execute_batch(crate::profiles::SCHEMA)?;
         crate::schedule::initialize(&mut c)?;
@@ -234,12 +231,7 @@ impl Store {
         Ok(())
     }
     pub fn raw(&self, id: &str) -> Result<Value> {
-        self.with_audit_payload(id, |payload| match payload {
-            AuditPayload::Text(text) => Ok(serde_json::from_str(text)?),
-            AuditPayload::Gzip(blob) => Ok(serde_json::from_reader(BufReader::new(
-                GzDecoder::new(blob),
-            ))?),
-        })
+        self.read_agent_report(id, |reader| Ok(serde_json::from_reader(reader)?))
     }
 
     pub(crate) fn transient_detail_with_state(
@@ -482,58 +474,32 @@ impl Store {
         read: impl FnOnce(&mut dyn Read) -> Result<T>,
     ) -> Result<T> {
         let connection = self.connection()?;
-        let mut statement = connection.prepare(
-            "SELECT n.rowid, p.rowid, typeof(n.result) FROM native_audits n
-             LEFT JOIN native_audit_payloads p USING(audit_id) WHERE n.audit_id=?1",
-        )?;
-        let mut rows = statement.query([id])?;
-        let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-        if let Some(payload) = row.get::<_, Option<i64>>(1)? {
-            let blob =
-                connection.blob_open(MAIN_DB, "native_audit_payloads", "result", payload, true)?;
-            return read(&mut BufReader::new(GzDecoder::new(blob)));
+        let snapshot = connection.unchecked_transaction()?;
+        if let Some(archive) = archive::Reader::open(&snapshot, id)? {
+            return read(&mut BufReader::new(GzDecoder::new(archive)));
         }
-        if row.get_ref(2)?.as_str()? == "text" && sqlite_uses_utf8(&connection)? {
-            let mut text =
-                connection.blob_open(MAIN_DB, "native_audits", "result", row.get(0)?, true)?;
+        let (rowid, is_text): (i64, bool) = connection.query_row(
+            "SELECT rowid, typeof(result) = 'text' FROM native_audits WHERE audit_id=?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        if is_text && sqlite_uses_utf8(&connection)? {
+            let mut text = connection.blob_open(MAIN_DB, "native_audits", "result", rowid, true)?;
             if validate_legacy_text_and_rewind(&mut text)? {
                 return read(&mut BufReader::new(text));
             }
         }
-        drop(rows);
-        drop(statement);
-        drop(connection);
-        // Keep the original typed error for malformed or non-TEXT archives.
-        self.with_audit_payload(id, |payload| match payload {
-            AuditPayload::Text(text) => read(&mut text.as_bytes()),
-            AuditPayload::Gzip(blob) => read(&mut BufReader::new(GzDecoder::new(blob))),
-        })
+        // Let SQLite convert legacy text from UTF-16 and report invalid text.
+        let mut statement =
+            connection.prepare("SELECT result FROM native_audits WHERE rowid=?1")?;
+        let mut rows = statement.query([rowid])?;
+        let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
+        read(&mut row.get_ref(0)?.as_str()?.as_bytes())
     }
 
     pub(crate) fn check_report_history(&self, id: &str) -> Result<()> {
         audit_history_row(&self.connection()?, id)?;
         Ok(())
-    }
-
-    fn with_audit_payload<T>(
-        &self,
-        id: &str,
-        read: impl FnOnce(AuditPayload<'_>) -> Result<T>,
-    ) -> Result<T> {
-        let connection = self.connection()?;
-        let mut statement = connection.prepare(
-            "SELECT p.rowid, CASE WHEN p.rowid IS NULL THEN n.result END FROM native_audits n
-             LEFT JOIN native_audit_payloads p USING(audit_id) WHERE n.audit_id=?1",
-        )?;
-        let mut rows = statement.query([id])?;
-        let row = rows.next()?.ok_or(rusqlite::Error::QueryReturnedNoRows)?;
-        if let Some(payload) = row.get::<_, Option<i64>>(0)? {
-            let blob =
-                connection.blob_open(MAIN_DB, "native_audit_payloads", "result", payload, true)?;
-            read(AuditPayload::Gzip(blob))
-        } else {
-            read(AuditPayload::Text(row.get_ref(1)?.as_str()?))
-        }
     }
 
     /// Project a saved report without copying the compressed payload or materializing its rules.
@@ -676,18 +642,17 @@ impl Store {
     pub(crate) fn crawl_architecture(&self, id: &str) -> Result<Option<Architecture>> {
         let connection = self.connection()?;
         let mut statement = connection.prepare(
-            "SELECT n.result, p.rowid,
+            "SELECT n.result,
                 CASE WHEN json_extract(a.extras_json,'$._rulePageRows') = 1
                      AND json_extract(n.result, '$.coverage.detail') IS NOT 'aggregated'
                      THEN a.id END
-             FROM native_audits n LEFT JOIN native_audit_payloads p USING(audit_id)
-             LEFT JOIN audits a USING(audit_id) WHERE n.audit_id=?1",
+             FROM native_audits n LEFT JOIN audits a USING(audit_id) WHERE n.audit_id=?1",
         )?;
         let mut rows = statement.query([id])?;
         let Some(row) = rows.next()? else {
             return Ok(None);
         };
-        let indexed = row.get::<_, Option<i64>>(2)?;
+        let indexed = row.get::<_, Option<i64>>(1)?;
         let raw = row.get_ref(0)?.as_str()?;
         let graph = if indexed.is_some() {
             Architecture::from_indexed_json(raw)?
@@ -712,16 +677,9 @@ impl Store {
         // Large reports retain the inventory in queryable JSON. Earlier
         // versions did not include scores there, but kept them in the payload.
         if !graph.scores_recorded() || indexed.is_none() {
-            if let Some(payload) = row.get::<_, Option<i64>>(1)? {
-                let blob = connection.blob_open(
-                    MAIN_DB,
-                    "native_audit_payloads",
-                    "result",
-                    payload,
-                    true,
-                )?;
+            if let Some(archive) = archive::Reader::open(&connection, id)? {
                 graph.apply_archived_metadata(
-                    BufReader::new(GzDecoder::new(blob)),
+                    BufReader::new(GzDecoder::new(archive)),
                     indexed.is_none(),
                 )?;
             }
@@ -927,24 +885,13 @@ impl Store {
     /// Return false for a text archive or a layout requiring the materialized renderer.
     fn write_streamed_json_report(&self, id: &str, writer: impl Write) -> Result<bool> {
         let connection = self.connection()?;
-        let mut query = connection.prepare(
-            "SELECT p.rowid FROM native_audits n JOIN native_audit_payloads p USING(audit_id)
-             WHERE n.audit_id=?1",
-        )?;
-        let mut rows = query.query([id])?;
-        let Some(payload) = rows.next()? else {
+        let snapshot = connection.unchecked_transaction()?;
+        let Some(archive) = archive::Reader::open(&snapshot, id)? else {
             return Ok(false);
         };
-        let blob = connection.blob_open(
-            MAIN_DB,
-            "native_audit_payloads",
-            "result",
-            payload.get(0)?,
-            true,
-        )?;
         let mut meta = audit_history_row(&connection, id)?;
         crate::reports::download::write(
-            BufReader::with_capacity(64 * 1024, GzDecoder::new(blob)),
+            BufReader::with_capacity(64 * 1024, GzDecoder::new(archive)),
             writer,
             |header, count, selected| {
                 meta["totalRules"] = json!(count);
@@ -2276,24 +2223,9 @@ fn insert_saved_audit(
         ],
     )?;
     if let Some(mut compressed) = compressed {
-        let length = i32::try_from(compressed.metadata()?.len())? as u64;
+        let length = compressed.metadata()?.len();
         compressed.rewind()?;
-        c.execute(
-            "INSERT INTO native_audit_payloads(audit_id,result) VALUES(?1,?2)",
-            params![id, ZeroBlob(length)],
-        )?;
-        let mut blob = c.blob_open(
-            MAIN_DB,
-            "native_audit_payloads",
-            "result",
-            c.last_insert_rowid(),
-            false,
-        )?;
-        ensure!(
-            io::copy(&mut compressed, &mut blob)? == length,
-            "Audit payload length changed while saving"
-        );
-        blob.close()?;
+        archive::write(c, id, compressed, length)?;
         if let Some(details) = result["extras"]["crawlIndex"]["details"].as_object() {
             let mut statement = c.prepare(
                 "INSERT INTO native_crawl_url_evidence(audit_id,url,evidence) VALUES (?1,?2,?3)",
@@ -3241,7 +3173,7 @@ mod tests {
         assert!(compressed_evidence);
         assert!(store.delete(&audit_id).unwrap());
         let remaining: i64 = db
-            .query_row("SELECT COUNT(*) FROM native_audit_payloads", [], |row| {
+            .query_row("SELECT COUNT(*) FROM native_audit_chunks", [], |row| {
                 row.get(0)
             })
             .unwrap();
@@ -3825,6 +3757,8 @@ mod tests {
             "audits",
             "native_audits",
             "native_audit_payloads",
+            "native_audit_archives",
+            "native_audit_chunks",
             "audit_results",
             "audit_categories",
             "audit_comparisons",
