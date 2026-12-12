@@ -102,6 +102,8 @@ binary=target/release/sonjoo
   --work /tmp/sonjoo-collection-10001
 SONJOO_CHROMIUM=/usr/bin/chromium "$python" "$verify" --binary "$binary" --pages 5 \
   --mode render --work /tmp/sonjoo-render-5
+SONJOO_CHROMIUM=/usr/bin/chromium "$python" "$verify" --binary "$binary" --pages 5 \
+  --mode render --worker-budget-bytes 536870912 --work /tmp/sonjoo-render-reduced-budget
 ```
 
 The complete 1,000- and 10,000-page cases run with rendering disabled by
@@ -115,6 +117,25 @@ RSS can double-count shared pages. Use a delegated cgroup v2 with independent
 Sonjoo and Chromium placement for the five-million-page acceptance run.
 Successful practical checks cover the sampled workloads. Architectural and
 empirical capacity gates are defined in the [Phase 0 roadmap](todo.md#phase-0--large-audit-architecture).
+
+The Phase 0 implementation at `9ffc69e6b2887feef2c08932ccab2226b1a1ad8d`
+ran on a shared Linux worker with Rust 1.100.1, Chromium 156, and a 16 GiB parent
+cgroup v2. These are single runs during concurrent validation. The worker had
+read access to cgroup metrics and no delegated subgroup for process isolation.
+
+| Workload | Wall (s) | CPU (s) | Peak tree RSS (MiB) | Peak workspace (MiB) | Pages/s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,000-page static audit | 45.85 | 33.74 | 92.03 | 337.45 | 21.81 |
+| 10,000-page static audit | 713.24 | 497.76 | 441.01 | 3,373.01 | 14.02 |
+| 10,001-page static collection | 43.14 | 16.40 | 52.60 | 70.13 | 231.81 |
+| 5-page Chromium audit | 16.36 | 5.66 | 1,358.55 | 0.31 | 0.31 |
+| 5-page Chromium audit with a 512 MiB reservation ceiling | 7.43 | 4.68 | 773.79 | 0.23 | 0.67 |
+
+Tree RSS includes Chromium in both rendered trials. Throughput divides the
+verified page population by the end-to-end command time. The 10,000-page
+forced-stop check recovered 519 committed captures and 1,984 pending URLs.
+The resumed crawl completed all 10,000 pages without repeating a GET for any
+committed URL.
 
 ## Measurement method
 

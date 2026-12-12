@@ -60,8 +60,10 @@ def run(args):
     expected = {node(i) for i in range(args.pages)}
     args.work.mkdir(parents=True, exist_ok=False)
     config = args.work / 'sonjoo.toml'
-    config.write_text('[crawler]\nconcurrency=20\nper_host_concurrency=5\ndelay_ms=0\nper_host_delay_ms=0\n'
-                      '[external_links]\nenabled=false\n')
+    crawler_config = '[crawler]\nconcurrency=20\nper_host_concurrency=5\ndelay_ms=0\nper_host_delay_ms=0\n'
+    if args.worker_budget_bytes is not None:
+        crawler_config += f'memory_budget_bytes={args.worker_budget_bytes}\n'
+    config.write_text(crawler_config + '[external_links]\nenabled=false\n')
     env = worker_env(args.work)
     with Fixture(site) as fixture:
         thread = threading.Thread(target=fixture.serve_forever, daemon=True)
@@ -146,6 +148,7 @@ if __name__ == '__main__':
     p.add_argument('--work', required=True, type=Path)
     p.add_argument('--pages', required=True, type=int)
     p.add_argument('--mode', choices=['audit', 'collection', 'render'], default='audit')
+    p.add_argument('--worker-budget-bytes', type=int)
     p.add_argument('--verify-only', action='store_true')
     args = p.parse_args()
     args.repo = args.repo.resolve(strict=True)
