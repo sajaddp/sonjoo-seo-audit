@@ -1262,7 +1262,8 @@ fn crawl_internal(
     let connection = match journal {
         Some(journal) => journal.ready_connection(),
         None => {
-            scratch = rusqlite::Connection::open_in_memory()?;
+            scratch = rusqlite::Connection::open("")?;
+            scratch.execute_batch(crate::crawl_store::RETRY_SCHEMA)?;
             &scratch
         }
     };
@@ -1476,13 +1477,17 @@ fn crawl_internal(
     if let Some(journal) = journal {
         queue.enqueue_in_journal(journal)?;
     }
-    let pacing = Arc::new(Mutex::new(Pacing {
+    let mut pacing = Pacing {
         next_global: Instant::now(),
         next_host: HashMap::new(),
         paused: HashMap::new(),
         last_global: None,
         last_host: HashMap::new(),
-    }));
+    };
+    let mut hosts = HashMap::new();
+    let mut host_order = vec![];
+    queue.restore_backoff(&mut hosts, &mut host_order, &mut pacing)?;
+    let pacing = Arc::new(Mutex::new(pacing));
     let checkpoint_sitemap = if discover_sitemaps {
         journal
             .map(CrawlJournal::sitemap_discovery)
@@ -1567,9 +1572,6 @@ fn crawl_internal(
             queue.enqueue_in_journal(journal)?;
         }
     }
-    let mut hosts: HashMap<String, HostState> = HashMap::new();
-    let mut host_order = vec![];
-    let mut attempts: HashMap<String, usize> = HashMap::new();
     let mut active = 0usize;
     let mut fatal = None;
     let host_limit = options.per_host_concurrency.unwrap_or(usize::MAX);
@@ -1613,7 +1615,6 @@ fn crawl_internal(
                 }
                 let state = hosts.get_mut(&h).unwrap();
                 if state.abandoned {
-                    attempts.remove(&url);
                     report["notFetched"]
                         .as_array_mut()
                         .unwrap()
@@ -1789,7 +1790,6 @@ fn crawl_internal(
                     false,
                 ),
                 Ok(Event::Deadline(url, _reservation)) => {
-                    attempts.remove(&url);
                     active -= 1;
                     let state = hosts.get_mut(&host(&url)).unwrap();
                     state.active = state.active.saturating_sub(1);
@@ -1804,7 +1804,6 @@ fn crawl_internal(
                     // when cancellation or a persistence error exits this match arm.
                     let _reservation = reservation;
                     let (result, rendered) = (result, rendered);
-                    let previous_attempts = attempts.remove(&url).unwrap_or_default();
                     active -= 1;
                     let h = host(&url);
                     let state = hosts.get_mut(&h).unwrap();
@@ -1847,6 +1846,8 @@ fn crawl_internal(
                             }
                             if let Some(journal) = journal {
                                 journal.finish_url(&url, &record, None, std::iter::empty())?;
+                            } else {
+                                queue.finish_retry(&url)?;
                             }
                             errors.push(record.clone());
                             records.push(record);
@@ -1856,7 +1857,7 @@ fn crawl_internal(
                                 if cancel.load(Ordering::Relaxed) {
                                     continue;
                                 }
-                                let attempt = previous_attempts + 1;
+                                let attempt = queue.next_attempt(&url)?;
                                 let requested =
                                     parse_retry_after(page.header("retry-after"), epoch_ms());
                                 if let Some(ms) = requested {
@@ -1890,8 +1891,7 @@ fn crawl_internal(
                                             .min(60000);
                                     }
                                     let depth = depths.get(&url).copied().unwrap_or_default();
-                                    queue.push_front(&url, depth)?;
-                                    attempts.insert(url, attempt);
+                                    queue.retry(&url, depth, attempt, wait, state)?;
                                     callback(
                                         json!({"event":"waiting","host":h,"waitMs":wait,"reason":"rate-limited","status":page.status}),
                                     );
@@ -1918,6 +1918,8 @@ fn crawl_internal(
                                 }
                                 if let Some(journal) = journal {
                                     journal.finish_url(&url, &error, None, std::iter::empty())?;
+                                } else {
+                                    queue.finish_retry(&url)?;
                                 }
                                 errors.push(error.clone());
                                 records.push(error);
@@ -2033,6 +2035,8 @@ fn crawl_internal(
                                     &page,
                                     previously_queued,
                                 )?;
+                            } else {
+                                queue.finish_retry(&url)?;
                             }
                             records.push(record);
                             if let Some(measured) = &mut measured_discovery {

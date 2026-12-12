@@ -17,6 +17,14 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+// A replacement receives a new rowid, matching push_front (newest retry first).
+pub(crate) const RETRY_SCHEMA: &str = "
+    CREATE TABLE IF NOT EXISTS crawl_retries (
+        url TEXT NOT NULL UNIQUE, attempts INTEGER NOT NULL CHECK(attempts > 0),
+        until_ms INTEGER NOT NULL, backoffs INTEGER NOT NULL, delay_ms INTEGER NOT NULL,
+        retry_after INTEGER
+    );";
+
 const STAGE_SUFFIX: &str = ".tmp";
 const STAGE_RANDOM_LEN: usize = 6;
 
@@ -85,6 +93,7 @@ impl CrawlJournal {
                 id INTEGER PRIMARY KEY CHECK (id = 1), inventory BLOB NOT NULL
              );",
         )?;
+        db.execute_batch(RETRY_SCHEMA)?;
         Ok(Self {
             db,
             _lock: lock,
@@ -255,15 +264,23 @@ impl CrawlJournal {
         Ok(exact.map(|(_, page)| page))
     }
 
-    /// Visit the exact persisted frontier in its historical insertion order.
+    /// Resume retries at the front and preserve FIFO order for other discoveries.
     pub(crate) fn visit_frontier(
         &self,
         mut visit: impl FnMut(&str, usize) -> Result<()>,
     ) -> Result<()> {
         let mut statement = self
             .db
-            .prepare("SELECT url,depth FROM frontier ORDER BY rowid")?;
+            .prepare("SELECT f.url,f.depth FROM crawl_retries r JOIN frontier f USING(url) ORDER BY r.rowid DESC")?;
         let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            visit(row.get_ref(0)?.as_str()?, row.get(1)?)?;
+        }
+        let mut pending = self.db.prepare(
+            "SELECT url,depth FROM frontier f WHERE NOT EXISTS
+             (SELECT 1 FROM crawl_retries r WHERE r.url=f.url) ORDER BY f.rowid",
+        )?;
+        let mut rows = pending.query([])?;
         while let Some(row) = rows.next()? {
             visit(row.get_ref(0)?.as_str()?, row.get(1)?)?;
         }
@@ -327,6 +344,9 @@ impl CrawlJournal {
             .execute(params![url, record, page])?;
         transaction
             .prepare_cached("DELETE FROM frontier WHERE url=?1")?
+            .execute([url])?;
+        transaction
+            .prepare_cached("DELETE FROM crawl_retries WHERE url=?1")?
             .execute([url])?;
         enqueue(&transaction)?;
         transaction.commit()?;

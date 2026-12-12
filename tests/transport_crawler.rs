@@ -2410,3 +2410,55 @@ fn interrupted_large_crawl_resumes_without_refetching_completed_pages() {
     drop(journal);
     let _ = std::fs::remove_dir_all(directory);
 }
+
+#[test]
+fn journal_resume_preserves_retry_priority_and_does_not_restart_the_allowance() {
+    use sonjoo::{config, crawl_store::CrawlJournal, engine};
+
+    let site = Server::new(|request| match request.path.as_str() {
+        "/" => Response::html("<a href='/busy'>Busy</a><a href='/later'>Later</a>"),
+        "/busy" => Response::new(429, "").header("Retry-After", "0"),
+        "/later" => Response::html("Later"),
+        _ => Response::new(404, ""),
+    });
+    let mut settings = config::default_config();
+    settings["crawler"]["delay_ms"] = 0.into();
+    settings["crawler"]["per_host_delay_ms"] = 0.into();
+    let options = engine::AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        max_pages: 2,
+        concurrency: 1,
+        discover_sitemaps: Some(false),
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut journal = CrawlJournal::create(Some(dir.path()), &options, &settings).unwrap();
+    let id = journal.id().to_owned();
+    for attempt in 1..=crawler::MAX_RATE_LIMIT_RETRIES {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let result = engine::collect_journal_snapshot(
+            &options,
+            &settings,
+            cancel.clone(),
+            &journal,
+            |event| {
+                if event["crawlEvent"]["event"] == "waiting" {
+                    cancel.store(true, Ordering::Release);
+                }
+            },
+        );
+        assert!(matches!(result, Err(error) if error.to_string().contains("cancel")));
+        assert_eq!(site.count("/busy"), attempt);
+        drop(journal);
+        journal = CrawlJournal::resume(Some(dir.path()), &id).unwrap();
+    }
+    let run =
+        engine::collect_journal_snapshot(&options, &settings, Arc::default(), &journal, |_| {})
+            .unwrap();
+    assert_eq!(run.collected.failures, 1);
+    assert_eq!(site.count("/"), 2); // Initial redirect pin and one committed fetch.
+    assert_eq!(site.count("/busy"), 4);
+    assert_eq!(site.count("/later"), 0);
+}

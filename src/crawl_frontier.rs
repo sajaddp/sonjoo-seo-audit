@@ -236,6 +236,79 @@ impl<'a> CrawlQueue<'a> {
         Ok(pair)
     }
 
+    pub(super) fn retry(
+        &mut self,
+        url: &str,
+        depth: usize,
+        attempt: usize,
+        wait: u64,
+        state: &HostState,
+    ) -> Result<()> {
+        self.db.prepare_cached(
+            "INSERT OR REPLACE INTO crawl_retries(url,attempts,until_ms,backoffs,delay_ms,retry_after)
+             VALUES (?1,?2,?3,?4,?5,?6)",
+        )?.execute(params![url,attempt,super::epoch_ms().saturating_add(wait),
+            state.consecutive_backoffs,state.extra_delay_ms,state.last_retry_after_s])?;
+        self.push_front(url, depth)
+    }
+
+    pub(super) fn next_attempt(&self, url: &str) -> Result<usize> {
+        let previous = self
+            .db
+            .prepare_cached("SELECT attempts FROM crawl_retries WHERE url=?1")?
+            .query_row([url], |row| row.get::<_, usize>(0))
+            .optional()?
+            .unwrap_or_default();
+        anyhow::ensure!(
+            previous <= super::MAX_RATE_LIMIT_RETRIES,
+            "Invalid saved retry count"
+        );
+        Ok(previous + 1)
+    }
+
+    pub(super) fn finish_retry(&self, url: &str) -> Result<()> {
+        self.db
+            .prepare_cached("DELETE FROM crawl_retries WHERE url=?1")?
+            .execute([url])?;
+        Ok(())
+    }
+
+    pub(super) fn restore_backoff(
+        &self,
+        hosts: &mut HashMap<String, HostState>,
+        order: &mut Vec<String>,
+        pacing: &mut super::Pacing,
+    ) -> Result<()> {
+        let mut statement = self.db.prepare(
+            "SELECT url,until_ms,backoffs,delay_ms,retry_after FROM crawl_retries ORDER BY rowid",
+        )?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let key = host(row.get_ref(0)?.as_str()?);
+            let remaining = row.get::<_, u64>(1)?.saturating_sub(super::epoch_ms());
+            let until = std::time::Instant::now()
+                .checked_add(std::time::Duration::from_millis(remaining))
+                .ok_or_else(|| anyhow::anyhow!("Invalid saved retry deadline"))?;
+            pacing
+                .paused
+                .entry(key.clone())
+                .and_modify(|old| *old = (*old).max(until))
+                .or_insert(until);
+            let state = hosts.entry(key.clone()).or_insert_with(|| {
+                order.push(key);
+                HostState::default()
+            });
+            state.consecutive_backoffs = row.get(2)?;
+            state.extra_delay_ms = row.get(3)?;
+            state.last_retry_after_s = row.get(4)?;
+            anyhow::ensure!(
+                state.extra_delay_ms <= 60000 && state.consecutive_backoffs < usize::MAX,
+                "Invalid saved retry pacing"
+            );
+        }
+        Ok(())
+    }
+
     pub(super) fn mark_tail(&self) -> i64 {
         self.tail
     }

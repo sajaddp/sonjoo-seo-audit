@@ -21,6 +21,7 @@ use std::{
 #[path = "crawl_journal.rs"]
 mod journal;
 pub use journal::CrawlJournal;
+pub(crate) use journal::RETRY_SCHEMA;
 
 fn directories() -> Vec<PathBuf> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
