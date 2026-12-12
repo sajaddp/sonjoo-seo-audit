@@ -167,6 +167,7 @@ impl From<super::Collected> for AuditInput {
 
 pub(crate) struct PageSpool {
     file: Arc<Mutex<File>>,
+    body_index: Arc<Mutex<File>>,
     pages: Vec<SpoolPage>,
     encoder: FrameEncoder,
     pending: Vec<u8>,
@@ -175,8 +176,11 @@ pub(crate) struct PageSpool {
 impl PageSpool {
     pub(crate) fn new() -> Result<Self> {
         let file = tempfile::tempfile().context("Could not create temporary captured pages")?;
+        let body_index =
+            tempfile::tempfile().context("Could not create temporary capture index")?;
         Ok(Self {
             file: Arc::new(Mutex::new(file)),
+            body_index: Arc::new(Mutex::new(body_index)),
             pages: Vec::new(),
             encoder: FrameEncoder::default(),
             pending: Vec::with_capacity(BLOCK_BYTES),
@@ -231,7 +235,10 @@ impl PageSpool {
                 Ok(())
             },
         )?;
-        let start = body.offset + body.stored_bytes;
+        let start = body
+            .offset
+            .checked_add(body.stored_bytes)
+            .context("Captured page offset overflow")?;
         let evidence = write_record(
             file,
             &mut self.encoder,
@@ -243,6 +250,19 @@ impl PageSpool {
             },
         )?;
         let ordinal = self.pages.len();
+        {
+            let mut index = self
+                .body_index
+                .lock()
+                .map_err(|_| anyhow!("Capture index lock failed"))?;
+            index.seek(SeekFrom::Start(body_index_offset(ordinal)?))?;
+            let fields = [
+                body.offset.to_le_bytes(),
+                body.stored_bytes.to_le_bytes(),
+                u64::try_from(body.decoded_bytes)?.to_le_bytes(),
+            ];
+            index.write_all(fields.as_flattened())?;
+        }
         self.pages.push(SpoolPage {
             url: context.url,
             status: context.status,
@@ -322,22 +342,42 @@ impl PageSpool {
     pub(crate) fn body_source(&self) -> Arc<dyn CrawlBodySource> {
         Arc::new(PageBodies {
             file: Arc::clone(&self.file),
-            records: self.pages.iter().map(|page| page.body).collect(),
+            index: Arc::clone(&self.body_index),
+            len: self.pages.len(),
         })
     }
 }
 
 struct PageBodies {
     file: Arc<Mutex<File>>,
-    records: Vec<Record>,
+    index: Arc<Mutex<File>>,
+    len: usize,
+}
+
+fn body_index_offset(ordinal: usize) -> Result<u64> {
+    u64::try_from(ordinal)?
+        .checked_mul(3 * size_of::<u64>() as u64)
+        .context("Capture index offset overflow")
 }
 
 impl CrawlBodySource for PageBodies {
     fn read_body(&self, ordinal: usize) -> Result<String> {
-        let record = *self
-            .records
-            .get(ordinal)
-            .context("Captured page is missing")?;
+        ensure!(ordinal < self.len, "Captured page is missing");
+        let record = {
+            let mut index = self
+                .index
+                .lock()
+                .map_err(|_| anyhow!("Capture index lock failed"))?;
+            index.seek(SeekFrom::Start(body_index_offset(ordinal)?))?;
+            let mut fields = [[0; size_of::<u64>()]; 3];
+            index.read_exact(fields.as_flattened_mut())?;
+            let [offset, stored_bytes, decoded_bytes] = fields.map(u64::from_le_bytes);
+            Record {
+                offset,
+                stored_bytes,
+                decoded_bytes: usize::try_from(decoded_bytes)?,
+            }
+        };
         let mut handle = self
             .file
             .lock()
@@ -386,7 +426,7 @@ pub(super) enum AnalysisPages {
 
 pub(super) struct DiskPages {
     spool: Arc<PageSpool>,
-    positions: Vec<usize>,
+    positions: Option<Vec<usize>>,
     fetchers: Vec<Fetcher>,
     rule_options: Value,
     site_cache: Arc<Mutex<HashMap<String, Value>>>,
@@ -401,7 +441,7 @@ struct PeerInventory {
 }
 
 impl DiskPages {
-    fn new(spool: Arc<PageSpool>, positions: Vec<usize>) -> Self {
+    fn new(spool: Arc<PageSpool>, positions: Option<Vec<usize>>) -> Self {
         Self {
             spool,
             positions,
@@ -413,8 +453,20 @@ impl DiskPages {
         }
     }
 
+    fn len(&self) -> usize {
+        self.positions
+            .as_ref()
+            .map_or_else(|| self.spool.len(), Vec::len)
+    }
+
+    fn ordinal(&self, index: usize) -> usize {
+        self.positions
+            .as_ref()
+            .map_or(index, |positions| positions[index])
+    }
+
     fn read(&self, index: usize) -> Result<Context> {
-        let ordinal = self.positions[index];
+        let ordinal = self.ordinal(index);
         let mut page = self.spool.read(ordinal)?;
         if let Some(fetcher) = self.fetchers.get(index) {
             page.fetcher = fetcher.clone();
@@ -436,8 +488,7 @@ impl DiskPages {
 
 impl AnalysisPages {
     pub(super) fn from_spool(spool: PageSpool) -> Self {
-        let positions = (0..spool.len()).collect();
-        Self::Disk(Box::new(DiskPages::new(Arc::new(spool), positions)))
+        Self::Disk(Box::new(DiskPages::new(Arc::new(spool), None)))
     }
 
     pub(super) fn extract_if(
@@ -451,17 +502,18 @@ impl AnalysisPages {
             Self::Disk(pages) => {
                 let mut retained = Vec::new();
                 let mut rejected = Vec::new();
-                for &ordinal in &pages.positions {
+                for index in 0..pages.len() {
+                    let ordinal = pages.ordinal(index);
                     if excluded(&pages.spool.read(ordinal)?) {
                         rejected.push(ordinal);
                     } else {
                         retained.push(ordinal);
                     }
                 }
-                pages.positions = retained;
+                pages.positions = Some(retained);
                 Ok(Self::Disk(Box::new(DiskPages::new(
                     Arc::clone(&pages.spool),
-                    rejected,
+                    Some(rejected),
                 ))))
             }
         }
@@ -486,10 +538,14 @@ impl AnalysisPages {
             }
             Self::Disk(pages) => {
                 pages.rule_options = rule_options.clone();
-                pages.fetchers = pages
-                    .positions
-                    .iter()
-                    .map(|&ordinal| fetcher(pages.spool.entries()[ordinal].fetcher().clone()))
+                pages.fetchers = (0..pages.len())
+                    .map(|index| {
+                        fetcher(
+                            pages.spool.entries()[pages.ordinal(index)]
+                                .fetcher()
+                                .clone(),
+                        )
+                    })
                     .collect::<Result<_>>()?;
             }
         }
@@ -520,14 +576,14 @@ impl AnalysisPages {
     pub(super) fn ordinal(&self, index: usize) -> Option<usize> {
         match self {
             Self::Memory(_) => None,
-            Self::Disk(pages) => Some(pages.positions[index]),
+            Self::Disk(pages) => Some(pages.ordinal(index)),
         }
     }
 
     pub(super) fn filters(&self, index: usize) -> &UrlFilterOptions {
         match self {
             Self::Memory(pages) => &pages[index].url_filter_options,
-            Self::Disk(pages) => pages.spool.entries()[pages.positions[index]].filters(),
+            Self::Disk(pages) => pages.spool.entries()[pages.ordinal(index)].filters(),
         }
     }
 
@@ -557,14 +613,14 @@ impl ContextAccess for AnalysisPages {
     fn len(&self) -> usize {
         match self {
             Self::Memory(pages) => pages.len(),
-            Self::Disk(pages) => pages.positions.len(),
+            Self::Disk(pages) => pages.len(),
         }
     }
 
     fn url(&self, index: usize) -> &str {
         match self {
             Self::Memory(pages) => pages[index].url.as_str(),
-            Self::Disk(pages) => pages.spool.entries()[pages.positions[index]].url.as_str(),
+            Self::Disk(pages) => pages.spool.entries()[pages.ordinal(index)].url.as_str(),
         }
     }
 

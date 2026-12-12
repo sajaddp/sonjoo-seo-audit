@@ -28,11 +28,8 @@ pub(super) fn write(db: &Connection, id: &str, mut source: impl Read, bytes: u64
     )?;
     let mut buffer = vec![0; CHUNK_BYTES.min(usize::try_from(bytes).unwrap_or(usize::MAX))];
     let mut remaining = bytes;
-    for ordinal in 0_u64.. {
+    for ordinal in 0..bytes.div_ceil(CHUNK_BYTES as u64) {
         let size = remaining.min(CHUNK_BYTES as u64) as usize;
-        if size == 0 {
-            break;
-        }
         source.read_exact(&mut buffer[..size])?;
         statement.execute(params![id, ordinal, &buffer[..size]])?;
         remaining -= size as u64;
