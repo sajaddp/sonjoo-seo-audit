@@ -72,7 +72,7 @@ Run `sonjoo config show --json` from an empty project with an empty `SONJOO_HOME
 | --- | --- | --- |
 | `project.name`, `project.domains` | Empty | Optional project label and domain list. Use `crawler.include` and `crawler.exclude` to constrain discovery. |
 | `crawler.max_pages` | `50` | Positive linked-page budget. Use `--max-pages` to override it for an individual CLI run. |
-| `crawler.memory_budget_bytes` | `2147483648` | Configured ceiling for crawl worker reservations, from 536,870,912 to 2,147,483,648 bytes. Available memory can reduce worker concurrency further. |
+| `crawler.memory_budget_bytes` | `2147483648` | Managed reservation limit from 512 MiB to 2 GiB, including 256 MiB for infrastructure. Sonjoo can reduce concurrency under memory pressure. The limit covers Sonjoo’s browser communication. Allow additional RAM for the browser and operating system. |
 | `crawler.max_depth` | Unset | Optional link-following limit, from 0 to 10,000. Applies to linked crawls. The page budget still applies. |
 | `crawler.concurrency`, `crawler.per_host_concurrency` | `3`, `2` | Global and per-host crawl concurrency limits. Accepted ranges are 1–20 and 1–5. |
 | `crawler.delay_ms`, `crawler.per_host_delay_ms` | `100`, `200` | Global and per-host crawl pacing in milliseconds. Each accepts 0–60,000. |

@@ -35,7 +35,7 @@ sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --f
 
 ## Crawl and analyze
 
-- `sonjoo crawl <url> [--max-pages N] [--max-depth N] [--output DIRECTORY]` fetches and stores snapshots for up to 10,000 pages. Use `--no-discover-sitemaps` or `--no-render` to opt out of those defaults. `--output` selects a directory, and the command prints a crawl ID.
+- `sonjoo crawl <url> [--max-pages N] [--max-depth N] [--output DIRECTORY]` fetches and stores snapshots up to the requested page budget. If you omit `--max-pages`, Sonjoo uses `crawler.max_pages` (default 50). Use `--no-discover-sitemaps` or `--no-render` to opt out of those defaults. `--output` selects a directory, and the command prints a crawl ID.
 - `sonjoo crawl --resume <crawl-id> [--max-pages N] [--output DIRECTORY]` continues fetching with the saved settings. The optional page limit can stay the same or increase.
 - `sonjoo analyze <crawl-id>` or `sonjoo analyze --latest` evaluates saved snapshots from the working directory. Use `--json` for machine output, `--save` or `--no-save` to override history, `--categories` and `--config` to select checks, and `--fail-under` to set the score gate. Use `--staging` to treat pages blocked by recorded robots or `noindex` directives as outside public search eligibility. See [snapshot limitations](../../guides/audit-and-crawl/#rerun-rules-on-the-latest-snapshot).
 

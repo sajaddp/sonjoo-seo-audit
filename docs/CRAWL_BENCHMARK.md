@@ -186,6 +186,22 @@ interrupted crawl had 505 committed URLs and 1,775 queued. It resumed to
 repeat GETs for them. The 1 MiB file limit, browser exhaustion and concurrent
 memory pressure checks reproduced the recovery outcomes described here.
 
+#### Reservation and crawler review
+
+The debug CLI at `bd17076` replayed the same 64 pages at 512 MiB. All
+25,536 rows and report fields matched `48ae4e1` after the two exclusions
+above. The five-page rendered JS fixture at 512 MiB verified 85 rows,
+SQLite integrity and equality of the direct and saved JSON.GZ contents.
+These checks ran on a shared worker without a dedicated memory controller.
+
+The HTTP-only recovery command above with 10,002 pages stopped after
+504 committed URLs with 1,809 queued. Resumption preserved each committed
+hash and repeated zero GETs for those URLs. The renderer cancellation and
+panic tests separately checked that the interrupted page remains pending.
+The external-link summary test compared the indexed and owned outputs for
+1,001 broken targets, including the complete count and the ordered 500
+examples. These are regression checks on the Rust implementation.
+
 #### CPU contention
 
 On Linux, pin the test process and its descendants to one logical CPU and
@@ -202,7 +218,11 @@ requires the selector-specific diagnostic and failed. No rendered HTML
 or CWV measurement was returned. All eight extraction tests and all 11
 live browser tests passed serially without the artificial load. Both
 timing-sensitive assertions and the production deadlines remain in force.
-Reproducibility under severe CPU contention remains open.
+During the reservation review a serial suite run on the shared worker
+also reported `XPath evaluation interrupted` at index 4,716. The same
+10,000-page test passed on rerun with unchanged deadlines. The first
+failure was not isolated to a specific cause. Reproducibility under
+CPU contention remains open.
 
 ### Isolated Linux measurements
 

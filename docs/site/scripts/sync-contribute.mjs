@@ -49,7 +49,10 @@ const targets = new Map([
   ['SCORING_RULE_EVIDENCE.md', `${repository}/blob/main/docs/SCORING_RULE_EVIDENCE.md`],
   ['examples/README.md', `${repository}/blob/main/docs/examples/README.md`],
   ['../assets/audit/checks.tsv', `${repository}/blob/main/assets/audit/checks.tsv`],
-  ['../tests/fixtures/crawl_benchmark/verify_phase_zero.py', `${repository}/blob/82ce7b7a44c1d27800bf0fbf8e19dce3eaf006c7/tests/fixtures/crawl_benchmark/verify_phase_zero.py`],
+  ...['verify_phase_zero.py', 'measure_phase_zero.py'].map((name) => {
+    const path = `tests/fixtures/crawl_benchmark/${name}`;
+    return [`../${path}`, `${repository}/blob/ecc724925f10640593778ffa84d90136c79d0be6/${path}`];
+  }),
   ['../tests/fixtures/rule_validation/README.md', `${repository}/blob/main/tests/fixtures/rule_validation/README.md`],
   ['../tests/rule_validation.rs', `${repository}/blob/main/tests/rule_validation.rs`],
   ['../scripts/verify_rule_validation.py', `${repository}/blob/main/scripts/verify_rule_validation.py`],

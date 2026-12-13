@@ -100,7 +100,7 @@ sonjoo audit https://example.com/ --crawl --max-pages 1000 --max-depth 10000 \
   --no-save --fail-under 0
 ```
 
-These website audit examples select the same rules under the default rule configuration, but the evidence and coverage can differ. The `--max-pages` audit flag supports up to 1,000 pages; for larger audits, omit that flag and configure `crawler.max_pages` in TOML (up to 10,000). Review **Rule coverage** before interpreting findings or comparing scores, especially when crawl limits or unavailable measurements leave part of the site unmeasured.
+These website audit examples select the same rules under the default rule configuration, but the evidence and coverage can differ. Set a positive page budget with `--max-pages` for one run or `crawler.max_pages` in TOML for the project. Allow disk space for captures, indexes and reports. Review **Rule coverage** before interpreting findings or comparing scores, especially when crawl limits or unavailable measurements leave part of the site unmeasured.
 
 For automation, configure score, coverage, and required-rule gates. The zero score threshold in the first-audit example lets you collect evidence without requiring a minimum score; configure appropriate thresholds for production CI.
 

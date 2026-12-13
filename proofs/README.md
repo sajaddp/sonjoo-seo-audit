@@ -71,7 +71,7 @@ Lean pin and adds no Rust runtime dependency. [Aeneas limits](https://github.com
 
 The Lean evaluator and Rust generator consume the same expressions and guard
 specifications. Production calls the generated `reserve_pair`, `release_pair`
-and `effective` functions in `src/resource.rs`. For both operations,
+and `effective` functions in `src/resource.rs`. For both paired operations,
 `Guarded.pair` evaluates the local guard followed by the process guard.
 The trusted emitter translates this sequence to two Rust calls with
 early return on failure. The Rust adapter locks the run ledger before
@@ -80,12 +80,26 @@ and releases both charges on drop. Growing an existing reservation
 checks the new lease size before committing the increment. The invariant
 applies separately to each ledger. Agreement across mutexes, pairing of
 releases, and correspondence between a live buffer and its lease depend on
-Rust code review and tests. The coordinator moves a non-cloneable lease
-through the worker and its terminal event. The coordinator holds the lease
-through synchronous processing of the event. Rust's move and drop semantics enforce single use of
-that lease. The model treats ownership moves as a change in ordering of live
-entries. The adapter, generator backend, Rust compiler, and synchronization and
-unwind behavior are trusted, with integration checked in Rust.
+Rust code review and tests. The model treats ownership moves as a change
+in ordering of live entries. The adapter, generator backend, Rust compiler,
+synchronization and unwind behavior remain trusted.
+
+The crawler sizes its channel for a start and a terminal event per worker,
+using the smaller of configured concurrency and budgeted worker capacity.
+On normal completion the worker moves a non-cloneable lease into the terminal
+event. The coordinator holds the lease through synchronous processing.
+On unwind the worker drops its local state and signals failure so the
+coordinator can stop without committing the interrupted observation.
+The receiver drops before scoped threads join on early exit. This behavior
+is tested with cancellation and an injected panic in the renderer.
+
+```sh
+cargo test --locked --lib crawler::journal_render_tests
+```
+
+The crawl outcome, page spool, inventory metadata and HTML staging structs
+declare their retained leases after the buffers they cover. Rust drops
+fields in declaration order. Recheck that order when changing the structs.
 
 `crawler.memory_budget_bytes` defaults to 2 GiB and accepts 512 MiB through
 2 GiB. A shared counter charges the 256 MiB infrastructure allowance once
