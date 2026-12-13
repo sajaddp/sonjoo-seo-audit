@@ -1,5 +1,8 @@
 import { pageUrl, repo } from '../../site.config.mjs';
+import { frontmatter as benchmark } from '../../../benchmark-results/external.md';
 import sample from '../../../examples/crawl-report.json';
+
+export { benchmark };
 
 export const intro = 'Sonjoo crawls your site from your own machine. Find broken links, indexability issues, and AI crawler access signals, with evidence for each finding.';
 export const accountInfo = 'No account or third-party API key for core audits';
@@ -7,15 +10,6 @@ export const platforms = ['macOS', 'Windows', 'Linux'];
 export const licenseUrl = `${repo}/blob/main/LICENSE`;
 export const releasesUrl = `${repo}/releases/latest`;
 export const supportUrl = `${repo}/blob/main/SUPPORT.md`;
-
-export const benchmark = {
-  score: 42.5,
-  total: 73,
-  summary: 'Sonjoo 1.5.0 earned the highest score among tools independent of the publisher in CrawlCheck’s study of 110 free tools and tiers, updated December 6, 2026.',
-  method: 'The publisher scored first runs on two test sites and gave partial detections half credit. Sonjoo gave four wrong answers and raised zero false alarms on the clean comparison site. A second grader’s check was pending.',
-  url: 'https://crawlcheck.io/research/best-ai-audit-tool',
-  grade: 'https://crawlcheck.io/research/best-ai-audit-tool-round-2/evidence/grades/sonjoo.json',
-};
 
 export const sampleRule = 'links-broken-internal';
 const linkResult = sample.result.categoryResults
@@ -55,7 +49,7 @@ export function homeMarkdown() {
       `[Interactive report](${pageUrl().href}#${report.id}) · [Sample exports and reproduction instructions](${reportGuide}#inspect-a-sample-crawl-report)`,
       `## ${research.title}`,
       `${benchmark.score} of ${benchmark.total} planted faults detected. ${benchmark.summary} ${benchmark.method}`,
-      `[CrawlCheck’s benchmark](${benchmark.url}) · [Sonjoo grade sheet](${benchmark.grade})`,
+      `[${benchmark.label}](${benchmark.url}) · [Sonjoo grade sheet](${benchmark.grade})`,
       `## ${capabilities.title}`,
       `[Website crawling](${pageUrl('features/crawling')}) · [Technical SEO and indexability](${pageUrl('features/technical-seo')}) · [Rendered-content analysis](${pageUrl('features/accessibility-performance-rendering')}) · [AI Search Evidence (GEO)](${pageUrl('features/ai-search-extraction')}) · [Local execution and data](${pageUrl('features/privacy-installation')})`,
     ].join('\n\n'),
