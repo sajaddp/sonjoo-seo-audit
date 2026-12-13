@@ -14,7 +14,7 @@ Install [Elan](https://lean-lang.org/install/) and run from a clean checkout.
 cargo test --locked --lib resource::
 ```
 
-The verifier runs Lean with trust level zero, treats warnings as errors, checks
+The verifier checks the installed Lean version against the pin, runs Lean with trust level zero, treats warnings as errors, checks
 all principal theorem axiom reports, and regenerates the production arithmetic
 in a temporary directory. It compares the result byte-for-byte with
 `src/resource/arithmetic.rs`. To update generated code after changing the model,
@@ -27,6 +27,9 @@ run the following from the repository root.
 
 ## Theorems
 
+- `ledger_limits` checks the infrastructure allowance fits the ceiling and
+  the ceiling equals 2³¹ bytes. Both constants are generated from Lean.
+  This checks the configured numbers, not actual infrastructure consumption.
 - `reserve_exact` grants a reservation exactly when `used + bytes ≤ target`.
   The Rust guard checks the difference first. `accepted_addition_fits` proves
   that the successful sum fits in a `u64` under the ledger ceiling.
@@ -37,6 +40,10 @@ run the following from the repository root.
 - `release_exact` subtracts bytes only if the result covers fixed costs.
   `admitted_release_exists` proves that releasing any one owned entry subtracts
   exactly that entry, leaving the sum of the remaining entries and fixed costs.
+- `release_pair_exact` returns both decremented totals exactly when both
+  fixed allowances survive the release. `paired_release_exists` proves
+  the resulting totals equal the fixed costs plus the respective remaining
+  leases when the same charge is owned in both valid ledgers.
 - `initial_valid`, `step_preserves`, and `execution_bound` establish that the
   sum of live reservations and fixed bytes always equals `used`, and that
   `used ≤ effective ≤ 2 GiB` for any finite sequence of admissions, rejections,
@@ -47,13 +54,15 @@ run the following from the repository root.
 - `target_effective_iff_drained` proves that a pending lower target becomes the
   effective budget when outstanding reservations and fixed costs fit within it.
 
-The reported axioms are Lean's `propext`, `Classical.choice`, and `Quot.sound`.
-The check rejects `sorryAx` and unexpected axiom reports.
+Of the twelve reported theorems, `ledger_limits` uses no axioms and
+`initial_valid` uses only `propext`. The other ten report Lean's `propext`,
+`Classical.choice` and `Quot.sound`. Verification rejects `sorryAx` and
+unexpected axiom reports.
 
 ## Production correspondence and boundaries
 
-Charon and Aeneas translate Rust source through a compiler intermediate
-representation, and hax uses that pipeline for its Lean backend. Aeneas
+Charon and Aeneas translate Rust through an intermediate representation.
+The hax project also provides a Lean backend. Aeneas
 documents current limits for concurrent and unsafe Rust. Those limits cover the
 mutex, scoped threads, and channel handoff in the scheduler. The reservation
 kernel needs only integer comparisons and arithmetic, so its Lean expressions
@@ -61,11 +70,13 @@ generate Rust directly. This keeps verification on the repository's existing
 Lean pin and adds no Rust runtime dependency. [Aeneas limits](https://github.com/AeneasVerif/aeneas#targeted-subset-and-current-limitations) · [hax Lean backend](https://github.com/cryspen/hax#backends)
 
 The Lean evaluator and Rust generator consume the same expressions and guard
-specifications. Production calls the generated `reserve_pair`, `release` and
-`effective` functions in `src/resource.rs`. The pair generator emits the two
-guarded calls in the order specified by `reservePair`. The Rust adapter locks
-the run ledger before the process counter, commits both results under those
-locks and releases both charges on drop. Growing an existing reservation
+specifications. Production calls the generated `reserve_pair`, `release_pair`
+and `effective` functions in `src/resource.rs`. For both operations,
+`Guarded.pair` evaluates the local guard followed by the process guard.
+The trusted emitter translates this sequence to two Rust calls with
+early return on failure. The Rust adapter locks the run ledger before
+the process counter, computes both results before writing either one,
+and releases both charges on drop. Growing an existing reservation
 checks the new lease size before committing the increment. The invariant
 applies separately to each ledger. Agreement across mutexes, pairing of
 releases, and correspondence between a live buffer and its lease depend on

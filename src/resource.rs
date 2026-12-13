@@ -10,7 +10,7 @@ pub(crate) use arithmetic::MAX_BYTES;
 const MIB: u64 = 1024 * 1024;
 // These are capacity planning allowances. They do not measure allocations by
 // the allocator, runtime, browser bridge, or parser.
-const FIXED_BYTES: u64 = 256 * MIB;
+use arithmetic::FIXED_BYTES;
 const HEADROOM_MARGIN: u64 = 128 * MIB;
 const FALLBACK_BYTES: u64 = 512 * MIB + HEADROOM_MARGIN;
 pub(crate) const MIN_BYTES: u64 = 512 * MIB;
@@ -278,10 +278,11 @@ impl Drop for Reservation {
     fn drop(&mut self) {
         let mut ledger = self.budget.ledger.lock().unwrap();
         let mut process = PROCESS_USED.lock().unwrap();
-        *process = arithmetic::release(*process, FIXED_BYTES, self.bytes)
-            .expect("a live reservation belongs to the process");
-        ledger.used = arithmetic::release(ledger.used, FIXED_BYTES, self.bytes)
-            .expect("a live reservation belongs to its ledger");
+        let (local, shared) =
+            arithmetic::release_pair(ledger.used, FIXED_BYTES, *process, FIXED_BYTES, self.bytes)
+                .expect("a live reservation belongs to both ledgers");
+        ledger.used = local;
+        *process = shared;
     }
 }
 
@@ -623,6 +624,9 @@ mod tests {
             arithmetic::reserve_pair(1, 3, MAX_BYTES - 2, MAX_BYTES, 2),
             Some((3, MAX_BYTES))
         );
+        assert_eq!(arithmetic::release_pair(3, 1, 2, 1, 2), None);
+        assert_eq!(arithmetic::release_pair(2, 1, 3, 1, 2), None);
+        assert_eq!(arithmetic::release_pair(3, 1, 5, 1, 2), Some((1, 3)));
         drop(first);
         assert!(admission.reserve().is_some());
         drop(second);
