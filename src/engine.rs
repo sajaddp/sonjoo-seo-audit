@@ -394,6 +394,7 @@ fn run_rules(
             .chain(rules::group2::run_filtered(ctx, &selected))
             .chain(rules::group3::run_filtered(ctx, &selected))
             .chain(rules::group4::run_filtered(ctx, &selected));
+        ctx.check_parser_memory()?;
         let mut raw = HashMap::new();
         for result in all {
             let Some(rule_id) = result["ruleId"].as_str() else {

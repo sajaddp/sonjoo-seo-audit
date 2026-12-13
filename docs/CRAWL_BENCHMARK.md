@@ -4,12 +4,9 @@ Sonjoo's benchmark suite measures the production crawler, rule analysis,
 reporting, and journal recovery against deterministic websites served on
 loopback. The results describe these workloads on the recorded machine.
 
-The fixed architectural ceiling is **10,000 page records per crawl**. The
-engine and configuration accept up to 10,000 records, as does
-`sonjoo crawl --max-pages`. The scale CLI audit sets `crawler.max_pages`
-in its configuration file. The `sonjoo audit --max-pages` flag and
-dashboard HTTP API accept up to 1,000 records. List mode accepts up to
-1,000 seeds, and the engine accepts concurrency up to 20.
+The engine accepts explicit positive page budgets. The size of each fixture
+limits the benchmark workload. Set `crawler.max_pages` for the scale CLI audit
+and `crawler.memory_budget_bytes` for the reservation ceiling (512 MiB to 2 GiB).
 
 ## Current measurements
 
@@ -19,7 +16,7 @@ samples, and reproduction commands. [Current benchmark results](benchmark-result
 ## Reproduce the workloads
 
 Run commands from the repository root. The default Rust smoke test checks
-a 100-page crawl and validates the hard page limit without Python. The
+a 100-page crawl and checks explicit page budgets without Python. The
 fixture smoke also exercises the generated healthy and mixed sites,
 oracle, and worker cleanup.
 
@@ -136,6 +133,98 @@ verified page population by the end-to-end command time. The 10,000-page
 forced-stop check recovered 519 committed captures and 1,984 pending URLs.
 The resumed crawl completed all 10,000 pages without repeating a GET for any
 committed URL.
+
+## Parser and native memory
+
+The 256 MiB infrastructure allowance covers planned runtime overhead, including
+SQLite connections, codec state, stacks and bindings. It is shared across the
+process. Individual reservations add to it. The Lean suite in `proofs/`
+checks the ledger operations. Estimation errors, allocator retention, kernel
+charges and overlapping library calls require independent measurement.
+
+### Component checks
+
+These Linux measurements used the locked debug build and a fresh process per
+case. Repeat each HTML fragment as many whole times as fit in 1 MiB. Construct
+`Context::from_html` at `https://example.test/`, retaining the input and context
+while counting nodes and links. Compare the estimate from `resource::html_cost`
+with peak process RSS from `wait4`. RSS includes the executable and process
+startup, with a launcher floor of about 8 MiB.
+
+| Repeated fragment | Estimated bytes | Peak RSS (KiB) |
+| --- | ---: | ---: |
+| `hello world` followed by a space | 8,392,672 | 9,236 |
+| `<br>` | 142,610,432 | 40,840 |
+| `<a href='p'>z</a>` | 80,743,216 | 36,068 |
+| `div` with 80 boolean attributes | 45,179,408 | 18,864 |
+| `div` with 80 attributes set to `'x'` | 26,805,016 | 13,460 |
+
+The last two cases join `a0` through `a79` with single spaces and close each
+element. The estimate charges eight times the byte length, 512 bytes per
+opening angle bracket, 128 bytes per apparent attribute, one base URL per
+apparent anchor or image reference, and 4 KiB overhead. This linear scan
+can miscount quoted delimiters, script content, malformed HTML and parser
+repairs. It cannot bound the number of copies made by arbitrary selectors
+or nested text extraction. Extended extraction also limits input to 2 MiB,
+16 rules, 25,000 nodes and depth 128. XPath uses a separate Rust tree.
+
+SQLite connections use file-backed temporary storage, disabled database
+mapping and helper threads, and enabled cache spilling. Main and temp cache
+targets are 1,024 and 512 KiB per connection. Sitemap roots use 512 KiB.
+Each response memo adjusts its main cache to 64, 256 or 1,024 pages of 4 KiB.
+Apply the policy before creating temp tables. Changing temp storage later
+can discard them. Cache targets leave statement memory, sort buffers,
+large rows, JSON operations, WAL and OS file cache outside the estimate.
+
+To sample SQLite, open a private file with the same policy. In one transaction
+insert descending integer keys and 240 identical ASCII bytes per value into
+`items(k INTEGER, v TEXT)`. Build an index on `(v,k)` and check the row count.
+SQLite's process high-water counter reached 2,357,776, 2,464,712 and 2,931,400
+bytes at 10,000, 100,000 and 500,000 rows. The live counter was 1,215,040
+bytes in each case. This measures a single connection and one sort pattern.
+
+QuickJS search and extraction each use a 64 MiB heap limit and 1 MiB stack
+limit. Reserve one slot per enabled regex path for the audit runner, up to
+130 MiB together, irrespective of the number of patterns. Testing `/^x+$/`
+on 1 and 4 MiB ASCII subjects gave `memory_usage().malloc_size` of 1,155,400
+and 4,301,128 bytes. Rust conversions and standalone configuration validation
+lie outside those audit reservations.
+
+Zstandard bulk level 1 compression and round-trip decoding of bytes cycling
+from 0 to 250 at 256 KiB and 4 MiB reported 582,688 and 95,984 bytes for
+the compressor and decoder contexts respectively (`sizeof` at both sizes).
+Input, output and streaming scratch buffers are additional. Finding frames
+limit decoded blocks and the streaming window to 256 KiB. HTML staging
+reserves by row. TLS and ring scratch, Rust regex caches, gzip and Brotli
+state, runtime stacks and allocator fragmentation still need combined pressure
+tests. None of these samples establishes a worst-case executable memory bound.
+
+### Integration checks
+
+Run these checks from the repository root with the locked dependencies.
+
+```sh
+cargo test --locked --lib resource::tests -- --test-threads=1
+cargo test --locked --lib crawl_store::out_of_core_tests
+cargo test --locked --test rule_validation -- --test-threads=1
+```
+
+At the 512 MiB minimum, 510,000 repetitions of `<br>` in stored rendered
+HTML request 277,444,096 additional bytes. The CLI rejects this tree before
+parsing, with exit code 2 and a `resource-exhausted` JSON error. No browser
+process is needed for this check.
+
+Three serial HTTPS fixture tests (HSTS and CSP, resumed HTTPS robots, and
+test CA origin and leaf verification) reached 150,988 KiB peak child RSS
+on Linux. The figure includes the test server, HTTP transport, TLS and rule
+processing. It cannot isolate ring's native scratch memory.
+
+On a 64-page stored crawl with a 512 MiB ceiling, compare the parsed JSON
+from `sonjoo analyze --latest --no-save --json` against revision `325b170`.
+The ordered reports matched across 25,536 results after normalizing the
+report timestamp and the 64 random test URL suffixes for the 404 check.
+Both runs returned status 1 because incomplete observations made the score
+provisional. This comparison checks parity on identical recorded evidence.
 
 ## Measurement method
 

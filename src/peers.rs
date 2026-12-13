@@ -216,9 +216,8 @@ impl Comparison {
 
 impl Peers {
     pub(crate) fn new() -> Result<Self> {
-        let db = Connection::open("")?;
-        db.execute_batch("PRAGMA cache_size=-2048; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;
-          CREATE TABLE peer(id INTEGER PRIMARY KEY, url TEXT, normalized TEXT, resource TEXT, document TEXT, data BLOB NOT NULL);
+        let db = crate::resource::temporary_database()?;
+        db.execute_batch("CREATE TABLE peer(id INTEGER PRIMARY KEY, url TEXT, normalized TEXT, resource TEXT, document TEXT, data BLOB NOT NULL);
           CREATE INDEX exact ON peer(url);
           CREATE INDEX normalized ON peer(normalized);
           CREATE INDEX resource ON peer(resource);

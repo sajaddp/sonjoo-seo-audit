@@ -738,10 +738,6 @@ fn restore_context(
     discover_javascript: bool,
     budget: &MemoryBudget,
 ) -> Result<Context> {
-    let lease = budget.acquire(
-        "restored HTML",
-        crate::resource::html_cost(page["html"].as_str().unwrap_or(""))?,
-    )?;
     let html = page["html"].as_str().unwrap_or("").to_owned();
     let headers = page["headers"]
         .as_object()
@@ -756,21 +752,20 @@ fn restore_context(
                 .collect()
         })
         .unwrap_or_default();
-    let mut context = Context::from_page(
-        FetchedPage {
-            url,
-            bytes: Vec::new(),
-            html,
-            headers,
-            status: page["status"].as_u64().unwrap_or(200) as u16,
-            response_time_ms: page["loadTime"].as_f64().unwrap_or(0.),
-            redirect_chain: page["redirectChain"]
-                .as_array()
-                .cloned()
-                .unwrap_or_default(),
-        },
-        fetcher.clone(),
-    );
+    let fetched = FetchedPage {
+        url,
+        bytes: Vec::new(),
+        html,
+        headers,
+        status: page["status"].as_u64().unwrap_or(200) as u16,
+        response_time_ms: page["loadTime"].as_f64().unwrap_or(0.),
+        redirect_chain: page["redirectChain"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
+    };
+    let lease = budget.acquire("restored HTML", fetched.parser_cost()?)?;
+    let mut context = Context::from_page(fetched, fetcher.clone());
     context.url_filter_options = filter.clone();
     context.cwv = page.get("cwv").cloned();
     context.render_diagnostics = page.get("renderDiagnostics").cloned();
@@ -1302,7 +1297,7 @@ fn crawl_internal(
     let connection = match journal {
         Some(journal) => journal.ready_connection(),
         None => {
-            scratch = rusqlite::Connection::open("")?;
+            scratch = crate::resource::temporary_database()?;
             scratch.execute_batch(crate::crawl_store::RETRY_SCHEMA)?;
             &scratch
         }
@@ -2026,8 +2021,7 @@ fn crawl_internal(
                                 queue.mark_visited(&filter.normalize_url(page.url.as_str()))?;
                             }
                             page.url = Url::parse(&url)?;
-                            let lease = admission
-                                .acquire("crawl HTML", crate::resource::html_cost(&page.html)?)?;
+                            let lease = admission.acquire("crawl HTML", page.parser_cost()?)?;
                             let mut context = Context::from_page(page, fetcher.clone());
                             context.capture_lease = Some(lease);
                             context.url_filter_options = options.filter.clone();
@@ -2035,6 +2029,7 @@ fn crawl_internal(
                                 match *rendered {
                                     Ok(render) => {
                                         let rendered_ok = (200..300).contains(&render.status_code);
+                                        context.admit_rendered_document(&render.html)?;
                                         context.apply_browser_result(render);
                                         if discover_javascript && rendered_ok {
                                             context.crawl_rendered_links = rendered_links(

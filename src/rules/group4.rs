@@ -1249,7 +1249,7 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                         .and_then(|hop| hop["url"].as_str())
                         .and_then(|address| url::Url::parse(address).ok())
                         .unwrap_or(source_url);
-                    let doc = Html::parse_document(&c.peer_html(&page).unwrap_or_default());
+                    let doc = c.peer_html(&page).unwrap_or_default().into_document();
                     for e in
                         doc.select(&Selector::parse("link[rel~='alternate' i][hreflang]").unwrap())
                     {
@@ -4176,6 +4176,7 @@ fn mobile(c: &Context, out: &mut Vec<Value>) {
                     } else if page.status >= 400 {
                         nm(id, &format!("The mobile page could not be checked: refused (HTTP {})",page.status), json!({"mobileUrl":mobile_url}), "could-not-verify")
                     } else {
+                        let Ok(_lease) = c.admit_probe(&page) else { return };
                         let doc = Html::parse_document(&page.html);
                         let raw_canonical = doc.select(&Selector::parse("link[rel=canonical]").unwrap()).next().and_then(|el|el.value().attr("href"));
                         let canonical = if let Some(raw) = raw_canonical { page.url.join(raw).ok() } else {

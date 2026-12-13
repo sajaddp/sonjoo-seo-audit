@@ -36,6 +36,7 @@ impl LinkCache {
     fn connection(&self) -> Result<Connection> {
         let db = Connection::open(&self.path)?;
         db.busy_timeout(Duration::from_millis(50))?;
+        crate::resource::configure_database(&db)?;
         db.execute_batch("PRAGMA journal_mode=WAL;CREATE TABLE IF NOT EXISTS link_cache(url TEXT PRIMARY KEY,status_code INTEGER NOT NULL,error TEXT,checked_at TEXT NOT NULL);CREATE INDEX IF NOT EXISTS idx_checked_at ON link_cache(checked_at);")?;
         Ok(db)
     }

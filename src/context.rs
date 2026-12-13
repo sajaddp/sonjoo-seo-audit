@@ -111,6 +111,13 @@ pub struct FetchedPage {
     pub redirect_chain: Vec<Value>,
 }
 impl FetchedPage {
+    pub(crate) fn parser_cost(&self) -> Result<usize> {
+        crate::resource::html_cost(
+            &self.html,
+            final_response_url(&self.url, &self.redirect_chain).as_str(),
+        )
+    }
+
     pub fn content_length(&self) -> Option<u64> {
         self.header("content-range")
             .and_then(|v| v.rsplit_once('/'))
@@ -378,6 +385,31 @@ pub(crate) struct PeerHtml<'a> {
     pub(crate) text: std::borrow::Cow<'a, str>,
     pub(crate) _lease: Option<crate::resource::Reservation>,
 }
+// A parsed peer may outlive its temporary source string. Transfer the
+// charge to the returned document or context until its tree is dropped.
+pub(crate) struct PeerDocument {
+    document: Html,
+    _lease: Option<crate::resource::Reservation>,
+}
+impl std::ops::Deref for PeerDocument {
+    type Target = Html;
+    fn deref(&self) -> &Html {
+        &self.document
+    }
+}
+impl PeerHtml<'_> {
+    pub(crate) fn into_document(self) -> PeerDocument {
+        PeerDocument {
+            document: Html::parse_document(&self.text),
+            _lease: self._lease,
+        }
+    }
+    pub(crate) fn into_context(self, url: &str) -> Context {
+        let mut page = Context::from_html(url, &self.text);
+        page.capture_lease = self._lease;
+        page
+    }
+}
 impl std::ops::Deref for PeerHtml<'_> {
     type Target = str;
     fn deref(&self) -> &str {
@@ -491,21 +523,41 @@ pub struct Context {
     pub external_link_check: Arc<Value>,
     pub sitemap_inventory: Option<Arc<Value>>,
     pub(crate) inventory_lease: Option<Arc<crate::resource::OwnedDocument>>,
+    parser_error: std::sync::OnceLock<String>,
     pub(crate) capture_lease: Option<crate::resource::Reservation>,
 }
 impl Context {
     pub(crate) fn peer_html<'a>(&'a self, row: &'a Value) -> Option<PeerHtml<'a>> {
         if let Some(html) = row["html"].as_str() {
-            return Some(html.into());
+            let lease = self
+                .reserve_tree("peer HTML", || {
+                    crate::resource::html_cost(html, row["url"].as_str().unwrap_or_default())
+                })
+                .ok()?;
+            return Some(PeerHtml {
+                text: html.into(),
+                _lease: lease,
+            });
         }
         let bodies = self.crawl_bodies.as_ref()?;
         let ordinal = usize::try_from(row["_sonjooBodyOrdinal"].as_u64()?).ok()?;
-        if self.crawl_body_ordinal == Some(ordinal) {
-            // The context and its own inventory row reference the same capture.
-            // The return lifetime must also cover the local context borrow.
-            return Some(self.html.as_str().into());
-        }
-        match bodies.source.read_body(ordinal) {
+        let read = || -> Result<PeerHtml<'a>> {
+            let mut body = if self.crawl_body_ordinal == Some(ordinal) {
+                // Reuse the text but account for the second tree.
+                PeerHtml::from(self.html.as_str())
+            } else {
+                bodies.source.read_body(ordinal)?
+            };
+            let size = crate::resource::html_cost(&body, row["url"].as_str().unwrap_or_default())?;
+            if let Some(lease) = &mut body._lease {
+                // The body source already reserved the decoded string.
+                lease.grow("peer HTML", size.saturating_sub(body.text.len()))?;
+            } else if let Some(parent) = &self.capture_lease {
+                body._lease = Some(parent.budget.acquire("peer HTML", size)?);
+            }
+            Ok(body)
+        };
+        match read() {
             Ok(body) => Some(body),
             Err(error) => {
                 bodies
@@ -542,6 +594,48 @@ impl Context {
             .entry(key.into())
             .or_insert_with(compute)
             .clone()
+    }
+
+    // Rules return findings, so preserve the first admission error for
+    // the engine to propagate before accepting any of the category's rows.
+    pub(crate) fn admit_probe(
+        &self,
+        page: &FetchedPage,
+    ) -> Result<Option<crate::resource::Reservation>, ()> {
+        self.reserve_tree("probe HTML parser", || page.parser_cost())
+    }
+
+    fn reserve_tree(
+        &self,
+        phase: &str,
+        cost: impl FnOnce() -> Result<usize>,
+    ) -> Result<Option<crate::resource::Reservation>, ()> {
+        let Some(parent) = &self.capture_lease else {
+            return Ok(None);
+        };
+        cost()
+            .and_then(|bytes| parent.budget.acquire(phase, bytes))
+            .map(Some)
+            .map_err(|error| {
+                let _ = self.parser_error.set(error.to_string());
+            })
+    }
+
+    pub(crate) fn check_parser_memory(&self) -> Result<()> {
+        if let Some(error) = self.parser_error.get() {
+            anyhow::bail!("{error}");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn admit_rendered_document(&mut self, html: &str) -> Result<()> {
+        if !html.is_empty() {
+            let cost = crate::resource::html_cost(html, self.document_url().as_str())?;
+            if let Some(lease) = &mut self.capture_lease {
+                lease.grow("rendered HTML parser", cost)?;
+            }
+        }
+        Ok(())
     }
 
     /// Attach measurements and DOM snapshots from the production renderer.
@@ -593,6 +687,7 @@ impl Context {
             crawl_bodies: None,
             crawl_body_ordinal: None,
             inventory_lease: None,
+            parser_error: Default::default(),
             capture_lease: None,
             rendered_html: None,
             expects_rendered_document: false,

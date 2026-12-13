@@ -2115,7 +2115,7 @@ impl InboundGraph {
                 if base.origin() != requested.origin() && from != entry {
                     continue;
                 }
-                let doc = scraper::Html::parse_document(&c.peer_html(&p).unwrap_or_default());
+                let doc = c.peer_html(&p).unwrap_or_default().into_document();
                 let canonical = doc
                     .select(&canonical_selector)
                     .next()

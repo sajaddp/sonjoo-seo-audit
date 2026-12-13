@@ -35,11 +35,9 @@ impl Index {
     fn new() -> Result<Self> {
         // An empty SQLite filename creates a private, file-backed temporary
         // database. There is no durable state to preserve after an error.
-        let database = Connection::open("")?;
+        let database = crate::resource::temporary_database()?;
         database.execute_batch(
-            "PRAGMA cache_size=-8192;
-             PRAGMA temp_store=FILE;
-             PRAGMA journal_mode=OFF;
+            "PRAGMA journal_mode=OFF;
              CREATE TABLE pages (
                  side INTEGER, url TEXT, fields TEXT, PRIMARY KEY (side,url)
              ) WITHOUT ROWID;

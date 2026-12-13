@@ -1,6 +1,6 @@
 use super::{robots_lines, valid_robots_product_token, RobotsMatcher};
 use crate::{
-    context::{Context, Fetcher, RequestOptions},
+    context::{Context, RequestOptions},
     rules::{
         group2::{constants, near_duplicates},
         group4::{changed_blocks, PrimaryText},
@@ -261,7 +261,7 @@ impl Probe {
 }
 
 fn probe(
-    fetcher: &Fetcher,
+    page: &Context,
     start: &Url,
     filter: &UrlFilter,
     policies: &[&RobotsMatcher],
@@ -269,6 +269,7 @@ fn probe(
     time: (Instant, u64),
     requests: &mut usize,
 ) -> Probe {
+    let fetcher = page.fetcher.clone().with_network_mode("strict", vec![]);
     let (deadline, timeout_ms) = time;
     let mut url = start.clone();
     let mut hops = Vec::new();
@@ -352,6 +353,9 @@ fn probe(
             continue;
         }
         path.push((response.status, None));
+        let Ok(_lease) = page.admit_probe(&response) else {
+            return Probe::skipped(hops, "resource-exhausted");
+        };
         let (state, text) = response_evidence(&response, body_read);
         let mut evidence = json!({"state":state,"hops":hops,
             "bodyState":if body_read {"observed"} else if state == "rate-limited" {"skipped-rate-limit"} else {"unavailable"}});
@@ -486,9 +490,8 @@ pub(crate) fn compare(
     let audit = RobotsMatcher::from_groups(&compatibility, audit_agent, false);
     let browser_policy = RobotsMatcher::from_groups(&rfc, "Mozilla", true);
     let browser_compatibility = RobotsMatcher::from_groups(&compatibility, "Mozilla", false);
-    let fetcher = page.fetcher.clone().with_network_mode("strict", vec![]);
     let baseline = probe(
-        &fetcher,
+        page,
         url,
         filter,
         &[&audit, &browser_policy, &browser_compatibility],
@@ -516,7 +519,7 @@ pub(crate) fn compare(
         let observed = if rate_limited {
             Probe::skipped(vec![], "host-rate-limited")
         } else {
-            probe(&fetcher, url, filter, &[&audit, &policy, &legacy], agent, time, requests)
+            probe(page, url, filter, &[&audit, &policy, &legacy], agent, time, requests)
         };
         rate_limited |= observed.evidence["state"] == "rate-limited";
         complete &= observed.complete();

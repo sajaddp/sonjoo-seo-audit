@@ -59,10 +59,9 @@ impl<T: Serialize + DeserializeOwned> MemoIndex<T> {
 
     pub(super) fn save(&mut self, key: &str, value: &Cached<T>) -> Result<()> {
         if self.db.is_none() {
-            let db = Connection::open("")?;
+            let db = crate::resource::temporary_database()?;
             db.execute_batch(
-                "PRAGMA page_size=4096; PRAGMA mmap_size=0;
-                CREATE TABLE memo(key TEXT PRIMARY KEY,data BLOB NOT NULL) WITHOUT ROWID;",
+                "PRAGMA page_size=4096; CREATE TABLE memo(key TEXT PRIMARY KEY,data BLOB NOT NULL) WITHOUT ROWID;",
             )?;
             self.db = Some(db);
         }

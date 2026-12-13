@@ -87,10 +87,10 @@ impl CrawlJournal {
         }
         let db = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         db.busy_timeout(Duration::from_secs(2))?;
+        crate::resource::configure_database(&db)?;
         db.pragma_update(None, "synchronous", "FULL")?;
         db.execute_batch(
-            "PRAGMA cache_size=-2048; PRAGMA mmap_size=0;
-             CREATE TABLE IF NOT EXISTS sitemap_items(entry TEXT NOT NULL,source TEXT);
+            "CREATE TABLE IF NOT EXISTS sitemap_items(entry TEXT NOT NULL,source TEXT);
              CREATE TABLE IF NOT EXISTS sitemap_history(url TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS sitemap_counts(id INTEGER PRIMARY KEY,items INTEGER NOT NULL,prior INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS sitemap_discovery (

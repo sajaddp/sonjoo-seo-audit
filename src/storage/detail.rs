@@ -335,10 +335,9 @@ pub(super) struct StoredDetail {
 /// Exact sets for comparing coverage. SQLite's temporary database is private
 /// to the comparison and spills past its bounded page cache.
 pub(super) fn coverage_database() -> Result<Connection> {
-    let db = Connection::open("")?;
+    let db = crate::resource::temporary_database()?;
     db.execute_batch(
         "PRAGMA journal_mode=OFF;
-         PRAGMA cache_size=-2048;
          CREATE TABLE coverage_pages (
            side INTEGER NOT NULL, url TEXT NOT NULL, PRIMARY KEY (side, url)
          ) WITHOUT ROWID;",

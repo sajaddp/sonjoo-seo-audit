@@ -123,7 +123,10 @@ and retain the first 100 changes in priority order. The existing explicit URL
 scope limit still applies. A linked validation uses the recorded crawl scope
 when the affected set exceeds that limit.
 
-HTML admission includes markup density. Archive readers check encoded token
+HTML admission estimates nodes, attributes, and resolved URL copies before
+building a tree. Keep the reservation with the parsed peer, page or probe.
+Apply the configured analysis budget while selecting and reading a stored
+crawl, including its shared metadata. Archive readers check encoded token
 length before handing buffers to the JSON parser. Projected records charge
 for strings and structural slots as they are decoded. Sequential scans reuse
 a reservation for the largest record so far. The first 64 KiB of a small
@@ -133,9 +136,11 @@ requests that exceed admission with a resource error. Callers retaining an
 owned result after return must budget for it separately. The public owned
 convenience APIs are outside the streaming contract.
 
-Verify simultaneous operations, parser expansion, SQLite caches and native
-buffers under pressure. The reservation model does not measure allocator
-capacity, SQLite JSON operations on legacy rows or OS file cache charges.
+Use the [parser and native memory review](CRAWL_BENCHMARK.md#parser-and-native-memory)
+to distinguish SQLite cache targets, QuickJS reservations and observed
+working sets. Verify their combined peaks under concurrent operations and
+memory pressure. The reservation model does not measure allocator capacity,
+SQLite JSON operations on legacy rows or OS file cache charges.
 Provision disk for the response spool, URL and edge indexes,
 candidates and the full report. Complete evidence can be quadratic in the
 number of pages when every page cites every peer.

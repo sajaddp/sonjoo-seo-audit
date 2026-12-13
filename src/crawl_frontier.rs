@@ -31,9 +31,7 @@ impl<'a> CrawlQueue<'a> {
         // Durable rows retain in-flight URLs until their result and discoveries commit.
         // This connection-local table indexes only the ready order of the current run.
         db.execute_batch(
-            "PRAGMA temp_store=FILE;
-             PRAGMA temp.cache_size=-2048;
-             CREATE TEMP TABLE crawl_visited (url TEXT PRIMARY KEY) WITHOUT ROWID;
+            "CREATE TEMP TABLE crawl_visited (url TEXT PRIMARY KEY) WITHOUT ROWID;
              CREATE TEMP TABLE crawl_ready_frontier (
                  position INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE,
                  host TEXT NOT NULL, depth INTEGER NOT NULL

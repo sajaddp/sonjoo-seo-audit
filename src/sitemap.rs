@@ -815,10 +815,9 @@ fn fetch_inventory(
     let robots_url = base.join("/robots.txt")?;
     let fallback = base.join("/sitemap.xml")?.to_string();
     let mut result = SitemapResult::default();
-    let roots = rusqlite::Connection::open("")?;
+    let roots = crate::resource::temporary_database()?;
     roots.execute_batch(
-        "PRAGMA cache_size=-512; PRAGMA mmap_size=0;
-        CREATE TABLE roots(url TEXT UNIQUE, referenced INTEGER DEFAULT 0); BEGIN;",
+        "PRAGMA cache_size=-512; CREATE TABLE roots(url TEXT UNIQUE, referenced INTEGER DEFAULT 0); BEGIN;",
     )?;
     let mut add_root = roots.prepare("INSERT OR IGNORE INTO roots(url) VALUES(?1)")?;
     let mut root_len = 0usize;

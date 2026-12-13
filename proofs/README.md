@@ -92,14 +92,19 @@ If the scheduler has pending work and cannot admit even one worker, it returns
 The same arithmetic applies to collection, external checks, capture and peer
 decoding, per-page rule and scoring work, Link Score, Explorer staging,
 finding readers and writers, HTML staging, persistence and JSON export.
-Capture leases move into restored contexts. Peer reads keep their leases
-until the returned text is dropped. Finding readers hold a lease based on
+Capture leases move into restored contexts. When a parsed peer outlives
+its text, the lease moves into the returned document or context. Snapshot
+metadata stays charged to the page spool. Probe trees use temporary leases.
+The audit reserves heap and stack allowances for each concurrently usable
+QuickJS regex runtime. Finding readers hold a lease based on
 the largest encoded row in their category. An explicit request to expand a
 large indexed URL list gets a separate reservation. The streaming JSON
 writer visits those URLs directly. Owned JSON, retained group samples and
 record readers estimate the cost of encoded bytes and structural tokens
-outside quoted strings. HTML admission estimates node growth from markup
-density. Neither estimate is a formal allocation bound. The generated
+outside quoted strings. HTML admission estimates node growth, attribute
+slots and URL resolution costs. The [parser and native memory review](../docs/CRAWL_BENCHMARK.md#parser-and-native-memory)
+describes the measurements and unverified allocations. Neither estimate
+is a formal allocation bound. The generated
 operations do not establish that an estimate covers every allocation or that
 a caller releases a delivered value before requesting another.
 

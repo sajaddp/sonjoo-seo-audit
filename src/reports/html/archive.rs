@@ -116,11 +116,9 @@ struct Stage {
 impl Stage {
     fn new(budget: &crate::resource::MemoryBudget) -> Result<Self> {
         // An empty SQLite filename selects a private, file-backed database.
-        let db = Connection::open("")?;
+        let db = crate::resource::temporary_database()?;
         db.execute_batch(
-            "PRAGMA cache_size=-4096;
-             PRAGMA temp_store=FILE;
-             PRAGMA journal_mode=OFF;
+            "PRAGMA journal_mode=OFF;
              BEGIN;
              CREATE TABLE findings (
                ordinal INTEGER PRIMARY KEY,

@@ -15,11 +15,30 @@ const HEADROOM_MARGIN: u64 = 128 * MIB;
 const FALLBACK_BYTES: u64 = 512 * MIB + HEADROOM_MARGIN;
 pub(crate) const MIN_BYTES: u64 = 512 * MIB;
 
-/// Private, file-backed scratch storage. Keep the page cache small and
-/// allow external sorts to spill even when the OS has spare memory.
-pub(crate) fn scratch() -> anyhow::Result<rusqlite::Connection> {
+/// Apply once, before creating any temporary tables. Changing temp_store
+/// on an active connection would discard those tables. These are pager
+/// targets, not a hard limit on SQLite's allocator or the OS file cache.
+pub(crate) fn configure_database(db: &rusqlite::Connection) -> rusqlite::Result<()> {
+    db.execute_batch(
+        "PRAGMA temp_store=FILE;
+         PRAGMA mmap_size=0;
+         PRAGMA threads=0;
+         PRAGMA cache_spill=ON;
+         PRAGMA main.cache_size=-1024;
+         PRAGMA temp.cache_size=-512;",
+    )
+}
+
+/// An empty filename selects a private SQLite file, not :memory:.
+pub(crate) fn temporary_database() -> rusqlite::Result<rusqlite::Connection> {
     let db = rusqlite::Connection::open("")?;
-    db.execute_batch("PRAGMA cache_size=-1024; PRAGMA temp_store=FILE; PRAGMA mmap_size=0; BEGIN")?;
+    configure_database(&db)?;
+    Ok(db)
+}
+
+pub(crate) fn scratch() -> anyhow::Result<rusqlite::Connection> {
+    let db = temporary_database()?;
+    db.execute_batch("BEGIN")?;
     Ok(db)
 }
 
@@ -66,13 +85,48 @@ impl JsonCost {
     }
 }
 
-/// Allow for raw text, transient copies and parsed nodes before invoking
-/// the DOM parser. Dense markup needs more room than equally long text.
-pub(crate) fn html_cost(html: &str) -> anyhow::Result<usize> {
-    let tags = html.as_bytes().iter().filter(|&&b| b == b'<').count();
+/// Admission estimate, not an HTML tokenizer or an allocator bound.
+/// Account for text and its copies, nodes, attribute slots (including
+/// boolean attributes), and repetition of the base in resolved URLs.
+/// The DOM parser remains the sole authority on document semantics.
+pub(crate) fn html_cost(html: &str, base: &str) -> anyhow::Result<usize> {
+    let mut tags = 0usize;
+    let mut attributes = 0usize;
+    let mut references = 0usize;
+    let mut inside = false;
+    let mut space = false;
+    let bytes = html.as_bytes();
+    for (i, &byte) in bytes.iter().enumerate() {
+        match byte {
+            b'<' => {
+                tags += 1;
+                inside = true;
+                space = false;
+                let tail = &bytes[i + 1..];
+                if matches!(tail, [b'a'|b'A', sep,..] if sep.is_ascii_whitespace() || *sep==b'/')
+                    || tail
+                        .get(..3)
+                        .is_some_and(|tag| tag.eq_ignore_ascii_case(b"img"))
+                {
+                    references += 1;
+                }
+            }
+            b'>' => inside = false,
+            _ if inside => {
+                // Counting runs also overestimates spaces inside quoted values.
+                if space && !byte.is_ascii_whitespace() {
+                    attributes += 1;
+                }
+                space = byte.is_ascii_whitespace();
+            }
+            _ => {}
+        }
+    }
     html.len()
         .checked_mul(8)
         .and_then(|n| n.checked_add(tags.checked_mul(512)?))
+        .and_then(|n| n.checked_add(attributes.checked_mul(128)?))
+        .and_then(|n| n.checked_add(references.checked_mul(base.len())?))
         .and_then(|n| n.checked_add(4096))
         .ok_or_else(|| anyhow::anyhow!("resource-exhausted: HTML size overflow"))
 }
@@ -510,6 +564,33 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn database_policy_applies_to_main_and_temporary_pages() -> anyhow::Result<()> {
+        let file = tempfile::NamedTempFile::new()?;
+        let db = rusqlite::Connection::open(file.path())?;
+        configure_database(&db)?;
+        let read = |sql| db.query_row(sql, [], |row| row.get::<_, i64>(0));
+        assert_eq!(read("PRAGMA main.cache_size")?, -1024);
+        assert_eq!(read("PRAGMA temp.cache_size")?, -512);
+        assert_eq!(read("PRAGMA temp_store")?, 1);
+        assert_eq!(read("PRAGMA mmap_size")?, 0);
+        assert_eq!(read("PRAGMA threads")?, 0);
+        assert!(read("PRAGMA cache_spill")? > 0);
+        Ok(())
+    }
+
+    #[test]
+    fn custom_regex_charges_per_live_runtime_and_releases_both() -> anyhow::Result<()> {
+        let budget = MemoryBudget::new(false, MIN_BYTES)?;
+        let config = serde_json::json!({"search":[{"match":"regex"},{"match":"regex"}],"extract":[{"method":"regex"}]});
+        let hold = crate::custom::reserve_regex(&config, &budget)?.unwrap();
+        assert_eq!(hold.bytes, 130 * MIB);
+        assert!(crate::custom::reserve_regex(&config, &budget).is_err());
+        drop(hold);
+        assert_eq!(budget.ledger.lock().unwrap().used, FIXED_BYTES);
+        Ok(())
+    }
 
     #[test]
     fn structural_charge_survives_split_escapes_and_counts_dense_arrays() {

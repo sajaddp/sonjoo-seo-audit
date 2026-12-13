@@ -703,9 +703,7 @@ struct RegexEngine {
 
 impl RegexEngine {
     fn new() -> Result<Self> {
-        let runtime = Runtime::new()?;
-        runtime.set_memory_limit(64 * 1024 * 1024);
-        runtime.set_max_stack_size(1024 * 1024);
+        let runtime = super::limited_runtime()?;
         let deadline = Arc::new(Mutex::new(Instant::now() + RULE_TIME));
         let limit = Arc::clone(&deadline);
         runtime.set_interrupt_handler(Some(Box::new(move || {

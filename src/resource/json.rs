@@ -10,11 +10,19 @@ const BLOCK: usize = 64 * 1024;
 
 #[derive(Default)]
 pub(crate) struct Record {
+    budget: Option<MemoryBudget>,
     used: usize,
     peak: usize,
     lease: Option<Reservation>,
 }
 impl Record {
+    pub(crate) fn for_run(budget: &MemoryBudget) -> Self {
+        Self {
+            budget: Some(budget.clone()),
+            ..Self::default()
+        }
+    }
+
     pub(crate) fn reset(&mut self) {
         self.used = 0;
     }
@@ -28,7 +36,8 @@ impl Record {
                     .map_err(io::Error::other)?;
             } else {
                 self.lease = Some(
-                    MemoryBudget::reader()
+                    self.budget
+                        .get_or_insert_with(MemoryBudget::reader)
                         .acquire("JSON evidence", more)
                         .map_err(io::Error::other)?,
                 );
@@ -113,6 +122,9 @@ impl<'de> Visitor<'de> for &mut Record {
 // the longest encoded token before each buffer becomes visible to the parser.
 // Serde itself still validates the grammar, escapes, numbers and nesting.
 pub(crate) fn input(reader: impl Read) -> impl Read {
+    checked_input(reader, Record::default())
+}
+pub(crate) fn checked_input(reader: impl Read, bytes: Record) -> impl Read {
     struct Tokens<R> {
         reader: R,
         bytes: Record,
@@ -151,7 +163,7 @@ pub(crate) fn input(reader: impl Read) -> impl Read {
         BLOCK,
         Tokens {
             reader,
-            bytes: Record::default(),
+            bytes,
             quoted: false,
             escaped: false,
         },

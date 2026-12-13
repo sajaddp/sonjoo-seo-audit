@@ -230,10 +230,7 @@ impl RuleAnalysis {
 
 // The public owned result includes equality and all pairs. Only expand it when requested.
 pub(super) fn all(pages: Vec<ShingledPage>, threshold: f64, cap: usize) -> Result<super::Analysis> {
-    let db = Connection::open("")?;
-    db.execute_batch(
-        "PRAGMA temp_store=FILE; PRAGMA cache_size=-2048; PRAGMA mmap_size=0; BEGIN;",
-    )?;
+    let db = crate::resource::scratch()?;
     let mut candidate_pairs = 0;
     index(&db, pages, cap, &mut candidate_pairs)?;
     if candidate_pairs > cap {

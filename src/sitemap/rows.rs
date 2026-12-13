@@ -17,10 +17,9 @@ pub struct Rows {
 }
 impl Rows {
     pub(crate) fn new() -> Result<Self> {
-        let db = Connection::open("")?;
+        let db = crate::resource::temporary_database()?;
         db.execute_batch(
-            "PRAGMA cache_size=-1024; PRAGMA mmap_size=0; PRAGMA temp_store=FILE;
-            CREATE TABLE sources(id INTEGER PRIMARY KEY,url TEXT UNIQUE);
+            "CREATE TABLE sources(id INTEGER PRIMARY KEY,url TEXT UNIQUE);
             CREATE TABLE items(id INTEGER PRIMARY KEY,loc TEXT,key TEXT,data TEXT,source INTEGER);
             CREATE INDEX identity ON items(key);
             CREATE TABLE prior(key TEXT UNIQUE,url TEXT);

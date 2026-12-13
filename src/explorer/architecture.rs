@@ -806,9 +806,8 @@ impl Architecture {
         let Some(rows) = index.rows else {
             return Ok(None);
         };
-        let db = Connection::open("")?;
-        db.execute_batch("PRAGMA temp_store=FILE; PRAGMA cache_size=-2048; PRAGMA mmap_size=0;
-            CREATE TABLE nodes(url TEXT PRIMARY KEY,data TEXT,host TEXT,origin TEXT,bad INTEGER,section TEXT,depth TEXT,distance TEXT,
+        let db = crate::resource::temporary_database()?;
+        db.execute_batch("CREATE TABLE nodes(url TEXT PRIMARY KEY,data TEXT,host TEXT,origin TEXT,bad INTEGER,section TEXT,depth TEXT,distance TEXT,
                 measured INTEGER,orphan INTEGER,has_distance INTEGER,weak INTEGER DEFAULT 0,score REAL,broken INTEGER,inbound INTEGER DEFAULT 0,outbound INTEGER DEFAULT 0, first_page INTEGER,sort_depth TEXT) WITHOUT ROWID;
             CREATE TABLE edges(src TEXT,dst TEXT,followed INTEGER,nofollow INTEGER,broken INTEGER, PRIMARY KEY(src,dst)) WITHOUT ROWID;
             CREATE INDEX incoming ON edges(dst,src);

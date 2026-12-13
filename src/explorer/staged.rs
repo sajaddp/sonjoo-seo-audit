@@ -14,10 +14,9 @@ pub(crate) struct Staged {
     pub(crate) header: Value,
 }
 pub(super) fn open() -> Result<Connection> {
-    let db = Connection::open("")?;
+    let db = crate::resource::temporary_database()?;
     db.execute_batch(
-        "PRAGMA cache_size=-2048; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;
-        CREATE TABLE parents(target TEXT,source TEXT,PRIMARY KEY(target,source)) WITHOUT ROWID;
+        "CREATE TABLE parents(target TEXT,source TEXT,PRIMARY KEY(target,source)) WITHOUT ROWID;
         CREATE TABLE edges(source TEXT,target TEXT,data TEXT);
         CREATE INDEX outlinks ON edges(source);
         CREATE INDEX inlinks ON edges(target);

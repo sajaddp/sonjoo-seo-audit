@@ -1,5 +1,9 @@
 //! Upstream StoredCrawl snapshots, with additive native measurement evidence.
 use crate::crawl_inventory::{Inventory, Section, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
+use crate::resource::{
+    json::{checked_input, Record},
+    MemoryBudget,
+};
 use crate::{
     context::{validate_url, Context, FetchedPage, Fetcher},
     engine::{self, AuditOptions, Collected},
@@ -226,6 +230,10 @@ fn publish_snapshot(
     Ok(path)
 }
 pub fn find_snapshot(id: Option<&str>) -> Result<PathBuf> {
+    select_snapshot(id, &MemoryBudget::reader())
+}
+
+fn select_snapshot(id: Option<&str>, budget: &MemoryBudget) -> Result<PathBuf> {
     if let Some(id) = id {
         if !valid_id(id) {
             bail!("Malformed crawl id")
@@ -238,23 +246,32 @@ pub fn find_snapshot(id: Option<&str>) -> Result<PathBuf> {
         }
         bail!("Crawl not found: {id}")
     }
-    let mut paths = Vec::new();
+    let mut latest: Option<(String, PathBuf)> = None;
     for dir in directories() {
         if let Ok(entries) = std::fs::read_dir(dir) {
             for entry in entries.filter_map(|e| e.ok()) {
                 let p = entry.path();
                 if p.extension().is_some_and(|e| e == "json") {
-                    paths.push((snapshot_timestamp(&p).unwrap_or_default(), p));
+                    let timestamp = match snapshot_timestamp(&p, budget) {
+                        Ok(timestamp) => timestamp,
+                        Err(error) if error.to_string().contains("resource-exhausted:") => {
+                            return Err(error)
+                        }
+                        Err(_) => String::new(),
+                    };
+                    // Preserve the last entry on ties, as with a stable sort.
+                    if latest.as_ref().is_none_or(|(time, _)| timestamp >= *time) {
+                        latest = Some((timestamp, p));
+                    }
                 }
             }
         }
     }
-    paths.sort_by(|a, b| a.0.cmp(&b.0));
-    paths.pop().map(|p| p.1).context("No stored crawls")
+    latest.map(|(_, path)| path).context("No stored crawls")
 }
 
-fn snapshot_timestamp(path: &Path) -> Result<String> {
-    struct Timestamp;
+fn snapshot_timestamp(path: &Path, budget: &MemoryBudget) -> Result<String> {
+    struct Timestamp(Record);
     impl<'de> Visitor<'de> for Timestamp {
         type Value = String;
 
@@ -262,11 +279,14 @@ fn snapshot_timestamp(path: &Path) -> Result<String> {
             formatter.write_str("a crawl snapshot")
         }
 
-        fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> std::result::Result<String, A::Error> {
+        fn visit_map<A: MapAccess<'de>>(
+            mut self,
+            mut map: A,
+        ) -> std::result::Result<String, A::Error> {
             let mut timestamp = Value::Null;
             while let Some(key) = map.next_key::<String>()? {
                 if key == "timestamp" {
-                    timestamp = map.next_value()?;
+                    timestamp = map.next_value_seed(&mut self.0)?;
                 } else {
                     map.next_value::<DiscardJson>()?;
                 }
@@ -275,9 +295,12 @@ fn snapshot_timestamp(path: &Path) -> Result<String> {
         }
     }
 
-    let reader = std::io::BufReader::new(std::fs::File::open(path)?);
+    let reader = checked_input(std::fs::File::open(path)?, Record::for_run(budget));
     let mut deserializer = serde_json::Deserializer::from_reader(reader);
-    let timestamp = serde::Deserializer::deserialize_map(&mut deserializer, Timestamp)?;
+    let timestamp = serde::Deserializer::deserialize_map(
+        &mut deserializer,
+        Timestamp(Record::for_run(budget)),
+    )?;
     deserializer.end()?;
     Ok(timestamp)
 }
@@ -338,13 +361,15 @@ impl<'de> Visitor<'de> for DiscardJson {
 }
 pub fn load(id: Option<&str>) -> Result<(AuditOptions, Collected)> {
     let path = find_snapshot(id)?;
-    let snapshot = serde_json::from_reader(std::io::BufReader::new(std::fs::File::open(path)?))?;
+    let mut charge = crate::resource::OwnedDocument::default();
+    let snapshot = charge.decode(&mut std::fs::File::open(path)?)?;
     load_snapshot(Cow::Owned(snapshot))
 }
 pub fn load_value(v: &Value) -> Result<(AuditOptions, Collected)> {
     load_snapshot(Cow::Borrowed(v))
 }
 fn load_snapshot(v: Cow<'_, Value>) -> Result<(AuditOptions, Collected)> {
+    let budget = MemoryBudget::reader();
     let opts = stored_options(&v, v["pages"].as_array().map(Vec::len))?;
     let target = validate_url(&opts.url)?;
     let fetcher = Fetcher::new(&target, opts.timeout);
@@ -360,7 +385,14 @@ fn load_snapshot(v: Cow<'_, Value>) -> Result<(AuditOptions, Collected)> {
         .as_array()
         .context("Stored crawl is missing pages")?
     {
-        pages.push(stored_context(p, &v, &fetcher, &filters, &sitemap_urls)?);
+        pages.push(stored_context(
+            p,
+            &v,
+            &fetcher,
+            &filters,
+            &sitemap_urls,
+            &budget,
+        )?);
     }
     let attempted = v["attempted"].as_u64().unwrap_or(pages.len() as u64) as usize;
     let failures = v["failed"]
@@ -421,6 +453,7 @@ fn stored_context(
     fetcher: &Fetcher,
     filters: &crate::url_filter::UrlFilterOptions,
     sitemap_urls: &std::sync::Arc<Vec<String>>,
+    budget: &MemoryBudget,
 ) -> Result<Context> {
     let url = validate_url(p["url"].as_str().context("Stored page URL is missing")?)?;
     let html = p["html"]
@@ -444,7 +477,12 @@ fn stored_context(
             .unwrap_or(0.),
         redirect_chain: p["redirectChain"].as_array().cloned().unwrap_or_default(),
     };
+    let lease = budget.acquire("snapshot HTML", fetched.parser_cost()?)?;
     let mut c = Context::from_page(fetched, fetcher.clone());
+    c.capture_lease = Some(lease);
+    if let Some(rendered) = p["renderedHtml"].as_str() {
+        c.admit_rendered_document(rendered)?;
+    }
     c.url_filter_options = filters.clone();
     c.cookies = p["cookies"].as_array().cloned();
     c.robots_txt = p["robotsTxtContent"]
@@ -523,16 +561,27 @@ impl StoredCrawl {
 /// Verify and read the header before processing pages. Historical snapshots may
 /// put their run options and shared sitemap/robots fields after the pages array.
 pub fn load_spooled(id: Option<&str>) -> Result<(AuditOptions, StoredCrawl)> {
-    load_spooled_path(&find_snapshot(id)?)
+    load_spooled_with_config(id, &Value::Null)
 }
 
-fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
+/// Apply the analysis budget before the first stored page is decoded.
+pub fn load_spooled_with_config(
+    id: Option<&str>,
+    config: &Value,
+) -> Result<(AuditOptions, StoredCrawl)> {
+    let budget = MemoryBudget::new(false, crate::config::crawl_memory_budget(config)?)?;
+    load_spooled_path(&select_snapshot(id, &budget)?, budget)
+}
+
+fn load_spooled_path(path: &Path, budget: MemoryBudget) -> Result<(AuditOptions, StoredCrawl)> {
     use serde::de::DeserializeSeed as _;
     use std::io::{BufReader, Seek};
 
     let mut reader = BufReader::new(std::fs::File::open(path)?);
     let mut records = Inventory::new()?;
     let mut header = SnapshotReader {
+        metadata: Record::for_run(&budget),
+        budget: &budget,
         index: Some(&mut records),
         fields: serde_json::Map::new(),
         page_array: 0,
@@ -540,7 +589,10 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
         pages: None,
     };
     {
-        let mut deserializer = serde_json::Deserializer::from_reader(&mut reader);
+        let mut deserializer = serde_json::Deserializer::from_reader(checked_input(
+            &mut reader,
+            Record::for_run(&budget),
+        ));
         header.deserialize(&mut deserializer)?;
         deserializer.end()?;
     }
@@ -565,13 +617,16 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
     let shared_robots: Option<std::sync::Arc<str>> =
         snapshot["robotsTxtContent"].as_str().map(Into::into);
     let mut pages = engine::pipeline::PageSpool::new()?;
+    pages.budget = budget.clone();
+    pages.snapshot_charge = header.metadata;
     pages.shared_urls = Some(sitemap_urls.clone());
     pages.shared_sitemap = shared_sitemap;
     pages.shared_robots = shared_robots;
     reader.rewind()?;
     {
         let mut consume_page = |page: Value| -> Result<()> {
-            let mut context = stored_context(&page, &snapshot, &fetcher, &filters, &sitemap_urls)?;
+            let mut context =
+                stored_context(&page, &snapshot, &fetcher, &filters, &sitemap_urls, &budget)?;
             if !page["robotsTxtContent"].is_string() {
                 context.robots_txt = None;
             }
@@ -609,13 +664,18 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
             Ok(())
         };
         let mut read_pages = SnapshotReader {
+            metadata: Record::default(),
+            budget: &budget,
             index: None,
             fields: serde_json::Map::new(),
             page_array: 0,
             sitemap: None,
             pages: Some((page_array, &mut consume_page)),
         };
-        let mut deserializer = serde_json::Deserializer::from_reader(&mut reader);
+        let mut deserializer = serde_json::Deserializer::from_reader(checked_input(
+            &mut reader,
+            Record::for_run(&budget),
+        ));
         read_pages.deserialize(&mut deserializer)?;
         deserializer.end()?;
     }
@@ -655,6 +715,8 @@ fn load_spooled_path(path: &Path) -> Result<(AuditOptions, StoredCrawl)> {
 type ConsumePage<'a> = &'a mut dyn FnMut(Value) -> Result<()>;
 
 struct SnapshotReader<'a> {
+    metadata: Record,
+    budget: &'a MemoryBudget,
     sitemap: Option<crate::sitemap::Rows>,
     index: Option<&'a mut Inventory>,
     fields: serde_json::Map<String, Value>,
@@ -687,7 +749,7 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                 self.page_array += 1;
                 if let Some((selected, consume)) = &mut self.pages {
                     if self.page_array == *selected {
-                        map.next_value_seed(SnapshotPages(*consume))?;
+                        map.next_value_seed(SnapshotPages(self.budget, *consume))?;
                         continue;
                     }
                 }
@@ -696,7 +758,7 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
             {
                 let index = self.index.as_deref_mut().expect("header has an inventory");
                 index.clear(&key).map_err(A::Error::custom)?;
-                let present = map.next_value_seed(InventoryField(index, &key))?;
+                let present = map.next_value_seed(InventoryField(index, &key, self.budget))?;
                 if key == "pageRecords" && present {
                     self.fields.insert(key, Value::Bool(true));
                 } else {
@@ -705,7 +767,7 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                 continue;
             } else if key == "sitemapUrls" && self.pages.is_none() {
                 let mut rows = crate::sitemap::Rows::new().map_err(A::Error::custom)?;
-                map.next_value_seed(SnapshotPages(&mut |value| {
+                map.next_value_seed(SnapshotPages(self.budget, &mut |value| {
                     let url = value
                         .as_str()
                         .ok_or_else(|| anyhow::anyhow!("Invalid sitemap URL in crawl snapshot"))?;
@@ -734,7 +796,8 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                         | "crawlReport"
                 )
             {
-                self.fields.insert(key, map.next_value()?);
+                self.fields
+                    .insert(key, map.next_value_seed(&mut self.metadata)?);
                 continue;
             }
             if self.pages.is_none() {
@@ -756,7 +819,7 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
     }
 }
 
-struct InventoryField<'a>(&'a mut Inventory, &'a str);
+struct InventoryField<'a>(&'a mut Inventory, &'a str, &'a MemoryBudget);
 impl<'de> serde::de::DeserializeSeed<'de> for InventoryField<'_> {
     type Value = bool;
     fn deserialize<D: serde::Deserializer<'de>>(self, d: D) -> std::result::Result<bool, D::Error> {
@@ -776,7 +839,11 @@ impl<'de> Visitor<'de> for InventoryField<'_> {
         if self.1 == "pageRecords" {
             return Err(A::Error::custom("Expected a page records array"));
         }
-        while let Some((url, value)) = map.next_entry::<String, Value>()? {
+        let mut record = Record::for_run(self.2);
+        while let Some(url) = map.next_key::<String>()? {
+            record.reset();
+            record.key(&url)?;
+            let value = map.next_value_seed(&mut record)?;
             self.0.set(self.1, &url, &value).map_err(A::Error::custom)?;
         }
         Ok(true)
@@ -789,14 +856,15 @@ impl<'de> Visitor<'de> for InventoryField<'_> {
         if self.1 != "pageRecords" {
             return Err(A::Error::custom("Expected a URL map"));
         }
-        while let Some(record) = seq.next_element()? {
+        let mut lease = Record::for_run(self.2);
+        while let Some(record) = lease.next(&mut seq)? {
             self.0.append(&record).map_err(A::Error::custom)?;
         }
         Ok(true)
     }
 }
 
-struct SnapshotPages<'a>(ConsumePage<'a>);
+struct SnapshotPages<'a>(&'a MemoryBudget, ConsumePage<'a>);
 
 impl<'de> serde::de::DeserializeSeed<'de> for SnapshotPages<'_> {
     type Value = ();
@@ -821,8 +889,9 @@ impl<'de> Visitor<'de> for SnapshotPages<'_> {
         mut seq: A,
     ) -> std::result::Result<(), A::Error> {
         use serde::de::Error as _;
-        while let Some(page) = seq.next_element()? {
-            (self.0)(page).map_err(A::Error::custom)?;
+        let mut lease = Record::for_run(self.0);
+        while let Some(page) = lease.next(&mut seq)? {
+            (self.1)(page).map_err(A::Error::custom)?;
         }
         Ok(())
     }
@@ -877,6 +946,26 @@ mod out_of_core_tests {
     use std::fs;
 
     #[test]
+    fn stored_analysis_checks_rendered_tree_against_the_run_budget() {
+        let file = tempfile::NamedTempFile::new().unwrap();
+        let snapshot = json!({"url":"https://example.test/","pages":[{
+            "url":"https://example.test/", "html":"<title>Entry</title>",
+            "renderedHtml":"<br>".repeat(510_000)
+        }]});
+        serde_json::to_writer(&file, &snapshot).unwrap();
+        let budget = MemoryBudget::new(false, crate::resource::MIN_BYTES).unwrap();
+        let Err(error) = load_spooled_path(file.path(), budget) else {
+            panic!("accepted a tree exceeding the remaining budget");
+        };
+        assert!(
+            error
+                .to_string()
+                .contains("resource-exhausted: rendered HTML parser"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
     fn large_snapshot_header_keeps_last_timestamp_and_rejects_bad_nested_numbers() {
         let file = tempfile::NamedTempFile::new().unwrap();
         let body = "large snapshot body ".repeat(120_000);
@@ -885,9 +974,12 @@ mod out_of_core_tests {
             format!(r#"{{"timestamp":"first","pages":[{{"html":"{body}"}}],"timestamp":"last"}}"#),
         )
         .unwrap();
-        assert_eq!(snapshot_timestamp(file.path()).unwrap(), "last");
+        assert_eq!(
+            snapshot_timestamp(file.path(), &MemoryBudget::reader()).unwrap(),
+            "last"
+        );
         fs::write(file.path(), r#"{"timestamp":"ignored","unknown":[1e309]}"#).unwrap();
-        assert!(snapshot_timestamp(file.path()).is_err());
+        assert!(snapshot_timestamp(file.path(), &MemoryBudget::reader()).is_err());
     }
 
     #[test]
@@ -907,7 +999,7 @@ mod out_of_core_tests {
         }"#,
         )
         .unwrap();
-        let (opts, loaded) = load_spooled_path(file.path()).unwrap();
+        let (opts, loaded) = load_spooled_path(file.path(), MemoryBudget::reader()).unwrap();
         assert_eq!(opts.max_pages, 1);
         assert!(opts.crawl);
         assert_eq!(loaded.id(), "historical");

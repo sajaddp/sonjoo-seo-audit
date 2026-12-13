@@ -1222,10 +1222,10 @@ fn nap_site(ctx: &Context) -> Value {
         let mut add = db.prepare("INSERT OR IGNORE INTO contacts VALUES(?1,?2,?3)")?;
         let mut any = false;
         for p in ctx.peer_rows() {
-            let page = Context::from_html(
-                p["url"].as_str().unwrap_or(ctx.url.as_str()),
-                &ctx.peer_html(&p).unwrap_or_default(),
-            );
+            let page = ctx
+                .peer_html(&p)
+                .unwrap_or_default()
+                .into_context(p["url"].as_str().unwrap_or(ctx.url.as_str()));
             for i in summary_items(&page) {
                 any = true;
                 if !(i.kind == "Organization"

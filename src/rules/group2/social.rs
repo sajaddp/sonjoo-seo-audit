@@ -484,7 +484,7 @@ fn duplicate_og(ctx: &Context) -> Value {
             crate::peers::Comparison::Social(field),
             |page| {
                 let url = page["url"].as_str().unwrap_or("");
-                let document = Context::from_html(url, &ctx.peer_html(page).unwrap_or_default());
+                let document = ctx.peer_html(page).unwrap_or_default().into_context(url);
                 og(&document, field).map(|v| normalize(&v.0))
             },
         )

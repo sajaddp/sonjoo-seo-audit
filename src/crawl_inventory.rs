@@ -22,12 +22,9 @@ pub(crate) struct Inventory {
 impl Inventory {
     pub(crate) fn new() -> Result<Self> {
         // An empty SQLite filename selects a private temporary file, not :memory:.
-        let db = Connection::open("")?;
+        let db = crate::resource::temporary_database()?;
         db.execute_batch(
-            "PRAGMA temp_store=FILE;
-             PRAGMA cache_size=-2048;
-             PRAGMA mmap_size=0;
-             CREATE TABLE fields(section TEXT NOT NULL, url TEXT NOT NULL, data TEXT NOT NULL,
+            "CREATE TABLE fields(section TEXT NOT NULL, url TEXT NOT NULL, data TEXT NOT NULL,
                 PRIMARY KEY(section,url)) WITHOUT ROWID;
              CREATE TABLE records(url TEXT, data TEXT NOT NULL);
              CREATE INDEX by_url ON records(url);

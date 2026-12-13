@@ -70,9 +70,8 @@ fn index_pages(
     contexts: &(impl ContextAccess + ?Sized),
     normalize: &impl Fn(&str) -> String,
 ) -> Result<Connection> {
-    let db = Connection::open("")?;
-    db.execute_batch("PRAGMA cache_size=-2048; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;
-        CREATE TABLE pages(id INTEGER PRIMARY KEY, url TEXT UNIQUE, ordinal INTEGER, status INTEGER,
+    let db = crate::resource::temporary_database()?;
+    db.execute_batch("CREATE TABLE pages(id INTEGER PRIMARY KEY, url TEXT UNIQUE, ordinal INTEGER, status INTEGER,
             redirect TEXT, canonical TEXT, limited INTEGER, eligible INTEGER);
         CREATE TABLE nodes(id INTEGER PRIMARY KEY,url TEXT UNIQUE,canonical INTEGER, eligible INTEGER DEFAULT 0, score REAL);
         CREATE TABLE sources(node INTEGER, ordinal INTEGER, url TEXT);

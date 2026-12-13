@@ -167,6 +167,8 @@ impl TryFrom<super::Collected> for AuditInput {
 
 pub(crate) struct PageSpool {
     pub(crate) budget: crate::resource::MemoryBudget,
+    // Snapshot fields such as robots and crawl options survive both input passes.
+    pub(crate) snapshot_charge: crate::resource::json::Record,
     file: Arc<Mutex<File>>,
     body_index: Arc<Mutex<File>>,
     index: Mutex<rusqlite::Connection>,
@@ -187,10 +189,9 @@ impl PageSpool {
         let file = tempfile::tempfile().context("Could not create temporary captured pages")?;
         let body_index =
             tempfile::tempfile().context("Could not create temporary capture index")?;
-        let index = rusqlite::Connection::open("")?;
+        let index = crate::resource::temporary_database()?;
         index.execute_batch(
-            "PRAGMA cache_size=-2048; PRAGMA mmap_size=0;
-            CREATE TABLE captures(id INTEGER PRIMARY KEY, url TEXT NOT NULL, data BLOB NOT NULL);",
+            "CREATE TABLE captures(id INTEGER PRIMARY KEY, url TEXT NOT NULL, data BLOB NOT NULL);",
         )?;
         Ok(Self {
             budget: crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?,
@@ -204,6 +205,7 @@ impl PageSpool {
             shared_urls: None,
             shared_sitemap: None,
             shared_robots: None,
+            snapshot_charge: Default::default(),
             metadata: None,
             encoder: FrameEncoder::default(),
             pending: Vec::with_capacity(BLOCK_BYTES),
@@ -360,8 +362,11 @@ impl PageSpool {
         drop(handle);
         let structural = crate::resource::JsonCost::estimate(&bytes)?
             .saturating_sub(bytes.len().saturating_mul(8));
-        let markup =
-            crate::resource::html_cost(&html)?.saturating_sub(html.len().saturating_mul(8));
+        let markup = crate::resource::html_cost(
+            &html,
+            crate::context::final_response_url(&page.url, &page.redirect_chain).as_str(),
+        )?
+        .saturating_sub(html.len().saturating_mul(8));
         lease.grow(
             "capture structure",
             structural
@@ -383,6 +388,10 @@ impl PageSpool {
             },
             self.fetcher.clone().context("Missing capture transport")?,
         );
+        restored.capture_lease = Some(lease);
+        if let Some(html) = &evidence.rendered_html {
+            restored.admit_rendered_document(html)?;
+        }
         restored.rendered_html = evidence.rendered_html;
         restored.crawl_rendered_links = evidence.crawl_rendered_links;
         restored.mobile_html = evidence.mobile_html;
@@ -392,7 +401,6 @@ impl PageSpool {
         restored.assets = evidence.assets;
         restored.probes = evidence.probes.into_option();
         restored.cookies = evidence.cookies;
-        restored.capture_lease = Some(lease);
         restored.render_diagnostics = evidence.render_diagnostics.into_option();
         restored.robots_txt = page
             .robots_txt

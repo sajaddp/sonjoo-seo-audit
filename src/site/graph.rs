@@ -48,10 +48,9 @@ impl Builder {
     }
     fn with_width(nodes: usize, width: usize) -> Result<Self> {
         ensure!(width > 0, "Empty link graph tile");
-        let db = Connection::open("")?;
+        let db = crate::resource::temporary_database()?;
         db.execute_batch(
-            "PRAGMA cache_size=-2048; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;
-           CREATE TABLE edge(tile INTEGER, source INTEGER, target INTEGER);
+            "CREATE TABLE edge(tile INTEGER, source INTEGER, target INTEGER);
            CREATE INDEX ordered ON edge(tile,source,target); BEGIN",
         )?;
         Ok(Self {

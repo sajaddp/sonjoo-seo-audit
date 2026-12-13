@@ -396,7 +396,7 @@ fn collect_pages_impl(
         );
     }
     page.url = url.clone();
-    lease.grow("entry HTML", crate::resource::html_cost(&page.html)?)?;
+    lease.grow("entry HTML", page.parser_cost()?)?;
     let mut context = Context::from_page(page, fetcher);
     context.capture_lease = Some(lease);
     validate_entry(&context)?;
@@ -518,7 +518,10 @@ fn render_single(
             cancel.clone(),
             None,
         ) {
-            Ok(result) => page.apply_browser_result(result),
+            Ok(result) => {
+                page.admit_rendered_document(&result.html)?;
+                page.apply_browser_result(result);
+            }
             Err(error) => {
                 aborted(&cancel)?;
                 page.render_diagnostics = Some(crate::browser::failure_diagnostics(error));
@@ -884,6 +887,7 @@ fn analyze_contexts_with_rows(
     let detailed_page_progress = config["_runtime"]["compactPageProgress"] != true;
     let rules_override = &config["rules"]["override"];
     let mut rule_coverage = RuleCoverage::new(definitions.len(), Some(active_ids.len()));
+    let regex_memory = crate::custom::reserve_regex(&config["custom"], &budget)?;
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
     let mut extracted = None;
     let mut last_category_update = None;
@@ -945,6 +949,7 @@ fn analyze_contexts_with_rows(
                     comparisons.push(diagnostics::compare(
                         page, filter, deadline, opts.timeout, audit_agent, &mut comparison_requests,
                     ));
+                    page.check_parser_memory()?;
                     aborted(&cancel)?;
                 }
             }
@@ -975,6 +980,7 @@ fn analyze_contexts_with_rows(
             }
             custom.drain_pages(|id,record|disk.lists.append(&format!("extract:{id}"),record,false))?;
             active_ids = page.active_rule_ids.take();
+            page.check_parser_memory()?;
             if let Some(peers) = &page.peers { peers.check()?; }
             if let Some(bodies) = &page.crawl_bodies {
                 bodies.check()?;
@@ -1250,11 +1256,13 @@ fn analyze_contexts_with_rows(
             "pages":comparisons
         });
     }
-    if !custom.empty() {
+    let custom_results = custom.into_results();
+    drop(regex_memory);
+    if let Some(custom_results) = custom_results {
         if !result["extras"].is_object() {
             result["extras"] = json!({});
         }
-        result["extras"]["custom"] = custom.results();
+        result["extras"]["custom"] = custom_results;
     }
     if let Some(question) = opts.question.as_deref() {
         let mut entry = None;

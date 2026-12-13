@@ -2523,6 +2523,14 @@ fn amp_pairing(c: &Context) -> Value {
             json!({"ampUrl":url.as_str(),"status":fetched.status}),
         );
     }
+    let Ok(_lease) = c.admit_probe(&fetched) else {
+        return not_measured(
+            ID,
+            "AMP parser memory exhausted",
+            Value::Null,
+            "could-not-verify",
+        );
+    };
     let amp_url = fetched.url.clone();
     let amp = Context::from_page(fetched, c.fetcher.clone());
     let canonical = amp
@@ -2671,6 +2679,7 @@ fn technical_network(c: &Context, o: &mut Vec<Value>) {
                 not_measured("technical-404-page", format!("Could not verify the not-found response (HTTP {s})"),
                     json!({"testUrl":test_url,"statusCode":s}), "could-not-verify")
             } else if s==200{fail("technical-404-page","Non-existent page returned 200 instead of 404 (soft 404 issue)",json!({"testUrl":test_url,"statusCode":s,"issue":"Soft 404 - returns 200 for non-existent pages"}))}else if (300..400).contains(&s){warn("technical-404-page",format!("Non-existent page redirects ({s}) instead of returning 404"),json!({"testUrl":test_url,"statusCode":s,"issue":"Redirect on 404 - may cause crawl issues"}))}else if s!=404{warn("technical-404-page",format!("Non-existent page returned {s} instead of 404"),json!({"testUrl":test_url,"statusCode":s}))}else{
+let Ok(_lease) = c.admit_probe(&r) else { return };
 let lower=r.html.to_lowercase();
 let navigation=re(r#"(?i)<(nav|header|footer)[\s>]|class=["'][^"']*(nav|menu)"#).is_match(&r.html);let error_document = scraper::Html::parse_document(&r.html);
 let english = crate::context::english_document(&error_document);
@@ -3626,8 +3635,8 @@ fn date_parse(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
                 .map(|d| d.and_utc())
         })
 }
-fn page_doc(c: &Context, p: &Value) -> scraper::Html {
-    scraper::Html::parse_document(&c.peer_html(p).unwrap_or_default())
+fn page_doc(c: &Context, p: &Value) -> crate::context::PeerDocument {
+    c.peer_html(p).unwrap_or_default().into_document()
 }
 fn page_can(c: &Context, p: &Value) -> Option<String> {
     let page_url = Url::parse(p["url"].as_str()?).ok()?;

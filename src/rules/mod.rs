@@ -13,10 +13,7 @@ fn site_query<T: Default>(
     query: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<T>,
 ) -> T {
     let result = (|| {
-        let db = rusqlite::Connection::open("")?;
-        db.execute_batch(
-            "PRAGMA cache_size=-1024; PRAGMA mmap_size=0; PRAGMA temp_store=FILE; BEGIN;",
-        )?;
+        let db = crate::resource::scratch()?;
         query(&db)
     })();
     match &ctx.peers {

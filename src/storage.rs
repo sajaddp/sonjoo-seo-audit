@@ -184,7 +184,7 @@ impl Store {
     pub(crate) fn connection(&self) -> Result<Connection> {
         let mut c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_millis(500))?;
-        c.execute_batch("PRAGMA cache_size=-1024; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;")?;
+        crate::resource::configure_database(&c)?;
         c.execute_batch(AUDIT_SCHEMA)?;
         c.execute_batch(archive::SCHEMA)?;
         c.execute_batch(graph::SCHEMA)?;

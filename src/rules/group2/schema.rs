@@ -1397,10 +1397,10 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
         let mut refer = db.prepare("INSERT OR IGNORE INTO refs VALUES(?1)")?;
         let mut any = false;
         for p in ctx.peer_rows() {
-            let c = Context::from_html(
-                p["url"].as_str().unwrap_or(ctx.url.as_str()),
-                &ctx.peer_html(&p).unwrap_or_default(),
-            );
+            let c = ctx
+                .peer_html(&p)
+                .unwrap_or_default()
+                .into_context(p["url"].as_str().unwrap_or(ctx.url.as_str()));
             let items = summary_items(&c);
             any |= !items.is_empty();
             if ctx.rule_enabled(ids[1]) {

@@ -9,10 +9,7 @@ pub(super) struct GraphStore(Mutex<Result<Connection>>);
 impl GraphStore {
     pub(super) fn build(fill: impl FnOnce(&Connection) -> Result<()>) -> Self {
         let build = || -> Result<Connection> {
-            let db = Connection::open("")?;
-            db.execute_batch(
-                "PRAGMA cache_size=-2048; PRAGMA temp_store=FILE; PRAGMA mmap_size=0; BEGIN;",
-            )?;
+            let db = crate::resource::scratch()?;
             fill(&db)?;
             db.execute_batch("COMMIT")?;
             Ok(db)

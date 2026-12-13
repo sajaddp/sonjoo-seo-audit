@@ -910,12 +910,12 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let cats = categories(cats)?;
             let mut config = loaded(config_path.as_deref(), &json!({}), &cats)?.config;
             config["_runtime"]["storedAnalysis"] = json!(true);
-            let (mut opts, collected) = crawl_store::load_spooled(if latest {
-                None
-            } else {
-                crawl_id.as_deref()
-            })
-            .map_err(|_| {
+            let requested = if latest { None } else { crawl_id.as_deref() };
+            let (mut opts, collected) = crawl_store::load_spooled_with_config(requested, &config)
+            .map_err(|error| {
+                if error.to_string().contains("resource-exhausted:") {
+                    return error;
+                }
                 failure(
                     if latest || crawl_id.is_none() {
                         "no-crawls"
