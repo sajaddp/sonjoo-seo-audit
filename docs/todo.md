@@ -44,10 +44,13 @@ checks reservation arithmetic and generates the production Rust functions.
 
 Apply the same memory boundary to every rendering engine. Count Sonjoo and
 its helpers, including protocol buffers, queued messages, captured documents,
-parser allocations and retained evidence. Verify their lifetimes during
-rendering, cancellation and browser failure. External browser processes and
-their children are outside the budget. Neither browser memory nor whole-tree
-RSS is an acceptance metric. Preserve the default JavaScript rendering policy.
+parser allocations and retained evidence. External browser processes and
+their children are outside the budget. Preserve default JavaScript rendering.
+The [browser communication review](CRAWL_BENCHMARK.md#browser-communication)
+covers admission before decoding, evidence lifetimes, cancellation, failure
+and measurement of the Sonjoo process. Run the
+[practical checks](CRAWL_BENCHMARK.md#phase-0-practical-checks) with independent
+rule expectations, recovery after interruption and complete report comparison.
 
 The crawl journal persists pending retry counts, priority and cooldowns across
 restarts. An indexed, private SQLite database stages URL depths, ordered

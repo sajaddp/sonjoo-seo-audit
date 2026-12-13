@@ -66,13 +66,15 @@ forced stop.
 
 ```sh
 cargo build --locked --release
-python3 tests/fixtures/crawl_benchmark/verify_cli_recovery.py target/release/sonjoo
+python3 tests/fixtures/crawl_benchmark/verify_cli_recovery.py target/release/sonjoo --no-render
 ```
 
 The check kills the CLI after at least 500 pages have committed to
 SQLite, resumes by crawl ID, and validates the final journal and snapshot
-against the 10,000-page fixture. In-flight requests can be retried if
-their results had yet to commit.
+against the 10,000-page HTTP fixture. It checks SQLite integrity, compares
+SHA-256 hashes of each committed page payload before and after restart and
+rejects repeated GETs for committed URLs. In-flight requests can be retried
+if their results had yet to commit.
 
 ### Phase 0 practical checks
 
@@ -95,48 +97,123 @@ python=/tmp/sonjoo-verification/bin/python
 binary=target/release/sonjoo
 "$python" "$verify" --binary "$binary" --pages 1000 --work /tmp/sonjoo-audit-1000
 "$python" "$verify" --binary "$binary" --pages 10000 --work /tmp/sonjoo-audit-10000
-"$python" "$verify" --binary "$binary" --pages 10001 --mode collection \
-  --work /tmp/sonjoo-collection-10001
+"$python" "$verify" --binary "$binary" --pages 10001 --work /tmp/sonjoo-audit-10001
 SONJOO_CHROMIUM=/usr/bin/chromium "$python" "$verify" --binary "$binary" --pages 5 \
   --mode render --work /tmp/sonjoo-render-5
 SONJOO_CHROMIUM=/usr/bin/chromium "$python" "$verify" --binary "$binary" --pages 5 \
   --mode render --worker-budget-bytes 536870912 --work /tmp/sonjoo-render-reduced-budget
 ```
 
-The complete 1,000- and 10,000-page cases run with rendering disabled by
-explicit test configuration. The rendered case requires Chromium and verifies
-the requested JavaScript captures, persistence, and report equality. The
-10,001-page case verifies the capture budget and durable records. Each
+Use explicit HTTP-only configuration for the static runs. The rendered case
+checks JavaScript captures, persistence and report equality. Each
 `receipt.json` records the command, elapsed and CPU times, RSS, logical
-workspace disk usage, throughput, and verification outcome. Unnamed temporary
+workspace disk usage, throughput and verification outcome. Unnamed temporary
 files and kernel file-cache charges are outside the workspace size sample.
-RSS can double-count shared pages. For the five-million-page validation
-on Linux, place Sonjoo and all its helpers in a dedicated cgroup v2. Keep
-the external browser and its children, fixture server and verifier outside
-that group. Verify process placement throughout the run. Count all rendering
-buffers and evidence held by Sonjoo, regardless of the browser engine. If
-isolation is unavailable, leave the memory bound unverified.
+The verifier runs separately from the measured command.
+
 Successful practical checks cover the sampled workloads. Architectural and
 empirical capacity gates are defined in the [Phase 0 roadmap](todo.md#phase-0--large-audit-architecture).
 
-The Phase 0 implementation at `9ffc69e6b2887feef2c08932ccab2226b1a1ad8d`
-ran on a shared Linux worker with Rust 1.100.1, Chromium 156, and a 16 GiB parent
-cgroup v2. These are single runs during concurrent validation. The worker had
-read access to cgroup metrics and no delegated subgroup for process isolation.
+### Practical validation results
 
-| Workload | Wall (s) | CPU (s) | Peak tree RSS (MiB) | Peak workspace (MiB) | Pages/s |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 1,000-page static audit | 45.85 | 33.74 | 92.03 | 337.45 | 21.81 |
-| 10,000-page static audit | 713.24 | 497.76 | 441.01 | 3,373.01 | 14.02 |
-| 10,001-page static collection | 43.14 | 16.40 | 52.60 | 70.13 | 231.81 |
-| 5-page Chromium audit | 16.36 | 5.66 | 1,358.55 | 0.31 | 0.31 |
-| 5-page Chromium audit with a 512 MiB reservation ceiling | 7.43 | 4.68 | 773.79 | 0.23 | 0.67 |
+The release CLI built from `4ad1437a078d9ee939b4e242206a1e852f08c915`
+ran on a shared Linux worker with Rust 1.100.1, Chromium 156 and a
+16 GiB parent cgroup. The verifier at `06c4fda` checks all JSON events
+inside the saved result and all ordered finding rows, including evidence.
+The times cover the audit command including persistence and direct export.
+The verifier's additional export and equality checks run afterwards.
+These single observations include other concurrent workloads. The worker
+had no delegated cgroup for isolation.
 
-Tree RSS includes Chromium in both rendered trials. Throughput divides the
-verified page population by the end-to-end command time. The 10,000-page
-forced-stop check recovered 519 committed captures and 1,984 pending URLs.
-The resumed crawl completed all 10,000 pages without repeating a GET for any
-committed URL.
+| Workload | Wall (s) | CPU (s) | Sonjoo PID HWM (MiB) | Workspace peak (MiB) | Pages/s | Finding rows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 HTTP pages | 213.18 | 130.28 | 70.52 | 330.75 | 4.69 | 399,000 |
+| 10,001 HTTP pages | 956.66 | 791.21 | 66.07 | 3,396.30 | 10.45 | 3,990,399 |
+| 5 rendered pages, JS rules | 24.97 | 10.25 | 47.84 | 0.26 | 0.20 | 85 |
+| 5 rendered pages, JS rules, 512 MiB | 25.26 | 10.98 | 32.80 | 0.26 | 0.20 | 85 |
+
+The 10,001-page audit exercises the approximate 10,000-page workload
+and crosses the page threshold. The exact 10,000-page run here was a
+recovery check. A preliminary 10,001-page run on `dbc3b60` during compilation
+hit the 1,500-second watchdog and produced no verified report. All table
+entries use the same watchdog. Avoid inferring scaling ratios from concurrent
+runs with different CPU contention.
+
+The forced-stop check recovered 501 committed captures and 1,882 queued
+URLs. All committed page hashes matched and no committed URL was fetched
+again. A separate 100-page audit with a 1 MiB per-file OS limit failed
+during storage with exit code 2. SQLite integrity passed. No saved audit,
+finding, archive chunk or published report survived the failed transaction.
+
+For SEO validation, run the complete local suite with a fresh evidence
+directory and the configured browser.
+
+```sh
+export SONJOO_CHROMIUM=/usr/bin/chromium
+export SONJOO_VALIDATION_OUTPUT="$(mktemp -d)"
+cargo test --locked --test rule_validation -- --include-ignored --test-threads=1
+python3 scripts/verify_rule_validation.py --input "$SONJOO_VALIDATION_OUTPUT" --require-complete
+cargo test --locked --test browser_live -- --ignored --test-threads=1
+cargo test --locked --lib browser::tests -- --ignored --test-threads=1
+```
+
+All 399 built-in rules passed the 2,520 labeled cases at `06c4fda`,
+including 144 browser cases. For the 64-page recorded crawl, run
+`sonjoo analyze --latest --no-save --json --fail-under 0` with the same
+snapshot and external links disabled. Compared with `48ae4e1`, all 25,536
+ordered findings, evidence, scores, coverage and gate fields matched.
+The comparison ignored only the root timestamp and the random 16-digit
+hex suffix of each missing-page test URL. Fixture results do not estimate
+accuracy across the public web.
+
+### Browser communication
+
+Apply the 2 GiB design budget to Sonjoo and its helpers for any rendering
+engine. An external browser and its children are outside that budget.
+With the current HTTP and WebSocket limits, a rendered worker reserves
+42 MiB for HTTP and stack, 40 MiB for response handling and 64 MiB for
+an incoming protocol message. These are simultaneous planning allowances.
+The WebSocket layer receives the wire message before JSON admission.
+
+Sonjoo charges JSON bytes and structural slots before decoding. The page
+charge accumulates across desktop and mobile, including messages whose
+decoded values can be discarded early. It covers retained replies,
+notifications and evidence conservatively. Script and stylesheet source
+replies and sequential PDF chunks reuse the largest temporary charge.
+Interleaved messages are charged separately before retention. The bridge
+also charges retained response headers and repeated redirect history.
+A failed reservation stops the page even inside an optional probe.
+A journaled URL stays pending for a fresh attempt. The estimates do not
+measure allocator slack, WebSocket growth, TLS or native-library overhead.
+
+The live checks covered 100 successive browser contexts, cancellation,
+scope enforcement and cleanup. This worker denied local PDF navigation
+with `net::ERR_BLOCKED_BY_ADMINISTRATOR`, leaving the live PDF stream
+unverified. Under concurrent CPU load the readiness-selector test missed
+its expected timeout diagnostic and the 10,000-iteration custom extraction
+test returned empty values. Both passed separately with unchanged limits.
+These results leave timing sensitivity under load open.
+
+To exercise recovery under browser pressure, serve a loopback page whose
+script runs `console.warn(i + "x".repeat(1048576))` for 30 iterations.
+Use `sonjoo crawl URL --render --max-pages 1` with `memory_budget_bytes`
+set to 536870912 in `[crawler]`. The run exited with code 2, reported
+insufficient browser evidence memory and left the URL pending with zero
+committed pages. Remove the console traffic, insert a link to
+`/rendered-only` through JavaScript and run `sonjoo crawl --resume ID`.
+The resumed crawl committed the page once, retained the browser measurements
+and recorded the new link in both `crawlRenderedLinks` and the frontier.
+
+On Linux the runner samples the command PID's `VmHWM` from
+`/proc/<pid>/status` every 200 ms as `sampledProcessHwmBytes`. A missing
+sample is unavailable. The value excludes child processes and can miss the
+last interval. Use it for these direct CLI runs only. CPU time from `wait4`
+can include reaped child processes. Process-group limits protect the
+benchmark host and have no role in Sonjoo memory acceptance. For isolated
+validation place Sonjoo and all its helpers in a dedicated cgroup v2.
+Keep the external browser, fixture server and verifier outside that group.
+Verify placement throughout the run. Without isolation the bound stays
+unverified.
 
 ## Parser and native memory
 
