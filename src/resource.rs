@@ -397,8 +397,9 @@ impl MemoryBudget {
     pub(crate) fn exhausted(&self) -> anyhow::Error {
         let ledger = self.ledger.lock().unwrap();
         let effective = arithmetic::effective(ledger.used, ledger.target);
+        let shared = *PROCESS_USED.lock().unwrap();
         anyhow::anyhow!(
-            "resource-exhausted: crawl worker needs {} bytes, {} bytes reserved, {} bytes effective, {} bytes requested (configured maximum: {} bytes)",
+            "resource-exhausted: crawl worker needs {} bytes, {} bytes reserved, {} bytes effective, {} bytes requested (configured maximum: {} bytes), {shared} of {MAX_BYTES} bytes reserved process-wide",
             self.worker_bytes,
             ledger.used,
             effective,

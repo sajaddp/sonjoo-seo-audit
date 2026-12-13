@@ -138,9 +138,11 @@ convenience APIs are outside the streaming contract.
 
 Use the [parser and native memory review](CRAWL_BENCHMARK.md#parser-and-native-memory)
 to distinguish SQLite cache targets, QuickJS reservations and observed
-working sets. Verify their combined peaks under concurrent operations and
-memory pressure. The reservation model does not measure allocator capacity,
-SQLite JSON operations on legacy rows or OS file cache charges.
+working sets. Run the [concurrent pressure test](CRAWL_BENCHMARK.md#concurrent-memory-pressure)
+to check process-wide admission, journal recovery, simultaneous saves
+and JSON.GZ reads. Require independent peak measurements for acceptance.
+The reservation model does not measure allocator capacity, SQLite JSON
+operations on legacy rows or OS file cache charges.
 Provision disk for the response spool, URL and edge indexes,
 candidates and the full report. Complete evidence can be quadratic in the
 number of pages when every page cites every peer.

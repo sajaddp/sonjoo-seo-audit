@@ -195,9 +195,10 @@ from 0 to 250 at 256 KiB and 4 MiB reported 582,688 and 95,984 bytes for
 the compressor and decoder contexts respectively (`sizeof` at both sizes).
 Input, output and streaming scratch buffers are additional. Finding frames
 limit decoded blocks and the streaming window to 256 KiB. HTML staging
-reserves by row. TLS and ring scratch, Rust regex caches, gzip and Brotli
-state, runtime stacks and allocator fragmentation still need combined pressure
-tests. None of these samples establishes a worst-case executable memory bound.
+reserves by row. The concurrent checks below include gzip and SQLite.
+They cannot isolate TLS and ring scratch, Rust regex caches, Brotli state,
+runtime stacks or allocator fragmentation. None of these samples establishes
+a worst-case executable memory bound.
 
 ### Integration checks
 
@@ -225,6 +226,69 @@ The ordered reports matched across 25,536 results after normalizing the
 report timestamp and the 64 random test URL suffixes for the 404 check.
 Both runs returned status 1 because incomplete observations made the score
 provisional. This comparison checks parity on identical recorded evidence.
+
+## Concurrent memory pressure
+
+Run the regression in its own Rust test process so all concurrent readers
+and crawls share the production process counter. Use the normal Rust CI
+target selection or run it directly.
+
+```sh
+cargo test --locked --test memory_pressure -- --test-threads=1
+```
+
+The loopback fixture runs with a 512 MiB crawl budget, up to 20 workers
+and five requests per host. A journal commits the entry page and discovers
+16 children. Ten threads then compete to restore one captured page each.
+The fixture combines 4,000 raw `<br>` elements with stored rendered markup.
+It exercises admission without launching a browser.
+
+| Tags per capture | Admitted readers | Rejected readers | Process budget remaining | Expected result |
+| ---: | ---: | ---: | ---: | --- |
+| 490,000 | 7 | 3 | 12.47 MiB | Reject a new 42 MiB worker on each of three attempts |
+| 478,000 | 7 | 3 | 56.04 MiB | Resume with capacity for one worker and the parser |
+
+The test holds each admitted capture on its owning thread through the
+journal attempt. Only the reservation estimate approaches 2 GiB. Most of
+the rendered markup remains text in this phase. Check that the committed
+entry receives no further requests and each pending URL receives one.
+After releasing the captures, run a reference audit and two parallel
+audits. Start two saves and two JSON.GZ downloads of the reference audit
+at the same barrier. Verify all 34 page and rule pairs in each download,
+including the missing title on `/page/1`, and compare both reference
+downloads to the original. The test decodes these small reports in memory
+to check the production streaming output.
+
+Measure the compiled test executable in a fresh directory, excluding Cargo
+and compilation. For each run, set `TMPDIR`, `SQLITE_TMPDIR` and `SONJOO_HOME`
+to private paths there. Use `observed_process` in the fixture runner with a
+180 s timeout, a 2,048 MiB RSS threshold and a 1,024 MiB disk threshold.
+Each run counts 68 completed page observations across the resumed crawl
+and three audits. Wall time also includes contention, persistence and export.
+
+| Trial | Wall (s) | CPU (s) | Peak RSS (MiB) | Sampled disk (MiB) | Pages/s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 12.01 | 21.40 | 84.51 | 0.52 | 5.66 |
+| 2 | 12.77 | 23.01 | 83.07 | 0.52 | 5.33 |
+| 3 | 11.24 | 19.87 | 82.71 | 0.52 | 6.05 |
+
+These are Linux debug builds with Rust 1.100.1, four CPU cores and a shared
+16 GiB cgroup v2. The worker lacked permission to create a dedicated cgroup.
+RSS includes the loopback server and test assertions. Disk samples miss
+unnamed temporary files. The thresholds detect excursions after sampling.
+They do not impose an OS memory limit.
+
+A separate CLI check used one stored two-page crawl. The first page had a
+title and H1 followed by 500,000 `<br>` elements. The second had only an H1.
+Run `sonjoo analyze <id> --save --json` with external checks disabled and
+only `core-title-present` and `core-h1-present` enabled. At 512 MiB the CLI
+returned `resource-exhausted` before creating a database. Two simultaneous
+processes at 768 and 1,024 MiB then saved to the same database. Both
+returned exit code 1 for provisional scoring and produced the same four
+results. The reports matched after removing the timestamp. The original
+snapshot hash was unchanged. SQLite integrity and foreign key checks passed
+with exactly two saved audits. These processes have separate reservation
+counters. Only the Rust test above exercises the shared process ceiling.
 
 ## Measurement method
 

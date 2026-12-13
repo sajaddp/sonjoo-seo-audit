@@ -10,7 +10,7 @@ pub fn hint(code: &str) -> Option<&'static str> {
 "http-error"=>"Make sure the URL is publicly reachable and returns 200.",
 "config"=>"Check the --config path, or drop the flag to search for sonjoo.toml.",
 "rate-limited"=>"Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out.",
-"resource-exhausted"=>"Free available memory or increase crawler.memory_budget_bytes. Resume the crawl if it has a journal.",
+"resource-exhausted"=>"Wait for other operations to finish or free memory. Increase crawler.memory_budget_bytes if the run budget is too low. Resume the crawl if it has a journal.",
 "save-failed"=>"Run `sonjoo self doctor` to check the audit data directory.",
 "crawl-too-slow"=>"The site's Crawl-delay makes this crawl longer than allowed. Crawl fewer pages, raise the duration limit, or skip the Crawl-delay.",
 "private-address"=>"The address is loopback, private or link-local. From the CLI, dashboard or desktop app, a local or intranet site and the private hosts its start page redirects to are audited; other private hosts its pages point to are refused. Over MCP, every private host the run needs must be allowed: `sonjoo mcp --allow-private`, or one `--allow-host <host:port>` per host.",
