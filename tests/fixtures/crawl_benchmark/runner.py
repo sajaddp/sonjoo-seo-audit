@@ -186,8 +186,19 @@ def fixture(site, log_dir):
                              lifetimeSeconds=time.monotonic() - started)
 
 
+def process_high_water(pid):
+    """Linux high-water mark for this executable alone, excluding reaped children."""
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmHWM:"):
+                return int(line.split()[1]) * 1024
+    except OSError:
+        pass
+    return 0
+
+
 def observed_process(args, work, budget, logfile, fixture_group=0, fixture_resources=None, env=None):
-    peak_rss = peak_disk = 0
+    peak_rss = peak_disk = process_hwm = 0
     reason = None
     usage = None
     started = time.monotonic()
@@ -198,6 +209,7 @@ def observed_process(args, work, budget, logfile, fixture_group=0, fixture_resou
             while True:
                 now = time.monotonic()
                 if now >= next_sample:
+                    process_hwm = max(process_hwm, process_high_water(process.pid))
                     rss = group_rss(process.pid, fixture_group)
                     peak_rss = max(peak_rss, rss[process.pid])
                     peak_disk = max(peak_disk, disk_bytes(work))
@@ -232,6 +244,7 @@ def observed_process(args, work, budget, logfile, fixture_group=0, fixture_resou
         reason = reason or "isolated workspace disk budget exceeded"
     cpu = (usage.ru_utime + usage.ru_stime) if usage else None
     return {"wallSeconds": wall, "peakRssBytes": peak_rss, "sampledTreePeakRssBytes": sampled_rss,
+            "sampledProcessHwmBytes": process_hwm or None,
             "leaderHighWaterRssBytes": leader_rss, "peakDiskBytes": peak_disk,
             "finalDiskBytes": disk_bytes(work), "cpuUserSeconds": usage.ru_utime if usage else None,
             "cpuSystemSeconds": usage.ru_stime if usage else None,
