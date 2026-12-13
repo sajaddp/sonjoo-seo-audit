@@ -102,7 +102,6 @@ pub(crate) fn write_spooled(
 
 struct Stage {
     technical: Option<crate::reports::Deferred>,
-    lease: crate::resource::Reservation,
     extras: Option<crate::reports::download::ArchivedExtras>,
     peers: Option<std::sync::Arc<crate::peers::Peers>>,
     db: Connection,
@@ -111,6 +110,7 @@ struct Stage {
     decompressor: zstd::bulk::Decompressor<'static>,
     compressed: Vec<u8>,
     decoded: Vec<u8>,
+    lease: crate::resource::Reservation,
 }
 
 impl Stage {

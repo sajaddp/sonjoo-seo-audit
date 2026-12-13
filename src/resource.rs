@@ -354,6 +354,11 @@ impl MemoryBudget {
             }
         }
     }
+    /// Upper bound for queue sizing. Admission still checks both live totals.
+    pub(crate) fn worker_capacity(&self) -> usize {
+        ((self.ceiling - FIXED_BYTES) / self.worker_bytes) as usize
+    }
+
     pub(crate) fn reserve(&self) -> Option<Reservation> {
         self.try_reserve(self.worker_bytes)
     }

@@ -49,10 +49,10 @@ pub(crate) struct SpoolPage {
 }
 
 pub(crate) struct CrawlMetadata {
-    pub(crate) inventory_lease: Option<Arc<crate::resource::OwnedDocument>>,
     pub(crate) robots: HashMap<String, (Option<Arc<str>>, Option<u16>)>,
     pub(crate) sitemap: Option<Arc<SharedSitemapInventory>>,
     pub(crate) sitemap_origin: Option<url::Origin>,
+    pub(crate) inventory_lease: Option<Arc<crate::resource::OwnedDocument>>,
 }
 
 impl SpoolPage {
@@ -167,8 +167,6 @@ impl TryFrom<super::Collected> for AuditInput {
 
 pub(crate) struct PageSpool {
     pub(crate) budget: crate::resource::MemoryBudget,
-    // Snapshot fields such as robots and crawl options survive both input passes.
-    pub(crate) snapshot_charge: crate::resource::json::Record,
     file: Arc<Mutex<File>>,
     body_index: Arc<Mutex<File>>,
     index: Mutex<rusqlite::Connection>,
@@ -182,6 +180,8 @@ pub(crate) struct PageSpool {
     pub(crate) metadata: Option<CrawlMetadata>,
     encoder: FrameEncoder,
     pending: Vec<u8>,
+    // Snapshot fields such as robots and crawl options survive both input passes.
+    pub(crate) snapshot_charge: crate::resource::json::Record,
 }
 
 impl PageSpool {

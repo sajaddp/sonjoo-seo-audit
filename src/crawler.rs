@@ -77,7 +77,6 @@ impl Default for CrawlOptions {
     }
 }
 pub struct CrawlOutcome {
-    _retained: Arc<crate::resource::OwnedDocument>,
     pub(crate) index: Inventory,
     pub pages: Vec<Context>,
     pub errors: Vec<Value>,
@@ -88,6 +87,8 @@ pub struct CrawlOutcome {
     pub sitemap: SitemapResult,
     pub depth_by_url: HashMap<String, usize>,
     pub discovery_sources: HashMap<String, Vec<String>>,
+    // Rust drops fields in declaration order. Release after the owned values.
+    _retained: Arc<crate::resource::OwnedDocument>,
 }
 
 // A recorded JSON null and an absent field must survive staging distinctly.
@@ -534,7 +535,26 @@ enum Event {
         Reservation,
     ),
     Deadline(String, Reservation),
+    WorkerPanicked,
 }
+
+// The coordinator owns a sender too, so disconnect alone cannot signal a
+// lost worker. Always return one terminal event, even on an unwinding panic.
+fn spawn_worker<'scope, 'env>(
+    scope: &'scope std::thread::Scope<'scope, 'env>,
+    tx: mpsc::SyncSender<Event>,
+    work: impl FnOnce(&mpsc::SyncSender<Event>) -> Event + Send + 'scope,
+) -> Result<()> {
+    std::thread::Builder::new()
+        .spawn_scoped(scope, move || {
+            let event = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&tx)))
+                .unwrap_or(Event::WorkerPanicked);
+            let _ = tx.send(event);
+        })
+        .map_err(|error| anyhow!("Could not start crawl worker: {error}"))?;
+    Ok(())
+}
+
 fn epoch_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1641,8 +1661,11 @@ fn crawl_internal(
     let mut active = 0usize;
     let mut fatal = None;
     let host_limit = options.per_host_concurrency.unwrap_or(usize::MAX);
-    let (tx, rx) = mpsc::channel();
     std::thread::scope(|scope| -> Result<()> {
+        // At most a start and a terminal event per active worker. Drop
+        // the receiver before the scope joins workers on an early exit.
+        let slots = options.concurrency.min(admission.worker_capacity());
+        let (tx, rx) = mpsc::sync_channel(2 * slots);
         let mut active_depth = None;
         loop {
             let stopping = cancel.load(Ordering::Relaxed);
@@ -1727,14 +1750,13 @@ fn crawl_internal(
                 }
                 let is_entry = url == entry;
                 let worker_cancel = cancel.clone();
-                let worker_tx = tx.clone();
                 let worker_pacing = pacing.clone();
                 let timeout = options.timeout_ms;
                 let deadline = options.deadline;
                 let global_delay = options.delay_ms;
                 active_depth = next_depth;
                 active += 1;
-                scope.spawn(move || {
+                spawn_worker(scope, tx.clone(), move |worker_tx| {
                     match wait_turn(
                         until,
                         &worker_pacing,
@@ -1744,9 +1766,7 @@ fn crawl_internal(
                         global_delay,
                         host_delay,
                     ) {
-                        Ok(None) => {
-                            let _ = worker_tx.send(Event::Deadline(url, reservation));
-                        }
+                        Ok(None) => Event::Deadline(url, reservation),
                         Ok(Some(_)) => {
                             let _ = worker_tx.send(Event::Started(url.clone()));
                             let fetched =
@@ -1757,8 +1777,7 @@ fn crawl_internal(
                                     .is_err_and(|error| error.to_string().starts_with("abandoned:"))
                             {
                                 drop(fetched);
-                                let _ = worker_tx.send(Event::Deadline(url, reservation));
-                                return;
+                                return Event::Deadline(url, reservation);
                             }
                             let rendered = fetched
                                 .as_ref()
@@ -1828,15 +1847,11 @@ fn crawl_internal(
                                         Box::new((result, memory))
                                     })
                                 });
-                            let _ =
-                                worker_tx.send(Event::Finished(url, Box::new(fetched), rendered, reservation));
+                            Event::Finished(url, Box::new(fetched), rendered, reservation)
                         }
-                        Err(error) => {
-                            let _ =
-                                worker_tx.send(Event::Finished(url, Box::new(Err(error)), None, reservation));
-                        }
+                        Err(error) => Event::Finished(url, Box::new(Err(error)), None, reservation),
                     }
-                });
+                })?;
             }
             if active == 0 {
                 if out_of_memory {
@@ -1847,6 +1862,7 @@ fn crawl_internal(
             match rx.recv_timeout(Duration::from_millis(25)) {
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(_) => bail!("Crawler workers disconnected"),
+                Ok(Event::WorkerPanicked) => bail!("Crawl worker panicked before completion"),
                 Ok(Event::Started(url)) => progress(
                     &mut callback,
                     CrawlCounts {
@@ -2609,6 +2625,15 @@ mod journal_render_tests {
 
     #[test]
     fn cancelled_renderer_leaves_fetched_page_pending() {
+        check_pending(false);
+    }
+
+    #[test]
+    fn panicking_renderer_leaves_fetched_page_pending() {
+        check_pending(true);
+    }
+
+    fn check_pending(panic_in_renderer: bool) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
         let server = std::thread::spawn(move || {
@@ -2639,6 +2664,7 @@ mod journal_render_tests {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let render = |_: &str, _: &Fetcher, _: &mut CaptureMemory| {
+            assert!(!panic_in_renderer, "injected renderer panic");
             cancel.store(true, Ordering::Relaxed);
             bail!("aborted: Browser render cancelled")
         };
@@ -2651,10 +2677,15 @@ mod journal_render_tests {
             &journal,
             |_| {},
         );
-        assert!(matches!(result, Err(error) if error.to_string().contains("cancelled")));
+        let reason = if panic_in_renderer {
+            "worker panicked"
+        } else {
+            "cancelled"
+        };
+        assert!(matches!(result, Err(error) if error.to_string().contains(reason)));
         server.join().unwrap();
         journal
-            .visit_records(|_| panic!("cancelled page was committed"))
+            .visit_records(|_| panic!("incomplete page was committed"))
             .unwrap();
         let mut pending = Vec::new();
         journal
