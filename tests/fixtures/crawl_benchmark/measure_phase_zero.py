@@ -26,6 +26,23 @@ def counters(path):
     return {key: int(n) for key, n in map(str.split, path.read_text().splitlines())}
 
 
+def memory_sample(app):
+    stats = counters(app / 'memory.stat')
+    sample = {key: int((app / key).read_text()) for key in
+              ('memory.current', 'memory.peak', 'memory.swap.current', 'memory.swap.peak')}
+    sample.update({key: stats[key] for key in ('anon', 'file', 'kernel', 'inactive_file')})
+    sample.update({key: stats.get(key) for key in
+                   ('file_dirty', 'file_writeback', 'pgscan_direct', 'pgsteal_direct')})
+    sample['memory.events.max'] = counters(app / 'memory.events')['max']
+    # PSI is optional. Its cumulative stall times are in microseconds.
+    pressure = app / 'memory.pressure'
+    if pressure.is_file():
+        for line in pressure.read_text().splitlines():
+            kind, *fields = line.split()
+            sample[f'memory.pressure.{kind}.us'] = int(dict(field.split('=') for field in fields)['total'])
+    return sample
+
+
 def limits(path):
     return {key: (path / key).read_text().strip() for key in
             ('memory.max', 'memory.high', 'memory.swap.max', 'cpu.max', 'pids.max')
@@ -109,10 +126,7 @@ def measure(args, app, browser, observer):
             for pid, name in web.items():
                 if name.startswith(('sonjoo', 'python')):
                     wrong.add((pid, name))
-            stats = counters(app / 'memory.stat')
-            sample = {key: int((app / key).read_text()) for key in
-                      ('memory.current', 'memory.peak', 'memory.swap.current', 'memory.swap.peak')}
-            sample.update({key: stats[key] for key in ('anon', 'file', 'kernel', 'inactive_file')})
+            sample = memory_sample(app)
             sample.update(seconds=time.monotonic() - start, workers=workers, browser=web,
                           observer=outside, cpu=counters(app / 'cpu.stat')['usage_usec'])
             print(json.dumps(sample), file=log, flush=True)

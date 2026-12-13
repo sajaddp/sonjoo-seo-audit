@@ -144,10 +144,8 @@ fn configured_rendering_blocks_resources_and_checks_readiness() {
     assert!(page.cwv.is_none());
     let diagnostics = page.render_diagnostics.as_ref().unwrap();
     assert_eq!(diagnostics["captureState"], "timeout");
-    assert!(diagnostics["renderError"]
-        .as_str()
-        .unwrap()
-        .contains("readiness selector"));
+    let error = diagnostics["renderError"].as_str().unwrap();
+    assert!(error.contains("readiness selector"), "{error}");
     assert_eq!(diagnostics["blockedRequestCount"], 1);
 }
 
@@ -185,10 +183,8 @@ fn crawl_deadline_bounds_in_flight_render_readiness() {
     assert!(page.rendered_html.is_none());
     let diagnostics = page.render_diagnostics.as_ref().unwrap();
     assert_eq!(diagnostics["captureState"], "timeout");
-    assert!(diagnostics["renderError"]
-        .as_str()
-        .unwrap()
-        .contains("readiness selector"));
+    let error = diagnostics["renderError"].as_str().unwrap();
+    assert!(error.contains("readiness selector"), "{error}");
 }
 #[test]
 #[ignore = "requires a Chromium executable"]

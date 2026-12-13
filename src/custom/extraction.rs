@@ -1215,8 +1215,14 @@ mod tests {
         let mut extractor = Extractor::new(&rules, &[]).unwrap();
         let page = Context::from_html("https://example.test/", HTML);
         let started = Instant::now();
-        for _ in 0..10_000 {
+        for index in 0..10_000 {
             let observations = extractor.run_page(&page);
+            for observation in &observations {
+                assert_eq!(
+                    observation["status"], "matched",
+                    "page {index}: {observation}"
+                );
+            }
             assert_eq!(observations[0]["values"][0], "Violet teapot");
             assert_eq!(observations[1]["values"], json!(["12.50", "9.00"]));
             assert_eq!(observations[2]["values"], json!(["12.50", "9.00"]));

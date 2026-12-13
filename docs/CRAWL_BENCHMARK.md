@@ -170,6 +170,40 @@ The comparison ignored only the root timestamp and the random 16-digit
 hex suffix of each missing-page test URL. Fixture results do not estimate
 accuracy across the public web.
 
+### Quality and recovery recheck
+
+The production sources, rule fixtures and verifier at `85626bf` matched
+`06c4fda`. The 2,520-case result above comes from that earlier run.
+Replaying the 64 recorded pages with the same release CLI and a 512 MiB
+budget again matched the baseline on all 25,536 rows. Reopening the four
+saved audits confirmed the recorded page and finding counts, completed
+status, SQLite quick checks and foreign keys. These checks reused the
+existing large reports.
+
+With `verify_cli_recovery.py "$binary" --pages 10002 --no-render`, the
+interrupted crawl had 505 committed URLs and 1,775 queued. It resumed to
+10,002 pages with identical hashes for the committed observations and zero
+repeat GETs for them. The 1 MiB file limit, browser exhaustion and concurrent
+memory pressure checks reproduced the recovery outcomes described here.
+
+#### CPU contention
+
+On Linux, pin the test process and its descendants to one logical CPU and
+run three, then six busy loops on that same CPU. In both trials the
+10,000-page extraction test failed on a regex observation with status
+`failed` and message `Extraction exceeded the time limit.` The per-rule
+50 ms and per-page 150 ms deadlines use elapsed time, including time
+waiting for CPU. An empty value list on a failed observation must retain
+that status. It cannot establish that the page lacks the value.
+
+In both trials the 1,500 ms missing-selector capture returned
+`captureState=timeout` and the general render-budget error. The test
+requires the selector-specific diagnostic and failed. No rendered HTML
+or CWV measurement was returned. All eight extraction tests and all 11
+live browser tests passed serially without the artificial load. Both
+timing-sensitive assertions and the production deadlines remain in force.
+Reproducibility under severe CPU contention remains open.
+
 ### Isolated Linux measurements
 
 Use a unified cgroup v2 hierarchy with the memory controller delegated to
@@ -214,6 +248,29 @@ Inspect `limits.json`, `starts`, `samples.jsonl`, `cgroup.json` and
 valid placement, a positive kernel peak at most 2,147,483,648 bytes,
 zero swap peak and no OOM. Review any `memory.events` max increments for
 reclaim pressure. The group remains in place through verification.
+
+#### Interpreting pressure at the limit
+
+The Linux sampler in `src/resource.rs` estimates headroom at most once
+per 250 ms per sampler. For each visible finite limit (the lesser of
+`memory.max` and `memory.high`), it subtracts the current charge after
+discounting inactive file pages, using saturating arithmetic. It takes
+the minimum across ancestors and host availability. Admission keeps a
+128 MiB margin and applies the configured and process limits. Outstanding
+leases drain before a lower target takes full effect. The scheduler
+checks admission before dispatch. The HTTP memo reduces its SQLite cache
+target under pressure while retaining the stored observations.
+
+Inactive file pages may require writeback. They still count toward the
+kernel limit. The earlier 10,001-page run shows direct reclaim, but its
+event count cannot tell how long tasks stalled. For a repeat run, inspect
+`samples.jsonl` for `memory.events.max`, `file_dirty`, `file_writeback`,
+`pgscan_direct` and `pgsteal_direct`. The last two count pages. When the
+kernel exposes PSI, compare deltas of `memory.pressure.some.us` and
+`memory.pressure.full.us` with elapsed time. The two stall counters
+overlap. Missing counters are unavailable. Correlate changes with the
+audit and saved export. A peak at the cap gives no evidence of spare
+capacity. A dedicated rerun with the additional counters is pending.
 
 #### Local run, 2026-12-13
 
@@ -362,10 +419,10 @@ The earlier shared-worker checks covered 100 successive browser contexts,
 cancellation, scope enforcement and cleanup. That worker denied local PDF
 navigation with `net::ERR_BLOCKED_BY_ADMINISTRATOR`. The [isolated Linux
 run](#isolated-linux-measurements) verified the offline stream separately.
-Under concurrent CPU load the readiness-selector test missed
-its expected timeout diagnostic and the 10,000-iteration custom extraction
-test returned empty values. Both passed separately with unchanged limits.
-These results leave timing sensitivity under load open.
+
+The capture deadline covers CDP setup and navigation as well as waiting
+for the selector. Under CPU contention a capture can expire before the
+selector-specific error is available. See the [timing checks](#cpu-contention).
 
 To exercise recovery under browser pressure, serve a loopback page whose
 script runs `console.warn(i + "x".repeat(1048576))` for 30 iterations.
