@@ -128,6 +128,8 @@ pub fn unverified_reason(info: &Value) -> String {
     }
 }
 
+/// Build an owned external-link inventory for the caller. The audit pipeline
+/// queries the indexed checks directly instead of retaining this value.
 pub fn prepare(
     pages: &[Context],
     config: &Value,
@@ -136,23 +138,18 @@ pub fn prepare(
     cache: Option<Arc<LinkCache>>,
     progress: impl FnMut(Value),
 ) -> Result<Value> {
-    prepare_from_source(
-        pages,
-        config,
-        crawl,
-        cancel,
-        cache,
-        progress,
-        &crate::resource::MemoryBudget::new(false, crate::config::crawl_memory_budget(config)?)?,
-    )?
-    .owned()
+    let budget =
+        crate::resource::MemoryBudget::new(false, crate::config::crawl_memory_budget(config)?)?;
+    prepare_from_source(pages, config, crawl, cancel, cache, progress, &budget)?.owned(budget)
 }
 
 /// One disk record per target, plus ordered referring-page occurrences.
 pub(crate) struct Checks(Option<Connection>);
 
 impl Checks {
-    fn owned(&self) -> Result<Value> {
+    fn owned(&self, budget: crate::resource::MemoryBudget) -> Result<Value> {
+        use std::io::Write;
+        let mut admission = crate::resource::OwnedDocument::new(budget);
         let mut out =
             json!({"enabled":self.0.is_some(),"results":{},"notChecked":[],"linkedFrom":{}});
         if let Some(db) = &self.0 {
@@ -162,21 +159,25 @@ impl Checks {
             let mut skipped = Vec::new();
             while let Some(row) = rows.next()? {
                 let url = row.get_ref(1)?.as_str()?;
-                out["linkedFrom"][url] = Value::Array(
-                    linked
-                        .query_map([row.get::<_, i64>(0)?], |r| {
-                            r.get::<_, String>(0).map(Value::String)
-                        })?
-                        .collect::<rusqlite::Result<_>>()?,
-                );
+                // Charge both URL keys and the source list before retaining them.
+                serde_json::to_writer(&mut admission, &(url, url, ()))?;
+                let mut sources = Vec::new();
+                let mut refs = linked.query([row.get::<_, i64>(0)?])?;
+                while let Some(source) = refs.next()? {
+                    let source = source.get_ref(0)?.as_str()?;
+                    serde_json::to_writer(&mut admission, &(source,))?;
+                    sources.push(Value::String(source.to_owned()));
+                }
+                out["linkedFrom"][url] = Value::Array(sources);
                 if let Some(info) = row.get_ref(2)?.as_str_or_null()? {
+                    admission.write_all(info.as_bytes())?;
                     out["results"][url] = serde_json::from_str(info)?;
                 } else {
                     skipped.push(url.to_owned());
                 }
             }
-            skipped.sort();
-            out["notChecked"] = json!(skipped);
+            skipped.sort_unstable();
+            out["notChecked"] = Value::Array(skipped.into_iter().map(Value::String).collect());
         }
         Ok(out)
     }
@@ -402,23 +403,6 @@ pub fn extras(check: &Value) -> Option<Value> {
         return None;
     }
     let results = check["results"].as_object()?;
-    let (mut broken, mut unverified) = (vec![], vec![]);
-    let mut cached = 0;
-    for (url, info) in results {
-        if info["cached"] == true {
-            cached += 1;
-        }
-        let pages = linked
-            .get(url)
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        if info["verdict"] == "broken" {
-            broken.push(json!({"url":url,"status":info["status"],"reason":broken_reason(info),"linkedFrom":pages.iter().take(20).collect::<Vec<_>>(),"linkedFromCount":pages.len()}));
-        } else if info["verdict"] != "ok" {
-            unverified.push(json!({"url":url,"status":info["status"],"reason":unverified_reason(info),"linkedFromCount":pages.len()}));
-        }
-    }
     let order = |a: &Value, b: &Value| {
         b["linkedFromCount"]
             .as_u64()
@@ -430,11 +414,42 @@ pub fn extras(check: &Value) -> Option<Value> {
                 )
             })
     };
-    broken.sort_by(order);
-    unverified.sort_by(order);
-    Some(
-        json!({"checked":results.len(),"broken":broken.len(),"couldNotVerify":unverified.len(),"notChecked":check["notChecked"].as_array().map(Vec::len).unwrap_or(0),"fromCache":cached,"brokenTargets":broken.into_iter().take(500).collect::<Vec<_>>(),"unverifiedTargets":unverified.into_iter().take(500).collect::<Vec<_>>() }),
-    )
+    // Keep stable ties across batches in the same order as a full stable sort.
+    let mut broken = Vec::new();
+    let mut unverified = Vec::new();
+    let (mut failures, mut unknown, mut cached) = (0usize, 0usize, 0usize);
+    for (url, info) in results {
+        cached += usize::from(info["cached"] == true);
+        let pages = linked
+            .get(url)
+            .and_then(Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let rows = if info["verdict"] == "broken" {
+            failures += 1;
+            broken.push(json!({"url":url,"status":info["status"],"reason":broken_reason(info),"linkedFrom":&pages[..pages.len().min(20)],"linkedFromCount":pages.len()}));
+            &mut broken
+        } else if info["verdict"] != "ok" {
+            unknown += 1;
+            unverified.push(json!({"url":url,"status":info["status"],"reason":unverified_reason(info),"linkedFromCount":pages.len()}));
+            &mut unverified
+        } else {
+            continue;
+        };
+        if rows.len() == 1000 {
+            rows.sort_by(order);
+            rows.truncate(500);
+        }
+    }
+    for rows in [&mut broken, &mut unverified] {
+        rows.sort_by(order);
+        rows.truncate(500);
+    }
+    Some(json!({
+        "checked": results.len(), "broken": failures, "couldNotVerify": unknown,
+        "notChecked": check["notChecked"].as_array().map(Vec::len).unwrap_or(0),
+        "fromCache": cached, "brokenTargets": broken, "unverifiedTargets": unverified
+    }))
 }
 pub fn rule_result(context: &Context) -> Value {
     if !context.external_link_check.is_null() {
@@ -442,14 +457,18 @@ pub fn rule_result(context: &Context) -> Value {
     }
     let mut config = crate::config::default_config();
     config["rule_options"] = context.rule_options.clone();
-    match prepare(
+    let budget = crate::resource::MemoryBudget::reader();
+    let result = prepare_from_source(
         std::slice::from_ref(context),
         &config,
         false,
         Arc::new(AtomicBool::new(false)),
         None,
         |_| {},
-    ) {
+        &budget,
+    )
+    .and_then(|checks| checks.page(context));
+    match result {
         Ok(check) => evaluate(context, &check),
         Err(e) => rules::not_measured(
             "links-external-valid",
@@ -570,6 +589,28 @@ mod tests {
             json!({"https://external.example/":evidence})
         );
         assert_eq!(rule_result(&page)["status"], "pass");
+        Ok(())
+    }
+
+    #[test]
+    fn owned_and_indexed_external_summaries_agree_across_batches() -> Result<()> {
+        let db = crate::resource::scratch()?;
+        db.execute_batch(
+            r#"CREATE TABLE targets(id INTEGER PRIMARY KEY,url TEXT,n INTEGER,info TEXT);
+             CREATE TABLE refs(target INTEGER,src TEXT);
+             CREATE TABLE queue(id INTEGER PRIMARY KEY,target INTEGER);
+             WITH RECURSIVE seq(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM seq WHERE i<1001)
+             INSERT INTO targets SELECT i,printf('https://example.test/%04d',1002-i),1,
+                 '{"verdict":"broken","status":404}' FROM seq;
+             INSERT INTO refs SELECT id,'https://source.test/' FROM targets;
+             INSERT INTO queue SELECT 1002-id,id FROM targets;"#,
+        )?;
+        let checks = Checks(Some(db));
+        let owned = checks.owned(crate::resource::MemoryBudget::reader())?;
+        let summary = extras(&owned).unwrap();
+        assert_eq!(summary["broken"], 1001);
+        assert_eq!(summary["brokenTargets"].as_array().unwrap().len(), 500);
+        assert_eq!(Some(summary), checks.summary()?);
         Ok(())
     }
 
