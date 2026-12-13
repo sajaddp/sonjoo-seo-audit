@@ -639,6 +639,7 @@ mod runtime;
 mod scoring;
 mod scoring_policy;
 mod sections;
+pub(crate) use sections::Lists;
 pub(crate) mod spooled;
 pub use pipeline::SpoolCollected;
 pub use runtime::{

@@ -45,7 +45,7 @@ impl Source for Memory<'_> {
         let rows = array(&self.result["categoryResults"][category], "results");
         for rank in 0..4 {
             for row in rows.iter().filter(|row| row_rank(row) == rank) {
-                write_row(row, focus, out, None)?;
+                write_row(row, focus, out, None, None)?;
             }
         }
         Ok(())
@@ -383,6 +383,7 @@ fn write_row(
     focus: bool,
     out: &mut impl Write,
     peers: Option<&crate::peers::Peers>,
+    technical: Option<&mut super::Deferred>,
 ) -> Result<()> {
     let id = s(row, "ruleId");
     let name = row["ruleName"]
@@ -440,7 +441,9 @@ fn write_row(
             out.write_all(b"</ul></details>")?;
         }
         out.write_all(b"<details><summary>Technical evidence</summary><pre tabindex=\"0\" aria-label=\"Technical evidence\">")?;
-        if let Some(index) = peers.filter(|_| details.is_object()) {
+        if let Some(file) = technical {
+            file.copy(&row["_htmlRange"], &mut Escaped(out))?;
+        } else if let Some(index) = peers.filter(|_| details.is_object()) {
             serde_json::to_writer_pretty(
                 Escaped(out),
                 &crate::peers::Details(details, crate::peers::Lists::Live(index)),

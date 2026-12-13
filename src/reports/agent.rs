@@ -519,6 +519,7 @@ impl Evidence<'_> {
 }
 
 struct SummaryScan {
+    extractions: crate::engine::Lists,
     deferred: Option<super::Deferred>,
     inventory: Option<ExportRows>,
     summary: summary::ReportSummary,
@@ -579,21 +580,90 @@ impl ReadMode {
     }
 }
 
-#[derive(Deserialize, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-struct TextExtras {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    crawler_response_comparison: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    robots_diagnostics: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    aeo: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    external_links: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    custom: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    link_score_summary: Option<Value>,
+// Keep custom extraction pages on the same ordered store used by live
+// audits. Console and LLM take a preview. Markdown replays every value.
+enum TextPart {
+    Extras,
+    Custom,
+    Extractions,
+    Entry(usize),
+    Pages(usize),
+}
+struct TextExtras<'a>(&'a mut crate::engine::Lists, TextPart);
+impl<'de> DeserializeSeed<'de> for TextExtras<'_> {
+    type Value = Value;
+    fn deserialize<D: Deserializer<'de>>(self, d: D) -> Result<Value, D::Error> {
+        d.deserialize_any(self)
+    }
+}
+impl<'de> Visitor<'de> for TextExtras<'_> {
+    type Value = Value;
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("audit extras")
+    }
+    fn visit_unit<E: Error>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
+        use TextPart::*;
+        let mut fields = serde_json::Map::new();
+        let mut record = crate::resource::json::Record::default();
+        while let Some(key) = map.next_key::<String>()? {
+            let part = match (&self.1, key.as_str()) {
+                (Extras, "custom") => Custom,
+                (Custom, "extractions") => Extractions,
+                (Entry(i), "pages") => Pages(*i),
+                (
+                    Extras,
+                    "crawlerResponseComparison"
+                    | "robotsDiagnostics"
+                    | "aeo"
+                    | "externalLinks"
+                    | "linkScoreSummary",
+                )
+                | (Custom, "searches")
+                | (Entry(_), _) => {
+                    fields.insert(key, map.next_value_seed(&mut record)?);
+                    continue;
+                }
+                _ => {
+                    map.next_value::<DiscardJson>()?;
+                    continue;
+                }
+            };
+            if fields.contains_key(&key) {
+                return Err(M::Error::custom("Duplicate extraction section"));
+            }
+            fields.insert(key, map.next_value_seed(TextExtras(self.0, part))?);
+        }
+        Ok(Value::Object(fields))
+    }
+    fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Value, S::Error> {
+        let mut entries = Vec::new();
+        match self.1 {
+            TextPart::Extractions => {
+                while let Some(value) =
+                    seq.next_element_seed(TextExtras(self.0, TextPart::Entry(entries.len())))?
+                {
+                    if !value.is_object() {
+                        return Err(S::Error::custom("Invalid extraction entry"));
+                    }
+                    entries.push(value);
+                }
+            }
+            TextPart::Pages(i) => {
+                let key = format!("extract:{i}");
+                let mut record = crate::resource::json::Record::default();
+                while let Some(page) = record.next(&mut seq)? {
+                    self.0
+                        .append(&key, &page, false)
+                        .map_err(S::Error::custom)?;
+                }
+            }
+            _ => return Err(S::Error::custom("Unexpected extraction array")),
+        }
+        Ok(Value::Array(entries))
+    }
 }
 
 #[derive(Deserialize)]
@@ -627,8 +697,11 @@ impl<'de> Deserialize<'de> for ExportRows {
                 let mut insert = db
                     .prepare("INSERT INTO pages VALUES(?1)")
                     .map_err(A::Error::custom)?;
-                while let Some(raw) = items.next_element::<Box<serde_json::value::RawValue>>()? {
-                    insert.execute([raw.get()]).map_err(A::Error::custom)?;
+                let mut record = crate::resource::json::Record::default();
+                while let Some(row) = record.next(&mut items)? {
+                    insert
+                        .execute([serde_json::to_string(&row).map_err(A::Error::custom)?])
+                        .map_err(A::Error::custom)?;
                 }
                 drop(insert);
                 Ok(ExportRows(db))
@@ -688,7 +761,10 @@ pub(super) fn read_group_rows(
     ))
 }
 
-pub(super) fn read_text_rows(reader: impl Read, visit: &mut RowVisitor<'_>) -> Result<Value> {
+pub(super) fn read_text_rows(
+    reader: impl Read,
+    visit: &mut RowVisitor<'_>,
+) -> Result<(Value, crate::engine::Lists)> {
     let (mut header, mut scan) = read_report(reader, ReadMode::Text, visit)?;
     if !header["ruleCoverage"].is_object() {
         header["ruleCoverage"] = scan.coverage.finish();
@@ -701,7 +777,7 @@ pub(super) fn read_text_rows(reader: impl Read, visit: &mut RowVisitor<'_>) -> R
             .summary
             .try_finish(&header, |index| scan.counts[index])?;
     }
-    Ok(header)
+    Ok((header, scan.extractions))
 }
 
 type RowVisitor<'a> = dyn FnMut(usize, &mut Value) -> Result<()> + 'a;
@@ -712,6 +788,7 @@ fn read_report(
     visit: &mut RowVisitor<'_>,
 ) -> Result<(Value, SummaryScan)> {
     let mut scan = SummaryScan {
+        extractions: Default::default(),
         deferred: if matches!(mode, ReadMode::Findings { defer: true }) {
             Some(super::Deferred::new()?)
         } else {
@@ -724,7 +801,7 @@ fn read_report(
         outcomes: Vec::new(),
         aggregated: false,
     };
-    let mut parser = serde_json::Deserializer::from_reader(reader);
+    let mut parser = serde_json::Deserializer::from_reader(crate::resource::json::input(reader));
     let mut header = ReportReader {
         scan: &mut scan,
         mode,
@@ -778,11 +855,12 @@ impl<'de> Visitor<'de> for Metadata {
     }
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> std::result::Result<Metadata, M::Error> {
         let mut fields = json!({});
+        let mut record = crate::resource::json::Record::default();
         while let Some(key) = map.next_key::<String>()? {
             if matches!(key.as_str(), "pages" | "failedCiRules") {
                 map.next_value::<serde::de::IgnoredAny>()?;
             } else {
-                fields[&key] = map.next_value()?;
+                fields[&key] = map.next_value_seed(&mut record)?;
             }
         }
         Ok(Metadata(fields))
@@ -803,6 +881,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
         let mut header = json!({});
         let mut wrapped = None;
+        let mut record = crate::resource::json::Record::default();
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
                 "result" if self.allow_wrapper => {
@@ -831,7 +910,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                 | "scoringImpact"
                     if !matches!(self.mode, ReadMode::Evidence) =>
                 {
-                    header[&key] = map.next_value()?;
+                    header[&key] = map.next_value_seed(&mut record)?;
                 }
                 "gate" | "coverage"
                     if !matches!(self.mode, ReadMode::Evidence | ReadMode::Findings { .. }) =>
@@ -848,19 +927,21 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                 | "scoringRulesSelected"
                     if !matches!(self.mode, ReadMode::Evidence | ReadMode::Findings { .. }) =>
                 {
-                    header[&key] = map.next_value()?;
+                    header[&key] = map.next_value_seed(&mut record)?;
                 }
                 "url" | "timestamp"
                     if matches!(self.mode, ReadMode::Text | ReadMode::Export { .. }) =>
                 {
-                    header[&key] = map.next_value()?;
+                    header[&key] = map.next_value_seed(&mut record)?;
                 }
                 "schemaVersion" | "waivedCaps" if matches!(self.mode, ReadMode::Text) => {
-                    header[&key] = map.next_value()?;
+                    header[&key] = map.next_value_seed(&mut record)?;
                 }
                 "extras" if matches!(self.mode, ReadMode::Text) => {
-                    let extras: Option<TextExtras> = map.next_value()?;
-                    header[&key] = json!(extras);
+                    header[&key] = map.next_value_seed(TextExtras(
+                        &mut self.scan.extractions,
+                        TextPart::Extras,
+                    ))?;
                 }
                 "page"
                     if matches!(
@@ -871,7 +952,7 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                         }
                     ) =>
                 {
-                    header[&key] = map.next_value()?;
+                    header[&key] = map.next_value_seed(&mut record)?;
                 }
                 "extras" if matches!(self.mode, ReadMode::Export { .. }) => {
                     if matches!(
@@ -1060,26 +1141,19 @@ impl<'de> Visitor<'de> for Rows<'_, '_> {
 
     fn visit_seq<S: SeqAccess<'de>>(mut self, mut input: S) -> Result<usize, S::Error> {
         let mut count = 0;
-        let mut lease = crate::resource::MemoryBudget::reader()
-            .acquire("archive row", 0)
-            .map_err(S::Error::custom)?;
+        let mut record = crate::resource::json::Record::default();
         while let Some(mut row) = match self.mode {
             ReadMode::Summary | ReadMode::Export { issue: false, .. } => {
-                super::download::projected_row(&mut input, false)?
+                super::download::projected_row(&mut input, false, &mut record)?
             }
-            ReadMode::Text => super::download::projected_row(&mut input, true)?,
-            ReadMode::Findings { defer: true } => {
-                super::download::read_row(&mut input, false, self.scan.deferred.as_mut())?
-            }
-            _ => match input.next_element::<Box<serde_json::value::RawValue>>()? {
-                Some(raw) => {
-                    lease
-                        .cover_json(raw.get().as_bytes())
-                        .map_err(S::Error::custom)?;
-                    Some(serde_json::from_str(raw.get()).map_err(S::Error::custom)?)
-                }
-                None => None,
-            },
+            ReadMode::Text => super::download::projected_row(&mut input, true, &mut record)?,
+            ReadMode::Findings { defer: true } => super::download::read_row(
+                &mut input,
+                false,
+                self.scan.deferred.as_mut(),
+                &mut record,
+            )?,
+            _ => record.next(&mut input)?,
         } {
             // Historical aggregates can synthesize a warning group from a
             // sample. Convert its literal lists to the same private ranges.
@@ -1091,8 +1165,8 @@ impl<'de> Visitor<'de> for Rows<'_, '_> {
                     .flatten()
                 {
                     if let Some(details) = sample.get_mut("details") {
-                        for name in crate::peers::LIST_FIELDS {
-                            if let Some(value) = details.get_mut(name) {
+                        for (name, value) in details.as_object_mut().into_iter().flatten() {
+                            if super::Deferred::external(name) {
                                 *value = deferred
                                     .capture(|out| Ok(serde_json::to_writer(out, value)?))
                                     .map_err(S::Error::custom)?;

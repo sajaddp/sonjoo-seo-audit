@@ -11,6 +11,32 @@ pub(crate) struct Deferred {
     position: u64,
 }
 impl Deferred {
+    /// Keep only fields used to compute summaries, show attribution and
+    /// select the representative. Every other detail is a private disk range.
+    pub(crate) fn external(key: &str) -> bool {
+        !matches!(
+            key,
+            "pageUrl"
+                | "url"
+                | "impact"
+                | "recommendation"
+                | "suggestion"
+                | "brokenCount"
+                | "brokenLinks"
+                | "found"
+                | "hasOgUrl"
+                | "hasCanonical"
+                | "pageType"
+                | "manualReview"
+                | "credentialEvidence"
+                | "googleSearchAiControl"
+                | "signals"
+                | "sources"
+                | "access"
+                | "direct"
+                | "references"
+        )
+    }
     pub(crate) fn new() -> Result<Self> {
         Ok(Self {
             file: BufWriter::new(tempfile::tempfile()?),
@@ -52,7 +78,7 @@ impl Deferred {
         self.file.seek(SeekFrom::Start(start))?;
         Ok(self.file.get_mut().take(len))
     }
-    fn copy(&mut self, range: &Value, out: &mut dyn Write) -> Result<()> {
+    pub(super) fn copy(&mut self, range: &Value, out: &mut dyn Write) -> Result<()> {
         let mut data = self.range(range)?;
         io::copy(&mut data, out)?;
         ensure!(data.limit() == 0, "Incomplete report field");
@@ -68,8 +94,8 @@ impl Deferred {
         let Some(details) = row.get_mut("details") else {
             return Ok(());
         };
-        for name in crate::peers::LIST_FIELDS {
-            if let Some(value) = details.get_mut(name) {
+        for (key, value) in details.as_object_mut().into_iter().flatten() {
+            if Self::external(key) {
                 let mut data = self.range(value)?;
                 *value = retained.decode(&mut data)?;
                 ensure!(data.limit() == 0, "Incomplete evidence field");
@@ -122,9 +148,7 @@ impl Deferred {
                     out.write_all(b"]")?;
                 }
                 (Row | Sample, "details") => self.write_part(Details, item, out)?,
-                (Details, key) if crate::peers::LIST_FIELDS.contains(&key) => {
-                    self.copy(item, out)?
-                }
+                (Details, key) if Self::external(key) => self.copy(item, out)?,
                 _ => serde_json::to_writer(&mut *out, item)?,
             }
         }

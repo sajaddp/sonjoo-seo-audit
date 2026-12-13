@@ -97,7 +97,11 @@ The header alone omits staged arrays. JSON and live HTML read long duplicate
 and incoming URL lists from indexes. A saved audit stores each referenced
 cohort once in the rule index and serializes every observation in its full
 archive. The report writer streams CI failure pages and extraction values.
-Console, Markdown and LLM grouping count distinct pages on disk.
+Console, Markdown, LLM and MCP stage message groups, representatives and
+distinct URLs in private SQLite tables. Ranking uses severity, priority,
+affected pages, rule ID and first occurrence. Filter and count groups before
+reading the requested window. Console and Markdown write each group directly.
+Saved custom extraction pages use the same ordered list store as live reports.
 Dashboard listings, CSV, PDF and XLSX read the same ordered inventory.
 A temporary SQLite table orders selected rows by the original keys before
 publication. Page lookup can use the indexed source and destination of
@@ -106,23 +110,33 @@ and URL evidence fields in private files and checks each referenced range
 before returning the response. Rule pagination serializes the selected
 cohorts from their index. Saved JSON and JSON.GZ downloads use the same
 streaming serializer for native text and compressed archives, including
-archives whose URL follows the findings. MCP keeps the group reservation
-while it filters and pages results. It resolves indexed URL evidence only
-for selected findings. Fix validation counts all outcomes and retains the
-first 100 changes in the published priority order.
+archives whose URL follows the findings. HTML writes technical evidence from
+private file ranges. MCP restores deferred fields only for selected groups.
+Wrapped and repeated-key legacy reports use a disk normalization pass when
+required by HTML, comparison or dashboard readers. Read native UTF-8 and
+UTF-16 text incrementally. Never retry a failed export by loading the report.
 
-HTML admission includes markup density. JSON estimates count structural
-tokens outside strings as well as encoded bytes. A sequential reader can
-reuse one reservation sized for the largest record it has seen. Retained
-groups, validation projections and explicitly owned outputs use cumulative
-reservations and may fail with a resource error. A caller retaining an
-owned value after the API returns must budget for it separately.
+Fix validation stages targets, document identities, coverage and observations
+from both audits in SQLite. An ambiguous observation cannot establish a fix.
+Indexed joins check coverage and relationship evidence, count every outcome
+and retain the first 100 changes in priority order. The existing explicit URL
+scope limit still applies. A linked validation uses the recorded crawl scope
+when the affected set exceeds that limit.
 
-Remaining work includes moving high-cardinality message groups and
-validation comparisons fully to disk. Bound individual large nested
-observations and old archive normalization paths before decoding. Verify
-simultaneous operations, parser expansion, SQLite caches and native buffers
-under pressure. Provision disk for the response spool, URL and edge indexes,
+HTML admission includes markup density. Archive readers check encoded token
+length before handing buffers to the JSON parser. Projected records charge
+for strings and structural slots as they are decoded. Sequential scans reuse
+a reservation for the largest record so far. The first 64 KiB of a small
+reader is part of the infrastructure allowance. Selected evidence and
+explicitly owned outputs can still require a whole individual value. Reject
+requests that exceed admission with a resource error. Callers retaining an
+owned result after return must budget for it separately. The public owned
+convenience APIs are outside the streaming contract.
+
+Verify simultaneous operations, parser expansion, SQLite caches and native
+buffers under pressure. The reservation model does not measure allocator
+capacity, SQLite JSON operations on legacy rows or OS file cache charges.
+Provision disk for the response spool, URL and edge indexes,
 candidates and the full report. Complete evidence can be quadratic in the
 number of pages when every page cites every peer.
 

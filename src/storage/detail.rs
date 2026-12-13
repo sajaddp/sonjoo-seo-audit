@@ -310,10 +310,12 @@ fn defer_lists(
     let Some(details) = row.get_mut("details") else {
         return Ok(());
     };
-    for field in crate::peers::LIST_FIELDS {
-        if let Some(value) = details.get_mut(field) {
+    for (field, value) in details.as_object_mut().into_iter().flatten() {
+        if Deferred::external(field) {
             *value = deferred.capture(|out| {
-                if value.get("_sonjooList").is_some() {
+                if crate::peers::LIST_FIELDS.contains(&field.as_str())
+                    && value.get("_sonjooList").is_some()
+                {
                     serde_json::to_writer(out, &crate::peers::Urls(value, lists))?;
                 } else {
                     serde_json::to_writer(out, value)?;
@@ -377,15 +379,6 @@ impl<'db> CoveragePages<'db> {
         Ok(())
     }
 
-    pub(super) fn collect_value(&mut self, coverage: &Value) -> Result<()> {
-        let rows = coverage["pages"].as_array();
-        self.reset(rows.is_some())?;
-        for row in rows.into_iter().flatten() {
-            self.push(row.as_str())?;
-        }
-        Ok(())
-    }
-
     pub(super) fn count(&self) -> Option<usize> {
         self.count
     }
@@ -430,7 +423,7 @@ pub(super) fn read_with_fields<'a>(
 ) -> Result<Option<StoredDetail>> {
     let mut scan = Scan::new(projection, metadata.len(), pages);
     scan.deferred = deferred;
-    let mut parser = serde_json::Deserializer::from_reader(input);
+    let mut parser = serde_json::Deserializer::from_reader(crate::resource::json::input(input));
     let result = Seed {
         scan: &mut scan,
         part: Part::Report,
@@ -534,6 +527,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
 
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
         let mut fields = Map::new();
+        let mut header = crate::resource::json::Record::default();
         while let Some(key) = map.next_key::<String>()? {
             if let Some(deferred) = self.scan.deferred.as_deref_mut() {
                 if matches!(
@@ -597,7 +591,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 }
                 _ => true,
             } {
-                fields.insert(key, map.next_value()?);
+                fields.insert(key, map.next_value_seed(&mut header)?);
             } else {
                 map.next_value::<DiscardJson>()?;
             }
@@ -629,23 +623,18 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 let index = self.scan.rules.len();
                 let mut rules = Rules::default();
                 let mut count = 0;
-                let mut lease = crate::resource::MemoryBudget::reader()
-                    .acquire("dashboard finding", 0)
-                    .map_err(S::Error::custom)?;
+                let mut record = crate::resource::json::Record::default();
                 while let Some(row) = if self.scan.deferred.is_some()
                     || self.scan.projection == Projection::Comparison
                 {
-                    download::read_row(&mut input, false, self.scan.deferred.as_deref_mut())?
+                    download::read_row(
+                        &mut input,
+                        false,
+                        self.scan.deferred.as_deref_mut(),
+                        &mut record,
+                    )?
                 } else {
-                    match input.next_element::<Box<serde_json::value::RawValue>>()? {
-                        Some(raw) => {
-                            lease
-                                .cover_json(raw.get().as_bytes())
-                                .map_err(S::Error::custom)?;
-                            Some(serde_json::from_str(raw.get()).map_err(S::Error::custom)?)
-                        }
-                        None => None,
-                    }
+                    record.next(&mut input)?
                 } {
                     let id = row["ruleId"]
                         .as_str()
@@ -665,7 +654,8 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
             Part::CoveredPages => {
                 let pages = self.scan.pages.as_mut().expect("comparison coverage sets");
                 pages.reset(true).map_err(S::Error::custom)?;
-                while let Some(url) = input.next_element::<Value>()? {
+                let mut record = crate::resource::json::Record::default();
+                while let Some(url) = record.next(&mut input)? {
                     pages.push(url.as_str()).map_err(S::Error::custom)?;
                 }
                 Ok(Value::Null)

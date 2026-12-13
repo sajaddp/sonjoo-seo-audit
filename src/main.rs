@@ -996,7 +996,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 reports::omit_analysis_run(&mut report.header);
                 write_json_stdout(|writer| reports::write_spooled_audit(&report, writer))?;
             } else {
-                println!("{}", reports::render_spooled_crawl_console(&report)?);
+                reports::write_spooled_crawl_console(&report, &mut io::stdout().lock())?;
+                println!();
             }
             if let Some(reason) = gate_reason {
                 eprintln!("Exit 1: {reason}");
@@ -1746,10 +1747,16 @@ fn report_command(args: ReportArgs) -> Result<u8> {
             Ok(())
         })?;
     } else {
-        let text = store
-            .text_report(&id, "console", 0)
-            .map_err(|_| not_found())?;
-        println!("{text}");
+        store
+            .write_text_report(&id, "console", 0, &mut io::stdout().lock())
+            .map_err(|err| {
+                if err.to_string() == "not-found" {
+                    not_found()
+                } else {
+                    failure("export-error", err.to_string(), None)
+                }
+            })?;
+        println!();
     }
     Ok(0)
 }

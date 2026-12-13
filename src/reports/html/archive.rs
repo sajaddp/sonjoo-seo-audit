@@ -29,6 +29,7 @@ impl std::error::Error for ArchiveReadError {}
 /// reader. No output has been written when such a layout is detected.
 pub(crate) fn write(reader: impl Read, out: &mut impl Write) -> Result<bool> {
     let mut stage = Stage::new(&crate::resource::MemoryBudget::reader())?;
+    stage.technical = Some(crate::reports::Deferred::new()?);
     let mut scan = Scan {
         stage: &mut stage,
         overview: Overview::default(),
@@ -39,7 +40,7 @@ pub(crate) fn write(reader: impl Read, out: &mut impl Write) -> Result<bool> {
         fallback: false,
         stage_error: None,
     };
-    let mut parser = serde_json::Deserializer::from_reader(reader);
+    let mut parser = serde_json::Deserializer::from_reader(crate::resource::json::input(reader));
     let parsed = Input {
         scan: &mut scan,
         part: Part::Report,
@@ -100,6 +101,7 @@ pub(crate) fn write_spooled(
 }
 
 struct Stage {
+    technical: Option<crate::reports::Deferred>,
     lease: crate::resource::Reservation,
     extras: Option<crate::reports::download::ArchivedExtras>,
     peers: Option<std::sync::Arc<crate::peers::Peers>>,
@@ -130,6 +132,7 @@ impl Stage {
              );",
         )?;
         Ok(Self {
+            technical: None,
             lease: budget.acquire("HTML row", 0)?,
             db,
             extras: None,
@@ -197,7 +200,7 @@ impl Stage {
             decoded.reserve(size);
             decoder.decompress_to_buffer(row.get_ref(1)?.as_blob()?, decoded)?;
             ensure!(decoded.len() == size, "Staged HTML finding size changed");
-            let value = serde_json::from_slice(decoded)?;
+            let value = crate::engine::parse_preserved_row(decoded)?;
             use_row(&value)?;
         }
         Ok(())
@@ -214,7 +217,13 @@ impl Source for Stage {
         )?;
         let rows = query.query([category])?;
         Self::visit(rows, &mut self.decompressor, &mut self.decoded, |row| {
-            write_row(row, focus, out, self.peers.as_deref())
+            write_row(
+                row,
+                focus,
+                out,
+                self.peers.as_deref(),
+                self.technical.as_mut(),
+            )
         })
     }
 
@@ -277,7 +286,9 @@ impl<'de> Visitor<'de> for Input<'_, '_> {
     fn visit_map<M: MapAccess<'de>>(self, mut values: M) -> Result<Value, M::Error> {
         let mut fields = serde_json::Map::new();
         let mut keys = HashSet::new();
+        let mut header = crate::resource::json::Record::default();
         while let Some(key) = values.next_key::<String>()? {
+            header.key(&key)?;
             if !keys.insert(key.clone()) {
                 self.scan.fallback = true;
                 return Err(M::Error::custom("Repeated field in stored HTML report"));
@@ -289,7 +300,7 @@ impl<'de> Visitor<'de> for Input<'_, '_> {
                     return Err(M::Error::custom("Wrapped HTML report"));
                 }
                 (Part::Report, "url") => {
-                    let url: Value = values.next_value()?;
+                    let url = values.next_value_seed(&mut header)?;
                     self.scan.url = url.as_str().map(str::to_owned);
                     fields.insert(key, url);
                 }
@@ -324,7 +335,7 @@ impl<'de> Visitor<'de> for Input<'_, '_> {
                     })?;
                 }
                 _ => {
-                    fields.insert(key, values.next_value()?);
+                    fields.insert(key, values.next_value_seed(&mut header)?);
                 }
             }
         }
@@ -333,14 +344,17 @@ impl<'de> Visitor<'de> for Input<'_, '_> {
 
     fn visit_seq<S: SeqAccess<'de>>(self, mut values: S) -> Result<Value, S::Error> {
         if let Part::Findings(index) = self.part {
-            while let Some(raw) = values.next_element::<Box<RawValue>>()? {
-                // Both passes decode the original lexemes, keeping float parsing
-                // identical to older reports read by serde_json's usual parser.
-                if let Err(error) = self.scan.stage.lease.cover_json(raw.get().as_bytes()) {
-                    self.scan.stage_error = Some(error);
-                    return Err(S::Error::custom("Could not reserve HTML evidence"));
-                }
-                let finding = serde_json::from_str(raw.get()).map_err(S::Error::custom)?;
+            let mut record = crate::resource::json::Record::default();
+            while let Some(finding) = crate::reports::download::html_row(
+                &mut values,
+                self.scan
+                    .stage
+                    .technical
+                    .as_mut()
+                    .expect("archive evidence"),
+                &mut record,
+            )? {
+                let raw = serde_json::value::to_raw_value(&finding).map_err(S::Error::custom)?;
                 self.scan.counts[index] += 1;
                 self.scan.coverage.record(&finding);
                 self.scan

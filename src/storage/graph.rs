@@ -82,20 +82,22 @@ pub(super) fn detail(db: &Connection, id: &str, request: Request<'_>) -> Result<
     };
     inventory.record_url(&serde_json::from_str(&data)?, request);
     if request.section == Section::Overview {
-        if let Some(bytes) = db
-            .query_row(
-                "SELECT evidence FROM native_crawl_url_evidence WHERE audit_id=?1 AND url=?2",
-                params![id, request.url],
-                |r| r.get::<_, Vec<u8>>(0),
-            )
-            .optional()?
-        {
-            inventory.evidence =
-                serde_json::from_reader(BufReader::new(GzDecoder::new(bytes.as_slice())))?;
-        }
+        inventory.evidence = url_evidence(db, id, request.url)?.unwrap_or_default();
     }
     crate::explorer::staged::read_links(db, id, request, &mut inventory)?;
     Ok(inventory)
+}
+
+pub(super) fn url_evidence(db: &Connection, id: &str, url: &str) -> Result<Option<Value>> {
+    let mut stmt =
+        db.prepare("SELECT evidence FROM native_crawl_url_evidence WHERE audit_id=?1 AND url=?2")?;
+    let mut rows = stmt.query((id, url))?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    let data = row.get_ref(0)?.as_blob()?;
+    let value = crate::resource::OwnedDocument::default().decode(&mut GzDecoder::new(data))?;
+    Ok(Some(value))
 }
 
 #[cfg(test)]

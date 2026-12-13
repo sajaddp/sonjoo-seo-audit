@@ -74,6 +74,7 @@ fn write_report(
 ) -> Result<()> {
     let mut output = Output {
         inventory: None,
+        record: Default::default(),
         writer,
         formatter: PrettyFormatter::new(),
     };
@@ -89,7 +90,7 @@ fn write_report(
         summary: summary::ReportSummary::default(),
         coverage: summary::RuleCoverage::new(registry().len(), None),
     };
-    let mut parser = serde_json::Deserializer::from_reader(reader);
+    let mut parser = serde_json::Deserializer::from_reader(crate::resource::json::input(reader));
     let parsed = Seed {
         scan: &mut scan,
         output: &mut output,
@@ -114,6 +115,7 @@ fn write_report(
 
 type InventoryRows = (BufWriter<File>, usize);
 struct Output<W> {
+    record: crate::resource::json::Record,
     inventory: Option<InventoryRows>,
     writer: W,
     formatter: PrettyFormatter<'static>,
@@ -159,6 +161,7 @@ enum Keep {
     None,
     Coverage,
     Row,
+    Html,
     Details,
     Text,
     TextDetails,
@@ -176,6 +179,9 @@ struct Forward<'a, W> {
 impl<'de, W: Write> DeserializeSeed<'de> for Forward<'_, W> {
     type Value = Value;
     fn deserialize<D: Deserializer<'de>>(mut self, parser: D) -> Result<Value, D::Error> {
+        if matches!(self.keep, Keep::Row | Keep::Html | Keep::Text) {
+            self.output.record.reset();
+        }
         let first = self.first.take();
         if let Some(first) = first {
             self.output
@@ -211,17 +217,49 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
             .map_err(M::Error::custom)?;
         let mut fields = Map::new();
         let mut first = true;
+        let mut technical = None;
         while let Some(key) = map.next_key::<String>()? {
+            if self.keep != Keep::None {
+                out.record.key(&key)?;
+            }
+            if self.keep == Keep::Html && key == "details" {
+                let mut projected = Value::Null;
+                let range = self
+                    .deferred
+                    .as_deref_mut()
+                    .expect("HTML evidence spool")
+                    .capture(|writer| {
+                        let mut output = Output {
+                            inventory: None,
+                            record: std::mem::take(&mut out.record),
+                            writer,
+                            formatter: PrettyFormatter::new(),
+                        };
+                        projected = map
+                            .next_value_seed(Forward {
+                                deferred: None,
+                                output: &mut output,
+                                keep: Keep::Details,
+                                first: None,
+                            })
+                            .map_err(|e| anyhow::anyhow!(e.to_string()))?;
+                        out.record = output.record;
+                        Ok(())
+                    })
+                    .map_err(M::Error::custom)?;
+                technical = Some(range);
+                fields.insert(key, projected);
+                continue;
+            }
             out.field(&key, first).map_err(M::Error::custom)?;
             let child = match (self.keep, key.as_str()) {
                 (Keep::None, _) | (Keep::Coverage, "pages") => Some(Keep::None),
-                (Keep::Details, key) if crate::peers::LIST_FIELDS.contains(&key) => {
-                    Some(Keep::None)
-                }
+                (Keep::Details, key) if super::Deferred::external(key) => Some(Keep::None),
                 (Keep::Row, "details") => Some(Keep::Details),
                 (Keep::Extras, "crawlIndex") => Some(Keep::Inventory),
                 (Keep::Inventory, "rows") => Some(Keep::InventoryRows),
-                (Keep::Extras, "aeo") | (Keep::Inventory, "coverage") => None,
+                (Keep::Extras, "aeo") => None,
+                (Keep::Inventory, "coverage") => Some(Keep::Coverage),
                 (Keep::Extras | Keep::Inventory, _) => Some(Keep::None),
                 (Keep::Text, "details") => Some(Keep::TextDetails),
                 (
@@ -247,7 +285,7 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
                     fields.insert(key, value);
                 }
             } else {
-                let value: Value = map.next_value()?;
+                let value = map.next_value_seed(&mut out.record)?;
                 out.value(&value).map_err(M::Error::custom)?;
                 fields.insert(key, value);
             }
@@ -259,15 +297,29 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
         out.formatter
             .end_object(&mut out.writer)
             .map_err(M::Error::custom)?;
+        if self.keep == Keep::Html {
+            // Always overwrite this private slot, including on an absent details field.
+            fields.insert("_htmlRange".into(), technical.unwrap_or_default());
+        }
         Ok(Value::Object(fields))
     }
     fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        // Old imports can put a literal array in the details slot. A
+        // projected HTML row only needs its presence, since the technical
+        // JSON is already being copied. A dashboard response owns the value.
+        if self.keep == Keep::Details && self.deferred.is_some() {
+            let mut items = Vec::new();
+            while let Some(item) = seq.next_element_seed(&mut self.output.record)? {
+                items.push(item);
+            }
+            return Ok(Value::Array(items));
+        }
         if self.keep == Keep::Preview {
             // Only the text projection uses this seed. Preserve enough input
             // to render the exact existing 100 UTF-16 unit display prefix.
             let mut prefix = Vec::new();
             while prefix.len() < 101 {
-                let Some(item) = seq.next_element::<Value>()? else {
+                let Some(item) = seq.next_element_seed(&mut self.output.record)? else {
                     return Ok(Value::Array(prefix));
                 };
                 prefix.push(item);
@@ -285,7 +337,7 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
         if self.keep == Keep::InventoryRows {
             let mut file = BufWriter::new(tempfile::tempfile().map_err(A::Error::custom)?);
             let mut count = 0;
-            while let Some(row) = seq.next_element::<Value>()? {
+            while let Some(row) = out.record.next(&mut seq)? {
                 out.formatter
                     .begin_array_value(&mut out.writer, count == 0)
                     .map_err(A::Error::custom)?;
@@ -315,7 +367,11 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
         out.formatter
             .end_array(&mut out.writer)
             .map_err(A::Error::custom)?;
-        Ok(Value::Null)
+        Ok(if self.keep == Keep::Details {
+            Value::Array(Vec::new())
+        } else {
+            Value::Null
+        })
     }
     fn visit_unit<E: Error>(self) -> Result<Value, E> {
         self.output.value(&()).map_err(E::custom)?;
@@ -323,23 +379,43 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
     }
     fn visit_str<E: Error>(self, v: &str) -> Result<Value, E> {
         self.output.value(&v).map_err(E::custom)?;
-        Ok(Value::Null)
+        Ok(if self.keep == Keep::Details {
+            Value::from(v)
+        } else {
+            Value::Null
+        })
     }
     fn visit_bool<E: Error>(self, v: bool) -> Result<Value, E> {
         self.output.value(&v).map_err(E::custom)?;
-        Ok(Value::Null)
+        Ok(if self.keep == Keep::Details {
+            Value::from(v)
+        } else {
+            Value::Null
+        })
     }
     fn visit_i64<E: Error>(self, v: i64) -> Result<Value, E> {
         self.output.value(&v).map_err(E::custom)?;
-        Ok(Value::Null)
+        Ok(if self.keep == Keep::Details {
+            Value::from(v)
+        } else {
+            Value::Null
+        })
     }
     fn visit_u64<E: Error>(self, v: u64) -> Result<Value, E> {
         self.output.value(&v).map_err(E::custom)?;
-        Ok(Value::Null)
+        Ok(if self.keep == Keep::Details {
+            Value::from(v)
+        } else {
+            Value::Null
+        })
     }
     fn visit_f64<E: Error>(self, v: f64) -> Result<Value, E> {
         self.output.value(&v).map_err(E::custom)?;
-        Ok(Value::Null)
+        Ok(if self.keep == Keep::Details {
+            Value::from(v)
+        } else {
+            Value::Null
+        })
     }
 }
 
@@ -351,6 +427,7 @@ pub(crate) fn defer_field<'de, M: MapAccess<'de>>(
         .capture(|writer| {
             let mut output = Output {
                 inventory: None,
+                record: Default::default(),
                 writer,
                 formatter: PrettyFormatter::new(),
             };
@@ -371,25 +448,51 @@ pub(crate) fn defer_field<'de, M: MapAccess<'de>>(
 pub(super) fn projected_row<'de, S: SeqAccess<'de>>(
     seq: &mut S,
     text: bool,
+    record: &mut crate::resource::json::Record,
 ) -> Result<Option<Value>, S::Error> {
-    read_row(seq, text, None)
+    read_row(seq, text, None, record)
 }
 pub(crate) fn read_row<'de, S: SeqAccess<'de>>(
     seq: &mut S,
     text: bool,
     deferred: Option<&mut super::Deferred>,
+    record: &mut crate::resource::json::Record,
 ) -> Result<Option<Value>, S::Error> {
     let mut output = Output {
         inventory: None,
+        record: std::mem::take(record),
         writer: std::io::sink(),
         formatter: PrettyFormatter::new(),
     };
-    seq.next_element_seed(Forward {
+    let result = seq.next_element_seed(Forward {
         deferred,
         output: &mut output,
         keep: if text { Keep::Text } else { Keep::Row },
         first: None,
-    })
+    });
+    *record = output.record;
+    result
+}
+
+pub(super) fn html_row<'de, S: SeqAccess<'de>>(
+    seq: &mut S,
+    deferred: &mut super::Deferred,
+    record: &mut crate::resource::json::Record,
+) -> Result<Option<Value>, S::Error> {
+    let mut output = Output {
+        writer: std::io::sink(),
+        inventory: None,
+        record: std::mem::take(record),
+        formatter: PrettyFormatter::new(),
+    };
+    let result = seq.next_element_seed(Forward {
+        deferred: Some(deferred),
+        output: &mut output,
+        keep: Keep::Html,
+        first: None,
+    });
+    *record = output.record;
+    result
 }
 
 /// Standalone HTML includes the full extras JSON and a separate URL table.
@@ -404,6 +507,7 @@ impl ArchivedExtras {
             writer: BufWriter::new(tempfile::tempfile().map_err(M::Error::custom)?),
             formatter: PrettyFormatter::new(),
             inventory: None,
+            record: Default::default(),
         };
         let value = map.next_value_seed(Forward {
             deferred: None,
@@ -477,6 +581,7 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
             _ => unreachable!("only reports and categories are objects"),
         };
         let mut keys = HashSet::new();
+        let mut header = crate::resource::json::Record::default();
         let mut category = Map::new();
         let mut first = true;
         output
@@ -484,6 +589,7 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
             .begin_object(&mut output.writer)
             .map_err(M::Error::custom)?;
         while let Some(key) = map.next_key::<String>()? {
+            header.key(&key)?;
             if !keys.insert(key.clone()) {
                 return Err(M::Error::custom("Duplicate key in stored audit report"));
             }
@@ -502,7 +608,7 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
                         .end_object_value(&mut output.writer)
                         .map_err(M::Error::custom)?;
                 }
-                (Part::Report, "extras" | "gate" | "coverage") => {
+                (Part::Report, "extras" | "gate" | "coverage" | "page") => {
                     output.field(&key, first).map_err(M::Error::custom)?;
                     let keep = if key == "coverage" {
                         Keep::Coverage
@@ -524,11 +630,11 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
                         .map_err(M::Error::custom)?;
                 }
                 (Part::Report, "reportSummary") => {
-                    scan.header[&key] = map.next_value()?;
+                    scan.header[&key] = map.next_value_seed(&mut header)?;
                     continue;
                 }
                 (Part::Report, "ruleCoverage") => {
-                    let value = map.next_value::<Value>()?;
+                    let value = map.next_value_seed(&mut header)?;
                     if !value.is_object() {
                         continue;
                     }
@@ -538,7 +644,7 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
                     scan.header[&key] = value;
                 }
                 _ => {
-                    let value = map.next_value::<Value>()?;
+                    let value = map.next_value_seed(&mut header)?;
                     output
                         .member(&key, &value, first)
                         .map_err(M::Error::custom)?;

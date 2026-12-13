@@ -571,13 +571,16 @@ fn depth_key(depth: Option<u64>) -> Option<String> {
 
 impl Architecture {
     pub(crate) fn read(input: impl Read) -> Result<Option<Self>> {
-        Self::from_archive(serde_json::from_reader(input)?)
+        Self::from_archive(serde_json::from_reader(crate::resource::json::input(
+            input,
+        ))?)
     }
-    pub(crate) fn from_json(input: &str) -> Result<Option<Self>> {
-        Self::from_archive(serde_json::from_str(input)?)
-    }
-    pub(crate) fn from_indexed_json(input: &str) -> Result<Option<Self>> {
-        Self::build(serde_json::from_str::<Archive<IgnoredAny>>(input)?)
+    pub(crate) fn read_indexed(input: impl Read) -> Result<(Option<Self>, bool)> {
+        let archive: Archive<IgnoredAny> =
+            serde_json::from_reader(crate::resource::json::input(input))?;
+        let aggregate =
+            archive.coverage.as_ref().and_then(|c| c.detail.as_deref()) == Some("aggregated");
+        Ok((Self::build(archive)?, aggregate))
     }
     #[cfg(test)]
     pub(crate) fn from_value(input: &Value) -> Result<Option<Self>> {
@@ -648,6 +651,7 @@ impl Architecture {
             run: Option<RecordedRun>,
             category_results: Option<Findings>,
         }
+        let input = crate::resource::json::input(input);
         let scores = if include_findings {
             let metadata: Metadata<BrokenFindings> = serde_json::from_reader(input)?;
             if self.crawl_filters.is_none() {
@@ -1193,7 +1197,7 @@ mod tests {
             "coverage":null,
             "extras":{"crawlIndex":{"scope":null,"rows":[{"url":ENTRY}],"links":null}},
         });
-        let graph = Architecture::from_json(&result.to_string())
+        let graph = Architecture::read(result.to_string().as_bytes())
             .unwrap()
             .unwrap();
         let view = response(&graph, &[("statusClass", "none")]).unwrap();
@@ -1203,9 +1207,11 @@ mod tests {
         assert_eq!(view["coverage"]["limited"], true);
         assert!(view["nodes"][0]["linkScore"].is_null());
         assert!(view["nodes"][0]["depth"].is_null());
-        assert!(Architecture::from_json(r#"{"extras":{"crawlIndex":null}}"#)
-            .unwrap()
-            .is_none());
+        assert!(
+            Architecture::read(r#"{"extras":{"crawlIndex":null}}"#.as_bytes())
+                .unwrap()
+                .is_none()
+        );
         for (key, value) in [
             ("focus", "javascript:alert(1)"),
             ("focus", "https://user:pass@example.test/"),

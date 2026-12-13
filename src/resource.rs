@@ -1,6 +1,7 @@
 //! Adaptive byte reservations shared by producers, analysis and report readers.
 
 mod arithmetic;
+pub(crate) mod json;
 
 use std::sync::{Arc, Mutex};
 

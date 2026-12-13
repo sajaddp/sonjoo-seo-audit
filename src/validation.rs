@@ -2,8 +2,9 @@
 pub(crate) mod compare;
 pub(crate) mod plan;
 
-use crate::resource::OwnedDocument;
+mod index;
 use crate::storage::Store;
+pub(crate) use index::Index;
 use plan::{Plan, Scope};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -28,7 +29,6 @@ impl From<anyhow::Error> for PrepareError {
 }
 
 pub(crate) struct Prepared {
-    _retained: OwnedDocument,
     pub baseline_id: String,
     baseline: Value,
     pub plan: Plan,
@@ -60,12 +60,6 @@ impl Prepared {
             ));
         }
         let rules: Vec<_> = target.rule_id.as_deref().into_iter().collect();
-        let mut evidence = store.validation_evidence(
-            &mut baseline.retained,
-            baseline.number,
-            &rules,
-            target.url.as_deref(),
-        )?;
         let config = baseline.config.unwrap_or_else(|| {
             if matches!(baseline.source.as_deref(), Some("dashboard" | "schedule")) {
                 crate::config::default_config()
@@ -73,21 +67,28 @@ impl Prepared {
                 Value::Null
             }
         });
-        let mut plan = plan::build(
+        let mut plan = plan::build_indexed(
             &baseline.report,
             target.rule_id.as_deref(),
             target.url.as_deref(),
-            &evidence,
+            baseline.index,
             &config,
+            |visit| {
+                store.validation_evidence(baseline.number, &rules, target.url.as_deref(), visit)
+            },
         )
-        .map_err(|error| PrepareError::Unavailable(error.to_string()))?;
+        .map_err(|error| {
+            if error.is::<rusqlite::Error>() || error.is::<std::io::Error>() {
+                PrepareError::Internal(error)
+            } else {
+                PrepareError::Unavailable(error.to_string())
+            }
+        })?;
         if execute
             && plan.scope == Scope::SiteCrawl
             && !baseline.report["coverage"]["pages"].is_array()
         {
-            let (coverage, crawl) = store.archived_validation_coverage(id)?;
-            serde_json::to_writer(&mut baseline.retained, &(&coverage, &crawl))
-                .map_err(anyhow::Error::from)?;
+            let (coverage, crawl) = store.archived_validation_coverage(id, &plan.index)?;
             baseline.report["coverage"] = coverage;
             baseline.report["extras"]["crawl"] = crawl;
         }
@@ -99,25 +100,20 @@ impl Prepared {
                 .filter(|rule| plan::requires_site(rule))
                 .collect();
             if !peers.is_empty() {
-                evidence.retain(|row| {
-                    row["ruleId"]
-                        .as_str()
-                        .is_none_or(|rule| !peers.contains(&rule))
-                });
-                evidence.extend(store.validation_evidence(
-                    &mut baseline.retained,
-                    baseline.number,
-                    &peers,
-                    None,
-                )?);
+                for rule in &peers {
+                    plan.index
+                        .0
+                        .execute("DELETE FROM observations WHERE side=0 AND rule=?", [rule])
+                        .map_err(anyhow::Error::from)?;
+                }
+                store.validation_evidence(baseline.number, &peers, None, &mut |row| {
+                    plan.index.observation(0, row)
+                })?;
             }
         }
         let current_engine = concat!("rust-", env!("CARGO_PKG_VERSION"));
         plan.baseline_comparable &= baseline.engine_version.as_deref() == Some(current_engine);
-        baseline.report["categoryResults"] = json!([{}]);
-        baseline.report["categoryResults"][0]["results"] = Value::Array(evidence);
         Ok(Self {
-            _retained: baseline.retained,
             baseline_id: id.into(),
             baseline: baseline.report,
             plan,
@@ -127,50 +123,30 @@ impl Prepared {
     pub(crate) fn finish(&self, report: &mut crate::engine::SpooledAudit) -> anyhow::Result<()> {
         // The comparator only needs the selected rules and document identity.
         // Keep graph edges, scores, unrelated findings and peer cohorts on disk.
-        let mut retained = OwnedDocument::new(report.budget.clone());
-        let mut current = report.header.clone();
-        if report.covered.is_some() {
-            let mut pages = Vec::new();
-            report.visit_covered_pages(|url| {
-                serde_json::to_writer(&mut retained, &[url])?;
-                pages.push(Value::String(url.into()));
-                Ok(())
-            })?;
-            current["coverage"]["pages"] = Value::Array(pages);
+        let index = &self.plan.index;
+        let current = &report.header;
+        index.inline(1, current)?;
+        if let Some(pages) = &report.covered {
+            pages.visit(|url| index.cover(1, url))?;
         }
-        if let Some(index) = &report.inventory {
-            let mut pages = Vec::new();
-            let mut lease = report.budget.acquire("validation page", 0)?;
-            index.visit("rows", |_, raw| {
+        if let Some(inventory) = &report.inventory {
+            let mut lease = report.budget.acquire("validation inventory", 0)?;
+            inventory.visit("rows", |_, raw| {
                 lease.cover_json(raw.as_bytes())?;
-                let row: Value = serde_json::from_str(raw)?;
-                let page = json!({
-                    "url":row["url"], "finalUrl":row["finalUrl"],
-                    "status":row["status"], "finalStatus":row["finalStatus"]
-                });
-                serde_json::to_writer(&mut retained, &page)?;
-                pages.push(page);
-                Ok(())
+                index.document(1, &serde_json::from_str(raw)?)
             })?;
-            current["extras"]["crawlIndex"]["rows"] = Value::Array(pages);
         }
-        for (index, category) in current["categoryResults"]
-            .as_array_mut()
-            .into_iter()
-            .flatten()
-            .enumerate()
-        {
-            let mut selected = Vec::new();
-            let mut rows = report.rows(index)?;
-            while let Some(row) = rows.next_compact()? {
-                if self.plan.rule_ids.iter().any(|id| row["ruleId"] == *id) {
-                    serde_json::to_writer(&mut retained, &row)?;
-                    selected.push(row);
+        if current["coverage"]["detail"] == "per-page" {
+            for category in 0..current["categoryResults"].as_array().map_or(0, Vec::len) {
+                let mut rows = report.rows(category)?;
+                while let Some(row) = rows.next_compact()? {
+                    if self.plan.rule_ids.iter().any(|id| row["ruleId"] == *id) {
+                        index.observation(1, &row)?;
+                    }
                 }
             }
-            category["results"] = Value::Array(selected);
         }
-        let outcome = compare::compare(&self.baseline, &current, &self.plan);
+        let outcome = compare::indexed(&self.baseline, current, &self.plan, &report.budget)?;
         let result = &mut report.header;
         if !result["extras"].is_object() {
             result["extras"] = json!({});

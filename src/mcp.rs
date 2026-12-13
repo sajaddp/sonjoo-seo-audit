@@ -66,7 +66,25 @@ impl AuditReport {
             0,
             None,
         )?;
-        Ok(legacy_summary(&report.header, &findings.rows, &unmeasured))
+        let mut top = Vec::new();
+        let mut advisory = 0;
+        findings.for_each(|f| {
+            if matches!(string(&f, "status"), "fail" | "warn") {
+                if f["advisory"] == true {
+                    advisory += 1;
+                } else if top.len() < 10
+                    && f["scoringRole"]
+                        .as_str()
+                        .is_none_or(|role| role == "measured")
+                {
+                    top.push(f);
+                }
+            }
+            Ok(())
+        })?;
+        let mut summary = legacy_summary(&report.header, &top, &unmeasured);
+        summary["advisoryCount"] = json!(advisory);
+        Ok(summary)
     }
 
     fn agent_summary(&self, version: SummaryVersion) -> Value {
@@ -1009,7 +1027,7 @@ impl Service {
                 }
                 let page_filter = args["url"].as_str();
                 let mut deferred = None;
-                let mut samples = match &source {
+                let samples = match &source {
                     ReportSource::Stored(id) => match self.store.read_agent_report(id, |reader| {
                         reports::read_samples(reader, 20, page_filter)
                     }) {
@@ -1023,72 +1041,64 @@ impl Service {
                         reports::spooled_samples(&report.0, |_| Ok(()), 20, page_filter)?
                     }
                 };
-                let findings = &mut samples.rows;
-                findings.retain(|f| {
-                    args["ruleId"].as_str().is_none_or(|v| f["ruleId"] == v)
-                        && args["status"].as_str().is_none_or(|v| f["status"] == v)
-                        && page_filter.is_none_or(|u| {
-                            f["pages"]
-                                .as_array()
-                                .is_some_and(|p| p.iter().any(|v| v == u))
-                        })
-                });
+                let rule = args["ruleId"].as_str();
+                let status = args["status"].as_str();
+                let total = samples.matching(rule, status)?;
                 let offset = cursor_offset(string(args, "cursor"));
                 let size = args["limit"].as_f64().unwrap_or(50.) as usize;
                 let next = offset + size as f64;
-                let start = slice_index(offset, findings.len());
-                let end = slice_index(next, findings.len()).max(start);
+                let start = slice_index(offset, total);
+                let end = slice_index(next, total).max(start);
                 let mut admission = match &source {
                     ReportSource::Retained(report) => {
                         crate::resource::OwnedDocument::new(report.0.budget.clone())
                     }
                     ReportSource::Stored(_) => Default::default(),
                 };
-                let selected = findings[start..end]
-                    .iter()
-                    .map(|f| {
-                        let pages = f["pages"]
-                            .as_array()
-                            .unwrap()
-                            .iter()
-                            .filter(|page| page_filter.is_none_or(|url| *page == url))
-                            .take(20)
-                            .collect::<Vec<_>>();
-                        let mut finding = json!({
-                            "ruleId":f["ruleId"],"category":f["categoryId"],"status":f["status"],
-                            "message":f["message"],"pageCount":f["pageCount"],"pages":pages,
-                            "priority":(f["priority"].as_f64().unwrap_or(0.)*100.).round()/100.
-                        });
-                        if let Some(role) = f.get("scoringRole") {
-                            finding["scoringRole"] = role.clone();
+                let mut selected = Vec::new();
+                samples.window(rule, status, start..end, |f| {
+                    let pages = f["pages"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .filter(|page| page_filter.is_none_or(|url| *page == url))
+                        .take(20)
+                        .collect::<Vec<_>>();
+                    let mut finding = json!({
+                        "ruleId":f["ruleId"],"category":f["categoryId"],"status":f["status"],
+                        "message":f["message"],"pageCount":f["pageCount"],"pages":pages,
+                        "priority":(f["priority"].as_f64().unwrap_or(0.)*100.).round()/100.
+                    });
+                    if let Some(role) = f.get("scoringRole") {
+                        finding["scoringRole"] = role.clone();
+                    }
+                    if let Some(known) = f.get("pageCountKnown") {
+                        finding["pageCountKnown"] = known.clone();
+                    }
+                    if let Some(details) = f.get("details").filter(|details| {
+                        !details.is_null()
+                            && page_filter.is_none_or(|url| {
+                                details["pageUrl"] == url || details["url"] == url
+                            })
+                    }) {
+                        finding["details"] = details.clone();
+                    }
+                    match &source {
+                        ReportSource::Retained(report) => {
+                            report.0.admit_row(&mut finding, &mut admission)?
                         }
-                        if let Some(known) = f.get("pageCountKnown") {
-                            finding["pageCountKnown"] = known.clone();
+                        ReportSource::Stored(_) => {
+                            deferred
+                                .as_mut()
+                                .expect("stored findings have a backing file")
+                                .restore(&mut finding, &mut admission)?;
                         }
-                        if let Some(details) = f.get("details").filter(|details| {
-                            !details.is_null()
-                                && page_filter.is_none_or(|url| {
-                                    details["pageUrl"] == url || details["url"] == url
-                                })
-                        }) {
-                            finding["details"] = details.clone();
-                        }
-                        match &source {
-                            ReportSource::Retained(report) => {
-                                report.0.admit_row(&mut finding, &mut admission)?
-                            }
-                            ReportSource::Stored(_) => {
-                                deferred
-                                    .as_mut()
-                                    .expect("stored findings have a backing file")
-                                    .restore(&mut finding, &mut admission)?;
-                            }
-                        }
-                        Ok(finding)
-                    })
-                    .collect::<Result<Vec<_>>>()?;
-                let mut payload = json!({"total":findings.len(),"truncated":next<(findings.len()as f64),"findings":selected,"note":UNTRUSTED});
-                if next < findings.len() as f64 {
+                    }
+                    selected.push(finding);
+                    Ok(())
+                })?;
+                let mut payload = json!({"total":total,"truncated":next<(total as f64),"findings":selected,"note":UNTRUSTED});
+                if next < total as f64 {
                     payload["cursor"] = json!(cursor_string(next));
                 }
                 Ok(ok(payload))

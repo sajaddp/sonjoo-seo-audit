@@ -2,7 +2,7 @@
 use anyhow::Result;
 use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::Deserializer;
-use serde_json::{json, value::RawValue, Map, Value};
+use serde_json::{json, Map, Value};
 use std::{collections::HashSet, fmt, io::Read};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -71,12 +71,21 @@ impl Inventory {
         let Some(url) = row["url"].as_str() else {
             return;
         };
-        if url == request.url {
+        if url == request.url && self.row.is_none() {
             self.row = Some(crate::explorer::inventory_row(row));
-        }
-        if request.wants(Section::Inlinks) || request.wants(Section::Outlinks) {
             self.known.insert(url.to_owned());
         }
+    }
+
+    fn endpoints(&self) -> HashSet<String> {
+        self.inlinks
+            .items
+            .iter()
+            .chain(&self.outlinks.items)
+            .flat_map(|edge| [edge["sourceUrl"].as_str(), edge["targetUrl"].as_str()])
+            .flatten()
+            .map(str::to_owned)
+            .collect()
     }
 
     pub fn record_edge(&mut self, edge: &Value, request: Request<'_>) {
@@ -100,12 +109,16 @@ impl Inventory {
             graph_measured: index["coverage"]["measured"].as_u64().unwrap_or(0) > 0,
             ..Default::default()
         };
-        for row in super::array(index, "rows") {
-            inventory.record_url(row, request);
-        }
         if request.wants(Section::Inlinks) || request.wants(Section::Outlinks) {
             for edge in super::array(index, "links") {
                 inventory.record_edge(edge, request);
+            }
+        }
+        let endpoints = inventory.endpoints();
+        for row in super::array(index, "rows") {
+            inventory.record_url(row, request);
+            if let Some(url) = row["url"].as_str().filter(|url| endpoints.contains(*url)) {
+                inventory.known.insert(url.to_owned());
             }
         }
         inventory
@@ -481,7 +494,7 @@ pub(crate) struct Projection {
 }
 
 pub(crate) fn read(reader: impl Read, request: Request<'_>, inventory: bool) -> Result<Projection> {
-    read_projected(reader, request, inventory, Window::initial(request))
+    read_projected(reader, request, inventory, true, Window::initial(request))
 }
 
 pub(crate) fn read_page(
@@ -489,13 +502,18 @@ pub(crate) fn read_page(
     request: Request<'_>,
     window: Window,
 ) -> Result<Findings> {
-    Ok(read_projected(reader, request, false, window)?.findings)
+    Ok(read_projected(reader, request, false, true, window)?.findings)
+}
+
+pub(crate) fn read_inventory(reader: impl Read, request: Request<'_>) -> Result<Inventory> {
+    Ok(read_projected(reader, request, true, false, Window::initial(request))?.inventory)
 }
 
 fn read_projected(
     reader: impl Read,
     request: Request<'_>,
     inventory: bool,
+    findings: bool,
     window: Window,
 ) -> Result<Projection> {
     let mut projection = Projection {
@@ -505,19 +523,35 @@ fn read_projected(
         },
         ..Projection::default()
     };
-    // Both native payloads and retained reports use the same JSON writer as this probe.
-    // Reject unrelated rows cheaply, then verify exact fields on the decoded match.
-    let url_token = serde_json::to_string(request.url)?;
-    let mut de = serde_json::Deserializer::from_reader(reader);
+    // Links may precede or follow rows in the archive. Keep exact URL
+    // membership on disk and resolve just the requested window at EOF.
+    let known =
+        if inventory && (request.wants(Section::Inlinks) || request.wants(Section::Outlinks)) {
+            let db = crate::resource::scratch()?;
+            db.execute_batch("CREATE TABLE urls(url TEXT PRIMARY KEY) WITHOUT ROWID")?;
+            Some(db)
+        } else {
+            None
+        };
+    let mut de = serde_json::Deserializer::from_reader(crate::resource::json::input(reader));
     Scan {
         stage: Stage::Report,
+        known: known.as_ref(),
+        findings,
         request,
         projection: &mut projection,
         inventory,
-        url_token: &url_token,
     }
     .deserialize(&mut de)?;
     de.end()?;
+    if let Some(db) = known {
+        let mut exists = db.prepare("SELECT EXISTS(SELECT 1 FROM urls WHERE url=?)")?;
+        for url in projection.inventory.endpoints() {
+            if exists.query_row([&url], |r| r.get::<_, bool>(0))? {
+                projection.inventory.known.insert(url);
+            }
+        }
+    }
     projection.findings = projection.findings.finish(request.limit);
     Ok(projection)
 }
@@ -536,11 +570,12 @@ enum Stage {
 }
 
 struct Scan<'a, 'b> {
+    known: Option<&'b rusqlite::Connection>,
+    findings: bool,
     stage: Stage,
     request: Request<'a>,
     projection: &'b mut Projection,
     inventory: bool,
-    url_token: &'b str,
 }
 
 impl Scan<'_, '_> {
@@ -550,7 +585,8 @@ impl Scan<'_, '_> {
             request: self.request,
             projection: self.projection,
             inventory: self.inventory,
-            url_token: self.url_token,
+            known: self.known,
+            findings: self.findings,
         }
     }
 }
@@ -587,11 +623,15 @@ impl<'de> Visitor<'de> for Scan<'_, '_> {
                 (Stage::Report, "extras") if self.inventory => {
                     map.next_value_seed(self.stage(Stage::Extras))?
                 }
-                (Stage::Report, "categoryResults") if self.request.wants(Section::Findings) => {
+                (Stage::Report, "categoryResults")
+                    if self.findings && self.request.wants(Section::Findings) =>
+                {
                     map.next_value_seed(self.stage(Stage::Categories))?
                 }
-                (Stage::Report, "coverage") if self.request.wants(Section::Findings) => {
-                    let coverage: Value = map.next_value()?;
+                (Stage::Report, "coverage")
+                    if self.findings && self.request.wants(Section::Findings) =>
+                {
+                    let coverage = map.next_value::<super::agent::Metadata>()?.0;
                     if coverage["detail"] == "aggregated" {
                         self.projection.findings = Findings {
                             aggregate: true,
@@ -613,12 +653,13 @@ impl<'de> Visitor<'de> for Scan<'_, '_> {
                     map.next_value_seed(self.stage(Stage::Evidence))?
                 }
                 (Stage::Inventory, "coverage") => {
-                    let coverage: Value = map.next_value()?;
+                    let coverage = map.next_value::<super::agent::Metadata>()?.0;
                     self.projection.inventory.graph_measured =
                         coverage["measured"].as_u64().unwrap_or(0) > 0;
                 }
                 (Stage::Evidence, _) if key == self.request.url => {
-                    self.projection.inventory.evidence = map.next_value()?
+                    self.projection.inventory.evidence =
+                        map.next_value_seed(&mut crate::resource::json::Record::default())?
                 }
                 (Stage::Category, "categoryId") => category = map.next_value()?,
                 (Stage::Category, "results") if !self.projection.findings.aggregate => {
@@ -649,24 +690,28 @@ impl<'de> Visitor<'de> for Scan<'_, '_> {
             }
             Stage::Rows => {
                 self.projection.inventory.available = true;
-                while let Some(row) = seq.next_element::<Value>()? {
+                let mut record = crate::resource::json::Record::default();
+                while let Some(row) = record.next(&mut seq)? {
+                    if let (Some(db), Some(url)) = (self.known, row["url"].as_str()) {
+                        db.prepare_cached("INSERT OR IGNORE INTO urls VALUES(?)")
+                            .and_then(|mut insert| insert.execute([url]))
+                            .map_err(serde::de::Error::custom)?;
+                    }
                     self.projection.inventory.record_url(&row, self.request);
                 }
             }
             Stage::Rules => {
                 // The dashboard shows at most six members per evidence array.
                 // Reuse the longer text preview and validate the remaining tokens.
-                while let Some(row) = super::download::projected_row(&mut seq, true)? {
+                let mut record = crate::resource::json::Record::default();
+                while let Some(row) = super::download::projected_row(&mut seq, true, &mut record)? {
                     self.projection.findings.record(&row, None, self.request);
                 }
             }
             Stage::Links => {
                 self.projection.inventory.graph = true;
-                while let Some(raw) = seq.next_element::<Box<RawValue>>()? {
-                    if !raw.get().contains(self.url_token) {
-                        continue;
-                    }
-                    let row = serde_json::from_str(raw.get()).map_err(serde::de::Error::custom)?;
+                let mut record = crate::resource::json::Record::default();
+                while let Some(row) = record.next(&mut seq)? {
                     self.projection.inventory.record_edge(&row, self.request);
                 }
             }

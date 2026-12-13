@@ -205,48 +205,27 @@ impl RetainedReport {
         }
     }
 
-    fn load(&self, store: &Store) -> Result<Value> {
+    fn write_text(&self, store: &Store, format: &str, out: &mut dyn Write) -> Result<()> {
+        const LIMIT: usize = 150;
         match self {
-            Self::Saved(id) => store.raw(id),
-            Self::Spooled(_) => anyhow::bail!("Use the staged report reader"),
-            Self::Temporary(file) => crate::resource::OwnedDocument::new(
-                crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?,
-            )
-            .decode(&mut retained_reader(file)),
-            #[cfg(test)]
-            Self::InMemory(result) => Ok((**result).clone()),
-        }
-    }
-
-    fn text(&self, store: &Store, format: &str) -> Result<String> {
-        const ISSUE_LIMIT: usize = 150;
-        match self {
-            Self::Saved(id) => store.text_report(id, format, ISSUE_LIMIT),
-            Self::Spooled(report) => {
-                reports::render_spooled_text_report(report, format, ISSUE_LIMIT)
-            }
+            Self::Saved(id) => store.write_text_report(id, format, LIMIT, out),
+            Self::Spooled(report) => reports::write_spooled_text_report(report, format, LIMIT, out),
             Self::Temporary(file) => {
-                if let Some(text) =
-                    reports::read_archived_text_report(retained_reader(file), format, ISSUE_LIMIT)?
-                {
-                    return Ok(text);
-                }
-                reports::render_stored_text_report(self.load(store)?, format, ISSUE_LIMIT)
+                reports::write_archived_text_report(retained_reader(file), format, LIMIT, out)
             }
             #[cfg(test)]
-            Self::InMemory(report) => {
-                reports::render_stored_text_report((**report).clone(), format, ISSUE_LIMIT)
-            }
+            Self::InMemory(report) => Ok(out.write_all(
+                reports::render_stored_text_report((**report).clone(), format, LIMIT)?.as_bytes(),
+            )?),
         }
     }
 
     fn write_html(&self, store: &Store, writer: &mut impl Write) -> Result<()> {
-        let streamed = match self {
-            Self::Saved(id) => store.read_agent_report(id, |reader| {
-                reports::write_archived_html_report(reader, writer)
-            }),
+        let render = |input: &mut dyn Read| reports::write_archived_html_report(input, writer);
+        let done = match self {
+            Self::Saved(id) => store.read_agent_report(id, render)?,
             Self::Temporary(file) => {
-                reports::write_archived_html_report(retained_reader(file), writer)
+                reports::write_archived_html_report(retained_reader(file), writer)?
             }
             Self::Spooled(report) => {
                 let mut header = report.header.clone();
@@ -254,25 +233,24 @@ impl RetainedReport {
                 return reports::write_spooled_html(report, &header, writer, false);
             }
             #[cfg(test)]
-            Self::InMemory(_) => Ok(false),
-        };
-        match streamed {
-            Ok(true) => Ok(()),
-            Ok(false) => reports::write_html_report(&mut self.load(store)?, writer),
-            Err(error) if error.is::<reports::ArchiveReadError>() => {
-                // Older imported archives may use shapes the streaming visitor does not
-                // support. Apply the original archive reader and its error contract.
-                let mut legacy = self.load(store).map_err(|load| {
-                    if load.is::<serde_json::Error>() {
-                        error
-                    } else {
-                        load
-                    }
-                })?;
-                reports::write_html_report(&mut legacy, writer)
+            Self::InMemory(report) => {
+                return reports::write_html_report(&mut (**report).clone(), writer)
             }
-            Err(error) => Err(error),
+        };
+        if !done {
+            let normalized = match self {
+                Self::Saved(id) => {
+                    store.read_agent_report(id, |reader| reports::normalize::archive(reader))?
+                }
+                Self::Temporary(file) => reports::normalize::archive(retained_reader(file))?,
+                _ => unreachable!(),
+            };
+            anyhow::ensure!(
+                reports::write_archived_html_report(normalized, writer)?,
+                "Missing HTML report categories"
+            );
         }
+        Ok(())
     }
 
     fn write_detail(
@@ -311,12 +289,11 @@ impl RetainedReport {
     }
 
     fn save(&self, store: &Store) -> Result<String> {
-        let materialized;
-        let header = if let Self::Spooled(report) = self {
-            &report.header
-        } else {
-            materialized = self.load(store)?;
-            &materialized
+        let header = match self {
+            Self::Spooled(report) => &report.header,
+            #[cfg(test)]
+            Self::InMemory(report) => report.as_ref(),
+            _ => anyhow::bail!("This run has already been saved"),
         };
         let source = if header["extras"]["fixValidation"].is_object() {
             "validation"
@@ -328,7 +305,9 @@ impl RetainedReport {
             .map(|_| &header["run"]["effectiveConfig"]);
         match self {
             Self::Spooled(report) => store.save_spooled_with(report, source, None, config),
-            _ => store.save_with(header, source, None, config),
+            #[cfg(test)]
+            Self::InMemory(_) => store.save_with(header, source, None, config),
+            _ => unreachable!(),
         }
     }
 
@@ -1249,12 +1228,16 @@ async fn text_download(
     let markdown = format == "markdown";
     let attempt = tokio::task::spawn_blocking(move || {
         let _permit = permit;
-        source.text(&store, if markdown { "markdown" } else { "llm" })
+        let file = report_file(|out| {
+            source.write_text(&store, if markdown { "markdown" } else { "llm" }, out)
+        })?;
+        let length = file.metadata()?.len();
+        Ok::<_, anyhow::Error>(json_file_body(file, length))
     })
     .await;
     match attempt {
-        Ok(Ok(text)) => export_attachment(
-            (Body::from(text), None),
+        Ok(Ok(download)) => export_attachment(
+            download,
             if retained {
                 "application/octet-stream"
             } else if markdown {
@@ -1265,15 +1248,24 @@ async fn text_download(
             if markdown { "md" } else { "txt" },
             id,
         ),
-        Ok(Err(_)) => fail(
-            StatusCode::NOT_FOUND,
-            "not-found",
-            if retained {
-                format!("The result of run {id} was not found.")
-            } else {
-                format!("Audit {id} was not found.")
-            },
-        ),
+        Ok(Err(e))
+            if e.to_string() == "not-found"
+                || matches!(
+                    e.downcast_ref::<rusqlite::Error>(),
+                    Some(rusqlite::Error::QueryReturnedNoRows)
+                ) =>
+        {
+            fail(
+                StatusCode::NOT_FOUND,
+                "not-found",
+                if retained {
+                    format!("The result of run {id} was not found.")
+                } else {
+                    format!("Audit {id} was not found.")
+                },
+            )
+        }
+        Ok(Err(error)) => option_error(error),
         Err(_) => option_error("The report export could not be prepared."),
     }
 }

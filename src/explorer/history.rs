@@ -12,7 +12,7 @@ use serde::{Deserializer, Serialize};
 use serde_json::{json, Value};
 use std::fmt;
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Seek, Write};
+use std::io::{BufWriter, Seek, Write};
 
 #[cfg(test)]
 const DISK_COMPARISON_BYTES: i64 = 8 * 1024 * 1024;
@@ -269,7 +269,7 @@ macro_rules! ignore_scalars {
     };
 }
 
-/// Stage old or temporary archives one raw item at a time. Keep duplicate
+/// Stage old or temporary archives one admitted item at a time. Keep duplicate
 /// occurrences and original order, even for a link preceding its target.
 pub(super) fn archived(
     input: impl std::io::Read,
@@ -278,7 +278,7 @@ pub(super) fn archived(
     let db = crate::resource::scratch()?;
     db.execute_batch("CREATE TABLE pages(data TEXT); CREATE TABLE links(data TEXT)")?;
     let mut metadata = Metadata::default();
-    let mut parser = serde_json::Deserializer::from_reader(BufReader::new(input));
+    let mut parser = serde_json::Deserializer::from_reader(crate::resource::json::input(input));
     Archive {
         level: Level::Root,
         with_links,
@@ -428,8 +428,10 @@ impl<'de> Visitor<'de> for Entries<'_, '_> {
         if let Some(rows) = self.rows {
             *rows = true;
         }
-        while let Some(row) = entries.next_element::<Box<serde_json::value::RawValue>>()? {
-            self.insert.execute([row.get()]).map_err(stage_error)?;
+        let mut record = crate::resource::json::Record::default();
+        while let Some(row) = record.next(&mut entries)? {
+            let data = serde_json::to_string(&row).map_err(serde::de::Error::custom)?;
+            self.insert.execute([data]).map_err(stage_error)?;
         }
         Ok(())
     }
