@@ -525,6 +525,7 @@ pub struct Context {
     pub(crate) inventory_lease: Option<Arc<crate::resource::OwnedDocument>>,
     parser_error: std::sync::OnceLock<String>,
     pub(crate) capture_lease: Option<crate::resource::Reservation>,
+    pub(crate) browser_memory: Option<crate::browser::CaptureMemory>,
 }
 impl Context {
     pub(crate) fn peer_html<'a>(&'a self, row: &'a Value) -> Option<PeerHtml<'a>> {
@@ -689,6 +690,7 @@ impl Context {
             inventory_lease: None,
             parser_error: Default::default(),
             capture_lease: None,
+            browser_memory: None,
             rendered_html: None,
             expects_rendered_document: false,
             crawl_rendered_links: None,

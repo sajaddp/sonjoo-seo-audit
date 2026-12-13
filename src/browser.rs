@@ -288,7 +288,15 @@ struct Chrome {
 }
 
 fn devtools_endpoint(profile: &Path) -> Option<String> {
-    let active_port = fs::read_to_string(profile.join("DevToolsActivePort")).ok()?;
+    let mut active_port = String::new();
+    fs::File::open(profile.join("DevToolsActivePort"))
+        .ok()?
+        .take(4097)
+        .read_to_string(&mut active_port)
+        .ok()?;
+    if active_port.len() > 4096 {
+        return None;
+    }
     let mut lines = active_port.lines();
     let port = lines.next()?;
     let path = lines.next()?;
@@ -463,8 +471,11 @@ impl Chrome {
                 return Ok((guard, endpoint));
             }
             if let Some(status) = guard.child.try_wait()? {
-                let log =
-                    fs::read_to_string(guard.profile.join("chromium.log")).unwrap_or_default();
+                let mut log = Vec::new();
+                if let Ok(file) = fs::File::open(guard.profile.join("chromium.log")) {
+                    let _ = file.take(8000).read_to_end(&mut log);
+                }
+                let log = String::from_utf8_lossy(&log);
                 bail!(
                     "Chromium exited ({status}): {}",
                     log.chars().take(2000).collect::<String>()
@@ -576,11 +587,93 @@ impl PostBody {
     }
 }
 
+/// One capture includes desktop and mobile. Keep the decoded-message
+/// allowance until the last consumer drops the page or spools its evidence.
+/// Admission failure is sticky, even when an optional probe handles errors.
+pub(crate) struct CaptureMemory {
+    budget: crate::resource::MemoryBudget,
+    retained: Option<crate::resource::Reservation>,
+    scratch: Option<crate::resource::Reservation>,
+    failure: Option<String>,
+    _worker: Option<crate::resource::Reservation>,
+}
+
+impl CaptureMemory {
+    pub(crate) fn new(budget: crate::resource::MemoryBudget) -> Self {
+        Self {
+            budget,
+            retained: None,
+            scratch: None,
+            failure: None,
+            _worker: None,
+        }
+    }
+
+    // Public rendering, browser probes and local printing have no crawl worker.
+    fn standalone() -> Result<Self> {
+        let budget = crate::resource::MemoryBudget::new(true, crate::resource::MAX_BYTES)?;
+        budget.refresh();
+        let worker = budget.reserve().ok_or_else(|| budget.exhausted())?;
+        Ok(Self {
+            _worker: Some(worker),
+            ..Self::new(budget)
+        })
+    }
+
+    pub(crate) fn check(&self) -> Result<()> {
+        if let Some(error) = &self.failure {
+            bail!("{error}");
+        }
+        Ok(())
+    }
+
+    fn charge(&mut self, bytes: usize) -> Result<()> {
+        self.check()?;
+        let phase = "browser evidence";
+        let result = if let Some(lease) = &mut self.retained {
+            lease.grow(phase, bytes)
+        } else {
+            self.budget
+                .acquire(phase, bytes)
+                .map(|lease| self.retained = Some(lease))
+        };
+        result.inspect_err(|error| self.failure = Some(error.to_string()))
+    }
+
+    fn decode(&mut self, text: &str, transient: Option<u64>) -> Result<Value> {
+        self.check()?;
+        let data = text.as_bytes();
+        let cost = crate::resource::JsonCost::estimate(data)
+            .inspect_err(|error| self.failure = Some(error.to_string()))?;
+        // A PDF chunk or source text is consumed before requesting the next.
+        // Interleaved notifications and nested replies still need their own charge.
+        if let Some(id) = transient {
+            let result = if let Some(scratch) = &mut self.scratch {
+                scratch.cover_json(data)
+            } else {
+                self.budget
+                    .acquire("browser scratch", cost)
+                    .map(|lease| self.scratch = Some(lease))
+            };
+            result.inspect_err(|error| self.failure = Some(error.to_string()))?;
+            let value: Value = serde_json::from_str(text)?;
+            if value["id"].as_u64() != Some(id) {
+                self.charge(cost)?;
+            }
+            return Ok(value);
+        }
+        self.charge(cost)?;
+        Ok(serde_json::from_str(text)?)
+    }
+}
+
 struct Cdp<'a> {
+    memory: &'a mut CaptureMemory,
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
     next_id: u64,
     responses: HashMap<u64, Value>,
     waiting: HashSet<u64>,
+    transient: Option<u64>,
     session: String,
     sessions: HashSet<String>,
     fetcher: Option<&'a Fetcher>,
@@ -605,20 +698,23 @@ struct Cdp<'a> {
 impl<'a> Cdp<'a> {
     fn new(
         endpoint: &str,
+        memory: &'a mut CaptureMemory,
         fetcher: &'a Fetcher,
         cancel: Arc<AtomicBool>,
         timeout_ms: u64,
     ) -> Result<Self> {
-        Self::connect(endpoint, Some(fetcher), cancel, timeout_ms)
+        Self::connect(endpoint, memory, Some(fetcher), cancel, timeout_ms)
     }
     fn connect(
         endpoint: &str,
+        memory: &'a mut CaptureMemory,
         fetcher: Option<&'a Fetcher>,
         cancel: Arc<AtomicBool>,
         timeout_ms: u64,
     ) -> Result<Self> {
         Self::connect_until(
             endpoint,
+            memory,
             fetcher,
             cancel,
             Instant::now() + Duration::from_millis(timeout_ms),
@@ -626,6 +722,7 @@ impl<'a> Cdp<'a> {
     }
     fn connect_until(
         endpoint: &str,
+        memory: &'a mut CaptureMemory,
         fetcher: Option<&'a Fetcher>,
         cancel: Arc<AtomicBool>,
         deadline: Instant,
@@ -642,10 +739,12 @@ impl<'a> Cdp<'a> {
             stream.set_write_timeout(Some(write_timeout))?;
         }
         Ok(Self {
+            memory,
             socket,
             next_id: 1,
             responses: HashMap::new(),
             waiting: HashSet::new(),
+            transient: None,
             session: String::new(),
             sessions: HashSet::new(),
             fetcher,
@@ -669,6 +768,7 @@ impl<'a> Cdp<'a> {
         })
     }
     fn check(&self) -> Result<()> {
+        self.memory.check()?;
         cancelled(&self.cancel)?;
         remaining_render_time(self.deadline).map(|_| ())
     }
@@ -689,7 +789,7 @@ impl<'a> Cdp<'a> {
     fn send(&mut self, method: &str, params: impl Serialize, session: Option<&str>) -> Result<u64> {
         self.check()?;
         let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = id.checked_add(1).context("CDP command ID overflow")?;
         let command = CdpCommand {
             id,
             method,
@@ -707,6 +807,12 @@ impl<'a> Cdp<'a> {
     fn call(&mut self, method: &str, params: Value, session: Option<&str>) -> Result<Value> {
         let id = self.send(method, params, session)?;
         self.waiting.insert(id);
+        if matches!(
+            method,
+            "IO.read" | "Debugger.getScriptSource" | "CSS.getStyleSheetText"
+        ) {
+            self.transient = Some(id);
+        }
         let result = (|| loop {
             self.check()?;
             if let Some(mut response) = self.responses.remove(&id) {
@@ -717,6 +823,9 @@ impl<'a> Cdp<'a> {
             }
             self.pump()?;
         })();
+        if self.transient == Some(id) {
+            self.transient = None;
+        }
         self.waiting.remove(&id);
         result
     }
@@ -757,6 +866,7 @@ impl<'a> Cdp<'a> {
             .map_or(Value::Null, Value::take))
     }
     fn pump(&mut self) -> Result<()> {
+        self.memory.check()?;
         cancelled(&self.cancel)?;
         let timeout = remaining_render_time(self.deadline)?.min(Duration::from_millis(50));
         if timeout != self.read_timeout {
@@ -767,7 +877,7 @@ impl<'a> Cdp<'a> {
         }
         match self.socket.read() {
             Ok(Message::Text(text)) => {
-                let m: Value = serde_json::from_str(&text)?;
+                let m = self.memory.decode(&text, self.transient)?;
                 if let Some(id) = m["id"].as_u64() {
                     if self.waiting.contains(&id) {
                         self.responses.insert(id, m);
@@ -891,12 +1001,14 @@ impl<'a> Cdp<'a> {
             }
             "Network.loadingFailed" => {
                 if let Some(id) = p["requestId"].as_str() {
+                    self.network_assets.remove(id);
+                    let request = self.requests.remove(&format!("network:{id}"));
                     if !self.blocked_requests.is_empty()
                         && self.blocked_requests.remove(&(session, id.to_owned()))
                     {
                         return Ok(());
                     }
-                    if let Some(r) = self.requests.get(&format!("network:{id}")).cloned() {
+                    if let Some(r) = request {
                         if let Some(url) = r["url"].as_str() {
                             self.failed(
                                 url,
@@ -909,8 +1021,10 @@ impl<'a> Cdp<'a> {
                     }
                 }
             }
-            "Network.loadingFinished" if !self.blocked_requests.is_empty() => {
+            "Network.loadingFinished" => {
                 if let Some(id) = p["requestId"].as_str() {
+                    self.requests.remove(&format!("network:{id}"));
+                    self.network_assets.remove(id);
                     self.blocked_requests.remove(&(session, id.to_owned()));
                 }
             }
@@ -1171,6 +1285,26 @@ impl<'a> Cdp<'a> {
                     self.main_frame.get_or_insert_with(|| frame.to_string());
                     self.status = status;
                 }
+                // Redirect history can repeat earlier URLs many times. Charge the
+                // additional copies before cloning any chain into asset evidence.
+                let mut chain = Vec::new();
+                if let Some(prev) = p["redirectedRequestId"]
+                    .as_str()
+                    .and_then(|id| self.requests.get(id))
+                {
+                    let history = prev["chain"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_default();
+                    let bytes = history.iter().chain([prev]).fold(0usize, |total, hop| {
+                        total.saturating_add(1024).saturating_add(
+                            hop["url"].as_str().unwrap_or("").len().saturating_mul(6),
+                        )
+                    });
+                    self.memory.charge(bytes)?;
+                    chain.extend_from_slice(history);
+                    chain.push(json!({"url":prev["url"],"statusCode":prev["status"]}));
+                }
                 if resource_type != "document" && self.assets.len() < MAX_CAPTURED_ASSETS {
                     let kept = response
                         .headers
@@ -1188,31 +1322,25 @@ impl<'a> Cdp<'a> {
                             .contains(&k.as_str())
                         })
                         .collect::<HashMap<_, _>>();
-                    let mut chain = Vec::new();
-                    if let Some(previous) = p["redirectedRequestId"].as_str() {
-                        if let Some(prev) = self.requests.get(previous) {
-                            chain = prev["chain"].as_array().cloned().unwrap_or_default();
-                            chain.push(json!({"url":prev["url"],"statusCode":prev["status"]}));
-                        }
-                    }
-                    let (chain, looped) = asset_redirect_chain(url, chain);
+                    self.memory
+                        .charge(kept.iter().fold(0usize, |total, (name, value)| {
+                            total
+                                .saturating_add(192)
+                                .saturating_add(name.len())
+                                .saturating_add(value.len())
+                        }))?;
+                    let (asset_chain, looped) = asset_redirect_chain(url, chain.clone());
                     if let Some(network_id) = p["networkId"].as_str() {
                         self.network_assets
                             .entry(network_id.to_string())
                             .or_default()
                             .push(self.assets.len());
                     }
-                    self.assets.push(json!({"url":url,"resourceType":resource_type,"statusCode":status,"headers":kept,"redirectChain":chain,"redirectLoop":looped}));
+                    self.assets.push(json!({"url":url,"resourceType":resource_type,"statusCode":status,"headers":kept,"redirectChain":asset_chain,"redirectLoop":looped}));
                 }
-                let mut chain = Vec::new();
-                if let Some(previous) = p["redirectedRequestId"].as_str() {
-                    if let Some(prev) = self.requests.get(previous) {
-                        chain = prev["chain"].as_array().cloned().unwrap_or_default();
-                        chain.push(json!({"url":prev["url"],"statusCode":prev["status"]}));
-                    }
-                }
-                self.requests
-                    .insert(id.into(), json!({"url":url,"status":status,"chain":chain}));
+                let mut record = json!({"url":url,"status":status});
+                record["chain"] = Value::Array(chain);
+                self.requests.insert(id.into(), record);
                 if status >= 400 && resource_type != "document" {
                     self.failed(
                         url,
@@ -1272,7 +1400,7 @@ impl BrowserSession {
             options,
             &RenderingProfile::default(),
             cancel,
-            None,
+            (None, &mut CaptureMemory::standalone()?),
         )
     }
 
@@ -1283,7 +1411,7 @@ impl BrowserSession {
         options: &BrowserOptions,
         profile: &RenderingProfile,
         cancel: Arc<AtomicBool>,
-        crawl_deadline: Option<Instant>,
+        (crawl_deadline, memory): (Option<Instant>, &mut CaptureMemory),
     ) -> Result<BrowserResult> {
         validate_url(url)?;
         cancelled(&cancel)?;
@@ -1292,7 +1420,7 @@ impl BrowserSession {
             url,
             fetcher,
             options,
-            (profile, crawl_deadline),
+            (profile, crawl_deadline, memory),
             cancel.clone(),
             false,
         )?;
@@ -1302,7 +1430,7 @@ impl BrowserSession {
                 url,
                 fetcher,
                 options,
-                (profile, crawl_deadline),
+                (profile, crawl_deadline, memory),
                 cancel.clone(),
                 true,
             ) {
@@ -1318,6 +1446,7 @@ impl BrowserSession {
                 }
                 Err(e) => {
                     cancelled(&cancel)?;
+                    memory.check()?;
                     result.diagnostics["mobileRenderError"] =
                         json!(e.to_string().chars().take(500).collect::<String>());
                     result.diagnostics["mobileCaptureState"] =
@@ -1343,7 +1472,8 @@ pub fn probe() -> Result<()> {
     let browser = BrowserSession::new(&options, cancel.clone())?;
     let url = validate_url("http://127.0.0.1/")?;
     let fetcher = Fetcher::new(&url, 1000);
-    let mut c = Cdp::new(&browser.endpoint, &fetcher, cancel, 2000)?;
+    let mut memory = CaptureMemory::standalone()?;
+    let mut c = Cdp::new(&browser.endpoint, &mut memory, &fetcher, cancel, 2000)?;
     c.call("Browser.getVersion", json!({}), None)?;
     Ok(())
 }
@@ -1361,7 +1491,8 @@ pub(crate) fn print_local_html(path: &Path, mut output: impl Write) -> Result<()
         ..BrowserOptions::default()
     };
     let (_browser, endpoint) = Chrome::launch(&options, &cancel, None)?;
-    let mut c = Cdp::connect(&endpoint, None, cancel, 120_000)?;
+    let mut memory = CaptureMemory::standalone()?;
+    let mut c = Cdp::connect(&endpoint, &mut memory, None, cancel, 120_000)?;
     let context = c.call(
         "Target.createBrowserContext",
         json!({"disposeOnDetach":true}),
@@ -1426,15 +1557,16 @@ fn capture(
     url: &str,
     fetcher: &Fetcher,
     options: &BrowserOptions,
-    rendering: (&RenderingProfile, Option<Instant>),
+    rendering: (&RenderingProfile, Option<Instant>, &mut CaptureMemory),
     cancel: Arc<AtomicBool>,
     mobile: bool,
 ) -> Result<BrowserResult> {
-    let (profile, crawl_deadline) = rendering;
+    let (profile, crawl_deadline, memory) = rendering;
     let deadline =
         Instant::now() + Duration::from_millis(profile.capture_timeout(options.timeout_ms));
     let mut c = Cdp::connect_until(
         endpoint,
+        memory,
         Some(fetcher),
         cancel,
         crawl_deadline.map_or(deadline, |crawl| crawl.min(deadline)),
@@ -1742,21 +1874,36 @@ fn capture(
             status_code: c.status,
             response_time_ms,
             cwv,
-            diagnostics: c.diagnostics.clone(),
-            assets: c.assets.clone(),
+            // Disposal can still pump late events, including profile blocks.
+            diagnostics: std::mem::replace(
+                &mut c.diagnostics,
+                json!({"pageErrors":[],"consoleMessages":[],"failedRequests":[],"blockedRequests":[]}),
+            ),
+            assets: std::mem::take(&mut c.assets),
             probes,
             coverage,
             mobile_html: None,
         })
     })();
+    // Indices into the transferred asset vector no longer belong to CDP.
+    c.network_assets.clear();
     let disposed = c.call(
         "Target.disposeBrowserContext",
         json!({"browserContextId":context}),
         None,
     );
+    let mut diagnostics = std::mem::take(&mut c.diagnostics);
+    drop(c);
+    // disposeOnDetach also applies to the dropped socket if admission failed.
+    memory.check()?;
     if disposed.is_err() {
-        if let Ok(mut cleanup) = Cdp::new(endpoint, fetcher, Arc::new(AtomicBool::new(false)), 1000)
-        {
+        if let Ok(mut cleanup) = Cdp::new(
+            endpoint,
+            memory,
+            fetcher,
+            Arc::new(AtomicBool::new(false)),
+            1000,
+        ) {
             let _ = cleanup.call(
                 "Target.disposeBrowserContext",
                 json!({"browserContextId":context}),
@@ -1764,11 +1911,12 @@ fn capture(
             );
         }
     }
+    memory.check()?;
     result.map_err(|error| {
-        describe_failure(&mut c.diagnostics, &error);
+        describe_failure(&mut diagnostics, &error);
         CaptureError {
             source: error,
-            diagnostics: c.diagnostics,
+            diagnostics,
         }
         .into()
     })
@@ -1829,7 +1977,7 @@ fn collect_coverage(c: &mut Cdp<'_>, page_url: &str) -> Result<Value> {
                 .push((start as usize, end as usize));
         }
     }
-    let styles = c.styles.clone();
+    let styles = std::mem::take(&mut c.styles);
     let mut css = Vec::new();
     for (id, url) in styles {
         if url.is_empty() || url == page_url {
@@ -2008,6 +2156,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn capture_reuses_only_transient_replies_and_keeps_rejection_sticky() -> Result<()> {
+        let budget = crate::resource::MemoryBudget::new(true, crate::resource::MIN_BYTES)?;
+        let before = budget.available();
+        let mut memory = CaptureMemory::new(budget.clone());
+        let reply = r#"{"id":7,"result":{"data":"abc"}}"#;
+        memory.decode(reply, Some(7))?;
+        let remaining = budget.available();
+        assert!(remaining < before);
+        memory.decode(reply, Some(7))?;
+        assert_eq!(budget.available(), remaining);
+        memory.decode(reply, Some(8))?;
+        assert!(budget.available() < remaining);
+        assert!(memory.charge(usize::MAX).is_err());
+        assert!(memory.decode("{}", None).is_err());
+        drop(memory);
+        assert_eq!(budget.available(), before);
+        Ok(())
+    }
+
+    #[test]
     fn expired_budget_stops_launch_and_capture_before_browser_io() {
         let expired = Instant::now();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -2021,7 +2189,11 @@ mod tests {
             url.as_str(),
             &fetcher,
             &options,
-            (&RenderingProfile::default(), Some(expired)),
+            (
+                &RenderingProfile::default(),
+                Some(expired),
+                &mut CaptureMemory::standalone().unwrap(),
+            ),
             cancel,
             false,
         );
@@ -2349,8 +2521,10 @@ mod tests {
             .to_string()
             .contains("aborted"));
         server.join().unwrap();
+        let mut memory = CaptureMemory::standalone().unwrap();
         let mut inspector = Cdp::new(
             &browser.endpoint,
+            &mut memory,
             &f,
             Arc::new(AtomicBool::new(false)),
             2000,
@@ -2457,7 +2631,9 @@ mod tests {
                 .unwrap();
             assert_eq!(r.status_code, 200);
             assert!(r.probes["axe"]["violations"].is_array());
-            let mut inspector = Cdp::new(&session.endpoint, &f, cancel.clone(), 2000).unwrap();
+            let mut memory = CaptureMemory::standalone().unwrap();
+            let mut inspector =
+                Cdp::new(&session.endpoint, &mut memory, &f, cancel.clone(), 2000).unwrap();
             let contexts = inspector
                 .call("Target.getBrowserContexts", json!({}), None)
                 .unwrap();

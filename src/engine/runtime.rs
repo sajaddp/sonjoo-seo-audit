@@ -264,7 +264,10 @@ fn collect_pages_impl(
         let browser = opts.measure_cwv.then(|| {
             crate::browser::BrowserSession::new_until(&browser_options, cancel.clone(), deadline)
         });
-        let render = |url: &str, fetcher: &Fetcher| -> Result<crate::browser::BrowserResult> {
+        let render = |url: &str,
+                      fetcher: &Fetcher,
+                      memory: &mut crate::browser::CaptureMemory|
+         -> Result<crate::browser::BrowserResult> {
             match browser
                 .as_ref()
                 .expect("renderer only installed for rendered crawls")
@@ -275,14 +278,14 @@ fn collect_pages_impl(
                     &browser_options,
                     &profile,
                     cancel.clone(),
-                    deadline,
+                    (deadline, memory),
                 ),
                 Err(error) => Err(anyhow!("{error:#}")),
             }
         };
-        let renderer = opts.measure_cwv.then_some(
-            &render as &(dyn Fn(&str, &Fetcher) -> Result<crate::browser::BrowserResult> + Sync),
-        );
+        let renderer = opts
+            .measure_cwv
+            .then_some(&render as &crate::crawler::AuditRenderer);
         let update_progress = |mut update: Value| {
             if update.get("event").is_some() {
                 progress(json!({"crawlEvent":update}));
@@ -510,14 +513,23 @@ fn render_single(
     };
     for page in &mut collected.pages {
         aborted(&cancel)?;
-        match browser.render_with_profile(
+        let budget = &page
+            .capture_lease
+            .as_ref()
+            .context("missing page reservation")?
+            .budget;
+        let mut memory = crate::browser::CaptureMemory::new(budget.clone());
+        let result = browser.render_with_profile(
             page.url.as_str(),
             &page.fetcher,
             &options,
             &profile,
             cancel.clone(),
-            None,
-        ) {
+            (None, &mut memory),
+        );
+        memory.check()?;
+        page.browser_memory = Some(memory);
+        match result {
             Ok(result) => {
                 page.admit_rendered_document(&result.html)?;
                 page.apply_browser_result(result);

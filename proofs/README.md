@@ -89,6 +89,17 @@ finish and the ledger stops granting requests that would exceed the new target.
 If the scheduler has pending work and cannot admit even one worker, it returns
 `resource-exhausted`. A journal-backed crawl retains its committed work.
 
+In the built-in renderer, `CaptureMemory` charges decoded protocol messages
+against the worker's ledger before JSON parsing. Its page allowance accumulates
+across desktop and mobile captures. It follows the result through the worker
+channel and the page context until evidence is spooled or dropped. Sequential
+PDF chunks, script sources and stylesheet texts reuse a high-water reservation.
+Interleaved messages get a separate charge before retention. Failure stops
+admission even if an optional probe handles its own errors. Standalone printing,
+probing and rendering reserve a worker against the shared process limit.
+The JSON cost estimator, WebSocket implementation, event lifetimes and caller
+ownership of returned values are outside the arithmetic proof.
+
 The same arithmetic applies to collection, external checks, capture and peer
 decoding, per-page rule and scoring work, Link Score, Explorer staging,
 finding readers and writers, HTML staging, persistence and JSON export.

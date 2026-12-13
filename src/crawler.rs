@@ -1,7 +1,7 @@
 //! Queue crawler matching the pinned reference's discovery, retry, robots and coverage behavior.
 use crate::crawl_inventory::{Inventory, Section, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
 use crate::{
-    browser::BrowserResult,
+    browser::{BrowserResult, CaptureMemory},
     context::{parse_retry_after, Context, FetchedPage, Fetcher, LinkInfo, RequestOptions},
     crawl_store::CrawlJournal,
     engine::pipeline::PageSpool,
@@ -186,6 +186,15 @@ impl JournalPages {
 }
 
 pub type PageRenderer<'a> = dyn Fn(&str, &Fetcher) -> Result<BrowserResult> + Sync + 'a;
+pub(crate) type AuditRenderer<'a> =
+    dyn Fn(&str, &Fetcher, &mut CaptureMemory) -> Result<BrowserResult> + Sync + 'a;
+
+fn adapt_renderer<'a>(
+    renderer: &'a PageRenderer<'a>,
+) -> impl Fn(&str, &Fetcher, &mut CaptureMemory) -> Result<BrowserResult> + 'a {
+    move |url, fetcher, _| renderer(url, fetcher)
+}
+
 #[derive(Clone, Debug)]
 struct RobotsRule {
     allow: bool,
@@ -521,7 +530,7 @@ enum Event {
     Finished(
         String,
         Box<Result<FetchedPage>>,
-        Option<Box<Result<BrowserResult>>>,
+        Option<Box<(Result<BrowserResult>, CaptureMemory)>>,
         Reservation,
     ),
     Deadline(String, Reservation),
@@ -1048,7 +1057,10 @@ pub fn crawl_with_renderer(
         (options, None),
         fetcher,
         cancel,
-        renderer,
+        renderer
+            .map(adapt_renderer)
+            .as_ref()
+            .map(|r| r as &AuditRenderer),
         None,
         callback,
     )
@@ -1069,7 +1081,10 @@ pub fn crawl_depth_limited(
         (options, Some(max_depth)),
         fetcher,
         cancel,
-        renderer,
+        renderer
+            .map(adapt_renderer)
+            .as_ref()
+            .map(|r| r as &AuditRenderer),
         None,
         callback,
     )
@@ -1080,7 +1095,7 @@ pub(crate) fn crawl_with_journal(
     scope: (&CrawlOptions, Option<usize>),
     fetcher: Fetcher,
     cancel: Arc<AtomicBool>,
-    renderer: Option<&PageRenderer<'_>>,
+    renderer: Option<&AuditRenderer<'_>>,
     journal: Option<&CrawlJournal>,
     callback: impl FnMut(Value),
 ) -> Result<CrawlOutcome> {
@@ -1101,7 +1116,7 @@ pub(crate) fn crawl_journal_only(
     scope: (&CrawlOptions, Option<usize>),
     fetcher: Fetcher,
     cancel: Arc<AtomicBool>,
-    renderer: Option<&PageRenderer<'_>>,
+    renderer: Option<&AuditRenderer<'_>>,
     journal: &CrawlJournal,
     callback: impl FnMut(Value),
 ) -> Result<(CrawlOutcome, JournalPages)> {
@@ -1125,7 +1140,7 @@ pub(crate) fn crawl_with_page_spool(
     scope: (&CrawlOptions, Option<usize>),
     fetcher: Fetcher,
     cancel: Arc<AtomicBool>,
-    renderer: Option<&PageRenderer<'_>>,
+    renderer: Option<&AuditRenderer<'_>>,
     spool: &mut PageSpool,
     callback: impl FnMut(Value),
 ) -> Result<CrawlOutcome> {
@@ -1153,7 +1168,7 @@ fn crawl_internal(
     (options, max_depth): (&CrawlOptions, Option<usize>),
     fetcher: Fetcher,
     cancel: Arc<AtomicBool>,
-    renderer: Option<&PageRenderer<'_>>,
+    renderer: Option<&AuditRenderer<'_>>,
     persistence: CrawlPersistence<'_>,
     mut callback: impl FnMut(Value),
 ) -> Result<(CrawlOutcome, Option<JournalPages>)> {
@@ -1751,12 +1766,13 @@ fn crawl_internal(
                                 .filter(|p| !matches!(p.status, 429 | 503))
                                 .and_then(|page| {
                                     renderer.map(|render| {
+                                        let mut memory = CaptureMemory::new(reservation.budget.clone());
                                         let expired = || deadline.is_some_and(|end| Instant::now() >= end);
                                         let timeout_error = || Err(anyhow!(
                                                 "timeout: Crawl collection budget expired before rendering"
                                             ));
                                         if expired() {
-                                            return Box::new(timeout_error());
+                                            return Box::new((timeout_error(), memory));
                                         }
                                         let mut render_fetcher = worker_fetcher.clone();
                                         if let Some(mut policy) = navigation {
@@ -1786,7 +1802,7 @@ fn crawl_internal(
                                                         options,
                                                     ) {
                                                         Ok(resource) => resource,
-                                                        Err(error) => return Box::new(Err(error)),
+                                                        Err(error) => return Box::new((Err(error), memory)),
                                                     };
                                                     policy.robots = Some(RobotsMatcher::new(
                                                         resource.body.as_deref().unwrap_or(""),
@@ -1804,11 +1820,12 @@ fn crawl_internal(
                                                 },
                                             );
                                         }
-                                        Box::new(if expired() {
+                                        let result = if expired() {
                                             timeout_error()
                                         } else {
-                                            render(&url, &render_fetcher)
-                                        })
+                                            render(&url, &render_fetcher, &mut memory)
+                                        };
+                                        Box::new((result, memory))
                                     })
                                 });
                             let _ =
@@ -1868,10 +1885,13 @@ fn crawl_internal(
                     if journal.is_none() {
                         stopped(&cancel)?;
                     }
+                    if let Some((_, memory)) = rendered.as_deref() {
+                        memory.check()?;
+                    }
                     // A canceled renderer leaves an incomplete observation. Keep its URL
                     // pending so a resumed crawl can capture the page and its JavaScript links.
                     if cancel.load(Ordering::Relaxed)
-                        && rendered.as_deref().is_some_and(|result| {
+                        && rendered.as_deref().is_some_and(|(result, _)| {
                             result
                                 .as_ref()
                                 .is_err_and(|error| error.to_string().starts_with("aborted:"))
@@ -2026,7 +2046,9 @@ fn crawl_internal(
                             context.capture_lease = Some(lease);
                             context.url_filter_options = options.filter.clone();
                             if let Some(rendered) = rendered {
-                                match *rendered {
+                                let (result, memory) = *rendered;
+                                context.browser_memory = Some(memory);
+                                match result {
                                     Ok(render) => {
                                         let rendered_ok = (200..300).contains(&render.status_code);
                                         context.admit_rendered_document(&render.html)?;
@@ -2616,7 +2638,7 @@ mod journal_render_tests {
             ..CrawlOptions::default()
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        let render = |_: &str, _: &Fetcher| {
+        let render = |_: &str, _: &Fetcher, _: &mut CaptureMemory| {
             cancel.store(true, Ordering::Relaxed);
             bail!("aborted: Browser render cancelled")
         };
