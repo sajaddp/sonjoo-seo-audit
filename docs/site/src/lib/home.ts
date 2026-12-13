@@ -4,7 +4,7 @@ import sample from '../../../examples/crawl-report.json';
 
 export { benchmark };
 
-export const intro = 'Sonjoo crawls your site from your own machine. Find broken links, indexability issues, and AI crawler access signals, with evidence for each finding.';
+export const intro = 'Sonjoo crawls and audits your site from your own machine, with no account or third-party API key required for core audits. Find broken links, indexability issues, and AI crawler access signals, with evidence for each finding.';
 export const accountInfo = 'No account or third-party API key for core audits';
 export const platforms = ['macOS', 'Windows', 'Linux'];
 export const licenseUrl = `${repo}/blob/main/LICENSE`;
