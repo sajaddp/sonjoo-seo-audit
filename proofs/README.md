@@ -83,8 +83,8 @@ as well. The shared ceiling is 2 GiB. Each local ledger admits
 work against the smaller of the configured maximum and sampled headroom minus
 128 MiB. On Linux, headroom uses host `MemAvailable` and visible cgroup v2
 limits and charges. The fallback target is 512 MiB. Worker admission charges a
-transport and stack allowance, plus an allowance for browser-side communication
-handled by Sonjoo when rendering is enabled. During a reduction, live work can
+transport and stack allowance, plus an allowance for Sonjoo's protocol buffers
+and captured responses when rendering is enabled. During a reduction, live work can
 finish and the ledger stops granting requests that would exceed the new target.
 If the scheduler has pending work and cannot admit even one worker, it returns
 `resource-exhausted`. A journal-backed crawl retains its committed work.
@@ -113,6 +113,7 @@ capacity, process RSS, and cgroup charges such as the file cache. The allowances
 do not establish upper bounds for Tokio, SQLite, parsing, the allocator, browser
 messages retained outside a worker, or page-count-dependent data retained by
 collection, global rules, scoring, or reporting. Those components still require
-bounded implementations and validation. Chromium's own process memory is
-separate. Architectural acceptance and five-million-page live capacity remain
-unverified.
+bounded implementations and validation. The memory boundary includes Sonjoo
+and its helpers for any rendering engine. External browser processes and their
+children are outside that boundary. Architectural acceptance and five-million-page
+live capacity remain unverified.

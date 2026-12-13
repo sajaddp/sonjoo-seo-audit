@@ -108,7 +108,8 @@ The stock benchmark runs deterministic loopback workloads and verifies the expec
 | --- | --- |
 | Wall-clock time | Elapsed time across the stated workload boundary. Compilation, fixture startup, calibration, and post-run verification are outside the stock timed workload. |
 | CPU time | User plus system CPU time for the worker and descendants it reaps via `wait4`. The stock report normalizes utilization to one CPU core. |
-| Peak RAM and browser resources | The stock sampler combines simultaneous process-group RSS with the worker high-water mark, taking the greater value. Chromium contributes when its processes are in the measured group. Report separately sampled Chromium RSS or PSS only when collected. RSS can double-count shared pages. Sampling can miss transient peaks. |
+| Sonjoo peak memory | Measure Sonjoo and its helpers in isolation. Include protocol buffers, captured documents and evidence held by Sonjoo for any rendering engine. Exclude external browser processes and their children. |
+| Benchmark process-tree RSS | The stock sampler takes the greater of simultaneous process-group RSS and the worker high-water mark. This diagnostic can include other processes, double-count shared pages and miss transient peaks. It cannot establish compliance with Sonjoo's memory budget. |
 | Storage | Peak and final sizes within the scoped workspace. The stock runner sums logical file sizes. Label allocated bytes separately when collected, and identify the outputs included. |
 | Network activity | Fixture request counts, including applicable retries, assets, and rule probes. Separate collection and analysis traffic when available. |
 | Throughput | The verified number of units, such as eligible HTML pages, divided by elapsed time for the named phase. State the denominator and time boundary. |

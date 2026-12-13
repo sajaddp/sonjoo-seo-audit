@@ -110,8 +110,12 @@ the requested JavaScript captures, persistence, and report equality. The
 `receipt.json` records the command, elapsed and CPU times, RSS, logical
 workspace disk usage, throughput, and verification outcome. Unnamed temporary
 files and kernel file-cache charges are outside the workspace size sample.
-RSS can double-count shared pages. Use a delegated cgroup v2 with independent
-Sonjoo and Chromium placement for the five-million-page acceptance run.
+RSS can double-count shared pages. For the five-million-page validation
+on Linux, place Sonjoo and all its helpers in a dedicated cgroup v2. Keep
+the external browser and its children, fixture server and verifier outside
+that group. Verify process placement throughout the run. Count all rendering
+buffers and evidence held by Sonjoo, regardless of the browser engine. If
+isolation is unavailable, leave the memory bound unverified.
 Successful practical checks cover the sampled workloads. Architectural and
 empirical capacity gates are defined in the [Phase 0 roadmap](todo.md#phase-0--large-audit-architecture).
 
@@ -316,9 +320,9 @@ the timed workload.
   times come from their respective collection workers.
 - **Peak memory.** The runner uses the greater of the highest simultaneous
   process-group RSS sampled every 200 ms and the worker's `wait4` RSS
-  high-water mark. The sampled group includes Chromium processes that
-  remain in it. This estimate can miss brief peaks and count shared pages
-  more than once.
+  high-water mark. This process-tree metric can include external browser
+  processes, miss brief peaks and count shared pages more than once.
+  Use it for benchmark safety only. It cannot verify Sonjoo's 2 GiB limit.
 - **Disk usage.** Peak disk is the highest observed sum of logical file
   sizes in the worker's isolated workspace, sampled during the run and
   checked at process exit. It includes generated outputs, including
@@ -341,7 +345,7 @@ Chromium's DOM output and local asset requests. See
 
 The runner checks Linux or macOS resource-sampling support, available disk
 space, memory capacity, and browser availability where needed. It enforces
-the following per-process budgets from `scenarios.json`.
+the following fixture safety limits from `scenarios.json`.
 
 | Page-record tier | Wall time (s) | RSS (MiB) | Disk (MiB) |
 | ---: | ---: | ---: | ---: |

@@ -41,8 +41,13 @@ before a reservation grows. Linux sampling keeps a further
 admissions until the live reservations fit. Work that cannot progress
 returns a recoverable resource error. The [Lean suite](../proofs/README.md)
 checks reservation arithmetic and generates the production Rust functions.
-The estimates include Sonjoo's rendering transport. Chromium's own memory
-is separate. Default rendering settings apply.
+
+Apply the same memory boundary to every rendering engine. Count Sonjoo and
+its helpers, including protocol buffers, queued messages, captured documents,
+parser allocations and retained evidence. Verify their lifetimes during
+rendering, cancellation and browser failure. External browser processes and
+their children are outside the budget. Neither browser memory nor whole-tree
+RSS is an acceptance metric. Preserve the default JavaScript rendering policy.
 
 The crawl journal persists pending retry counts, priority and cooldowns across
 restarts. An indexed, private SQLite database stages URL depths, ordered
@@ -157,10 +162,11 @@ any allocation outside the verified scope. The ledger theorem alone cannot
 establish peak process or cgroup memory.
 
 **Empirical capacity validation** requires a later reproducible live run of
-five million distinct eligible pages with Chromium enabled, complete durable
-persistence and export, and independently measured Sonjoo peak memory no greater
-than 2 GiB. Measure Chromium separately. This validation is a distinct
-milestone from architectural acceptance. [Tracking issue #96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)
+five million distinct eligible pages. Render every eligible page with the
+configured browser, record the engine and version, and verify complete
+persistence and export. Independently measure Sonjoo and its helpers in
+isolation and require their combined peak to stay within 2 GiB. This validation
+is a distinct milestone from architectural acceptance. [Tracking issue #96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)
 
 ### Phase 1 — Accuracy, stability, and core capabilities
 
@@ -169,7 +175,7 @@ milestone from architectural acceptance. [Tracking issue #96](https://github.com
 | 1 | `feat/evidence-validation` | Validate links in `llms.txt` and Schema.org `sameAs`, flag potentially self-serving review markup such as `AggregateRating`, corroborate duplicate URL variants, and preserve conflicting evidence, complete redirect chains, and staging-link observations. | P1 | [#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47), [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48) |
 | 2 | `fix/frame-provenance` | Compare original and rendered iframe content when the response evidence can be matched to the frame. | P1 | [#44](https://github.com/sajaddp/sonjoo-seo-audit/issues/44) |
 | 3 | `feat/unified-crawl-limits` | Apply one validated, configurable page-budget and default policy across all crawl and audit interfaces without a fixed page ceiling. | P1 | [#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42) |
-| 4 | `feat/crawl-reliability` | Add structured crawl diagnostics, live CPU and memory monitoring, and adaptive crawl pacing. | P1–P2 | [#46](https://github.com/sajaddp/sonjoo-seo-audit/issues/46), [#54](https://github.com/sajaddp/sonjoo-seo-audit/issues/54), [#51](https://github.com/sajaddp/sonjoo-seo-audit/issues/51) |
+| 4 | `feat/crawl-reliability` | Add structured crawl diagnostics, monitor CPU and Sonjoo memory use, and adapt crawl pacing. | P1–P2 | [#46](https://github.com/sajaddp/sonjoo-seo-audit/issues/46), [#54](https://github.com/sajaddp/sonjoo-seo-audit/issues/54), [#51](https://github.com/sajaddp/sonjoo-seo-audit/issues/51) |
 | 5 | `feat/repair-workbench` | Group findings with a verified common cause. Add configurable Dashboard priorities once the shared-cause repair workflow is established. | P1–P2 | [#41](https://github.com/sajaddp/sonjoo-seo-audit/issues/41), [#50](https://github.com/sajaddp/sonjoo-seo-audit/issues/50) |
 | 6 | `feat/sitemap-workflows` | Add standalone sitemap audits and generate XML and image sitemaps from verified inventory. | P2 | [#62](https://github.com/sajaddp/sonjoo-seo-audit/issues/62), [#61](https://github.com/sajaddp/sonjoo-seo-audit/issues/61) |
 | 7 | `feat/rich-result-validation` | Extend Schema.org validation and explain eligibility for supported rich-result features. | P2 | [#66](https://github.com/sajaddp/sonjoo-seo-audit/issues/66) |
@@ -191,7 +197,7 @@ milestone from architectural acceptance. [Tracking issue #96](https://github.com
 | 18 | `feat/browser-evidence-capture` | Capture original HTML, rendered DOM, and screenshots. Extend mobile usability checks to selected pages or bounded crawls. | P2 | [#63](https://github.com/sajaddp/sonjoo-seo-audit/issues/63), [#65](https://github.com/sajaddp/sonjoo-seo-audit/issues/65) |
 | 19 | `feat/warc-capture` | Stream observed HTTP responses and page resources into an optional WARC archive. | P2 | [#57](https://github.com/sajaddp/sonjoo-seo-audit/issues/57) |
 | 20 | `feat/regression-monitoring` | Compare saved audits and authorized staging and production inventories, then surface local regression alerts. | P2 | [#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53) |
-| 21 | `perf/pdf-rendering` | Investigate Chromium resource use during PDF exports and improve it where measurements justify a change. | P2 | [#69](https://github.com/sajaddp/sonjoo-seo-audit/issues/69) |
+| 21 | `perf/pdf-rendering` | Measure Sonjoo's memory use when preparing, receiving and writing PDF exports. Optimize where justified by evidence. | P2 | [#69](https://github.com/sajaddp/sonjoo-seo-audit/issues/69) |
 | 22 | `docs/reproducible-evidence` | Publish sanitized benchmark evidence and the instructions and artifacts needed to reproduce the measurements. | P2 | [#70](https://github.com/sajaddp/sonjoo-seo-audit/issues/70) |
 
 Finish core extraction before extending it with custom JavaScript. Review the
