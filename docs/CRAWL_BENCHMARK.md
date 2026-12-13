@@ -166,6 +166,174 @@ The comparison ignored only the root timestamp and the random 16-digit
 hex suffix of each missing-page test URL. Fixture results do not estimate
 accuracy across the public web.
 
+### Isolated Linux measurements
+
+Use a unified cgroup v2 hierarchy with the memory controller delegated to
+an ordinary user. The [measurement wrapper](../tests/fixtures/crawl_benchmark/measure_phase_zero.py)
+expects a dedicated service with `Delegate=memory` and
+`DelegateSubgroup=observer`. The service must allow moving processes
+between its own children. Use a kernel exposing memory and swap peaks.
+Build the locked release CLI and prepare the verification environment as
+above. From the repository root inside that subgroup, use Bash with
+`python` pointing to the absolute path of the virtual environment's
+interpreter. For the recorded run, a systemd service delegated memory,
+CPU and I/O to its unprivileged user. Only the memory controller was
+enabled for the new leaves.
+
+```bash
+work=$(mktemp -d "$HOME/phase-zero.XXXXXXXX")
+mkdir "$work/tmp"
+export TMPDIR="$work/tmp" SQLITE_TMPDIR="$work/tmp"
+export SONJOO_CHROMIUM=/usr/bin/chromium
+measure_phase_zero() {
+  "$python" "$PWD/tests/fixtures/crawl_benchmark/measure_phase_zero.py" \
+    --binary "$PWD/target/release/sonjoo" --work "$work/$1" --pages "$2" "${@:3}"
+}
+measure_phase_zero render 5 --render
+measure_phase_zero render-512 5 --render --worker-budget-bytes 536870912
+measure_phase_zero static-1000 1000
+measure_phase_zero static-10001 10001
+```
+
+The wrapper calls the same verifier. Each invocation creates two fresh
+sibling leaves alongside the observer. Bash launchers move their own PID
+before `exec`, check both `/proc/self/cgroup` and `cgroup.procs`, log starts
+and forward the original arguments and descriptors. The CLI, its helpers,
+CDP buffers and proxy remain together across `audit` and `report`.
+Chromium starts in the browser leaf and its children inherit membership.
+The verifier, its fixture threads and the sampler stay in the observer.
+No browser RSS is subtracted. Placement relies on startup checks,
+inheritance and repeated observations, without tracing every fork.
+
+Inspect `limits.json`, `starts`, `samples.jsonl`, `cgroup.json` and
+`run/receipt.json` together. Require successful commands, verified outputs,
+valid placement, a positive kernel peak at most 2,147,483,648 bytes,
+zero swap peak and no OOM. Review any `memory.events` max increments for
+reclaim pressure. The group remains in place through verification.
+
+#### Local run, 2026-12-13
+
+The CLI, PDF test and unmodified verifier came from
+`3fcba308414550bbba63867628af881f1ee840dc`. The locked Linux release
+binary had SHA-256
+`80708ecb76215967a51dc6de9292f5ed6cf74f7086bd5b74773f58f274ded897`.
+The measurement wrapper was added separately in this change.
+
+- Local arm64 VM on macOS 27.2.1 (Darwin 27.2.0). Debian 13.8,
+  Linux `6.12.121+deb13-arm64`, systemd 257, six vCPUs, 6 GiB RAM,
+  no guest swap, loopback only, 16,053,325,824 bytes available on ext4
+  before testing. Both `TMPDIR` and `SQLITE_TMPDIR` used private ext4
+  storage for the CLI runs. The runner sampled logical workspace size,
+  excluding unnamed scratch files and temporary storage outside that tree.
+- Rust and Cargo 1.100.1, Python 3.13.5, ijson 3.4.0.post0 with
+  `yajl2_c`, Chromium 156.0.8078.149. Built in a Debian Linux container,
+  verified the binary hash in the VM and ran as UID 1000. Discarded the
+  first guest after an ext4 checksum error during test compilation. All
+  results below use the rebuilt image, checked with `e2fsck -fn` and a
+  matching SHA-256 before boot.
+- The system service and its parent `system.slice` both reported
+  `memory.max`, `memory.high` and `memory.swap.max` as `max`. Both had
+  `cpu.max=max 100000`. The service had `pids.max=6986`, the slice
+  `max`. The hierarchy root exposed no such limits. Every Sonjoo leaf
+  read back `memory.max=2147483648`, `memory.high=max` and
+  `memory.swap.max=0`, including the 512 MiB internal budget case.
+
+**Offline PDF.** Run with the normal sandbox and local file permissions.
+
+```sh
+export SONJOO_CHROMIUM=/usr/bin/chromium
+"$SONJOO_CHROMIUM" --version
+cargo test --locked --lib browser::tests::pdf_stream_prints_local_html_without_network_requests -- --ignored --exact --nocapture --test-threads=1
+```
+
+Exactly one test ran and passed in 0.96 s (zero failed or ignored, 407
+filtered). Its assertions checked the streamed `%PDF-` prefix, the
+`%%EOF` marker and `WouldBlock` on the listener shared by the image
+and script probes. The renderer showed nested PID namespaces,
+`NoNewPrivs: 1` and `Seccomp: 2`. Local navigation succeeded. This
+does not identify the policy behind the earlier cloud denial.
+
+**CLI measurements.** Each row is one serial invocation. Audit wall time,
+PID high-water RSS, sampled peak disk and throughput come from the receipt.
+Cycle wall time includes the verifier and second export. CPU comes from the
+Sonjoo leaf's `cpu.stat` over the cycle. This excludes browser CPU, unlike
+the receipt's `wait4` accounting.
+
+| Workload | Audit s | Pages/s | PID HWM MiB | Disk MiB | Cycle s | Group CPU s | Group peak bytes | Finding rows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| HTTP 1,000 | 15.143 | 66.04 | 66.36 | 339.67 | 48.037 | 15.787 | 423,223,296 | 399,000 |
+| HTTP 10,001 | 193.764 | 51.61 | 64.38 | 3,395.80 | 496.143 | 200.465 | 2,147,483,648 | 3,990,399 |
+| Render 5 | 3.485 | 1.43 | 49.13 | 0.33 | 4.205 | 0.169 | 31,363,072 | 85 |
+| Render 5, 512 MiB | 4.810 | 1.04 | 31.02 | 0.29 | 5.031 | 0.138 | 12,251,136 | 85 |
+
+The sampler slept 50 ms between observations. The first current reading
+was zero in each leaf. Values below are MiB. The `memory.stat` columns
+come from the sample with the largest `memory.current`. Counters update
+asynchronously and need not sum to the current reading. The acceptance
+peak above is the kernel's `memory.peak` across both CLI invocations.
+
+| Workload | Samples | Highest current | anon | file | kernel | Final current | Δmax |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| HTTP 1,000 | 905 | 403.62 | 37.61 | 354.69 | 11.31 | 193.84 | 0 |
+| HTTP 10,001 | 9,286 | 2,048.00 | 40.25 | 1,949.45 | 58.27 | 1,058.60 | 9,467 |
+| Render 5 | 80 | 29.59 | 28.73 | 0.24 | 0.25 | 0.34 | 0 |
+| Render 5, 512 MiB | 97 | 11.68 | 11.03 | 0.29 | 0.19 | 0.57 | 0 |
+
+The 10,001-page audit **hit the hard limit**. At 163.80 s the first
+sample at the cap included 1,930.94 MiB of inactive file cache. During
+the audit `memory.events.max` rose by 9,467. A separate read of
+`memory.stat` showed 604,544 pages scanned and 603,720 reclaimed by
+direct reclaim. These are cumulative page counts. There was no spare
+capacity at peak. The capped run cannot establish an unconstrained
+peak below 2 GiB. During saved export the highest sampled current was
+1,120.98 MiB in that same group.
+
+The internal reservation ledger estimates admitted work. PID RSS includes
+resident mappings, including shared pages that may already be charged
+elsewhere. The cgroup counts charged anonymous memory, kernel overhead
+and file cache that can persist after exit. For example, 187.81 MiB of
+file cache remained after the 1,000-page case. The render process-tree
+RSS sample reached 2,276,839,424 bytes with the browser included. It
+cannot be used to calculate the isolated peak.
+
+All four invocations passed. Each had zero placement violations, exit
+code 0 for both commands and the verifier, `verified=true`, zero changes
+in low, high, oom, oom_kill and oom_group_kill, zero swap current and
+peak, and zero swap events. The verifier checked completion, measured
+coverage, exact fixture paths, SQLite quick checks and row counts. It
+compared ordered findings and the full event stream of the direct JSON.GZ
+with the saved JSON.GZ result. As a separate check, compare
+`coverage.pages` with the fixture origin plus every `node(i)` and run
+`PRAGMA integrity_check` and `PRAGMA foreign_key_check` on each saved
+database. All full URL sets matched, all integrity checks returned
+`ok` and all foreign key checks returned no rows.
+
+The matching event digests identify these particular runs. Timestamps
+and ephemeral ports can change on repetition.
+
+| Workload | Result event SHA-256 |
+| --- | --- |
+| HTTP 1,000 | `5a5284227f2b99bb502b69af4f6a595fc8314f9177b6f39c61d9c83ce686a6cb` |
+| HTTP 10,001 | `62ef804225ee57dc33adbb24ae2b2b67c71be558d696c5509bb24907e7493903` |
+| Render 5 | `8821290af7e5a5de9bb290fbadd7d155eecd217c1eeb167480f9363a66615523` |
+| Render 5, 512 MiB | `334226ddd4ce74beb05209d74a1c4b12e6ce240e83ee47d8ce4aeb3e8223caac` |
+
+Both rendered runs reported five pages rendered. To check execution,
+query `page_url, details_json` from `audit_results` for
+`rule_id='js-rendered-links'`. Compare each row with the corresponding
+`Site('rendered', 5).links(index)` count. In both runs the root went
+from 6 to 12 anchors and each of the other four pages from 3 to 6.
+The `addedByJs` counts matched on all five URLs. Each renderer sampled
+had seccomp filtering and nested PID namespaces. The browser groups
+contained 31 and 27 distinct sampled PIDs respectively, including
+Chromium and crash handlers. Both short rendered `report` commands fell
+between samples. Their launchers verified placement before exec, and the
+kernel peak remained active throughout.
+
+These observations apply only to these fixture invocations. They leave
+independent architectural acceptance and the separate five-million-page
+live validation open.
+
 ### Browser communication
 
 Apply the 2 GiB design budget to Sonjoo and its helpers for any rendering
@@ -186,10 +354,11 @@ A failed reservation stops the page even inside an optional probe.
 A journaled URL stays pending for a fresh attempt. The estimates do not
 measure allocator slack, WebSocket growth, TLS or native-library overhead.
 
-The live checks covered 100 successive browser contexts, cancellation,
-scope enforcement and cleanup. This worker denied local PDF navigation
-with `net::ERR_BLOCKED_BY_ADMINISTRATOR`, leaving the live PDF stream
-unverified. Under concurrent CPU load the readiness-selector test missed
+The earlier shared-worker checks covered 100 successive browser contexts,
+cancellation, scope enforcement and cleanup. That worker denied local PDF
+navigation with `net::ERR_BLOCKED_BY_ADMINISTRATOR`. The [isolated Linux
+run](#isolated-linux-measurements) verified the offline stream separately.
+Under concurrent CPU load the readiness-selector test missed
 its expected timeout diagnostic and the 10,000-iteration custom extraction
 test returned empty values. Both passed separately with unchanged limits.
 These results leave timing sensitivity under load open.
