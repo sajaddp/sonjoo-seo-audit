@@ -19,7 +19,6 @@ use std::sync::{
 use std::time::Instant;
 use url::Url;
 
-const MAX_PAGES: usize = 10_000;
 const DRIVER: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/tests/fixtures/crawl_benchmark/runner.py"
@@ -41,10 +40,7 @@ struct Worker {
 
 impl Worker {
     fn options(&self) -> Result<engine::AuditOptions> {
-        ensure!(
-            (1..=MAX_PAGES).contains(&self.pages),
-            "page-record budget must be in 1..={MAX_PAGES}"
-        );
+        ensure!(self.pages > 0, "page-record budget must be positive");
         ensure!(
             matches!(
                 self.scenario.as_str(),
@@ -498,37 +494,37 @@ fn smoke() -> Result<()> {
 }
 
 #[test]
-fn core_page_budget_is_not_limited_by_benchmark_fixture() -> Result<()> {
-    let mut opts = engine::AuditOptions {
-        url: "http://127.0.0.1:1/".into(),
-        crawl: true,
-        max_pages: MAX_PAGES,
-        ..Default::default()
+fn core_and_benchmark_accept_large_page_budgets() -> Result<()> {
+    let mut worker = Worker {
+        origin: "http://127.0.0.1:8080".into(),
+        pages: 0,
+        concurrency: 1,
+        scenario: "healthy".into(),
+        policy: "local-throughput".into(),
+        mode: "collection".into(),
+        journal_id: None,
     };
-    opts.validate()?;
-    for pages in [10_001, 5_000_000, usize::MAX] {
-        let config = json!({"crawler":{"max_pages":pages}});
-        opts = engine::AuditOptions::from_config(opts.url, &config)?;
+    assert!(worker
+        .options()
+        .err()
+        .unwrap()
+        .to_string()
+        .contains("page-record budget"));
+    for pages in [10_000, 10_001, 5_000_000, usize::MAX] {
+        worker.pages = pages;
+        let opts = worker.options()?;
         assert_eq!(opts.max_pages, pages);
-        opts.validate()?;
+        let configured = engine::AuditOptions::from_config(opts.url, &worker.settings())?;
+        assert_eq!(configured.max_pages, pages);
+        configured.validate()?;
     }
+    let mut opts = worker.options()?;
     opts.max_pages = 0;
     assert!(opts.validate().is_err());
     let error = engine::collect_pages(&opts, Arc::new(AtomicBool::new(false)), |_| {})
         .err()
         .context("zero-budget crawl started")?;
     assert!(error.to_string().contains("maxPages must be at least 1"));
-    for value in [0, MAX_PAGES + 1] {
-        let worker: Worker =
-            serde_json::from_value(json!({"origin":"invalid", "pages":value,"concurrency":1,
-            "scenario":"healthy","policy":"local-throughput","mode":"collection"}))?;
-        assert!(worker
-            .options()
-            .err()
-            .unwrap()
-            .to_string()
-            .contains("page-record budget"));
-    }
     Ok(())
 }
 

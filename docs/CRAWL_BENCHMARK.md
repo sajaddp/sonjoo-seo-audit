@@ -4,9 +4,13 @@ Sonjoo's benchmark suite measures the production crawler, rule analysis,
 reporting, and journal recovery against deterministic websites served on
 loopback. The results describe these workloads on the recorded machine.
 
-The engine accepts explicit positive page budgets. The size of each fixture
-limits the benchmark workload. Set `crawler.max_pages` for the scale CLI audit
-and `crawler.memory_budget_bytes` for the reservation ceiling (512 MiB to 2 GiB).
+The engine accepts explicit positive page budgets. Set
+`SONJOO_BENCH_SCALE_PAGES` to override the `scale` profile's default of
+10,000 pages across all three workloads. The mixed fixture needs at least
+eight pages. The verification scripts take `--pages` directly. Larger
+counts retain the same time, disk and memory safeguards. The fixture and
+verifier also need memory for their inventories. Set
+`crawler.memory_budget_bytes` for the reservation ceiling (512 MiB to 2 GiB).
 
 ## Current measurements
 
@@ -33,7 +37,7 @@ set `SONJOO_CHROMIUM` to an installed Chromium-compatible executable.
 | Profile | Workloads |
 | --- | --- |
 | `baseline` | 100 healthy records with default politeness. At 1,000 records, healthy collection at concurrency 1, 3 and 20, healthy and mixed crawl and analysis at 10, resource-heavy collection at 10, and a CLI audit at 10. |
-| `scale` | 10,000 records at concurrency 20. Mixed collection, healthy crawl and analysis, and a healthy CLI audit. |
+| `scale` | 10,000 records by default at concurrency 20. Mixed collection, healthy crawl and analysis, and a healthy CLI audit. |
 | `rendered` | 100 and 1,000 records at concurrency 3. Chromium collection followed by analysis and export. |
 | `recovery` | 10,000 healthy records at concurrency 10. Graceful checkpoint, resume in a fresh process, and uninterrupted control crawl. |
 

@@ -53,10 +53,7 @@ def run(args):
     from generator import Fixture, Site, node
     from runner import observed_process, worker_env
 
-    # The stock scenario registry ends at 10,000. Its indexed tree and lookup
-    # support node 10,000, so extend only the fixture's population for this run.
-    site = Site('rendered' if args.mode == 'render' else 'healthy', min(args.pages, 10000))
-    site.size = args.pages
+    site = Site('rendered' if args.mode == 'render' else 'healthy', args.pages)
     expected = {node(i) for i in range(args.pages)}
     args.work.mkdir(parents=True, exist_ok=False)
     config = args.work / 'sonjoo.toml'
@@ -154,8 +151,8 @@ if __name__ == '__main__':
     args.repo = args.repo.resolve(strict=True)
     args.binary = args.binary.resolve(strict=True)
     args.work = args.work.resolve()
-    if not 1 <= args.pages <= 10001:
-        p.error('Choose an accessible fixture size from 1 through 10,001.')
+    if not 1 <= args.pages <= sys.maxsize:
+        p.error('Page count must be positive and fit a Python collection size.')
     if args.verify_only:
         sys.path.insert(0, str(args.repo / 'tests/fixtures/crawl_benchmark'))
         from generator import node

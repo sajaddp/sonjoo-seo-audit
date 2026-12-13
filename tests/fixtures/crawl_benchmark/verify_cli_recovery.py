@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import time
 
-from generator import Fixture, MAX_PAGES, Site
+from generator import DEFAULT_SCALE_PAGES, Fixture, Site
 
 
 def open_journal(path):
@@ -51,7 +51,7 @@ def verify(binary, work, fixture, no_render):
         "[crawler]\nconcurrency = 10\nper_host_concurrency = 5\ndelay_ms = 0\nper_host_delay_ms = 0\n"
     )
     env = dict(os.environ, SONJOO_HOME=str(work / "home"))
-    command = [binary, "crawl", fixture.origin + "/", "--max-pages", str(MAX_PAGES)]
+    command = [binary, "crawl", fixture.origin + "/", "--max-pages", str(fixture.site.size)]
     if no_render:
         command.append("--no-render")
     journal = stop_after_checkpoint(command, work, env)
@@ -59,7 +59,7 @@ def verify(binary, work, fixture, no_render):
         captures = committed(db)
         completed = captures.keys()
         pending = {url for (url,) in db.execute("SELECT url FROM frontier")}
-    assert 500 <= len(completed) < MAX_PAGES and completed <= expected
+    assert 500 <= len(completed) < fixture.site.size and completed <= expected
     assert pending and completed.isdisjoint(pending)
 
     with fixture.lock:
@@ -73,7 +73,7 @@ def verify(binary, work, fixture, no_render):
     snapshot = json.loads(journal.with_suffix(".json").read_text())
     records = snapshot["pageRecords"]
     pages = snapshot["pages"]
-    assert len(records) == len(pages) == MAX_PAGES
+    assert len(records) == len(pages) == fixture.site.size
     assert {row["url"] for row in records if row["statusCode"] == 200} == expected
     assert {page["url"] for page in pages if page["status"] == 200} == expected
     with open_journal(journal) as db:
@@ -90,9 +90,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="path to a built Sonjoo CLI")
     parser.add_argument("--no-render", action="store_true", help="explicitly run the HTTP-only fixture")
+    parser.add_argument("--pages", type=int, default=DEFAULT_SCALE_PAGES)
     args = parser.parse_args()
+    if args.pages <= 500:
+        parser.error("recovery requires more than the 500-page checkpoint")
     binary = args.binary.resolve(strict=True)
-    with TemporaryDirectory(prefix="sonjoo-cli-recovery-") as directory, Fixture(Site("healthy", MAX_PAGES)) as fixture:
+    with TemporaryDirectory(prefix="sonjoo-cli-recovery-") as directory, Fixture(Site("healthy", args.pages)) as fixture:
         server = Thread(target=fixture.serve_forever)
         server.start()
         try:
