@@ -24,6 +24,106 @@ A run with more memory cannot establish capacity at 2 GiB.
 The benchmark report records measured workloads, the environment, raw
 samples, and reproduction commands. [Current benchmark results](benchmark-results/current.md)
 
+### Automatic and Custom validation
+
+On 2026-12-14 an independent reviewer exercised the Linux dashboard, API,
+memory sampler and shared admission policy. The initial build at `2edd8e1`
+accepted `2.4999999999999999` GiB after conversion to binary64. The reviewer
+retested the fix at `d5ed702c15134270a2b66c0fc33915f687d3a8d0`. Chromium
+blocked submission of this value, `24999999999999999e-16` and
+`0.024999999999999999e2`. Flat and nested API requests returned HTTP 400.
+The minimum, its exponent equivalents and 4.125 GiB produced the expected
+2,684,354,560 and 4,429,185,024 bytes. Automatic omitted the run limit.
+
+#### Reproduce the comparison
+
+Use Linux, Python 3 with `ijson==3.4.0.post0` and the stock loopback
+fixture. The verifier reads one small capture once, then starts fresh CLI
+processes with separate homes. The two Custom settings use the byte values
+produced by the dashboard. The independent dashboard checks cover the
+conversion into those settings. Run from the repository root.
+
+```sh
+unset SONJOO_PROCESS_MEMORY_BYTES
+cargo build --locked --bin sonjoo
+binary="${CARGO_TARGET_DIR:-target}/debug/sonjoo"
+fixtures=tests/fixtures/crawl_benchmark
+work="$(mktemp -d)"
+python3 "$fixtures/verify_phase_zero.py" --binary "$binary" --pages 64 \
+  --mode collection --work "$work/source"
+python3 "$fixtures/verify_memory_modes.py" --binary "$binary" \
+  --snapshot "$work"/source/.sonjoo/crawls/*.json --work "$work/modes"
+cargo test --locked --lib -- dashboard_memory_is_a_checked_per_run_maximum resource:: --test-threads=1
+cargo test --locked --test memory_pressure -- --test-threads=1
+./proofs/verify.sh
+```
+
+Check `modes/receipt.json` for the capture hash and per-mode metrics.
+The verifier checks SQLite integrity, foreign keys, the stored maximum,
+64 distinct fixture URLs, one result per rule and URL, the seeded title
+failure and every field of the direct analysis against the corresponding
+saved JSON.GZ projection. It separately compares the complete saved envelopes,
+including the inventory, link records, evidence and scores. Object keys are
+sorted. Array order is preserved. Only audit IDs, audit start and completion
+times, report timestamps and random 16-digit hexadecimal suffixes of
+`technical-404-page` probe URLs are excluded from cross-run comparisons.
+
+#### Results and limits
+
+Both 64-page captures passed all six configurations. Each produced 25,536
+findings across 399 rules, 254 link records and score 96.63869382022472.
+The older capture also matched the direct analysis at `48ae4e1` across all
+six runs. Each capture has its own origin and timing data. Compare hashes
+only within a capture.
+
+| Input SHA-256 | Normalized saved report SHA-256 |
+| --- | --- |
+| `71668d109ece43390284e5041c1ccaadb632b60a93f4ee3cfdc29aa6180f7ab8` | `1d515ffec0a04c4bd3403c71a4e824e5d017dcc8b4be760d3a4556ea5a306799` |
+| `7761830c6d4b7c9018f32f5de313eba3a4551c4069964373978adb27061f218b` | `f9564613be3543486f716d0796038a18baafa3a62158206d04cb418904dbc8ed` |
+
+The first capture ran with Rust 1.100.1, a debug CLI and four shared
+CPUs in a 16 GiB Linux cgroup. Wall time, CPU time and Linux `wait4`
+maximum RSS cover analysis and saving. Final disk includes input, outputs
+and SQLite after export. Other jobs overlapped. These are observations
+for correctness checks, unsuitable for ranking performance.
+
+| Per-run choice | Process ceiling | Wall s | CPU s | Pages/s | Max RSS MiB | Disk MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Automatic | Automatic | 24.14 | 21.45 | 2.65 | 87.77 | 30.40 |
+| Automatic | 2 GiB | 24.67 | 23.52 | 2.59 | 114.78 | 30.40 |
+| Automatic | 512 MiB | 23.74 | 18.48 | 2.70 | 122.82 | 30.40 |
+| 2.5 GiB | Automatic | 17.49 | 15.75 | 3.66 | 125.05 | 30.40 |
+| 4.25 GiB | Automatic | 19.01 | 17.60 | 3.37 | 125.25 | 30.40 |
+| 4.25 GiB | 512 MiB | 16.29 | 16.04 | 3.93 | 125.59 | 30.40 |
+
+The reviewer independently replayed five pages under five configurations.
+All 1,995 ordered findings and the provisional score of 79 matched.
+Separate live Chromium 156 checks with `verify_phase_zero.py` and
+`--mode render --pages 5` used Automatic and `--worker-budget-bytes 2684354560`.
+They verified 85 JS findings per run and exact equality of each
+direct and saved logical result. Live captures differ between runs.
+
+The reviewer also held an oversized reservation with a saved-page reader.
+To exercise this case, load an HTML comment containing
+`floor((process_limit - 256 MiB - 0.5 MiB) / 520)` repeated `<` characters
+through `crawl_store::load_value`. Keep it live while starting two stored
+five-page analyses with title and H1 checks, one Automatic and one at
+2.5 GiB. At shared limits of 512 MiB, 2 GiB and 4 GiB both jobs reported
+`resource-exhausted` at the finding spool. After dropping the reader,
+both audits completed alongside two concurrent saved-report readers.
+All four results matched the baseline categories. At 4 GiB the reported
+effective budgets were 4 GiB and 2.5 GiB. Peak RSS was 69,780 KiB. The
+parser estimate deliberately charges possible markup inside comments.
+
+A separate sampler harness redirected Linux statistics paths to fixtures.
+768 MiB and 8 GiB available yielded targets of 640 MiB and 7 GiB.
+A drop to 1 GiB available stopped new admissions while 6,010,437,632 bytes
+remained reserved. The 896 MiB target became effective after drain and work
+resumed. These readings were simulated. The replay matrix used the
+production CLI. A real low-memory host and an isolated cgroup peak for this
+revision remain unverified. Neither reservation counts nor RSS establish
+a physical memory guarantee or five-million-page capacity.
+
 ## Reproduce the workloads
 
 Run commands from the repository root. The default Rust smoke test checks

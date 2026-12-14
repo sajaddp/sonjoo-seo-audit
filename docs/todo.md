@@ -53,12 +53,12 @@ workload on the same production pipeline as larger budgets.
    checks `reserved ≤ effective ≤ limit` for representable ledger limits
    covering fixed costs. It checks the reference instance and generates
    production arithmetic. System measurements and policy need separate review.
-4. **Revalidate both modes independently.** Recheck the
-   [seven corrections](PHASE_0_AUDIT.md#implementation-follow-up), the
-   manual boundary and invalid inputs, pressure and recovery, simultaneous
-   audits and readers, and operation above 2 GiB. Compare evidence, scores
-   and complete saved and streamed output on identical observations.
-   Repeat the reference checks and independent review before final acceptance.
+4. **Independent validation.** The [Linux memory policy checks](CRAWL_BENCHMARK.md#automatic-and-custom-validation)
+   covered the manual boundary, pressure and recovery, simultaneous audits
+   and readers, operation above 2 GiB and report parity on identical inputs.
+   Repeat Automatic on a low-memory host and measure an isolated cgroup peak.
+   Recheck the [seven corrections](PHASE_0_AUDIT.md#implementation-follow-up)
+   and the reference configuration in the final independent architecture review.
 
 Treat a user maximum as an upper bound. Available resources can lower the
 admission target. Charge both the run and shared process ledger before
