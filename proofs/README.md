@@ -12,14 +12,12 @@ effective = max(used, target)
 The target can change during an execution. A lower target immediately
 restricts new admissions while existing owners retain their reservations.
 
-## Why keep the 2 GiB reference?
+## Memory policy and the 2 GiB reference
 
-Lean verification passed for the parameterized ledger and its 2 GiB
-instance. The [Phase 0 policy](../docs/todo.md#memory-policy)
-keeps 2 GiB as a reproducible resource target. To let users benefit from
-additional available RAM, the default is Automatic, with an
-optional Custom maximum on the Audit page starting at 2.5 GiB. That
-input minimum is a user interface policy, independent of the theorem.
+Lean verifies the parameterized ledger and its 2 GiB reference instance.
+The [memory policy](../docs/todo.md#memory-policy) defaults to Automatic,
+which can use additional available RAM. The Audit page accepts a Custom
+maximum starting at 2.5 GiB. This input minimum is independent of the theorem.
 
 Set `SONJOO_PROCESS_MEMORY_BYTES=2147483648` to reproduce the reference
 ceiling for all operations in one process. The generated arithmetic accepts
@@ -185,11 +183,11 @@ is a formal allocation bound. The generated
 operations do not establish that an estimate covers every allocation or that
 a caller releases a delivered value before requesting another.
 
-The ledger accounts for reservation bytes. Those are different from allocator
-capacity, process RSS, and cgroup charges such as the file cache. The allowances
-do not establish upper bounds for Tokio, SQLite, parsing, the allocator, browser
-messages retained outside a worker, or page-count-dependent data retained by
-collection, global rules, scoring, or reporting. Those components still require
-bounded implementations and validation. The memory boundary includes Sonjoo
-and its helpers for any rendering engine. External browser processes and their
-children are outside that boundary. Architectural acceptance remains open.
+The ledger measures reserved bytes. Allocator capacity, process RSS and
+cgroup charges such as file cache require independent measurement.
+The proof does not bound Tokio, SQLite, parser or allocator overhead,
+browser messages retained outside a worker, or the data retained during
+collection, global rule evaluation, scoring and reporting. The
+[isolated measurements](../docs/CRAWL_BENCHMARK.md#isolated-linux-measurements)
+cover Sonjoo and its helpers, including browser communication. External
+browser processes and their children run outside the measured group.

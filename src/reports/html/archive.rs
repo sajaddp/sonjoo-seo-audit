@@ -25,8 +25,8 @@ impl fmt::Display for ArchiveReadError {
 
 impl std::error::Error for ArchiveReadError {}
 
-/// A duplicate key or wrapped input delegates legacy normalization to the owned
-/// reader. No output has been written when such a layout is detected.
+/// Returns `false` without writing output for a wrapped report or repeated field.
+/// The caller normalizes the input on disk and retries with the normalized file.
 pub(crate) fn write(reader: impl Read, out: &mut impl Write) -> Result<bool> {
     let mut stage = Stage::new(&crate::resource::MemoryBudget::reader())?;
     stage.technical = Some(crate::reports::Deferred::new()?);
@@ -293,7 +293,6 @@ impl<'de> Visitor<'de> for Input<'_, '_> {
             }
             match (self.part, key.as_str()) {
                 (Part::Report, "result") => {
-                    // Legacy imports may already contain the outer audit envelope.
                     self.scan.fallback = true;
                     return Err(M::Error::custom("Wrapped HTML report"));
                 }

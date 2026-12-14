@@ -18,8 +18,8 @@ architecture remains a separate effort with its own acceptance criteria.
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
 
-Work through the phases in order, starting with Phase 0. Within each phase,
-follow the branch rows from top to bottom after checking their prerequisites.
+Follow the phases and branch rows in order. Check each branch's prerequisites,
+code scope and verification requirements before implementation.
 Issue numbers identify work items. The priority column records their priority
 in the backlog. Board statuses record progress through Backlog, Ready,
 In progress, In review, and Done.
@@ -29,9 +29,6 @@ In progress, In review, and Done.
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
 | 0 | `perf/large-audit-foundation` | Use one adaptive audit pipeline for explicit page budgets, durable recovery and complete reports. Verify its reservation arithmetic with Lean 4. | P1 | [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) |
-
-**Status.** The required validation checks passed. Final architectural
-acceptance is pending. Complete that decision before starting Phase 1.
 
 #### Memory policy
 
@@ -205,11 +202,6 @@ Start optional P4 work when there is a concrete user need.
 | Open development issues | 56 |
 | Proposed branches | 40 |
 | Independent release checks | 3 |
-
-**Where to start** Complete the architectural acceptance of Phase 0 ([#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)), then move to the first
-branch in Phase 1, `feat/evidence-validation`
-([#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47) and [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48)).
-Confirm each branch's code scope and verification before implementation.
 
 ## Release and distribution verification
 

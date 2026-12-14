@@ -324,7 +324,7 @@ impl CrawlJournal {
             self.db
                 .blob_open(rusqlite::MAIN_DB, "sitemap_discovery", "inventory", 1, true)?;
         let mut reader = flate2::read::GzDecoder::new(BufReader::new(blob));
-        // Old journals stored all occurrences in the compressed tuple.
+        // Restore inline occurrences before reading the indexed sitemap history.
         let (mut inventory, sources, urls): (SitemapResult, Vec<String>, Vec<String>) =
             charge.decode_as(&mut reader)?;
         for url in urls {

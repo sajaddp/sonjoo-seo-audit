@@ -97,7 +97,6 @@ jobs:
           components: ${{ env.CHECK_RUST == 'true' && 'rustfmt, clippy' || '' }}
       - uses: Swatinem/rust-cache@v2
         with:
-          # Retain the former Linux job's dependency cache key for all three jobs.
           shared-key: linux
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Check the project copies of the Sonjoo skill

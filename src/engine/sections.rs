@@ -1,4 +1,4 @@
-//! Ordered page lists used by CI gates and legacy custom extraction fields.
+//! Ordered page lists for CI gates and custom extraction fields.
 use anyhow::{anyhow, Result};
 use rusqlite::{params, Connection};
 use serde::{
