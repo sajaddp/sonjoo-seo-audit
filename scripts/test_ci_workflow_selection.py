@@ -36,6 +36,16 @@ class WorkflowRoutingTests(unittest.TestCase):
         self.assertEqual(classify({"docs/benchmark-results/tool.py"}, workflow_selection=True),
                          (ALL, "unmapped-path"))
 
+    def test_lean_follows_proof_and_memory_core_changes(self):
+        ordinary = {"ui/workbench/run.js", "src/rules/group2/schema.rs", "src/reports/mod.rs",
+                    "docs/PHASE_0_AUDIT.md", "README.md"}
+        self.assertNotIn("lean", classify(ordinary, workflow_selection=True)[0])
+        for path in ("proofs/AdaptiveMemory.lean", "proofs/verify.sh", "proofs/lean-toolchain",
+                     "src/resource.rs", "src/resource/arithmetic.rs"):
+            with self.subTest(path=path):
+                selected, _ = classify(ordinary | {path}, workflow_selection=True)
+                self.assertIn("lean", selected & DRAFT_JOBS)
+
     def test_roadmap_only_checks_markdown_without_masking_package_changes(self):
         roadmap = "docs/todo.md"
         self.assertEqual(classify({roadmap}, workflow_selection=True), ({"markdown"}, "changed-files"))

@@ -42,6 +42,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       markdown: ${{ steps.classify.outputs.markdown }}
+      lean: ${{ steps.classify.outputs.lean }}
       rust: ${{ steps.classify.outputs.rust }}
       browser: ${{ steps.classify.outputs.browser }}
       rules: ${{ steps.classify.outputs.rules }}
@@ -326,6 +327,7 @@ jobs:
   lean:
     name: Lean memory proof
     needs: changes
+    if: needs.changes.outputs.lean == 'true'
     uses: ./.github/workflows/lean-proof.yml
 
   required:
@@ -359,11 +361,9 @@ jobs:
           if needs["changes"]["result"] != "success":
               raise SystemExit("Change classification did not pass.")
 
-          if needs["lean"]["result"] != "success":
-              raise SystemExit("The Lean memory proof did not pass.")
-
           selected = needs["changes"]["outputs"]
           jobs = {
+              "lean": ("lean",),
               "rust": ("rust", "examples", "mcp"),
               "browser": ("browser",),
               "rules": ("rules",),
