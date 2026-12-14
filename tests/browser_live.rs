@@ -78,7 +78,12 @@ fn configured_rendering_blocks_resources_and_checks_readiness() {
     let [page] = collected.pages.as_slice() else {
         panic!("one page should be collected");
     };
-    let rendered = page.rendered_html.as_deref().unwrap();
+    let rendered = page.rendered_html.as_deref().unwrap_or_else(|| {
+        panic!(
+            "Expected a complete render, got {:?}",
+            page.render_diagnostics
+        )
+    });
     assert!(rendered.contains("Asynchronous content received"));
     assert!(rendered.contains("data-ready=\"true\""));
     assert!(rendered.contains("data-settled=\"true\""));
@@ -145,7 +150,8 @@ fn configured_rendering_blocks_resources_and_checks_readiness() {
     let diagnostics = page.render_diagnostics.as_ref().unwrap();
     assert_eq!(diagnostics["captureState"], "timeout");
     let error = diagnostics["renderError"].as_str().unwrap();
-    assert!(error.contains("readiness selector"), "{error}");
+    assert!(error.contains("readiness selector"), "{diagnostics}");
+    assert_eq!(diagnostics["timeoutPhase"], "readiness");
     assert_eq!(diagnostics["blockedRequestCount"], 1);
 }
 
@@ -184,7 +190,8 @@ fn crawl_deadline_bounds_in_flight_render_readiness() {
     let diagnostics = page.render_diagnostics.as_ref().unwrap();
     assert_eq!(diagnostics["captureState"], "timeout");
     let error = diagnostics["renderError"].as_str().unwrap();
-    assert!(error.contains("readiness selector"), "{error}");
+    assert!(error.contains("readiness selector"), "{diagnostics}");
+    assert_eq!(diagnostics["timeoutPhase"], "readiness");
 }
 #[test]
 #[ignore = "requires a Chromium executable"]

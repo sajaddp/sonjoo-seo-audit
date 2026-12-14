@@ -204,25 +204,95 @@ examples. These are regression checks on the Rust implementation.
 
 #### CPU contention
 
-On Linux, pin the test process and its descendants to one logical CPU and
-run three, then six busy loops on that same CPU. In both trials the
-10,000-page extraction test failed on a regex observation with status
-`failed` and message `Extraction exceeded the time limit.` The per-rule
-50 ms and per-page 150 ms deadlines use elapsed time, including time
-waiting for CPU. An empty value list on a failed observation must retain
-that status. It cannot establish that the page lacks the value.
+The extraction limits are 50 ms per rule and 150 ms per page, including
+time waiting for CPU. The engine compiles the JavaScript extraction
+function once per runtime. Each call receives the current subject and
+uses the earlier of the rule and page deadlines. An expired evaluation
+returns `failed` with an empty value list. It contributes no partial
+values or output charge. Treat `missing` as evidence only after a
+completed evaluation. Recheck failed measurements with CPU available.
 
-In both trials the 1,500 ms missing-selector capture returned
-`captureState=timeout` and the general render-budget error. The test
-requires the selector-specific diagnostic and failed. No rendered HTML
-or CWV measurement was returned. All eight extraction tests and all 11
-live browser tests passed serially without the artificial load. Both
-timing-sensitive assertions and the production deadlines remain in force.
-During the reservation review a serial suite run on the shared worker
-also reported `XPath evaluation interrupted` at index 4,716. The same
-10,000-page test passed on rerun with unchanged deadlines. The first
-failure was not isolated to a specific cause. Reproducibility under
-CPU contention remains open.
+The rendering deadline starts before the CDP connection. For timed-out
+captures, `renderDiagnostics.timeoutPhase` identifies the stage reached
+(`connection`, `context`, `setup`, `navigation`, `readiness`, `settling`
+or `collection`). A timeout before the selector check provides no evidence
+about the selector. The 1,500 ms missing-selector test requires the
+readiness phase, the selector diagnostic, one blocked image and no
+rendered HTML or CWV. An earlier timeout still fails that test.
+
+**Reproduction on Linux.** Run the strict checks serially with an installed
+browser and no competing build. Use a separate stress run to distinguish
+a missed deadline from incorrect extracted values. Set `SONJOO_CHROMIUM`
+to the executable. Pick CPUs allowed by the host. This Bash example
+starts three competitors on CPU 0. Repeat with zero and six competitors
+and retain both exit codes for every run.
+
+```bash
+cargo test --locked --lib --test browser_live --no-run
+(
+  jobs_to_stop=()
+  trap 'for pid in "${jobs_to_stop[@]}"; do kill "$pid" 2>/dev/null || true; done; wait' EXIT
+  for ((i=0; i<3; i++)); do
+    taskset -c 0 sh -c 'while :; do :; done' &
+    jobs_to_stop+=("$!")
+  done
+  extract=0
+  render=0
+  taskset -c 0 cargo test --locked --lib \
+    custom::extraction::tests::prepared_extraction_rules_cover_ten_thousand_pages \
+    -- --exact --test-threads=1 || extract=$?
+  taskset -c 0 cargo test --locked --test browser_live \
+    configured_rendering_blocks_resources_and_checks_readiness \
+    -- --exact --ignored --test-threads=1 || render=$?
+  printf 'extraction=%d render=%d\n' "$extract" "$render"
+  exit "$((extract != 0 || render != 0))"
+)
+```
+
+**Observed limits.** On a shared Linux worker with a four-CPU quota,
+Rust 1.100.1 debug tests and Chromium 156, the same-CPU stress runs at
+`67c9a22` failed both checks with three and six competitors. Timed traces
+showed the browser could still be attaching the page at expiry. With
+six competitors only 140 ms of the 1,500 ms remained at attachment
+in one run. A regex evaluation took 80.6 ms of elapsed time.
+
+The following probes ran the updated test executables directly while
+other regression tests ran on the worker. CPU affinity applies to the
+test and its children. The extraction column shows the first failed
+rule in the 10,000-page check. The render column shows where the
+missing-selector check stopped. Different runs can expire at different
+stages. Even with zero extra loops the shared worker can be busy.
+
+| Test CPUs | Busy-loop CPUs | Loops | Extraction | Render |
+| --- | --- | ---: | --- | --- |
+| 0 | — | 0 | Failed CSS | Failed setup |
+| 0 | 0 | 3 | Failed XPath | Failed setup |
+| 0 | 0 | 6 | Failed XPath | Failed connection |
+| 0–1 | 2–3 | 3 | Passed | Passed |
+| 0–1 | 2–3 | 6 | Passed | Failed navigation |
+| 0–2 | 3 | 3 | Failed regex | Failed setup |
+| 0–2 | 3 | 6 | Failed regex | Passed |
+
+For an end-to-end check, replay the 64 recorded pages with
+`analyze --latest --no-save --categories js --json --fail-under 0`.
+Use three original-source extractions for the same heading, CSS
+`main h1`, XPath `//h1` and regex `<h1>([^<]+)</h1>` group 1.
+Check the full URL set and compare each value against the fixture HTML.
+On the original pages, all 192 values matched with zero or six competitors
+on CPU 0. Adding 220 list items inside each main element also gave 192
+matches with zero, three and six competitors.
+
+In a heavier variant, insert 1,200 copies of `<li data-color="blue">Item</li>`
+inside a list before `</main>` on every fourth original page starting
+with the first. All 192 values matched without competing loops. With
+six loops sharing CPU 0, 181 matched exactly and 11 expired (nine XPath,
+one CSS and one regex). All 11 were explicit failures with empty values.
+On eight pages regex still matched after XPath expired. The final page
+had all three matches. Moving the six loops to CPUs 2–3 with Sonjoo on
+0–1 gave 192 matches. With the loops on CPU 3 and Sonjoo on 0–2, 191
+matched and one XPath expired. These single observations cannot establish
+a minimum CPU count. Keep the strict checks and report overload failures
+separately. No retry or timeout extension is used.
 
 ### Isolated Linux measurements
 

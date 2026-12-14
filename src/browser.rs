@@ -161,6 +161,18 @@ fn describe_failure(diagnostics: &mut Value, error: &anyhow::Error) {
     diagnostics["renderError"] = json!(message);
 }
 
+fn capture_failure(error: anyhow::Error, mut diagnostics: Value, phase: &str) -> anyhow::Error {
+    describe_failure(&mut diagnostics, &error);
+    if diagnostics["captureState"] == "timeout" {
+        diagnostics["timeoutPhase"] = json!(phase);
+    }
+    CaptureError {
+        source: error,
+        diagnostics,
+    }
+    .into()
+}
+
 pub(crate) fn failure_diagnostics(error: anyhow::Error) -> Value {
     match error.downcast::<CaptureError>() {
         Ok(error) => error.diagnostics,
@@ -1570,7 +1582,8 @@ fn capture(
         Some(fetcher),
         cancel,
         crawl_deadline.map_or(deadline, |crawl| crawl.min(deadline)),
-    )?;
+    )
+    .map_err(|error| capture_failure(error, json!({}), "connection"))?;
     c.private_origin = Some(validate_url(url)?);
     c.blocked_resource_types = &profile.block_resources;
     let modified = if let Some(evidence) = profile.evidence(options.timeout_ms) {
@@ -1589,15 +1602,20 @@ fn capture(
             .clone()
             .unwrap_or_else(|| DEFAULT_UA.into())
     };
-    let context = c.call(
-        "Target.createBrowserContext",
-        json!({"disposeOnDetach":true}),
-        None,
-    )?;
+    let context = c
+        .call(
+            "Target.createBrowserContext",
+            json!({"disposeOnDetach":true}),
+            None,
+        )
+        .map_err(|error| capture_failure(error, std::mem::take(&mut c.diagnostics), "context"))?;
     let context = context["browserContextId"]
         .as_str()
         .ok_or_else(|| anyhow!("Chromium returned no browser context"))?
         .to_string();
+    // A cold browser can exhaust the capture deadline before navigation.
+    // Only report a selector timeout when we actually attempted the check.
+    let mut phase = "setup";
     let result = (|| {
         c.attach_page(&context)?;
         c.page("Page.enable", json!({}))?;
@@ -1655,6 +1673,7 @@ fn capture(
             c.page("CSS.startRuleUsageTracking", json!({}))?;
         }
         c.loaded = false;
+        phase = "navigation";
         let navigation = Instant::now();
         let capture_deadline = c.deadline;
         if modified {
@@ -1678,6 +1697,7 @@ fn capture(
         c.deadline = capture_deadline;
         let response_time_ms = navigation.elapsed().as_millis() as f64;
         if let Some(selector) = &profile.ready_selector {
+            phase = "readiness";
             let selector = serde_json::to_string(selector)?;
             let wait = format!(
                 "(() => {{ const selector = {selector}; if (document.querySelector(selector)) return true; return new Promise(resolve => {{ const timer = setInterval(() => {{ if (document.querySelector(selector)) {{ clearInterval(timer); resolve(true); }} }}, 100); }}); }})()"
@@ -1685,12 +1705,13 @@ fn capture(
             match c.eval(&wait, true) {
                 Ok(Value::Bool(true)) => c.diagnostics["readinessObserved"] = json!(true),
                 Ok(_) => bail!("Chromium could not verify the readiness selector"),
-                Err(_) if Instant::now() >= c.deadline => {
+                Err(error) if error.to_string().starts_with("timeout:") => {
                     bail!("timeout: Chromium did not match the readiness selector within the capture budget");
                 }
                 Err(error) => return Err(error),
             }
         }
+        phase = "settling";
         if let Some(ms) = profile.settle_ms {
             c.wait(ms)?;
         } else {
@@ -1702,6 +1723,7 @@ fn capture(
                 }
             }
         }
+        phase = "collection";
         let mut snapshot = c.eval(
             "({
                 html: (document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '')
@@ -1892,7 +1914,7 @@ fn capture(
         json!({"browserContextId":context}),
         None,
     );
-    let mut diagnostics = std::mem::take(&mut c.diagnostics);
+    let diagnostics = std::mem::take(&mut c.diagnostics);
     drop(c);
     // disposeOnDetach also applies to the dropped socket if admission failed.
     memory.check()?;
@@ -1912,14 +1934,7 @@ fn capture(
         }
     }
     memory.check()?;
-    result.map_err(|error| {
-        describe_failure(&mut diagnostics, &error);
-        CaptureError {
-            source: error,
-            diagnostics,
-        }
-        .into()
-    })
+    result.map_err(|error| capture_failure(error, diagnostics, phase))
 }
 fn synthetic_interaction(c: &mut Cdp<'_>) -> Result<()> {
     let point=c.eval(r#"(() => { document.addEventListener('click',event=>event.preventDefault(),true);document.addEventListener('submit',event=>event.preventDefault(),true);window.scrollBy(0,600);const target=document.querySelector('a[href],button,[role="button"],input:not([type="hidden"]),select,textarea');if(!target)return null;target.scrollIntoView({block:'center'});const box=target.getBoundingClientRect();return {x:box.x+box.width/2,y:box.y+box.height/2};})()"#,false)?;
@@ -2197,7 +2212,12 @@ mod tests {
             cancel,
             false,
         );
-        assert!(capture.is_err_and(|error| error.to_string().starts_with("timeout:")));
+        let error = capture.unwrap_err();
+        assert!(error.to_string().starts_with("timeout:"));
+        let diagnostics = failure_diagnostics(error);
+        assert_eq!(diagnostics["captureState"], "timeout");
+        assert_eq!(diagnostics["timeoutPhase"], "connection");
+        assert!(diagnostics.get("readinessObserved").is_none());
     }
 
     #[test]
