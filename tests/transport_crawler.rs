@@ -2458,6 +2458,15 @@ fn journal_resume_preserves_retry_priority_and_does_not_restart_the_allowance() 
         engine::collect_journal_snapshot(&options, &settings, Arc::default(), &journal, |_| {})
             .unwrap();
     assert_eq!(run.collected.failures, 1);
+    let limited = &run.collected.crawl_report["rateLimitedHosts"];
+    assert_eq!(limited[0]["pages"], 1);
+    assert_eq!(limited[0]["lastRetryAfterS"], 0);
+    drop(journal);
+    let journal = CrawlJournal::resume(Some(dir.path()), &id).unwrap();
+    let replay =
+        engine::collect_journal_snapshot(&options, &settings, Arc::default(), &journal, |_| {})
+            .unwrap();
+    assert_eq!(&replay.collected.crawl_report["rateLimitedHosts"], limited);
     assert_eq!(site.count("/"), 2); // Initial redirect pin and one committed fetch.
     assert_eq!(site.count("/busy"), 4);
     assert_eq!(site.count("/later"), 0);

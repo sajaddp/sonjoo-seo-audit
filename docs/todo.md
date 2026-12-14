@@ -57,12 +57,10 @@ workload on the same production pipeline as larger budgets.
    covered the manual boundary, pressure and recovery, simultaneous audits
    and readers, operation above 2 GiB and report parity on identical inputs.
    Repeat Automatic on a low-memory host and measure an isolated cgroup peak.
-5. **Architecture review — NO-GO.** The [independent review](PHASE_0_AUDIT.md)
-   found three recovery failures and a gap in JSON-LD admission. Restore
-   host failure state, transfer sitemap reservations on restart, prevent
-   stale entry errors from blocking fresh audits and charge ProductGroup
-   offers before expansion. Verify live sitemap allocation and gap handling.
-   Repeat the reference checks and independent review on the corrected revision.
+5. **Architecture review — pending reassessment.** The [four corrections](PHASE_0_AUDIT.md#corrections-awaiting-independent-review)
+   address the recovery and JSON-LD failures. Repeat the reference checks
+   and independent review, including live sitemap allocation and gap handling.
+   The previous NO-GO stands until independent acceptance.
 
 Treat a user maximum as an upper bound. Available resources can lower the
 admission target. Charge both the run and shared process ledger before

@@ -24,7 +24,11 @@ pub(crate) const RETRY_SCHEMA: &str = "
         url TEXT NOT NULL UNIQUE, attempts INTEGER NOT NULL CHECK(attempts > 0),
         until_ms INTEGER NOT NULL, backoffs INTEGER NOT NULL, delay_ms INTEGER NOT NULL,
         retry_after INTEGER
-    );";
+    );
+    CREATE TABLE IF NOT EXISTS crawl_host_pacing (
+        host TEXT PRIMARY KEY, backoffs INTEGER NOT NULL, delay_ms INTEGER NOT NULL,
+        retry_after INTEGER
+    ) WITHOUT ROWID;";
 
 const STAGE_SUFFIX: &str = ".tmp";
 const STAGE_RANDOM_LEN: usize = 6;
@@ -604,10 +608,15 @@ impl CrawlJournal {
         url: &str,
         record: &Value,
         page: Option<&Value>,
-        position: i64,
+        position: Option<i64>,
+        save_pacing: impl FnOnce(&Connection) -> Result<()>,
     ) -> Result<()> {
         self.finish_and_enqueue(url, record, page, |transaction| {
-            Self::insert_ready(transaction, position)
+            save_pacing(transaction)?;
+            if let Some(position) = position {
+                Self::insert_ready(transaction, position)?;
+            }
+            Ok(())
         })
     }
 
@@ -832,7 +841,7 @@ mod tests {
         let page = json!({"url": root, "html": "<p>Recovered page</p>"});
 
         assert!(journal
-            .finish_url_from_ready(root, &record, Some(&page), 30)
+            .finish_url_from_ready(root, &record, Some(&page), Some(30), |_| Ok(()))
             .is_err());
         assert!(journal
             .find_first_page(&MemoryBudget::reader(), |_| true)
@@ -874,7 +883,7 @@ mod tests {
             )
             .unwrap();
         journal
-            .finish_url_from_ready(root, &record, Some(&page), 30)
+            .finish_url_from_ready(root, &record, Some(&page), Some(30), |_| Ok(()))
             .unwrap();
         let id = journal.id().to_owned();
         drop(journal);

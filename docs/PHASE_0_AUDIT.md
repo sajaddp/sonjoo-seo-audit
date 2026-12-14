@@ -18,6 +18,33 @@ repeated the failures and ran the regression checks below. The review
 commit adds evidence and a [loopback reproducer](../tests/fixtures/crawl_benchmark/verify_recovery_edges.py).
 All source references and results apply to the pinned candidate.
 
+## Corrections awaiting independent review
+
+The following implementation checks cover the fixes after `990a81a`.
+The independent verdict applies to the pinned candidate.
+Repeat the [recovery checks](#reproduce-the-review) and the ProductGroup
+probe on the corrected build before reconsidering acceptance.
+
+| Finding | Correction | Observed on the corrected debug CLI |
+| --- | --- | --- |
+| A | Replay terminal records through the live host failure logic in commit order. Commit host pacing changes with retries and completed outcomes. | Both runs measured 11 pages with five unfetched, one abandoned host and limited coverage. Restarts immediately before and at the threshold also matched, including a success between failure streaks. |
+| B | Keep the decoded inventory lease while remeasuring its current contents. Charge only growth beyond the admitted size. | All 12 pages and the report completed at 512 MiB after interruption at four commits. |
+| C | Retire the locked work item on terminal entry validation failure. Keep the checkpoint on interrupted collection and read errors. | Exit codes 2, 0, 0, 0 with cumulative entry GETs 2, 4, 6, 8. |
+| D | Share the Product and ProductGroup type list between admission and validation. | At 512 MiB, 1, 32 and 128 ProductGroup occurrences preserved 3,072, 98,304 and 393,216 issues respectively. Both types were refused at JSON-LD evidence admission for 256 occurrences. |
+
+For A and B the interrupted and uninterrupted runs agreed on coverage,
+JS findings, exact score, reliability and Link Score. No committed document
+was fetched again. Both direct and saved JSON.GZ payloads matched within
+each run. The separate 128-page HTTP and five-page rendered restart checks
+also passed. The library, transport, Group 2, JSON-LD and memory pressure
+suites passed 491 distinct tests. Five opt-in library tests were skipped.
+Formatting, Clippy and the pinned Lean checks passed.
+
+The probe in D measured a Sonjoo peak RSS of 53,756 KiB for 256
+ProductGroup occurrences. The live sitemap buffer and nested-index gap
+risk identified in B still needs independent review. These measurements
+do not establish a process memory guarantee.
+
 ## Blocking findings and exit criteria
 
 ### A. A restart resets the host failure limit

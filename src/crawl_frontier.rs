@@ -252,6 +252,7 @@ impl<'a> CrawlQueue<'a> {
         wait: u64,
         state: &HostState,
     ) -> Result<()> {
+        let tx = self.db.unchecked_transaction()?;
         self.save_retry(&Retry {
             url: url.to_owned(),
             attempts: attempt,
@@ -262,7 +263,25 @@ impl<'a> CrawlQueue<'a> {
             delay_ms: state.extra_delay_ms,
             retry_after: state.last_retry_after_s,
         })?;
+        Self::save_pacing(&tx, &host(url), state)?;
+        tx.commit()?;
         self.push_front(url, depth)
+    }
+
+    // Retry rows disappear on completion. Retain the last host-wide pacing
+    // values independently, including a success that reset the backoff count.
+    fn save_pacing(db: &Connection, key: &str, state: &HostState) -> Result<()> {
+        db.prepare_cached(
+            "INSERT OR REPLACE INTO crawl_host_pacing(host,backoffs,delay_ms,retry_after)
+             VALUES (?1,?2,?3,?4)",
+        )?
+        .execute(params![
+            key,
+            state.consecutive_backoffs,
+            state.extra_delay_ms,
+            state.last_retry_after_s
+        ])?;
+        Ok(())
     }
 
     fn save_retry(&self, retry: &Retry) -> Result<()> {
@@ -373,6 +392,16 @@ impl<'a> CrawlQueue<'a> {
         order: &mut Vec<String>,
         pacing: &mut super::Pacing,
     ) -> Result<()> {
+        fn restore(state: &mut HostState, row: &rusqlite::Row<'_>, start: usize) -> Result<()> {
+            state.consecutive_backoffs = row.get(start)?;
+            state.extra_delay_ms = row.get(start + 1)?;
+            state.last_retry_after_s = row.get(start + 2)?;
+            anyhow::ensure!(
+                state.extra_delay_ms <= MAX_BACKOFF_MS && state.consecutive_backoffs < usize::MAX,
+                "Invalid saved retry pacing"
+            );
+            Ok(())
+        }
         let mut statement = self.db.prepare(
             "SELECT url,until_ms,backoffs,delay_ms,retry_after FROM crawl_retries ORDER BY rowid",
         )?;
@@ -392,13 +421,19 @@ impl<'a> CrawlQueue<'a> {
                 order.push(key);
                 HostState::default()
             });
-            state.consecutive_backoffs = row.get(2)?;
-            state.extra_delay_ms = row.get(3)?;
-            state.last_retry_after_s = row.get(4)?;
-            anyhow::ensure!(
-                state.extra_delay_ms <= MAX_BACKOFF_MS && state.consecutive_backoffs < usize::MAX,
-                "Invalid saved retry pacing"
-            );
+            restore(state, row, 2)?;
+        }
+        // Pending retry rows also carry pacing for older journals and snapshots.
+        // A later committed outcome takes precedence over that older state.
+        let mut stmt = self
+            .db
+            .prepare("SELECT host,backoffs,delay_ms,retry_after FROM crawl_host_pacing")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let state = hosts
+                .get_mut(row.get_ref(0)?.as_str()?)
+                .ok_or_else(|| anyhow::anyhow!("Unknown saved pacing host"))?;
+            restore(state, row, 1)?;
         }
         Ok(())
     }
@@ -416,10 +451,16 @@ impl<'a> CrawlQueue<'a> {
         journal: &CrawlJournal,
         url: &str,
         record: &Value,
-        page: &Value,
-        mark: i64,
+        capture: Option<(&Value, i64)>,
+        pacing_update: Option<(&str, &HostState)>,
     ) -> Result<()> {
-        journal.finish_url_from_ready(url, record, Some(page), mark)
+        let (page, mark) = capture.unzip();
+        journal.finish_url_from_ready(url, record, page, mark, |tx| {
+            if let Some((key, state)) = pacing_update {
+                Self::save_pacing(tx, key, state)?;
+            }
+            Ok(())
+        })
     }
 }
 

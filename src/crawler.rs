@@ -537,6 +537,26 @@ struct HostState {
     rate_limited_pages: usize,
     last_retry_after_s: Option<u64>,
 }
+impl HostState {
+    // Apply the same terminal outcome to live and replayed requests.
+    fn observe(&mut self, record: &Value) {
+        if record["redirectPolicyBlocked"] == true {
+            return;
+        }
+        let limited = record["rateLimited"] == true;
+        if limited
+            || record["error"].is_string()
+            || record["statusCode"].as_u64().is_some_and(|s| s >= 500)
+        {
+            self.rate_limited_pages += usize::from(limited);
+            self.consecutive_failures += 1;
+            self.abandoned = self.consecutive_failures >= HOST_FAILURE_LIMIT;
+        } else {
+            self.consecutive_failures = 0;
+            self.consecutive_backoffs = 0;
+        }
+    }
+}
 struct Pacing {
     next_global: Instant,
     next_host: HashMap<String, Instant>,
@@ -1386,10 +1406,20 @@ fn crawl_internal(
     let mut pages = vec![];
     let mut measured_discovery = (discover_sitemaps || discover_javascript || max_depth.is_some())
         .then(MeasuredDiscovery::default);
+    let mut hosts = HashMap::new();
+    let mut host_order = vec![];
     let mut restore_record = |record: Value| {
         let url = record["url"]
             .as_str()
             .ok_or_else(|| anyhow!("Stored crawl record has no URL"))?;
+        let key = host(url);
+        hosts
+            .entry(key.clone())
+            .or_insert_with(|| {
+                host_order.push(key);
+                HostState::default()
+            })
+            .observe(&record);
         if materialize && record["rateLimited"] == true {
             report["rateLimitedPages"]
                 .as_array_mut()
@@ -1503,12 +1533,10 @@ fn crawl_internal(
         index.source(&entry, "entry")?;
     }
     let previous_sitemap_urls = sitemap::Rows::new()?;
-    let mut saved_sitemap_charge = crate::resource::OwnedDocument::new(admission.clone());
+    let mut retained = crate::resource::OwnedDocument::new(admission.clone());
     let mut early_sitemap = if discover_sitemaps {
         journal
-            .map(|j| {
-                j.sitemap_discovery(&filter, &previous_sitemap_urls, &mut saved_sitemap_charge)
-            })
+            .map(|j| j.sitemap_discovery(&filter, &previous_sitemap_urls, &mut retained))
             .transpose()?
             .flatten()
     } else {
@@ -1518,6 +1546,7 @@ fn crawl_internal(
         if let Some(rows) = early_sitemap.take().and_then(|inv| inv.rows) {
             rows.visit(|url| previous_sitemap_urls.remember(&filter.normalize_url(url), url))?;
         }
+        retained = retained.sibling();
     }
     let mut replay_discovery = |context: &Context| -> Result<usize> {
         if list {
@@ -1662,8 +1691,6 @@ fn crawl_internal(
         last_global: None,
         last_host: HashMap::new(),
     };
-    let mut hosts = HashMap::new();
-    let mut host_order = vec![];
     if journal.is_none() {
         if let Some(snapshot) = &options.resume {
             queue.restore_retries(snapshot, options.max_retry_after_ms)?;
@@ -1992,10 +2019,6 @@ fn crawl_internal(
                                 break;
                             }
                             let denied = error.is::<crate::context::CrawlRedirectDenied>();
-                            if !denied {
-                                state.consecutive_failures += 1;
-                                state.abandoned = state.consecutive_failures >= HOST_FAILURE_LIMIT;
-                            }
                             let mut record = json!({"url":url,"error":error.to_string(),"rateLimited":false,"statusCode":0,"depth":index.depth(&url)?});
                             if denied {
                                 record["redirectPolicyBlocked"] = json!(true);
@@ -2006,6 +2029,7 @@ fn crawl_internal(
                                 record["redirectLoop"] = json!(true);
                                 record["redirectChain"] = json!(loop_error.0);
                             }
+                            state.observe(&record);
                             if let Some(journal) = journal {
                                 journal.finish_url(&url, &record, None, std::iter::empty())?;
                             } else {
@@ -2060,9 +2084,6 @@ fn crawl_internal(
                                     );
                                     continue;
                                 }
-                                state.rate_limited_pages += 1;
-                                state.consecutive_failures += 1;
-                                state.abandoned = state.consecutive_failures >= HOST_FAILURE_LIMIT;
                                 if materialize {
                                     report["rateLimitedPages"]
                                         .as_array_mut()
@@ -2070,6 +2091,7 @@ fn crawl_internal(
                                         .push(json!(url));
                                 }
                                 let error = json!({"url":url,"error":format!("rate-limited (HTTP {}) after 3 retries",page.status),"rateLimited":true,"statusCode":page.status,"depth":index.depth(&url)?});
+                                state.observe(&error);
                                 if url == entry && !list {
                                     fatal = Some(anyhow!(
                                         "rate-limited: {}",
@@ -2082,20 +2104,19 @@ fn crawl_internal(
                                     break;
                                 }
                                 if let Some(journal) = journal {
-                                    journal.finish_url(&url, &error, None, std::iter::empty())?;
+                                    queue.finish_in_journal(
+                                        journal,
+                                        &url,
+                                        &error,
+                                        None,
+                                        Some((&h, state)),
+                                    )?;
                                 } else {
                                     queue.finish_retry(&url)?;
                                 }
 
                                 index.append(&error)?;
                                 continue;
-                            }
-                            if page.status >= 500 {
-                                state.consecutive_failures += 1;
-                                state.abandoned = state.consecutive_failures >= HOST_FAILURE_LIMIT;
-                            } else {
-                                state.consecutive_failures = 0;
-                                state.consecutive_backoffs = 0;
                             }
                             if !list && url == entry && (200..300).contains(&page.status) {
                                 if page.url.origin() != effective_start.origin() {
@@ -2166,6 +2187,10 @@ fn crawl_internal(
                             let depth = index.depth(&url)?;
                             let record =
                                 json!({"url":url,"statusCode":context.status,"depth":depth});
+                            let backoffs = state.consecutive_backoffs;
+                            state.observe(&record);
+                            let pacing_update = (backoffs != state.consecutive_backoffs)
+                                .then_some((h.as_str(), &*state));
                             let previously_queued = queue.mark_tail();
                             if !list && !cancel.load(Ordering::Relaxed) {
                                 let mut discovery = Discovery {
@@ -2222,8 +2247,8 @@ fn crawl_internal(
                                         journal,
                                         &url,
                                         &record,
-                                        &saved,
-                                        previously_queued,
+                                        Some((&saved, previously_queued)),
+                                        pacing_update,
                                     )?;
                                 } else {
                                     queue.finish_retry(&url)?;
@@ -2236,8 +2261,8 @@ fn crawl_internal(
                                         journal,
                                         &url,
                                         &record,
-                                        &page,
-                                        previously_queued,
+                                        Some((&page, previously_queued)),
+                                        pacing_update,
                                     )?;
                                 } else {
                                     queue.finish_retry(&url)?;
@@ -2333,9 +2358,7 @@ fn crawl_internal(
     if options.collect_sitemap || discover_sitemaps {
         sitemap::note_robots_status(&mut inventory, robots_resource.status);
     }
-    let mut retained = crate::resource::OwnedDocument::new(admission.clone());
-    serde_json::to_writer(&mut retained, &inventory)?;
-    drop(saved_sitemap_charge);
+    retained.remeasure(&inventory)?;
     if materialize {
         inventory.materialize(&mut retained)?;
     }

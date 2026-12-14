@@ -258,6 +258,13 @@ impl OwnedDocument {
             lease: None,
         }
     }
+    /// Recount the same document after in-place changes. Keep its lease live
+    /// throughout and grow it only if the new estimate exceeds admission.
+    pub(crate) fn remeasure(&mut self, document: &impl serde::Serialize) -> anyhow::Result<()> {
+        self.cost = JsonCost::default();
+        serde_json::to_writer(self, document)?;
+        Ok(())
+    }
     pub(crate) fn sibling(&self) -> Self {
         Self::new(self.budget.clone())
     }

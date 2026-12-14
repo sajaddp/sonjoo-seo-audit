@@ -598,7 +598,7 @@ pub fn audit_for_store(
     mut progress: impl FnMut(Value),
     destination: Option<(&std::path::Path, &str)>,
 ) -> Result<SpooledAudit> {
-    let journal = if let Some((database, scope)) = destination.filter(|_| opts.crawl) {
+    let mut journal = if let Some((database, scope)) = destination.filter(|_| opts.crawl) {
         opts.validate()?;
         crate::config::assert_runnable_config(config, None, &opts.categories)?;
         aborted(&cancel)?;
@@ -608,13 +608,7 @@ pub fn audit_for_store(
     } else {
         None
     };
-    let collected = collect_audit(
-        opts,
-        config,
-        cancel.clone(),
-        &mut progress,
-        journal.as_ref(),
-    )?;
+    let collected = collect_audit(opts, config, cancel.clone(), &mut progress, &mut journal)?;
     let mut report = analyze_contexts_with_rows(opts, config, collected, cancel, progress, true)?;
     report.checkpoint = journal.map(|j| std::sync::Mutex::new(Some(j)));
     Ok(report)
@@ -627,7 +621,7 @@ pub fn collect_spooled_audit(
     cancel: Arc<AtomicBool>,
     progress: impl FnMut(Value),
 ) -> Result<SpoolCollected> {
-    collect_spooled(opts, config, cancel, progress, None)
+    collect_spooled(opts, config, cancel, progress, &mut None)
 }
 
 fn collect_spooled(
@@ -635,7 +629,7 @@ fn collect_spooled(
     config: &Value,
     cancel: Arc<AtomicBool>,
     progress: impl FnMut(Value),
-    journal: Option<&CrawlJournal>,
+    journal: &mut Option<CrawlJournal>,
 ) -> Result<SpoolCollected> {
     anyhow::ensure!(opts.crawl, "A spooled collection requires crawl mode");
     let mut pages = PageSpool::new()?;
@@ -643,7 +637,7 @@ fn collect_spooled(
         opts,
         config,
         cancel,
-        CollectionMode::Spool(&mut pages, journal),
+        CollectionMode::Spool(&mut pages, journal.as_ref()),
         progress,
     )?;
     if opts.seed_urls.is_empty() {
@@ -651,7 +645,16 @@ fn collect_spooled(
             crate::url_filter::UrlFilter::normalize_with_options(&opts.url, &pages.filters);
         for index in 0..pages.len() {
             if pages.url(index)? == target {
-                validate_entry(&pages.read(index)?)?;
+                let entry = pages.read(index)?;
+                if let Err(error) = validate_entry(&entry) {
+                    // A completed, invalid entry can never pass on replay. Keep
+                    // checkpoints for interrupted collection and read failures.
+                    if let Some(job) = journal.take() {
+                        drop(pages);
+                        job.discard_work()?;
+                    }
+                    return Err(error);
+                }
                 break;
             }
         }
@@ -671,7 +674,7 @@ fn collect_audit(
     config: &Value,
     cancel: Arc<AtomicBool>,
     progress: &mut impl FnMut(Value),
-    journal: Option<&CrawlJournal>,
+    journal: &mut Option<CrawlJournal>,
 ) -> Result<AuditInput> {
     if opts.crawl {
         return collect_spooled(opts, config, cancel, progress, journal).map(AuditInput::from);

@@ -1,4 +1,5 @@
 use super::*;
+const PRODUCT_TYPES: &[&str] = &["Product", "ProductGroup"];
 const COMMON: &[&str] = &[
     "Article",
     "NewsArticle",
@@ -151,7 +152,8 @@ fn evidence_bytes(raw: &[FieldItem]) -> anyhow::Result<usize> {
             .filter(|i| required_spec(&schema_string(i.kind)).is_some())
             .count() as u128;
         total += 4 * checked * fields;
-        total += 1024 * count("Product") * one_or_many(&data["offers"]).len() as u128;
+        let products = PRODUCT_TYPES.iter().map(|kind| count(kind)).sum::<u128>();
+        total += 1024 * products * one_or_many(&data["offers"]).len() as u128;
         total += 1024 * count("WebSite") * one_or_many(&data["potentialAction"]).len() as u128;
         let faq = count("FAQPage");
         if faq != 0 {
@@ -963,7 +965,7 @@ fn organization(all: &[Item]) -> Value {
     }
 }
 fn product(all: &[Item]) -> Value {
-    let a = by_type(all, &["Product", "ProductGroup"]);
+    let a = by_type(all, PRODUCT_TYPES);
     if a.is_empty() {
         return pass(
             "schema-product",
