@@ -1,286 +1,232 @@
 # Phase 0 architectural acceptance review
 
-**Decision on 2026-12-14 — NO-GO.** Restarting a saved audit can change its
-coverage and completion status. Other checkpoints cannot finish or continue
-to replay a terminal failure. JSON-LD validation can build large evidence
-before admission. Each failure blocks [architectural acceptance](todo.md#phase-0--large-audit-architecture).
-The live five-million-page workload is a separate, unverified milestone.
+**Decision on 2026-12-14 — NO-GO.** All four original reproductions now
+pass. Further checks found two Sitemap failures, a lost host delay after
+restart and a JSON-LD allocation that precedes admission. These block
+[architectural acceptance](todo.md#phase-0--large-audit-architecture).
 
 | Scope | Revision |
 | --- | --- |
 | Baseline | `48ae4e1069a7d512d52cc0a3ceba6183da5f04e5` |
 | First change, removing the fixed engine ceiling | `80ffcb64c0a380fb8e29f28584e79f0c28f6a7ff` |
-| Reviewed candidate on `perf/large-audit-foundation` | `498383e9e85d00af6f16059e6ca424001aeb6f42` |
+| Candidate on `perf/large-audit-foundation` | `ab9d5c5a003cf5714c23821bda674a2b4d1a148e` |
+| Tested debug CLI SHA-256 | `bdb55d0539ca396f8f32ff04b5eb4a9255db1ff8a265415069ffebb33abf8ac2` |
 
-A separate AI reviewer with fresh context inspected the candidate read-only
-and exercised the production CLI. The coordinating agent independently
-repeated the failures and ran the regression checks below. The review
-commit adds evidence and a [loopback reproducer](../tests/fixtures/crawl_benchmark/verify_recovery_edges.py).
-All source references and results apply to the pinned candidate.
+A separate AI reviewer with fresh context inspected the source read-only
+and exercised the production CLI. The coordinator independently checked
+the findings, ran the larger nested-index trials and verified the committed
+evidence. The reviewer inspected the measurement method and ran a smaller
+version of that fixture. This report distinguishes their observations from
+the coordinator's measurements. Source references apply to the candidate.
 
-## Corrections awaiting independent review
+## Independent reassessment
 
-The following implementation checks cover the fixes after `990a81a`.
-The independent verdict applies to the pinned candidate.
-Repeat the [recovery checks](#reproduce-the-review) and the ProductGroup
-probe on the corrected build before reconsidering acceptance.
+| Original reproduction | Result on the candidate |
+| --- | --- |
+| A. Host abandonment | Both runs measured 11 pages, left five unfetched, listed one abandoned host and reported limited coverage. Restarts at 7, 10 and 11 commits matched. A 19-page case with a successful fourth child also matched at 6, 14 and 15 commits. |
+| B. Duplicate Sitemap reservation | At 512 MiB the 12-page audit with a 22 MiB XML comment completed after interruption at four commits. |
+| C. Stale entry failure | After a transient HTTP 500, ordinary retry, refresh and another ordinary run succeeded. Exit codes were 2, 0, 0, 0 and cumulative entry GETs were 2, 4, 6, 8. The engine discards terminally invalid work after a successful read in `src/engine/runtime.rs:645–660`. |
+| D. ProductGroup offers | Direct ProductGroup inputs with 1, 32 and 128 type occurrences preserved 3,072, 98,304 and 393,216 issues. Both Product and ProductGroup were refused at JSON-LD admission at 256 occurrences. |
 
-| Finding | Correction | Observed on the corrected debug CLI |
-| --- | --- | --- |
-| A | Replay terminal records through the live host failure logic in commit order. Commit host pacing changes with retries and completed outcomes. | Both runs measured 11 pages with five unfetched, one abandoned host and limited coverage. Restarts immediately before and at the threshold also matched, including a success between failure streaks. |
-| B | Keep the decoded inventory lease while remeasuring its current contents. Charge only growth beyond the admitted size. | All 12 pages and the report completed at 512 MiB after interruption at four commits. |
-| C | Retire the locked work item on terminal entry validation failure. Keep the checkpoint on interrupted collection and read errors. | Exit codes 2, 0, 0, 0 with cumulative entry GETs 2, 4, 6, 8. |
-| D | Share the Product and ProductGroup type list between admission and validation. | At 512 MiB, 1, 32 and 128 ProductGroup occurrences preserved 3,072, 98,304 and 393,216 issues respectively. Both types were refused at JSON-LD evidence admission for 256 occurrences. |
-
-For A and B the interrupted and uninterrupted runs agreed on coverage,
-JS findings, exact score, reliability and Link Score. No committed document
-was fetched again. Both direct and saved JSON.GZ payloads matched within
-each run. The separate 128-page HTTP and five-page rendered restart checks
-also passed. The library, transport, Group 2, JSON-LD and memory pressure
-suites passed 491 distinct tests. Five opt-in library tests were skipped.
-Formatting, Clippy and the pinned Lean checks passed.
-
-The probe in D measured a Sonjoo peak RSS of 53,756 KiB for 256
-ProductGroup occurrences. The live sitemap buffer and nested-index gap
-risk identified in B still needs independent review. These measurements
-do not establish a process memory guarantee.
+For A and B the independent reviewer verified direct and saved JSON.GZ
+payload equality within each run. Against uninterrupted controls, coverage,
+JS findings, exact score, reliability, rule coverage, Link Score and
+completion agreed. No committed document GET was repeated.
 
 ## Blocking findings and exit criteria
 
-### A. A restart resets the host failure limit
+### 1. Live and restored Sitemap memory differ
 
-Serve a 200 entry linking to 15 same-origin pages returning HTTP 500.
-Use one worker, a single host slot and a 60 ms delay. Kill the saved
-audit after seven commits and repeat the command against the same origin.
+Use case `sitemap` from the [recovery fixture](../tests/fixtures/crawl_benchmark/verify_recovery_edges.py).
+Change only the length of the ASCII comment from 22 to 36 MiB. Keep
+the 512 MiB run budget and 2 GiB process limit. Repeat with the same XML
+compressed as a gzip body without a Content-Encoding header.
 
-| Report field | Uninterrupted | Restarted |
+| 36 MiB comment | Clean run | Restart after four commits | Second restart |
+| --- | --- | --- | --- |
+| Plain XML | 12 pages, 114,944 KiB peak RSS | Exit 2, four committed | Exit 2, four committed |
+| Gzip body | 12 pages, 119,532 KiB peak RSS | Exit 2, four committed | Exit 2, four committed |
+
+The reviewer measured both forms. The coordinator reproduced the plain
+case. A resumed run already reserved 495,190,644 bytes when it requested
+44,040,192 bytes for a worker against 536,870,912 bytes. The refusal was
+correct for that ledger. Neither retry progressed.
+
+During live discovery the engine retains XML at `src/crawler.rs:2213–2225`
+and measures the inventory at line 2361 after workers drain. Recovery
+charges the decoded inventory at lines 1536–1539 before worker admission
+at line 1792. The restored lease is now reused correctly. The remaining
+problem is when the two paths first account for live allocations.
+
+The transport can hold raw bytes and decoded text together
+(`src/context_transport.rs:1377–1388,1812–1836`). A gzip body can add a
+decoded buffer (`src/sitemap.rs:249–268`). The first valid XML remains
+live during later parsing (lines 917–919). Sitemap fetches allow 50 MiB,
+whereas the HTTP worker allowance uses the default 10 MiB document size.
+This source review identifies simultaneous allocations. It does not infer
+a measured peak by summing their individual limits.
+
+**Exit criterion.** Admit transient and retained buffers before growth or
+spill them to disk. At the same budget, compare clean and restarted runs
+for plain and gzip input, including committed document requests, evidence,
+coverage and both exports. Keep the existing size and network checks.
+
+### 2. Repeated nested indexes allocate evidence before admission
+
+`src/sitemap.rs:966–971,1042–1044` appends an owned gap for each occurrence
+of a nested index. Each gap copies its parent URL. Indexed locations on
+disk do not bound this vector. The final inventory charge comes too late.
+
+The reviewer measured 22,000 nested-index gaps in a committed checkpoint
+with two parents and 11,000 references each. The 41,316,000 parent bytes
+represented a single child URL. At 1,000 references per parent, all 2,000
+gaps survived export.
+
+The coordinator set **both** the process and run limits to 536,870,912
+bytes and ran two fresh CLI processes with six parents and 36,000
+references per parent. The fixture, observer and verifier ran outside
+Sonjoo. Linux `wait4` measured the CLI high-water mark.
+
+| Trial | Peak RSS | Exit | Published report |
+| --- | ---: | ---: | --- |
+| 1 | 577,988 KiB (564.44 MiB) | 2 | None |
+| 2 | 577,012 KiB (563.49 MiB) | 2 | None |
+
+Both peaks exceeded 512 MiB before a controlled `owned report` refusal.
+Neither trial reached the observer's 690 MiB RSS or 210-second stop.
+The second trial logged six root GETs and one child GET. Streaming the
+compressed inventory from SQLite found 216,000 gaps and 405,648,000
+parent string bytes. One page was committed. The parent byte count is a
+logical payload size, separate from RSS. This is a reduced-budget process
+measurement. It establishes neither an isolated cgroup peak nor a violation
+at the 2 GiB reference setting.
+
+**Reproduction.** Serve one healthy fixture page. In robots.txt list
+six absolute Sitemap URLs on that origin. Each path is a slash, 1,850
+ASCII `a` characters, one digit from 0 to 5 and `.xml`. Each root is a
+sitemap index with 36,000 identical absolute locations for `/child.xml`,
+which returns an empty sitemap index. Use the standard sitemap namespace,
+a five-digit loopback port and 1 ms delays. Run the saved audit as in case B
+with `--max-pages 1` and the two limits above. Count the occurrences in
+`sitemap_discovery.inventory` at row 1 with a gzip reader and the ijson
+prefix `item.gaps.item`. Verify the child URL and sum the UTF-8 parent
+lengths without collecting the rows.
+
+**Exit criterion.** Preserve order, occurrence counts and provenance
+through recovery and export. Use bounded disk storage or admit each
+increment before constructing the gap. Recheck the successful small
+fixture and monitor peak memory throughout the larger workload.
+
+### 3. The first retry after restart loses the local host delay
+
+Serve two healthy pages and return HTTP 429 with `Retry-After: 1` for the
+first two HTML GETs to page two, then HTTP 200. Use the single-worker
+settings of case A. Record monotonic times at the server. Interrupt after
+`crawl_retries.attempts` reaches the indicated value and resume immediately
+with the same origin and home.
+
+| Time from second to third GET | Reviewer | Coordinator |
 | --- | ---: | ---: |
-| Measured pages | 11 | 16 |
-| Pages not fetched | 5 | 0 |
-| Abandoned hosts | 1 | 0 |
-| `scoreReliability.crawlScopeLimited` | true | false |
-| `completionState` | completed-with-gaps | completed |
+| Uninterrupted | 5,066 ms | 5,084 ms |
+| Restart after first 429 | 5,040 ms | 5,068 ms |
+| Restart after second 429 | 1,005 ms | 1,061 ms |
 
-The scheduler starts with empty host state in `src/crawler.rs:1665–1672`.
-`src/crawl_frontier.rs:370–404` restores pending retries. Completed failures
-that counted towards `HOST_FAILURE_LIMIT` at `src/crawler.rs:2093–2098`
-no longer count. This leads to five extra requests to a failing host and
-changes what users are told about coverage.
+The server's one-second Retry-After was respected. SQLite recorded two
+backoffs and 5,000 ms of extra delay. The scheduler initializes empty
+dispatch times at `src/crawler.rs:1687–1699`. Restoring the retry deadline
+and delay from `src/crawl_frontier.rs:404–437` leaves `wait_turn` without
+the timestamp it needs to apply the local minimum interval.
 
-**Exit criterion.** Restore the host failure streak, abandonment, retry
-pacing and rate-limit summaries consistently with the committed frontier.
-Verify identical decisions and coverage on both sides of the threshold,
-including success after failures and a pending retry.
+**Exit criterion.** Preserve the effective next eligible request time,
+account for elapsed downtime and respect both server and local limits.
+Check restarts before and after the waiting period expires.
 
-### B. A restored sitemap is charged twice
+### 4. An object-valued JSON-LD graph bypasses early admission
 
-A 12-page fixture advertises one valid URL in an XML sitemap with a 22 MiB
-ASCII comment. A clean audit completed at 512 MiB. After a kill at four
-commits, all 12 pages committed but two successive resumes exited 2 with
-`owned report needs 138151082 additional bytes`. Neither published a report.
+Serve one script whose JSON-LD object has context `https://schema.org`,
+name `P`, image `p.png`, 1,024 empty objects in `offers` and an `@type`
+array repeating ProductGroup. Test the object directly, as the sole
+element of a graph array, and as the value of `@graph` in an outer
+object with the same context. Repeat with Product. Run `audit URL
+--config sonjoo.toml --no-save --no-render --categories schema
+--fail-under 0 --format json.gz --output report.json.gz` in fresh homes
+with a 512 MiB run budget, 2 GiB process limit and external links disabled.
 
-`src/crawl_journal.rs:306–329` charges the decoded inventory through
-`saved_sitemap_charge` in `src/crawler.rs:1506–1511`. Lines 2336–2338
-measure the same inventory into a new reservation while the old one is
-still live. Raising the configured budget changes the request key in
-`src/crawl_journal.rs:79–85` and cannot resume that checkpoint.
+The reviewer verified the order of 98,304 issues in the array form at
+32 occurrences and early refusal at 256. At 256 occurrences of ProductGroup
+in the object form, peak RSS reached 182,316 KiB before refusal at the
+finding structure. Product reached 182,868 KiB. The coordinator reproduced
+both late refusals. The object form produced all 393,216 issues at 128
+ProductGroup occurrences.
 
-**Exit criterion.** Transfer the live inventory charge, admitting any actual
-growth before allocation. Verify publication at the same budget with the
-same discovery evidence and no repeated committed requests. Also account
-for live XML buffers and accumulated nested-index gaps before final
-serialization (`src/sitemap.rs:335–369,966–971`). The reviewer served two long
-sitemap URLs pointing repeatedly to one child index. At 2,000 references
-the report included 2,000 repeated gaps with a peak of 114,364 KiB.
-At 4,000 the run refused admission. This is a risk identified by inspection
-and limited probing. No budget overrun was established.
+`typed_items` in `src/rules/group2/schema.rs:112–124` descends into graph
+arrays and excludes the graph key from other recursion. `items_from` in
+`src/rules/group2.rs:217–227` also traverses graph objects. The two
+consumers now agree on the product type names but visit different nodes.
 
-### C. A terminal entry error outlives a successful refresh
+**Exit criterion.** Match the validator's traversal for graph objects,
+arrays and nesting. Admit repeated output before expansion and compare
+issue counts and order for all supported shapes.
 
-On a two-page site, return HTTP 500 for the entry during the first audit,
-then serve healthy responses throughout. Repeat normally, run with
-`--refresh`, then repeat normally once more. CLI exit codes were 2, 2, 0,
-2. Cumulative entry GET counts were 2, 2, 4, 4. Both normal retries reused
-the original error without contacting the recovered site.
+## Verification and remaining gates
 
-The engine validates the entry after writing the capture
-(`src/engine/runtime.rs:649–656`). A refresh starts separate work.
-Receipt cleanup only recognizes a published token
-(`src/crawl_journal.rs:79–108,145–159`).
+| Scope | Status |
+| --- | --- |
+| Focused corrections | The original four cases passed. The four findings above require corrections and an independent retest. |
+| Sitemap regressions | 14 library and 14 transport tests passed. The tests cover the cases selected by the `sitemap` filter. |
+| SEO fixtures | All 399 rules validated. All 2,520 cases passed with zero skips, including live browser cases. The labeled sample had 516 true positives and 434 true negatives. These metrics apply only to the fixture set. |
+| Formal verification | Lean 4.19.0 with trust level zero passed all 13 axiom checks and the generated Rust byte comparison. Formatting and Clippy with warnings denied passed. |
+| Automatic and Custom | [Policy evidence](CRAWL_BENCHMARK.md#automatic-and-custom-validation) covers the input boundary and identical observations across modes. Automatic on a low-memory host and [dedicated cgroup measurements](CRAWL_BENCHMARK.md#isolated-linux-measurements) on this revision are outstanding. |
+| Scale and remaining consumers | The [release workloads](CRAWL_BENCHMARK.md#reference-checks-after-the-seven-corrections) and [earlier broader review](https://github.com/sajaddp/sonjoo-seo-audit/blob/990a81a90c4e6425bd28dc16e12895dcb647093c/docs/PHASE_0_AUDIT.md) apply to their respective commits. This focused review did not rerun the full scale matrix or audit every consumer again. The worker had about 1.1 GiB free disk. The earlier 10,001-page run used over 3 GiB. |
 
-**Exit criterion.** Distinguish a terminally invalid capture from an
-interrupted job. Enable a fresh audit after recovery without discarding
-valid pending work, breaking a concurrent owner's lock or republishing
-a receipt. Confirm that a successful refresh leaves no stale error
-selected on the next ordinary run.
-
-### D. ProductGroup offer evidence escapes early admission
-
-`src/rules/group2/schema.rs:154` charges offer expansion for `Product`.
-The validator at lines 965–990 also accepts `ProductGroup` and builds three
-issue strings for each empty offer and each occurrence of the type.
-
-Serve one HTML document with a JSON-LD object containing `@context` set
-to `https://schema.org`, `name` set to `P`, `image` set to `p.png`, an
-`offers` array of 1,024 empty objects and an `@type` array repeating the
-given type. Use a fresh process for each `audit URL --config sonjoo.toml --no-save --no-render
---categories schema --fail-under 0 --format json.gz --output report.json.gz`
-with `crawler.memory_budget_bytes = 536870912` and external links disabled in that file.
-Count `details.issues` for `schema-product`. Linux `wait4` recorded the
-following Sonjoo process high-water marks.
-
-| Type | Occurrences | Result | Peak RSS (KiB) |
-| --- | ---: | --- | ---: |
-| ProductGroup | 1 | 3,072 issues | 42,560 |
-| ProductGroup | 32 | 98,304 issues | 61,088 |
-| ProductGroup | 128 | 393,216 issues | 122,052 |
-| ProductGroup | 256 | Refused while charging the finding structure | 182,300 |
-| Product | 256 | Refused before JSON-LD evidence expansion | 39,348 |
-
-The late refusal leaves the intermediate strings outside the offer
-reservation. These observations establish a gap in accounting. No process
-was driven to OOM or observed exceeding 512 MiB in this probe.
-
-**Exit criterion.** Use the same type selection for admission and validation.
-Account for simultaneous strings and serialized values with checked arithmetic.
-Retain all issues in order when admitted and refuse unsafe expansion early.
-
-## Implementation follow-up
-
-The independent reviewer reassessed all seven areas changed in `88ca777`.
-The table distinguishes source inspection from tests on the candidate.
-A focused pass applies only to the paths and inputs exercised.
-
-| Original area | Disposition | Evidence and limits |
-| --- | --- | --- |
-| 1. Saved live recovery | Open | Durable frames, pending work and report receipts survived healthy interruption. Findings A–C block recovery acceptance. |
-| 2. Global findings | Supported | The reviewer verified all 63 incoming hreflang conflicts in order on 64 pages and identical direct and saved report digests. The coordinator checked exact values and ordering for six rules covering hreflang, canonical hosts, schema and contacts on 192 pages. All 1,152 rows matched across both exports. |
-| 3. Robots | Supported | Two runs across eight origins with 1 MiB policies measured eight eligible seeds each and sent zero blocked requests. A changed policy prevented publication on restart. Restoring it allowed completion. |
-| 4. Anchors | Source review only | Iterative resolution, ordered staging and admission before retention in `src/context.rs:841–863`, `src/crawler.rs:863–957` and `src/peers.rs:269–288`. The reviewer did not repeat the long-base stress probe. |
-| 5. JSON-LD | Open | Peak RSS for a 512 KiB description at 1, 16 and 64 types was 42,868, 43,048 and 42,308 KiB. Finding D exposes a separate expansion path. |
-| 6. Journal admission and scope | Supported for the original cases | Charged incremental decoding, a four-page snapshot retaining depth 5 and ready selector `main`, and rejection of malformed rendered links. Sitemap admission remains open under B. |
-| 7. Domain history | Supported | Indexed grouping and streaming inspected. The dashboard returned counts covering 2,000 records on one domain, one older sparse record and two local audits. The reviewer did not repeat the million-record sweep. |
-
-## Acceptance gates
-
-| Gate in [issue 96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) | Verdict | Basis |
-| --- | --- | --- |
-| Page budget and unified pipeline | Partial | Verified first commit, default 50 and a saved 64-page audit retaining `maxPages=5000000`. The standalone 10,002-page recovery check crossed the former ceiling. A complete bound across every consumer remains open. |
-| Formal verification | Pass within ledger scope | Both reviewers ran the pinned proof and detected a changed process reservation in a scratch copy. |
-| Adaptive memory and bounded state | Fail | Findings B and D. Live XML and repeated sitemap gaps also need admission review. |
-| Automatic and Custom policy | Partial | The dashboard rejected 2.499 GiB and completed runs requesting 2.5 and 4.25 GiB under a shared 2 GiB ceiling. See [policy validation](CRAWL_BENCHMARK.md#automatic-and-custom-validation) for larger effective budgets and identical-input comparisons. Automatic on a low-memory host and dedicated cgroup measurements remain open. |
-| Correctness | Fail | Finding A changes coverage and score reliability. Successful normal-case comparisons cannot establish restart parity. |
-| Durability | Fail | Findings A–C. Successful recovery and failure-injection cases are listed below. |
-| Practical validation | Partial | Checked prior receipts and reran focused workloads. Final release-scale results and isolated measurements on the corrected revision are outstanding. |
-| Independent acceptance | NO-GO | Reassess the corrected commit independently after reproducing the four failures, confirming their fixes and completing the missing validation. |
-
-### Formal scope
-
-Lean 4.19.0 ran with trust level zero. All 13 expected axiom reports passed.
-`ledger_limits` uses no axioms, `initial_valid` uses only `propext`, and
-the others use `propext`, `Classical.choice` and `Quot.sound`. No `sorryAx`
-was reported. The generated Rust matched byte for byte. Substituting zero
-for the shared increment in `reserve_pair` failed the comparison.
-
-For a representable ledger limit covering fixed costs, `execution_bound`
-preserves `fixed + sum(live leases) = used ≤ effective ≤ limit`.
-`target_effective_iff_drained` governs reductions. The reference instance
-uses 256 MiB fixed and 2 GiB maximum. The [Lean suite](../proofs/README.md)
-connects generated reservation, release and effective-budget arithmetic to
-production. The emitter, Rust ownership and synchronization, capacity
-estimates, parsers, SQLite, Tokio, allocator, kernel and file cache are
-outside this proof. It establishes no unconditional RSS or cgroup limit.
-
-### Recovery and scale evidence
-
-- The candidate's debug CLI completed a 1,000-page HTTP audit at the
-  2 GiB reference setting. SQLite passed `quick_check`. All 399,000 findings
-  and the full direct and saved JSON.GZ event streams matched. The payload
-  event digest was `4ec98280b9dd9767f347b175628dc8f0b9bfb8bda04e631d83aa2d0b060b8853`.
-  The audit took 433.89 s wall and 376.72 s CPU (2.30 pages/s). The sampled
-  Sonjoo PID high-water mark was 88.84 MiB and sampled workspace peak was
-  345.22 MiB, excluding unnamed files. The verifier ran separately. Some
-  tests overlapped this debug run, so timings cannot establish a regression.
-- At the reference process budget, a forced stop during a 10,002-page
-  HTTP crawl left 500 committed pages and 1,756 queued. Committed hashes
-  matched on restart with zero repeated committed document GETs.
-- A saved 128-page HTTP audit restarted after 43 commits. Both exports
-  matched, with 51,072 findings and zero repeated committed document GETs.
-- A five-page rendered audit restarted after one commit with no repeated
-  committed document GETs. Direct and saved output matched. The uninterrupted
-  control agreed on 85 JS findings, evidence, coverage, scores and Link Score.
-- A separate SIGINT left five committed observations. Missing frames
-  prevented publication. A receipt-insertion failure rolled back the
-  publication. Restoring storage enabled a successful retry. Reintroducing
-  an already published checkpoint did not duplicate its receipt.
-- A 512 MiB run refused a dense HTML page after seven commits. The pending
-  page could be retried after serving a smaller response. Two concurrent
-  identical requests used distinct locks and published separate receipts.
-- Verified the [earlier release receipts](CRAWL_BENCHMARK.md#reference-checks-after-the-seven-corrections)
-  for 1,000 and 10,001 HTTP pages and five rendered pages at `88ca777`.
-  These yielded 399,000, 3,990,399 and 85 findings. The larger run needed
-  3,579,704,502 bytes of workspace. The current review had under 1.5 GiB
-  free and did not repeat the release matrix. Standalone crawl recovery
-  does not exercise a complete saved audit at that scale.
-- The Linux worker had four shared CPUs and a shared 16 GiB cgroup without
-  delegation. External browser processes are outside the Sonjoo budget.
-  Sonjoo's browser protocol buffers and captures remain in scope. Prior
-  isolated results apply to their recorded revisions only.
-
-### Regression checks
-
-The serial all-target run with fixture smoke passed 580 distinct tests,
-counting the pressure test's child invocation once. The additional browser
-runs passed 11 live integration tests, four browser lifecycle and discovery
-tests including 100-page cleanup, and the browser rule-validation test.
-This gives 596 distinct Rust tests passed. The opt-in offline PDF test and
-release benchmark profile were not run in this review.
-
-Formatting, Clippy with warnings denied, Markdown link checks and
-`git diff --check` passed. The first attempt to add browser validation to
-an existing artifact directory was rejected by the integrity guard. A full
-rerun in a fresh directory passed `--require-complete` on `498383e` with
-399 of 399 rules and 2,520 of 2,520 cases. The 950 labeled binary fixtures
-gave 516 true positives and 434 true negatives. These counts describe the
-fixtures only.
+The [Lean model](../proofs/README.md) establishes
+`fixed + sum(live leases) = used ≤ effective ≤ limit` for representable
+limits covering fixed costs. The 2 GiB instance includes 256 MiB fixed.
+The emitter, adapter synchronization, buffer lifetimes, allocation estimates,
+SQLite, parsers, native allocations, allocator and kernel charges remain
+outside the proof. A successful ledger check cannot certify RSS. The
+review used four shared CPUs and a shared 16 GiB Linux cgroup without
+delegation. External browser processes are outside the Sonjoo budget.
 
 ## Reproduce the review
 
-Use Linux with Rust 1.100.1, the [pinned Lean toolchain](../proofs/README.md#reproduce-verification),
-Chromium 156 and Python 3 with `ijson==3.4.0.post0`. Run from the review
-commit to include the new fixture. The production code is unchanged from
-the candidate. Each edge case uses a private Sonjoo home and a loopback
-origin. Do not use Python's assertion-disabling optimization flags.
+Use the candidate above, Linux, Rust 1.100.1, the [pinned Lean toolchain](../proofs/README.md#reproduce-verification),
+Chromium 156 and Python 3 with `ijson==3.4.0.post0` and assertions enabled.
+Run from the repository root. Each saved audit uses its own private home
+and a loopback fixture. Reuse that home and origin across a restart.
 
 ```sh
 export CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 export SONJOO_CHROMIUM=/usr/bin/chromium
-export RUST_TEST_THREADS=1 SONJOO_BENCH_FIXTURE_SMOKE=1
 ./proofs/verify.sh
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets --message-format short -- -D warnings
 cargo build --locked --bin sonjoo
-cargo test --locked --all-targets --no-fail-fast -- --test-threads=1
-cargo test --locked --test browser_live -- --ignored --test-threads=1
-cargo test --locked --lib browser::tests -- --ignored --skip pdf_stream --test-threads=1
 export SONJOO_VALIDATION_OUTPUT="$(mktemp -d)"
 cargo test --locked --test rule_validation -- --include-ignored --test-threads=1
 python3 scripts/verify_rule_validation.py --input "$SONJOO_VALIDATION_OUTPUT" --require-complete
 export SONJOO_PROCESS_MEMORY_BYTES=2147483648
+cargo test --locked --lib sitemap -- --test-threads=1
+cargo test --locked --test transport_crawler -- sitemap --test-threads=1
 binary="${CARGO_TARGET_DIR:-target}/debug/sonjoo"
 fixture=tests/fixtures/crawl_benchmark
-python3 "$fixture/verify_cli_recovery.py" "$binary" --pages 10002 --no-render
-python3 "$fixture/verify_audit_recovery.py" "$binary" --pages 128
-python3 "$fixture/verify_audit_recovery.py" "$binary" --pages 5 --render
-python3 "$fixture/verify_phase_zero.py" --binary "$binary" --pages 1000 --work "$(mktemp -d)/audit"
+for scenario in host entry sitemap; do
+  python3 "$fixture/verify_recovery_edges.py" "$binary" "$scenario" || exit 1
+done
 ```
 
-Run these checks individually in the same shell. Each requires correct
-recovery and returns nonzero on the reviewed candidate. Compare the observed
-fields or error with A–C before attributing any failure to these defects.
+All three commands in the loop should pass. To reproduce finding 1
+without changing the checked-in fixture, use a temporary copy. On this
+revision the control finishes and the two resumed commands fail. Check the
+reported byte totals and commit count to distinguish other errors.
 
 ```sh
-python3 "$fixture/verify_recovery_edges.py" "$binary" host
-python3 "$fixture/verify_recovery_edges.py" "$binary" sitemap
-python3 "$fixture/verify_recovery_edges.py" "$binary" entry
+scratch="$(mktemp -d)"
+sed 's/22 \* 1024 \* 1024/36 * 1024 * 1024/' \
+  "$fixture/verify_recovery_edges.py" > "$scratch/large.py"
+PYTHONPATH="$PWD/$fixture" python3 "$scratch/large.py" "$binary" sitemap
 ```
+
+For findings 2–4 use the fixture inputs and measurements specified above.
+Use a fresh process for each observation. The 512 MiB process override
+applies specifically to the coordinator's two large nested-index trials.

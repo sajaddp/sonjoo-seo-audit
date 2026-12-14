@@ -26,7 +26,7 @@ ceiling for all operations in one process. The generated arithmetic accepts
 a boundary argument, and the same proof covers different run and process
 limits. Selecting those limits from system measurements, validating user
 input and accounting for real allocations require separate review. The
-proof does not certify a process peak or a five-million-page workload.
+proof does not certify a process peak or workload capacity.
 
 ## Reproduce verification
 
@@ -189,5 +189,4 @@ messages retained outside a worker, or page-count-dependent data retained by
 collection, global rules, scoring, or reporting. Those components still require
 bounded implementations and validation. The memory boundary includes Sonjoo
 and its helpers for any rendering engine. External browser processes and their
-children are outside that boundary. Architectural acceptance and five-million-page
-live capacity remain unverified.
+children are outside that boundary. Architectural acceptance remains open.

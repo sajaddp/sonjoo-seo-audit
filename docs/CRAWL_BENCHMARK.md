@@ -122,7 +122,7 @@ remained reserved. The 896 MiB target became effective after drain and work
 resumed. These readings were simulated. The replay matrix used the
 production CLI. A real low-memory host and an isolated cgroup peak for this
 revision remain unverified. Neither reservation counts nor RSS establish
-a physical memory guarantee or five-million-page capacity.
+a physical memory guarantee.
 
 ## Reproduce the workloads
 
@@ -259,8 +259,8 @@ workspace disk usage, throughput and verification outcome. Unnamed temporary
 files and kernel file-cache charges are outside the workspace size sample.
 The verifier runs separately from the measured command.
 
-Successful practical checks cover the sampled workloads. Architectural and
-empirical capacity gates are defined in the [Phase 0 roadmap](todo.md#phase-0--large-audit-architecture).
+Successful practical checks cover the sampled workloads. The [Phase 0 roadmap](todo.md#phase-0--large-audit-architecture)
+defines the architectural acceptance criteria.
 
 ### Practical validation results
 
@@ -286,8 +286,8 @@ equality of ordered findings and the full direct and saved JSON.GZ event
 streams. CPU time can include reaped child processes. The HWM column
 samples only the Sonjoo PID. These are individual observations under
 variable concurrent load. The workspace sample excludes unnamed files.
-No dedicated cgroup was available. These results establish neither a
-hard memory guarantee nor capacity at five million pages.
+No dedicated cgroup was available. These results apply only to the
+measured workloads and do not establish a hard memory guarantee.
 
 #### Earlier practical checks
 
@@ -672,8 +672,7 @@ attribute timing differences to a code change or host swap to Sonjoo.
 The max events show pressure. The page counters show successful reclaim
 without an OOM. Neither establishes a leak. The capped peak leaves no measured
 headroom and cannot bound unconstrained demand below 2 GiB. These
-fixtures do not establish architectural acceptance or five-million-page
-capacity.
+fixtures do not establish architectural acceptance.
 
 #### Local run, 2026-12-13
 
@@ -794,9 +793,8 @@ Chromium and crash handlers. Both short rendered `report` commands fell
 between samples. Their launchers verified placement before exec, and the
 kernel peak remained active throughout.
 
-These observations apply only to these fixture invocations. They leave
-independent architectural acceptance and the separate five-million-page
-live validation open.
+These observations apply only to these fixture invocations. Independent
+architectural acceptance remains open.
 
 ### Browser communication
 

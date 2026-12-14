@@ -57,10 +57,11 @@ workload on the same production pipeline as larger budgets.
    covered the manual boundary, pressure and recovery, simultaneous audits
    and readers, operation above 2 GiB and report parity on identical inputs.
    Repeat Automatic on a low-memory host and measure an isolated cgroup peak.
-5. **Architecture review — pending reassessment.** The [four corrections](PHASE_0_AUDIT.md#corrections-awaiting-independent-review)
-   address the recovery and JSON-LD failures. Repeat the reference checks
-   and independent review, including live sitemap allocation and gap handling.
-   The previous NO-GO stands until independent acceptance.
+5. **Architecture review — NO-GO.** The [independent reassessment](PHASE_0_AUDIT.md)
+   found different memory admission timing for live and restored sitemaps,
+   repeated nested-index evidence allocated before admission, lost host
+   pacing on restart and incomplete JSON-LD accounting for object-valued
+   `@graph`. Resolve these findings and repeat the independent checks.
 
 Treat a user maximum as an upper bound. Available resources can lower the
 admission target. Charge both the run and shared process ledger before
@@ -204,12 +205,8 @@ past 10,000 pages, and independent review. Document any unexecuted check and
 any allocation outside the verified scope. The ledger theorem alone cannot
 establish peak process or cgroup memory.
 
-**Empirical capacity validation** requires a later reproducible live run of
-five million distinct eligible pages. Render every eligible page with the
-configured browser, record the engine and version, and verify complete
-persistence and export. Independently measure Sonjoo and its helpers in
-isolation and require their combined peak to stay within 2 GiB. This validation
-is a distinct milestone from architectural acceptance. [Tracking issue #96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)
+Report capacity only for measured workloads. The ability to configure
+a page budget does not establish a successful run at that scale.
 
 ### Phase 1 — Accuracy, stability, and core capabilities
 
