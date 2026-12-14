@@ -754,7 +754,7 @@ fn schema_drift(ctx: &Context) -> Value {
         .filter(|html| !html.is_empty())
         .map(|html| Context::from_html(page_url.as_str(), html));
     let doc = rendered.as_ref().unwrap_or(ctx);
-    let scripts = json_scripts(doc);
+    let scripts = json_scripts_in(doc, ctx);
     let mut nodes = Vec::new();
     for value in scripts.iter().flatten() {
         graph_nodes(value, &mut nodes);

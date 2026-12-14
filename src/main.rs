@@ -734,9 +734,22 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 }
             }
             let started = std::time::Instant::now();
-            let mut report = engine::audit_spooled(&opts, &config, cancel.clone(), |state| {
-                cli_progress(&state, format, a.verbose, opts.crawl)
-            })?;
+            let database = storage::home().join("audits.db");
+            let mut report = engine::audit_for_store(
+                &opts,
+                &config,
+                cancel.clone(),
+                |state| {
+                    if state["resumed"] == true {
+                        eprintln!(
+                            "Resuming interrupted audit {}. Use --refresh for a fresh capture.",
+                            text(&state["checkpointId"])
+                        );
+                    }
+                    cli_progress(&state, format, a.verbose, opts.crawl)
+                },
+                opts.save.then_some((database.as_path(), "cli")),
+            )?;
             report.apply_gate(
                 &config,
                 a.fail_under.map(f64::from),

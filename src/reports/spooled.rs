@@ -57,14 +57,24 @@ impl Serialize for AuditJson<'_> {
                 "categoryResults" => {
                     object.serialize_entry(key, &Categories(self.report, value, self.summary))?
                 }
-                "reportSummary" if self.summary => {
-                    object.serialize_entry(key, &self.report.report_summary)?
-                }
+                "reportSummary" if self.summary => object.serialize_entry(
+                    key,
+                    &crate::peers::evidence::Summary(
+                        &self.report.report_summary,
+                        self.report.peers.as_deref(),
+                    ),
+                )?,
                 _ => object.serialize_entry(key, value)?,
             }
         }
         if append_summary {
-            object.serialize_entry("reportSummary", &self.report.report_summary)?;
+            object.serialize_entry(
+                "reportSummary",
+                &crate::peers::evidence::Summary(
+                    &self.report.report_summary,
+                    self.report.peers.as_deref(),
+                ),
+            )?;
         }
         object.end()
     }

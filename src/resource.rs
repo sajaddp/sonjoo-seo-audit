@@ -56,6 +56,15 @@ pub(crate) struct JsonCost {
     escaped: bool,
     pub(crate) bytes: usize,
 }
+impl std::io::Write for JsonCost {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        self.add(data)?;
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
 impl JsonCost {
     pub(crate) fn add(&mut self, data: &[u8]) -> std::io::Result<()> {
         let mut slots = 0usize;
@@ -148,6 +157,9 @@ impl OwnedDocument {
             lease: None,
         }
     }
+    pub(crate) fn sibling(&self) -> Self {
+        Self::new(self.budget.clone())
+    }
     fn charge(&mut self, data: &[u8]) -> std::io::Result<()> {
         self.cost.add(data)?;
         if self.cost.bytes > self.admitted {
@@ -171,6 +183,12 @@ impl OwnedDocument {
         &mut self,
         reader: &mut dyn std::io::Read,
     ) -> anyhow::Result<serde_json::Value> {
+        self.decode_as(reader)
+    }
+    pub(crate) fn decode_as<T: serde::de::DeserializeOwned>(
+        &mut self,
+        reader: &mut dyn std::io::Read,
+    ) -> anyhow::Result<T> {
         struct Input<'a>(&'a mut dyn std::io::Read, &'a mut OwnedDocument);
         impl std::io::Read for Input<'_> {
             fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {

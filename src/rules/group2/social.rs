@@ -388,8 +388,11 @@ fn profiles(ctx: &Context) -> Value {
             }
         }
     };
-    for script in json_scripts(ctx).into_iter().flatten() {
-        let vals = script.as_array().cloned().unwrap_or_else(|| vec![script]);
+    for script in json_scripts(ctx).iter().flatten() {
+        let vals = script
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_else(|| std::slice::from_ref(script));
         for v in vals {
             for href in strings(&v["sameAs"]) {
                 add(&href)

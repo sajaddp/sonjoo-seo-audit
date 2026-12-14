@@ -230,6 +230,7 @@ impl serde::Serialize for Covered {
 
 /// Audit metadata and per-category results kept in private temporary files.
 pub struct SpooledAudit {
+    pub(super) checkpoint: Option<Mutex<Option<crate::crawl_store::CrawlJournal>>>,
     pub(crate) lists: Box<super::sections::Lists>,
     pub(crate) staged_gate: bool,
     pub(crate) peers: Option<Arc<crate::peers::Peers>>,
@@ -253,6 +254,32 @@ struct SpooledCategory {
 }
 
 impl SpooledAudit {
+    pub(crate) fn checkpoint_token(&self) -> Result<Option<[u8; 16]>> {
+        let Some(work) = &self.checkpoint else {
+            return Ok(None);
+        };
+        let job = work
+            .lock()
+            .map_err(|_| anyhow!("Audit checkpoint lock failed"))?;
+        Ok(Some(
+            job.as_ref().context("Audit already published")?.token()?,
+        ))
+    }
+
+    pub(crate) fn published(&self) -> Result<()> {
+        if let Some(work) = &self.checkpoint {
+            if let Some(job) = work
+                .lock()
+                .map_err(|_| anyhow!("Audit checkpoint lock failed"))?
+                .take()
+            {
+                job.discard_work()
+                    .context("Report saved but audit checkpoint cleanup failed")?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn visit_covered_pages(&self, mut visit: impl FnMut(&str) -> Result<()>) -> Result<()> {
         if let Some(urls) = &self.covered {
             return urls.visit(visit);
@@ -777,6 +804,7 @@ impl DiskRows {
         let mut metadata = crate::resource::OwnedDocument::new(self.budget.clone());
         serde_json::to_writer(&mut metadata, &(&header, &report_summary))?;
         Ok(SpooledAudit {
+            checkpoint: None,
             _metadata: Box::new(metadata),
             lists: Box::new(self.lists),
             staged_gate: false,

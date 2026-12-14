@@ -2,7 +2,7 @@
 use crate::crawl_inventory::{Inventory, Section, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
 use crate::{
     browser::{BrowserResult, CaptureMemory},
-    context::{parse_retry_after, Context, FetchedPage, Fetcher, LinkInfo, RequestOptions},
+    context::{parse_retry_after, Context, FetchedPage, Fetcher, LinkInfo},
     crawl_store::CrawlJournal,
     engine::pipeline::PageSpool,
     resource::{MemoryBudget, Reservation},
@@ -26,6 +26,9 @@ pub(crate) mod diagnostics;
 #[path = "crawl_frontier.rs"]
 mod frontier;
 use frontier::CrawlQueue;
+#[path = "crawl_robots.rs"]
+pub(crate) mod robots_store;
+use robots_store::{load_robots, Matcher, Policies, RobotsResource};
 pub const MAX_RATE_LIMIT_RETRIES: usize = 3;
 const MAX_BACKOFF_MS: u64 = 60_000;
 pub const HOST_FAILURE_LIMIT: usize = 10;
@@ -89,6 +92,7 @@ pub struct CrawlOutcome {
     pub discovery_sources: HashMap<String, Vec<String>>,
     // Rust drops fields in declaration order. Release after the owned values.
     _retained: Arc<crate::resource::OwnedDocument>,
+    _robots_lease: Option<Reservation>,
 }
 
 // A recorded JSON null and an absent field must survive staging distinctly.
@@ -99,17 +103,31 @@ pub(crate) enum FieldUpdate {
 }
 pub(crate) type SnapshotPageUpdates = Vec<(String, FieldUpdate)>;
 
-#[derive(Default)]
 pub(crate) struct JournalPages {
+    pub(crate) budget: MemoryBudget,
     rows: usize,
     next_row: usize,
     total: usize,
     entry_included: bool,
     list: bool,
     robots_status: Option<u16>,
+    _robots_lease: Option<Reservation>,
 }
 
 impl JournalPages {
+    fn new(budget: &MemoryBudget) -> Self {
+        Self {
+            budget: budget.clone(),
+            rows: 0,
+            next_row: 0,
+            total: 0,
+            entry_included: false,
+            list: false,
+            robots_status: None,
+            _robots_lease: None,
+        }
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.total
     }
@@ -767,6 +785,7 @@ fn restore_context(
     discover_javascript: bool,
     budget: &MemoryBudget,
 ) -> Result<Context> {
+    let lease = crate::crawl_store::reserve_restored_page(page, &url, budget)?;
     let html = page["html"].as_str().unwrap_or("").to_owned();
     let headers = page["headers"]
         .as_object()
@@ -793,15 +812,13 @@ fn restore_context(
             .cloned()
             .unwrap_or_default(),
     };
-    let lease = budget.acquire("restored HTML", fetched.parser_cost()?)?;
     let mut context = Context::from_page(fetched, fetcher.clone());
     context.url_filter_options = filter.clone();
     context.cwv = page.get("cwv").cloned();
     context.render_diagnostics = page.get("renderDiagnostics").cloned();
+    let links = crate::crawl_store::stored_links(page)?;
     if discover_javascript {
-        context.crawl_rendered_links = page
-            .get("crawlRenderedLinks")
-            .and_then(|links| serde_json::from_value(links.clone()).ok());
+        context.crawl_rendered_links = links;
     }
     if let Some(cookies) = page.get("cookies") {
         context.cookies = cookies.as_array().cloned();
@@ -824,7 +841,8 @@ fn restored_snapshot_updates(
         .expect("stored page with a URL is an object");
     let mut changes = saved_fields
         .keys()
-        .filter(|key| !normalized.contains_key(*key))
+        // Preserve recorded links even when this invocation does not use JS discovery.
+        .filter(|key| key.as_str() != "crawlRenderedLinks" && !normalized.contains_key(*key))
         .map(|key| (key.to_owned(), FieldUpdate::Remove))
         .collect::<Vec<_>>();
     for (key, value) in normalized {
@@ -843,22 +861,33 @@ fn restored_snapshot_updates(
 }
 
 fn rendered_links(
-    context: &Context,
+    context: &mut Context,
     filter: &UrlFilter,
     origin: &url::Origin,
-) -> Option<Vec<LinkInfo>> {
+) -> Result<Option<Vec<LinkInfo>>> {
     if !render_discovery_eligible(context) || &context.document_url().origin() != origin {
-        return None;
+        return Ok(None);
     }
-    let mut raw = HashMap::new();
+    // Preserve first-seen order and let a follow occurrence replace a
+    // nofollow without moving the row. The raw comparison includes links
+    // with removable fragments or query parameters before normalization.
+    let db = crate::resource::scratch()?;
+    db.execute_batch(
+        "CREATE TABLE raw(url TEXT PRIMARY KEY, nofollow INTEGER) WITHOUT ROWID;
+         CREATE TABLE rendered(url TEXT UNIQUE, label TEXT, nofollow INTEGER, chrome INTEGER);",
+    )?;
+    let mut raw = db.prepare(
+        "INSERT INTO raw VALUES(?1,?2) ON CONFLICT(url) DO UPDATE SET nofollow=0 WHERE excluded.nofollow=0",
+    )?;
     for (url, nofollow) in context.raw_discovery_links() {
-        raw.entry(filter.normalize_url(url.as_str()))
-            .and_modify(|known| *known &= nofollow)
-            .or_insert(nofollow);
+        // Normalization can only remove bytes after the path.
+        if url[..url::Position::AfterPath].len() <= crate::context::MAX_URL_BYTES {
+            raw.execute(rusqlite::params![
+                filter.normalize_url(url.as_str()),
+                nofollow
+            ])?;
+        }
     }
-    // Keep document order for crawling. A follow occurrence wins when anchors repeat.
-    let mut links: Vec<LinkInfo> = Vec::new();
-    let mut indices = HashMap::<String, usize>::new();
     let rendered_url = context
         .render_diagnostics
         .as_ref()
@@ -867,36 +896,65 @@ fn rendered_links(
             || filter.normalize_url(context.document_url().as_str()),
             |url| filter.normalize_url(url),
         );
-    for mut link in context.rendered_discovery_anchors()? {
-        let Ok(url) = crate::context::validate_url(&link.href) else {
-            continue;
-        };
-        if &url.origin() != origin {
-            continue;
+    let mut add = db.prepare(
+        "INSERT INTO rendered SELECT ?1,?2,?3,?4 WHERE NOT EXISTS
+         (SELECT 1 FROM raw WHERE url=?1 AND (nofollow=0 OR ?3))
+         ON CONFLICT(url) DO UPDATE SET label=excluded.label,nofollow=0,chrome=excluded.chrome
+         WHERE rendered.nofollow=1 AND excluded.nofollow=0",
+    )?;
+    if !context.visit_rendered_anchors(|url, element| {
+        if url.as_str().len() > crate::context::MAX_URL_BYTES
+            || crate::context::validate_url(url.as_str()).is_err()
+            || &url.origin() != origin
+        {
+            return Ok(());
         }
         let normalized = filter.normalize_url(url.as_str());
-        if normalized == rendered_url
-            || !eligible_resource(&normalized, url.host_str().unwrap_or_default())
-            || raw
-                .get(&normalized)
-                .is_some_and(|raw_nofollow| !raw_nofollow || link.is_no_follow)
+        if normalized != rendered_url
+            && eligible_resource(&normalized, url.host_str().unwrap_or_default())
         {
-            continue;
+            let link = crate::context::link_info(url, element, true);
+            add.execute(rusqlite::params![
+                normalized,
+                link.text,
+                link.is_no_follow,
+                link.in_chrome
+            ])?;
         }
-        link.href = normalized.clone();
-        match indices.entry(normalized) {
-            std::collections::hash_map::Entry::Occupied(index) => {
-                if links[*index.get()].is_no_follow && !link.is_no_follow {
-                    links[*index.get()] = link;
-                }
-            }
-            std::collections::hash_map::Entry::Vacant(index) => {
-                index.insert(links.len());
-                links.push(link);
-            }
-        }
+        Ok(())
+    })? {
+        return Ok(None);
     }
-    Some(links)
+    // Charge the exact number of retained structs and string bytes before
+    // constructing the capture. The lease follows the context into the spool.
+    let (count, bytes): (usize,usize) = db.query_row(
+        "SELECT count(*),coalesce(sum(length(CAST(url AS BLOB))+length(CAST(label AS BLOB))),0) FROM rendered",
+        [], |row| Ok((row.get(0)?,row.get(1)?)),
+    )?;
+    if count > 0 {
+        let size = count
+            .checked_mul(std::mem::size_of::<LinkInfo>() + 64)
+            .and_then(|n| n.checked_add(bytes))
+            .ok_or_else(|| anyhow!("resource-exhausted: rendered link size overflow"))?;
+        context
+            .capture_lease
+            .as_mut()
+            .ok_or_else(|| anyhow!("Missing capture reservation"))?
+            .grow("rendered discovery links", size)?;
+    }
+    let mut links = Vec::with_capacity(count);
+    let mut read = db.prepare("SELECT url,label,nofollow,chrome FROM rendered ORDER BY rowid")?;
+    let mut rows = read.query([])?;
+    while let Some(row) = rows.next()? {
+        links.push(LinkInfo {
+            href: row.get(0)?,
+            text: row.get(1)?,
+            is_internal: true,
+            is_no_follow: row.get(2)?,
+            in_chrome: row.get(3)?,
+        });
+    }
+    Ok(Some(links))
 }
 
 #[derive(Default, serde::Serialize)]
@@ -921,7 +979,7 @@ impl DiscoveryCoverage {
 struct CrawlNavigation {
     start: Url,
     filter: UrlFilter,
-    robots: Option<RobotsMatcher>,
+    robots: Option<Matcher>,
 }
 
 impl CrawlNavigation {
@@ -995,31 +1053,6 @@ fn wait_turn(
         }
         drop(pacing);
         std::thread::sleep((allowed - now).min(Duration::from_millis(20)));
-    }
-}
-#[derive(Clone, Default)]
-struct RobotsResource {
-    body: Option<String>,
-    status: Option<u16>,
-}
-
-fn load_robots(fetcher: &Fetcher, start: &Url, options: &CrawlOptions) -> Result<RobotsResource> {
-    match fetcher.request(
-        start.join("/robots.txt")?.as_str(),
-        RequestOptions {
-            timeout_ms: Some(options.timeout_ms),
-            abandon_deadline: options.deadline,
-            retry_rate_limits: false,
-            scheduled: false,
-            ..Default::default()
-        },
-    ) {
-        Ok(page) => Ok(RobotsResource {
-            body: (200..300).contains(&page.status).then_some(page.html),
-            status: Some(page.status),
-        }),
-        Err(error) if fetcher.cancelled() => Err(error),
-        Err(_) => Ok(RobotsResource::default()),
     }
 }
 fn apply_crawl_delay(
@@ -1161,7 +1194,7 @@ pub(crate) fn crawl_with_page_spool(
     fetcher: Fetcher,
     cancel: Arc<AtomicBool>,
     renderer: Option<&AuditRenderer<'_>>,
-    spool: &mut PageSpool,
+    (spool, journal): (&mut PageSpool, Option<&CrawlJournal>),
     callback: impl FnMut(Value),
 ) -> Result<CrawlOutcome> {
     anyhow::ensure!(spool.is_empty(), "Captured page spool is already populated");
@@ -1171,7 +1204,7 @@ pub(crate) fn crawl_with_page_spool(
         fetcher,
         cancel,
         renderer,
-        CrawlPersistence::Spooled(spool),
+        CrawlPersistence::Spooled(spool, journal),
         callback,
     )?;
     Ok(outcome)
@@ -1180,7 +1213,7 @@ pub(crate) fn crawl_with_page_spool(
 enum CrawlPersistence<'a> {
     Materialized(Option<&'a CrawlJournal>),
     JournalOnly(&'a CrawlJournal),
-    Spooled(&'a mut PageSpool),
+    Spooled(&'a mut PageSpool, Option<&'a CrawlJournal>),
 }
 
 fn crawl_internal(
@@ -1192,14 +1225,6 @@ fn crawl_internal(
     persistence: CrawlPersistence<'_>,
     mut callback: impl FnMut(Value),
 ) -> Result<(CrawlOutcome, Option<JournalPages>)> {
-    let materialize = matches!(persistence, CrawlPersistence::Materialized(_));
-    let (journal, mut journal_pages, mut spool) = match persistence {
-        CrawlPersistence::Materialized(journal) => (journal, None, None),
-        CrawlPersistence::JournalOnly(journal) => {
-            (Some(journal), Some(JournalPages::default()), None)
-        }
-        CrawlPersistence::Spooled(spool) => (None, None, Some(spool)),
-    };
     if options.max_pages == 0 {
         bail!("Crawler max_pages must be at least 1")
     }
@@ -1208,6 +1233,14 @@ fn crawl_internal(
     }
     stopped(&cancel)?;
     let admission = MemoryBudget::new(renderer.is_some(), options.memory_budget_bytes)?;
+    let materialize = matches!(persistence, CrawlPersistence::Materialized(_));
+    let (journal, mut journal_pages, mut spool) = match persistence {
+        CrawlPersistence::Materialized(journal) => (journal, None, None),
+        CrawlPersistence::JournalOnly(journal) => {
+            (Some(journal), Some(JournalPages::new(&admission)), None)
+        }
+        CrawlPersistence::Spooled(spool, journal) => (journal, None, Some(spool)),
+    };
     if let Some(spool) = spool.as_deref_mut() {
         spool.budget = admission.clone();
     }
@@ -1259,7 +1292,7 @@ fn crawl_internal(
         });
     let saved_journal_entry = journal
         .map(|journal| {
-            journal.find_first_page(&entry, |page| {
+            journal.find_first_page(&admission, |page| {
                 page["url"]
                     .as_str()
                     .is_some_and(|url| filter.normalize_url(url) == entry)
@@ -1267,18 +1300,21 @@ fn crawl_internal(
         })
         .transpose()?
         .flatten();
-    let saved_entry = saved_journal_entry.as_ref().or_else(|| {
-        checkpoint
-            .as_ref()
-            .and_then(|value| value["pages"].as_array())
-            .and_then(|pages| {
-                pages.iter().find(|page| {
-                    page["url"]
-                        .as_str()
-                        .is_some_and(|url| filter.normalize_url(url) == entry)
+    let saved_entry = saved_journal_entry
+        .as_ref()
+        .map(|(page, _charge)| page)
+        .or_else(|| {
+            checkpoint
+                .as_ref()
+                .and_then(|value| value["pages"].as_array())
+                .and_then(|pages| {
+                    pages.iter().find(|page| {
+                        page["url"]
+                            .as_str()
+                            .is_some_and(|url| filter.normalize_url(url) == entry)
+                    })
                 })
-            })
-    });
+        });
     if journal.is_some() {
         if let Some(saved) = saved_entry {
             let chain = saved["redirectChain"]
@@ -1290,12 +1326,14 @@ fn crawl_internal(
             fetcher.pin_entry_redirects(start_url)?;
         }
     }
-    let mut effective_start = saved_entry
-        .filter(|page| {
-            page["status"]
-                .as_u64()
-                .is_some_and(|code| (200..300).contains(&code))
-        })
+    let successful_entry = saved_entry.filter(|page| {
+        page["status"]
+            .as_u64()
+            .is_some_and(|code| (200..300).contains(&code))
+    });
+    let saved_success = successful_entry.is_some();
+    let mut effective_start = successful_entry
+        .filter(|_| !list)
         .and_then(|page| page["redirectChain"].as_array())
         .filter(|chain| {
             chain
@@ -1307,23 +1345,29 @@ fn crawl_internal(
         .and_then(|hop| hop["url"].as_str())
         .and_then(|url| crate::context::validate_url(url).ok())
         .unwrap_or(start);
+    drop(saved_journal_entry);
     let mut hostname = effective_start.host_str().unwrap().to_owned();
     let mut robots_resource =
         if options.respect_robots || options.collect_sitemap || discover_sitemaps {
-            load_robots(&fetcher, &effective_start, options)?
+            load_robots(&fetcher, &effective_start, options, &admission)?
         } else {
             RobotsResource::default()
         };
-    let mut robots = options.respect_robots.then(|| {
-        RobotsMatcher::new(
-            robots_resource.body.as_deref().unwrap_or(""),
-            &options.user_agent,
-        )
-    });
+    let mut robots = robots_resource.matcher(options, &admission)?;
+    let policy_checkpoint = journal
+        .filter(|_| spool.is_some())
+        .map(CrawlJournal::ready_connection);
+    let policies = Policies::new(policy_checkpoint)?;
+    policies.insert(
+        &effective_start.origin().ascii_serialization(),
+        &robots_resource,
+        &admission,
+        policy_checkpoint,
+    )?;
     let mut report = json!({"rateLimitedPages":[],"rateLimitedHosts":[],"notFetched":[],"abandonedHosts":[],"crawlDelay":null,"stoppedByDeadline":false});
     let mut crawl_delay = apply_crawl_delay(
         options,
-        robots.as_ref(),
+        robots.as_deref(),
         &effective_start,
         &mut report,
         &mut callback,
@@ -1340,7 +1384,6 @@ fn crawl_internal(
     let mut queue = CrawlQueue::new(connection, max_depth.is_some())?;
     let mut index = Inventory::new()?;
     let mut pages = vec![];
-    let mut list_policies = HashMap::new();
     let mut measured_discovery = (discover_sitemaps || discover_javascript || max_depth.is_some())
         .then(MeasuredDiscovery::default);
     let mut restore_record = |record: Value| {
@@ -1362,7 +1405,7 @@ fn crawl_internal(
         Ok(())
     };
     if let Some(journal) = journal {
-        journal.visit_records(&mut restore_record)?;
+        journal.visit_records_in(&admission, &mut restore_record)?;
     } else if let Some(snapshot) = &checkpoint {
         for record in snapshot["pageRecords"].as_array().into_iter().flatten() {
             restore_record(record.clone())?;
@@ -1387,6 +1430,7 @@ fn crawl_internal(
                 url
             }
             _ => {
+                anyhow::ensure!(spool.is_none(), "Invalid or duplicate committed audit URL");
                 if journal_pages.is_some() {
                     index.save_replay(None)?;
                 }
@@ -1404,7 +1448,9 @@ fn crawl_internal(
             queue.mark_visited(&filter.normalize_url(destination.as_str()))?;
         }
         index.set(DEPTH, &url, &json!(page["depth"].as_u64().unwrap_or(0)))?;
-        if journal_pages.is_some() {
+        if let Some(spool) = spool.as_deref_mut() {
+            spool.restore_capture(page, &fetcher, &options.filter)?;
+        } else if journal_pages.is_some() {
             index.save_replay(Some(parsed.as_str()))?;
         } else {
             pages.push(restore_context(
@@ -1419,7 +1465,7 @@ fn crawl_internal(
         Ok(())
     };
     if let Some(journal) = journal {
-        journal.visit_pages(&mut register_restored_page)?;
+        journal.visit_pages_in(&admission, &mut register_restored_page)?;
     } else if let Some(snapshot) = &checkpoint {
         for page in snapshot["pages"].as_array().into_iter().flatten() {
             register_restored_page(page.clone())?;
@@ -1432,34 +1478,37 @@ fn crawl_internal(
         }
         Ok(())
     })?;
-    let mut restore_pending = |url: &str, depth: usize| {
-        if (url == entry || eligible_resource(url, &hostname))
-            && (url == entry || robots.as_ref().is_none_or(|policy| policy.is_allowed(url)))
-            && queue.mark_visited(url)?
-        {
-            index.set(DEPTH, url, &json!(depth))?;
-            queue.push_back(url, depth)?;
-        }
-        Ok(())
-    };
-    if let Some(journal) = journal {
-        journal.visit_frontier(&mut restore_pending)?;
-    } else if let Some(snapshot) = &checkpoint {
-        for item in snapshot["frontier"].as_array().into_iter().flatten() {
-            let url = item["url"]
-                .as_str()
-                .ok_or_else(|| anyhow!("Queued crawl record has no URL"))?;
-            restore_pending(url, item["depth"].as_u64().unwrap_or_default() as usize)?;
-        }
-    }
-
     if !list {
+        let mut restore_pending = |url: &str, depth: usize| {
+            if (url == entry || eligible_resource(url, &hostname))
+                && (url == entry || robots.as_ref().is_none_or(|policy| policy.is_allowed(url)))
+                && queue.mark_visited(url)?
+            {
+                index.set(DEPTH, url, &json!(depth))?;
+                queue.push_back(url, depth)?;
+            }
+            Ok(())
+        };
+        if let Some(journal) = journal {
+            journal.visit_frontier(&mut restore_pending)?;
+        } else if let Some(snapshot) = &checkpoint {
+            for item in snapshot["frontier"].as_array().into_iter().flatten() {
+                let url = item["url"]
+                    .as_str()
+                    .ok_or_else(|| anyhow!("Queued crawl record has no URL"))?;
+                restore_pending(url, item["depth"].as_u64().unwrap_or_default() as usize)?;
+            }
+        }
+
         index.source(&entry, "entry")?;
     }
     let previous_sitemap_urls = sitemap::Rows::new()?;
+    let mut saved_sitemap_charge = crate::resource::OwnedDocument::new(admission.clone());
     let mut early_sitemap = if discover_sitemaps {
         journal
-            .map(|j| j.sitemap_discovery(&filter, &previous_sitemap_urls))
+            .map(|j| {
+                j.sitemap_discovery(&filter, &previous_sitemap_urls, &mut saved_sitemap_charge)
+            })
             .transpose()?
             .flatten()
     } else {
@@ -1478,7 +1527,7 @@ fn crawl_internal(
             hostname: &hostname,
             origin: &effective_start.origin(),
             filter: &filter,
-            robots: robots.as_ref(),
+            robots: robots.as_deref(),
             queue: &mut queue,
             index: &index,
             max_depth,
@@ -1498,7 +1547,7 @@ fn crawl_internal(
         index.depth(context.url.as_str())
     };
     if let (Some(journal), Some(journal_pages)) = (journal, &mut journal_pages) {
-        journal.visit_pages(|page| {
+        journal.visit_pages_in(&admission, |page| {
             let Some(url) = index.replay(journal_pages.rows + 1)? else {
                 index.save_updates(None)?;
                 journal_pages.rows += 1;
@@ -1521,53 +1570,81 @@ fn crawl_internal(
             )?;
             Ok(())
         })?;
+    } else if let Some(spool) = spool.as_deref() {
+        if journal.is_some() {
+            spool.finish_replay()?;
+            for ordinal in 0..spool.len() {
+                stopped(&cancel)?;
+                replay_discovery(&spool.read(ordinal)?)?;
+            }
+        }
     } else {
         for context in &pages {
             replay_discovery(context)?;
         }
     }
-    let mut measured_pages = journal_pages
-        .as_ref()
-        .map_or_else(|| pages.len(), JournalPages::len);
-    if let Some(spool) = spool.as_deref_mut() {
-        for page in pages.drain(..) {
-            spool.append(page)?;
-        }
-    }
+    let mut measured_pages = spool.as_deref().map_or_else(
+        || {
+            journal_pages
+                .as_ref()
+                .map_or_else(|| pages.len(), JournalPages::len)
+        },
+        PageSpool::len,
+    );
     if list {
+        let mut cached = None::<(String, Matcher)>;
         for seed in &options.seed_urls {
             let url = filter.normalize_url(seed);
-            let pending = queue.mark_visited(&url)?;
             index.set(DEPTH, &url, &json!(0))?;
             index.source(&url, "import")?;
             let parsed = crate::context::validate_url(&url)?;
             let origin = parsed.origin().ascii_serialization();
-            if options.respect_robots && !list_policies.contains_key(&origin) {
-                stopped(&cancel)?;
-                if options.deadline.is_some_and(|d| Instant::now() >= d) {
-                    report["stoppedByDeadline"] = json!(true);
-                } else {
-                    let resource = if parsed.origin() == effective_start.origin() {
-                        robots_resource.clone()
-                    } else {
-                        load_robots(&fetcher, &parsed, options)?
-                    };
-                    let matcher = RobotsMatcher::new(
-                        resource.body.as_deref().unwrap_or(""),
-                        &options.user_agent,
-                    );
-                    list_policies.insert(origin.clone(), (resource, matcher));
-                }
-            }
-            if !pending {
-                continue;
-            }
-            if list_policies
-                .get(&origin)
-                .is_some_and(|(_, robots)| !robots.is_allowed(&url))
-            {
-                index.append(&json!({"url":url,"blocked":true,"depth":0}))?;
+            let policy = if !options.respect_robots {
+                None
+            } else if parsed.origin() == effective_start.origin() {
+                robots.as_deref()
             } else {
+                if cached.as_ref().is_none_or(|(key, _)| *key != origin) {
+                    stopped(&cancel)?;
+                    drop(cached.take());
+                    if options.deadline.is_some_and(|d| Instant::now() >= d) {
+                        report["stoppedByDeadline"] = json!(true);
+                    } else {
+                        let matcher = match policies.matcher(&origin, options, &admission)? {
+                            Some(matcher) => Some(matcher),
+                            None => {
+                                let resource = load_robots(&fetcher, &parsed, options, &admission)?;
+                                policies.insert(
+                                    &origin,
+                                    &resource,
+                                    &admission,
+                                    policy_checkpoint,
+                                )?;
+                                resource.matcher(options, &admission)?
+                            }
+                        };
+                        cached = matcher.map(|matcher| (origin, matcher));
+                    }
+                }
+                cached.as_ref().map(|(_, matcher)| &**matcher)
+            };
+            if policy.is_some_and(|policy| !policy.is_allowed(&url)) && queue.mark_visited(&url)? {
+                index.append(&json!({"url":url,"blocked":true,"depth":0}))?;
+            }
+        }
+        // Recheck each origin before restoring retry priority. Never dispatch
+        // a stale queued URL that is now blocked or outside the seed list.
+        if let Some(journal) = journal {
+            journal.visit_frontier(|url, _| {
+                if index.get("seed", url)? == true && queue.mark_visited(url)? {
+                    queue.push_back(url, 0)?;
+                }
+                Ok(())
+            })?;
+        }
+        for seed in &options.seed_urls {
+            let url = filter.normalize_url(seed);
+            if queue.mark_visited(&url)? {
                 queue.push_back(&url, 0)?;
             }
         }
@@ -1620,19 +1697,13 @@ fn crawl_internal(
             .is_some())
         })
     };
-    if discover_sitemaps
-        && saved_entry.is_some_and(|page| {
-            page["status"]
-                .as_u64()
-                .is_some_and(|code| (200..300).contains(&code))
-        })
-    {
+    if discover_sitemaps && saved_success {
         if early_sitemap.is_none() {
             callback(json!({"activity":"Discovering sitemap URLs…"}));
             let inventory = load_discovery_sitemap(
                 &effective_start,
                 robots_resource.body.as_deref(),
-                robots.as_ref(),
+                robots.as_deref(),
                 crawl_delay,
             )?;
             if let Some(journal) = journal {
@@ -1644,7 +1715,7 @@ fn crawl_internal(
             hostname: &hostname,
             origin: &effective_start.origin(),
             filter: &filter,
-            robots: robots.as_ref(),
+            robots: robots.as_deref(),
             queue: &mut queue,
             index: &index,
             max_depth,
@@ -1735,6 +1806,7 @@ fn crawl_internal(
                         .insert(h.clone(), next + Duration::from_millis(host_delay));
                     next
                 };
+                let worker_budget = admission.clone();
                 let mut worker_fetcher = fetcher.clone();
                 let extra_navigation = index.is_extra(&url)?;
                 let navigation =
@@ -1815,18 +1887,15 @@ fn crawl_internal(
                                                 );
                                                 policy.start = page.url.clone();
                                                 if options.respect_robots {
-                                                    let resource = match load_robots(
+                                                    policy.robots = match load_robots(
                                                         &worker_fetcher,
                                                         &page.url,
                                                         options,
-                                                    ) {
-                                                        Ok(resource) => resource,
+                                                        &worker_budget,
+                                                    ).and_then(|resource| resource.matcher(options, &worker_budget)) {
+                                                        Ok(matcher) => matcher,
                                                         Err(error) => return Box::new((Err(error), memory)),
                                                     };
-                                                    policy.robots = Some(RobotsMatcher::new(
-                                                        resource.body.as_deref().unwrap_or(""),
-                                                        &options.user_agent,
-                                                    ));
                                                 }
                                             }
                                             render_fetcher = render_fetcher.with_crawl_navigation(
@@ -2037,17 +2106,23 @@ fn crawl_internal(
                                         || discover_sitemaps)
                                         && !cancel.load(Ordering::Relaxed)
                                     {
-                                        robots_resource =
-                                            load_robots(&fetcher, &effective_start, options)?;
-                                        robots = options.respect_robots.then(|| {
-                                            RobotsMatcher::new(
-                                                robots_resource.body.as_deref().unwrap_or(""),
-                                                &options.user_agent,
-                                            )
-                                        });
+                                        robots_resource = load_robots(
+                                            &fetcher,
+                                            &effective_start,
+                                            options,
+                                            &admission,
+                                        )?;
+                                        policies.clear()?;
+                                        policies.insert(
+                                            &effective_start.origin().ascii_serialization(),
+                                            &robots_resource,
+                                            &admission,
+                                            policy_checkpoint,
+                                        )?;
+                                        robots = robots_resource.matcher(options, &admission)?;
                                         crawl_delay = apply_crawl_delay(
                                             options,
-                                            robots.as_ref(),
+                                            robots.as_deref(),
                                             &effective_start,
                                             &mut report,
                                             &mut callback,
@@ -2071,11 +2146,16 @@ fn crawl_internal(
                                         context.apply_browser_result(render);
                                         if discover_javascript && rendered_ok {
                                             context.crawl_rendered_links = rendered_links(
-                                                &context,
+                                                &mut context,
                                                 &filter,
                                                 &effective_start.origin(),
-                                            );
+                                            )?;
                                         }
+                                    }
+                                    Err(error)
+                                        if error.to_string().starts_with("resource-exhausted:") =>
+                                    {
+                                        return Err(error)
                                     }
                                     Err(error) => {
                                         context.render_diagnostics =
@@ -2092,7 +2172,7 @@ fn crawl_internal(
                                     hostname: &hostname,
                                     origin: &effective_start.origin(),
                                     filter: &filter,
-                                    robots: robots.as_ref(),
+                                    robots: robots.as_deref(),
                                     queue: &mut queue,
                                     index: &index,
                                     max_depth,
@@ -2108,7 +2188,7 @@ fn crawl_internal(
                                         let inventory = load_discovery_sitemap(
                                             &effective_start,
                                             robots_resource.body.as_deref(),
-                                            robots.as_ref(),
+                                            robots.as_deref(),
                                             crawl_delay,
                                         )?;
                                         if let Some(journal) = journal {
@@ -2125,18 +2205,6 @@ fn crawl_internal(
                                     }
                                 }
                             }
-                            if let Some(journal) = journal {
-                                let page = snapshot_page(&context, depth);
-                                queue.finish_in_journal(
-                                    journal,
-                                    &url,
-                                    &record,
-                                    &page,
-                                    previously_queued,
-                                )?;
-                            } else {
-                                queue.finish_retry(&url)?;
-                            }
                             index.append(&record)?;
                             if let Some(measured) = &mut measured_discovery {
                                 measured.record(
@@ -2146,22 +2214,49 @@ fn crawl_internal(
                                     &effective_start.origin(),
                                 )?;
                             }
-                            if let Some(journal_pages) = &mut journal_pages {
-                                // Preserve the fresh renderer's exact numeric values. Replaying a
-                                // previously saved page keeps that journal's parsing semantics.
-                                let measurements =
-                                    context.cwv.take().map_or_else(Vec::new, |cwv| {
-                                        vec![("cwv".into(), FieldUpdate::Set(cwv))]
-                                    });
-                                journal_pages.keep(
-                                    &index,
-                                    context.url.as_str() == entry,
-                                    measurements,
-                                )?;
-                            } else if let Some(spool) = spool.as_deref_mut() {
-                                spool.append(context)?;
+                            if let Some(spool) = spool.as_deref_mut() {
+                                let ordinal = spool.append(context)?;
+                                if let Some(journal) = journal {
+                                    let saved = spool.checkpoint(ordinal, depth)?;
+                                    queue.finish_in_journal(
+                                        journal,
+                                        &url,
+                                        &record,
+                                        &saved,
+                                        previously_queued,
+                                    )?;
+                                } else {
+                                    queue.finish_retry(&url)?;
+                                }
                             } else {
-                                pages.push(context);
+                                if let Some(journal) = journal {
+                                    let (_links, page) =
+                                        snapshot_page(&context, depth, &admission)?;
+                                    queue.finish_in_journal(
+                                        journal,
+                                        &url,
+                                        &record,
+                                        &page,
+                                        previously_queued,
+                                    )?;
+                                } else {
+                                    queue.finish_retry(&url)?;
+                                }
+                                if let Some(journal_pages) = &mut journal_pages {
+                                    // Preserve the fresh renderer's exact numeric values. Replaying a
+                                    // previously saved page keeps that journal's parsing semantics.
+                                    let measurements =
+                                        context.cwv.take().map_or_else(Vec::new, |cwv| {
+                                            vec![("cwv".into(), FieldUpdate::Set(cwv))]
+                                        });
+                                    journal_pages.keep(
+                                        &index,
+                                        context.url.as_str() == entry,
+                                        measurements,
+                                    )?;
+                                } else {
+                                    pages.push(context);
+                                }
                             }
                             measured_pages += 1;
                         }
@@ -2229,7 +2324,7 @@ fn crawl_internal(
         load_discovery_sitemap(
             &effective_start,
             robots_resource.body.as_deref(),
-            robots.as_ref(),
+            robots.as_deref(),
             crawl_delay,
         )?
     } else {
@@ -2240,6 +2335,7 @@ fn crawl_internal(
     }
     let mut retained = crate::resource::OwnedDocument::new(admission.clone());
     serde_json::to_writer(&mut retained, &inventory)?;
+    drop(saved_sitemap_charge);
     if materialize {
         inventory.materialize(&mut retained)?;
     }
@@ -2264,29 +2360,11 @@ fn crawl_internal(
     if let Some(export) = &mut journal_pages {
         export.list = list;
         if list {
-            for (key, (resource, _)) in &list_policies {
-                index.set("robotsStatus", key, &json!(resource.status))?;
-            }
-            index.set(
-                "robotsStatus",
-                &origin.ascii_serialization(),
-                &json!(robots_resource.status),
-            )?;
+            policies.export_status(&index)?;
         }
     }
     for context in &mut pages {
-        let document_origin = context.document_url().origin();
-        let policy = if document_origin == origin {
-            Some(&robots_resource)
-        } else if list {
-            list_policies
-                .get(&document_origin.ascii_serialization())
-                .map(|(resource, _)| resource)
-        } else {
-            None
-        };
-        context.robots_txt = policy.and_then(|p| p.body.clone());
-        context.robots_response_status = policy.and_then(|p| p.status);
+        policies.apply(context)?;
         if let Some(inventory) = shared_inventory
             .as_ref()
             .filter(|_| !list || context.url.origin() == effective_start.origin())
@@ -2295,17 +2373,6 @@ fn crawl_internal(
         }
     }
     if let Some(spool) = spool.as_deref_mut() {
-        let mut policies = HashMap::new();
-        for (key, (resource, _)) in list_policies {
-            policies.insert(key, (resource.body.map(Arc::from), resource.status));
-        }
-        policies.insert(
-            origin.ascii_serialization(),
-            (
-                robots_resource.body.as_deref().map(Arc::from),
-                robots_resource.status,
-            ),
-        );
         spool.metadata = Some(crate::engine::pipeline::CrawlMetadata {
             robots: policies,
             inventory_lease: None,
@@ -2366,7 +2433,8 @@ fn crawl_internal(
             pages
                 .iter()
                 .map(|context| {
-                    let page = snapshot_page(context, index.depth(context.url.as_str())?);
+                    let (_links, page) =
+                        snapshot_page(context, index.depth(context.url.as_str())?, &admission)?;
                     serde_json::to_writer(&mut retained, &page)?;
                     Ok(page)
                 })
@@ -2386,6 +2454,7 @@ fn crawl_internal(
     }
     if let Some(journal_pages) = &mut journal_pages {
         journal_pages.robots_status = robots_resource.status;
+        journal_pages._robots_lease = robots_resource.lease.take();
     }
     if let Some(measured) = measured_discovery {
         let mut totals = DiscoveryCoverage::default();
@@ -2463,6 +2532,7 @@ fn crawl_internal(
     Ok((
         CrawlOutcome {
             _retained: retained,
+            _robots_lease: robots_resource.lease,
             index,
             pages,
             errors,
@@ -2477,8 +2547,24 @@ fn crawl_internal(
         journal_pages,
     ))
 }
-pub(crate) fn snapshot_page(context: &Context, depth: usize) -> Value {
-    snapshot_page_with_html(context, depth, json!(context.html))
+fn snapshot_page(
+    context: &Context,
+    depth: usize,
+    budget: &MemoryBudget,
+) -> Result<(Option<Reservation>, Value)> {
+    // The standalone journal and owned snapshots create a JSON copy of
+    // the typed links. Measure it without collecting serialized bytes.
+    let mut cost = crate::resource::JsonCost::default();
+    if let Some(links) = &context.crawl_rendered_links {
+        serde_json::to_writer(&mut cost, links)?;
+    }
+    let lease = (cost.bytes > 0)
+        .then(|| budget.acquire("snapshot discovery links", cost.bytes))
+        .transpose()?;
+    Ok((
+        lease,
+        snapshot_page_with_html(context, depth, json!(context.html)),
+    ))
 }
 
 fn snapshot_page_with_html(context: &Context, depth: usize, html: Value) -> Value {
@@ -2622,6 +2708,27 @@ mod journal_render_tests {
         io::{BufRead, BufReader, Write},
         net::TcpListener,
     };
+
+    #[test]
+    fn long_live_base_does_not_expand_retained_anchors_or_reorder_follow_updates() -> Result<()> {
+        let mut page = Context::from_html("https://example.com/", "<a href='/same'>Static</a>");
+        let origin = page.url.origin();
+        page.capture_lease = Some(MemoryBudget::reader().acquire("fixture", 4096)?);
+        page.rendered_html = Some(format!(
+            "{}<a href='/first' rel='nofollow'>Old</a><a href='/next'>Next</a>             <a href='/first#again'>Updated</a><a href='/same'>Same</a>",
+            "<a href='relative'>Ignored</a>".repeat(512)
+        ));
+        page.render_diagnostics = Some(json!({
+            "documentBaseUrl": format!("https://example.com/{}/", "x".repeat(65536))
+        }));
+        let links =
+            rendered_links(&mut page, &UrlFilter::new(Default::default())?, &origin)?.unwrap();
+        assert_eq!(links.len(), 2);
+        assert_eq!(links[0].text, "Updated");
+        assert!(!links[0].is_no_follow);
+        assert_eq!(links[1].text, "Next");
+        Ok(())
+    }
 
     #[test]
     fn cancelled_renderer_leaves_fetched_page_pending() {

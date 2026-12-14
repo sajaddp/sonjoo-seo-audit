@@ -262,10 +262,9 @@ impl<'de, W: Write> Visitor<'de> for Forward<'_, W> {
                 (Keep::Inventory, "coverage") => Some(Keep::Coverage),
                 (Keep::Extras | Keep::Inventory, _) => Some(Keep::None),
                 (Keep::Text, "details") => Some(Keep::TextDetails),
-                (
-                    Keep::TextDetails,
-                    "sameTitleUrls" | "sameDescriptionUrls" | "duplicateUrls" | "inboundLinkers",
-                ) => Some(Keep::Preview),
+                (Keep::TextDetails, field) if crate::peers::LIST_FIELDS.contains(&field) => {
+                    Some(Keep::Preview)
+                }
                 _ => None,
             };
             if let Some(deferred) = self

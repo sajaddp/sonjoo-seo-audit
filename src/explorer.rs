@@ -8,7 +8,7 @@ use serde_json::{json, Map, Value};
 use std::borrow::Cow;
 #[cfg(test)]
 use std::collections::BTreeMap;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) mod architecture;
@@ -370,6 +370,7 @@ pub(crate) fn capture_from_source(
                     .filter(|_| final_status.is_some())
                     .map(|(page, has_links)| {
                         page_observations(
+                            &db,
                             page,
                             stored,
                             canonical.as_deref(),
@@ -377,7 +378,7 @@ pub(crate) fn capture_from_source(
                             discover_javascript,
                             has_links,
                         )
-                    });
+                    }).transpose()?;
             if let Some(final_url) = final_url.as_ref().map(|url|normalize(url.as_str())).filter(|dest|dest!=url) {
                 if records.get(MEASUREMENT,&final_url)?=="measured" {
                 let indexability = page_indexability(
@@ -608,13 +609,14 @@ fn media_type(value: &str) -> Option<&str> {
 }
 
 fn page_observations(
+    db: &rusqlite::Connection,
     page: &Context,
     stored: Option<&Value>,
     canonical: Option<&str>,
     robots_directives: &[String],
     discover_javascript: bool,
     has_links: bool,
-) -> Map<String, Value> {
+) -> Result<Map<String, Value>> {
     let mut fields = Map::new();
     let timing = stored.and_then(|row| {
         ["loadTime", "responseTime"]
@@ -680,7 +682,7 @@ fn page_observations(
                 .count()),
         );
         if has_links {
-            let (internal, external) = outbound_counts(page, discover_javascript);
+            let (internal, external) = outbound_counts(db, page, discover_javascript)?;
             fields.insert("internalOutlinkCount".into(), json!(internal));
             fields.insert("externalOutlinkCount".into(), json!(external));
         }
@@ -729,7 +731,7 @@ fn page_observations(
             }
         }
     }
-    fields
+    Ok(fields)
 }
 
 fn observed_number(value: &Value) -> Option<f64> {
@@ -764,34 +766,37 @@ fn compact_text(text: &str, limit: usize) -> String {
     result
 }
 
-fn outbound_counts(page: &Context, discover_javascript: bool) -> (usize, usize) {
-    let mut internal = HashSet::new();
-    let mut external = HashSet::new();
+fn outbound_counts(
+    db: &rusqlite::Connection,
+    page: &Context,
+    discover_javascript: bool,
+) -> Result<(usize, usize)> {
+    db.prepare_cached("DELETE FROM outbound")?.execute([])?;
+    let mut insert = db.prepare_cached("INSERT OR IGNORE INTO outbound VALUES(?1,?2)")?;
+    let mut counts = [0usize; 2];
     let current = page.normalize_site_url(page.document_url().as_str());
     let requested = page.normalize_site_url(page.url.as_str());
-    let mut add = |href: &str, is_internal| {
-        let Ok(url) = crate::context::validate_url(href) else {
-            return;
-        };
-        let url = page.normalize_site_url(url.as_str());
-        if url == current || url == requested {
-            return;
+    let mut add = |href: &str, internal: bool| -> Result<()> {
+        if href.len() <= crate::context::MAX_URL_BYTES {
+            if let Ok(url) = crate::context::validate_url(href) {
+                let url = page.normalize_site_url(url.as_str());
+                if url != current && url != requested {
+                    counts[usize::from(internal)] +=
+                        insert.execute(rusqlite::params![internal, url])?;
+                }
+            }
         }
-        if is_internal {
-            internal.insert(url);
-        } else {
-            external.insert(url);
-        }
+        Ok(())
     };
     for (url, is_internal) in page.original_outbound_destinations() {
-        add(url.as_str(), is_internal);
+        add(url.as_str(), is_internal)?;
     }
     if discover_javascript {
         for link in page.crawl_rendered_links.iter().flatten() {
-            add(&link.href, true);
+            add(&link.href, true)?;
         }
     }
-    (internal.len(), external.len())
+    Ok((counts[1], counts[0]))
 }
 
 fn page_indexability(

@@ -405,12 +405,18 @@ fn write_row(
         _ => ("unmeasured", "Not measured"),
     };
     write!(out,
-        "<li data-rule-id=\"{}\" data-page-url=\"{}\"><details><summary><strong class=\"tag {class}\">{label}</strong> {}</summary><p>{}</p>",
+        "<li data-rule-id=\"{}\" data-page-url=\"{}\"><details><summary><strong class=\"tag {class}\">{label}</strong> {}</summary><p>",
         xml(id),
         xml(s(&row["details"], "pageUrl")),
         xml(name),
-        xml(s(row, "message"))
     )?;
+    if let Some((peers, list)) = peers.zip(crate::peers::evidence::message(&row["details"])) {
+        crate::peers::evidence::Message(list, crate::peers::Lists::Live(peers))
+            .write(|piece| Ok(out.write_all(xml(piece).as_bytes())?))?;
+    } else {
+        out.write_all(xml(s(row, "message")).as_bytes())?;
+    }
+    out.write_all(b"</p>")?;
     if matches!(s(row, "scoringRole"), "measured" | "diagnostic") {
         if let Some(role) = role_label(row) {
             write!(out, "<p>{role}</p>")?;

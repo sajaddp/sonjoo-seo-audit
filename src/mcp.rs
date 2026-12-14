@@ -832,11 +832,12 @@ impl Service {
                                 }
                             }
                         };
-                        let report = AuditReport(engine::audit_spooled(
+                        let report = AuditReport(engine::audit_for_store(
                             &opts,
                             &config,
                             cancel.clone(),
                             progress,
+                            opts.save.then_some((service.store.path.as_path(), "mcp")),
                         )?);
                         let summary = report.summary(&cancel)?;
                         let agent_summaries = (

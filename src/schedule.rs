@@ -645,9 +645,11 @@ pub(crate) fn save_spooled_result(
     result: &crate::engine::SpooledAudit,
     config: &Value,
 ) -> Result<String> {
-    save_report(store, id, &result.header, config, |conn, audit_id| {
+    let saved = save_report(store, id, &result.header, config, |conn, audit_id| {
         storage::insert_spooled_record(conn, audit_id, result, "schedule", None, Some(config))
-    })
+    })?;
+    result.published()?;
+    Ok(saved)
 }
 
 fn save_report(

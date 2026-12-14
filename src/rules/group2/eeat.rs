@@ -383,8 +383,8 @@ fn shallow_walk(v: &Value, fun: &mut impl FnMut(&Value)) {
 fn author(ctx: &Context) -> Value {
     let mut signals = vec![];
     let mut schema = None;
-    for v in json_scripts(ctx).into_iter().flatten() {
-        shallow_walk(&v, &mut |v| {
+    for v in json_scripts(ctx).iter().flatten() {
+        shallow_walk(v, &mut |v| {
             if let Some(s) = v["author"].as_str().or(v["author"]["name"].as_str()) {
                 schema = Some(s.to_owned())
             }
@@ -479,8 +479,8 @@ fn expertise(ctx: &Context) -> Value {
             }
         }
     }
-    for v in json_scripts(ctx).into_iter().flatten() {
-        shallow_walk(&v, &mut |v| {
+    for v in json_scripts(ctx).iter().flatten() {
+        shallow_walk(v, &mut |v| {
             let a = &v["author"];
             if !a.is_object() {
                 return;
@@ -659,8 +659,8 @@ fn citations(ctx: &Context) -> Value {
 }
 fn content_dates(ctx: &Context) -> Value {
     let mut signals = vec![];
-    for v in json_scripts(ctx).into_iter().flatten() {
-        shallow_walk(&v, &mut |v| {
+    for v in json_scripts(ctx).iter().flatten() {
+        shallow_walk(v, &mut |v| {
             for key in ["datePublished", "dateModified"] {
                 if let Some(s) = v[key].as_str() {
                     signals.push(json!({"type":format!("Schema.org {key}"),"value":s}))
@@ -856,8 +856,8 @@ fn editorial(ctx: &Context) -> Value {
         }
     }
     let mut schema = false;
-    for v in json_scripts(ctx).into_iter().flatten() {
-        shallow_walk(&v, &mut |v| {
+    for v in json_scripts(ctx).iter().flatten() {
+        shallow_walk(v, &mut |v| {
             if ["reviewedBy", "correction", "editor"]
                 .iter()
                 .any(|k| present(&v[*k]))
@@ -920,8 +920,8 @@ fn editorial(ctx: &Context) -> Value {
 }
 fn physical(ctx: &Context) -> Value {
     let mut addresses = vec![];
-    for v in json_scripts(ctx).into_iter().flatten() {
-        shallow_walk(&v, &mut |v| {
+    for v in json_scripts(ctx).iter().flatten() {
+        shallow_walk(v, &mut |v| {
             if v["@type"].as_str().is_some_and(|s| {
                 ["PostalAddress", "Place", "LocalBusiness", "Organization"]
                     .iter()
@@ -1226,7 +1226,9 @@ fn nap_site(ctx: &Context) -> Value {
                 .peer_html(&p)
                 .unwrap_or_default()
                 .into_context(p["url"].as_str().unwrap_or(ctx.url.as_str()));
-            for i in summary_items(&page) {
+            let items = summary_items(&page);
+            page.check_parser_memory()?;
+            for i in items {
                 any = true;
                 if !(i.kind == "Organization"
                     || i.kind.ends_with("Organization")
@@ -1280,20 +1282,20 @@ fn nap_site(ctx: &Context) -> Value {
                 }
             }
         }
-        let mut issues = Vec::new();
+        let mut issues = crate::peers::evidence::Evidence::new(ctx);
         let mut stmt=db.prepare("SELECT label,count(*) FROM labels JOIN contacts USING(key) WHERE kind=?1 GROUP BY labels.rowid HAVING count(*)>1 ORDER BY labels.rowid")?;
         for (kind, unit) in [("phone", "phone numbers"), ("address", "addresses")] {
             let mut rows = stmt.query([kind])?;
             while let Some(row) = rows.next()? {
-                issues.push(format!(
+                issues.push(&format!(
                     "{} has {} {unit}",
                     row.get_ref(0)?.as_str()?,
                     row.get::<_, usize>(1)?
-                ));
+                ))?;
             }
         }
         let observed = db.prepare("SELECT 1 FROM contacts LIMIT 1")?.exists([])?;
-        Ok((any, observed, issues))
+        Ok((any, observed, issues.finish(id, "", 4)?))
     });
     if !any {
         return not_measured(
@@ -1310,7 +1312,7 @@ fn nap_site(ctx: &Context) -> Value {
             json!({"issues":[]}),
             "not-applicable",
         )
-    } else if issues.is_empty() {
+    } else if issues.count == 0 {
         pass(
             id,
             "No differing phone or address values detected for matching organization names",
@@ -1319,13 +1321,8 @@ fn nap_site(ctx: &Context) -> Value {
     } else {
         warn(
             id,
-            issues
-                .iter()
-                .take(4)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("; "),
-            json!({"issues":issues,"recommendation":"Review whether different values describe distinct locations or departments of the same organization."}),
+            issues.message,
+            json!({"issues":issues.data,"recommendation":"Review whether different values describe distinct locations or departments of the same organization."}),
         )
     }
 }

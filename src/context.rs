@@ -28,7 +28,7 @@ pub struct LinkInfo {
     pub in_chrome: bool,
 }
 
-fn link_info(url: Url, element: ElementRef<'_>, is_internal: bool) -> LinkInfo {
+pub(crate) fn link_info(url: Url, element: ElementRef<'_>, is_internal: bool) -> LinkInfo {
     LinkInfo {
         href: url.into(),
         text: anchor_text(element).chars().take(200).collect(),
@@ -212,6 +212,8 @@ fn decode_body(bytes: Vec<u8>, encoding: &str) -> Result<Vec<u8>> {
             None,
         ))
 }
+pub(crate) const MAX_URL_BYTES: usize = 2048;
+
 pub fn validate_url(input: &str) -> Result<Url> {
     let u = Url::parse(input).context("Invalid URL; use an absolute http:// or https:// URL")?;
     if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {
@@ -220,7 +222,7 @@ pub fn validate_url(input: &str) -> Result<Url> {
     if !u.username().is_empty() || u.password().is_some() {
         bail!("Credentials in URLs are not supported");
     }
-    if input.len() > 2048 {
+    if input.len() > MAX_URL_BYTES {
         bail!("URL exceeds 2048 characters");
     }
     Ok(u)
@@ -523,6 +525,7 @@ pub struct Context {
     pub external_link_check: Arc<Value>,
     pub sitemap_inventory: Option<Arc<Value>>,
     pub(crate) inventory_lease: Option<Arc<crate::resource::OwnedDocument>>,
+    pub(crate) json_ld: std::sync::OnceLock<crate::rules::group2::JsonScripts>,
     parser_error: std::sync::OnceLock<String>,
     pub(crate) capture_lease: Option<crate::resource::Reservation>,
     pub(crate) browser_memory: Option<crate::browser::CaptureMemory>,
@@ -606,7 +609,7 @@ impl Context {
         self.reserve_tree("probe HTML parser", || page.parser_cost())
     }
 
-    fn reserve_tree(
+    pub(crate) fn reserve_tree(
         &self,
         phase: &str,
         cost: impl FnOnce() -> Result<usize>,
@@ -688,6 +691,7 @@ impl Context {
             crawl_bodies: None,
             crawl_body_ordinal: None,
             inventory_lease: None,
+            json_ld: Default::default(),
             parser_error: Default::default(),
             capture_lease: None,
             browser_memory: None,
@@ -832,36 +836,42 @@ impl Context {
         (url.origin() == self.document_url().origin()).then_some(layout)
     }
 
-    /// Resolve the rendered anchors against Chromium's base at the time of capture.
-    pub(crate) fn rendered_discovery_anchors(&self) -> Option<Vec<LinkInfo>> {
-        let html = self.rendered_html.as_ref()?;
-        let diagnostics = self.render_diagnostics.as_ref();
-        let raw_url = self.document_url();
-        let url = self.rendered_document_url()?;
-        if url.host_str() != raw_url.host_str() {
-            return None;
+    /// Keep a single resolved anchor live, even when a short relative href
+    /// expands against a long browser-supplied base. False means unmeasured.
+    pub(crate) fn visit_rendered_anchors(
+        &self,
+        mut visit: impl FnMut(Url, ElementRef<'_>) -> Result<()>,
+    ) -> Result<bool> {
+        let (Some(html), Some(url)) = (&self.rendered_html, self.rendered_document_url()) else {
+            return Ok(false);
+        };
+        if url.host_str() != self.document_url().host_str() {
+            return Ok(false);
         }
         let document = Html::parse_document(html);
-        let base = diagnostics
+        let base = self
+            .render_diagnostics
+            .as_ref()
             .and_then(|value| value["documentBaseUrl"].as_str())
             .and_then(|base| Url::parse(base).ok())
             .unwrap_or_else(|| discovery_base(&document, &url));
-        Some(
-            discovery_links(&document, base)
-                .filter(|(target, _)| target.host_str() == url.host_str())
-                .map(|(url, element)| link_info(url, element, true))
-                .collect(),
-        )
+        for (target, element) in discovery_links(&document, base) {
+            if target.host_str() == url.host_str() {
+                visit(target, element)?;
+            }
+        }
+        Ok(true)
     }
 
     #[cfg(test)]
     pub(crate) fn rendered_discovery_links(&self) -> Option<Vec<(Url, bool)>> {
-        self.rendered_discovery_anchors().map(|anchors| {
-            anchors
-                .into_iter()
-                .filter_map(|anchor| Some((Url::parse(&anchor.href).ok()?, anchor.is_no_follow)))
-                .collect()
+        let mut anchors = Vec::new();
+        self.visit_rendered_anchors(|url, element| {
+            anchors.push((url, has_link_rel(element, "nofollow")));
+            Ok(())
         })
+        .unwrap()
+        .then_some(anchors)
     }
 
     pub fn rule_enabled(&self, id: &str) -> bool {

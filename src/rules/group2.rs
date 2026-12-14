@@ -147,19 +147,66 @@ fn visible(ctx: &Context, extra: &str) -> String {
         })
         .unwrap_or_default()
 }
-fn json_scripts(ctx: &Context) -> Vec<Result<Value, String>> {
-    ctx.select("script[type=\"application/ld+json\"]")
-        .iter()
-        .map(|e| jsonld::parse(&e.inner_html()))
-        .collect()
+// Keep one parsed tree per script for the page lifetime. Views for all types and
+// nested nodes borrow this tree. The lease outlives the parsed values.
+#[derive(Default)]
+pub(crate) struct JsonScripts {
+    scripts: Vec<Result<Value, String>>,
+    _lease: Option<crate::resource::Reservation>,
+    evidence: std::sync::OnceLock<Option<crate::resource::Reservation>>,
 }
 
-#[derive(Clone)]
-struct Item {
-    kind: String,
-    data: Value,
+pub(super) fn json_scripts(ctx: &Context) -> &[Result<Value, String>] {
+    json_scripts_in(ctx, ctx)
 }
-fn items_from(value: &Value, out: &mut Vec<Item>) {
+
+fn json_scripts_in<'a>(doc: &'a Context, owner: &Context) -> &'a [Result<Value, String>] {
+    &doc.json_ld
+        .get_or_init(|| {
+            let scripts = doc.select("script[type=\"application/ld+json\"]");
+            if scripts.is_empty() {
+                return JsonScripts::default();
+            }
+            let Ok(lease) = owner.reserve_tree("JSON-LD scripts", || {
+                // Script contents are raw text. Count structural slots before
+                // allocating inner_html, UTF-16 grammar units or the parsed DOM.
+                let mut total = 0usize;
+                for script in &scripts {
+                    let mut cost = crate::resource::JsonCost::default();
+                    for text in script.text() {
+                        cost.add(text.as_bytes())?;
+                    }
+                    // Allow a second set of slots for type indexes and evidence.
+                    total = total
+                        .checked_add(cost.bytes)
+                        .and_then(|n| n.checked_add(cost.bytes))
+                        .and_then(|n| n.checked_add(1024))
+                        .ok_or_else(|| {
+                            anyhow::anyhow!("resource-exhausted: JSON-LD script size overflow")
+                        })?;
+                }
+                Ok(total)
+            }) else {
+                // reserve_tree records the error for the owning rule runner.
+                return JsonScripts::default();
+            };
+            JsonScripts {
+                scripts: scripts
+                    .iter()
+                    .map(|e| jsonld::parse(&e.inner_html()))
+                    .collect(),
+                _lease: lease,
+                evidence: Default::default(),
+            }
+        })
+        .scripts
+}
+
+struct Item<'a> {
+    kind: String,
+    data: &'a Value,
+}
+fn items_from<'a>(value: &'a Value, out: &mut Vec<Item<'a>>) {
     match value {
         Value::Array(a) => {
             for v in a {
@@ -171,10 +218,7 @@ fn items_from(value: &Value, out: &mut Vec<Item>) {
                 items_from(g, out)
             };
             for kind in strings(&value["@type"]) {
-                out.push(Item {
-                    kind,
-                    data: value.clone(),
-                });
+                out.push(Item { kind, data: value });
             }
             for (k, v) in o {
                 if k != "@graph" && (v.is_array() || v.is_object()) {
@@ -185,14 +229,14 @@ fn items_from(value: &Value, out: &mut Vec<Item>) {
         _ => {}
     }
 }
-fn items(ctx: &Context) -> Vec<Item> {
+fn items(ctx: &Context) -> Vec<Item<'_>> {
     let mut out = vec![];
-    for v in json_scripts(ctx).into_iter().flatten() {
-        items_from(&v, &mut out)
+    for v in json_scripts(ctx).iter().flatten() {
+        items_from(v, &mut out)
     }
     out
 }
-fn by_type<'a>(all: &'a [Item], types: &[&str]) -> Vec<&'a Item> {
+fn by_type<'a, 'doc>(all: &'a [Item<'doc>], types: &[&str]) -> Vec<&'a Item<'doc>> {
     all.iter()
         .filter(|i| types.contains(&i.kind.as_str()))
         .collect()
@@ -225,15 +269,62 @@ fn own_eligibility(ctx: &Context, rule_id: &str) -> Option<String> {
 }
 
 // A crawl retains at most forty distinct identity nodes per page, as the reference does.
-fn summary_items(ctx: &Context) -> Vec<Item> {
-    let mut seen = HashSet::new();
-    items(ctx)
-        .into_iter()
-        .filter(|i| {
-            let id = i.data["@id"].as_str().unwrap_or("").trim();
-            let name = i.data["name"].as_str().unwrap_or("").trim();
-            seen.insert(format!("{}|{}|{}", id, i.kind, name))
-        })
-        .take(40)
-        .collect()
+fn summary_items(ctx: &Context) -> Vec<Item<'_>> {
+    // Compare the exact reference key without retaining up to forty copies
+    // of a long @id or name from the same multi-type node.
+    fn key<'a>(item: &'a Item) -> impl Iterator<Item = u8> + 'a {
+        let id = item.data["@id"].as_str().unwrap_or("").trim();
+        let name = item.data["name"].as_str().unwrap_or("").trim();
+        [id, "|", &item.kind, "|", name]
+            .into_iter()
+            .flat_map(str::bytes)
+    }
+
+    let mut out = Vec::new();
+    for item in items(ctx) {
+        if out.iter().any(|prior: &Item| {
+            if std::ptr::eq(prior.data, item.data) {
+                prior.kind == item.kind
+            } else {
+                key(prior).eq(key(&item))
+            }
+        }) {
+            continue;
+        }
+        out.push(item);
+        if out.len() == 40 {
+            break;
+        }
+    }
+    out
+}
+
+#[test]
+fn nested_multi_type_schema_shares_nodes_and_preserves_order() {
+    let mut ctx = Context::from_html(
+        "https://example.test/",
+        r#"<script type="application/ld+json">
+    {"@graph":[{"@type":["Article","NewsArticle","Article"],"author":{"@type":["Person","Writer"]}}]}
+    </script>"#,
+    );
+    ctx.capture_lease = Some(
+        crate::resource::MemoryBudget::reader()
+            .acquire("fixture", 1024)
+            .unwrap(),
+    );
+    let all = items(&ctx);
+    assert_eq!(
+        all.iter().map(|i| i.kind.as_str()).collect::<Vec<_>>(),
+        ["Article", "NewsArticle", "Article", "Person", "Writer"]
+    );
+    assert!(std::ptr::eq(all[0].data, all[1].data));
+    assert!(std::ptr::eq(all[3].data, &all[0].data["author"]));
+    assert_eq!(summary_items(&ctx).len(), 4);
+    let results = schema::run(&ctx);
+    ctx.check_parser_memory().unwrap();
+    let row = results
+        .iter()
+        .find(|r| r["ruleId"] == "schema-required-fields")
+        .unwrap();
+    assert_eq!(row["details"]["typesChecked"], 3);
 }

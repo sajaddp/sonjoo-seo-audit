@@ -2,6 +2,7 @@ use super::pipeline::{AnalysisPages, AuditInput, PageSpool, SpoolCollected};
 use super::spooled::DiskRows;
 use super::*;
 use crate::crawl_inventory::Inventory;
+use crate::crawl_store::CrawlJournal;
 use crate::crawler::diagnostics;
 use anyhow::Context as _;
 #[path = "aeo.rs"]
@@ -23,8 +24,8 @@ pub struct Collected {
 pub struct JournalCollection {
     pub(crate) inventory: Inventory,
     pub collected: Collected,
-    pub(crate) pages: crate::crawler::JournalPages,
     pub(crate) robots_txt: Option<String>,
+    pub(crate) pages: crate::crawler::JournalPages,
     pub(crate) sitemap_urls: Option<Arc<crate::sitemap::Rows>>,
 }
 
@@ -180,7 +181,7 @@ type JournalDetails = (
 enum CollectionMode<'a> {
     Owned(Option<&'a crate::crawl_store::CrawlJournal>),
     Journal(&'a crate::crawl_store::CrawlJournal),
-    Spool(&'a mut PageSpool),
+    Spool(&'a mut PageSpool, Option<&'a CrawlJournal>),
     Single,
 }
 
@@ -205,7 +206,9 @@ fn collect_pages_impl(
     if opts.seed_urls.is_empty()
         && !matches!(
             mode,
-            CollectionMode::Journal(_) | CollectionMode::Owned(Some(_))
+            CollectionMode::Journal(_)
+                | CollectionMode::Owned(Some(_))
+                | CollectionMode::Spool(_, Some(_))
         )
     {
         fetcher.pin_entry_redirects(url.as_str())?;
@@ -308,8 +311,13 @@ fn collect_pages_impl(
                 )?;
                 (outcome, Some(pages))
             }
-            CollectionMode::Spool(spool) => {
-                spool.started_at = Some(started_at);
+            CollectionMode::Spool(spool, journal) => {
+                if let Some(job) = journal {
+                    let (file, started) = job.capture_file()?;
+                    spool.attach_capture(file, started);
+                } else {
+                    spool.started_at = Some(started_at);
+                }
                 (
                     crate::crawler::crawl_with_page_spool(
                         &opts.url,
@@ -317,7 +325,7 @@ fn collect_pages_impl(
                         fetcher,
                         cancel.clone(),
                         renderer,
-                        spool,
+                        (spool, journal),
                         update_progress,
                     )?,
                     None,
@@ -412,6 +420,16 @@ fn collect_pages_impl(
         .ok();
     context.robots_response_status = robots.as_ref().map(|page| page.status);
     context.robots_txt = robots.filter(|p| p.status == 200).map(|p| p.html);
+    if let Some(body) = &context.robots_txt {
+        context
+            .capture_lease
+            .as_mut()
+            .context("Missing capture reservation")?
+            .grow(
+                "robots.txt evidence",
+                crate::crawler::robots_store::evidence_cost(body)?,
+            )?;
+    }
     aborted(&cancel)?;
     progress(json!({"activity":"Checking sitemap…"}));
     let mut sitemap = crate::sitemap::fetch_indexed(
@@ -566,10 +584,40 @@ pub fn audit_spooled(
     opts: &AuditOptions,
     config: &Value,
     cancel: Arc<AtomicBool>,
-    mut progress: impl FnMut(Value),
+    progress: impl FnMut(Value),
 ) -> Result<SpooledAudit> {
-    let collected = collect_audit(opts, config, cancel.clone(), &mut progress)?;
-    analyze_contexts_with_rows(opts, config, collected, cancel, progress, true)
+    audit_for_store(opts, config, cancel, progress, None)
+}
+
+/// Bind a saved audit to its store until the report transaction commits.
+/// Unsaved callers use the same spool with anonymous temporary storage.
+pub fn audit_for_store(
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
+    mut progress: impl FnMut(Value),
+    destination: Option<(&std::path::Path, &str)>,
+) -> Result<SpooledAudit> {
+    let journal = if let Some((database, scope)) = destination.filter(|_| opts.crawl) {
+        opts.validate()?;
+        crate::config::assert_runnable_config(config, None, &opts.categories)?;
+        aborted(&cancel)?;
+        let (job, resumed) = CrawlJournal::audit_work(database, scope, opts, config)?;
+        progress(json!({"checkpointId":job.id(),"resumed":resumed}));
+        Some(job)
+    } else {
+        None
+    };
+    let collected = collect_audit(
+        opts,
+        config,
+        cancel.clone(),
+        &mut progress,
+        journal.as_ref(),
+    )?;
+    let mut report = analyze_contexts_with_rows(opts, config, collected, cancel, progress, true)?;
+    report.checkpoint = journal.map(|j| std::sync::Mutex::new(Some(j)));
+    Ok(report)
 }
 
 /// Collect a crawl for indexed reads or subsequent analysis without retaining page bodies.
@@ -579,13 +627,23 @@ pub fn collect_spooled_audit(
     cancel: Arc<AtomicBool>,
     progress: impl FnMut(Value),
 ) -> Result<SpoolCollected> {
+    collect_spooled(opts, config, cancel, progress, None)
+}
+
+fn collect_spooled(
+    opts: &AuditOptions,
+    config: &Value,
+    cancel: Arc<AtomicBool>,
+    progress: impl FnMut(Value),
+    journal: Option<&CrawlJournal>,
+) -> Result<SpoolCollected> {
     anyhow::ensure!(opts.crawl, "A spooled collection requires crawl mode");
     let mut pages = PageSpool::new()?;
     let (collected, _, index) = collect_pages_impl(
         opts,
         config,
         cancel,
-        CollectionMode::Spool(&mut pages),
+        CollectionMode::Spool(&mut pages, journal),
         progress,
     )?;
     if opts.seed_urls.is_empty() {
@@ -613,9 +671,10 @@ fn collect_audit(
     config: &Value,
     cancel: Arc<AtomicBool>,
     progress: &mut impl FnMut(Value),
+    journal: Option<&CrawlJournal>,
 ) -> Result<AuditInput> {
     if opts.crawl {
-        return collect_spooled_audit(opts, config, cancel, progress).map(AuditInput::from);
+        return collect_spooled(opts, config, cancel, progress, journal).map(AuditInput::from);
     }
     let (mut collected, _, _) = collect_pages_impl(
         opts,
@@ -794,7 +853,7 @@ fn analyze_contexts_with_rows(
                     row["html"] = json!(page.html);
                 }
                 if rendered_discovery {
-                    row["crawlLinks"] = json!(page.crawl_discovery_anchors().collect::<Vec<_>>());
+                    row["_sonjooAnchorPage"] = json!(site.stage_anchors(page)?);
                 }
                 if index == 0 && sitemap_discovery {
                     row["sitemapDiscovery"] = json!(true);
@@ -1119,15 +1178,16 @@ fn analyze_contexts_with_rows(
     if let Some(profile) = rendering_profile {
         result["run"]["renderingProfile"] = profile;
     }
-    let depth = if stored_analysis {
-        crawl_snapshot.as_ref().and_then(|snapshot| {
-            snapshot["maxDepth"]
-                .as_u64()
-                .or_else(|| snapshot["config"]["crawler"]["max_depth"].as_u64())
-                .map(|depth| depth as usize)
-        })
-    } else {
-        opts.crawl_depth_limit(config)
+    // A snapshot records the scope that was crawled. A caller analyzing it
+    // with another configuration cannot retroactively change that scope.
+    let depth = match &crawl_snapshot {
+        Some(snapshot) if opts.crawl && !list_mode => snapshot["maxDepth"]
+            .as_u64()
+            .or_else(|| snapshot["config"]["crawler"]["max_depth"].as_u64())
+            .map(usize::try_from)
+            .transpose()?,
+        Some(_) => None,
+        None => opts.crawl_depth_limit(config),
     };
     if let Some(depth) = depth {
         result["run"]["maxDepth"] = json!(depth);
@@ -1381,6 +1441,88 @@ mod result_sink_tests {
             saved["pages"][0]["details"],
             report["categoryResults"][0]["results"][0]["details"]
         );
+        Ok(())
+    }
+
+    #[test]
+    fn global_evidence_streams_in_observation_order_after_save() -> Result<()> {
+        let opts = AuditOptions {
+            url: "https://example.test/0".into(),
+            categories: vec!["crawl".into()],
+            crawl: true,
+            ..Default::default()
+        };
+        let mut config = crate::config::default_config();
+        let canonical = "crawl-canonical-form-drift";
+        let incoming = "crawl-hreflang-incoming-conflict";
+        config["rules"]["enable"] = json!([canonical, incoming]);
+        config["external_links"]["enabled"] = false.into();
+        let prefix = "example-host.".repeat(15);
+        let mut hosts = Vec::new();
+        let mut conflicts = Vec::new();
+        let mut pages = Vec::new();
+        for n in (0..48).rev() {
+            let host = format!("{prefix}h{n}.test");
+            let code = format!("x-{prefix}{n}");
+            let url = format!("https://example.test/{n}");
+            let html = format!(
+                r#"<link rel="canonical" href="https://{host}/"><link rel="alternate" href="/0" hreflang="{code}">"#
+            );
+            hosts.push(host);
+            if n > 0 {
+                conflicts.push(json!({"hreflang":code,"sources":[url]}));
+            }
+            pages.push(Context::from_html(&url, &html));
+        }
+        let collected = Collected {
+            attempted: pages.len(),
+            pages,
+            ..Default::default()
+        };
+        let staged = analyze_contexts_with_rows(
+            &opts,
+            &config,
+            collected.try_into()?,
+            Arc::default(),
+            |_| {},
+            false,
+        )?;
+        let mut bytes = Vec::new();
+        crate::reports::write_spooled_audit(&staged, &mut bytes)?;
+        let report: Value = serde_json::from_slice(&bytes)?;
+        let rows = report["categoryResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["categoryId"] == "crawl")
+            .unwrap()["results"]
+            .as_array()
+            .unwrap();
+        let tmp = tempfile::tempdir()?;
+        let store = crate::storage::Store::at(tmp.path().join("audit.db"))?;
+        let id = store.save_spooled_with(&staged, "test", None, None)?;
+        let (file, _) = store.spool_json_report(&id)?.unwrap();
+        let exported: Value = serde_json::from_reader(std::io::BufReader::new(file))?;
+        assert_eq!(report["reportSummary"], exported["result"]["reportSummary"]);
+        for rule in [canonical, incoming] {
+            let row = rows
+                .iter()
+                .find(|r| r["ruleId"] == rule && r["details"]["pageUrl"] == opts.url)
+                .unwrap();
+            let saved = store
+                .indexed_rule_pages(&id, rule, None, Some(&opts.url), 1, 0)?
+                .unwrap();
+            assert_eq!(saved["pages"][0]["details"], row["details"]);
+            assert_eq!(saved["pages"][0]["message"], row["message"]);
+            if rule == canonical {
+                let label = format!("hostnames {}", hosts.join(", "));
+                assert_eq!(row["details"]["issues"], json!([label]));
+                assert_eq!(row["message"], format!("Canonicals disagree on {label}"));
+            } else {
+                assert_eq!(row["details"]["conflicts"], json!(conflicts));
+                assert_eq!(row["scoringRole"], "measured");
+            }
+        }
         Ok(())
     }
 

@@ -19,6 +19,7 @@ use std::{
 
 mod archive;
 mod detail;
+mod domains;
 mod graph;
 
 const LARGE_CRAWL_PAGES: u64 = 1_000;
@@ -219,6 +220,7 @@ impl Store {
         let transaction = connection.transaction()?;
         insert_spooled_record(&transaction, &id, result, source, project, config)?;
         transaction.commit()?;
+        result.published()?;
         Ok(id)
     }
     fn save_record(
@@ -842,7 +844,7 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
-        self.list_query(domain, project, since, (None, true, true), limit, offset)
+        self.list_query(domain, project, since, (None, true), limit, offset)
     }
     pub fn list_with_status(
         &self,
@@ -851,7 +853,7 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
-        self.list_query(domain, None, None, (status, true, true), limit, offset)
+        self.list_query(domain, None, None, (status, true), limit, offset)
     }
     pub fn list_ordinary(
         &self,
@@ -860,26 +862,21 @@ impl Store {
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
-        self.list_query(domain, None, None, (status, false, true), limit, offset)
+        self.list_query(domain, None, None, (status, false), limit, offset)
     }
     fn list_query(
         &self,
         domain: Option<&str>,
         project: Option<&str>,
         since: Option<&str>,
-        filters: (Option<&str>, bool, bool),
+        filters: (Option<&str>, bool),
         limit: usize,
         offset: usize,
     ) -> Result<Vec<Value>> {
         let c = self.connection()?;
-        let (status, include_validation, include_bounds) = filters;
-        let bounds = if include_bounds {
-            AUDIT_HISTORY_BOUNDS
-        } else {
-            "NULL"
-        };
+        let (status, include_validation) = filters;
         let mut q = c.prepare(&format!(
-            "{AUDIT_HISTORY_SELECT}, {bounds} FROM audits
+            "{AUDIT_HISTORY_SELECT}, {AUDIT_HISTORY_BOUNDS} FROM audits
              WHERE (?1 IS NULL OR domain=?1) AND (?2 IS NULL OR project_name=?2)
              AND (?3 IS NULL OR started_at>=?3) AND (?4 IS NULL OR status=?4)
              AND (?7 OR source IS NOT 'validation') ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6"
@@ -1120,78 +1117,6 @@ impl Store {
             result.insert("extras".into(), Value::Object(extras));
         }
         Ok(value)
-    }
-    pub fn domains(&self) -> Result<Vec<Value>> {
-        let mut groups: HashMap<String, Vec<Value>> = HashMap::new();
-        // Only the latest report's bounds appear in each site summary.
-        for s in self.list_query(
-            None,
-            None,
-            None,
-            (Some("completed"), false, false),
-            1000000,
-            0,
-        )? {
-            groups
-                .entry(s["domain"].as_str().unwrap().into())
-                .or_default()
-                .push(s);
-        }
-        let c = self.connection()?;
-        let mut out = vec![];
-        for (domain, ss) in groups {
-            let mut sparkline = ss
-                .iter()
-                .take(10)
-                .take_while(|row| {
-                    row["scoringVersion"] == ss[0]["scoringVersion"]
-                        && row["scoringMethod"] == ss[0]["scoringMethod"]
-                        && row["scoreScopeComparable"] != false
-                })
-                .filter_map(observed_history_score)
-                .collect::<Vec<_>>();
-            sparkline.reverse();
-            // The source dashboard presents the comparison saved with this audit,
-            // not a comparison recomputed against subsequently imported history.
-            let comparison = c.query_row(
-                "SELECT CASE WHEN curr.overall_score >= 0 AND prev.overall_score >= 0
-                             AND (curr.run_json ->> '$.scoringVersion') IS (prev.run_json ->> '$.scoringVersion')
-                             AND (curr.extras_json ->> '$.scoringMethod') IS (prev.extras_json ->> '$.scoringMethod')
-                             THEN c.score_delta END,
-                        c.new_issues_count,c.fixed_issues_count,
-                        ((curr.run_json ->> '$.scoringVersion') IS NOT (prev.run_json ->> '$.scoringVersion')
-                          OR (curr.extras_json ->> '$.scoringMethod') IS NOT (prev.extras_json ->> '$.scoringMethod')),
-                        prev.id
-                 FROM audit_comparisons c JOIN audits curr ON curr.id=c.current_audit_id
-                 JOIN audits prev ON prev.id=c.previous_audit_id
-                 WHERE c.current_audit_id=?1 ORDER BY c.id DESC LIMIT 1",
-                [ss[0]["id"].as_i64().unwrap()],
-                |r| Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, Option<i64>>(1)?, r.get::<_, Option<i64>>(2)?, r.get::<_, bool>(3)?, r.get::<_, i64>(4)?)),
-            ).optional()?;
-            let score_delta = comparison.as_ref().and_then(|value| {
-                observed_history_score(&ss[0])?;
-                let previous = ss.iter().find(|row| row["id"].as_i64() == Some(value.4))?;
-                observed_history_score(previous)?;
-                value.0.filter(|&delta| delta != INCOMPARABLE_SCORE_DELTA)
-            });
-            let latest = if ss[0]["scoreState"] == "incomplete"
-                || ss[0]["scoreState"] == "unavailable"
-                || ss[0]["scoreHeadlineAvailable"] == false
-            {
-                audit_history_row_optional(&c, ss[0]["auditId"].as_str().unwrap(), true)?
-            } else {
-                None
-            };
-            let item = json!({"domain":domain,"auditCount":ss.len(),"latest":latest.as_ref().unwrap_or(&ss[0]),"scoreDelta":score_delta,"regressedRules":comparison.as_ref().and_then(|v|v.1),"improvedRules":comparison.as_ref().and_then(|v|v.2),"sparkline":sparkline,"scoringModelChanged":comparison.is_some_and(|v|v.3)});
-            out.push(item);
-        }
-        out.sort_by(|a, b| {
-            b["latest"]["startedAt"]
-                .as_str()
-                .cmp(&a["latest"]["startedAt"].as_str())
-                .then_with(|| b["latest"]["id"].as_i64().cmp(&a["latest"]["id"].as_i64()))
-        });
-        Ok(out)
     }
     pub fn trend(&self, domain: &str, limit: usize) -> Result<Vec<Value>> {
         let mut out = self
@@ -1989,6 +1914,10 @@ CREATE TABLE IF NOT EXISTS native_audits (
       source TEXT NOT NULL,
       result TEXT NOT NULL
     );
+CREATE TABLE IF NOT EXISTS audit_checkpoints (
+      token BLOB PRIMARY KEY NOT NULL,
+      audit_id TEXT UNIQUE NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE
+    ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS native_audit_payloads (
       audit_id TEXT PRIMARY KEY NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE,
       result BLOB NOT NULL
@@ -2071,6 +2000,8 @@ CREATE TABLE IF NOT EXISTS audit_comparisons (
       compared_at TEXT DEFAULT (datetime('now'))
     );
 CREATE INDEX IF NOT EXISTS idx_audits_domain ON audits(domain);
+CREATE INDEX IF NOT EXISTS idx_completed_domains ON audits(domain, started_at DESC, id DESC)
+    WHERE status='completed' AND source IS NOT 'validation';
 CREATE INDEX IF NOT EXISTS idx_audits_started ON audits(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audits_score ON audits(overall_score);
 CREATE INDEX IF NOT EXISTS idx_audits_status ON audits(status);
@@ -2127,7 +2058,16 @@ pub(crate) fn insert_spooled_record(
     config: Option<&Value>,
 ) -> Result<()> {
     let _lease = result.budget.acquire("persistence", 12 * 1024 * 1024)?;
-    insert_saved_audit(c, id, AuditSource::Spooled(result), source, project, config)
+    insert_saved_audit(c, id, AuditSource::Spooled(result), source, project, config)?;
+    // A public report ID alone cannot distinguish a collision from a crash
+    // after publication. Commit a private receipt in the same transaction.
+    if let Some(token) = result.checkpoint_token()? {
+        c.execute(
+            "INSERT INTO audit_checkpoints(token, audit_id) VALUES (?1,?2)",
+            params![token, id],
+        )?;
+    }
+    Ok(())
 }
 
 enum AuditSource<'a> {

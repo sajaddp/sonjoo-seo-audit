@@ -4221,7 +4221,12 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     });
     sitemap_cross(c, links, o);
 }
-fn crawled_anchor_urls(c: Option<&Context>, page: &Value, base: &Url) -> Vec<Url> {
+fn visit_crawled_anchors(
+    c: Option<&Context>,
+    page: &Value,
+    base: &Url,
+    mut emit: impl FnMut(Url) -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
     let html = c
         .map_or_else(
             || page["html"].as_str().map(Into::into),
@@ -4229,23 +4234,30 @@ fn crawled_anchor_urls(c: Option<&Context>, page: &Value, base: &Url) -> Vec<Url
         )
         .unwrap_or_default();
     if !page_response_is_observed(page) || html.trim().is_empty() {
-        return Vec::new();
+        return Ok(());
     }
     let document = scraper::Html::parse_document(&html);
     if page_restricts_indexing_using(page, "nofollow", |restricted| {
         document_restricts_indexing(&document, restricted)
     }) {
-        return Vec::new();
+        return Ok(());
     }
-    if let Some(links) = page["crawlLinks"].as_array() {
-        return links
-            .iter()
-            .filter(|link| link["isNoFollow"] != true)
-            .filter_map(|link| crate::context::validate_url(link["href"].as_str()?).ok())
-            .filter(|url| {
-                url.host_str() == base.host_str() && !same_resource(url.as_str(), base.as_str())
-            })
-            .collect();
+    if page["crawlLinks"].is_array() || page["_sonjooAnchorPage"].is_u64() {
+        return crate::peers::Peers::visit_anchors(c, page, |link| {
+            if link["isNoFollow"] != true {
+                if let Some(url) = link["href"]
+                    .as_str()
+                    .and_then(|href| crate::context::validate_url(href).ok())
+                {
+                    if url.host_str() == base.host_str()
+                        && !same_resource(url.as_str(), base.as_str())
+                    {
+                        emit(url)?;
+                    }
+                }
+            }
+            Ok(())
+        });
     }
     let selector = scraper::Selector::parse("a[href]").unwrap();
     document
@@ -4256,7 +4268,7 @@ fn crawled_anchor_urls(c: Option<&Context>, page: &Value, base: &Url) -> Vec<Url
         .filter_map(|href| base.join(href).ok())
         .filter(|url| matches!(url.scheme(), "http" | "https") && url.host_str() == base.host_str())
         .filter(|url| !same_resource(url.as_str(), base.as_str()))
-        .collect()
+        .try_for_each(emit)
 }
 pub(crate) struct CrawlLinksCache {
     inventory: Weak<Vec<Value>>,
@@ -4463,13 +4475,15 @@ impl CrawlLinks {
                     continue;
                 };
                 let source = resource_key(base.as_str());
-                let mut seen = HashSet::new();
-                for target in crawled_anchor_urls(context, &page, &base) {
+                db.execute("DELETE FROM seen_links", [])?;
+                let mut seen = db.prepare_cached("INSERT OR IGNORE INTO seen_links VALUES(?1)")?;
+                visit_crawled_anchors(context, &page, &base, |target| {
                     let key = resource_key(target.as_str());
-                    if seen.insert(key.clone()) {
+                    if seen.execute([&key])? == 1 {
                         Self::add(db, &key, base.as_str(), &source)?;
                     }
-                }
+                    Ok(())
+                })?;
                 if let Some(sources) = page["discoverySources"].as_array() {
                     if !has_source(sources, "entry") {
                         Self::candidate(db, &source, !has_link_source(sources))?;
@@ -4492,6 +4506,7 @@ impl CrawlLinks {
 
     fn schema(db: &rusqlite::Connection) -> anyhow::Result<()> {
         db.execute_batch("CREATE TABLE links(dst TEXT,src TEXT,key TEXT);
+            CREATE TABLE seen_links(url TEXT PRIMARY KEY) WITHOUT ROWID;
             CREATE INDEX links_to ON links(dst);
             CREATE INDEX links_from ON links(key);
             CREATE TABLE candidates(url TEXT PRIMARY KEY,seed INTEGER,remaining INTEGER,done INTEGER DEFAULT 0) WITHOUT ROWID;
@@ -5142,18 +5157,18 @@ fn index_incoming_hreflang(c: &Context) -> GraphStore {
     GraphStore::build(|db| {
         db.execute_batch(
             "CREATE TABLE annotations(target TEXT,page INTEGER,source TEXT,code TEXT);
-            CREATE INDEX incoming ON annotations(target);",
+            CREATE INDEX incoming ON annotations(target); CREATE INDEX by_code ON annotations(target,code);",
         )?;
         let mut insert = db.prepare("INSERT INTO annotations VALUES(?1,?2,?3,?4)")?;
         for (ordinal, page) in c.peer_rows().enumerate() {
             if page_is_observed(c, &page) {
+                let source = page["url"].as_str().unwrap_or("");
+                let own = resource_key(source);
                 for (code, target) in page_hreflang(c, &page) {
-                    insert.execute(params![
-                        resource_key(&target),
-                        ordinal,
-                        page["url"].as_str().unwrap_or(""),
-                        code
-                    ])?;
+                    let target = resource_key(&target);
+                    if target != own {
+                        insert.execute(params![target, ordinal, source, code])?;
+                    }
                 }
             }
         }
@@ -5172,47 +5187,72 @@ fn cross_incoming(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         fallback = index_incoming_hreflang(c);
         &fallback
     };
-    let mut codes: Vec<(String, Vec<String>)> = Vec::new();
     let mut referring = Vec::new();
     let mut referring_count = 0;
     let key = resource_key(url);
-    indexed.read(|db| {
-        let mut code_positions = HashMap::new();
+    let id = "crawl-hreflang-incoming-conflict";
+    let (codes, single_code, single_sources) = indexed.read(|db| {
         let mut last = None;
-        let mut query = db.prepare_cached(
-            "SELECT page,source,code FROM annotations WHERE target=?1 ORDER BY rowid",
-        )?;
+        let mut query = db
+            .prepare_cached("SELECT page,source FROM annotations WHERE target=?1 ORDER BY rowid")?;
         let mut rows = query.query([&key])?;
         while let Some(row) = rows.next()? {
             let page = row.get::<_, usize>(0)?;
-            let u = row.get_ref(1)?.as_str()?;
-            if u == url || resource_key(u) == key {
-                continue;
-            }
             if last != Some(page) {
                 last = Some(page);
                 referring_count += 1;
                 if referring.len() < 10 {
-                    referring.push(u.to_owned());
+                    referring.push(row.get::<_, String>(1)?);
                 }
             }
-            let code = row.get_ref(2)?.as_str()?;
-            if code == "x-default" {
-                continue;
+        }
+        // Keep first-seen order and distinct source samples. Only one code's
+        // samples and the possible single-code result remain live.
+        let mut groups = db.prepare_cached(
+            "SELECT code FROM annotations WHERE target=?1 AND code<>'x-default'
+             GROUP BY code ORDER BY min(rowid)",
+        )?;
+        let mut by_code = db.prepare_cached(
+            "SELECT source FROM annotations WHERE target=?1 AND code=?2 ORDER BY rowid",
+        )?;
+        let mut rows = groups.query([&key])?;
+        let mut conflicts = crate::peers::evidence::Evidence::new(c);
+        let mut first = None;
+        while let Some(row) = rows.next()? {
+            let code = row.get_ref(0)?.as_str()?;
+            let mut matching = by_code.query(params![key, code])?;
+            let mut sources = Vec::<String>::new();
+            while let Some(r) = matching.next()? {
+                let source = r.get_ref(0)?.as_str()?;
+                if !sources.iter().any(|s| s == source) {
+                    sources.push(source.to_string());
+                    if sources.len() == 10 {
+                        break;
+                    }
+                }
             }
-            let position = *code_positions.entry(code.to_owned()).or_insert_with(|| {
-                codes.push((code.to_owned(), Vec::new()));
-                codes.len() - 1
-            });
-            let sources = &mut codes[position].1;
-            if sources.len() < 10 && !sources.iter().any(|s| s == u) {
-                sources.push(u.to_owned());
+            conflicts
+                .object(&json!({"hreflang":code,"sources":&sources[..sources.len().min(5)]}))?;
+            if first.is_none() {
+                first = Some((code.to_string(), sources));
             }
         }
-        Ok(())
+        let (code, sources) = first.unwrap_or_default();
+        Ok((conflicts.finish(id, "", 0)?, code, sources))
     });
-    let id = "crawl-hreflang-incoming-conflict";
-    o.push(if c.peer_count()==0{not_measured(id,"Comparing incoming hreflang annotations needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if codes.is_empty(){pass(id,"No other crawled page annotates this URL with hreflang",json!({"incomingCodes":[]}))}else if codes.len()==1{pass(id,format!("Incoming hreflang annotations agree: this URL is \"{}\"",codes[0].0),json!({"incomingCodes":[codes[0].0],"sources":codes[0].1.iter().take(10).collect::<Vec<_>>()}))}else{fail(id,format!("Other pages annotate this URL with {} different hreflang codes",codes.len()),json!({"conflicts":codes.iter().map(|(code,s)|json!({"hreflang":code,"sources":s.iter().take(5).collect::<Vec<_>>()})).collect::<Vec<_>>(),"impact":"Search engines receive contradictory signals about which language/region version this URL is, and may ignore the hreflang cluster entirely.","recommendation":"Make every page in the hreflang cluster annotate each member URL with the same single language/region code."}))});
+    o.push(if c.peer_count() == 0 {
+        not_measured(id, "Comparing incoming hreflang annotations needs per-page crawl state - run with --crawl to build it", Value::Null, "needs-crawl")
+    } else if codes.count == 0 {
+        pass(id,"No other crawled page annotates this URL with hreflang",json!({"incomingCodes":[]}))
+    } else if codes.count == 1 {
+        pass(id, format!("Incoming hreflang annotations agree: this URL is \"{}\"",single_code), json!({"incomingCodes":[single_code],"sources":single_sources}))
+    } else {
+        fail(id, format!("Other pages annotate this URL with {} different hreflang codes", codes.count), json!({
+            "conflicts":codes.data,
+            "impact":"Search engines receive contradictory signals about which language/region version this URL is, and may ignore the hreflang cluster entirely.",
+            "recommendation":"Make every page in the hreflang cluster annotate each member URL with the same single language/region code."
+        }))
+    });
     let id = "crawl-hreflang-disallowed-target";
     o.push(if c.peer_count()==0 {
         not_measured(id,"Checking incoming hreflang needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")
@@ -5410,7 +5450,7 @@ fn canonical_forms_site(c: &Context) -> Value {
     }
     let mut count = 0usize;
     let (mut www, mut apex, mut slash, mut noslash) = (false, false, false, false);
-    let (protocols, hosts) = super::site_query(c, |db| {
+    let issues = super::site_query(c, |db| {
         db.execute_batch("CREATE TABLE forms(kind TEXT, value TEXT, UNIQUE(kind,value));")?;
         let mut add = db.prepare("INSERT OR IGNORE INTO forms VALUES(?1,?2)")?;
         for u in c
@@ -5427,25 +5467,40 @@ fn canonical_forms_site(c: &Context) -> Value {
             slash |= u.path().len() > 1 && u.path().ends_with('/');
             noslash |= u.path() != "/" && !u.path().ends_with('/');
         }
-        // Preserve first occurrence order in the complete evidence string.
-        let describe = |kind: &str, separator: &str| -> anyhow::Result<Option<String>> {
+        let mut issues = crate::peers::evidence::Evidence::new(c);
+        // Keep the first occurrence order even for a single very long string.
+        for (kind, label, separator) in [
+            ("scheme", "schemes ", " and "),
+            ("host", "hostnames ", ", "),
+        ] {
+            if kind == "host" && www && apex {
+                issues.push("www and apex hosts")?;
+            }
+            if db.query_row("SELECT count(*) FROM forms WHERE kind=?1", [kind], |r| {
+                r.get::<_, usize>(0)
+            })? < 2
+            {
+                continue;
+            }
+            issues.push(label)?;
             let mut select = db.prepare("SELECT value FROM forms WHERE kind=?1 ORDER BY rowid")?;
             let mut rows = select.query([kind])?;
-            let mut text = String::new();
-            let mut n = 0usize;
+            let mut first = true;
             while let Some(row) = rows.next()? {
-                if n != 0 {
-                    text.push_str(separator);
+                if !first {
+                    issues.extend(separator)?;
                 }
-                text.push_str(row.get_ref(0)?.as_str()?);
+                first = false;
+                issues.extend(row.get_ref(0)?.as_str()?)?;
                 if kind == "scheme" {
-                    text.push(':');
+                    issues.extend(":")?;
                 }
-                n += 1;
             }
-            Ok((n > 1).then_some(text))
-        };
-        Ok((describe("scheme", " and ")?, describe("host", ", ")?))
+        }
+        if slash && noslash {
+            issues.push("trailing-slash and no-trailing-slash paths")?;
+        }
+        issues.finish(id, "Canonicals disagree on ", usize::MAX)
     });
     if count < 2 {
         return pass(
@@ -5454,20 +5509,7 @@ fn canonical_forms_site(c: &Context) -> Value {
             json!({"canonicals":count}),
         );
     }
-    let mut issues: Vec<String> = Vec::new();
-    if let Some(protocols) = protocols {
-        issues.push(format!("schemes {protocols}"));
-    }
-    if www && apex {
-        issues.push("www and apex hosts".into());
-    }
-    if let Some(hosts) = hosts {
-        issues.push(format!("hostnames {hosts}"));
-    }
-    if slash && noslash {
-        issues.push("trailing-slash and no-trailing-slash paths".into());
-    }
-    if issues.is_empty() {
+    if issues.count == 0 {
         pass(
             id,
             "Canonicals use one host, scheme, and slash form",
@@ -5476,8 +5518,8 @@ fn canonical_forms_site(c: &Context) -> Value {
     } else {
         warn(
             id,
-            format!("Canonicals disagree on {}", issues.join("; ")),
-            json!({"canonicals":count,"issues":issues,"recommendation":"Pick one canonical form — https, one host, and one trailing-slash rule — and use it on every page."}),
+            issues.message,
+            json!({"canonicals":count,"issues":issues.data,"recommendation":"Pick one canonical form — https, one host, and one trailing-slash rule — and use it on every page."}),
         )
     }
 }
@@ -5500,10 +5542,8 @@ fn schema_result_types(value: &Value, types: &mut Vec<String>) {
 
 fn crawl_misc(c: &Context, o: &mut Vec<Value>) {
     let mut types = Vec::new();
-    for element in c.select("script[type='application/ld+json']") {
-        if let Ok(value) = crate::rules::group2::jsonld::parse(&element.inner_html()) {
-            schema_result_types(&value, &mut types);
-        }
+    for value in crate::rules::group2::json_scripts(c).iter().flatten() {
+        schema_result_types(value, &mut types);
     }
     let rich: Vec<_> = types
         .iter()

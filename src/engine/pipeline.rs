@@ -38,6 +38,7 @@ pub(crate) struct SpoolPage {
     body: Record,
     evidence: Record,
     response_time_bits: u64,
+    #[serde(rename = "redirectChain")]
     redirect_chain: Vec<Value>,
     robots_txt: Option<Arc<str>>,
     robots_response_status: Option<u16>,
@@ -49,7 +50,7 @@ pub(crate) struct SpoolPage {
 }
 
 pub(crate) struct CrawlMetadata {
-    pub(crate) robots: HashMap<String, (Option<Arc<str>>, Option<u16>)>,
+    pub(crate) robots: crate::crawler::robots_store::Policies,
     pub(crate) sitemap: Option<Arc<SharedSitemapInventory>>,
     pub(crate) sitemap_origin: Option<url::Origin>,
     pub(crate) inventory_lease: Option<Arc<crate::resource::OwnedDocument>>,
@@ -286,21 +287,8 @@ impl PageSpool {
                 Ok(())
             },
         )?;
-        let ordinal = self.len;
-        {
-            let mut index = self
-                .body_index
-                .lock()
-                .map_err(|_| anyhow!("Capture index lock failed"))?;
-            index.seek(SeekFrom::Start(body_index_offset(ordinal)?))?;
-            let fields = [
-                body.offset.to_le_bytes(),
-                body.stored_bytes.to_le_bytes(),
-                u64::try_from(body.decoded_bytes)?.to_le_bytes(),
-            ];
-            index.write_all(fields.as_flattened())?;
-        }
-        if ordinal == 0 {
+        drop(handle);
+        if self.len == 0 {
             self.fetcher = Some(context.fetcher);
             self.filters = context.url_filter_options;
         }
@@ -328,6 +316,25 @@ impl PageSpool {
             sitemap_documents: context.sitemap_documents,
             sitemap_inventory: context.sitemap_inventory,
         };
+        self.index_page(&page)
+    }
+
+    fn index_page(&mut self, page: &SpoolPage) -> Result<usize> {
+        let body = page.body;
+        let ordinal = self.len;
+        {
+            let mut index = self
+                .body_index
+                .lock()
+                .map_err(|_| anyhow!("Capture index lock failed"))?;
+            index.seek(SeekFrom::Start(body_index_offset(ordinal)?))?;
+            let fields = [
+                body.offset.to_le_bytes(),
+                body.stored_bytes.to_le_bytes(),
+                u64::try_from(body.decoded_bytes)?.to_le_bytes(),
+            ];
+            index.write_all(fields.as_flattened())?;
+        }
         self.index
             .get_mut()
             .map_err(|_| anyhow!("Capture index lock failed"))?
@@ -335,10 +342,74 @@ impl PageSpool {
             .execute(rusqlite::params![
                 ordinal,
                 page.url.as_str(),
-                serde_json::to_vec(&page)?
+                serde_json::to_vec(page)?
             ])?;
         self.len += 1;
         Ok(ordinal)
+    }
+
+    pub(crate) fn attach_capture(&mut self, file: File, started_at: i64) {
+        self.file = Arc::new(Mutex::new(file));
+        self.started_at = Some(started_at);
+    }
+
+    // Only the append-only frame file survives restart. Rebuild both temporary
+    // indexes from the small references committed alongside the frontier.
+    pub(crate) fn restore_capture(
+        &mut self,
+        saved: Value,
+        fetcher: &Fetcher,
+        filters: &UrlFilterOptions,
+    ) -> Result<()> {
+        let page: SpoolPage = serde_json::from_value(saved)?;
+        ensure!(
+            page.body.offset == self.capture_end()?
+                && page.body.offset.checked_add(page.body.stored_bytes)
+                    == Some(page.evidence.offset),
+            "Inconsistent audit capture offsets"
+        );
+        if self.is_empty() {
+            self.fetcher = Some(fetcher.clone());
+            self.filters = filters.clone();
+            self.shared_urls = Some(Arc::default());
+        }
+        self.index_page(&page)?;
+        Ok(())
+    }
+
+    fn capture_end(&self) -> Result<u64> {
+        if self.is_empty() {
+            return Ok(0);
+        }
+        let last = self.entry(self.len - 1)?.evidence;
+        last.offset
+            .checked_add(last.stored_bytes)
+            .context("Capture offset overflow")
+    }
+
+    pub(crate) fn finish_replay(&self) -> Result<()> {
+        let end = self.capture_end()?;
+        let file = self
+            .file
+            .lock()
+            .map_err(|_| anyhow!("Capture lock failed"))?;
+        ensure!(
+            file.metadata()?.len() >= end,
+            "Missing committed audit evidence"
+        );
+        // A crash between file sync and transaction commit can leave an orphan tail.
+        file.set_len(end)?;
+        Ok(())
+    }
+
+    pub(crate) fn checkpoint(&self, ordinal: usize, depth: usize) -> Result<Value> {
+        self.file
+            .lock()
+            .map_err(|_| anyhow!("Capture lock failed"))?
+            .sync_data()?;
+        let mut reference = serde_json::to_value(self.entry(ordinal)?)?;
+        reference["depth"] = json!(depth);
+        Ok(reference)
     }
 
     pub(crate) fn read(&self, ordinal: usize) -> Result<Context> {
@@ -402,11 +473,17 @@ impl PageSpool {
         restored.probes = evidence.probes.into_option();
         restored.cookies = evidence.cookies;
         restored.render_diagnostics = evidence.render_diagnostics.into_option();
-        restored.robots_txt = page
-            .robots_txt
-            .as_deref()
-            .or(self.shared_robots.as_deref())
-            .map(str::to_owned);
+        if let Some(body) = page.robots_txt.as_deref().or(self.shared_robots.as_deref()) {
+            restored
+                .capture_lease
+                .as_mut()
+                .context("Missing capture reservation")?
+                .grow(
+                    "robots.txt evidence",
+                    crate::crawler::robots_store::evidence_cost(body)?,
+                )?;
+            restored.robots_txt = Some(body.to_owned());
+        }
         restored.robots_response_status = page.robots_response_status;
         restored.sitemap_content = page.sitemap_content.clone();
         if page.sitemap_urls.is_none() {
@@ -420,11 +497,7 @@ impl PageSpool {
         restored.sitemap_documents = Arc::clone(&page.sitemap_documents);
         restored.sitemap_inventory = page.sitemap_inventory.clone();
         if let Some(metadata) = &self.metadata {
-            let origin = restored.document_url().origin().ascii_serialization();
-            if let Some((body, status)) = metadata.robots.get(&origin) {
-                restored.robots_txt = body.as_deref().map(str::to_owned);
-                restored.robots_response_status = *status;
-            }
+            metadata.robots.apply(&mut restored)?;
             if let Some(sitemap) = metadata.sitemap.as_ref().filter(|_| {
                 metadata
                     .sitemap_origin

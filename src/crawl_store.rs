@@ -93,7 +93,7 @@ pub fn save_streamed_journal_snapshot(
         .unwrap()
         .shift_remove("_frontierPending");
     if run.pages.entry_included() {
-        snapshot["robotsTxtContent"] = json!(run.robots_txt);
+        snapshot["robotsTxtContent"] = run.robots_txt.take().map_or(Value::Null, Value::String);
         snapshot["sitemapUrls"] = json!([]);
     }
 
@@ -106,8 +106,9 @@ pub fn save_streamed_journal_snapshot(
         fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
             let mut pages = self.1.borrow_mut();
             let mut rows = serializer.serialize_seq(Some(pages.len()))?;
+            let budget = pages.budget.clone();
             self.0
-                .visit_pages(|page| {
+                .visit_pages_in(&budget, |page| {
                     if let Some(page) = pages.snapshot_page(self.2, page)? {
                         rows.serialize_element(&page)
                             .map_err(|error| anyhow::anyhow!(error.to_string()))?;
@@ -447,6 +448,38 @@ fn stored_options(v: &Value, page_count: Option<usize>) -> Result<AuditOptions> 
     Ok(opts)
 }
 
+pub(crate) fn stored_links(page: &Value) -> Result<Option<Vec<crate::context::LinkInfo>>> {
+    page.get("crawlRenderedLinks")
+        .map(Vec::deserialize)
+        .transpose()
+        .context("Invalid stored crawlRenderedLinks evidence")
+}
+
+/// Account for the retained copy before cloning fields out of a decoded row.
+/// The reader separately owns the source row until its callback finishes.
+pub(crate) fn reserve_restored_page(
+    page: &Value,
+    url: &url::Url,
+    budget: &MemoryBudget,
+) -> Result<crate::resource::Reservation> {
+    let chain = page["redirectChain"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let base = crate::context::final_response_url(url, chain);
+    let parser = crate::resource::html_cost(page["html"].as_str().unwrap_or(""), base.as_str())?;
+    let mut lease = budget.acquire("restored HTML", parser)?;
+    let mut cost = crate::resource::JsonCost::default();
+    for (field, value) in page.as_object().context("Expected stored page object")? {
+        // Raw and rendered markup have their own parser reservations.
+        if !matches!(field.as_str(), "html" | "renderedHtml") {
+            serde_json::to_writer(&mut cost, value)?;
+        }
+    }
+    lease.grow("restored evidence", cost.bytes)?;
+    Ok(lease)
+}
+
 fn stored_context(
     p: &Value,
     v: &Value,
@@ -456,6 +489,7 @@ fn stored_context(
     budget: &MemoryBudget,
 ) -> Result<Context> {
     let url = validate_url(p["url"].as_str().context("Stored page URL is missing")?)?;
+    let lease = reserve_restored_page(p, &url, budget)?;
     let html = p["html"]
         .as_str()
         .context("Stored page HTML is missing")?
@@ -477,7 +511,6 @@ fn stored_context(
             .unwrap_or(0.),
         redirect_chain: p["redirectChain"].as_array().cloned().unwrap_or_default(),
     };
-    let lease = budget.acquire("snapshot HTML", fetched.parser_cost()?)?;
     let mut c = Context::from_page(fetched, fetcher.clone());
     c.capture_lease = Some(lease);
     if let Some(rendered) = p["renderedHtml"].as_str() {
@@ -509,9 +542,7 @@ fn stored_context(
         .unwrap_or_default()
         .into();
     c.cwv = p.get("cwv").cloned();
-    c.crawl_rendered_links = p
-        .get("crawlRenderedLinks")
-        .and_then(|links| serde_json::from_value(links.clone()).ok());
+    c.crawl_rendered_links = stored_links(p)?;
     c.rendered_html = p["renderedHtml"].as_str().map(str::to_owned);
     c.mobile_html = p["mobileHtml"].as_str().map(str::to_owned);
     c.render_diagnostics = p.get("renderDiagnostics").cloned();
@@ -787,6 +818,8 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                         | "startUrl"
                         | "timestamp"
                         | "nativeOptions"
+                        | "maxDepth"
+                        | "renderingProfile"
                         | "options"
                         | "config"
                         | "robotsTxtContent"
@@ -992,6 +1025,8 @@ mod out_of_core_tests {
             "pages":null,
             "pages":[{"url":"https://example.test/","html":"<title>Entry</title>","status":200}],
             "robotsTxtContent":"User-agent: *",
+            "maxDepth":5,
+            "renderingProfile":{"readySelector":"main"},
             "sitemapUrls":["https://example.test/"],
             "_frontier":["https://example.test/pending"],
             "timestamp":"2026-01-02T03:04:05Z",
@@ -1021,7 +1056,7 @@ mod out_of_core_tests {
                 .unwrap()["statusCode"],
             200
         );
-        let snapshot = loaded.collected.crawl_snapshot.unwrap();
+        let snapshot = loaded.collected.crawl_snapshot.as_ref().unwrap();
         assert!(loaded
             .collected
             .page_records
@@ -1029,5 +1064,32 @@ mod out_of_core_tests {
             .unwrap()["html"]
             .is_null());
         assert_eq!(snapshot["_frontierPending"], true);
+        let mut config = crate::config::default_config();
+        config["crawler"]["max_depth"] = json!(1);
+        config["external_links"]["enabled"] = json!(false);
+        let mut opts = opts;
+        opts.categories = vec!["js".to_owned()];
+        let report = loaded
+            .analyze(&opts, &config, Default::default(), |_| {})
+            .unwrap();
+        assert_eq!(report.header["run"]["maxDepth"], 5);
+        assert_eq!(
+            report.header["run"]["renderingProfile"]["readySelector"],
+            "main"
+        );
+        fs::write(
+            file.path(),
+            r#"{"url":"https://example.test/","pages":[
+          {"url":"https://example.test/","html":"","crawlRenderedLinks":[{"href":"invalid"}]}
+        ]}"#,
+        )
+        .unwrap();
+        let Err(error) = load_spooled_path(file.path(), MemoryBudget::reader()) else {
+            panic!("malformed rendered link evidence was silently discarded")
+        };
+        assert!(
+            error.to_string().contains("crawlRenderedLinks"),
+            "{error:#}"
+        );
     }
 }

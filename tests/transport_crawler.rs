@@ -2605,3 +2605,52 @@ fn list_snapshot_recovers_only_seeds_and_keeps_origin_policy() {
     assert_eq!(a.count("/"), 1);
     assert_eq!(b.count("/other"), 1);
 }
+
+#[test]
+fn list_policy_eviction_keeps_origin_decisions_and_spooled_evidence() {
+    use sonjoo::{config, engine};
+    let allowed = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        _ => Response::html("<title>Allowed</title>"),
+    });
+    let restricted = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /private"),
+        _ => Response::html("<title>Restricted</title>"),
+    });
+    let missing = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(404, "Not found"),
+        _ => Response::html("<title>Third site</title>"),
+    });
+    let seeds = vec![
+        allowed.url("/"),
+        restricted.url("/public"),
+        missing.url("/"),
+        restricted.url("/private"),
+    ];
+    let opts = engine::AuditOptions {
+        url: seeds[0].clone(),
+        crawl: true,
+        max_pages: seeds.len(),
+        seed_urls: seeds,
+        concurrency: 1,
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let mut config = config::default_config();
+    config["crawler"]["memory_budget_bytes"] = (512 * 1024 * 1024).into();
+    config["crawler"]["delay_ms"] = 0.into();
+    config["crawler"]["per_host_delay_ms"] = 0.into();
+    let captured = engine::collect_spooled_audit(&opts, &config, Arc::default(), |_| {}).unwrap();
+    assert_eq!(restricted.count("/private"), 0);
+    assert_eq!(restricted.count("/robots.txt"), 1);
+    assert_eq!(captured.page_count(), 3);
+    let public = captured.page_at(1).unwrap();
+    assert_eq!(public.url.as_str(), restricted.url("/public"));
+    assert_eq!(
+        public.robots_txt.as_deref(),
+        Some("User-agent: *\nDisallow: /private")
+    );
+    let third = captured.page_at(2).unwrap();
+    assert!(third.robots_txt.is_none());
+    assert_eq!(third.url.as_str(), missing.url("/"));
+}

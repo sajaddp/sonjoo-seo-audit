@@ -64,28 +64,30 @@ fn pressure_preserves_pending_work_and_concurrent_reports() -> Result<()> {
     opts.max_pages = PAGES;
     let entry_requests = site.count("/");
 
-    // Seven concurrent readers leave about 12 MiB free, below a worker's
-    // 42 MiB. Verify that even repeated failures leave the journal resumable.
-    for _ in 0..3 {
-        under_pressure(490_000, || {
-            let journal = CrawlJournal::resume(root, &id)?;
-            let error = engine::collect_journal_snapshot(
-                &opts,
-                &config,
-                Default::default(),
-                &journal,
-                |_| {},
-            )
-            .err()
-            .expect("a worker was admitted under pressure");
-            let message = error.to_string();
-            ensure!(
-                message.starts_with("resource-exhausted: crawl worker")
-                    && message.contains("process-wide"),
-                "{error:#}"
-            );
-            Ok(())
-        })?;
+    // Seven readers leave about 12 MiB or 41 MiB free. Exercise rejection
+    // before the 40 MiB robots response and before the 42 MiB worker.
+    for (tags, stage) in [(490_000, "robots.txt response"), (482_000, "crawl worker")] {
+        for _ in 0..3 {
+            under_pressure(tags, || {
+                let journal = CrawlJournal::resume(root, &id)?;
+                let error = engine::collect_journal_snapshot(
+                    &opts,
+                    &config,
+                    Default::default(),
+                    &journal,
+                    |_| {},
+                )
+                .err()
+                .expect("a worker was admitted under pressure");
+                let message = error.to_string();
+                ensure!(
+                    message.starts_with(&format!("resource-exhausted: {stage}"))
+                        && message.contains("process-wide"),
+                    "{error:#}"
+                );
+                Ok(())
+            })?;
+        }
     }
 
     // Leave room for one HTTP worker and its parser, but not a second

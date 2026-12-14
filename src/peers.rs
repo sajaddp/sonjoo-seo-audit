@@ -1,5 +1,6 @@
 //! Shared, ordinal-preserving inventory used by page rules. Lookup policies
 //! intentionally differ (literal, normalized, resource and document identity).
+pub(crate) mod evidence;
 use crate::context::Context;
 use anyhow::{anyhow, Context as _, Result};
 use rusqlite::{params, Connection, OptionalExtension};
@@ -14,6 +15,8 @@ pub(crate) struct Peers {
     db: Mutex<Connection>,
     len: usize,
     error: Mutex<Option<anyhow::Error>>,
+    // At most one message per crawl-wide rule, independent of the number of pages.
+    messages: Mutex<std::collections::HashMap<&'static str, Value>>,
 }
 
 #[derive(Clone, Copy)]
@@ -57,6 +60,9 @@ pub(crate) struct Urls<'a>(pub(crate) &'a Value, pub(crate) Lists<'a>);
 
 impl Serialize for Urls<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        if self.0["_sonjooList"] == "global" {
+            return evidence::serialize(self.0, self.1, serializer);
+        }
         let expected = self.0["count"]
             .as_u64()
             .ok_or_else(|| S::Error::custom("Missing URL count"))?;
@@ -74,7 +80,11 @@ impl Serialize for Urls<'_> {
         seq.end()
     }
 }
-pub(crate) const LIST_FIELDS: [&str; 4] = [
+pub(crate) const LIST_FIELDS: [&str; 8] = [
+    "issues",
+    "drifts",
+    "splits",
+    "conflicts",
     "sameTitleUrls",
     "sameDescriptionUrls",
     "duplicateUrls",
@@ -88,6 +98,12 @@ pub(crate) fn has_list(details: &Value) -> bool {
 }
 fn cohort(list: &Value) -> Result<String> {
     match list["_sonjooList"].as_str() {
+        Some("global") => Ok(format!(
+            "global:{}",
+            list["group"]
+                .as_i64()
+                .context("Missing global evidence group")?
+        )),
         Some("inbound") => Ok(format!(
             "in:{}",
             list["own"].as_str().context("Missing incoming target")?
@@ -136,6 +152,10 @@ pub(crate) fn preview_saved(
         if list.get("_sonjooList").is_none() {
             continue;
         }
+        if list["_sonjooList"] == "global" {
+            details[field] = evidence::preview(list, Lists::Saved(db, audit), limit)?;
+            continue;
+        }
         let expected = list["count"]
             .as_u64()
             .context("Missing URL count")?
@@ -181,6 +201,10 @@ impl Serialize for Finding<'_> {
         for (name, value) in fields {
             if name == "details" && value.is_object() {
                 map.serialize_entry(name, &Details(value, self.1))?;
+            } else if let Some(list) =
+                evidence::message(&self.0["details"]).filter(|_| name == "message")
+            {
+                map.serialize_entry(name, &evidence::Message(list, self.1))?;
             } else {
                 map.serialize_entry(name, value)?;
             }
@@ -218,6 +242,8 @@ impl Peers {
     pub(crate) fn new() -> Result<Self> {
         let db = crate::resource::temporary_database()?;
         db.execute_batch("CREATE TABLE peer(id INTEGER PRIMARY KEY, url TEXT, normalized TEXT, resource TEXT, document TEXT, data BLOB NOT NULL);
+          CREATE TABLE anchors(page INTEGER, data BLOB NOT NULL);
+          CREATE INDEX anchors_for_page ON anchors(page);
           CREATE INDEX exact ON peer(url);
           CREATE INDEX normalized ON peer(normalized);
           CREATE INDEX resource ON peer(resource);
@@ -228,14 +254,67 @@ impl Peers {
           CREATE INDEX by_value ON comparisons(g,url);
           CREATE INDEX by_identity ON comparisons(g,identity);
           CREATE INDEX by_occurrence ON comparisons(g);
+          CREATE TABLE global_parts(g INTEGER,ordinal INTEGER,item INTEGER,data TEXT NOT NULL,PRIMARY KEY(g,ordinal)) WITHOUT ROWID;
           CREATE TABLE inbound(target TEXT,source TEXT);
           CREATE INDEX by_target ON inbound(target);")?;
         Ok(Self {
             db: Mutex::new(db),
             len: 0,
             error: Mutex::default(),
+            messages: Mutex::default(),
         })
     }
+    /// Store the next peer's anchors in document order without building
+    /// either the LinkInfo vector or a parallel JSON array.
+    pub(crate) fn stage_anchors(&mut self, page: &Context) -> Result<usize> {
+        let db = self
+            .db
+            .get_mut()
+            .map_err(|_| anyhow!("Peer index lock failed"))?;
+        let tx = db.transaction()?;
+        {
+            let mut insert = tx.prepare_cached("INSERT INTO anchors VALUES (?1,?2)")?;
+            for link in page.crawl_discovery_anchors() {
+                // Both consumers require a valid URL. Explorer processes
+                // its independent discovery evidence directly on the page.
+                if link.href.len() <= crate::context::MAX_URL_BYTES
+                    && crate::context::validate_url(&link.href).is_ok()
+                {
+                    insert.execute(params![self.len, serde_json::to_vec(&link)?])?;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(self.len)
+    }
+
+    pub(crate) fn visit_anchors(
+        context: Option<&Context>,
+        page: &Value,
+        mut emit: impl FnMut(&Value) -> Result<()>,
+    ) -> Result<()> {
+        if let Some(links) = page["crawlLinks"].as_array() {
+            return links.iter().try_for_each(emit);
+        }
+        let id = page["_sonjooAnchorPage"]
+            .as_u64()
+            .context("Missing peer anchor index")?;
+        let peers = context
+            .and_then(|c| c.peers.as_ref())
+            .context("Missing peer anchor database")?;
+        let db = peers
+            .db
+            .lock()
+            .map_err(|_| anyhow!("Peer index lock failed"))?;
+        let mut query =
+            db.prepare_cached("SELECT data FROM anchors WHERE page=?1 ORDER BY rowid")?;
+        let mut rows = query.query([id])?;
+        while let Some(row) = rows.next()? {
+            emit(&serde_json::from_slice(row.get_ref(0)?.as_blob()?)?)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn append(
         &mut self,
         row: &Value,
@@ -410,6 +489,9 @@ impl Peers {
                 .lock()
                 .map_err(|_| anyhow!("Peer index lock failed"))?;
             let mut select = source.prepare_cached(match list["_sonjooList"].as_str() {
+                Some("global") => {
+                    "SELECT data,CAST(item AS TEXT) FROM global_parts WHERE g=?1 ORDER BY ordinal"
+                }
                 Some("content") => {
                     "SELECT url,identity FROM comparisons WHERE g=?1 ORDER BY url,rowid"
                 }
@@ -442,6 +524,10 @@ impl Peers {
         for key in LIST_FIELDS {
             let list = &row["details"][key];
             if list.get("_sonjooList").is_none() {
+                continue;
+            }
+            if list["_sonjooList"] == "global" {
+                row["details"][key] = evidence::preview(list, Lists::Live(self), limit)?;
                 continue;
             }
             let mut prefix = Vec::new();

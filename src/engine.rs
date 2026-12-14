@@ -645,7 +645,7 @@ pub(crate) mod spooled;
 pub use pipeline::SpoolCollected;
 pub use runtime::{
     analyze_contexts, analyze_contexts_configured, analyze_spooled_contexts, audit,
-    audit_configured, audit_spooled, collect_journal_snapshot, collect_pages,
+    audit_configured, audit_for_store, audit_spooled, collect_journal_snapshot, collect_pages,
     collect_pages_configured, collect_pages_with_journal, collect_spooled_audit, Collected,
     JournalCollection,
 };

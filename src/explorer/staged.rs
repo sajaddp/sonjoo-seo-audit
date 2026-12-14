@@ -18,6 +18,7 @@ pub(super) fn open() -> Result<Connection> {
     db.execute_batch(
         "CREATE TABLE parents(target TEXT,source TEXT,PRIMARY KEY(target,source)) WITHOUT ROWID;
         CREATE TABLE edges(source TEXT,target TEXT,data TEXT);
+        CREATE TABLE outbound(internal INTEGER,url TEXT,PRIMARY KEY(internal,url)) WITHOUT ROWID;
         CREATE INDEX outlinks ON edges(source);
         CREATE INDEX inlinks ON edges(target);
         CREATE TABLE items(section TEXT,url TEXT,data TEXT,PRIMARY KEY(section,url)) WITHOUT ROWID;

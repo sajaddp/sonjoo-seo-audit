@@ -2486,17 +2486,23 @@ fn launch_run(
             }
             notify(&app, session.state.clone());
         };
-        let outcome = engine::audit_spooled(&opts, &config, cancel.clone(), progress).and_then(
-            |mut report| {
-                if let Some(prepared) = validation
-                    .as_ref()
-                    .filter(|_| !cancel.load(Ordering::Relaxed))
-                {
-                    prepared.finish(&mut report)?;
-                }
-                Ok(report)
-            },
+        let checkpoint_scope = format!(
+            "dashboard:{scheduled:?}:{replayed_from:?}:{:?}",
+            validation.as_ref().map(|p| &p.baseline_id)
         );
+        let destination = (opts.save || scheduled.is_some() || validation.is_some())
+            .then_some((app.store.path.as_path(), checkpoint_scope.as_str()));
+        let outcome =
+            engine::audit_for_store(&opts, &config, cancel.clone(), progress, destination)
+                .and_then(|mut report| {
+                    if let Some(prepared) = validation
+                        .as_ref()
+                        .filter(|_| !cancel.load(Ordering::Relaxed))
+                    {
+                        prepared.finish(&mut report)?;
+                    }
+                    Ok(report)
+                });
         let mut session = app.inner.lock().unwrap();
         session.finished = Some(Instant::now());
         session.state["finishedAt"] = json!(engine::now());
@@ -3345,9 +3351,26 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             }
         }
         if path == "/api/domains" && method == "GET" {
-            return match app.store.domains() {
-                Ok(v) => good(json!(v)),
-                Err(e) => fail(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()),
+            let Ok(preparation) = app.json_slots.clone().acquire_owned().await else {
+                return fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "History unavailable",
+                );
+            };
+            let result = tokio::task::spawn_blocking(move || {
+                let _preparation = preparation;
+                report_file(|out| app.store.write_domains(out))
+            })
+            .await;
+            return match result {
+                Ok(Ok(file)) => detail_body(file),
+                Ok(Err(e)) => fail(StatusCode::INTERNAL_SERVER_ERROR, "internal", e.to_string()),
+                Err(_) => fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "History unavailable",
+                ),
             };
         }
         if seg.len() == 4 && seg[1] == "domains" && seg[3] == "trend" && method == "GET" {
@@ -4115,6 +4138,38 @@ mod interface_tests {
             3
         );
     }
+    #[tokio::test]
+    async fn domain_history_streams_sparse_sites_and_preserves_older_comparisons() {
+        let app = app();
+        let db = app.store.connection().unwrap();
+        db.execute_batch(
+            "WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<12)
+             INSERT INTO audits(audit_id,domain,start_url,overall_score,started_at,status)
+             SELECT n,'busy.test','https://busy.test/',n,'2026-01-03T00:00:00Z','completed' FROM seq;
+             INSERT INTO audits(audit_id,domain,start_url,overall_score,started_at,status,source)
+             VALUES ('old','old.test','https://old.test/',22,'2025-01-01 01:00:00','completed','cli'),
+                    ('skip','old.test','https://old.test/',33,'2026-04-04 01:00:00','completed','validation'),
+                    ('offset','offset.test','https://offset.test/',35,'2026-01-02T23:00:00-03:00','completed','cli');
+             INSERT INTO audit_comparisons(current_audit_id,previous_audit_id,domain,score_delta,new_issues_count,fixed_issues_count)
+             VALUES(12,1,'busy.test',11,0,1);"
+        ).unwrap();
+        let response = dispatch_inner(app.clone(), request("/api/domains")).await;
+        assert_eq!(response.status(), 200);
+        let rows: Vec<Value> =
+            serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(rows, app.store.domains().unwrap());
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0]["domain"], "offset.test");
+        assert_eq!(rows[1]["auditCount"], 12);
+        assert_eq!(rows[1]["scoreDelta"], 11);
+        assert_eq!(
+            rows[1]["sparkline"],
+            json!([3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+        );
+        assert_eq!(rows[2]["latest"]["auditId"], "old");
+        assert_eq!(rows[2]["auditCount"], 1);
+    }
+
     #[tokio::test]
     async fn auth_and_integer_errors_match_source() {
         let app = app();

@@ -2060,6 +2060,7 @@ impl InboundGraph {
             db.execute_batch("CREATE TABLE audited(url TEXT PRIMARY KEY) WITHOUT ROWID;
               CREATE TABLE redirects(src TEXT PRIMARY KEY,dst TEXT) WITHOUT ROWID;
               CREATE TABLE adj(src TEXT,dst TEXT,PRIMARY KEY(src,dst)) WITHOUT ROWID;
+              CREATE TABLE english(href TEXT, label TEXT, PRIMARY KEY(href,label)) WITHOUT ROWID;
               CREATE TABLE edges(dst TEXT, data TEXT);
               CREATE INDEX by_destination ON edges(dst);
               CREATE TABLE parents(dst TEXT,src TEXT,UNIQUE(dst,src));
@@ -2144,41 +2145,45 @@ impl InboundGraph {
                     }
                     Ok(())
                 };
-                if let Some(links) = p["crawlLinks"].as_array() {
+                if p["crawlLinks"].is_array() || p["_sonjooAnchorPage"].is_u64() {
                     // Rendered-only anchors do not carry language metadata. Use
                     // the source DOM when the same destination and label appeared there.
-                    let mut english_anchors = HashMap::<String, HashSet<String>>::new();
+                    db.execute("DELETE FROM english", [])?;
                     if c.rule_enabled("links-inbound-anchor-text") {
+                        let mut stage =
+                            db.prepare_cached("INSERT OR IGNORE INTO english VALUES(?1,?2)")?;
                         for (url, link) in crate::context::discovery_links(
                             &doc,
                             crate::context::discovery_base(&doc, &base),
                         ) {
-                            if crate::context::declared_language(link)
-                                .is_some_and(|id| id.language.as_str() == "en")
+                            if url.as_str().len() <= crate::context::MAX_URL_BYTES
+                                && crate::context::declared_language(link)
+                                    .is_some_and(|id| id.language.as_str() == "en")
                             {
-                                english_anchors
-                                    .entry(url.into())
-                                    .or_default()
-                                    .insert(cut(&anchor_text(link), 200));
+                                stage
+                                    .execute(params![url.as_str(), cut(&anchor_text(link), 200)])?;
                             }
                         }
                     }
-                    for link in links {
+                    let mut english =
+                        db.prepare_cached("SELECT 1 FROM english WHERE href=?1 AND label=?2")?;
+                    crate::peers::Peers::visit_anchors(Some(c), &p, |link| {
                         let Some(href) = link["href"].as_str() else {
-                            continue;
+                            return Ok(());
                         };
                         let Ok(url) = crate::context::validate_url(href) else {
-                            continue;
+                            return Ok(());
                         };
+                        let label = link["text"].as_str().unwrap_or("");
+                        let english_source = english.exists([href, label])?;
                         add_edge(url, &|| {
-                            let label = link["text"].as_str().unwrap_or("");
                             json!({
                                     "from":effective,"anchor":link["text"],"nofollow":link["isNoFollow"],
                                     "chrome":link["inChrome"],"canonicalized":canon_away,
-                                    "englishSource":english_anchors.get(href).is_some_and(|labels| labels.contains(label))
+                                    "englishSource":english_source
                             })
-                        })?;
-                    }
+                        })
+                    })?;
                     continue;
                 }
                 for (url, link) in crate::context::discovery_links(

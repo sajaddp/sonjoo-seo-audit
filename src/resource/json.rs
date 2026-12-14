@@ -26,7 +26,7 @@ impl Record {
     pub(crate) fn reset(&mut self) {
         self.used = 0;
     }
-    fn charge(&mut self, bytes: usize) -> io::Result<()> {
+    pub(crate) fn charge(&mut self, bytes: usize) -> io::Result<()> {
         self.used = self.used.checked_add(bytes).ok_or_else(overflow)?;
         if self.used > self.peak.max(BLOCK) {
             let more = (self.used - self.peak).max(BLOCK);
