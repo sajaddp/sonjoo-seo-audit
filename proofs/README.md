@@ -15,7 +15,7 @@ restricts new admissions while existing owners retain their reservations.
 ## Why keep the 2 GiB reference?
 
 Lean verification passed for the parameterized ledger and its 2 GiB
-instance. The [Phase 0 policy](../docs/todo.md#memory-policy-and-remaining-work)
+instance. The [Phase 0 policy](../docs/todo.md#memory-policy)
 keeps 2 GiB as a reproducible resource target. To let users benefit from
 additional available RAM, the default is Automatic, with an
 optional Custom maximum on the Audit page starting at 2.5 GiB. That

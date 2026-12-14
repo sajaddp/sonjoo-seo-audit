@@ -24,194 +24,60 @@ Issue numbers identify work items. The priority column records their priority
 in the backlog. Board statuses record progress through Backlog, Ready,
 In progress, In review, and Done.
 
-
 ### Phase 0 — Large-audit architecture
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 0 | `perf/large-audit-foundation` | Remove the fixed engine page ceiling first. Implement one bounded, durable, disk-backed audit pipeline that conforms to the Sonjoo memory model and preserves audit correctness, evidence, scoring, recovery, and complete reports. | P1 | [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) |
+| 0 | `perf/large-audit-foundation` | Use one adaptive audit pipeline for explicit page budgets, durable recovery and complete reports. Verify its reservation arithmetic with Lean 4. | P1 | [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) |
 
-Use explicit page budgets without a fixed engine ceiling. Keep page counts
-independent of memory policy. **2 GiB (2,147,483,648 bytes) is the
-reference budget** for the architecture and capacity checks. Preserve that
-workload on the same production pipeline as larger budgets.
+**Status.** The required validation checks passed. Final architectural
+acceptance is pending. Complete that decision before starting Phase 1.
 
-#### Memory policy and remaining work
+#### Memory policy
 
-1. **Automatic** is the default. Sonjoo samples available memory across
-   the process, leaves at least 128 MiB of headroom and shares the remaining
-   target across runs and readers. A 256 MiB infrastructure allowance counts
-   once globally and against each run. Capacity can grow above 2 GiB.
-   If measurement fails the fallback target is 512 MiB. Worker admission
-   and cache sizes respond to pressure. CPU capacity also bounds worker queues.
-2. **Custom** in Audit → Checks and collection → Advanced settings accepts
-   a per-audit maximum starting at 2.5 GiB (2,684,354,560 bytes). Both the
-   form and server validate the value. Automatic and explicit CLI byte
-   budgets can operate below this input minimum.
-3. **Reference verification** uses `SONJOO_PROCESS_MEMORY_BYTES=2147483648`
-   on the same production path. The [Lean suite](../proofs/README.md)
-   checks `reserved ≤ effective ≤ limit` for representable ledger limits
-   covering fixed costs. It checks the reference instance and generates
-   production arithmetic. System measurements and policy need separate review.
-4. **Independent validation.** The [Linux memory policy checks](CRAWL_BENCHMARK.md#automatic-and-custom-validation)
-   covered the manual boundary, pressure and recovery, simultaneous audits
-   and readers, operation above 2 GiB and report parity on identical inputs.
-   [Task 26](CRAWL_BENCHMARK.md#automatic-on-a-2-gib-linux-vm) passed on
-   `20d45ab` with 2 GiB guest RAM and no swap.
-   [Task 27](CRAWL_BENCHMARK.md#task-27-isolated-cgroup-validation) passed
-   all four workloads on `3536434` under an isolated 2 GiB cgroup limit.
-5. **Independent retest passed.** The [four focused checks](PHASE_0_AUDIT.md)
-   passed on `d9dc4db` for live and restored Sitemap memory, repeated
-   nested-index evidence, host pacing on restart and object-valued JSON-LD
-   `@graph`.
+- **Automatic** is the default. Sonjoo shares available memory across audits
+  and readers, leaving at least 128 MiB of headroom. It can use more than
+  2 GiB. If measurement fails, the fallback target is 512 MiB.
+- **Custom** in Audit → Checks and collection → Advanced settings sets a
+  per-audit maximum starting at 2.5 GiB. Both the form and server enforce
+  the minimum. Automatic and explicit CLI budgets can operate below it.
+- **2 GiB** is the reference budget. Set
+  `SONJOO_PROCESS_MEMORY_BYTES=2147483648` to reproduce it. Page budgets
+  are independent of memory settings and have no fixed engine ceiling.
 
-All required Phase 0 validation tasks are complete. The architecture
-is ready for the final acceptance decision.
+The process and run ledgers account for a 256 MiB infrastructure allowance.
+Under pressure, reduce concurrency and caches, spill to disk and defer new
+work. A lower target becomes effective only once live reservations fit.
+Preserve durable progress and return a recoverable resource error when
+necessary. Keep all rules, evidence and default JavaScript rendering.
+Count Sonjoo's helpers, protocol buffers and captured documents. External
+browser processes are outside this boundary.
 
-Treat a user maximum as an upper bound. Available resources can lower the
-admission target. Charge both the run and shared process ledger before
-growing a reservation. Report a lower target as effective only when live
-reservations fit. Apply backpressure and spill to disk under pressure.
-Preserve durable work and return a recoverable resource error if progress
-is unsafe. Never trade evidence, rules or rendering for lower memory use.
+#### Acceptance criteria
 
-#### Production pipeline
+**Architecture.** Keep working memory independent of page count across
+collection, analysis, scoring, persistence and report access. Use indexed
+storage for the frontier, observations, links and findings. Commit capture
+references only after durable writes. Verify restart in a fresh process,
+saved-audit access and complete, deterministic streaming JSON.GZ export.
+Provision disk for indexes, captures and all evidence. Dense relationships
+can require quadratic disk space. Callers retaining owned outputs must
+budget for those values separately.
 
-Apply the same memory boundary to every rendering engine. Count Sonjoo and
-its helpers, including protocol buffers, queued messages, captured documents,
-parser allocations and retained evidence. External browser processes and
-their children are outside the budget. Preserve default JavaScript rendering.
-The [browser communication review](CRAWL_BENCHMARK.md#browser-communication)
-covers admission before decoding, evidence lifetimes, cancellation, failure
-and measurement of the Sonjoo process. Run the
-[practical checks](CRAWL_BENCHMARK.md#phase-0-practical-checks) with independent
-rule expectations, recovery after interruption and complete report comparison.
+The [Lean suite](../proofs/README.md) verifies the ledger invariant
+`reserved ≤ effective ≤ limit` and generates the production Rust arithmetic.
+Verify the proof and generated code together. Independently check allocation
+lifetimes, native libraries, policy, pressure, recovery, rendering and SEO
+parity. The [benchmark guide](CRAWL_BENCHMARK.md) records the methods and
+results for both memory modes, the 2 GiB VM and the isolated cgroup runs,
+including 1,000 and 10,001 pages. Ledger verification alone cannot establish
+a process or cgroup peak.
 
-The crawl journal persists pending retry counts, priority and cooldowns across
-restarts. An indexed, private SQLite database stages URL depths, ordered
-discovery sources, measurement status, page records and pending URLs. Journal
-export writes these sections incrementally. Snapshot analysis indexes them
-as it reads. The capture spool looks up page metadata by ordinal and shares
-the configured transport across a run. Saved crawls in live audits sync
-capture frames before committing references, observations and discoveries
-together. A [fresh process](CRAWL_BENCHMARK.md#saved-audit-recovery)
-can rebuild the same spool from committed frames. The report transaction
-records a unique receipt before the checkpoint is removed.
-
-The HTTP and TLS memo stores completed observations on disk. In-flight callers
-share a pending request. Response bodies use compressed temporary storage.
-Each memo targets 64, 256 or 1,024 SQLite pages of 4 KiB according to configured
-budget and sampled headroom. These targets are advisory. They use part of the
-fixed allowance and are outside the Lean theorem. Provision temporary disk
-space for captures, indexes and response data in addition to saved reports.
-Robots policies are indexed by origin. Charge the active matchers and
-their readers. Resolve anchors individually and stage eligible links in
-document order. JSON-LD consumers borrow typed nodes and reserve space
-for repeated evidence.
-
-The page inventory uses SQLite ordinals and separate indexes for exact,
-normalized, resource and document identities. Global rules retrieve peer
-metadata on demand and read bodies from the capture spool. Comparison groups,
-structured data, title suffixes and length distributions use temporary tables.
-Near-duplicate evaluation stores exact shingle cohorts, signatures, 32 bands
-of four values, distinct candidate pairs and memberships on disk. The rule
-keeps the occurrence count and first 20 matches in similarity and UTF-16 URL
-order. Equality, candidate budgets and the exact Jaccard check still apply.
-
-Sitemap ingestion stages validated occurrences, including repeated locations
-and document provenance. Checkpoints commit metadata, occurrences and
-discovery history together. The crawler keeps the configured discovery and
-protocol protections and reports unread or truncated coverage. An imported
-URL list alone supplies no evidence of the declaring document.
-
-Link Score stages identities, redirects, canonical relationships and ordered
-edges on disk. Rank vectors, contributions and degrees use temporary files.
-One destination tile holds at most 1,048,576 doubles (8 MiB). Contributions
-retain source order and multiplicity. SQLite also stores incoming links,
-click distances, isolation and hreflang indexes. The Explorer graph reads
-recorded nodes and edges incrementally and retrieves a bounded neighborhood.
-Complete spooled reports stream rows, links, details and scores. Compressed
-saved reports also index URL and edge records in the audit transaction.
-
-Scoring reduces each page's observations immediately. For site-wide votes,
-SQLite retains the minimum measured value and the unresolved flag per origin
-and rule. Finalization folds one origin at a time. Report summaries use
-indexed page identities and per-rule severity flags, preserving the counts
-of distinct affected pages. External checks keep targets, referring pages
-and the priority queue on disk.
-
-Use `collect_spooled_audit` and `load_spooled` for ordinal page access,
-`visit_records` for records, `visit_covered_pages` for coverage and
-`visit_sitemap` for validated occurrences. The CLI uses `audit_for_store` for
-all live formats. Use `write_spooled_audit` for the complete JSON report.
-The header alone omits staged arrays. JSON and live HTML read long duplicate
-and incoming URL lists from indexes. A saved audit stores each referenced
-cohort once in the rule index and serializes every observation in its full
-archive. Ordered fragments hold large hreflang, canonical, schema and
-contact conflicts. The report writer streams CI failure pages and extraction
-values. Domain history streams counts and bounded recent samples in a
-single database snapshot.
-Console, Markdown, LLM and MCP stage message groups, representatives and
-distinct URLs in private SQLite tables. Ranking uses severity, priority,
-affected pages, rule ID and first occurrence. Filter and count groups before
-reading the requested window. Console and Markdown write each group directly.
-Saved custom extraction pages use the same ordered list store as live reports.
-Dashboard listings, CSV, PDF and XLSX read the same ordered inventory.
-A temporary SQLite table orders selected rows by the original keys before
-publication. Page lookup can use the indexed source and destination of
-each link. The dashboard stages large coverage, score, custom extraction
-and URL evidence fields in private files and checks each referenced range
-before returning the response. Rule pagination serializes the selected
-cohorts from their index. Saved JSON and JSON.GZ downloads use the same
-streaming serializer for native text and compressed archives, including
-archives whose URL follows the findings. HTML writes technical evidence from
-private file ranges. MCP restores deferred fields only for selected groups.
-Wrapped and repeated-key legacy reports use a disk normalization pass when
-required by HTML, comparison or dashboard readers. Read native UTF-8 and
-UTF-16 text incrementally. Never retry a failed export by loading the report.
-
-Fix validation stages targets, document identities, coverage and observations
-from both audits in SQLite. An ambiguous observation cannot establish a fix.
-Indexed joins check coverage and relationship evidence, count every outcome
-and retain the first 100 changes in priority order. The existing explicit URL
-scope limit still applies. A linked validation uses the recorded crawl scope
-when the affected set exceeds that limit.
-
-HTML admission estimates nodes, attributes, and resolved URL copies before
-building a tree. Keep the reservation with the parsed peer, page or probe.
-Apply the configured analysis budget while selecting and reading a stored
-crawl, including its shared metadata. Archive readers check encoded token
-length before handing buffers to the JSON parser. Projected records charge
-for strings and structural slots as they are decoded. Sequential scans reuse
-a reservation for the largest record so far. The first 64 KiB of a small
-reader is part of the infrastructure allowance. Selected evidence and
-explicitly owned outputs can still require a whole individual value. Reject
-requests that exceed admission with a resource error. Callers retaining an
-owned result after return must budget for it separately. The public owned
-convenience APIs are outside the streaming contract.
-
-Use the [parser and native memory review](CRAWL_BENCHMARK.md#parser-and-native-memory)
-to distinguish SQLite cache targets, QuickJS reservations and observed
-working sets. Run the [concurrent pressure test](CRAWL_BENCHMARK.md#concurrent-memory-pressure)
-to check process-wide admission, journal recovery, simultaneous saves
-and JSON.GZ reads. Require independent peak measurements for acceptance.
-The reservation model does not measure allocator capacity, SQLite JSON
-operations on legacy rows or OS file cache charges.
-Provision disk for the response spool, URL and edge indexes,
-candidates and the full report. Complete evidence can be quadratic in the
-number of pages when every page cites every peer.
-
-**Architectural acceptance** requires bounded storage and working sets for the
-entire production audit, durable recovery, complete streaming JSON.GZ export,
-bounded report access, and one implementation across entry points. Require
-successful Lean verification, production correspondence, complete correctness
-and recovery checks, representative 1,000- and 10,000-page audits, an audit
-past 10,000 pages, and independent review. Document any unexecuted check and
-any allocation outside the verified scope. The ledger theorem alone cannot
-establish peak process or cgroup memory.
-
-Report capacity only for measured workloads. The ability to configure
-a page budget does not establish a successful run at that scale.
+**Empirical capacity.** A live audit of five million distinct eligible pages
+remains unverified. It requires default rendering, durable persistence,
+complete export and an independently measured Sonjoo peak at or below 2 GiB
+without swap or OOM. This separate milestone does not gate architectural
+acceptance or Phase 1.
 
 ### Phase 1 — Accuracy, stability, and core capabilities
 
@@ -323,7 +189,7 @@ Start optional P4 work when there is a concrete user need.
 
 | Finish first | Enables |
 | --- | --- |
-| Independently accepted large-audit architecture ([#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)) | Start Phase 1 on the accepted audit pipeline. |
+| Independent architectural acceptance ([#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)) | Start Phase 1 on the accepted audit pipeline. Empirical five-million-page validation is separate. |
 | Shared configurable page-budget policy ([#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42)) | Reuse the same validation and defaults in MCP configuration ([#45](https://github.com/sajaddp/sonjoo-seo-audit/issues/45)). |
 | Core custom extraction ([#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43)) | Add isolated JavaScript extraction and browser interactions ([#52](https://github.com/sajaddp/sonjoo-seo-audit/issues/52)). |
 | Local URL evidence import ([#49](https://github.com/sajaddp/sonjoo-seo-audit/issues/49)) and log ingestion ([#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86)) | Correlate saved inventories and log events ([#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92)). |
@@ -340,7 +206,7 @@ Start optional P4 work when there is a concrete user need.
 | Proposed branches | 40 |
 | Independent release checks | 3 |
 
-**Where to start** Complete Phase 0 ([#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)), then move to the first
+**Where to start** Complete the architectural acceptance of Phase 0 ([#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)), then move to the first
 branch in Phase 1, `feat/evidence-validation`
 ([#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47) and [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48)).
 Confirm each branch's code scope and verification before implementation.
