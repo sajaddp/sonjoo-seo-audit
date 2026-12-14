@@ -57,12 +57,16 @@ workload on the same production pipeline as larger budgets.
    covered the manual boundary, pressure and recovery, simultaneous audits
    and readers, operation above 2 GiB and report parity on identical inputs.
    [Task 26](CRAWL_BENCHMARK.md#automatic-on-a-2-gib-linux-vm) passed on
-   `20d45ab` with 2 GiB guest RAM and no swap. Task 27 remains open for
-   the isolated cgroup peak.
+   `20d45ab` with 2 GiB guest RAM and no swap.
+   [Task 27](CRAWL_BENCHMARK.md#task-27-isolated-cgroup-validation) passed
+   all four workloads on `3536434` under an isolated 2 GiB cgroup limit.
 5. **Independent retest passed.** The [four focused checks](PHASE_0_AUDIT.md)
    passed on `d9dc4db` for live and restored Sitemap memory, repeated
    nested-index evidence, host pacing on restart and object-valued JSON-LD
-   `@graph`. Architecture acceptance awaits task 27.
+   `@graph`.
+
+All required Phase 0 validation tasks are complete. The architecture
+is ready for the final acceptance decision.
 
 Treat a user maximum as an upper bound. Available resources can lower the
 admission target. Charge both the run and shared process ledger before

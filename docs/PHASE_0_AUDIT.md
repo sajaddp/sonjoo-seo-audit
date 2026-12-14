@@ -15,8 +15,9 @@ The CLI SHA-256 matched the coordinator's build
 
 Linux `wait4` measured individual CLI peaks on a shared host. The large
 nested-index trials verified controlled refusal. The small runs verified
-complete output. [Phase 0 acceptance](todo.md#phase-0--large-audit-architecture)
-remains pending isolated cgroup measurements (task 27).
+complete output. With [Task 27](CRAWL_BENCHMARK.md#task-27-isolated-cgroup-validation)
+passed, all required Phase 0 validation tasks are complete and ready for
+the [final acceptance decision](todo.md#phase-0--large-audit-architecture).
 
 ## Evidence before the four fixes
 
@@ -193,7 +194,8 @@ issue counts and order for all supported shapes.
 | Sitemap regressions | 14 library and 14 transport tests passed. The tests cover the cases selected by the `sitemap` filter. |
 | SEO fixtures | All 399 rules validated. All 2,520 cases passed with zero skips, including live browser cases. The labeled sample had 516 true positives and 434 true negatives. These metrics apply only to the fixture set. |
 | Formal verification | Lean 4.19.0 with trust level zero passed all 13 axiom checks and the generated Rust byte comparison. Formatting and Clippy with warnings denied passed. |
-| Automatic and Custom | [Policy evidence](CRAWL_BENCHMARK.md#automatic-and-custom-validation) covers the input boundary and identical observations across modes. [Task 26](CRAWL_BENCHMARK.md#automatic-on-a-2-gib-linux-vm) passed on `20d45ab` with 2 GiB guest RAM, explicit refusal under pressure, successful retry and 21 committed pages preserved on resume. [Dedicated cgroup measurements](CRAWL_BENCHMARK.md#isolated-linux-measurements) remain pending. |
+| Automatic and Custom | [Policy evidence](CRAWL_BENCHMARK.md#automatic-and-custom-validation) covers the input boundary and identical observations across modes. [Task 26](CRAWL_BENCHMARK.md#automatic-on-a-2-gib-linux-vm) passed on `20d45ab` with 2 GiB guest RAM, explicit refusal under pressure, successful retry and 21 committed pages preserved on resume. |
+| Isolated cgroup | [Task 27](CRAWL_BENCHMARK.md#task-27-isolated-cgroup-validation) passed on `3536434`. All four workloads preserved report parity without swap or OOM. The 10,001-page audit reached 2 GiB and completed with direct reclaim. |
 | Scale and remaining consumers | The [release workloads](CRAWL_BENCHMARK.md#reference-checks-after-the-seven-corrections) and [earlier broader review](https://github.com/sajaddp/sonjoo-seo-audit/blob/990a81a90c4e6425bd28dc16e12895dcb647093c/docs/PHASE_0_AUDIT.md) apply to their respective commits. This focused review did not rerun the full scale matrix or audit every consumer again. The worker had about 1.1 GiB free disk. The earlier 10,001-page run used over 3 GiB. |
 
 The [Lean model](../proofs/README.md) establishes

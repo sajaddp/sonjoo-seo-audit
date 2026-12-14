@@ -165,8 +165,8 @@ reading MemAvailable from `/proc/meminfo` as it fell from 1,804,832 to
 557,212 KiB. HTML admission stopped with a zero target. After release,
 `crawl --resume` preserved all 21 committed payload hashes with zero repeat
 GETs for those URLs and completed 64/64. The guest OOM kill counter stayed
-at zero. RSS cannot establish the reservation invariant. The isolated
-cgroup measurement (task 27) remains pending.
+at zero. RSS cannot establish the reservation invariant. See the separate
+[Task 27 measurements](#task-27-isolated-cgroup-validation).
 
 ## Reproduce the workloads
 
@@ -519,15 +519,18 @@ between its own children. Use a kernel exposing memory and swap peaks.
 Build the locked release CLI and prepare the verification environment as
 above. From the repository root inside that subgroup, use Bash with
 `python` pointing to the absolute path of the virtual environment's
-interpreter. For the recorded run, a systemd service delegated memory,
+interpreter. For the original run, a systemd service delegated memory,
 CPU and I/O to its unprivileged user. Only the memory controller was
-enabled for the new leaves.
+enabled for the new leaves. Task 27 delegated memory alone and set
+the reference process ceiling as shown below.
 
 ```bash
 work=$(mktemp -d "$HOME/phase-zero.XXXXXXXX")
 mkdir "$work/tmp"
 export TMPDIR="$work/tmp" SQLITE_TMPDIR="$work/tmp"
 export SONJOO_CHROMIUM=/usr/bin/chromium
+export SONJOO_PROCESS_MEMORY_BYTES=2147483648
+unset SONJOO_CHROMIUM_NO_SANDBOX
 measure_phase_zero() {
   "$python" "$PWD/tests/fixtures/crawl_benchmark/measure_phase_zero.py" \
     --binary "$PWD/target/release/sonjoo" --work "$work/$1" --pages "$2" "${@:3}"
@@ -577,6 +580,61 @@ overlap. Missing counters are unavailable. Correlate changes with the
 audit and saved export. A peak at the cap gives no evidence of spare
 capacity. The dedicated rerun below measured direct reclaim and PSI
 at the hard limit during the 10,001-page audit.
+
+#### Task 27 isolated cgroup validation
+
+**Passed, 2026-12-14.** Built `3536434dca9a2b2625dc5f490a55c711910e9e78`
+inside the Lima VZ guest with `cargo build --locked --release --bin sonjoo`.
+CLI SHA-256 before and after the runs was
+`7523390e874216becb0af77df073bc98200f185d915e7c244ab26cf0c9912e45`.
+The [earlier rerun](#isolated-pressure-rerun-2026-12-14) and this run used
+Debian 13.8 arm64, six vCPUs, 6 GiB RAM, no swap, systemd 257.13, Rust
+and Cargo 1.100.1, Chromium 156.0.8078.149 and Python 3.13.5 with ijson
+3.4.0.post0 and assertions enabled. This guest used the cloud kernel
+`6.12.121+deb13-cloud-arm64`, UID 501 and 28,020,875,264 free ext4 bytes.
+
+Each fresh Sonjoo leaf reported `memory.max=2147483648`, `memory.high=max`
+and `memory.swap.max=0` before execution. The service and system
+slice reported `max` for all three. Peaks are kernel `memory.peak`.
+Current is the highest sampled `memory.current`. RSS is the sampled audit
+PID high-water mark. Disk is peak logical audit workspace size. CPU covers
+the Sonjoo leaf and cycle time includes saved export and verification.
+
+| Workload | Prior peak MiB | Peak MiB | Current MiB | RSS MiB | Disk MiB | Audit s | Pages/s | CPU s | Cycle s | Findings |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| render | 29.82 | 29.97 | 28.11 | 36.00 | 0.27 | 2.035 | 2.46 | 0.085 | 2.576 | 85 |
+| render-512 | 11.03 | 11.72 | 9.87 | 28.86 | 0.27 | 3.665 | 1.36 | 0.082 | 4.187 | 85 |
+| static-1000 | 403.50 | 409.81 | 409.56 | 67.46 | 344.93 | 10.058 | 99.42 | 10.423 | 24.822 | 399,000 |
+| static-10001 | 2,048 | 2,048 | 2,048 | 65.40 | 3,412.45 | 112.856 | 88.62 | 116.368 | 263.779 | 3,990,399 |
+
+Only the 10,001-page audit showed pressure. Max increments appeared at
+101.532–104.178 s, during audit, with none during saved export. At the
+first increase, 1,948.61 MiB was file cache, 40.60 anonymous and 58.54
+kernel. Inactive file, dirty and writeback were 1,942.71, 75.25 and
+0 MiB respectively. Compared with the earlier run, max events rose from
+9,485 to 9,729. Direct reclaim freed 621,012 of 621,888 scanned pages
+(99.86%), previously 605,622 of 606,464. PSI some and full each fell
+from 527,246 to 110,900 µs (0.042% of the new cycle each, overlapping).
+Audit time fell from 122.748 to 112.856 s. The changed environment limits
+causal comparisons. The capped peak shows no spare capacity and gives
+no bound on unrestricted demand.
+
+All four exited 0 with `verified=true`, completed coverage of every
+expected URL, matching persisted counts and identical ordered findings
+and result event hashes across direct and saved JSON.GZ within each run.
+Full SQLite integrity and foreign key checks passed. Swap peaks, OOM
+events and kills were zero. Startup checks and samples found no placement
+violations. Both short render exports fell between samples. Chromium
+stayed in its sibling leaf (28 and 27 sampled PIDs), separate from
+Sonjoo and the observer. JavaScript doubled link counts on all five pages
+in both runs.
+
+An extra first-sample sandbox check failed for 4 of 40 renderer PIDs
+with `Seccomp=0`. Repeating only the renders with a 10 ms sampling delay
+showed four 0-to-2 transitions. All 41 renderer PIDs in the repeats had
+`Seccomp=2` at last sighting, nested PID namespaces and `NoNewPrivs=1`.
+Both repeats passed with the sandbox enabled. The table uses only the
+primary runs.
 
 #### Isolated pressure rerun, 2026-12-14
 
