@@ -449,7 +449,9 @@ export function renderSetup(main, { url }) {
 
   function memoryIssue() {
     const gib = memory.valueAsNumber;
-    if (!Number.isFinite(gib) || gib < 2.5) return 'Enter at least 2.5 GiB or choose Automatic.';
+    // A decimal just below 2.5 can round up in valueAsNumber, even in exponent notation.
+    const roundedUp = gib === 2.5 && memory.value.replace('.', '').replace(/^0+/, '').startsWith('24');
+    if (!Number.isFinite(gib) || gib < 2.5 || roundedUp) return 'Enter at least 2.5 GiB or choose Automatic.';
     if (gib >= 2 ** 34) return 'This memory limit is too large. Enter a smaller value in GiB.';
     return null;
   }

@@ -862,6 +862,46 @@ impl DashboardRun {
     }
 }
 
+// A decimal just below 2.5 can round to exactly 2.5 in binary64.
+// Only at that boundary, inspect the original JSON number. Its first
+// significant digit is 2, so the second distinguishes 2.499… from 2.5…
+// even with a decimal point or exponent in a different position.
+fn check_memory_minimum(body: &Value, bytes: &[u8]) -> Result<(), Box<Response>> {
+    let settings = body.get("options").unwrap_or(body);
+    if settings["memoryGiB"].as_f64() != Some(2.5) {
+        return Ok(());
+    }
+    #[derive(serde::Deserialize)]
+    struct Fields<'a> {
+        #[serde(borrow, rename = "memoryGiB")]
+        memory: Option<&'a serde_json::value::RawValue>,
+        #[serde(borrow)]
+        options: Option<&'a serde_json::value::RawValue>,
+    }
+    let raw = serde_json::from_slice::<Fields>(bytes)
+        .and_then(|fields| match fields.options {
+            Some(options) => serde_json::from_str::<Fields>(options.get()),
+            None => Ok(fields),
+        })
+        .map_err(|_| Box::new(option_error("Invalid memory options.")))?;
+    let second = raw.memory.and_then(|number| {
+        number
+            .get()
+            .bytes()
+            .filter(u8::is_ascii_digit)
+            .skip_while(|&b| b == b'0')
+            .nth(1)
+    });
+    if !matches!(second, Some(b'5'..=b'9')) {
+        return Err(invalid_run_option(
+            "memoryGiB",
+            json!("at least 2.5 GiB"),
+            &settings["memoryGiB"],
+        ));
+    }
+    Ok(())
+}
+
 fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Box<Response>> {
     let object = body
         .as_object()
@@ -2998,6 +3038,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 }
             }
             strip_keys(&mut value);
+            if let Err(error) = check_memory_minimum(&value, &bytes) {
+                return *error;
+            }
             let job = match resolve_dashboard_run(&app.store, &value) {
                 Ok(v) => v,
                 Err(e) => return *e,
@@ -3714,6 +3757,18 @@ mod tests {
             resolve(json!({"url":url,"config":{"crawler":{"memory_budget_bytes":536870912}}}))
                 .is_err()
         );
+        for (body, accepted) in [
+            (r#"{"memoryGiB":2.4999999999999999}"#, false),
+            (r#"{"options":{"memoryGiB":24999999999999999e-16}}"#, false),
+            (r#"{"options":{"memoryGiB":0.025e2}}"#, true),
+            (r#"{"memoryGiB":2.5000000000000001}"#, true),
+        ] {
+            let value = serde_json::from_str(body).unwrap();
+            assert_eq!(
+                check_memory_minimum(&value, body.as_bytes()).is_ok(),
+                accepted
+            );
+        }
         for bytes in [536870912_u64, 2147483648, 2684354560] {
             let config = json!({"crawler":{"memory_budget_bytes":bytes}});
             assert_eq!(crate::config::crawl_memory_budget(&config).unwrap(), bytes);

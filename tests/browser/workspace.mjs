@@ -89,9 +89,11 @@ try {
   assert.equal(await memoryMode.inputValue(), 'auto');
   assert(!await memory.isVisible());
   await memoryMode.selectOption('custom');
-  await memory.fill('2.49');
-  await main.getByRole('button', { name: 'Run audit', exact: true }).click();
-  assert.equal(await memory.getAttribute('aria-invalid'), 'true');
+  for (const belowMinimum of ['2.49', '2.4999999999999999']) {
+    await memory.fill(belowMinimum);
+    await main.getByRole('button', { name: 'Run audit', exact: true }).click();
+    assert.equal(await memory.getAttribute('aria-invalid'), 'true');
+  }
   await memory.fill('2.5');
   const firstOptions = await submit();
   assert.equal(firstOptions.memoryGiB, 2.5);
