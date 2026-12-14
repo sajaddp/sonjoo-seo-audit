@@ -56,11 +56,13 @@ workload on the same production pipeline as larger budgets.
 4. **Independent validation.** The [Linux memory policy checks](CRAWL_BENCHMARK.md#automatic-and-custom-validation)
    covered the manual boundary, pressure and recovery, simultaneous audits
    and readers, operation above 2 GiB and report parity on identical inputs.
-   Repeat Automatic on a low-memory host and measure an isolated cgroup peak.
+   [Task 26](CRAWL_BENCHMARK.md#automatic-on-a-2-gib-linux-vm) passed on
+   `20d45ab` with 2 GiB guest RAM and no swap. Task 27 remains open for
+   the isolated cgroup peak.
 5. **Independent retest passed.** The [four focused checks](PHASE_0_AUDIT.md)
    passed on `d9dc4db` for live and restored Sitemap memory, repeated
    nested-index evidence, host pacing on restart and object-valued JSON-LD
-   `@graph`. Architecture acceptance awaits the two measurements in item 4.
+   `@graph`. Architecture acceptance awaits task 27.
 
 Treat a user maximum as an upper bound. Available resources can lower the
 admission target. Charge both the run and shared process ledger before

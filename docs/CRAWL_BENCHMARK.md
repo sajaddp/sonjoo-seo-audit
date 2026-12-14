@@ -120,9 +120,53 @@ A separate sampler harness redirected Linux statistics paths to fixtures.
 A drop to 1 GiB available stopped new admissions while 6,010,437,632 bytes
 remained reserved. The 896 MiB target became effective after drain and work
 resumed. These readings were simulated. The replay matrix used the
-production CLI. A real low-memory host and an isolated cgroup peak for this
-revision remain unverified. Neither reservation counts nor RSS establish
-a physical memory guarantee.
+production CLI.
+
+#### Automatic on a 2 GiB Linux VM
+
+**Task 26 passed on 2026-12-14** at `20d45ab4f2ec2cee7bc13a93624f6e20b4bedb81`.
+The locked debug CLI (Rust 1.100.1, SHA-256
+`4f5edc6faa3169f4d97751973d9edb92754a0c6249220fe1a280480dabb733c7`)
+was built at 6 GiB and tested after rebooting Lima/VZ with 2 GiB guest
+RAM, four arm64 vCPUs on Apple M4, 20 GiB disk and no swap. Debian 13.8
+(`6.12.121+deb13-cloud-arm64`) reported 2,024,108 KiB MemTotal and initially
+1,787,332 KiB MemAvailable. The session and its ancestors had no finite
+memory limits. Automatic omitted the process, run and worker overrides.
+
+| Automatic workload | Available MiB before / minimum / after | Peak RSS MiB | CPU s | Wall s | Disk MiB | Pages/s | Exit |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Collect 64 | 1722 / 1723 / 1724 | 37.75 | 0.088 | 0.128 | 0.481 | 498.55 | 0 |
+| Analyze and save 64 | 1722 / 1670 / 1699 | 82.95 | 5.634 | 5.678 | 30.403 | 11.27 | 0 |
+| Live audit 64 | 1707 / 1676 / 1709 | 87.70 | 7.018 | 7.139 | 18.282 | 8.96 | 0 |
+| Analyze under pressure | 898 / 860 / 880 | 82.97 | 5.611 | 5.645 | 30.402 | 11.34 | 0 |
+| Refused analysis | 553 / 549 / 549 | 28.82 | 0.026 | 0.042 | 0.180 | 0.00 | 2 |
+| Retry after release | 1749 / 1684 / 1710 | 82.93 | 5.622 | 5.674 | 30.402 | 11.28 | 0 |
+| Traced crawl, 21 committed | 1764 / 544 / 544 | 36.61 | 0.103 | 1.372 | 0.133 | 15.30 | 2 |
+| Resume, 43 new | 1688 / 1688 / 1700 | 37.42 | 0.131 | 0.171 | 0.481 | 251.36 | 0 |
+
+MemAvailable samples bracket each CLI process. The minimum covers samples
+during execution. CPU and RSS use Linux `wait4`. Disk is final logical
+workspace size, including the saved export for replays. The separate
+`--mode audit` run matched all direct and saved JSON.GZ result events.
+
+The comparison above used capture SHA-256
+`42a264d8c2ed99459ba9947b5072711954abc1696ab1f7e24bcc27ca639c27c6`.
+Both six-mode passes, the pressured replay and the retry matched normalized
+SHA-256 `f56446dfcbdc906403e7f504dda3812c081e3c02c7fe2f06e8018ab83af16a38`.
+All 64 expected URLs, 399 rules, 25,536 unique findings, 254 links and
+score 96.63869382022472 agreed. Direct projections, SQLite integrity and
+foreign keys passed.
+
+A separate process held touched memory in 8 MiB increments. At 553 MiB
+available, analysis returned `resource-exhausted` before creating a database.
+Releasing the memory and retrying in the same home succeeded. In a paced
+fixture crawl, pressure began after six commits. `strace` showed Sonjoo
+reading MemAvailable from `/proc/meminfo` as it fell from 1,804,832 to
+557,212 KiB. HTML admission stopped with a zero target. After release,
+`crawl --resume` preserved all 21 committed payload hashes with zero repeat
+GETs for those URLs and completed 64/64. The guest OOM kill counter stayed
+at zero. RSS cannot establish the reservation invariant. The isolated
+cgroup measurement (task 27) remains pending.
 
 ## Reproduce the workloads
 
