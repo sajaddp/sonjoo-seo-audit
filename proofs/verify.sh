@@ -13,7 +13,7 @@ lean --trust=0 -DwarningAsError=true --run AdaptiveMemory.lean "$verified/arithm
 
 for theorem in ledger_limits initial_valid reserve_exact reserve_pair_exact release_exact release_pair_exact \
     paired_release_exists accepted_addition_fits admitted_release_exists \
-    step_preserves target_effective_iff_drained execution_bound; do
+    step_preserves target_effective_iff_drained execution_bound reference_execution_bound; do
     if ! grep -Fxq "'SonjooMemory.$theorem' depends on axioms: [propext, Classical.choice, Quot.sound]" "$verified/axioms.txt" \
         && ! grep -Fxq "'SonjooMemory.$theorem' depends on axioms: [propext]" "$verified/axioms.txt" \
         && ! grep -Fxq "'SonjooMemory.$theorem' does not depend on any axioms" "$verified/axioms.txt"; then

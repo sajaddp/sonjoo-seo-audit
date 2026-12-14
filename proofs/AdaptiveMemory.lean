@@ -2,13 +2,13 @@ import Std
 
 namespace SonjooMemory
 
-/-- The ceiling on the number of bytes managed by one ledger. -/
-def maximum : Nat := 2147483648
+/-- Reference budget and current ceiling emitted for the Rust adapter. -/
+def referenceBytes : Nat := 2147483648
 
 /-- Infrastructure is charged once in each ledger. -/
 def infrastructure : Nat := 256 * 1024 * 1024
 
-theorem ledger_limits : infrastructure ≤ maximum ∧ maximum = 2 ^ 31 := by decide
+theorem ledger_limits : infrastructure ≤ referenceBytes ∧ referenceBytes = 2 ^ 31 := by decide
 
 inductive Arg where
   | used | boundary | bytes
@@ -101,39 +101,39 @@ theorem release_pair_exact (used fixed shared sharedFixed bytes : Nat) :
   · simp [release_exact, h]
 
 theorem accepted_addition_fits (h : reserve used target bytes = some result)
-    (bounded : target ≤ maximum) : used + bytes = result ∧ result < 2 ^ 64 := by
+    (bounded : target < 2 ^ 64) : used + bytes = result ∧ result < 2 ^ 64 := by
   rw [reserve_exact] at h
   split at h
   · simp only [Option.some.injEq] at h
-    unfold maximum at bounded
     constructor <;> omega
   · contradiction
 
-structure State where
+/-- Each ledger has a fixed ceiling. Its admission target can change under pressure. -/
+structure State (limit : Nat) where
   fixed : Nat
   used : Nat
   target : Nat
   leases : List Nat
 
-def State.valid (s : State) : Prop :=
-  s.used = s.fixed + s.leases.sum ∧ s.used ≤ maximum ∧ s.target ≤ maximum
+def State.valid (s : State limit) : Prop :=
+  s.used = s.fixed + s.leases.sum ∧ s.used ≤ limit ∧ s.target ≤ limit
 
-def initial (fixed target : Nat) : State := ⟨fixed, fixed, min target maximum, []⟩
+def initial (limit fixed target : Nat) : State limit := ⟨fixed, fixed, min target limit, []⟩
 
-theorem initial_valid (fixed target : Nat) (bounded : fixed ≤ maximum) :
-    (initial fixed target).valid := by
+theorem initial_valid (fixed target : Nat) (bounded : fixed ≤ limit) :
+    (initial limit fixed target).valid := by
   simp [initial, State.valid, bounded, Nat.min_le_right]
 
 /-- Model a rejected request as a no-op and ownership as possession of one list entry. -/
-def admit (s : State) (bytes : Nat) : State :=
+def admit (s : State limit) (bytes : Nat) : State limit :=
   match reserve s.used s.target bytes with
   | none => s
   | some next => { s with used := next, leases := bytes :: s.leases }
 
-def retarget (s : State) (target : Nat) : State := { s with target := min target maximum }
+def retarget (s : State limit) (target : Nat) : State limit := { s with target := min target limit }
 
 /-- A release operates on an owned entry. The prefix represents the other live owners. -/
-inductive Step : State → State → Prop where
+inductive Step {limit : Nat} : State limit → State limit → Prop where
   | admit : Step s (admit s bytes)
   | retarget : Step s (retarget s target)
   | grow : s.leases = before ++ amount :: after →
@@ -144,13 +144,13 @@ inductive Step : State → State → Prop where
       release s.used s.fixed bytes = some next →
       Step s { s with used := next, leases := before ++ after }
 
-theorem admit_preserves {s : State} (valid : s.valid) : (admit s bytes).valid := by
+theorem admit_preserves {s : State limit} (valid : s.valid) : (admit s bytes).valid := by
   obtain ⟨accounted, used_bound, target_bound⟩ := valid
   by_cases fits : s.used + bytes ≤ s.target
   · unfold admit
     rw [reserve_exact, if_pos fits]
     change s.used + bytes = s.fixed + (bytes + s.leases.sum) ∧
-      s.used + bytes ≤ maximum ∧ s.target ≤ maximum
+      s.used + bytes ≤ limit ∧ s.target ≤ limit
     exact ⟨by omega, Nat.le_trans fits target_bound, target_bound⟩
   · simpa [admit, reserve_exact, fits] using And.intro accounted (And.intro used_bound target_bound)
 
@@ -160,7 +160,7 @@ private theorem sum_append (left right : List Nat) :
   | nil => simp
   | cons _ _ ih => simp [ih, Nat.add_assoc]
 
-theorem admitted_release_exists {s : State} (valid : s.valid)
+theorem admitted_release_exists {s : State limit} (valid : s.valid)
     (owned : s.leases = before ++ bytes :: after) :
     release s.used s.fixed bytes = some (s.fixed + (before ++ after).sum) := by
   have accounted := valid.1
@@ -170,7 +170,7 @@ theorem admitted_release_exists {s : State} (valid : s.valid)
   omega
 
 /-- One owned lease occurs in each ledger. Other runs can hold unrelated leases. -/
-theorem paired_release_exists {run process : State} (localValid : run.valid)
+theorem paired_release_exists {run : State runLimit} {process : State processLimit} (localValid : run.valid)
     (sharedValid : process.valid) (owned : run.leases = left ++ bytes :: right)
     (sharedOwned : process.leases = prefixList ++ bytes :: suffixList) :
     releasePair run.used run.fixed process.used process.fixed bytes =
@@ -189,7 +189,7 @@ private theorem perm_sum {left right : List Nat} (perm : List.Perm left right) :
   | swap => simp [Nat.add_comm, Nat.add_left_comm]
   | trans _ _ first second => exact first.trans second
 
-theorem step_preserves {s : State} (valid : s.valid) (step : Step s next) : next.valid := by
+theorem step_preserves {s : State limit} (valid : s.valid) (step : Step s next) : next.valid := by
   cases step with
   | admit => exact admit_preserves valid
   | retarget => exact ⟨valid.1, valid.2.1, Nat.min_le_right ..⟩
@@ -213,29 +213,40 @@ theorem step_preserves {s : State} (valid : s.valid) (step : Step s next) : next
     dsimp only
     omega
 
-theorem effective_bound {s : State} (valid : s.valid) :
-    s.used ≤ effective s.used s.target ∧ effective s.used s.target ≤ maximum := by
+theorem effective_bound {s : State limit} (valid : s.valid) :
+    s.used ≤ effective s.used s.target ∧ effective s.used s.target ≤ limit := by
   exact ⟨Nat.le_max_left .., Nat.max_le.mpr valid.2⟩
 
 theorem target_effective_iff_drained : effective used target = target ↔ used ≤ target := by
   change max used target = target ↔ used ≤ target
   omega
 
-inductive Execution : State → State → Prop where
+inductive Execution {limit : Nat} : State limit → State limit → Prop where
   | nil : Execution s s
   | more : Execution s mid → Step mid next → Execution s next
 
-theorem execution_bound (fixed target : Nat) (bounded : fixed ≤ maximum)
-    (execution : Execution (initial fixed target) last) :
+theorem execution_bound (limit fixed target : Nat) (bounded : fixed ≤ limit)
+    (representable : limit < 2 ^ 64) {last : State limit}
+    (execution : Execution (initial limit fixed target) last) :
     last.valid ∧ last.used ≤ effective last.used last.target ∧
-      effective last.used last.target ≤ maximum := by
-  have preserved {start finish : State} (run : Execution start finish) :
+      effective last.used last.target ≤ limit ∧ effective last.used last.target < 2 ^ 64 := by
+  have preserved {start finish : State limit} (run : Execution start finish) :
       start.valid → finish.valid := by
     induction run with
     | nil => exact id
     | more _ step ih => exact fun valid => step_preserves (ih valid) step
   have valid := preserved execution (initial_valid fixed target bounded)
-  exact ⟨valid, effective_bound valid⟩
+  obtain ⟨covered, within⟩ := effective_bound valid
+  exact ⟨valid, covered, within, Nat.lt_of_le_of_lt within representable⟩
+
+/-- The production reference uses the same transitions as every other budget. -/
+theorem reference_execution_bound (target : Nat) {last : State referenceBytes}
+    (execution : Execution (initial referenceBytes infrastructure target) last) :
+    last.valid ∧ last.used ≤ effective last.used last.target ∧
+      effective last.used last.target ≤ 2 ^ 31 := by
+  obtain ⟨valid, covered, within, _⟩ :=
+    execution_bound referenceBytes infrastructure target ledger_limits.1 (by decide) execution
+  exact ⟨valid, covered, Nat.le_trans within (Nat.le_of_eq ledger_limits.2)⟩
 
 /- The backend emits only these arithmetic functions. The subtraction in the
    guard uses short-circuit evaluation. All other subtractions saturate as Nat
@@ -268,7 +279,7 @@ def Guarded.rustLedger (op : Guarded) (name : String) : String :=
 
 def rust : String :=
   "// Generated by proofs/AdaptiveMemory.lean. Run proofs/verify.sh after editing.\n\n" ++
-  s!"pub(crate) const MAX_BYTES: u64 = {maximum};\n" ++
+  s!"pub(crate) const MAX_BYTES: u64 = {referenceBytes};\n" ++
   s!"pub(super) const FIXED_BYTES: u64 = {infrastructure};\n\n" ++
   reserveOp.rustLedger "reserve" ++ releaseOp.rustLedger "release" ++
   "pub(super) fn effective(used: u64, boundary: u64) -> u64 {\n" ++
@@ -286,6 +297,7 @@ def rust : String :=
 #print axioms step_preserves
 #print axioms target_effective_iff_drained
 #print axioms execution_bound
+#print axioms reference_execution_bound
 
 end SonjooMemory
 

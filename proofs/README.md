@@ -1,8 +1,31 @@
 # Adaptive audit reservations
 
 `AdaptiveMemory.lean` defines the production reservation arithmetic and the
-invariant on a budget ledger’s live leases. The ledger includes an allowance
-for fixed costs and caps its effective managed budget at 2,147,483,648 bytes.
+invariant on a budget ledger’s live leases. For a ledger with a fixed
+byte limit `B` satisfying `fixed ≤ B < 2^64`, every modeled execution obeys
+
+```text
+fixed + sum(live leases) = used ≤ effective ≤ B
+effective = max(used, target)
+```
+
+The target can change during an execution. A lower target immediately
+restricts new admissions while existing owners retain their reservations.
+
+## Why keep the 2 GiB reference?
+
+Lean verification passed for the parameterized ledger and its 2 GiB
+instance. The [Phase 0 policy](../docs/todo.md#memory-policy-and-remaining-work)
+keeps 2 GiB as a reproducible resource target. To let users benefit from
+additional available RAM, the planned default is Automatic, with an
+optional Custom maximum on the Audit page starting at 2.5 GiB. That
+input minimum is a user interface policy, independent of the theorem.
+
+The Rust adapter still enforces 2 GiB. The generated arithmetic accepts
+a boundary argument, and the same proof covers different run and process
+limits. Selecting those limits from system measurements, validating user
+input and accounting for real allocations require separate review. The
+proof does not certify a process peak or a five-million-page workload.
 
 ## Reproduce verification
 
@@ -28,11 +51,11 @@ run the following from the repository root.
 ## Theorems
 
 - `ledger_limits` checks the infrastructure allowance fits the ceiling and
-  the ceiling equals 2³¹ bytes. Both constants are generated from Lean.
+  the reference ceiling equals 2³¹ bytes. Both constants are generated from Lean.
   This checks the configured numbers, not actual infrastructure consumption.
 - `reserve_exact` grants a reservation exactly when `used + bytes ≤ target`.
   The Rust guard checks the difference first. `accepted_addition_fits` proves
-  that the successful sum fits in a `u64` under the ledger ceiling.
+  that the successful sum fits in a `u64` for any representable target.
 - `reserve_pair_exact` returns both updated totals exactly when the same
   increment fits the local target and the shared ceiling. A failure returns
   no totals to publish. The generated Rust function uses the checked
@@ -46,16 +69,18 @@ run the following from the repository root.
   leases when the same charge is owned in both valid ledgers.
 - `initial_valid`, `step_preserves`, and `execution_bound` establish that the
   sum of live reservations and fixed bytes always equals `used`, and that
-  `used ≤ effective ≤ 2 GiB` for any finite sequence of admissions, rejections,
+  `used ≤ effective ≤ B` for any finite sequence of admissions, rejections,
   releases, increases to a live lease, transfers, or target changes. The
   model has no page-count parameter. A transfer preserves the multiset of
   live lease sizes. Growth replaces exactly one owned entry by that entry
   plus the admitted increment.
+- `reference_execution_bound` specializes `execution_bound` to the generated
+  256 MiB infrastructure allowance and 2 GiB ceiling for any starting target.
 - `target_effective_iff_drained` proves that a pending lower target becomes the
   effective budget when outstanding reservations and fixed costs fit within it.
 
-Of the twelve reported theorems, `ledger_limits` uses no axioms and
-`initial_valid` uses only `propext`. The other ten report Lean's `propext`,
+Of the thirteen reported theorems, `ledger_limits` uses no axioms and
+`initial_valid` uses only `propext`. The other eleven report Lean's `propext`,
 `Classical.choice` and `Quot.sound`. Verification rejects `sorryAx` and
 unexpected axiom reports.
 

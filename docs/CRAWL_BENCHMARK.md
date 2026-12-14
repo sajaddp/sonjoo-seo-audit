@@ -9,8 +9,11 @@ The engine accepts explicit positive page budgets. Set
 10,000 pages across all three workloads. The mixed fixture needs at least
 eight pages. The verification scripts take `--pages` directly. Larger
 counts retain the same time, disk and memory safeguards. The fixture and
-verifier also need memory for their inventories. Set
-`crawler.memory_budget_bytes` for the reservation ceiling (512 MiB to 2 GiB).
+verifier also need memory for their inventories. The current CLI
+accepts `crawler.memory_budget_bytes` from 512 MiB through 2 GiB. Keep
+the 2 GiB reference run reproducible as the product gains larger budgets.
+Record the requested policy, effective budget and measured peak separately.
+A run with more memory cannot establish capacity at 2 GiB.
 
 ## Current measurements
 
@@ -629,7 +632,7 @@ live validation open.
 
 ### Browser communication
 
-Apply the 2 GiB design budget to Sonjoo and its helpers for any rendering
+Apply the 2 GiB reference budget to Sonjoo and its helpers for any rendering
 engine. An external browser and its children are outside that budget.
 With the current HTTP and WebSocket limits, a rendered worker reserves
 42 MiB for HTTP and stack, 40 MiB for response handling and 64 MiB for
@@ -861,7 +864,7 @@ the timed workload.
   process-group RSS sampled every 200 ms and the worker's `wait4` RSS
   high-water mark. This process-tree metric can include external browser
   processes, miss brief peaks and count shared pages more than once.
-  Use it for benchmark safety only. It cannot verify Sonjoo's 2 GiB limit.
+  Use it for benchmark safety only. It cannot verify the 2 GiB reference target.
 - **Disk usage.** Peak disk is the highest observed sum of logical file
   sizes in the worker's isolated workspace, sampled during the run and
   checked at process exit. It includes generated outputs, including

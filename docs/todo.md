@@ -31,16 +31,48 @@ In progress, In review, and Done.
 | ---: | --- | --- | --- | --- |
 | 0 | `perf/large-audit-foundation` | Remove the fixed engine page ceiling first. Implement one bounded, durable, disk-backed audit pipeline that conforms to the Sonjoo memory model and preserves audit correctness, evidence, scoring, recovery, and complete reports. | P1 | [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) |
 
-Use explicit page budgets without a fixed engine ceiling. Set
-`crawler.memory_budget_bytes` between 512 MiB and 2 GiB (2,147,483,648 bytes).
-The local budget includes 256 MiB for infrastructure. Concurrent runs,
-saved-report readers and exports also share a process counter capped at
-2 GiB, including one infrastructure allowance. Both checks must succeed
-before a reservation grows. Linux sampling keeps a further
-128 MiB of headroom and considers visible cgroup limits. Reductions stop new
-admissions until the live reservations fit. Work that cannot progress
-returns a recoverable resource error. The [Lean suite](../proofs/README.md)
-checks reservation arithmetic and generates the production Rust functions.
+Use explicit page budgets without a fixed engine ceiling. Keep page counts
+independent of memory policy. **2 GiB (2,147,483,648 bytes) is the
+reference budget** for the architecture and capacity checks. Preserve that
+workload on the same production pipeline as larger budgets.
+
+#### Memory policy and remaining work
+
+1. **Validate the reference configuration first.** Resolve the seven
+   [independent review findings](PHASE_0_AUDIT.md) and repeat the affected
+   checks. Require independent acceptance of this configuration before
+   lifting the runtime ceiling. Rust currently accepts
+   `crawler.memory_budget_bytes` from 512 MiB through 2 GiB. It includes
+   a 256 MiB infrastructure allowance in each run and counts it once across
+   the shared 2 GiB process budget. Linux sampling keeps 128 MiB of headroom.
+2. **Verify the budget parameter.** The [Lean suite](../proofs/README.md)
+   checks `reserved ≤ effective ≤ limit` for each representable ledger limit
+   covering fixed costs. It also checks the 2 GiB instance and generates
+   the production arithmetic. Review the adapter again when the policy changes.
+3. **Implement Automatic as the default.** Select a conservative shared
+   budget from available memory, OS headroom, container limits and concurrent
+   activity. Allow growth above 2 GiB on capable systems without a fixed
+   product ceiling. Use a safe fallback when measurements are unavailable.
+   Adjust worker count and cache size to memory pressure and CPU capacity.
+4. **Add Custom on the Audit page.** Accept a per-audit maximum in GiB,
+   starting at 2.5 GiB (2,684,354,560 bytes). Validate the same choice at
+   the UI and server boundaries with checked conversion to bytes. This
+   minimum applies only to manual Audit input. Automatic, existing explicit
+   byte budgets and reduced-budget validation can operate below it.
+5. **Revalidate both modes independently.** Check the manual boundary and
+   invalid inputs, pressure and recovery, simultaneous audits and readers,
+   and operation above 2 GiB. Compare evidence, scores and complete saved
+   and streamed output on identical observations. Repeat the reference
+   checks and independent review before final acceptance.
+
+Treat a user maximum as an upper bound. Available resources can lower the
+admission target. Charge both the run and shared process ledger before
+growing a reservation. Report a lower target as effective only when live
+reservations fit. Apply backpressure and spill to disk under pressure.
+Preserve durable work and return a recoverable resource error if progress
+is unsafe. Never trade evidence, rules or rendering for lower memory use.
+
+#### Production pipeline
 
 Apply the same memory boundary to every rendering engine. Count Sonjoo and
 its helpers, including protocol buffers, queued messages, captured documents,
