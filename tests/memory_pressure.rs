@@ -19,6 +19,16 @@ const PAGES: usize = 17;
 
 #[test]
 fn pressure_preserves_pending_work_and_concurrent_reports() -> Result<()> {
+    // Pin the production process to the reference budget without changing
+    // the test runner's environment or relying on the host's available RAM.
+    if std::env::var("SONJOO_PROCESS_MEMORY_BYTES").as_deref() != Ok("2147483648") {
+        let result = std::process::Command::new(std::env::current_exe()?)
+            .env("SONJOO_PROCESS_MEMORY_BYTES", "2147483648")
+            .arg("--nocapture")
+            .status()?;
+        ensure!(result.success(), "Reference-budget process failed");
+        return Ok(());
+    }
     let site = Server::new(|request| match request.path.as_str() {
         "/" => Response::html(format!(
             "<title>Index</title><h1>Home</h1>{}",

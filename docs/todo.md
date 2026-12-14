@@ -38,32 +38,27 @@ workload on the same production pipeline as larger budgets.
 
 #### Memory policy and remaining work
 
-1. **Validate the reference configuration first.** Independently recheck
-   the [seven corrections](PHASE_0_AUDIT.md#implementation-follow-up)
-   and the affected workloads. Require acceptance of this configuration before
-   lifting the runtime ceiling. Rust currently accepts
-   `crawler.memory_budget_bytes` from 512 MiB through 2 GiB. It includes
-   a 256 MiB infrastructure allowance in each run and counts it once across
-   the shared 2 GiB process budget. Linux sampling keeps 128 MiB of headroom.
-2. **Verify the budget parameter.** The [Lean suite](../proofs/README.md)
-   checks `reserved ≤ effective ≤ limit` for each representable ledger limit
-   covering fixed costs. It also checks the 2 GiB instance and generates
-   the production arithmetic. Review the adapter again when the policy changes.
-3. **Implement Automatic as the default.** Select a conservative shared
-   budget from available memory, OS headroom, container limits and concurrent
-   activity. Allow growth above 2 GiB on capable systems without a fixed
-   product ceiling. Use a safe fallback when measurements are unavailable.
-   Adjust worker count and cache size to memory pressure and CPU capacity.
-4. **Add Custom on the Audit page.** Accept a per-audit maximum in GiB,
-   starting at 2.5 GiB (2,684,354,560 bytes). Validate the same choice at
-   the UI and server boundaries with checked conversion to bytes. This
-   minimum applies only to manual Audit input. Automatic, existing explicit
-   byte budgets and reduced-budget validation can operate below it.
-5. **Revalidate both modes independently.** Check the manual boundary and
-   invalid inputs, pressure and recovery, simultaneous audits and readers,
-   and operation above 2 GiB. Compare evidence, scores and complete saved
-   and streamed output on identical observations. Repeat the reference
-   checks and independent review before final acceptance.
+1. **Automatic** is the default. Sonjoo samples available memory across
+   the process, leaves at least 128 MiB of headroom and shares the remaining
+   target across runs and readers. A 256 MiB infrastructure allowance counts
+   once globally and against each run. Capacity can grow above 2 GiB.
+   If measurement fails the fallback target is 512 MiB. Worker admission
+   and cache sizes respond to pressure. CPU capacity also bounds worker queues.
+2. **Custom** in Audit → Checks and collection → Advanced settings accepts
+   a per-audit maximum starting at 2.5 GiB (2,684,354,560 bytes). Both the
+   form and server validate the value. Automatic and explicit CLI byte
+   budgets can operate below this input minimum.
+3. **Reference verification** uses `SONJOO_PROCESS_MEMORY_BYTES=2147483648`
+   on the same production path. The [Lean suite](../proofs/README.md)
+   checks `reserved ≤ effective ≤ limit` for representable ledger limits
+   covering fixed costs. It checks the reference instance and generates
+   production arithmetic. System measurements and policy need separate review.
+4. **Revalidate both modes independently.** Recheck the
+   [seven corrections](PHASE_0_AUDIT.md#implementation-follow-up), the
+   manual boundary and invalid inputs, pressure and recovery, simultaneous
+   audits and readers, and operation above 2 GiB. Compare evidence, scores
+   and complete saved and streamed output on identical observations.
+   Repeat the reference checks and independent review before final acceptance.
 
 Treat a user maximum as an upper bound. Available resources can lower the
 admission target. Charge both the run and shared process ledger before

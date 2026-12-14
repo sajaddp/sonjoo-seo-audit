@@ -908,6 +908,31 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
         .and_then(Value::as_object)
         .unwrap_or(object);
     let mut overrides = raw.clone();
+    if object.contains_key("options") && object.contains_key("memoryGiB") {
+        return Err(Box::new(option_error("Put memoryGiB inside options.")));
+    }
+    // A temporary dashboard choice belongs to the run configuration, never
+    // to the site's saved crawl profile. Null explicitly clears a replay cap.
+    let memory = match overrides.remove("memoryGiB") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(value) => {
+            let bytes = value
+                .as_f64()
+                .filter(|gib| *gib >= 2.5)
+                .map(|gib| gib * 1073741824.0)
+                .filter(|bytes| *bytes < 2_f64.powi(usize::BITS as i32))
+                .ok_or_else(|| {
+                    invalid_run_option(
+                        "memoryGiB",
+                        json!("at least 2.5 GiB and representable in bytes"),
+                        &value,
+                    )
+                })?;
+            // A maximum must never round up to the next whole byte.
+            Some(Some(bytes as u64))
+        }
+    };
     if object.get("options").and_then(Value::as_object).is_none() {
         for key in [
             "url",
@@ -983,7 +1008,16 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
         let options = parse_run_args(&input(&settings))?;
         Ok::<_, Box<Response>>((options, depth))
     };
-    let apply_depth = |config: &mut Value, depth: Option<Value>| {
+    let apply_limits = |config: &mut Value, depth: Option<Value>| {
+        match memory {
+            Some(Some(bytes)) => config["crawler"]["memory_budget_bytes"] = json!(bytes),
+            Some(None) => {
+                if let Some(fields) = config["crawler"].as_object_mut() {
+                    fields.remove("memory_budget_bytes");
+                }
+            }
+            None => (),
+        }
         if let Some(depth) = depth {
             config["crawler"]["max_depth"] = if depth.is_null() {
                 Value::Null
@@ -1064,7 +1098,7 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
         }
         let mut config = profiles::merge_config(&config, &empty, temporary, &options.categories)
             .map_err(option_error)?;
-        apply_depth(&mut config, depth);
+        apply_limits(&mut config, depth);
         let mut job = DashboardRun::new(options, config);
         job.replayed_from = Some(id.into());
         job.site_profile = run
@@ -1085,7 +1119,7 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
         &options.categories,
     )
     .map_err(option_error)?;
-    apply_depth(&mut config, depth);
+    apply_limits(&mut config, depth);
     let mut job = DashboardRun::new(options, config);
     job.site_profile = profile.as_ref().map(profiles::Profile::provenance);
     Ok(job)
@@ -1933,7 +1967,7 @@ fn crawl_inventory(
     use crate::explorer::{InventoryExport, InventoryQuery};
     let budget = match report {
         RetainedReport::Spooled(r) => r.budget.clone(),
-        _ => crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)
+        _ => crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC)
             .expect("valid maximum"),
     };
     let error = |e: anyhow::Error| {
@@ -2433,6 +2467,9 @@ fn launch_run(
     s["runId"] = json!(run_id);
     s["url"] = json!(opts.url);
     s["args"] = serde_json::to_value(&opts).unwrap();
+    if let Some(bytes) = config["crawler"]["memory_budget_bytes"].as_u64() {
+        s["args"]["memoryGiB"] = json!(bytes as f64 / 1073741824.0);
+    }
     if let Some(depth) = opts.crawl_depth_limit(&config) {
         s["args"]["maxDepth"] = json!(depth);
     }
@@ -3641,6 +3678,47 @@ async fn serve_dashboard(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dashboard_memory_is_a_checked_per_run_maximum() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let url = "https://example.test/";
+        let resolve = |body: Value| {
+            resolve_dashboard_run(&store, &body)
+                .map(|job| crate::config::crawl_memory_budget(&job.config).unwrap())
+        };
+        assert_eq!(
+            resolve(json!({"url":url})).unwrap(),
+            crate::resource::AUTOMATIC
+        );
+        assert_eq!(
+            resolve(json!({"url":url,"memoryGiB":2.5})).unwrap(),
+            2684354560
+        );
+        #[cfg(target_pointer_width = "64")]
+        assert_eq!(
+            resolve(json!({"url":url,"options":{"memoryGiB":8.25}})).unwrap(),
+            8858370048
+        );
+        for bad in [
+            json!(-1),
+            json!(2.49),
+            json!("4"),
+            json!(false),
+            json!(17179869184_u64),
+        ] {
+            assert!(resolve(json!({"url":url,"memoryGiB":bad})).is_err());
+        }
+        assert!(
+            resolve(json!({"url":url,"config":{"crawler":{"memory_budget_bytes":536870912}}}))
+                .is_err()
+        );
+        for bytes in [536870912_u64, 2147483648, 2684354560] {
+            let config = json!({"crawler":{"memory_budget_bytes":bytes}});
+            assert_eq!(crate::config::crawl_memory_budget(&config).unwrap(), bytes);
+        }
+    }
 
     #[test]
     fn maximum_depth_overrides_and_clears_defaults_and_profile_configuration() {

@@ -2650,7 +2650,7 @@ pub(crate) fn rule_pages_json(
         url,
         limit,
     };
-    let budget = crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES).unwrap();
+    let budget = crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC).unwrap();
     owned_pages(budget, None, |visit| {
         visit_rule_pages(RuleSource::Memory(result), filter, offset, visit).map(Some)
     })

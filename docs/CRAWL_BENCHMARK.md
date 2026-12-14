@@ -9,9 +9,13 @@ The engine accepts explicit positive page budgets. Set
 10,000 pages across all three workloads. The mixed fixture needs at least
 eight pages. The verification scripts take `--pages` directly. Larger
 counts retain the same time, disk and memory safeguards. The fixture and
-verifier also need memory for their inventories. The current CLI
-accepts `crawler.memory_budget_bytes` from 512 MiB through 2 GiB. Keep
-the 2 GiB reference run reproducible as the product gains larger budgets.
+verifier also need memory for their inventories. The CLI defaults to
+Automatic. For the 2 GiB reference checks, run
+`export SONJOO_PROCESS_MEMORY_BYTES=2147483648` before starting Sonjoo.
+This sets a shared reservation ceiling within each process. Keep independent
+cgroup isolation for the combined peak. Set `crawler.memory_budget_bytes`
+for a smaller per-run maximum (minimum 512 MiB). Unset the environment
+variable to test Automatic above the reference budget.
 Record the requested policy, effective budget and measured peak separately.
 A run with more memory cannot establish capacity at 2 GiB.
 
@@ -166,7 +170,7 @@ Revision `88ca777a45f4fdf2bb7b94c2fa8bef6101edf7b7` used the release CLI
 on the shared Linux worker with Rust 1.100.1, Chromium 156 and a 16 GiB
 parent cgroup. The CLI SHA-256 was
 `d1eda51510ff11c0af13112c7a8ed844f50fcdbce8e80e5fb8b604c2cb60f297`.
-Run the [practical checks](#phase-0-practical-checks) with the default
+Run the [practical checks](#phase-0-practical-checks) with the 2 GiB reference
 budget for 1,000 and 10,001 HTTP pages. Use 512 MiB for the five rendered
 pages. The larger HTTP run covers both approximately 10,000 pages and the
 threshold crossing.
@@ -847,7 +851,8 @@ target selection or run it directly.
 cargo test --locked --test memory_pressure -- --test-threads=1
 ```
 
-The loopback fixture runs with a 512 MiB crawl budget, up to 20 workers
+The test sets a 2 GiB shared ceiling in a fresh process. The loopback
+fixture runs with a 512 MiB crawl budget, up to 20 workers
 and five requests per host. A journal commits the entry page and discovers
 16 children. Ten threads then compete to restore one captured page each.
 The fixture combines 4,000 raw `<br>` elements with stored rendered markup.

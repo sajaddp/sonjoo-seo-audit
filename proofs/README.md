@@ -17,11 +17,12 @@ restricts new admissions while existing owners retain their reservations.
 Lean verification passed for the parameterized ledger and its 2 GiB
 instance. The [Phase 0 policy](../docs/todo.md#memory-policy-and-remaining-work)
 keeps 2 GiB as a reproducible resource target. To let users benefit from
-additional available RAM, the planned default is Automatic, with an
+additional available RAM, the default is Automatic, with an
 optional Custom maximum on the Audit page starting at 2.5 GiB. That
 input minimum is a user interface policy, independent of the theorem.
 
-The Rust adapter still enforces 2 GiB. The generated arithmetic accepts
+Set `SONJOO_PROCESS_MEMORY_BYTES=2147483648` to reproduce the reference
+ceiling for all operations in one process. The generated arithmetic accepts
 a boundary argument, and the same proof covers different run and process
 limits. Selecting those limits from system measurements, validating user
 input and accounting for real allocations require separate review. The
@@ -57,7 +58,7 @@ run the following from the repository root.
   The Rust guard checks the difference first. `accepted_addition_fits` proves
   that the successful sum fits in a `u64` for any representable target.
 - `reserve_pair_exact` returns both updated totals exactly when the same
-  increment fits the local target and the shared ceiling. A failure returns
+  increment fits both the local and shared targets. A failure returns
   no totals to publish. The generated Rust function uses the checked
   `reserve` operation for each total.
 - `release_exact` subtracts bytes only if the result covers fixed costs.
@@ -100,7 +101,7 @@ and `effective` functions in `src/resource.rs`. For both paired operations,
 `Guarded.pair` evaluates the local guard followed by the process guard.
 The trusted emitter translates this sequence to two Rust calls with
 early return on failure. The Rust adapter locks the run ledger before
-the process counter, computes both results before writing either one,
+the process ledger, computes both results before writing either one,
 and releases both charges on drop. Growing an existing reservation
 checks the new lease size before committing the increment. The invariant
 applies separately to each ledger. Agreement across mutexes, pairing of
@@ -110,7 +111,8 @@ in ordering of live entries. The adapter, generator backend, Rust compiler,
 synchronization and unwind behavior remain trusted.
 
 The crawler sizes its channel for a start and a terminal event per worker,
-using the smaller of configured concurrency and budgeted worker capacity.
+using the smallest of configured concurrency, budgeted worker capacity and
+four I/O workers per available CPU.
 On normal completion the worker moves a non-cloneable lease into the terminal
 event. The coordinator holds the lease through synchronous processing.
 On unwind the worker drops its local state and signals failure so the
@@ -126,13 +128,24 @@ The crawl outcome, page spool, inventory metadata and HTML staging structs
 declare their retained leases after the buffers they cover. Rust drops
 fields in declaration order. Recheck that order when changing the structs.
 
-`crawler.memory_budget_bytes` defaults to 2 GiB and accepts 512 MiB through
-2 GiB. A shared counter charges the 256 MiB infrastructure allowance once
-across concurrent runs and readers. The local limit includes that allowance
-as well. The shared ceiling is 2 GiB. Each local ledger admits
-work against the smaller of the configured maximum and sampled headroom minus
-128 MiB. On Linux, headroom uses host `MemAvailable` and visible cgroup v2
-limits and charges. The fallback target is 512 MiB. Worker admission charges a
+Without an explicit `crawler.memory_budget_bytes`, Automatic uses the
+platform's addressable byte range as the local ceiling. An explicit byte
+budget must fit `usize` and be at least 512 MiB. The same validation applies
+to the optional process ceiling read once from `SONJOO_PROCESS_MEMORY_BYTES`.
+Each run includes the 256 MiB infrastructure allowance. The shared ledger
+counts it once across all runs and readers.
+
+On demand, at most once per 250 ms, the process samples available memory.
+Linux takes the smaller of host `MemAvailable` and visible cgroup v2
+headroom under `memory.high` and `memory.max`, treating inactive file pages
+as reclaimable. macOS estimates free and inactive pages. Windows reports
+available physical memory. The sampler leaves the larger of 128 MiB and
+one eighth of the estimate unused. The fallback target is 512 MiB.
+If the resulting target falls below 512 MiB, new admissions stop. Each run
+also respects its own ceiling. The address range, headroom estimate,
+cache targets and concurrency policy are outside the proof.
+
+Worker admission charges a
 transport and stack allowance, plus an allowance for Sonjoo's protocol buffers
 and captured responses when rendering is enabled. During a reduction, live work can
 finish and the ledger stops granting requests that would exceed the new target.

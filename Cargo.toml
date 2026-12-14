@@ -55,3 +55,9 @@ rusty_xml-xpath = "0.11.1"
 brotli = "8"
 serde_json = { version = "1", features = ["raw_value"] }
 zip = { version = "9", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }

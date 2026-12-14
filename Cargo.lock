@@ -2398,6 +2398,7 @@ dependencies = [
  "icu_collator",
  "icu_locale",
  "icu_normalizer",
+ "libc",
  "quick-xml",
  "rand 0.9.5",
  "regex",
@@ -2424,6 +2425,7 @@ dependencies = [
  "unicode-width",
  "url",
  "webpki-roots",
+ "windows-sys 0.61.2",
  "zip",
  "zstd",
 ]

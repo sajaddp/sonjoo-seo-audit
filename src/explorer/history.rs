@@ -441,7 +441,7 @@ fn stage_error<E: serde::de::Error>(error: rusqlite::Error) -> E {
 
 /// Use the same ordered disk reduction for all saved crawl comparisons.
 pub(crate) fn spool(store: &Store, current: &str, prior: &str) -> Result<Option<(File, u64)>> {
-    let budget = crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?;
+    let budget = crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC)?;
     let _lease = budget.acquire("crawl comparison", 12 * 1024 * 1024)?;
     let mut index = Index::new()?;
     let read = |index: &mut Index, id, side| {

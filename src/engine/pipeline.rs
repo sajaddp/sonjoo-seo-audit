@@ -195,7 +195,7 @@ impl PageSpool {
             "CREATE TABLE captures(id INTEGER PRIMARY KEY, url TEXT NOT NULL, data BLOB NOT NULL);",
         )?;
         Ok(Self {
-            budget: crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)?,
+            budget: crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC)?,
             file: Arc::new(Mutex::new(file)),
             body_index: Arc::new(Mutex::new(body_index)),
             index: Mutex::new(index),

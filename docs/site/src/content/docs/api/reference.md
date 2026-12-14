@@ -91,6 +91,7 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | `urlList`, `listFormat` | Up to 1,000 input rows of URL list text with `listFormat: "text"` by default or `"csv"`. Each seed must be an absolute HTTP(S) URL without credentials and at most 2,048 bytes. List mode enables crawl and uses the valid, distinct seeds as its page budget. |
 | `crawl` | Browse linked pages. Defaults to `false`. |
 | `discoverSitemaps` | Add eligible URLs from XML sitemaps. Enabled by default for linked website crawls. Set `false` to disable discovery. |
+| `memoryGiB` | Optional per-run maximum for managed memory. Use a number of at least 2.5 GiB, such as `4.25`. The converted byte count must fit the platform. New runs default to Automatic. Replays inherit the saved setting unless you send `null` to return to Automatic. |
 | `maxPages` | Crawl page budget. Integer `1–1000`, default `50`. |
 | `maxDepth` | Optional link-following limit. Integer `0–10000`. Use `0` to follow no links or `null` to clear an inherited limit. Applies to a linked crawl. |
 | `concurrency` | Parallel crawl fetch limit. Integer `1–20`, default `3`. |

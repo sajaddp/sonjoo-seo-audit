@@ -112,7 +112,7 @@ mod tests {
         assert!(failure.is_err());
         for ceiling in [
             crate::resource::MIN_BYTES,
-            crate::resource::MAX_BYTES,
+            crate::resource::AUTOMATIC,
             crate::resource::MIN_BYTES,
         ] {
             fetcher.configure_cache(ceiling)?;

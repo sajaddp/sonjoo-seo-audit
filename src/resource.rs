@@ -3,16 +3,19 @@
 mod arithmetic;
 pub(crate) mod json;
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
-pub(crate) use arithmetic::MAX_BYTES;
+// Only the representable range limits an automatic run. The process target
+// below always applies, including to explicit budgets and individual readers.
+pub(crate) const AUTOMATIC: u64 = usize::MAX as u64;
 
 const MIB: u64 = 1024 * 1024;
 // These are capacity planning allowances. They do not measure allocations by
 // the allocator, runtime, browser bridge, or parser.
 use arithmetic::FIXED_BYTES;
 const HEADROOM_MARGIN: u64 = 128 * MIB;
-const FALLBACK_BYTES: u64 = 512 * MIB + HEADROOM_MARGIN;
+const FALLBACK_BYTES: u64 = MIN_BYTES + HEADROOM_MARGIN;
 pub(crate) const MIN_BYTES: u64 = 512 * MIB;
 
 /// Apply once, before creating any temporary tables. Changing temp_store
@@ -45,7 +48,105 @@ pub(crate) fn scratch() -> anyhow::Result<rusqlite::Connection> {
 /// Independent runs, saved-report readers and exports can overlap. Charge
 /// fixed infrastructure once here and once in each run's local upper bound.
 /// Always lock the local ledger before this one, never in reverse order.
-static PROCESS_USED: Mutex<u64> = Mutex::new(FIXED_BYTES);
+static PROCESS: LazyLock<Mutex<Process>> = LazyLock::new(|| {
+    let ceiling = match std::env::var_os("SONJOO_PROCESS_MEMORY_BYTES") {
+        None => AUTOMATIC,
+        Some(raw) => raw
+            .to_str()
+            .and_then(|v| v.parse::<usize>().ok())
+            .map(|v| v as u64)
+            .filter(|v| *v >= MIN_BYTES)
+            .unwrap_or(0),
+    };
+    Mutex::new(Process {
+        ledger: Ledger {
+            used: FIXED_BYTES,
+            target: 0,
+        },
+        ceiling,
+        sampled: None,
+    })
+});
+
+struct Process {
+    ledger: Ledger,
+    ceiling: u64,
+    sampled: Option<Instant>,
+}
+
+impl Process {
+    fn invalid_limit(&self) -> Option<anyhow::Error> {
+        (self.ceiling == 0).then(|| anyhow::anyhow!(
+            "resource-exhausted: SONJOO_PROCESS_MEMORY_BYTES must be an integer of at least {MIN_BYTES} bytes that fits this platform"
+        ))
+    }
+
+    fn refresh(&mut self) {
+        if self
+            .sampled
+            .is_some_and(|last| last.elapsed() < Duration::from_millis(250))
+        {
+            return;
+        }
+        let available = system_available().unwrap_or(FALLBACK_BYTES);
+        self.ledger.retarget(self.ceiling, available);
+        if self.ledger.target < MIN_BYTES {
+            // Let live leases drain while the minimum working set is unavailable.
+            self.ledger.target = 0;
+        }
+        self.sampled = Some(Instant::now());
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn system_available() -> Option<u64> {
+    Some(linux::available())
+}
+
+#[cfg(target_os = "macos")]
+fn system_available() -> Option<u64> {
+    // SAFETY: this parameterless Mach call returns a send right. Keep one
+    // for the process lifetime, shared by all samples.
+    #[allow(
+        deprecated,
+        reason = "libc prefers a separate Mach crate for this binding"
+    )]
+    static HOST: LazyLock<libc::host_t> = LazyLock::new(|| unsafe { libc::mach_host_self() });
+    let mut count = libc::HOST_VM_INFO64_COUNT;
+    // SAFETY: HOST_VM_INFO64_COUNT is the buffer size in Mach integer units.
+    // Read the zero-initialized counters only after a successful complete call.
+    unsafe {
+        let mut stats: libc::vm_statistics64 = std::mem::zeroed();
+        if libc::host_statistics64(
+            *HOST,
+            libc::HOST_VM_INFO64,
+            std::ptr::addr_of_mut!(stats).cast(),
+            &mut count,
+        ) != libc::KERN_SUCCESS
+            || count != libc::HOST_VM_INFO64_COUNT
+        {
+            return None;
+        }
+        let page = u64::try_from(libc::sysconf(libc::_SC_PAGESIZE)).ok()?;
+        (u64::from(stats.free_count) + u64::from(stats.inactive_count)).checked_mul(page)
+    }
+}
+
+#[cfg(windows)]
+fn system_available() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: the API requires a writable structure with its byte length set.
+    unsafe {
+        let mut stats: MEMORYSTATUSEX = std::mem::zeroed();
+        stats.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        (GlobalMemoryStatusEx(&mut stats) != 0).then_some(stats.ullAvailPhys)
+    }
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
+fn system_available() -> Option<u64> {
+    None
+}
 
 /// Count JSON structure as well as payload. An array of tiny values or a map
 /// of short keys can cost much more than a multiplier on the encoded bytes.
@@ -257,6 +358,21 @@ struct Ledger {
     target: u64,
 }
 
+impl Ledger {
+    fn retarget(&mut self, ceiling: u64, headroom: u64) {
+        let margin = HEADROOM_MARGIN.max(headroom / 8);
+        self.target = ceiling.min(headroom.saturating_sub(margin));
+    }
+
+    fn reserve_with(&mut self, process: &mut Ledger, bytes: u64) -> Option<()> {
+        let (local, shared) =
+            arithmetic::reserve_pair(self.used, self.target, process.used, process.target, bytes)?;
+        self.used = local;
+        process.used = shared;
+        Some(())
+    }
+}
+
 /// The only release path consumes this non-cloneable lease in Drop.
 #[must_use]
 pub(crate) struct Reservation {
@@ -295,12 +411,17 @@ impl Reservation {
 impl Drop for Reservation {
     fn drop(&mut self) {
         let mut ledger = self.budget.ledger.lock().unwrap();
-        let mut process = PROCESS_USED.lock().unwrap();
-        let (local, shared) =
-            arithmetic::release_pair(ledger.used, FIXED_BYTES, *process, FIXED_BYTES, self.bytes)
-                .expect("a live reservation belongs to both ledgers");
+        let mut process = PROCESS.lock().unwrap();
+        let (local, shared) = arithmetic::release_pair(
+            ledger.used,
+            FIXED_BYTES,
+            process.ledger.used,
+            FIXED_BYTES,
+            self.bytes,
+        )
+        .expect("a live reservation belongs to both ledgers");
         ledger.used = local;
-        *process = shared;
+        process.ledger.used = shared;
     }
 }
 
@@ -309,19 +430,17 @@ pub(crate) struct MemoryBudget {
     ledger: Arc<Mutex<Ledger>>,
     ceiling: u64,
     worker_bytes: u64,
-    #[cfg(target_os = "linux")]
-    memory: Arc<Mutex<linux::MemoryHeadroom>>,
 }
 
 impl MemoryBudget {
     pub(crate) fn reader() -> Self {
-        Self::new(false, MAX_BYTES).expect("valid report budget")
+        Self::new(false, AUTOMATIC).expect("valid report budget")
     }
 
     pub(crate) fn new(rendered: bool, ceiling: u64) -> anyhow::Result<Self> {
         anyhow::ensure!(
-            (MIN_BYTES..=MAX_BYTES).contains(&ceiling),
-            "Crawl memory budget must be between {MIN_BYTES} and {MAX_BYTES} bytes"
+            (MIN_BYTES..=AUTOMATIC).contains(&ceiling),
+            "Crawl memory budget must be at least {MIN_BYTES} bytes and fit this platform"
         );
         // A lossy UTF-8 conversion can coexist with the raw body and expand it
         // by three bytes per input byte. Add an allowance for the worker stack.
@@ -343,22 +462,14 @@ impl MemoryBudget {
             })),
             ceiling,
             worker_bytes,
-            #[cfg(target_os = "linux")]
-            memory: Arc::new(Mutex::new(linux::MemoryHeadroom::new())),
         })
     }
 
-    #[cfg(any(target_os = "linux", test))]
-    fn observe_headroom(&self, headroom: u64) {
-        let mut ledger = self.ledger.lock().unwrap();
-        ledger.target = self.ceiling.min(headroom.saturating_sub(HEADROOM_MARGIN));
-    }
-
     pub(crate) fn refresh(&self) {
-        #[cfg(target_os = "linux")]
-        if let Some(headroom) = self.memory.lock().unwrap().sample() {
-            self.observe_headroom(headroom);
-        }
+        let mut ledger = self.ledger.lock().unwrap();
+        let mut process = PROCESS.lock().unwrap();
+        process.refresh();
+        ledger.target = self.ceiling.min(process.ledger.target);
     }
 
     // Collection and analysis run consecutively. Keep accounting for live
@@ -366,15 +477,15 @@ impl MemoryBudget {
     pub(crate) fn share_with(&mut self, source: &Self) {
         if self.ceiling == source.ceiling {
             self.ledger = source.ledger.clone();
-            #[cfg(target_os = "linux")]
-            {
-                self.memory = source.memory.clone();
-            }
         }
     }
     /// Upper bound for queue sizing. Admission still checks both live totals.
     pub(crate) fn worker_capacity(&self) -> usize {
-        ((self.ceiling - FIXED_BYTES) / self.worker_bytes) as usize
+        // Network workers also wait on I/O. Bound queue allocation even for
+        // very large user concurrency and byte maxima.
+        let cpus = std::thread::available_parallelism().map_or(1, usize::from);
+        let slots = ((self.ceiling - FIXED_BYTES) / self.worker_bytes) as usize;
+        slots.min(cpus.saturating_mul(4)).max(1)
     }
 
     pub(crate) fn reserve(&self) -> Option<Reservation> {
@@ -383,12 +494,9 @@ impl MemoryBudget {
 
     fn admit(&self, bytes: u64) -> Option<()> {
         let mut ledger = self.ledger.lock().unwrap();
-        let mut process = PROCESS_USED.lock().unwrap();
-        let (local, shared) =
-            arithmetic::reserve_pair(ledger.used, ledger.target, *process, MAX_BYTES, bytes)?;
-        ledger.used = local;
-        *process = shared;
-        Some(())
+        let mut process = PROCESS.lock().unwrap();
+        process.refresh();
+        ledger.reserve_with(&mut process.ledger, bytes)
     }
 
     fn try_reserve(&self, bytes: u64) -> Option<Reservation> {
@@ -404,31 +512,46 @@ impl MemoryBudget {
         let bytes = u64::try_from(bytes)?;
         self.try_reserve(bytes).ok_or_else(|| {
             let state = self.ledger.lock().unwrap();
+            let process = PROCESS.lock().unwrap();
+            if let Some(error) = process.invalid_limit() {
+                return error;
+            }
             anyhow::anyhow!("resource-exhausted: {phase} needs {bytes} bytes, {} reserved, {} effective, {} requested, {} process-wide",
-                state.used, arithmetic::effective(state.used, state.target), state.target, *PROCESS_USED.lock().unwrap())
+                state.used, arithmetic::effective(state.used, state.target), state.target, process.ledger.used)
         })
     }
 
     pub(crate) fn available(&self) -> usize {
         self.refresh();
         let state = self.ledger.lock().unwrap();
+        let process = PROCESS.lock().unwrap();
         state
             .target
             .saturating_sub(state.used)
-            .min(MAX_BYTES.saturating_sub(*PROCESS_USED.lock().unwrap())) as usize
+            .min(process.ledger.target.saturating_sub(process.ledger.used)) as usize
     }
 
     pub(crate) fn exhausted(&self) -> anyhow::Error {
         let ledger = self.ledger.lock().unwrap();
         let effective = arithmetic::effective(ledger.used, ledger.target);
-        let shared = *PROCESS_USED.lock().unwrap();
+        let process = PROCESS.lock().unwrap();
+        if let Some(error) = process.invalid_limit() {
+            return error;
+        }
+        let maximum = if self.ceiling == AUTOMATIC {
+            "automatic".to_owned()
+        } else {
+            format!("{} bytes", self.ceiling)
+        };
+        let shared = process.ledger.used;
+        let target = process.ledger.target;
+        let limit = arithmetic::effective(shared, target);
         anyhow::anyhow!(
-            "resource-exhausted: crawl worker needs {} bytes, {} bytes reserved, {} bytes effective, {} bytes requested (configured maximum: {} bytes), {shared} of {MAX_BYTES} bytes reserved process-wide",
+            "resource-exhausted: crawl worker needs {} bytes, {} bytes reserved, {} bytes effective, {} bytes requested (configured maximum: {maximum}), {shared} of {limit} bytes reserved process-wide (target {target})",
             self.worker_bytes,
             ledger.used,
             effective,
-            ledger.target,
-            self.ceiling
+            ledger.target
         )
     }
 }
@@ -437,39 +560,32 @@ impl MemoryBudget {
 /// SQLite page cache targets are advisory, not bounds on allocator consumption.
 pub(crate) struct CacheBudget {
     pub(crate) ceiling: u64,
-    available: u64,
-    #[cfg(target_os = "linux")]
-    memory: Option<linux::MemoryHeadroom>,
 }
 
 impl Default for CacheBudget {
     fn default() -> Self {
-        Self {
-            ceiling: MAX_BYTES,
-            available: MIN_BYTES,
-            #[cfg(target_os = "linux")]
-            memory: None,
-        }
+        Self { ceiling: AUTOMATIC }
     }
 }
 
 impl CacheBudget {
     pub(crate) fn pages(&mut self) -> usize {
-        #[cfg(target_os = "linux")]
-        if let Some(headroom) = self
-            .memory
-            .get_or_insert_with(linux::MemoryHeadroom::new)
-            .sample()
-        {
-            self.available = headroom.saturating_sub(HEADROOM_MARGIN);
-        }
-        let bytes = self.ceiling.min(self.available);
+        let mut process = PROCESS.lock().unwrap();
+        process.refresh();
+        let bytes = self.ceiling.min(
+            process
+                .ledger
+                .target
+                .saturating_sub(process.ledger.used.saturating_sub(FIXED_BYTES)),
+        );
         if bytes <= MIN_BYTES {
             64
         } else if bytes <= 1024 * MIB {
             256
-        } else {
+        } else if bytes <= arithmetic::REFERENCE_BYTES {
             1024
+        } else {
+            2048
         }
     }
 }
@@ -480,67 +596,41 @@ mod linux {
     use std::{
         fs,
         path::{Component, Path, PathBuf},
-        time::{Duration, Instant},
     };
 
     const CGROUP_ROOT: &str = "/sys/fs/cgroup";
-    const SAMPLE_INTERVAL: Duration = Duration::from_millis(250);
-
-    pub(super) struct MemoryHeadroom {
-        cgroup: PathBuf,
-        sampled: Option<Instant>,
-    }
-
-    impl MemoryHeadroom {
-        pub(super) fn new() -> Self {
-            let cgroup = fs::read_to_string("/proc/self/cgroup")
-                .ok()
-                .and_then(|contents| group_path(&contents))
-                .filter(|path| path.join("memory.current").is_file())
-                .unwrap_or_else(|| PathBuf::from(CGROUP_ROOT));
-            Self {
-                cgroup,
-                sampled: None,
+    pub(super) fn available() -> u64 {
+        let cgroup = fs::read_to_string("/proc/self/cgroup")
+            .ok()
+            .and_then(|contents| group_path(&contents))
+            .filter(|path| path.join("memory.current").is_file())
+            .unwrap_or_else(|| PathBuf::from(CGROUP_ROOT));
+        let mut available = fs::read_to_string("/proc/meminfo")
+            .ok()
+            .and_then(|contents| stat(&contents, "MemAvailable:"))
+            .map_or(FALLBACK_BYTES, |kib| kib.saturating_mul(1024));
+        for path in cgroup
+            .ancestors()
+            .take_while(|p| p.starts_with(CGROUP_ROOT))
+        {
+            let hard = cgroup_value(path, "memory.max");
+            let throttle = cgroup_value(path, "memory.high");
+            if let Some(limit) = hard.into_iter().chain(throttle).min() {
+                let Some(charged) = cgroup_value(path, "memory.current") else {
+                    available = available.min(limit).min(FALLBACK_BYTES);
+                    continue;
+                };
+                let inactive_file = fs::read_to_string(path.join("memory.stat"))
+                    .ok()
+                    .and_then(|contents| stat(&contents, "inactive_file"))
+                    .unwrap_or_default();
+                // Shared charges indicate pressure for new work. The
+                // inactive file cache is usually reclaimable by the OS.
+                available =
+                    available.min(limit.saturating_sub(charged.saturating_sub(inactive_file)));
             }
         }
-
-        pub(super) fn sample(&mut self) -> Option<u64> {
-            let now = Instant::now();
-            if self
-                .sampled
-                .is_some_and(|last| now.duration_since(last) < SAMPLE_INTERVAL)
-            {
-                return None;
-            }
-            self.sampled = Some(now);
-            let mut available = fs::read_to_string("/proc/meminfo")
-                .ok()
-                .and_then(|contents| stat(&contents, "MemAvailable:"))
-                .map_or(FALLBACK_BYTES, |kib| kib.saturating_mul(1024));
-            for path in self.cgroup.ancestors() {
-                let hard = cgroup_value(path, "memory.max");
-                let throttle = cgroup_value(path, "memory.high");
-                if let Some((limit, charged)) = hard
-                    .into_iter()
-                    .chain(throttle)
-                    .min()
-                    .and_then(|limit| cgroup_value(path, "memory.current").map(|n| (limit, n)))
-                {
-                    let inactive_file = fs::read_to_string(path.join("memory.stat"))
-                        .ok()
-                        .and_then(|contents| stat(&contents, "inactive_file"))
-                        .unwrap_or_default();
-                    // Shared charges indicate pressure for new work. The
-                    // inactive file cache is usually reclaimable by the OS.
-                    available =
-                        available.min(limit.saturating_sub(charged.saturating_sub(inactive_file)));
-                }
-                if path == Path::new(CGROUP_ROOT) {
-                    break;
-                }
-            }
-            Some(available)
-        }
+        available
     }
 
     fn group_path(contents: &str) -> Option<PathBuf> {
@@ -589,6 +679,37 @@ mod linux {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use arithmetic::REFERENCE_BYTES;
+
+    #[test]
+    fn automatic_and_custom_share_headroom_across_the_reference_boundary() {
+        let mut shared = Ledger {
+            used: FIXED_BYTES,
+            target: 0,
+        };
+        let mut automatic = Ledger {
+            used: FIXED_BYTES,
+            target: AUTOMATIC,
+        };
+        let mut custom = Ledger {
+            used: FIXED_BYTES,
+            target: 2560 * MIB,
+        };
+        shared.retarget(AUTOMATIC, 8 * 1024 * MIB);
+        custom
+            .reserve_with(&mut shared, 2560 * MIB - FIXED_BYTES)
+            .unwrap();
+        assert!(custom.reserve_with(&mut shared, 1).is_none());
+        automatic.reserve_with(&mut shared, 3 * 1024 * MIB).unwrap();
+        shared.retarget(AUTOMATIC, 1024 * MIB);
+        let used = shared.used;
+        assert!(automatic.reserve_with(&mut shared, 1).is_none());
+        assert_eq!(arithmetic::effective(shared.used, shared.target), used);
+        shared.retarget(AUTOMATIC, 8 * 1024 * MIB);
+        automatic.reserve_with(&mut shared, 1).unwrap();
+        shared.retarget(REFERENCE_BYTES, 8 * 1024 * MIB);
+        assert!(automatic.reserve_with(&mut shared, 1).is_none());
+    }
 
     #[test]
     fn database_policy_applies_to_main_and_temporary_pages() -> anyhow::Result<()> {
@@ -630,22 +751,25 @@ mod tests {
 
     #[test]
     fn admission_stops_at_target_and_cannot_overflow() {
-        let admission = MemoryBudget::new(true, MAX_BYTES).unwrap();
-        admission.observe_headroom(FIXED_BYTES + 2 * admission.worker_bytes + HEADROOM_MARGIN);
+        let admission = MemoryBudget::new(true, REFERENCE_BYTES).unwrap();
+        admission.ledger.lock().unwrap().retarget(
+            REFERENCE_BYTES,
+            FIXED_BYTES + 2 * admission.worker_bytes + HEADROOM_MARGIN,
+        );
         let mut first = admission.reserve().unwrap();
         let second = admission.reserve().unwrap();
         assert!(admission.reserve().is_none());
         let before = admission.ledger.lock().unwrap().used;
         assert!(first.grow("overflow", usize::MAX).is_err());
         assert_eq!(admission.ledger.lock().unwrap().used, before);
-        assert_eq!(arithmetic::reserve(1, MAX_BYTES, u64::MAX), None);
+        assert_eq!(arithmetic::reserve(1, REFERENCE_BYTES, u64::MAX), None);
         assert_eq!(
-            arithmetic::reserve_pair(0, 8, MAX_BYTES, MAX_BYTES, 1),
+            arithmetic::reserve_pair(0, 8, REFERENCE_BYTES, REFERENCE_BYTES, 1),
             None
         );
         assert_eq!(
-            arithmetic::reserve_pair(1, 3, MAX_BYTES - 2, MAX_BYTES, 2),
-            Some((3, MAX_BYTES))
+            arithmetic::reserve_pair(1, 3, REFERENCE_BYTES - 2, REFERENCE_BYTES, 2),
+            Some((3, REFERENCE_BYTES))
         );
         assert_eq!(arithmetic::release_pair(3, 1, 2, 1, 2), None);
         assert_eq!(arithmetic::release_pair(2, 1, 3, 1, 2), None);
@@ -658,12 +782,20 @@ mod tests {
 
     #[test]
     fn pressure_drains_in_flight_work_before_reducing_effective_budget() {
-        let admission = MemoryBudget::new(true, MAX_BYTES).unwrap();
-        admission.observe_headroom(MAX_BYTES + HEADROOM_MARGIN);
+        let admission = MemoryBudget::new(true, REFERENCE_BYTES).unwrap();
+        admission
+            .ledger
+            .lock()
+            .unwrap()
+            .retarget(REFERENCE_BYTES, REFERENCE_BYTES + HEADROOM_MARGIN);
         let first = admission.reserve().unwrap();
         let second = admission.reserve().unwrap();
         let target = FIXED_BYTES + admission.worker_bytes;
-        admission.observe_headroom(target + HEADROOM_MARGIN);
+        admission
+            .ledger
+            .lock()
+            .unwrap()
+            .retarget(REFERENCE_BYTES, target + HEADROOM_MARGIN);
         let effective = || {
             let ledger = admission.ledger.lock().unwrap();
             arithmetic::effective(ledger.used, ledger.target)
@@ -676,9 +808,17 @@ mod tests {
         assert!(admission.reserve().is_none());
         drop(second);
         assert!(admission.reserve().is_some());
-        admission.observe_headroom(0);
+        admission
+            .ledger
+            .lock()
+            .unwrap()
+            .retarget(REFERENCE_BYTES, 0);
         assert!(admission.reserve().is_none());
-        admission.observe_headroom(MAX_BYTES + HEADROOM_MARGIN);
+        admission
+            .ledger
+            .lock()
+            .unwrap()
+            .retarget(REFERENCE_BYTES, REFERENCE_BYTES + HEADROOM_MARGIN);
         assert!(admission.reserve().is_some());
     }
 }

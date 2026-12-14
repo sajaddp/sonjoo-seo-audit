@@ -59,7 +59,7 @@ impl Default for CrawlOptions {
     fn default() -> Self {
         Self {
             max_pages: 10,
-            memory_budget_bytes: crate::resource::MAX_BYTES,
+            memory_budget_bytes: crate::resource::AUTOMATIC,
             concurrency: 3,
             timeout_ms: 30000,
             filter: Default::default(),
@@ -1754,7 +1754,7 @@ fn crawl_internal(
             let mut out_of_memory = false;
             while !deadline_hit
                 && !cancel.load(Ordering::Relaxed)
-                && active < options.concurrency
+                && active < slots
                 && active < options.max_pages.saturating_sub(index.len())
                 && queue.len() != 0
             {

@@ -623,7 +623,7 @@ impl CaptureMemory {
 
     // Public rendering, browser probes and local printing have no crawl worker.
     fn standalone() -> Result<Self> {
-        let budget = crate::resource::MemoryBudget::new(true, crate::resource::MAX_BYTES)?;
+        let budget = crate::resource::MemoryBudget::new(true, crate::resource::AUTOMATIC)?;
         budget.refresh();
         let worker = budget.reserve().ok_or_else(|| budget.exhausted())?;
         Ok(Self {

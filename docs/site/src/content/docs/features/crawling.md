@@ -16,6 +16,18 @@ Sonjoo can measure one HTTP(S) page, discover linked pages on a site, or audit a
 
 List mode accepts up to 1,000 input rows. In plain text, put one URL on each nonblank line. In CSV, supply a column titled `url` or put URLs in the first column. Sonjoo reports invalid rows, strips URL fragments, and deduplicates inputs. The crawler can also merge seeds that differ only by dropped query parameters. The first valid URL is the entry URL. For a list spanning multiple origins, the default crawl policy checks `robots.txt` for each submitted origin, and sitemap evidence is collected for the entry origin. Only successful HTML pages are eligible for rules in list mode. HTTP errors and non-HTML responses can still appear in the [crawl inventory](../../api/runs-and-findings/). The run returns an error if none of the supplied URLs yields an eligible HTML page. In website mode, the entry URL needs to return usable HTML before a report can be scored.
 
+## Choose a memory budget
+
+On **New audit**, open **Checks and collection → Advanced settings → Sonjoo memory**.
+Leave **Automatic** selected to let Sonjoo adjust to available RAM throughout the audit.
+To leave room for other work, choose **Custom** and enter a maximum in GiB.
+The minimum is 2.5 GiB. You can enter a fraction such as 3.5.
+
+The limit applies to managed reservations for this audit. Sonjoo may use less
+under pressure. Allow extra RAM for the browser, operating system and file cache.
+A saved audit keeps the choice for **Audit again**. Switch back to **Automatic**
+to clear it without editing your site profile.
+
 ## Control link discovery and URL scope
 
 A linked crawl queues eligible internal links and same-host HTML canonical targets. Discovery uses the effective entry hostname after a successful entry redirect. Sonjoo records crawl depth, link, canonical, and redirect discovery where available. It does not queue links marked `nofollow` or URLs excluded by the crawl policy. Common image, document, archive, script, or stylesheet URLs are not queued as pages; individual rules can still inspect relevant resources.

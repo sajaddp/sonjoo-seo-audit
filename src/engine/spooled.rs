@@ -929,12 +929,12 @@ mod tests {
             reader: Some(FrameReader::new(BufReader::new(file.reopen().unwrap())).unwrap()),
             line: Vec::new(),
             peers: None,
-            budget: crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES).unwrap(),
+            budget: crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC).unwrap(),
             expanded: Vec::new(),
             growth: None,
             structural: 0,
             remaining: 2,
-            _lease: crate::resource::MemoryBudget::new(false, crate::resource::MAX_BYTES)
+            _lease: crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC)
                 .unwrap()
                 .acquire("reader", BLOCK_BYTES)
                 .unwrap(),
