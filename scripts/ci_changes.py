@@ -48,8 +48,8 @@ BROWSER_CHECKS = {
     "tests/browser_live.rs",
 }
 BENCHMARK_CHECKS = {
-    "scripts/benchmark_audit_comparison.py", "scripts/compare_crawl_benchmarks.py",
-    "scripts/test_compare_crawl_benchmarks.py", "tests/crawl_benchmark.rs",
+    "scripts/compare_crawl_benchmarks.py", "scripts/test_compare_crawl_benchmarks.py",
+    "tests/crawl_benchmark.rs",
 }
 SHA = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z", re.ASCII)
 
@@ -112,6 +112,8 @@ def jobs_for_path(path):
 
 
 def workflow_jobs_for_path(path):
+    if path == "docs/benchmark-results/external.md":
+        return {"markdown", "docs"}
     if path in WORKFLOW_MARKDOWN or BENCHMARK_EVIDENCE.fullmatch(path):
         return {"markdown"}
     jobs = jobs_for_path(path)

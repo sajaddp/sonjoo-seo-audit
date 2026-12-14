@@ -1,15 +1,6 @@
 name: Lean memory proof
 
 on:
-  push:
-    branches: [perf/large-audit-foundation]
-    paths:
-      - 'src/resource.rs'
-      - 'src/resource/**'
-      - 'proofs/**'
-      - '.github/workflows/lean-proof.yml'
-      - '.github/workflows/checks.yml'
-      - 'scripts/ci_changes.py'
   workflow_call:
   workflow_dispatch:
 

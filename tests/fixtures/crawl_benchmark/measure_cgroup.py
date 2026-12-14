@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure verify_phase_zero.py in a fresh delegated Linux cgroup v2 subtree."""
+"""Measure verify_audit.py in a fresh delegated Linux cgroup v2 subtree."""
 import argparse
 from contextlib import ExitStack
 import json
@@ -90,7 +90,7 @@ def members(path):
 def measure(args, app, browser, observer):
     directory = args.work
     binary = launcher(directory, 'app-entry', app, args.binary)
-    command = [sys.executable, str(HERE / 'verify_phase_zero.py'), '--binary', str(binary),
+    command = [sys.executable, str(HERE / 'verify_audit.py'), '--binary', str(binary),
                '--work', str(directory / 'run'), '--pages', str(args.pages)]
     env = os.environ.copy()
     if args.render:

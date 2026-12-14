@@ -45,13 +45,12 @@ const targets = new Map([
   ['AGENT_SKILLS.md#verify-the-package-in-a-client', `${siteBase}/ai/agent-skills/#verify-the-package-in-a-client`],
   ['CI.md', `${repository}/blob/main/docs/CI.md`],
   ['todo.md#phase-0--large-audit-architecture', `${repository}/blob/main/docs/todo.md#phase-0--large-audit-architecture`],
-  ['benchmark-results/current.md', `${repository}/blob/main/docs/benchmark-results/current.md`],
   ['SCORING_RULE_EVIDENCE.md', `${repository}/blob/main/docs/SCORING_RULE_EVIDENCE.md`],
   ['examples/README.md', `${repository}/blob/main/docs/examples/README.md`],
   ['../assets/audit/checks.tsv', `${repository}/blob/main/assets/audit/checks.tsv`],
-  ...['verify_phase_zero.py', 'measure_phase_zero.py'].map((name) => {
+  ...['verify_audit.py', 'measure_cgroup.py'].map((name) => {
     const path = `tests/fixtures/crawl_benchmark/${name}`;
-    return [`../${path}`, `${repository}/blob/ecc724925f10640593778ffa84d90136c79d0be6/${path}`];
+    return [`../${path}`, `${repository}/blob/main/${path}`];
   }),
   ['../tests/fixtures/rule_validation/README.md', `${repository}/blob/main/tests/fixtures/rule_validation/README.md`],
   ['../tests/rule_validation.rs', `${repository}/blob/main/tests/rule_validation.rs`],

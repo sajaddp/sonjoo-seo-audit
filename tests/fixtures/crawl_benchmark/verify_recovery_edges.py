@@ -10,7 +10,7 @@ from threading import Thread
 from generator import Fixture, Handler, Site, node
 from runner import worker_env
 from verify_audit_recovery import checkpoint
-from verify_phase_zero import values
+from verify_audit import values
 
 
 class Edge(Handler):

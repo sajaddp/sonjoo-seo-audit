@@ -11,7 +11,7 @@ import time
 
 from generator import Fixture, Handler, Site, node
 from runner import worker_env
-from verify_phase_zero import findings, report_digest, values
+from verify_audit import findings, report_digest, values
 
 
 def checkpoint(command, work, env, threshold):
