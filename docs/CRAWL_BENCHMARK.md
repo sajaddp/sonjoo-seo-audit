@@ -290,7 +290,149 @@ kernel exposes PSI, compare deltas of `memory.pressure.some.us` and
 `memory.pressure.full.us` with elapsed time. The two stall counters
 overlap. Missing counters are unavailable. Correlate changes with the
 audit and saved export. A peak at the cap gives no evidence of spare
-capacity. A dedicated rerun with the additional counters is pending.
+capacity. The dedicated rerun below measured direct reclaim and PSI
+at the hard limit during the 10,001-page audit.
+
+#### Isolated pressure rerun, 2026-12-14
+
+The CLI, measurement wrapper, fixture and verifier all came from
+`aee82e537fa320eeb0fa4e20d1660f1b1be4203a`. The freshly built
+Linux binary had SHA-256
+`54aa2dba683d8469bf550d6818f240fe0710f43359f2653eca949337242f5514`
+both in the build container and inside the guest.
+
+- The rebuilt arm64 VM ran on macOS 27.2.1 with Debian 13.8, kernel
+  `6.12.121+deb13-arm64`, systemd 257.13, six vCPUs, 6 GiB RAM,
+  4 KiB pages, loopback only and no guest swap. There were
+  17,375,965,184 bytes free to the user on ext4. Both `TMPDIR` and
+  `SQLITE_TMPDIR` pointed to the private ext4 directory `$work/tmp`.
+- Build with `cargo build --locked --release --bin sonjoo` using Rust
+  and Cargo 1.100.1 on Debian arm64. Check `sha256sum` before and after
+  transfer. Install the pinned ijson 3.4.0.post0 wheel offline in a fresh
+  Python 3.13.5 virtual environment. Check for the `yajl2_c` backend
+  and enabled assertions. Use sandboxed Chromium 156.0.8078.149.
+- Run the four commands above in order as UID 1000 in the system
+  service's `observer` subgroup with `Delegate=memory` and
+  `DelegateSubgroup=observer`. Use a fresh workspace and sibling
+  cgroups per case. Record the wrapper exit code alongside each log.
+  A preliminary disk-space command failed before any workload started.
+  Correcting it to `df -T -B1` required no change to the benchmark.
+
+**Four primary runs.** Each fresh Sonjoo leaf read back
+`memory.max=2147483648`, `memory.high=max` and `memory.swap.max=0`.
+The service and system slice both reported `max` for all three settings.
+The 512 MiB setting changed only the internal worker budget. Every run
+kept the same leaf through both commands and verification. Only Sonjoo
+appeared in sampled workers. Each render had 27 distinct sampled browser
+PIDs, including crash handlers, in its sibling leaf. The HTTP browser
+leaves were empty. The fixture, verifier and sampler stayed in the
+observer. Startup checks and samples found no placement violations.
+
+Audit time, throughput, sampled audit PID HWM and peak logical workspace
+size come from the receipt. Cycle time includes verification and saved
+export. CPU is the final Sonjoo leaf `usage_usec` converted to seconds.
+Neither browser CPU nor process-tree RSS enters the group measurements.
+
+| Workload | Audit s | Pages/s | PID HWM MiB | Disk MiB | Cycle s | Group CPU s | Finding rows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Render 5 | 2.878 | 1.74 | 49.16 | 0.29 | 3.019 | 0.107 | 85 |
+| Render 5, 512 MiB | 4.179 | 1.20 | 30.73 | 0.29 | 4.755 | 0.105 | 85 |
+| HTTP 1,000 | 12.096 | 82.67 | 66.42 | 339.74 | 28.272 | 12.271 | 399,000 |
+| HTTP 10,001 | 122.748 | 81.48 | 64.64 | 3,395.95 | 286.913 | 123.272 | 3,990,399 |
+
+| Workload | Samples | Kernel peak bytes | Highest sampled current bytes | Δmax | Δoom | Δoom_kill | Δoom_group_kill |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Render 5 | 59 | 31,268,864 | 30,973,952 | 0 | 0 | 0 | 0 |
+| Render 5, 512 MiB | 92 | 11,567,104 | 10,067,968 | 0 | 0 | 0 | 0 |
+| HTTP 1,000 | 534 | 423,104,512 | 423,104,512 | 0 | 0 | 0 | 0 |
+| HTTP 10,001 | 5,412 | 2,147,483,648 | 2,147,483,648 | 9,485 | 0 | 0 | 0 |
+
+All swap current samples, swap peaks, swap events and changes in
+the `low` and `high` counters in `memory.events` were zero. To locate each
+command, match its `app-entry` PID in `starts` against `workers` in
+`samples.jsonl`.
+These are first and last sightings in seconds since cycle start.
+The sampler slept 50 ms between observations.
+
+| Workload | Audit sightings (s) | Report sightings (s) | Highest report current MiB |
+| --- | ---: | ---: | ---: |
+| Render 5 | 0.102–2.917 | Between samples | Unknown |
+| Render 5, 512 MiB | 0.102–4.157 | 4.700 only | 2.08 |
+| HTTP 1,000 | 0.103–12.119 | 14.844–16.245 | 200.37 |
+| HTTP 10,001 | 0.105–122.736 | 157.829–171.267 | 1,150.51 |
+
+Neither render report duration is resolved. Both launchers checked
+membership, and the kernel peak covers even unsampled intervals.
+
+**Pressure during the 10,001-page audit.** At 105.328694 s the
+`memory.events.max` counter was still zero. At 105.384167 s it read
+131. This was also the first of 129 observations tied for highest
+current. The last observed increase was at 113.298215 s. Both samples
+below were taken with the audit PID present. Values are MiB.
+
+| Sample | current | anon | file | kernel | inactive_file | file_dirty | file_writeback |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| First increase and first highest current | 2,048.00 | 40.14 | 1,948.79 | 58.95 | 1,917.29 | 123.20 | 0.00 |
+| Last max increase | 2,048.00 | 40.14 | 1,964.38 | 43.24 | 1,558.40 | 75.64 | 59.68 |
+
+File cache dominated the charge. The counters update independently.
+Dirty and writeback pages are already part of the cache. Adding them
+again would double count. At cycle end, current was 1,058.02 MiB,
+including 1,025.66 MiB of file cache and zero anonymous memory.
+
+Subtract the first sample from the last. Direct reclaim scanned 606,464
+pages (`pgscan_direct`) and reclaimed 605,622 (`pgsteal_direct`), a
+difference of 842 pages and a ratio of 99.861%. For PSI, divide each
+stall delta by the same 286,911,412 µs sampling interval. Both
+`memory.pressure.some.us` and `memory.pressure.full.us` increased by
+527,246 µs, or 0.1838% each. These intervals overlap. All increases in
+max, direct reclaim and PSI occurred between observations of the audit
+PID. None occurred during saved export. For each of the other three
+cases both PSI deltas were zero (0% each), as were both direct reclaim
+deltas, so the reclaim ratio is undefined.
+
+**Output checks.** All four wrappers, verifiers and audits exited 0.
+Each saved report also exited 0 as required by the verifier's checked
+subprocess call. Every receipt had `verified=true`. Coverage and
+completion matched. The ordered findings and full result event streams
+matched between direct and saved JSON.GZ, with the expected SQLite row
+counts. After timing, comparing full URLs against the fixture origin
+plus every `node(i)` found no differences. SQLite 3.46.1 returned
+`ok` for every integrity check and no foreign key violations.
+
+| Workload | Matching result event SHA-256 |
+| --- | --- |
+| Render 5 | `8201600778e05c6668b7e7d1b7a168b2257447c9f07f64ebb3ab6af2936e4822` |
+| Render 5, 512 MiB | `86fd9df215cf22a65dc794ce2e1a75469301fa8664d1344d38de640330c1372d` |
+| HTTP 1,000 | `996ba7ac1565d34d0340fd517a8ecc8fe3dde8c2ea5cc9b4082156a5f23c0676` |
+| HTTP 10,001 | `00889e159ac88fe3e98d1345f82bb73f96d418d5e02bf57e60df9e7c3ea9cdaa` |
+
+Both render receipts passed the five-page JavaScript check. For each,
+the five saved `js-rendered-links` rows matched the fixture. The root
+went from 6 to 12 anchors and the other four pages from 3 to 6 each.
+`SONJOO_CHROMIUM_NO_SANDBOX` was unset. A separate observer's exact argument
+filter captured no renderer status records. Two fresh render repeats
+with the same binary and wrapper passed. Matching `--type=renderer`
+within the browser PIDs' raw command lines and reading `/proc/PID/status`
+showed nested PID namespaces, `NoNewPrivs: 1` and `Seccomp: 2` for all
+20 and 18 observed renderers respectively. This process-level evidence
+comes from the repeats only. The tables use the original four runs.
+
+**Comparison with 2026-12-13.** The 10,001-page group again reached
+2 GiB with zero OOM and swap. Max events rose from 9,467 to 9,485,
+pages scanned from 604,544 to 606,464 and pages reclaimed from 603,720
+to 605,622. The earlier run lacked comparable PSI data. Audit time fell
+from 193.764 to 122.748 s (36.65%). The VM architecture, CPU count,
+RAM and filesystem type matched, but the ext4 image was rebuilt and
+host load was uncontrolled. System-wide macOS swap usage varied from
+about 603 to 1,795 MiB in host samples. These measurements cannot
+attribute timing differences to a code change or host swap to Sonjoo.
+
+The max events show pressure. The page counters show successful reclaim
+without an OOM. Neither establishes a leak. The capped peak leaves no measured
+headroom and cannot bound unconstrained demand below 2 GiB. These
+fixtures do not establish architectural acceptance or five-million-page
+capacity.
 
 #### Local run, 2026-12-13
 
