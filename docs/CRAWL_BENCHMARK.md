@@ -83,6 +83,43 @@ SHA-256 hashes of each committed page payload before and after restart and
 rejects repeated GETs for committed URLs. In-flight requests can be retried
 if their results had yet to commit.
 
+### Saved audit recovery
+
+Repeat an interrupted `audit URL --crawl --save` with the same Sonjoo home,
+options, configuration and caller. The CLI reports a resumed checkpoint.
+Use `--refresh` to force a fresh capture. It bypasses earlier checkpoints.
+Unsaved runs use temporary storage. A separate scheduled occurrence has
+its own identity and cannot inherit an earlier occurrence's observations.
+
+The private `audits.db.audit-work` directory beside the database holds
+sensitive captured content. Protect it like the report store. An active
+job holds a file lock. A crash or failed save can leave the journal and
+frames there for recovery. The journal stores a request digest, frontier,
+retries, records and frame positions. Recovery discards an uncommitted
+tail and rebuilds indexes before running live analysis. A changed robots
+policy stops the restart. Rules may repeat auxiliary network probes.
+After the report and its unique receipt commit, Sonjoo removes the work
+files. A failed subsequent export can be retried with `sonjoo report`.
+
+Use the Python dependencies in the next section. Run both checks from
+the repository root with a release build.
+
+```sh
+binary=target/release/sonjoo
+check=tests/fixtures/crawl_benchmark/verify_audit_recovery.py
+python3 "$check" "$binary" --pages 128
+SONJOO_CHROMIUM=/usr/bin/chromium python3 "$check" "$binary" --pages 5 --render
+```
+
+These checks force a process kill and append an uncommitted frame tail.
+They inspect committed URLs and pending work, count document requests
+separately from rule probes, check the SQLite receipt and compare the
+complete direct and saved JSON.GZ event streams. The rendered check
+also compares all JS findings and evidence, coverage, scores and Link
+Score with an uninterrupted audit of the same origin. It serves an icon
+so a new browser session cannot introduce a spurious missing icon.
+Independent network timings and browser resource observations can vary.
+
 ### Phase 0 practical checks
 
 The [verification driver](../tests/fixtures/crawl_benchmark/verify_phase_zero.py)
@@ -122,6 +159,33 @@ Successful practical checks cover the sampled workloads. Architectural and
 empirical capacity gates are defined in the [Phase 0 roadmap](todo.md#phase-0--large-audit-architecture).
 
 ### Practical validation results
+
+#### Reference checks after the seven corrections
+
+Revision `88ca777a45f4fdf2bb7b94c2fa8bef6101edf7b7` used the release CLI
+on the shared Linux worker with Rust 1.100.1, Chromium 156 and a 16 GiB
+parent cgroup. The CLI SHA-256 was
+`d1eda51510ff11c0af13112c7a8ed844f50fcdbce8e80e5fb8b604c2cb60f297`.
+Run the [practical checks](#phase-0-practical-checks) with the default
+budget for 1,000 and 10,001 HTTP pages. Use 512 MiB for the five rendered
+pages. The larger HTTP run covers both approximately 10,000 pages and the
+threshold crossing.
+
+| Workload | Wall (s) | CPU (s) | Sonjoo PID HWM (MiB) | Workspace peak (MiB) | Pages/s | Findings |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1,000 HTTP | 77.04 | 58.51 | 69.26 | 345.08 | 12.98 | 399,000 |
+| 10,001 HTTP | 600.21 | 520.06 | 67.39 | 3413.87 | 16.66 | 3,990,399 |
+| 5 rendered, JS rules | 14.59 | 10.74 | 31.60 | 0.27 | 0.34 | 85 |
+
+All three receipts recorded complete URL coverage, SQLite checks and
+equality of ordered findings and the full direct and saved JSON.GZ event
+streams. CPU time can include reaped child processes. The HWM column
+samples only the Sonjoo PID. These are individual observations under
+variable concurrent load. The workspace sample excludes unnamed files.
+No dedicated cgroup was available. These results establish neither a
+hard memory guarantee nor capacity at five million pages.
+
+#### Earlier practical checks
 
 The release CLI built from `4ad1437a078d9ee939b4e242206a1e852f08c915`
 ran on a shared Linux worker with Rust 1.100.1, Chromium 156 and a
@@ -791,7 +855,8 @@ It exercises admission without launching a browser.
 
 | Tags per capture | Admitted readers | Rejected readers | Process budget remaining | Expected result |
 | ---: | ---: | ---: | ---: | --- |
-| 490,000 | 7 | 3 | 12.47 MiB | Reject a new 42 MiB worker on each of three attempts |
+| 490,000 | 7 | 3 | 12.47 MiB | Reject the 40 MiB robots response on each of three attempts |
+| 482,000 | 7 | 3 | 41.52 MiB | Admit robots and reject the 42 MiB worker on each of three attempts |
 | 478,000 | 7 | 3 | 56.04 MiB | Resume with capacity for one worker and the parser |
 
 The test holds each admitted capture on its owning thread through the
@@ -811,6 +876,8 @@ to private paths there. Use `observed_process` in the fixture runner with a
 180 s timeout, a 2,048 MiB RSS threshold and a 1,024 MiB disk threshold.
 Each run counts 68 completed page observations across the resumed crawl
 and three audits. Wall time also includes contention, persistence and export.
+
+The following measurements predate the separate robots admission check.
 
 | Trial | Wall (s) | CPU (s) | Peak RSS (MiB) | Sampled disk (MiB) | Pages/s |
 | ---: | ---: | ---: | ---: | ---: | ---: |

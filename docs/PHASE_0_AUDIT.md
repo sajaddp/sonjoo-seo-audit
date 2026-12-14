@@ -230,3 +230,92 @@ python3 tests/fixtures/crawl_benchmark/verify_cli_recovery.py "$binary" --pages 
 python3 tests/fixtures/crawl_benchmark/verify_phase_zero.py --binary "$binary" \
   --pages 5 --mode render --worker-budget-bytes 536870912 --work "$(mktemp -d)/render"
 ```
+
+## Implementation follow-up
+
+The corrections in `88ca777a45f4fdf2bb7b94c2fa8bef6101edf7b7` start from
+`026b1f80d447bed455ead0ac6d83f7355c77db12`. The following is implementation
+evidence. The independent decision above remains in force pending a new
+review of the corrected candidate.
+
+| Finding | Change | Focused evidence |
+| --- | --- | --- |
+| 1. Live recovery | Sync compressed captures and commit references with observations and pending work. Rebuild indexes in a fresh process. Publish a private receipt in the same transaction as the report. | [Saved audit restart](CRAWL_BENCHMARK.md#saved-audit-recovery) with 128 HTTP pages and five rendered pages. |
+| 2. Global findings | Spill ordered fragments to SQLite beyond an 8 KiB inline allowance. Preserve the full message and details through live and saved serialization. | Distinct hreflang, host, schema and contact conflicts across 16, 96 and 192 pages. Direct and saved categories and summaries agreed for 96, 576 and 1,152 rows. |
+| 3. Robots | Store policy bodies by origin on disk. Reserve parsing, retained evidence and readback. Retain the entry and one secondary matcher plus in-flight references. | With 1 MiB per policy, RSS after collecting 8, 32 and 64 origins was 25,880, 25,860 and 25,684 KiB. Concurrent readback passed at 512 MiB and 2 GiB. |
+| 4. Anchors | Resolve one link at a time and stage eligible links in order. Charge retained discovery data. | With a 64 KiB base and 64, 10,000 and 40,000 short anchors, one eligible link survived each time. Peak RSS was 18,396, 21,716 and 32,132 KiB. |
+| 5. JSON-LD | Borrow typed nodes and reserve space for parsing and repeated output. | With the same 512 KiB description and 1, 16 and 64 types, peak RSS was 43,536, 42,828 and 43,420 KiB. A 4 MiB field and 600 types preserved order. Excessive expansion failed explicitly. |
+| 6. Journal | Read TEXT and compressed records incrementally under admission. Reject malformed link evidence and restore depth and rendering scope. | The 64-page snapshot retained both fields through stored analysis. Tests cover invalid evidence, mixed storage, pressure and transaction failure. |
+| 7. History | Stream domain summaries in one read transaction with indexed counts, latest rows and bounded sparklines. | A local probe counted all 1,000,001 completed records including a sparse site. A second probe streamed 20,001 distinct summaries. |
+
+The focused size sweeps were local development probes on Linux during
+implementation. They used individual processes and included any embedded
+fixture server. RSS and high-water readings do not measure cgroup charges.
+A very large single field can still require explicit admission by a reader.
+Parser and matcher estimates, SQLite, OS behavior, recovery, serialization
+and SEO semantics remain outside the [Lean proof](../proofs/README.md).
+
+### Recovery and quality
+
+On the corrected debug build, the HTTP restart found 42 committed pages.
+The rendered restart found one. Neither re-requested any committed document.
+The 51,072 HTTP findings and 85 JS findings survived complete direct and
+saved export checks. The rendered control agreed on all JS findings,
+evidence, coverage, scores and Link Score. An early control exposed a
+session-dependent browser request for a missing favicon. The comparison
+fixture now serves the icon. No finding is excluded from that comparison.
+
+Two concurrent 32-page CLI runs with identical settings acquired separate
+locks and published two complete reports with distinct receipts. Additional
+32-page loopback probes exercised the following failure cases.
+
+- SIGINT left four committed observations. Removing the frame file
+  prevented publication. Restoring it allowed the crawl to continue.
+- A SQLite trigger aborted receipt insertion. All 32 captures remained,
+  with zero committed reports, findings or receipts. After removing the
+  trigger, the same request saved successfully. Reinstating a copy of the
+  published checkpoint did not duplicate its token.
+- At 512 MiB a response with 530,000 line breaks failed HTML admission
+  after seven commits. The URL stayed pending. Serving a smaller response
+  allowed all 32 pages to finish. Changing robots policy on restart also
+  blocked publication until the original policy was restored.
+
+On identical recorded observations the 64-page baseline comparison
+matched all 25,536 findings in order and the rest of the report, excluding
+only the root timestamp and 64 random missing-page suffixes. The independent
+measurement of peak usage in a dedicated cgroup and the five-million-page
+live run remain outstanding for this revision.
+
+### Verification on the corrected candidate
+
+- The final serial all-target run with fixture smoke passed 578 tests.
+  Separate runs passed 16 of the 18 opt-in tests, giving 594 distinct
+  passes. The offline PDF test and the optional release benchmark profile
+  were not run here. Remote CI and independent reassessment are pending.
+- The rule validation artifact for `88ca777` passed
+  `scripts/verify_rule_validation.py --require-complete` with 399 of 399
+  contracts validated and 2,520 of 2,520 cases passed. The 950 labeled
+  binary cases had 516 true positives and 434 true negatives. These
+  measurements describe the local fixtures only.
+- The standalone 10,002-page HTTP recovery check stopped with 532
+  committed and 1,828 queued. All committed hashes matched after restart
+  and no committed document was requested again.
+- Formatting, Clippy with warnings denied and the pinned Lean 4.19.0
+  verification passed. All 13 axiom reports passed, including the
+  parameterized bound and its 2 GiB instance. Generated arithmetic
+  matched Rust byte for byte.
+- The first pressure test stopped at robots response admission before
+  reaching worker admission. The [updated check](CRAWL_BENCHMARK.md#concurrent-memory-pressure)
+  verifies both refusals three times each, then exercises successful
+  recovery, parallel saves and concurrent downloads.
+- While compiling and running other checks, two extraction tests failed
+  (one reported a time limit at page 1,381). Two live browser tests also
+  failed, one during setup and one on the cookie initialization assertion.
+  A rendered restart attempt missed the required page count. The full
+  library, all 11 live browser checks, the four browser lifecycle and
+  discovery tests and the rendered comparison passed in separate runs
+  with unchanged deadlines. Contention remains relevant when interpreting
+  a single run. No definitive cause was established for the cookie failure.
+- The release build repeated both saved-audit restart probes with 43
+  committed HTTP pages and one committed rendered page. Both passed
+  without duplicate document requests. The rendered control agreed.

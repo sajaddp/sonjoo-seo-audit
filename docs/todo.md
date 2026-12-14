@@ -38,9 +38,9 @@ workload on the same production pipeline as larger budgets.
 
 #### Memory policy and remaining work
 
-1. **Validate the reference configuration first.** Resolve the seven
-   [independent review findings](PHASE_0_AUDIT.md) and repeat the affected
-   checks. Require independent acceptance of this configuration before
+1. **Validate the reference configuration first.** Independently recheck
+   the [seven corrections](PHASE_0_AUDIT.md#implementation-follow-up)
+   and the affected workloads. Require acceptance of this configuration before
    lifting the runtime ceiling. Rust currently accepts
    `crawler.memory_budget_bytes` from 512 MiB through 2 GiB. It includes
    a 256 MiB infrastructure allowance in each run and counts it once across
@@ -89,7 +89,11 @@ restarts. An indexed, private SQLite database stages URL depths, ordered
 discovery sources, measurement status, page records and pending URLs. Journal
 export writes these sections incrementally. Snapshot analysis indexes them
 as it reads. The capture spool looks up page metadata by ordinal and shares
-the configured transport across a run.
+the configured transport across a run. Saved crawls in live audits sync
+capture frames before committing references, observations and discoveries
+together. A [fresh process](CRAWL_BENCHMARK.md#saved-audit-recovery)
+can rebuild the same spool from committed frames. The report transaction
+records a unique receipt before the checkpoint is removed.
 
 The HTTP and TLS memo stores completed observations on disk. In-flight callers
 share a pending request. Response bodies use compressed temporary storage.
@@ -97,6 +101,10 @@ Each memo targets 64, 256 or 1,024 SQLite pages of 4 KiB according to configured
 budget and sampled headroom. These targets are advisory. They use part of the
 fixed allowance and are outside the Lean theorem. Provision temporary disk
 space for captures, indexes and response data in addition to saved reports.
+Robots policies are indexed by origin. Charge the active matchers and
+their readers. Resolve anchors individually and stage eligible links in
+document order. JSON-LD consumers borrow typed nodes and reserve space
+for repeated evidence.
 
 The page inventory uses SQLite ordinals and separate indexes for exact,
 normalized, resource and document identities. Global rules retrieve peer
@@ -131,12 +139,15 @@ and the priority queue on disk.
 
 Use `collect_spooled_audit` and `load_spooled` for ordinal page access,
 `visit_records` for records, `visit_covered_pages` for coverage and
-`visit_sitemap` for validated occurrences. The CLI uses `audit_spooled` for
+`visit_sitemap` for validated occurrences. The CLI uses `audit_for_store` for
 all live formats. Use `write_spooled_audit` for the complete JSON report.
 The header alone omits staged arrays. JSON and live HTML read long duplicate
 and incoming URL lists from indexes. A saved audit stores each referenced
 cohort once in the rule index and serializes every observation in its full
-archive. The report writer streams CI failure pages and extraction values.
+archive. Ordered fragments hold large hreflang, canonical, schema and
+contact conflicts. The report writer streams CI failure pages and extraction
+values. Domain history streams counts and bounded recent samples in a
+single database snapshot.
 Console, Markdown, LLM and MCP stage message groups, representatives and
 distinct URLs in private SQLite tables. Ranking uses severity, priority,
 affected pages, rule ID and first occurrence. Filter and count groups before
