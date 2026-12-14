@@ -57,11 +57,10 @@ workload on the same production pipeline as larger budgets.
    covered the manual boundary, pressure and recovery, simultaneous audits
    and readers, operation above 2 GiB and report parity on identical inputs.
    Repeat Automatic on a low-memory host and measure an isolated cgroup peak.
-5. **Architecture review — NO-GO.** The [independent reassessment](PHASE_0_AUDIT.md)
-   found different memory admission timing for live and restored sitemaps,
-   repeated nested-index evidence allocated before admission, lost host
-   pacing on restart and incomplete JSON-LD accounting for object-valued
-   `@graph`. Resolve these findings and repeat the independent checks.
+5. **Independent retest passed.** The [four focused checks](PHASE_0_AUDIT.md)
+   passed on `d9dc4db` for live and restored Sitemap memory, repeated
+   nested-index evidence, host pacing on restart and object-valued JSON-LD
+   `@graph`. Architecture acceptance awaits the two measurements in item 4.
 
 Treat a user maximum as an upper bound. Available resources can lower the
 admission target. Charge both the run and shared process ledger before

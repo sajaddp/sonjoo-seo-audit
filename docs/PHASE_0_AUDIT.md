@@ -1,9 +1,27 @@
 # Phase 0 architectural acceptance review
 
-**Decision on 2026-12-14 — NO-GO.** All four original reproductions now
-pass. Further checks found two Sitemap failures, a lost host delay after
-restart and a JSON-LD allocation that precedes admission. These block
-[architectural acceptance](todo.md#phase-0--large-audit-architecture).
+**Independent retest on 2026-12-14 — four findings passed.** A separate
+AI reviewer with fresh context inspected the fixes read-only and ran the
+production CLI on `d9dc4db1ccd3b34a873b51a163fe718b970a82d2`.
+The CLI SHA-256 matched the coordinator's build
+(`17a816b74b6694490aa3d8306d9ca2542fca5f673c442f25b37f6223cea31617`).
+
+| Finding | Independent observations on the corrected revision |
+| --- | --- |
+| 1. Sitemap memory | Plain XML and opaque gzip with a 36 MiB comment each completed 12/12 pages at 512 MiB, both uninterrupted and after a restart at four commits. No committed document GET repeated. Coverage, evidence, scores and reliability matched. Direct and saved JSON.GZ payloads agreed within each run. |
+| 2. Nested indexes | Clean and resumed runs preserved all 2,000 gaps in order with exact parent and child URLs. With six roots of 36,000 references each and both limits at 512 MiB, two trials peaked at 84,732 and 84,576 KiB RSS. Both stopped at admission with exit 2 after one root and one child GET, before committing a page or inventory or publishing a report. |
+| 3. Host delay | The second and third GETs were 5,114 ms apart without interruption, 5,059 ms apart after restarting at the first 429 and 5,062 ms apart after restarting at the second. Six seconds of downtime yielded a 6,066 ms interval. All runs measured both pages. |
+| 4. JSON-LD | Product and ProductGroup in direct, array, object and mixed nested graph forms each produced 98,304 ordered issues at 32 repetitions and 393,216 at 128. All eight cases at 256 stopped at JSON-LD evidence admission with exit 2. |
+
+Linux `wait4` measured individual CLI peaks on a shared host. The large
+nested-index trials verified controlled refusal. The small runs verified
+complete output. [Phase 0 acceptance](todo.md#phase-0--large-audit-architecture)
+remains pending Automatic validation on a low-memory host and isolated
+cgroup measurements.
+
+## Evidence before the four fixes
+
+The measurements and line numbers below refer to the earlier candidate.
 
 | Scope | Revision |
 | --- | --- |
@@ -19,7 +37,7 @@ evidence. The reviewer inspected the measurement method and ran a smaller
 version of that fixture. This report distinguishes their observations from
 the coordinator's measurements. Source references apply to the candidate.
 
-## Independent reassessment
+### Independent reassessment of the earlier candidate
 
 | Original reproduction | Result on the candidate |
 | --- | --- |
@@ -33,7 +51,7 @@ payload equality within each run. Against uninterrupted controls, coverage,
 JS findings, exact score, reliability, rule coverage, Link Score and
 completion agreed. No committed document GET was repeated.
 
-## Blocking findings and exit criteria
+## Original failures and retest criteria
 
 ### 1. Live and restored Sitemap memory differ
 
@@ -168,11 +186,11 @@ consumers now agree on the product type names but visit different nodes.
 arrays and nesting. Admit repeated output before expansion and compare
 issue counts and order for all supported shapes.
 
-## Verification and remaining gates
+## Verification scope
 
 | Scope | Status |
 | --- | --- |
-| Focused corrections | The original four cases passed. The four findings above require corrections and an independent retest. |
+| Focused corrections | The four findings on `ab9d5c5` passed the independent retest on `d9dc4db`. The checks below describe the earlier candidate. |
 | Sitemap regressions | 14 library and 14 transport tests passed. The tests cover the cases selected by the `sitemap` filter. |
 | SEO fixtures | All 399 rules validated. All 2,520 cases passed with zero skips, including live browser cases. The labeled sample had 516 true positives and 434 true negatives. These metrics apply only to the fixture set. |
 | Formal verification | Lean 4.19.0 with trust level zero passed all 13 axiom checks and the generated Rust byte comparison. Formatting and Clippy with warnings denied passed. |
@@ -190,7 +208,7 @@ delegation. External browser processes are outside the Sonjoo budget.
 
 ## Reproduce the review
 
-Use the candidate above, Linux, Rust 1.100.1, the [pinned Lean toolchain](../proofs/README.md#reproduce-verification),
+Use `d9dc4db` for the focused retest or `ab9d5c5` to reproduce the failures. Use Linux, Rust 1.100.1, the [pinned Lean toolchain](../proofs/README.md#reproduce-verification),
 Chromium 156 and Python 3 with `ijson==3.4.0.post0` and assertions enabled.
 Run from the repository root. Each saved audit uses its own private home
 and a loopback fixture. Reuse that home and origin across a restart.
@@ -216,9 +234,8 @@ done
 ```
 
 All three commands in the loop should pass. To reproduce finding 1
-without changing the checked-in fixture, use a temporary copy. On this
-revision the control finishes and the two resumed commands fail. Check the
-reported byte totals and commit count to distinguish other errors.
+without changing the checked-in fixture, use a temporary copy. On `d9dc4db` both the control and
+resumed run should complete. On `ab9d5c5` the two resume attempts fail.
 
 ```sh
 scratch="$(mktemp -d)"
@@ -229,4 +246,5 @@ PYTHONPATH="$PWD/$fixture" python3 "$scratch/large.py" "$binary" sitemap
 
 For findings 2–4 use the fixture inputs and measurements specified above.
 Use a fresh process for each observation. The 512 MiB process override
-applies specifically to the coordinator's two large nested-index trials.
+applies to the large nested-index trials. The independent retest also
+used it for the small nested-index recovery and export comparison.
