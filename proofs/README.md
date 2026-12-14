@@ -74,7 +74,10 @@ run the following from the repository root.
   releases, increases to a live lease, transfers, or target changes. The
   model has no page-count parameter. A transfer preserves the multiset of
   live lease sizes. Growth replaces exactly one owned entry by that entry
-  plus the admitted increment.
+  plus the admitted increment. Trimming a lease releases only the excess
+  after remeasurement, preserving the charge for the retained bytes.
+  Sitemap discovery uses this transition when temporary decoder buffers
+  are gone and the XML string remains live.
 - `reference_execution_bound` specializes `execution_bound` to the generated
   256 MiB infrastructure allowance and 2 GiB ceiling for any starting target.
 - `target_effective_iff_drained` proves that a pending lower target becomes the
@@ -102,7 +105,7 @@ and `effective` functions in `src/resource.rs`. For both paired operations,
 The trusted emitter translates this sequence to two Rust calls with
 early return on failure. The Rust adapter locks the run ledger before
 the process ledger, computes both results before writing either one,
-and releases both charges on drop. Growing an existing reservation
+and releases both outstanding charges on drop. Growing an existing reservation
 checks the new lease size before committing the increment. The invariant
 applies separately to each ledger. Agreement across mutexes, pairing of
 releases, and correspondence between a live buffer and its lease depend on

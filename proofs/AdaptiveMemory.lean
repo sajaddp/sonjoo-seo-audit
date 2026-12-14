@@ -139,6 +139,9 @@ inductive Step {limit : Nat} : State limit → State limit → Prop where
   | grow : s.leases = before ++ amount :: after →
       reserve s.used s.target bytes = some next →
       Step s { s with used := next, leases := before ++ (amount + bytes) :: after }
+  | trim : s.leases = before ++ (kept + bytes) :: after →
+      release s.used s.fixed bytes = some next →
+      Step s { s with used := next, leases := before ++ kept :: after }
   | transfer : s.leases.Perm leases → Step s { s with leases := leases }
   | release : s.leases = before ++ bytes :: after →
       release s.used s.fixed bytes = some next →
@@ -202,6 +205,12 @@ theorem step_preserves {s : State limit} (valid : s.valid) (step : Step s next) 
       simp only [State.valid, sum_append, List.sum_cons]
       omega
     · contradiction
+  | trim owned released =>
+    obtain ⟨accounted, within, bounded⟩ := valid
+    rw [owned, sum_append, List.sum_cons] at accounted
+    rw [release_exact, if_pos (by omega), Option.some.injEq] at released
+    simp only [State.valid, sum_append, List.sum_cons]
+    omega
   | transfer perm => exact ⟨valid.1.trans (congrArg (s.fixed + ·) (perm_sum perm)), valid.2⟩
   | release owned released =>
     have exact_release := (Option.some.inj (released.symm.trans (admitted_release_exists valid owned)))

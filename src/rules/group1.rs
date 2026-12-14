@@ -2649,14 +2649,26 @@ fn technical_network(c: &Context, o: &mut Vec<Value>) {
         if let Some(inventory) = c.sitemap_inventory.as_deref() {
             technical_sitemap(c, inventory, robots_body, &robots_url, &sm_url, o);
         } else {
-            let inventory =
-                crate::sitemap::fetch_indexed(&c.fetcher, c.document_url().as_str(), robots_body)
-                    .map(|mut inventory| {
-                        crate::sitemap::note_robots_status(&mut inventory, Some(status));
-                        inventory.content = None;
-                        serde_json::to_value(inventory).unwrap_or(Value::Null)
-                    })
-                    .unwrap_or(Value::Null);
+            let mut retained = c
+                .capture_lease
+                .as_ref()
+                .map(|lease| crate::resource::OwnedDocument::new(lease.budget.clone()))
+                .unwrap_or_default();
+            let inventory = crate::sitemap::fetch_indexed(
+                &c.fetcher,
+                c.document_url().as_str(),
+                robots_body,
+                &mut retained,
+            )
+            .map(|mut inventory| {
+                crate::sitemap::note_robots_status(&mut inventory, Some(status));
+                inventory.content = None;
+                serde_json::to_value(inventory).unwrap_or(Value::Null)
+            })
+            .unwrap_or_else(|error| {
+                let _ = c.reserve_tree("sitemap", || Err(error));
+                Value::Null
+            });
             technical_sitemap(c, &inventory, robots_body, &robots_url, &sm_url, o);
         }
     }

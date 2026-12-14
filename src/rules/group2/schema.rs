@@ -101,16 +101,18 @@ fn type_values<'a>(v: &'a Value, out: &mut Vec<&'a Value>) {
         type_values(item, out);
     }
 }
-fn typed_items<'a>(v: &'a Value, out: &mut Vec<FieldItem<'a>>) {
+fn typed_items<'a>(v: &'a Value, out: &mut Vec<FieldItem<'a>>, object_graphs: &mut Vec<&'a Value>) {
     match v {
         Value::Array(values) => {
             for v in values {
-                typed_items(v, out);
+                typed_items(v, out, object_graphs);
             }
         }
         Value::Object(object) => {
-            for v in v["@graph"].as_array().into_iter().flatten() {
-                typed_items(v, out);
+            match object.get("@graph") {
+                Some(graph @ Value::Object(_)) => object_graphs.push(graph),
+                Some(graph @ Value::Array(_)) => typed_items(graph, out, object_graphs),
+                _ => {}
             }
             if schema_truthy(&v["@type"]) {
                 for kind in one_or_many(&v["@type"]) {
@@ -119,7 +121,7 @@ fn typed_items<'a>(v: &'a Value, out: &mut Vec<FieldItem<'a>>) {
             }
             for (k, v) in object {
                 if k != "@graph" && (v.is_array() || v.is_object()) {
-                    typed_items(v, out);
+                    typed_items(v, out, object_graphs);
                 }
             }
         }
@@ -175,8 +177,15 @@ fn evidence_bytes(raw: &[FieldItem]) -> anyhow::Result<usize> {
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let scripts = json_scripts(ctx);
     let mut raw = vec![];
+    let mut object_graphs = vec![];
     for script in scripts.iter().flatten() {
-        typed_items(script, &mut raw);
+        typed_items(script, &mut raw, &mut object_graphs);
+    }
+    // Type validators also expand object graphs. Include them in admission
+    // without changing the array-only graph semantics of schema-entity-id.
+    let entity_count = raw.len();
+    while let Some(graph) = object_graphs.pop() {
+        typed_items(graph, &mut raw, &mut object_graphs);
     }
     if !raw.is_empty() {
         let cache = ctx.json_ld.get().expect("parsed JSON-LD");
@@ -189,6 +198,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             return vec![];
         }
     }
+    raw.truncate(entity_count);
     let all = items(ctx);
     let micro = ctx.count("[itemscope]");
     let rdfa = ctx.count("[typeof]");

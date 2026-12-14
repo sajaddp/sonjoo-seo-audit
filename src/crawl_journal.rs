@@ -339,11 +339,14 @@ impl CrawlJournal {
             prior.remember(&filter.normalize_url(url), url)?;
         }
         let mut items = crate::sitemap::Rows::new()?;
-        for (i, entry) in inventory.entries.drain(..).enumerate() {
+        for (i, entry) in std::mem::take(&mut inventory.entries)
+            .into_iter()
+            .enumerate()
+        {
             let url = entry["loc"].as_str().context("Missing saved sitemap URL")?;
             items.append(url, &entry, sources.get(i).map(String::as_str))?;
         }
-        inventory.urls.clear();
+        inventory.urls = Vec::new();
         inventory.url_sources = None;
         let mut stmt = self
             .db
@@ -385,6 +388,8 @@ impl CrawlJournal {
             );
         }
         inventory.rows = Some(std::sync::Arc::new(items));
+        drop(sources);
+        inventory.account_discovery(charge)?;
         Ok(Some(inventory))
     }
 

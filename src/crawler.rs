@@ -538,6 +538,18 @@ struct HostState {
     last_retry_after_s: Option<u64>,
 }
 impl HostState {
+    fn delay_ms(&self, options: &CrawlOptions, h: &str, start: &Url, crawl_delay: u64) -> u64 {
+        let robots = if h == host(start.as_str()) {
+            crawl_delay
+        } else {
+            0
+        };
+        options
+            .per_host_delay_ms
+            .max(robots)
+            .saturating_add(self.extra_delay_ms)
+    }
+
     // Apply the same terminal outcome to live and replayed requests.
     fn observe(&mut self, record: &Value) {
         if record["redirectPolicyBlocked"] == true {
@@ -1693,37 +1705,52 @@ fn crawl_internal(
     };
     if journal.is_none() {
         if let Some(snapshot) = &options.resume {
-            queue.restore_retries(snapshot, options.max_retry_after_ms)?;
+            let local_limit = options
+                .per_host_delay_ms
+                .max(crawl_delay)
+                .saturating_add(MAX_BACKOFF_MS);
+            queue.restore_retries(
+                snapshot,
+                options
+                    .max_retry_after_ms
+                    .max(local_limit)
+                    .max(options.delay_ms),
+            )?;
         }
     }
     queue.restore_backoff(&mut hosts, &mut host_order, &mut pacing)?;
     let pacing = Arc::new(Mutex::new(pacing));
-    let load_discovery_sitemap = |start: &Url,
-                                  body: Option<&str>,
-                                  robots: Option<&RobotsMatcher>,
-                                  crawl_delay: u64| {
-        sitemap::fetch_sitemap_for_crawl(&fetcher, start.as_str(), body, options.deadline, |url| {
-            if url.origin() != start.origin()
-                || robots.is_some_and(|policy| !policy.is_allowed(url.as_str()))
-            {
-                return Ok(false);
-            }
-            // Metadata checks stay outside frontier pacing unless robots.txt requests a delay.
-            if !discover_sitemaps && crawl_delay == 0 {
-                return Ok(true);
-            }
-            Ok(wait_turn(
-                Instant::now(),
-                &pacing,
-                &host(url.as_str()),
-                &cancel,
+    let mut load_discovery_sitemap =
+        |start: &Url, body: Option<&str>, robots: Option<&RobotsMatcher>, crawl_delay: u64| {
+            sitemap::fetch_sitemap_for_crawl(
+                &fetcher,
+                start.as_str(),
+                body,
                 options.deadline,
-                options.delay_ms,
-                options.per_host_delay_ms.max(crawl_delay),
-            )?
-            .is_some())
-        })
-    };
+                &mut retained,
+                |url| {
+                    if url.origin() != start.origin()
+                        || robots.is_some_and(|policy| !policy.is_allowed(url.as_str()))
+                    {
+                        return Ok(false);
+                    }
+                    // Metadata checks stay outside frontier pacing unless robots.txt requests a delay.
+                    if !discover_sitemaps && crawl_delay == 0 {
+                        return Ok(true);
+                    }
+                    Ok(wait_turn(
+                        Instant::now(),
+                        &pacing,
+                        &host(url.as_str()),
+                        &cancel,
+                        options.deadline,
+                        options.delay_ms,
+                        options.per_host_delay_ms.max(crawl_delay),
+                    )?
+                    .is_some())
+                },
+            )
+        };
     if discover_sitemaps && saved_success {
         if early_sitemap.is_none() {
             callback(json!({"activity":"Discovering sitemap URLs…"}));
@@ -1812,15 +1839,7 @@ fn crawl_internal(
                     continue;
                 }
                 state.active += 1;
-                let host_delay =
-                    options
-                        .per_host_delay_ms
-                        .max(if h == host(effective_start.as_str()) {
-                            crawl_delay
-                        } else {
-                            0
-                        })
-                        + state.extra_delay_ms;
+                let host_delay = state.delay_ms(options, &h, &effective_start, crawl_delay);
                 let until = {
                     let mut p = pacing
                         .lock()
@@ -2068,7 +2087,6 @@ fn crawl_internal(
                                         .map_err(|_| anyhow!("Crawl pacing poisoned"))?;
                                     let old = p.paused.get(&h).copied().unwrap_or(until);
                                     p.paused.insert(h.clone(), old.max(until));
-                                    drop(p);
                                     state.consecutive_backoffs =
                                         state.consecutive_backoffs.saturating_add(1);
                                     if state.consecutive_backoffs.is_multiple_of(2) {
@@ -2077,8 +2095,29 @@ fn crawl_internal(
                                             .max(state.extra_delay_ms.saturating_mul(2))
                                             .min(MAX_BACKOFF_MS);
                                     }
+                                    // Instant timestamps disappear on restart. Persist the remaining
+                                    // interval from dispatch, including the newly increased backoff.
+                                    let remaining = |last: Instant, delay: u64| {
+                                        delay.saturating_sub(last.elapsed().as_millis() as u64)
+                                    };
+                                    let delay =
+                                        state.delay_ms(options, &h, &effective_start, crawl_delay);
+                                    let host_wait = p
+                                        .last_host
+                                        .get(&h)
+                                        .map_or(0, |last| remaining(*last, delay));
+                                    let global_wait = p
+                                        .last_global
+                                        .map_or(0, |last| remaining(last, options.delay_ms));
+                                    drop(p);
                                     let depth = index.depth(&url)?;
-                                    queue.retry(&url, depth, attempt, wait, state)?;
+                                    queue.retry(
+                                        &url,
+                                        depth,
+                                        attempt,
+                                        wait.max(host_wait).max(global_wait),
+                                        state,
+                                    )?;
                                     callback(
                                         json!({"event":"waiting","host":h,"waitMs":wait,"reason":"rate-limited","status":page.status}),
                                     );

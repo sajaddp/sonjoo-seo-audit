@@ -432,14 +432,15 @@ fn collect_pages_impl(
     }
     aborted(&cancel)?;
     progress(json!({"activity":"Checking sitemap…"}));
+    let mut inventory_lease = crate::resource::OwnedDocument::new(budget);
     let mut sitemap = crate::sitemap::fetch_indexed(
         &context.fetcher,
         effective.as_str(),
         context.robots_txt.as_deref(),
+        &mut inventory_lease,
     )?;
     crate::sitemap::note_robots_status(&mut sitemap, context.robots_response_status);
-    let mut inventory_lease = crate::resource::OwnedDocument::new(budget);
-    serde_json::to_writer(&mut inventory_lease, &sitemap)?;
+    inventory_lease.remeasure(&sitemap)?;
     if matches!(mode, CollectionMode::Owned(_)) {
         sitemap.materialize(&mut inventory_lease)?;
     } else if let Some(rows) = &sitemap.rows {

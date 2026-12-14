@@ -62,6 +62,7 @@ pub struct RequestOptions {
     pub body: Option<Vec<u8>>,
     pub follow_redirects: bool,
     pub read_body: bool,
+    pub bytes_only: bool,
     pub max_bytes: usize,
     pub prefix_bytes: Option<usize>,
     pub timeout_ms: Option<u64>,
@@ -80,6 +81,7 @@ impl Default for RequestOptions {
             body: None,
             follow_redirects: true,
             read_body: true,
+            bytes_only: false,
             max_bytes: MAX_BODY_BYTES,
             prefix_bytes: None,
             timeout_ms: None,
@@ -790,12 +792,12 @@ impl Fetcher {
             .collect::<Vec<_>>();
         headers.sort_by(|(a, _), (b, _)| a.cmp(b));
         let key = format!(
-            "{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{:?}:{:?}",
+            "{}:{:?}:{:?}:{}:{:?}:{}:{:?}:{:?}:{}:{}:{}:{:?}:{:?}:{:?}:{:?}",
             url,
             options.method,
             headers,
             options.follow_redirects,
-            options.read_body,
+            (options.read_body, options.bytes_only),
             options.max_bytes,
             options.prefix_bytes,
             options.body,
@@ -1385,7 +1387,9 @@ impl Fetcher {
                     options.prefix_bytes,
                 )
                 .await?;
-                page.html = String::from_utf8_lossy(&page.bytes).into_owned();
+                if !options.bytes_only {
+                    page.html = String::from_utf8_lossy(&page.bytes).into_owned();
+                }
             }
             return Ok(page);
         }
@@ -1831,6 +1835,11 @@ pub(super) async fn decode_reader(
                 decoded: true,
             }
             .into());
+        }
+        // Cap the last geometric growth at the admitted body size. A 50 MiB
+        // sitemap would otherwise keep a 64 MiB vector.
+        if bytes.len() + n > bytes.capacity() && bytes.capacity() > limit / 2 {
+            bytes.reserve_exact(limit - bytes.len());
         }
         bytes.extend_from_slice(&chunk[..n]);
         tokio::task::yield_now().await;

@@ -268,8 +268,18 @@ impl OwnedDocument {
     pub(crate) fn sibling(&self) -> Self {
         Self::new(self.budget.clone())
     }
+    pub(crate) fn budget(&self) -> &MemoryBudget {
+        &self.budget
+    }
     fn charge(&mut self, data: &[u8]) -> std::io::Result<()> {
         self.cost.add(data)?;
+        self.retain_bytes(0)
+    }
+    pub(crate) fn retain_bytes(&mut self, bytes: usize) -> std::io::Result<()> {
+        self.cost.bytes =
+            self.cost.bytes.checked_add(bytes).ok_or_else(|| {
+                std::io::Error::other("resource-exhausted: document size overflow")
+            })?;
         if self.cost.bytes > self.admitted {
             let bytes = (self.cost.bytes - self.admitted).max(256 * 1024);
             if let Some(lease) = &mut self.lease {
@@ -286,6 +296,13 @@ impl OwnedDocument {
             self.admitted += bytes;
         }
         Ok(())
+    }
+    /// After remeasurement, release only the space used by temporary copies.
+    pub(crate) fn trim(&mut self) {
+        if let Some(lease) = &mut self.lease {
+            lease.release((self.admitted - self.cost.bytes) as u64);
+            self.admitted = self.cost.bytes;
+        }
     }
     pub(crate) fn decode(
         &mut self,
@@ -413,10 +430,12 @@ impl Reservation {
         self.bytes = total;
         Ok(())
     }
-}
 
-impl Drop for Reservation {
-    fn drop(&mut self) {
+    fn release(&mut self, bytes: u64) {
+        let remaining = self
+            .bytes
+            .checked_sub(bytes)
+            .expect("release exceeds reservation");
         let mut ledger = self.budget.ledger.lock().unwrap();
         let mut process = PROCESS.lock().unwrap();
         let (local, shared) = arithmetic::release_pair(
@@ -424,11 +443,18 @@ impl Drop for Reservation {
             FIXED_BYTES,
             process.ledger.used,
             FIXED_BYTES,
-            self.bytes,
+            bytes,
         )
         .expect("a live reservation belongs to both ledgers");
         ledger.used = local;
         process.ledger.used = shared;
+        self.bytes = remaining;
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        self.release(self.bytes);
     }
 }
 
