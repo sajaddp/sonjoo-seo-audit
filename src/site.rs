@@ -1834,19 +1834,19 @@ mod ranking_selection_tests {
             let mut ranked: Vec<_> = urls.iter().enumerate().zip(&scores).collect();
             let map: Map<String, Value> = ranked
                 .iter()
-                .map(|((_, &url), &score)| (url.to_owned(), score_json(score)))
+                .map(|&((_, &url), &score)| (url.to_owned(), score_json(score)))
                 .collect();
             ranked.sort_by(|((_, left), a), ((_, right), b)| {
                 b.total_cmp(a).then_with(|| compare_urls(left, right))
             });
             let entry = |((_, &url), &score): ((usize, &&str), &f64)| json!({"url":url,"score":score_json(score)});
             let top: Vec<_> = ranked.iter().take(10).copied().map(entry).collect();
-            let shown: HashSet<_> = ranked.iter().take(10).map(|((_, &url), _)| url).collect();
+            let shown: HashSet<_> = ranked.iter().take(10).map(|&((_, &url), _)| url).collect();
             let lowest: Vec<_> = ranked
                 .iter()
                 .rev()
-                .filter(|((ordinal, &url), score)| {
-                    *score < ranked[0].1 && !shown.contains(url) && eligible[*ordinal]
+                .filter(|&&((ordinal, &url), score)| {
+                    score < ranked[0].1 && !shown.contains(url) && eligible[ordinal]
                 })
                 .take(10)
                 .copied()
