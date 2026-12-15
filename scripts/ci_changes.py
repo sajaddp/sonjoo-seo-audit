@@ -27,6 +27,7 @@ PACKAGE_SOURCES = {
     "src/desktop.rs", "src/main.rs", "src/server.rs", "scripts/Sonjoo.command",
     "scripts/macos_launcher.m", "scripts/package_linux.py", "scripts/package_macos.py",
     "scripts/package_release.py", "scripts/package_windows.py", "scripts/smoke_release.py",
+    "scripts/package_mcpb.py", "scripts/smoke_mcpb.py", "scripts/test_package_mcpb.py",
     "tests/desktop_launcher.rs",
 }
 PACKAGE_NOTICES = {
@@ -83,6 +84,8 @@ def jobs_for_path(path):
         return {"markdown", "package"}
     if path.startswith("scripts/packaging/"):
         return {"package"}
+    if path == "assets/mcp/tools.json":
+        return {"rust", "examples", "mcp", "package"}
     if path == "src/mcp.rs" or path.startswith(("src/mcp/", "assets/mcp/")):
         return {"rust", "examples", "mcp"}
     if path.startswith(("src/", "assets/")):

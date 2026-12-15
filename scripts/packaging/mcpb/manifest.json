@@ -1,0 +1,53 @@
+{
+  "manifest_version": "0.3",
+  "name": "sonjoo",
+  "display_name": "Sonjoo SEO Audit",
+  "version": "",
+  "description": "Run local technical SEO audits and inspect affected URLs and evidence for each issue.",
+  "long_description": "Run a page audit or a site crawl, track progress, inspect findings and compare saved reports. Sonjoo runs locally and makes network requests to the sites you audit. Reports can be saved on your machine. Includes binaries for Apple silicon, Linux x64 (glibc) and Windows x64.",
+  "author": {
+    "name": "Sajad Dehshiri",
+    "url": "https://github.com/sajaddp"
+  },
+  "homepage": "https://sajaddehshiri.ir/sonjoo-seo-audit/",
+  "documentation": "https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/",
+  "support": "https://github.com/sajaddp/sonjoo-seo-audit/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sajaddp/sonjoo-seo-audit"
+  },
+  "license": "MIT",
+  "icon": "icon.png",
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "linux",
+      "win32"
+    ]
+  },
+  "server": {
+    "type": "binary",
+    "entry_point": "server/darwin/sonjoo",
+    "mcp_config": {
+      "command": "${__dirname}/server/darwin/sonjoo",
+      "args": [
+        "mcp"
+      ],
+      "platform_overrides": {
+        "linux": {
+          "command": "${__dirname}/server/linux/sonjoo"
+        },
+        "win32": {
+          "command": "${__dirname}\\server\\win32\\sonjoo.exe"
+        }
+      }
+    }
+  },
+  "tools": [],
+  "keywords": [
+    "SEO",
+    "crawler",
+    "technical SEO",
+    "website audit"
+  ]
+}
