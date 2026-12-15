@@ -20,7 +20,7 @@ const MAX_ALLOW_CHECKS: usize = 24;
 const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_REDIRECTS: usize = 2;
 
-fn crawler_agents() -> Value {
+fn crawler_agents() -> &'static Value {
     constants("geo/ai-bot-access.ts", "HTTP_USER_AGENTS")
 }
 

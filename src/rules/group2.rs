@@ -1,7 +1,7 @@
 //! Content, social, schema, E-E-A-T, GEO and legal checks.
 //! The upstream MIT notice is retained in LICENSES/upstream-mit.txt.
 use crate::context::Context;
-use crate::rules::{fail, not_measured, pass, site_query, warn};
+use crate::rules::{compiled_regex as re, fail, not_measured, pass, site_query, text, warn};
 use regex::Regex;
 use scraper::{ElementRef, Selector};
 use serde_json::{Value, json};
@@ -55,12 +55,6 @@ pub fn run_filtered(ctx: &Context, categories: &[String]) -> Vec<Value> {
         }
     }
     results
-}
-fn re(pattern: &str) -> Regex {
-    crate::rules::compiled_regex(pattern)
-}
-fn text(el: ElementRef<'_>) -> String {
-    el.text().collect::<String>().trim().to_owned()
 }
 fn length(s: &str) -> usize {
     s.encode_utf16().count()
@@ -119,10 +113,7 @@ fn select_in<'a>(el: ElementRef<'a>, s: &str) -> Vec<ElementRef<'a>> {
         .map(|sel| el.select(&sel).collect())
         .unwrap_or_default()
 }
-fn inside(el: ElementRef<'_>, s: &str) -> bool {
-    let Ok(sel) = Selector::parse(s) else {
-        return false;
-    };
+fn inside(el: ElementRef<'_>, sel: &Selector) -> bool {
     el.ancestors()
         .filter_map(ElementRef::wrap)
         .any(|p| sel.matches(&p))
@@ -240,13 +231,13 @@ fn by_type<'a, 'doc>(all: &'a [Item<'doc>], types: &[&str]) -> Vec<&'a Item<'doc
         .filter(|i| types.contains(&i.kind.as_str()))
         .collect()
 }
-pub(crate) fn constants(file: &str, key: &str) -> Value {
+pub(crate) fn constants(file: &str, key: &str) -> &'static Value {
     static ALL: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!("group2/constants.json")).expect("pinned rule constants")
     });
-    ALL[file][key].clone()
+    &ALL[file][key]
 }
-fn rx(v: &Value) -> Regex {
+fn rx(v: &Value) -> std::sync::Arc<Regex> {
     let source = v["regex"].as_str().unwrap_or("$^").replace("\\/", "/");
     let prefix = if v["flags"].as_str().unwrap_or("").contains('i') {
         "(?i)"

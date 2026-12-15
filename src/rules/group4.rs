@@ -1,18 +1,11 @@
 //! Native port of accessibility, mobile, internationalization, source validation and JS rules.
 use crate::context::Context;
-use crate::rules::{fail, not_measured, pass, warn};
-use regex::Regex;
+use crate::rules::{compiled_regex as re, fail, not_measured, pass, text, warn};
 use scraper::{ElementRef, Html, Selector};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
-fn re(pattern: &str) -> Regex {
-    crate::rules::compiled_regex(pattern)
-}
-fn text(el: ElementRef<'_>) -> String {
-    el.text().collect::<String>().trim().to_owned()
-}
 fn short(s: &str, n: usize) -> String {
     String::from_utf16_lossy(&s.encode_utf16().take(n).collect::<Vec<_>>())
 }

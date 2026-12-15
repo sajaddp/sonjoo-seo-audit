@@ -1,7 +1,7 @@
 //! Native ports of the upstream image, link, performance and security rules.
 use super::graph_store::GraphStore;
 use crate::context::{Context, anchor_text, has_link_rel, image_source};
-use crate::rules::{compiled_regex, fail, not_measured, pass, warn};
+use crate::rules::{compiled_regex, fail, not_measured, pass, text, warn};
 use rusqlite::{OptionalExtension, params};
 use scraper::{ElementRef, Selector};
 use serde_json::{Value, json};
@@ -23,9 +23,6 @@ fn select<'a>(e: ElementRef<'a>, s: &str) -> Vec<ElementRef<'a>> {
     Selector::parse(s)
         .map(|s| e.select(&s).collect())
         .unwrap_or_default()
-}
-fn text(e: ElementRef<'_>) -> String {
-    e.text().collect::<String>().trim().to_string()
 }
 fn has_inline_code_marker(code: &str, marker: &str) -> bool {
     let pattern = format!(

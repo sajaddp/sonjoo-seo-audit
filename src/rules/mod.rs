@@ -1,5 +1,9 @@
 mod graph_store;
 use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    sync::{Arc, LazyLock, RwLock},
+};
 pub mod group1;
 pub mod group2;
 pub mod group3;
@@ -23,29 +27,29 @@ fn site_query<T: Default>(
 }
 
 /// Reuse rule expressions across pages with a bounded, process-wide cache.
-pub(crate) fn compiled_regex(pattern: &str) -> regex::Regex {
-    use std::{
-        collections::HashMap,
-        sync::{OnceLock, RwLock},
-    };
-    static CACHE: OnceLock<RwLock<HashMap<String, regex::Regex>>> = OnceLock::new();
-    let cache = CACHE.get_or_init(|| RwLock::new(HashMap::new()));
-    if let Ok(entries) = cache.read()
+pub(crate) fn compiled_regex(pattern: &str) -> Arc<regex::Regex> {
+    // Cloning a Regex creates a separate search cache. Share the compiled
+    // expression and release the map lock before running any search.
+    type Cache = HashMap<String, Arc<regex::Regex>>;
+    static CACHE: LazyLock<RwLock<Cache>> = LazyLock::new(Default::default);
+    if let Ok(entries) = CACHE.read()
         && let Some(compiled) = entries.get(pattern)
     {
-        return compiled.clone();
+        return Arc::clone(compiled);
     }
-    let compiled = regex::Regex::new(pattern).expect("valid rule regular expression");
+    let compiled = Arc::new(regex::Regex::new(pattern).expect("valid rule regular expression"));
     if pattern.len() <= 4096
-        && let Ok(mut entries) = cache.write()
+        && let Ok(mut entries) = CACHE.write()
         && entries.len() < 1024
     {
-        entries
-            .entry(pattern.to_owned())
-            .or_insert_with(|| compiled.clone());
+        return Arc::clone(entries.entry(pattern.to_owned()).or_insert(compiled));
     }
     compiled
 }
+fn text(element: scraper::ElementRef<'_>) -> String {
+    crate::context::trimmed_text(element).into_owned()
+}
+
 pub fn pass(id: &str, message: impl Into<String>, details: Value) -> Value {
     result(id, "pass", message, details)
 }

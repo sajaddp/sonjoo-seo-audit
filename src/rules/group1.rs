@@ -2,7 +2,7 @@
 use super::graph_store::GraphStore;
 use crate::context::Context;
 use crate::engine::robots_header_values;
-use crate::rules::{fail, not_measured, pass, warn};
+use crate::rules::{compiled_regex as re, fail, not_measured, pass, warn};
 use regex::Regex;
 use rusqlite::{OptionalExtension, params};
 use serde_json::{Value, json};
@@ -19,9 +19,6 @@ const HTML_CANONICAL_SELECTOR: &str = "head link[rel~=canonical i]";
 #[cfg(test)]
 mod cross_page_tests;
 
-fn re(pattern: &str) -> Regex {
-    crate::rules::compiled_regex(pattern)
-}
 fn norm(s: &str) -> String {
     s.trim_end_matches('/').to_lowercase()
 }

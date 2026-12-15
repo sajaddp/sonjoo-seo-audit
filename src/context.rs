@@ -50,7 +50,7 @@ pub(crate) fn link_info(url: Url, element: ElementRef<'_>, is_internal: bool) ->
     }
 }
 
-fn trimmed_text(element: ElementRef<'_>) -> Cow<'_, str> {
+pub(crate) fn trimmed_text(element: ElementRef<'_>) -> Cow<'_, str> {
     let mut fragments = element.text().peekable();
     let first = fragments.next().unwrap_or_default();
     if fragments.peek().is_none() {
@@ -784,11 +784,14 @@ impl Context {
             .collect();
         ctx
     }
+    pub(crate) fn anchors(&self) -> impl Iterator<Item = ElementRef<'_>> {
+        self.document.select(&ANCHORS)
+    }
     pub(crate) fn links_with_elements(
         &self,
     ) -> impl Iterator<Item = (LinkInfo, ElementRef<'_>)> + '_ {
         let document_url = self.document_url();
-        self.document.select(&ANCHORS).filter_map(move |link| {
+        self.anchors().filter_map(move |link| {
             let href = link.value().attr("href")?;
             if href.is_empty() || href == "#" {
                 return None;
