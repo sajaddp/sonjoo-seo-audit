@@ -1,7 +1,7 @@
 //! One private comparison database per validation. Duplicate observations
 //! remain ambiguous even when the last one would otherwise look conclusive.
 use anyhow::Result;
-use rusqlite::{params, Connection};
+use rusqlite::{Connection, params};
 use serde_json::Value;
 
 pub(crate) struct Index(pub(super) Connection);
@@ -57,7 +57,7 @@ impl Index {
         Ok(())
     }
     pub(super) fn observation(&self, side: u8, row: &Value) -> Result<()> {
-        use super::compare::{has_required_row, Rating};
+        use super::compare::{Rating, has_required_row};
         let (Some(rule), Some(url)) = (row["ruleId"].as_str(), row["details"]["pageUrl"].as_str())
         else {
             return Ok(());

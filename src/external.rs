@@ -4,14 +4,14 @@ use crate::{
     engine, rules,
 };
 use anyhow::Result;
-use rusqlite::{params, Connection};
-use serde_json::{json, Map, Value};
+use rusqlite::{Connection, params};
+use serde_json::{Map, Value, json};
 use std::{
     collections::HashSet,
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -51,10 +51,9 @@ impl StatusCache for LinkCache {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .ok()?;
-        let checked = chrono::DateTime::parse_from_rfc3339(&checked).ok()?;
-        let age = chrono::Utc::now().signed_duration_since(checked);
-        (status > 0 && (age.num_milliseconds() as f64) < self.ttl.as_secs_f64() * 1000.)
-            .then_some(status)
+        let checked = crate::engine::parse_timestamp(&checked)?;
+        let age = jiff::Timestamp::now().duration_since(checked);
+        (status > 0 && (age.as_millis() as f64) < self.ttl.as_secs_f64() * 1000.).then_some(status)
     }
     fn set(&self, url: &str, status: u16) {
         if let Ok(db) = self.connection() {

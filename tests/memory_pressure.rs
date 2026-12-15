@@ -3,10 +3,10 @@
 #[allow(dead_code)] // Shared loopback fixture also supports the TLS suite.
 mod network_support;
 
-use anyhow::{ensure, Result};
+use anyhow::{Result, ensure};
 use flate2::read::GzDecoder;
 use network_support::{Response, Server};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{
     config,
     crawl_store::{self, CrawlJournal},

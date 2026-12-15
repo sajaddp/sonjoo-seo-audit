@@ -1,6 +1,6 @@
 //! Fallible scratch storage for the synchronous finding producers. Any error
 //! invalidates the graph and is propagated before the engine accepts the rows.
-use anyhow::{anyhow, Result};
+use anyhow::{Result, anyhow};
 use rusqlite::Connection;
 use std::sync::Mutex;
 

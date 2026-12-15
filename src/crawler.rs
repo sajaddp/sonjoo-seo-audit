@@ -1,22 +1,23 @@
 //! Queue crawler matching the pinned reference's discovery, retry, robots and coverage behavior.
-use crate::crawl_inventory::{Inventory, Section, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
+use crate::crawl_inventory::{DEPTH, Inventory, MEASUREMENT, OBSERVATION, SOURCES, Section};
 use crate::{
     browser::{BrowserResult, CaptureMemory},
-    context::{parse_retry_after, Context, FetchedPage, Fetcher, LinkInfo},
+    context::{Context, FetchedPage, Fetcher, LinkInfo, parse_retry_after},
     crawl_store::CrawlJournal,
     engine::pipeline::PageSpool,
     resource::{MemoryBudget, Reservation},
     sitemap::{self, SitemapResult},
     url_filter::{UrlFilter, UrlFilterOptions},
 };
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
+        mpsc,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -28,7 +29,7 @@ mod frontier;
 use frontier::CrawlQueue;
 #[path = "crawl_robots.rs"]
 pub(crate) mod robots_store;
-use robots_store::{load_robots, Matcher, Policies, RobotsResource};
+use robots_store::{Matcher, Policies, RobotsResource, load_robots};
 pub const MAX_RATE_LIMIT_RETRIES: usize = 3;
 const MAX_BACKOFF_MS: u64 = 60_000;
 pub const HOST_FAILURE_LIMIT: usize = 10;
@@ -356,62 +357,62 @@ impl RobotsMatcher {
                     group.delay_line = Some(index + 1);
                     group.delay = Some(seconds);
                 }
-            } else if field == "allow" || field == "disallow" {
-                if let Some(group) = groups.last_mut() {
-                    if value.is_empty() {
+            } else if (field == "allow" || field == "disallow")
+                && let Some(group) = groups.last_mut()
+            {
+                if value.is_empty() {
+                    accepting = false;
+                    group.has_access_directive = true;
+                } else if value.starts_with('/')
+                    && !value
+                        .bytes()
+                        .any(|byte| byte.is_ascii_control() || byte == b' ')
+                {
+                    let anchored = value.ends_with('$');
+                    let body = if anchored {
+                        &value[..value.len() - 1]
+                    } else {
+                        value.trim_end_matches('*')
+                    };
+                    let mut collapsed;
+                    let body = if body.contains("**") {
+                        collapsed = String::with_capacity(body.len());
+                        for character in body.chars() {
+                            if character != '*' || !collapsed.ends_with('*') {
+                                collapsed.push(character);
+                            }
+                        }
+                        collapsed.as_str()
+                    } else {
+                        body
+                    };
+                    let normalized;
+                    let (body, specificity) = if exact {
+                        normalized = robots_path(body);
+                        let size = normalized.len() - 2 * normalized.matches('%').count();
+                        (normalized.as_str(), size + usize::from(anchored))
+                    } else {
+                        (body, body.encode_utf16().count() + usize::from(anchored))
+                    };
+                    let pattern = format!(
+                        "^{}{}",
+                        body.split('*')
+                            .map(regex::escape)
+                            .collect::<Vec<_>>()
+                            .join(".*"),
+                        if anchored { "$" } else { "" }
+                    );
+                    if let Ok(regex) = Regex::new(&pattern) {
                         accepting = false;
                         group.has_access_directive = true;
-                    } else if value.starts_with('/')
-                        && !value
-                            .bytes()
-                            .any(|byte| byte.is_ascii_control() || byte == b' ')
-                    {
-                        let anchored = value.ends_with('$');
-                        let body = if anchored {
-                            &value[..value.len() - 1]
-                        } else {
-                            value.trim_end_matches('*')
-                        };
-                        let mut collapsed;
-                        let body = if body.contains("**") {
-                            collapsed = String::with_capacity(body.len());
-                            for character in body.chars() {
-                                if character != '*' || !collapsed.ends_with('*') {
-                                    collapsed.push(character);
-                                }
-                            }
-                            collapsed.as_str()
-                        } else {
-                            body
-                        };
-                        let normalized;
-                        let (body, specificity) = if exact {
-                            normalized = robots_path(body);
-                            let size = normalized.len() - 2 * normalized.matches('%').count();
-                            (normalized.as_str(), size + usize::from(anchored))
-                        } else {
-                            (body, body.encode_utf16().count() + usize::from(anchored))
-                        };
-                        let pattern = format!(
-                            "^{}{}",
-                            body.split('*')
-                                .map(regex::escape)
-                                .collect::<Vec<_>>()
-                                .join(".*"),
-                            if anchored { "$" } else { "" }
-                        );
-                        if let Ok(regex) = Regex::new(&pattern) {
-                            accepting = false;
-                            group.has_access_directive = true;
-                            group.rules.push(RobotsRule {
-                                allow: field == "allow",
-                                site_wide: body == "/" && !anchored,
-                                pattern: value.into(),
-                                line: index + 1,
-                                specificity,
-                                regex,
-                            });
-                        }
+                        group.rules.push(RobotsRule {
+                            allow: field == "allow",
+                            site_wide: body == "/" && !anchored,
+                            pattern: value.into(),
+                            line: index + 1,
+                            specificity,
+                            regex,
+                        });
                     }
                 }
             }
@@ -712,29 +713,27 @@ impl Discovery<'_, '_> {
                 self.discover_link(&link.href, parent + 1, link.is_no_follow)?;
             }
         }
-        if let Some(href) = context.attr("link[rel=\"canonical\"]", "href") {
-            if let Ok(url) = context.document_url().join(&href) {
-                let normalized = self.filter.normalize_url(url.as_str());
-                if eligible_resource(&normalized, self.hostname) {
-                    self.index.source(&normalized, "canonical")?;
-                    if self.filter.should_crawl(&normalized)
-                        && self.robots.is_none_or(|r| r.is_allowed(&normalized))
-                    {
-                        self.enqueue(normalized, parent + usize::from(self.max_depth.is_some()))?;
-                    }
+        if let Some(href) = context.attr("link[rel=\"canonical\"]", "href")
+            && let Ok(url) = context.document_url().join(&href)
+        {
+            let normalized = self.filter.normalize_url(url.as_str());
+            if eligible_resource(&normalized, self.hostname) {
+                self.index.source(&normalized, "canonical")?;
+                if self.filter.should_crawl(&normalized)
+                    && self.robots.is_none_or(|r| r.is_allowed(&normalized))
+                {
+                    self.enqueue(normalized, parent + usize::from(self.max_depth.is_some()))?;
                 }
             }
         }
         for hop in context.redirect_chain.iter().skip(1) {
-            if let Some(raw) = hop["url"].as_str() {
-                if let Ok(url) = Url::parse(raw) {
-                    if matches!(url.scheme(), "http" | "https")
-                        && url.host_str() == Some(self.hostname)
-                    {
-                        self.index
-                            .source(&self.filter.normalize_url(raw), "redirect")?;
-                    }
-                }
+            if let Some(raw) = hop["url"].as_str()
+                && let Ok(url) = Url::parse(raw)
+                && matches!(url.scheme(), "http" | "https")
+                && url.host_str() == Some(self.hostname)
+            {
+                self.index
+                    .source(&self.filter.normalize_url(raw), "redirect")?;
             }
         }
         for link in context.crawl_rendered_links.iter().flatten() {
@@ -1115,9 +1114,13 @@ pub fn rate_limited_message(host: &str, status: u16, last: Option<u64>) -> Strin
         .map(|s| format!("; it last asked to wait {s} s"))
         .unwrap_or_default();
     if status == 503 {
-        format!("{host} answered 503 Service Unavailable to all 4 requests{wait}. The site may be down or shedding load. Nothing was saved.")
+        format!(
+            "{host} answered 503 Service Unavailable to all 4 requests{wait}. The site may be down or shedding load. Nothing was saved."
+        )
     } else {
-        format!("{host} is limiting how fast the auditor can request pages (HTTP {status} to all 4 requests{wait}). Nothing was saved.")
+        format!(
+            "{host} is limiting how fast the auditor can request pages (HTTP {status} to all 4 requests{wait}). Nothing was saved."
+        )
     }
 }
 pub fn crawl(
@@ -1703,20 +1706,20 @@ fn crawl_internal(
         last_global: None,
         last_host: HashMap::new(),
     };
-    if journal.is_none() {
-        if let Some(snapshot) = &options.resume {
-            let local_limit = options
-                .per_host_delay_ms
-                .max(crawl_delay)
-                .saturating_add(MAX_BACKOFF_MS);
-            queue.restore_retries(
-                snapshot,
-                options
-                    .max_retry_after_ms
-                    .max(local_limit)
-                    .max(options.delay_ms),
-            )?;
-        }
+    if journal.is_none()
+        && let Some(snapshot) = &options.resume
+    {
+        let local_limit = options
+            .per_host_delay_ms
+            .max(crawl_delay)
+            .saturating_add(MAX_BACKOFF_MS);
+        queue.restore_retries(
+            snapshot,
+            options
+                .max_retry_after_ms
+                .max(local_limit)
+                .max(options.delay_ms),
+        )?;
     }
     queue.restore_backoff(&mut hosts, &mut host_order, &mut pacing)?;
     let pacing = Arc::new(Mutex::new(pacing));
@@ -2215,7 +2218,7 @@ fn crawl_internal(
                                     Err(error)
                                         if error.to_string().starts_with("resource-exhausted:") =>
                                     {
-                                        return Err(error)
+                                        return Err(error);
                                     }
                                     Err(error) => {
                                         context.render_diagnostics =
@@ -2656,11 +2659,11 @@ fn snapshot_page_with_html(context: &Context, depth: usize, html: Value) -> Valu
     if let Some(cwv) = &context.cwv {
         page["cwv"] = cwv.clone();
     }
-    if let Some(diagnostics) = &context.render_diagnostics {
-        if diagnostics.get("renderingProfile").is_some() || diagnostics.get("renderError").is_some()
-        {
-            page["renderDiagnostics"] = diagnostics.clone();
-        }
+    if let Some(diagnostics) = &context.render_diagnostics
+        && (diagnostics.get("renderingProfile").is_some()
+            || diagnostics.get("renderError").is_some())
+    {
+        page["renderDiagnostics"] = diagnostics.clone();
     }
     if let Some(links) = &context.crawl_rendered_links {
         page["crawlRenderedLinks"] = json!(links);

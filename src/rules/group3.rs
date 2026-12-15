@@ -1,10 +1,10 @@
 //! Native ports of the upstream image, link, performance and security rules.
 use super::graph_store::GraphStore;
-use crate::context::{anchor_text, has_link_rel, image_source, Context};
+use crate::context::{Context, anchor_text, has_link_rel, image_source};
 use crate::rules::{compiled_regex, fail, not_measured, pass, warn};
-use rusqlite::{params, OptionalExtension};
+use rusqlite::{OptionalExtension, params};
 use scraper::{ElementRef, Selector};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -123,10 +123,12 @@ fn normalize_numbers(value: &mut Value) {
             }
         }
         Value::Number(n) if n.is_f64() => {
-            if let Some(x) = n.as_f64() {
-                if x.fract() == 0.0 && x >= i64::MIN as f64 && x < i64::MAX as f64 {
-                    *value = json!(x as i64);
-                }
+            if let Some(x) = n.as_f64()
+                && x.fract() == 0.0
+                && x >= i64::MIN as f64
+                && x < i64::MAX as f64
+            {
+                *value = json!(x as i64);
             }
         }
         _ => {}
@@ -776,15 +778,14 @@ fn security(c: &Context) -> Vec<Value> {
             .unwrap_or_default();
         source = "meta";
     }
-    if source == "header" {
-        if let Some(value) = policy
+    if source == "header"
+        && let Some(value) = policy
             .split(',')
             .map(str::trim)
             .rev()
             .find(|value| valid.iter().any(|token| value.eq_ignore_ascii_case(token)))
-        {
-            policy = value.to_owned();
-        }
+    {
+        policy = value.to_owned();
     }
     let norm = policy.to_lowercase();
     r.push(if policy.is_empty(){warn("security-referrer-policy","Referrer-Policy is not set. Consider adding to control referrer information.",json!({"url":url}))}else if !valid.contains(&norm.trim()){warn("security-referrer-policy",format!("Invalid Referrer-Policy value: \"{policy}\""),json!({"url":url,"policy":policy,"source":source,"validPolicies":valid}))}else if norm.trim()=="unsafe-url"{warn("security-referrer-policy","Referrer-Policy \"unsafe-url\" leaks full URL to all origins. Consider a stricter policy.",json!({"url":url,"policy":policy,"source":source,"recommendation":"strict-origin-when-cross-origin"}))}else{let recommended=["no-referrer","strict-origin","strict-origin-when-cross-origin","same-origin"].contains(&norm.trim());pass("security-referrer-policy",format!("Referrer-Policy is set to \"{policy}\"{}",if recommended{" (recommended)"}else{""}),json!({"url":url,"policy":policy,"source":source,"isRecommended":recommended}))});
@@ -931,13 +932,12 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
             {
                 continue;
             }
-            if let Some(u) = c.resolve(raw) {
-                if ["http", "https"].contains(&u.scheme())
-                    && u.origin() != c.url.origin()
-                    && assets.len() < 8
-                {
-                    assets.push(json!({"url":u.as_str(),"kind":kind}));
-                }
+            if let Some(u) = c.resolve(raw)
+                && ["http", "https"].contains(&u.scheme())
+                && u.origin() != c.url.origin()
+                && assets.len() < 8
+            {
+                assets.push(json!({"url":u.as_str(),"kind":kind}));
             }
         }
     }
@@ -1001,21 +1001,19 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
             .attr("href")
             .or_else(|| e.value().attr("action"))
             .unwrap_or("");
-        if let Some(u) = c.resolve(href) {
-            if let Some(host) = u.host_str() {
-                if u.origin() != document_url.origin()
-                    && !brand
-                        .iter()
-                        .any(|h| host == *h || host.ends_with(&format!(".{h}")))
-                    && found.len() < 5
-                {
-                    let mut observation = json!({"text":cut(&t,80),"host":host});
-                    if u.host_str() == document_url.host_str() {
-                        observation["destinationOrigin"] = json!(u.origin().ascii_serialization());
-                    }
-                    found.push(observation);
-                }
+        if let Some(u) = c.resolve(href)
+            && let Some(host) = u.host_str()
+            && u.origin() != document_url.origin()
+            && !brand
+                .iter()
+                .any(|h| host == *h || host.ends_with(&format!(".{h}")))
+            && found.len() < 5
+        {
+            let mut observation = json!({"text":cut(&t,80),"host":host});
+            if u.host_str() == document_url.host_str() {
+                observation["destinationOrigin"] = json!(u.origin().ascii_serialization());
             }
+            found.push(observation);
         }
     }
     r.push(if found.is_empty(){pass("security-brand-impersonation","Brand sign-in links point at the brand or this host",json!({"found":[]}))}else{let destination=if found.iter().any(|row| row.get("destinationOrigin").is_some()){"origin"}else{"host"};warn("security-brand-impersonation",format!("{} brand sign-in control(s) point at an unexpected {destination}",found.len()),json!({"found":found,"recommendation":"Point \"Sign in with …\" controls at the brand host, or at a URL on your own host that starts the real flow."}))});
@@ -1055,7 +1053,7 @@ fn security_tls(c: &Context) -> Vec<Value> {
             if let Some(expiry) = peer.not_after {
                 let now = c
                     .now
-                    .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+                    .unwrap_or_else(|| jiff::Timestamp::now().as_millisecond());
                 let remaining = expiry.saturating_sub(now);
                 const DAY_MS: i64 = 86_400_000;
                 let evidence = json!({"isHttps": true, "expiresAtMs": expiry, "remainingMs": remaining, "warningDays": 30, "source": "verified-tls-handshake"});
@@ -1202,10 +1200,20 @@ fn security_cookies(c: &Context) -> Vec<Value> {
     let mut d = json!({"cookieCount":cookies.len(),"sessionCookieCount":sessions.len(),"cookieNames":cookies.iter().map(|v|&v["name"]).collect::<Vec<_>>(),"missingSecure":names(&missing_secure),"missingHttpOnly":names(&missing_http),"missingSameSite":names(&missing_same),"invalidSameSiteNone":names(&invalid)});
     d["sessionCookieIdentification"] = json!("name-heuristic");
     if !missing_http.is_empty() {
-        d["httpOnlyNote"] = json!("Cookie names cannot establish authentication purpose. Check whether each cookie carries a session identifier or supports a client-readable token.");
+        d["httpOnlyNote"] = json!(
+            "Cookie names cannot establish authentication purpose. Check whether each cookie carries a session identifier or supports a client-readable token."
+        );
     }
     let flags = if !invalid.is_empty() {
-        fail("security-cookie-flags",format!("{} cookie(s) use SameSite=None without Secure and will be rejected by browsers: {}",invalid.len(),names(&invalid).join(", ")),d)
+        fail(
+            "security-cookie-flags",
+            format!(
+                "{} cookie(s) use SameSite=None without Secure and will be rejected by browsers: {}",
+                invalid.len(),
+                names(&invalid).join(", ")
+            ),
+            d,
+        )
     } else if !missing_secure.is_empty() {
         warn(
             "security-cookie-flags",
@@ -1217,7 +1225,9 @@ fn security_cookies(c: &Context) -> Vec<Value> {
             d,
         )
     } else if !missing_same.is_empty() {
-        d["note"]=json!("Browsers default these to Lax, but setting it explicitly documents the intent and avoids relying on a default that has changed before.");
+        d["note"] = json!(
+            "Browsers default these to Lax, but setting it explicitly documents the intent and avoids relying on a default that has changed before."
+        );
         warn(
             "security-cookie-flags",
             format!(
@@ -1250,12 +1260,16 @@ fn security_cookies(c: &Context) -> Vec<Value> {
         let days = v["maxAge"].as_f64().map(|n| n / 86400.).or_else(|| {
             v["expires"]
                 .as_str()
-                .and_then(|s| chrono::DateTime::parse_from_rfc2822(s).ok())
+                .and_then(|s| {
+                    jiff::fmt::rfc2822::DateTimeParser::new()
+                        .parse_timestamp(s)
+                        .ok()
+                })
                 .map(|d| {
                     let now = c
                         .now
-                        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
-                    d.timestamp_millis().saturating_sub(now) as f64 / 86400000.
+                        .unwrap_or_else(|| jiff::Timestamp::now().as_millisecond());
+                    d.as_millisecond().saturating_sub(now) as f64 / 86400000.
                 })
         });
         if let Some(days) = days {
@@ -1278,8 +1292,19 @@ fn security_cookies(c: &Context) -> Vec<Value> {
             .iter()
             .max_by(|a, b| a["days"].as_f64().partial_cmp(&b["days"].as_f64()).unwrap())
             .unwrap();
-        d["note"]=json!("Chrome trims stored lifetimes to 400 days, so the excess has no effect while still signalling long-term tracking intent to auditors.");
-        warn("security-cookie-lifetime",format!("{} cookie(s) set a lifetime beyond the 400-day browser cap (longest: {} at {} days)",excessive.len(),worst["name"].as_str().unwrap_or(""),worst["days"].as_f64().unwrap_or(0.)),d)
+        d["note"] = json!(
+            "Chrome trims stored lifetimes to 400 days, so the excess has no effect while still signalling long-term tracking intent to auditors."
+        );
+        warn(
+            "security-cookie-lifetime",
+            format!(
+                "{} cookie(s) set a lifetime beyond the 400-day browser cap (longest: {} at {} days)",
+                excessive.len(),
+                worst["name"].as_str().unwrap_or(""),
+                worst["days"].as_f64().unwrap_or(0.)
+            ),
+            d,
+        )
     };
     vec![flags, lifetime]
 }
@@ -1898,13 +1923,12 @@ fn links(c: &Context) -> Vec<Value> {
         {
             continue;
         }
-        if let Some(u) = c.resolve(href.trim()) {
-            if ["http", "https"].contains(&u.scheme())
-                && u.host_str() == c.url.host_str()
-                && found.len() < 8
-            {
-                found.push(json!({"href":href,"text":cut(&text(e).split_whitespace().collect::<Vec<_>>().join(" "),80)}));
-            }
+        if let Some(u) = c.resolve(href.trim())
+            && ["http", "https"].contains(&u.scheme())
+            && u.host_str() == c.url.host_str()
+            && found.len() < 8
+        {
+            found.push(json!({"href":href,"text":cut(&text(e).split_whitespace().collect::<Vec<_>>().join(" "),80)}));
         }
     }
     r.push(if found.is_empty(){pass("links-nofollow-internal","No internal links carry rel=nofollow",json!({"links":[]}))}else{warn("links-nofollow-internal",format!("{} internal link(s) carry rel=nofollow",found.len()),json!({"links":found,"recommendation":"Remove nofollow from links to your own pages. Keep it for untrusted, sponsored, or user-generated external links."}))});
@@ -2299,10 +2323,14 @@ fn link_depth_finding(graph: &InboundGraph, url: &str, page_count: usize) -> Val
             details,
         ),
         _ => {
-            details["impact"] = json!("The observed link path requires more steps from the entry page. A relevant link from a closer page can make this URL easier to reach.");
+            details["impact"] = json!(
+                "The observed link path requires more steps from the entry page. A relevant link from a closer page can make this URL easier to reach."
+            );
             fail(
                 rule,
-                format!("Page is {depth} clicks from the entry point, well beyond the 3-click guideline"),
+                format!(
+                    "Page is {depth} clicks from the entry point, well beyond the 3-click guideline"
+                ),
                 details,
             )
         }
@@ -2425,15 +2453,15 @@ fn comma(n: usize) -> String {
 }
 fn short_selector(e: ElementRef<'_>) -> String {
     let tag = e.value().name();
-    if let Some(id) = e.value().attr("id") {
-        if !id.is_empty() {
-            return format!("{tag}#{id}");
-        }
+    if let Some(id) = e.value().attr("id")
+        && !id.is_empty()
+    {
+        return format!("{tag}#{id}");
     }
-    if let Some(class) = e.value().attr("class").and_then(|s| s.split(' ').next()) {
-        if !class.is_empty() {
-            return format!("{tag}.{class}");
-        }
+    if let Some(class) = e.value().attr("class").and_then(|s| s.split(' ').next())
+        && !class.is_empty()
+    {
+        return format!("{tag}.{class}");
     }
     tag.into()
 }
@@ -2582,7 +2610,29 @@ fn perf(c: &Context) -> Vec<Value> {
         .map(str::trim)
         .find(|s| ["gzip", "br", "deflate", "zstd"].contains(s));
     let d = json!({"contentEncoding":if encoding.is_empty(){"none"}else{&encoding},"supportedEncodings":["gzip","br","deflate","zstd"]});
-    r.push(if encoding.is_empty(){warn("perf-text-compression","No text compression detected — page may load slowly without gzip or Brotli",d)}else if let Some(m)=matched{let mut d=d;d["detectedEncoding"]=json!(m);pass("perf-text-compression",format!("Text compression enabled ({m})"),d)}else{warn("perf-text-compression",format!("Unrecognized content-encoding \"{encoding}\" — expected gzip, br, deflate, or zstd"),d)});
+    r.push(if encoding.is_empty() {
+        warn(
+            "perf-text-compression",
+            "No text compression detected — page may load slowly without gzip or Brotli",
+            d,
+        )
+    } else if let Some(m) = matched {
+        let mut d = d;
+        d["detectedEncoding"] = json!(m);
+        pass(
+            "perf-text-compression",
+            format!("Text compression enabled ({m})"),
+            d,
+        )
+    } else {
+        warn(
+            "perf-text-compression",
+            format!(
+                "Unrecognized content-encoding \"{encoding}\" — expected gzip, br, deflate, or zstd"
+            ),
+            d,
+        )
+    });
     let mut d = json!({"contentEncoding":if encoding.is_empty(){"none"}else{&encoding}});
     r.push(if encoding.is_empty() {
         warn(
@@ -2828,7 +2878,9 @@ fn vitals(c: &Context) -> Vec<Value> {
         let mut d = json!({"metric":metric,"value":value,"valueFormatted":formatted,"threshold":{"good":good,"poor":poor}});
         if key == "inp" && c.cwv.as_ref().is_some_and(|v| v["inpSynthetic"] == true) {
             d["synthetic"] = json!(true);
-            d["reason"]=json!("Measured from a crawler-generated interaction, which reflects one arbitrary element rather than real usage");
+            d["reason"] = json!(
+                "Measured from a crawler-generated interaction, which reflects one arbitrary element rather than real usage"
+            );
             r.push(not_measured(id,format!("INP is {value}ms from a synthetic interaction (indicative only - not real user data)"),d,"synthetic-only"));
             continue;
         }
@@ -2988,14 +3040,14 @@ fn preconnect(c: &Context) -> Value {
         ("iframe[src]", "src"),
     ] {
         for e in c.select(sel) {
-            if let Some(raw) = e.value().attr(attr) {
-                if let Ok(u) = Url::parse("https://example.com").unwrap().join(raw) {
-                    if u.host_str() != Some("example.com") && u.origin() != c.url.origin() {
-                        let origin = u.origin().ascii_serialization();
-                        if !third.contains(&origin) {
-                            third.push(origin);
-                        }
-                    }
+            if let Some(raw) = e.value().attr(attr)
+                && let Ok(u) = Url::parse("https://example.com").unwrap().join(raw)
+                && u.host_str() != Some("example.com")
+                && u.origin() != c.url.origin()
+            {
+                let origin = u.origin().ascii_serialization();
+                if !third.contains(&origin) {
+                    third.push(origin);
                 }
             }
         }
@@ -3221,26 +3273,26 @@ fn lcp_hints(c: &Context) -> Value {
             break;
         }
     }
-    if found.is_none() {
-        if let Some(e) = c.select("img").first() {
-            let w = n(e.value().attr("width").map(str::to_string).as_ref());
-            let h = n(e.value().attr("height").map(str::to_string).as_ref());
-            if w > 400
-                || h > 300
-                || w == 0
-                || re(
-                    "(?i)hero|banner|featured|cover|main",
-                    e.value().attr("class").unwrap_or(""),
-                )
-            {
-                found = Some(candidate(*e, "img:first", "image"));
-            }
+    if found.is_none()
+        && let Some(e) = c.select("img").first()
+    {
+        let w = n(e.value().attr("width").map(str::to_string).as_ref());
+        let h = n(e.value().attr("height").map(str::to_string).as_ref());
+        if w > 400
+            || h > 300
+            || w == 0
+            || re(
+                "(?i)hero|banner|featured|cover|main",
+                e.value().attr("class").unwrap_or(""),
+            )
+        {
+            found = Some(candidate(*e, "img:first", "image"));
         }
     }
-    if found.is_none() {
-        if let Some(e) = c.select("video[poster]").first() {
-            found = Some(candidate(*e, "video[poster]", "video-poster"));
-        }
+    if found.is_none()
+        && let Some(e) = c.select("video[poster]").first()
+    {
+        found = Some(candidate(*e, "video[poster]", "video-poster"));
     }
     let details = json!({
         "source":"html-estimate","candidate":found,
@@ -3287,7 +3339,9 @@ fn evaluate_lcp_hints(candidate: &Value, details: Value) -> Value {
     )
 }
 fn unsized_reason(n: usize, noun: &str) -> String {
-    format!("{n} {noun}(s) were served without a content-length header (chunked or HTTP/2 framing), so their size could not be read")
+    format!(
+        "{n} {noun}(s) were served without a content-length header (chunked or HTTP/2 framing), so their size could not be read"
+    )
 }
 fn asset_size(a: &Value) -> Option<usize> {
     a["headers"]["content-length"]
@@ -3387,7 +3441,10 @@ fn minify(c: &Context, js: bool) -> Value {
             }
             let savings = waste - comment_whitespace + comments;
             d["estimatedSavingsBytes"] = json!(savings);
-            message=format!("Inline {label} appears unminified ({size} bytes, {}) — minification could save ~{savings} bytes",reasons.join(", "));
+            message = format!(
+                "Inline {label} appears unminified ({size} bytes, {}) — minification could save ~{savings} bytes",
+                reasons.join(", ")
+            );
         } else {
             message = format!(
                 "Inline {label} is minified ({size} bytes, {}% whitespace)",
@@ -3454,7 +3511,10 @@ fn minify(c: &Context, js: bool) -> Value {
             } else {
                 format!("; additionally, {}", unsized_reason(unknown.len(), noun))
             };
-            let m=format!("{} external {noun}(s) appear unminified (heuristic: >2048 bytes and URL lacks \".min.\" — asset bodies are not inspected): {list}{additional}",suspects.len());
+            let m = format!(
+                "{} external {noun}(s) appear unminified (heuristic: >2048 bytes and URL lacks \".min.\" — asset bodies are not inspected): {list}{additional}",
+                suspects.len()
+            );
             message = if status == "pass" {
                 m
             } else {
@@ -3512,10 +3572,11 @@ fn perf_media(c: &Context) -> Vec<Value> {
         .map(|i| i.src.clone())
         .collect();
     for e in c.select("source[type=\"image/gif\"]") {
-        if let Some(s) = e.value().attr("srcset").or_else(|| e.value().attr("src")) {
-            if !s.is_empty() && !gifs.iter().any(|g| g == s) {
-                gifs.push(s.into());
-            }
+        if let Some(s) = e.value().attr("srcset").or_else(|| e.value().attr("src"))
+            && !s.is_empty()
+            && !gifs.iter().any(|g| g == s)
+        {
+            gifs.push(s.into());
         }
     }
     let gif_pattern = compiled_regex(r#"(?i)url\s*\(\s*['"]?([^'")]+\.gif[^'")]*)"#);
@@ -3576,17 +3637,17 @@ fn perf_media(c: &Context) -> Vec<Value> {
         .join(", ");
     r.push(if duplicates.is_empty(){pass("perf-duplicate-js","No known library is loaded more than once",json!({"libraries":libraries.iter().map(|(k,_)|k).collect::<Vec<_>>()}))}else{let map=duplicates.iter().map(|(k,v)|(k.to_string(),json!(v))).collect::<serde_json::Map<_,_>>();warn("perf-duplicate-js",format!("Library loaded more than once: {summary}"),json!({"duplicates":map,"recommendation":"Keep one script URL per library, and one version of it."}))});
     let mut found = vec![];
-    if let Some(header) = c.header("sourcemap").or_else(|| c.header("x-sourcemap")) {
-        if !header.is_empty() {
-            found.push(format!("header {header}"));
-        }
+    if let Some(header) = c.header("sourcemap").or_else(|| c.header("x-sourcemap"))
+        && !header.is_empty()
+    {
+        found.push(format!("header {header}"));
     }
     let mapping = compiled_regex(r"sourceMappingURL\s*=\s*(\S+)");
     for e in c.select("script") {
-        if let Some(m) = mapping.captures(&e.text().collect::<String>()) {
-            if found.len() < 5 {
-                found.push(m[1].to_string());
-            }
+        if let Some(m) = mapping.captures(&e.text().collect::<String>())
+            && found.len() < 5
+        {
+            found.push(m[1].to_string());
         }
     }
     r.push(if found.is_empty(){pass("perf-source-maps","No source map reference in the page or response headers",json!({"found":[]}))}else{warn("perf-source-maps",format!("Source map reference exposed: {}",found.iter().take(3).cloned().collect::<Vec<_>>().join(", ")),json!({"found":found,"recommendation":"Stop publishing sourceMappingURL and the SourceMap header on production responses, or restrict the map files."}))});
@@ -3632,11 +3693,7 @@ fn asset_rules(c: &Context) -> Vec<Value> {
         .iter()
         .filter_map(|a| {
             let age = max_age(a["headers"]["cache-control"].as_str().unwrap_or(""));
-            if age < 3600 {
-                Some((a, age))
-            } else {
-                None
-            }
+            if age < 3600 { Some((a, age)) } else { None }
         })
         .collect();
     offenders.sort_by_key(|(_, age)| *age);
@@ -3971,7 +4028,10 @@ mod tests {
     }
     #[test]
     fn alt_missing_empty_generic_and_excessive_stay_distinct() {
-        let c=ctx(&format!("<html lang=en><img src='photo.jpg'><img src='decorative.svg' alt=''><img src='hero.jpg' alt='photo'><img src='long.webp' alt='{}'>","a".repeat(251)));
+        let c = ctx(&format!(
+            "<html lang=en><img src='photo.jpg'><img src='decorative.svg' alt=''><img src='hero.jpg' alt='photo'><img src='long.webp' alt='{}'>",
+            "a".repeat(251)
+        ));
         let rows = images(&c);
         assert_eq!(
             result(&rows, "images-alt-present")["details"]["missingCount"],
@@ -4086,10 +4146,12 @@ mod tests {
         let r = result(&security(&c), "security-paste-blocking");
         assert_eq!(r["status"], "fail");
         assert_eq!(r["details"]["blocked"].as_array().unwrap().len(), 1);
-        assert!(r["message"]
-            .as_str()
-            .unwrap()
-            .contains("including 1 password field"));
+        assert!(
+            r["message"]
+                .as_str()
+                .unwrap()
+                .contains("including 1 password field")
+        );
     }
     #[test]
     fn missing_cookies_differ_from_no_cookies() {
@@ -4345,7 +4407,9 @@ fn oversized_delivery(c: &Context) -> Value {
             d,
         )
     } else {
-        d["recommendation"]=json!("Serve each image at most twice its displayed size, with srcset for the sizes the layout uses.");
+        d["recommendation"] = json!(
+            "Serve each image at most twice its displayed size, with srcset for the sizes the layout uses."
+        );
         emit(
             id,
             if total > 204800 { "fail" } else { "warn" },

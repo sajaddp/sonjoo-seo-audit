@@ -1,7 +1,7 @@
 //! Per-crawl disk index. Durable inputs are journal pages, completed records and
 //! sitemap evidence. Replaying those inputs rebuilds this disposable projection.
 use anyhow::{Context, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::ser::{Error as _, Serialize, SerializeMap, SerializeSeq, Serializer};
 use serde_json::Value;
 

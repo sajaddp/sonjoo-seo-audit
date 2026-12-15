@@ -1,8 +1,8 @@
 //! Printable views of the recorded audit. Chromium only receives Sonjoo-authored HTML.
 use super::{ExportIssue, ExportReport};
 use crate::reports::{array, category_name, coverage, discovery_coverage_lines, s, summary, xml};
-use anyhow::{bail, Context, Result};
-use base64::{engine::general_purpose::STANDARD, Engine as _};
+use anyhow::{Context, Result, bail};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use std::{
     fs::File,
@@ -241,11 +241,8 @@ fn write_document(report: &ExportReport, branding: &Branding, out: &mut impl Wri
 }
 
 fn report_timestamp(stamp: &str) -> String {
-    if let Ok(value) = chrono::DateTime::parse_from_rfc3339(stamp) {
-        return value
-            .with_timezone(&chrono::Utc)
-            .format("Recorded %e %b %Y, %H:%M UTC")
-            .to_string();
+    if let Some(value) = crate::engine::parse_timestamp(stamp) {
+        return value.strftime("Recorded %e %b %Y, %H:%M UTC").to_string();
     }
     if stamp.is_empty() {
         "Recording date unavailable".to_owned()
@@ -283,7 +280,10 @@ fn write_coverage(out: &mut impl Write, metadata: &Value) -> Result<()> {
         )?;
     }
     if scope["rendered"] == true {
-        write!(out, "<li>Browser rendering was requested. Recorded measurement coverage determines which checks could run.</li>")?;
+        write!(
+            out,
+            "<li>Browser rendering was requested. Recorded measurement coverage determines which checks could run.</li>"
+        )?;
     }
     if scope["fixValidation"] == true {
         write!(
@@ -328,7 +328,10 @@ fn write_coverage(out: &mut impl Write, metadata: &Value) -> Result<()> {
         )?;
     }
     if metadata["completionState"] == "completed-with-gaps" {
-        write!(out, "<li>The run completed with coverage gaps. Findings describe the pages Sonjoo was able to measure.</li>")?;
+        write!(
+            out,
+            "<li>The run completed with coverage gaps. Findings describe the pages Sonjoo was able to measure.</li>"
+        )?;
     }
     if metadata["coverage"]["detail"] == "aggregated" {
         write!(
@@ -409,7 +412,11 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
     {
         let failed = queue.iter().filter(|item| item["status"] == "fail").count();
         let warnings = queue.iter().filter(|item| item["status"] == "warn").count();
-        write!(out, "<p>{failed} failed checks and {warnings} warnings in the fix queue. Start with <strong><bdi>{}</bdi></strong>.</p>", xml(s(first, "ruleName")))?;
+        write!(
+            out,
+            "<p>{failed} failed checks and {warnings} warnings in the fix queue. Start with <strong><bdi>{}</bdi></strong>.</p>",
+            xml(s(first, "ruleName"))
+        )?;
     }
     if metadata["reportSummary"]["scoreCapped"] == true {
         write!(
@@ -438,7 +445,10 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
             "<p>The recorded fix queue contains no prioritized findings for this scope.</p>"
         )?;
     } else {
-        write!(out, "<p class=\"section-note\">Review the highest-priority repairs first. Estimated points refer to scored checks.</p>")?;
+        write!(
+            out,
+            "<p class=\"section-note\">Review the highest-priority repairs first. Estimated points refer to scored checks.</p>"
+        )?;
     }
     for finding in queue {
         let name = finding["ruleName"]
@@ -470,7 +480,10 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
     write!(out, "</section>")?;
     let categories = array(metadata, "categoryResults");
     if !categories.is_empty() {
-        write!(out, "<section><h2>Scores by category</h2><table><thead><tr><th>Category</th><th>Score</th><th>Failed</th><th>Warnings</th><th>Not measured</th></tr></thead><tbody>")?;
+        write!(
+            out,
+            "<section><h2>Scores by category</h2><table><thead><tr><th>Category</th><th>Score</th><th>Failed</th><th>Warnings</th><th>Not measured</th></tr></thead><tbody>"
+        )?;
         for category in categories {
             let id = s(category, "categoryId");
             let name = category["categoryName"]
@@ -522,12 +535,18 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
     }
     let evidence = array(&metadata["reportSummary"], "focusEvidence");
     if !evidence.is_empty() {
-        write!(out, "<section><h2>E-E-A-T and GEO evidence</h2><p>Advisory checks with one example per rule.</p>")?;
+        write!(
+            out,
+            "<section><h2>E-E-A-T and GEO evidence</h2><p>Advisory checks with one example per rule.</p>"
+        )?;
         for row in evidence {
             write!(
                 out,
                 "<article class=\"finding\"><h3><bdi>{}</bdi></h3><p class=\"finding-meta\">{} · {} observations · {} not measured</p>",
-                xml(s(row, "ruleName")), xml(s(row, "status")), row["observedCount"], row["notMeasuredCount"]
+                xml(s(row, "ruleName")),
+                xml(s(row, "status")),
+                row["observedCount"],
+                row["notMeasuredCount"]
             )?;
             text_paragraph(out, "Example observation", s(row, "message"))?;
             text_paragraph(out, "Example URL", s(row, "pageUrl"))?;
@@ -545,7 +564,10 @@ fn write_inventory(
 ) -> Result<()> {
     let selected = inventory.rows.count;
     let total = inventory.meta["total"].as_u64().unwrap_or(selected as u64);
-    write!(out, "<section><h2>Export selection</h2><p>{selected} of {total} recorded URLs are included.</p>")?;
+    write!(
+        out,
+        "<section><h2>Export selection</h2><p>{selected} of {total} recorded URLs are included.</p>"
+    )?;
     if let Some(filters) = metadata["scope"]["filters"]
         .as_object()
         .filter(|filters| !filters.is_empty())
@@ -680,10 +702,19 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
     text_paragraph(out, "Recorded observation", s(finding, "evidence"))?;
     text_paragraph(out, instruction, s(finding, "recommendation"))?;
     match issue.coverage {
-        "samples" if advisory => write!(out, "<p class=\"note\">The export includes every recorded evidence row. Older aggregate reports may retain only examples.</p>")?,
-        "samples" => write!(out, "<p class=\"note\">The issue summary reports {} affected URLs. The export contains every evidence row still recorded for this issue. Older aggregate records may retain only examples.</p>",
-            xml(&displayed(&finding["affectedUrls"])))?,
-        "unavailable" => write!(out, "<p class=\"note\">Detailed evidence was unavailable in this recorded audit.</p>")?,
+        "samples" if advisory => write!(
+            out,
+            "<p class=\"note\">The export includes every recorded evidence row. Older aggregate reports may retain only examples.</p>"
+        )?,
+        "samples" => write!(
+            out,
+            "<p class=\"note\">The issue summary reports {} affected URLs. The export contains every evidence row still recorded for this issue. Older aggregate records may retain only examples.</p>",
+            xml(&displayed(&finding["affectedUrls"]))
+        )?,
+        "unavailable" => write!(
+            out,
+            "<p class=\"note\">Detailed evidence was unavailable in this recorded audit.</p>"
+        )?,
         _ => {}
     }
     write!(out, "</section>")?;
@@ -916,7 +947,7 @@ mod tests {
 
     #[test]
     fn advisory_pdf_preserves_evidence_without_scored_issue_labels() {
-        use super::super::tests::{advisory_fixture, ADVISORY_RULE};
+        use super::super::tests::{ADVISORY_RULE, advisory_fixture};
         let report = ExportReport::from_value(
             &advisory_fixture(),
             Some(ADVISORY_RULE),

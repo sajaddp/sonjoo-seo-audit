@@ -1,7 +1,7 @@
 //! Chromium integration tests. Run explicitly with `--test browser_live -- --ignored`.
 use serde_json::json;
 use sonjoo::{
-    browser::{render, BrowserOptions, BrowserSession},
+    browser::{BrowserOptions, BrowserSession, render},
     context::Fetcher,
 };
 use std::{
@@ -9,8 +9,8 @@ use std::{
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc,
+        atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -101,9 +101,11 @@ fn configured_rendering_blocks_resources_and_checks_readiness() {
     let failed = diagnostics["failedRequests"].as_array().unwrap();
     assert!(failed.iter().any(|row| row["statusCode"] == 404
         && row["url"] == url.join("/profile-failed").unwrap().as_str()));
-    assert!(failed
-        .iter()
-        .all(|row| row["url"] != diagnostics["blockedRequests"][0]["url"]));
+    assert!(
+        failed
+            .iter()
+            .all(|row| row["url"] != diagnostics["blockedRequests"][0]["url"])
+    );
     let target = url.join("/hits").unwrap();
     let hits = Fetcher::new(&target, 2000)
         .fetch(target.as_str())
@@ -127,10 +129,12 @@ fn configured_rendering_blocks_resources_and_checks_readiness() {
     let rule = |id| results.iter().find(|row| row["ruleId"] == id).unwrap();
     let errors = rule("js-console-errors");
     assert_eq!(errors["status"], "fail");
-    assert!(errors["details"]["pageErrors"][0]
-        .as_str()
-        .unwrap()
-        .contains("fixture image load error"));
+    assert!(
+        errors["details"]["pageErrors"][0]
+            .as_str()
+            .unwrap()
+            .contains("fixture image load error")
+    );
     assert_eq!(errors["scoringRole"], "unmeasured");
     assert!(errors["score"].is_null());
     assert_eq!(rule("js-failed-requests")["score"], 0);
@@ -224,11 +228,13 @@ fn actual_javascript_mobile_metrics_axe_and_coverage() {
     assert_eq!(r.cwv["inpSynthetic"], true);
     assert!(r.probes["axe"]["violations"].is_array());
     assert!(!r.probes["imageSizing"].as_array().unwrap().is_empty());
-    assert!(r.coverage.as_ref().unwrap()["js"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|a| a["url"].as_str().unwrap().ends_with("/script.js")));
+    assert!(
+        r.coverage.as_ref().unwrap()["js"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["url"].as_str().unwrap().ends_with("/script.js"))
+    );
     save("SONJOO_BROWSER_CAPTURE", u.as_str(), &r);
 }
 #[test]
@@ -256,13 +262,15 @@ fn browser_cannot_escape_rust_guard_using_workers_frames_or_websockets() {
         sentinel.accept().is_err(),
         "Private sentinel was reached by browser or Rust"
     );
-    assert!(r.diagnostics["failedRequests"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|r| r["url"]
-            .as_str()
-            .is_some_and(|u| u.contains(&s.to_string()))));
+    assert!(
+        r.diagnostics["failedRequests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["url"]
+                .as_str()
+                .is_some_and(|u| u.contains(&s.to_string())))
+    );
 }
 #[test]
 #[ignore = "requires a Chromium executable"]
@@ -350,15 +358,19 @@ fn redirected_assets_and_javascript_errors_match_observed_responses() {
     assert_eq!(asset["redirectChain"].as_array().unwrap().len(), 1);
     assert_eq!(asset["redirectChain"][0]["statusCode"], 302);
     assert!(r.assets.iter().any(|a| a["statusCode"] == 302));
-    assert!(r.diagnostics["pageErrors"]
-        .as_array()
-        .unwrap()
-        .contains(&json!("fixture boom")));
-    assert!(r.diagnostics["failedRequests"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|r| r["statusCode"] == 404));
+    assert!(
+        r.diagnostics["pageErrors"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("fixture boom"))
+    );
+    assert!(
+        r.diagnostics["failedRequests"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["statusCode"] == 404)
+    );
     save("SONJOO_BROWSER_REDIRECT_CAPTURE", u.as_str(), &r);
 }
 #[test]
@@ -404,11 +416,12 @@ fn redirect_and_multiple_response_cookies_initialize_the_page() {
     )
     .unwrap();
     assert!(r.html.contains("Cookie authenticated initialization"));
-    assert!(r
-        .mobile_html
-        .as_ref()
-        .unwrap()
-        .contains("Cookie authenticated initialization"));
+    assert!(
+        r.mobile_html
+            .as_ref()
+            .unwrap()
+            .contains("Cookie authenticated initialization")
+    );
     assert_eq!(
         r.assets
             .iter()
@@ -421,7 +434,7 @@ fn redirect_and_multiple_response_cookies_initialize_the_page() {
 #[test]
 #[ignore = "requires a Chromium executable"]
 fn slow_render_is_inside_crawler_deadline_and_scheduler_slot() {
-    use sonjoo::crawler::{crawl_with_renderer, CrawlOptions};
+    use sonjoo::crawler::{CrawlOptions, crawl_with_renderer};
     let (_f, p) = fixture();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/crawl-render")).unwrap();
     let c = Arc::new(AtomicBool::new(false));

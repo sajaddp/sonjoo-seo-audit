@@ -7,7 +7,7 @@ use crate::storage::Store;
 pub(crate) use index::Index;
 use plan::{Plan, Scope};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

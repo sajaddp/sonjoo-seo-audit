@@ -1,14 +1,14 @@
 //! Persistence for audit measurements, history and comparisons.
 use crate::engine::{self, registry};
 use crate::explorer::architecture::Architecture;
+use crate::reports::Deferred;
 use crate::reports::professional::{ExportInventory, ExportReport};
 use crate::reports::url_detail::{self, Findings, Inventory, Request, Section};
-use crate::reports::Deferred;
-use anyhow::{anyhow, ensure, Result};
-use flate2::{read::GzDecoder, write::GzEncoder, Compression};
-use rusqlite::{params, Connection, OptionalExtension, MAIN_DB};
-use serde::{ser::SerializeMap, Serialize, Serializer};
-use serde_json::{json, Map, Value};
+use anyhow::{Result, anyhow, ensure};
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use rusqlite::{Connection, MAIN_DB, OptionalExtension, params};
+use serde::{Serialize, Serializer, ser::SerializeMap};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -155,7 +155,7 @@ pub fn home() -> PathBuf {
 pub fn id() -> String {
     format!(
         "{}-{}",
-        chrono::Utc::now().format("%Y-%m-%d"),
+        jiff::Timestamp::now().strftime("%Y-%m-%d"),
         hex::encode(rand::random::<[u8; 3]>())
     )
 }
@@ -701,10 +701,10 @@ impl Store {
             if let Some(role) = role {
                 page["scoringRole"] = json!(role);
             }
-            if role.is_some() || matches!(rule_id.split_once('-'), Some(("eeat" | "geo", _))) {
-                if let Some(reason) = row.get_ref(6)?.as_str_or_null()? {
-                    page["reason"] = json!(reason);
-                }
+            if (role.is_some() || matches!(rule_id.split_once('-'), Some(("eeat" | "geo", _))))
+                && let Some(reason) = row.get_ref(6)?.as_str_or_null()?
+            {
+                page["reason"] = json!(reason);
             }
             visit(crate::peers::Finding(
                 &page,
@@ -799,13 +799,13 @@ impl Store {
         }
         // Large reports retain the inventory in queryable JSON. Earlier
         // versions did not include scores there, but kept them in the payload.
-        if !graph.scores_recorded() || indexed.is_none() {
-            if let Some(archive) = archive::Reader::open(&connection, id)? {
-                graph.apply_archived_metadata(
-                    BufReader::new(GzDecoder::new(archive)),
-                    indexed.is_none(),
-                )?;
-            }
+        if (!graph.scores_recorded() || indexed.is_none())
+            && let Some(archive) = archive::Reader::open(&connection, id)?
+        {
+            graph.apply_archived_metadata(
+                BufReader::new(GzDecoder::new(archive)),
+                indexed.is_none(),
+            )?;
         }
         Ok(Some(graph))
     }
@@ -1261,10 +1261,10 @@ fn crawl_url_inventory(
     let mut inventory = Store::read_native(connection, id, |reader| {
         url_detail::read_inventory(reader, request)
     })?;
-    if request.section == Section::Overview {
-        if let Some(value) = graph::url_evidence(connection, id, request.url)? {
-            inventory.evidence = value;
-        }
+    if request.section == Section::Overview
+        && let Some(value) = graph::url_evidence(connection, id, request.url)?
+    {
+        inventory.evidence = value;
     }
     Ok(inventory)
 }
@@ -1852,15 +1852,15 @@ fn category_measurement(category: Option<&Value>, run: &Value) -> (Option<i64>, 
         return (None, "not-applicable");
     }
     let scored_rows = engine::category_has_scored_results(category);
-    if let Some(score) = category["score"].as_i64() {
-        if scored_rows || scoring_version >= 10 {
-            let state = if category["scoreState"] == "incomplete" {
-                "incomplete"
-            } else {
-                "measured"
-            };
-            return (Some(score), state);
-        }
+    if let Some(score) = category["score"].as_i64()
+        && (scored_rows || scoring_version >= 10)
+    {
+        let state = if category["scoreState"] == "incomplete" {
+            "incomplete"
+        } else {
+            "measured"
+        };
+        return (Some(score), state);
     }
     if scored_rows {
         return (None, "not-measured");
@@ -2017,18 +2017,13 @@ AFTER DELETE ON audits BEGIN
     DELETE FROM native_audits WHERE audit_id=OLD.audit_id;
 END;"###;
 fn iso(raw: &str) -> String {
-    chrono::DateTime::parse_from_rfc3339(raw)
-        .map(|t| {
-            t.with_timezone(&chrono::Utc)
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    crate::engine::parse_timestamp(raw)
+        .or_else(|| {
+            let time = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M:%S", raw).ok()?;
+            jiff::tz::Offset::UTC.to_timestamp(time).ok()
         })
-        .or_else(|_| {
-            chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S").map(|t| {
-                t.and_utc()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-            })
-        })
-        .unwrap_or_else(|_| raw.to_owned())
+        .map(|t| format!("{t:.3}"))
+        .unwrap_or_else(|| raw.to_owned())
 }
 pub(crate) fn domain_for_url(raw: &str) -> Result<String> {
     let url = url::Url::parse(raw)?;
@@ -2272,12 +2267,12 @@ fn insert_saved_audit(
     Ok(())
 }
 pub(crate) fn scrub_url(raw: &str) -> String {
-    if let Ok(mut url) = url::Url::parse(raw) {
-        if !url.username().is_empty() || url.password().is_some() {
-            let _ = url.set_username("");
-            let _ = url.set_password(None);
-            return url.to_string();
-        }
+    if let Ok(mut url) = url::Url::parse(raw)
+        && (!url.username().is_empty() || url.password().is_some())
+    {
+        let _ = url.set_username("");
+        let _ = url.set_password(None);
+        return url.to_string();
     }
     raw.into()
 }
@@ -2390,10 +2385,10 @@ fn insert_audit_rows(
                 && (r.get("scoringRole").is_none() || role.is_some())
                 && (r["score"].as_i64().is_some() || r.get("score") == Some(&Value::Null))
                 && r["message"].is_string();
-            if let AuditSource::Spooled(report) = audit {
-                if let Some(peers) = &report.peers {
-                    peers.save_lists(c, row, &r["details"])?;
-                }
+            if let AuditSource::Spooled(report) = audit
+                && let Some(peers) = &report.peers
+            {
+                peers.save_lists(c, row, &r["details"])?;
             }
             let details = r
                 .get("details")
@@ -2906,6 +2901,18 @@ pub fn format_explanation(e: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stored_dates_keep_utc_milliseconds_and_sqlite_compatibility() {
+        assert_eq!(
+            iso("2024-03-01T00:15:00.123987+01:00"),
+            "2024-02-29T23:15:00.123Z"
+        );
+        assert_eq!(iso("2024-03-01 05:06:07"), "2024-03-01T05:06:07.000Z");
+        for raw in ["2023-02-29T10:00:00Z", "2024-03-01T10:00:00", "not a date"] {
+            assert_eq!(iso(raw), raw);
+        }
+    }
 
     #[test]
     fn recent_run_detail_matches_full_report_from_spool_and_archive() {
@@ -4052,11 +4059,13 @@ mod tests {
         current["result"]["coverage"]["pages"][0] = json!("https://example.com/b");
         add_dashboard_comparison(&mut comparison, &current, &previous);
         assert_eq!(comparison["comparisonCoverage"]["scopeDiffers"], true);
-        assert!(comparison["categoryDeltas"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|row| row["delta"].is_null()));
+        assert!(
+            comparison["categoryDeltas"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["delta"].is_null())
+        );
     }
 
     #[test]

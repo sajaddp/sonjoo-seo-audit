@@ -2,10 +2,10 @@
 #[allow(dead_code)] // The transport suite uses the other fixture request fields.
 mod network_support;
 
-use anyhow::{bail, ensure, Context as _, Result};
+use anyhow::{Context as _, Result, bail, ensure};
 use network_support::{Response, Server};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{config, crawl_store, engine, reports};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
@@ -13,8 +13,8 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc,
+    atomic::{AtomicBool, Ordering},
 };
 use std::time::Instant;
 use url::Url;
@@ -504,12 +504,14 @@ fn core_and_benchmark_accept_large_page_budgets() -> Result<()> {
         mode: "collection".into(),
         journal_id: None,
     };
-    assert!(worker
-        .options()
-        .err()
-        .unwrap()
-        .to_string()
-        .contains("page-record budget"));
+    assert!(
+        worker
+            .options()
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("page-record budget")
+    );
     for pages in [10_000, 10_001, 5_000_000, usize::MAX] {
         worker.pages = pages;
         let opts = worker.options()?;

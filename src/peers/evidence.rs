@@ -1,13 +1,13 @@
 //! An ordered sequence of labels or hreflang conflicts. A label can itself
 //! contain one fragment per page. Keep both dimensions out of cached findings.
 use super::{Lists, Peers};
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use rusqlite::params;
 use serde::{
-    ser::{Error as _, SerializeSeq},
     Serialize, Serializer,
+    ser::{Error as _, SerializeSeq},
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{cell::RefCell, fmt};
 
 const INLINE: usize = 8192;

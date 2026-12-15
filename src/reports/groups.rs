@@ -1,8 +1,8 @@
 //! Private on-disk groups for text, terminal and MCP. The rank index only
 //! contains keys. Read the representative and its samples after selection.
 use super::*;
-use crate::resource::{scratch, MemoryBudget};
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::resource::{MemoryBudget, scratch};
+use rusqlite::{Connection, OptionalExtension, params};
 
 #[derive(Default)]
 struct Window<'a> {
@@ -175,16 +175,15 @@ impl Groups {
             .filter(|p| !p.is_empty())
         {
             self.sample(group, None, page, true)?;
-        } else if let Some(details) = row["details"].as_object() {
-            if self
+        } else if let Some(details) = row["details"].as_object()
+            && self
                 .db
                 .prepare_cached("SELECT total=0 FROM reps WHERE id=?")?
                 .query_row([group], |r| r.get::<_, bool>(0))?
-            {
-                for (field, val) in details {
-                    if field != "pageUrl" && field != "url" {
-                        self.sample(group, Some(field), &display(val), false)?;
-                    }
+        {
+            for (field, val) in details {
+                if field != "pageUrl" && field != "url" {
+                    self.sample(group, Some(field), &display(val), false)?;
                 }
             }
         }

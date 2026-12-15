@@ -50,7 +50,9 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         )
     } else if n < 300 {
         d["impact"] = json!("Thin content may struggle to rank for competitive queries");
-        d["recommendation"]=json!("Add more comprehensive content covering the topic thoroughly. Aim for 500+ words for standard pages, 1000+ for in-depth articles.");
+        d["recommendation"] = json!(
+            "Add more comprehensive content covering the topic thoroughly. Aim for 500+ words for standard pages, 1000+ for in-depth articles."
+        );
         warn(
             "content-word-count",
             format!("Thin content detected: {n} words (300+ recommended)"),
@@ -97,12 +99,12 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         .map(|(level, s)| json!({"level":level,"text":short(s,50)}))
         .collect();
     let mut issues = vec![];
-    if let Some((level, _)) = headings.first() {
-        if *level != 1 {
-            issues.push(format!(
-                "Document should start with an <h1>, but starts with <h{level}>"
-            ))
-        }
+    if let Some((level, _)) = headings.first()
+        && *level != 1
+    {
+        issues.push(format!(
+            "Document should start with an <h1>, but starts with <h{level}>"
+        ))
     }
     for pair in headings.windows(2) {
         let (a, b) = (pair[0].0, pair[1].0);
@@ -346,7 +348,9 @@ fn reading(ctx: &Context, main: &str, english: bool) -> Value {
         )
     } else if score < 50. {
         d["impact"] = json!("Complex content may alienate general audiences and reduce engagement");
-        d["recommendation"]=json!("Simplify language by: using shorter sentences, replacing jargon with common words, breaking long paragraphs into smaller chunks, and using bullet points for lists.");
+        d["recommendation"] = json!(
+            "Simplify language by: using shorter sentences, replacing jargon with common words, breaking long paragraphs into smaller chunks, and using bullet points for lists."
+        );
         d["note"] = json!("Technical content for expert audiences may legitimately score lower.");
         warn(
             "content-reading-level",
@@ -356,7 +360,9 @@ fn reading(ctx: &Context, main: &str, english: bool) -> Value {
     } else {
         d["impact"] =
             json!("Overly simple content may appear thin or lack substance for competitive topics");
-        d["recommendation"]=json!("Consider adding more depth and detail. Use varied sentence structures and include relevant technical terms where appropriate.");
+        d["recommendation"] = json!(
+            "Consider adding more depth and detail. Use varied sentence structures and include relevant technical terms where appropriate."
+        );
         warn(
             "content-reading-level",
             format!("Content may be too simplistic: {rounded} ({label})"),
@@ -430,12 +436,18 @@ fn keywords(main: &str, english: bool) -> Value {
     };
     over.sort_by(sort);
     severe.sort_by(sort);
-    let note=format!("\"{topic}\" is treated as this page's primary topic and allowed up to 8% density before being flagged.");
+    let note = format!(
+        "\"{topic}\" is treated as this page's primary topic and allowed up to 8% density before being flagged."
+    );
     let mut d = json!({"totalWords":total,"contentWords":n,"topicTerm":topic,"topicTermCount":topic_count,"thresholds":{"warnDensity":4,"severeDensity":10,"topicTermAllowance":8,"minOccurrences":5},"overusedWords":over.iter().take(10).collect::<Vec<_>>(),"severelyOverusedWords":severe,"note":note});
     if let Some(worst) = severe.first() {
         d["topOffenders"] = json!(severe.iter().take(3).collect::<Vec<_>>());
-        d["impact"]=json!("Density above 10% is high enough that the repetition is likely noticeable to readers. Verify it reads naturally before acting.");
-        d["recommendation"]=json!("Read the affected passages aloud. If the repetition sounds forced, vary the wording with synonyms and related terms. If it reads naturally, no change is needed.");
+        d["impact"] = json!(
+            "Density above 10% is high enough that the repetition is likely noticeable to readers. Verify it reads naturally before acting."
+        );
+        d["recommendation"] = json!(
+            "Read the affected passages aloud. If the repetition sounds forced, vary the wording with synonyms and related terms. If it reads naturally, no change is needed."
+        );
         warn(
             "content-keyword-stuffing",
             format!(
@@ -448,8 +460,12 @@ fn keywords(main: &str, english: bool) -> Value {
         )
     } else if over.len() >= 3 {
         d["topOffenders"] = json!(over.iter().take(3).collect::<Vec<_>>());
-        d["impact"]=json!("Several terms repeat more than usual. This is often legitimate for a focused page, so treat it as a prompt to review rather than a defect.");
-        d["recommendation"]=json!("Check whether the flagged terms read naturally in context. Vary the wording only where the repetition feels mechanical.");
+        d["impact"] = json!(
+            "Several terms repeat more than usual. This is often legitimate for a focused page, so treat it as a prompt to review rather than a defect."
+        );
+        d["recommendation"] = json!(
+            "Check whether the flagged terms read naturally in context. Vary the wording only where the repetition feels mechanical."
+        );
         warn(
             "content-keyword-stuffing",
             format!("{} terms exceed 4% density", over.len()),
@@ -470,7 +486,12 @@ fn article_links(ctx: &Context, words: usize) -> Value {
     let mut internal = 0;
     let mut external = 0;
     for e in ctx.select("body a[href]") {
-        if inside(e,"script,style,noscript,nav,footer,header,aside,[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar"){continue}
+        if inside(
+            e,
+            "script,style,noscript,nav,footer,header,aside,[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar",
+        ) {
+            continue;
+        }
         if let Some(u) = ctx.resolve(e.value().attr("href").unwrap_or("")) {
             if !["http", "https"].contains(&u.scheme()) {
                 continue;
@@ -497,7 +518,9 @@ fn article_links(ctx: &Context, words: usize) -> Value {
         let suggested = (words as f64 * 0.5 / 100.).ceil() as usize;
         d["impact"] =
             json!("Sparse linking misses opportunities for internal SEO and external citations");
-        d["recommendation"]=json!(format!("Add more relevant links. For {words} words, aim for at least {suggested} links. Include internal links to related content and external links to authoritative sources."));
+        d["recommendation"] = json!(format!(
+            "Add more relevant links. For {words} words, aim for at least {suggested} links. Include internal links to related content and external links to authoritative sources."
+        ));
         warn(
             "content-article-links",
             format!("Link density too low: {rounded} links per 100 words (minimum 0.5)"),
@@ -505,7 +528,9 @@ fn article_links(ctx: &Context, words: usize) -> Value {
         )
     } else if ratio > 5. {
         d["impact"] = json!("Excessive linking can appear spammy and dilute page authority");
-        d["recommendation"]=json!("Remove less relevant links. Focus on quality over quantity - each link should provide clear value to users.");
+        d["recommendation"] = json!(
+            "Remove less relevant links. Focus on quality over quantity - each link should provide clear value to users."
+        );
         warn(
             "content-article-links",
             format!("Link density too high: {rounded} links per 100 words (maximum 5)"),
@@ -541,8 +566,12 @@ fn ratio(ctx: &Context) -> Value {
     let mut d = json!({"textLength":text,"htmlLength":html,"ratio":rounded,"thresholds":{"good":25,"low":10}});
     let message = format!("{rounded}% ({text} text / {html} HTML UTF-16 code units)");
     if ratio < 10. {
-        d["impact"]=json!("Extremely low text ratio suggests too much code and too little content for search engines to index");
-        d["recommendation"]=json!("Reduce unnecessary markup, inline styles, and scripts. Add more meaningful text content.");
+        d["impact"] = json!(
+            "Extremely low text ratio suggests too much code and too little content for search engines to index"
+        );
+        d["recommendation"] = json!(
+            "Reduce unnecessary markup, inline styles, and scripts. Add more meaningful text content."
+        );
         fail(
             "content-text-html-ratio",
             format!("Very low text-to-HTML ratio: {message}"),
@@ -655,8 +684,12 @@ fn broken_html(ctx: &Context) -> Value {
     let n = issues.len();
     let mut d = json!({"issueCount":n,"criticalCount":critical,"minorCount":n-critical,"issues":issues.iter().take(15).collect::<Vec<_>>(),"categories":categories});
     if n >= 4 {
-        d["impact"]=json!("Malformed HTML can cause rendering issues, accessibility problems, and may confuse search engine parsers");
-        d["recommendation"]=json!("Use an HTML validator to identify and fix structural issues. Prioritize duplicate IDs and nesting errors.");
+        d["impact"] = json!(
+            "Malformed HTML can cause rendering issues, accessibility problems, and may confuse search engine parsers"
+        );
+        d["recommendation"] = json!(
+            "Use an HTML validator to identify and fix structural issues. Prioritize duplicate IDs and nesting errors."
+        );
         fail(
             "content-broken-html",
             format!("Significant HTML structure issues: {n} problems found"),
@@ -665,7 +698,9 @@ fn broken_html(ctx: &Context) -> Value {
     } else if n > 0 {
         d["impact"] =
             json!("Minor HTML issues may affect accessibility or cause subtle rendering problems");
-        d["recommendation"]=json!("Fix the markup errors listed. A browser often repairs broken HTML silently; a crawler reading the raw source may not.");
+        d["recommendation"] = json!(
+            "Fix the markup errors listed. A browser often repairs broken HTML silently; a crawler reading the raw source may not."
+        );
         warn(
             "content-broken-html",
             format!(
@@ -819,10 +854,10 @@ fn visible_chunks(ctx: &Context) -> Vec<String> {
             continue;
         }
         for child in parent.children() {
-            if let Some(t) = child.value().as_text() {
-                if !t.trim().is_empty() {
-                    chunks.push(t.to_string())
-                }
+            if let Some(t) = child.value().as_text()
+                && !t.trim().is_empty()
+            {
+                chunks.push(t.to_string())
             }
         }
     }
@@ -887,9 +922,9 @@ fn shipped_text(ctx: &Context) -> Vec<Value> {
     out.push(if !templates.is_empty(){fail("content-placeholder-text",format!("Visible text contains unrendered template syntax: {}",templates.join("; ")),json!({"templates":templates,"notes":notes,"recommendation":"Render the template before the page is served. A visitor should not see {{ }}, {% %}, or [object Object]."}))}else if !notes.is_empty(){warn("content-placeholder-text",format!("Visible text contains author notes: {}",notes.join("; ")),json!({"templates":templates,"notes":notes,"recommendation":"Remove TODO and FIXME notes from published copy."}))}else{pass("content-placeholder-text","No template leftovers or author notes in visible text",json!({"templates":[],"notes":[]}))});
     let measured_at = ctx
         .now
-        .and_then(chrono::DateTime::from_timestamp_millis)
-        .unwrap_or_else(chrono::Utc::now);
-    let year = chrono::Datelike::year(&measured_at);
+        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+        .unwrap_or_else(jiff::Timestamp::now);
+    let year = i32::from(jiff::tz::Offset::UTC.to_datetime(measured_at).year());
     let footer = ctx
         .select("footer,[role=contentinfo]")
         .iter()
@@ -920,7 +955,14 @@ fn shipped_text(ctx: &Context) -> Vec<Value> {
         if !hidden.is_match(e.value().attr("style").unwrap_or("")) {
             continue;
         }
-        if ["script","style","noscript","svg","template","nav"].contains(&e.value().name())||inside(e,"script,style,noscript,svg,template,nav,[role=navigation],[role=dialog],[role=menu]"){continue}
+        if ["script", "style", "noscript", "svg", "template", "nav"].contains(&e.value().name())
+            || inside(
+                e,
+                "script,style,noscript,svg,template,nav,[role=navigation],[role=dialog],[role=menu]",
+            )
+        {
+            continue;
+        }
         if e.ancestors()
             .filter_map(ElementRef::wrap)
             .any(|p| hidden.is_match(p.value().attr("style").unwrap_or("")))
@@ -953,10 +995,10 @@ fn dates(ctx: &Context) -> Value {
         .find_map(|i| i.data["datePublished"].as_str().and_then(year_of));
     let mut time = vec![];
     for e in ctx.select("time[datetime]") {
-        if let Some(y) = e.value().attr("datetime").and_then(year_of) {
-            if !time.contains(&y) {
-                time.push(y)
-            }
+        if let Some(y) = e.value().attr("datetime").and_then(year_of)
+            && !time.contains(&y)
+        {
+            time.push(y)
         }
     }
     let url_year = re(r"/(20\d{2})(?:/|$)")
@@ -984,20 +1026,21 @@ fn dates(ctx: &Context) -> Value {
                 "schema datePublished {p} is not among visible time years {joined}"
             ))
         }
-        if let Some(u) = url_year {
-            if p != u {
-                conflicts.push(format!(
-                    "schema datePublished {p} disagrees with URL year {u}"
-                ))
-            }
-        }
-    }
-    if let Some(u) = url_year {
-        if !time.is_empty() && !time.contains(&u) {
+        if let Some(u) = url_year
+            && p != u
+        {
             conflicts.push(format!(
-                "URL year {u} is not among visible time years {joined}"
+                "schema datePublished {p} disagrees with URL year {u}"
             ))
         }
+    }
+    if let Some(u) = url_year
+        && !time.is_empty()
+        && !time.contains(&u)
+    {
+        conflicts.push(format!(
+            "URL year {u} is not among visible time years {joined}"
+        ))
     }
     if conflicts.is_empty() {
         pass(
@@ -1050,8 +1093,12 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
         if urls.count != 0 {
             d["duplicateUrls"] = urls.evidence();
             d["duplicateCount"] = json!(urls.count);
-            d["impact"]=json!("Pages that share a description show the same summary in search results, so a searcher cannot tell them apart.");
-            d["recommendation"]=json!("Create unique, descriptive meta descriptions for each page that accurately summarize the specific content");
+            d["impact"] = json!(
+                "Pages that share a description show the same summary in search results, so a searcher cannot tell them apart."
+            );
+            d["recommendation"] = json!(
+                "Create unique, descriptive meta descriptions for each page that accurately summarize the specific content"
+            );
             out.push(warn(
                 "content-duplicate-description",
                 format!(
@@ -1082,7 +1129,22 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
         }
     }
     if ctx.peer_count() == 0 {
-        for(id,msg)in [("content-duplicate-exact","Duplicate content detection needs other pages to compare against - run with --crawl"),("content-duplicate-near","Near-duplicate detection needs other pages to compare against - run with --crawl"),("content-duplicate-h1","Cross-page H1 comparison needs the crawl page inventory - run with --crawl to build it")]{out.push(not_measured(id,msg,Value::Null,"needs-crawl"));}
+        for (id, msg) in [
+            (
+                "content-duplicate-exact",
+                "Duplicate content detection needs other pages to compare against - run with --crawl",
+            ),
+            (
+                "content-duplicate-near",
+                "Near-duplicate detection needs other pages to compare against - run with --crawl",
+            ),
+            (
+                "content-duplicate-h1",
+                "Cross-page H1 comparison needs the crawl page inventory - run with --crawl to build it",
+            ),
+        ] {
+            out.push(not_measured(id, msg, Value::Null, "needs-crawl"));
+        }
     } else {
         let nfc = ComposingNormalizerBorrowed::new_nfc();
         let body = ctx.body_text();
@@ -1110,8 +1172,12 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
                 d["duplicateOf"] = json!(urls.urls[0]);
                 d["duplicateCount"] = json!(urls.count);
                 d["duplicateUrls"] = urls.evidence();
-                d["impact"] = json!("Multiple URLs carry identical collected text. Review whether they should be consolidated.");
-                d["recommendation"] = json!("Where duplicates are unintentional, select a preferred URL and align relevant canonical or redirect signals.");
+                d["impact"] = json!(
+                    "Multiple URLs carry identical collected text. Review whether they should be consolidated."
+                );
+                d["recommendation"] = json!(
+                    "Where duplicates are unintentional, select a preferred URL and align relevant canonical or redirect signals."
+                );
                 out.push(fail(
                     "content-duplicate-exact",
                     format!(
@@ -1141,7 +1207,9 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             if urls.count != 0 {
                 d["duplicateCount"] = json!(urls.count);
                 d["duplicateUrls"] = urls.evidence();
-                d["impact"]=json!("Identical H1s across pages suggest templated or duplicated content and blur the topical difference between URLs.");
+                d["impact"] = json!(
+                    "Identical H1s across pages suggest templated or duplicated content and blur the topical difference between URLs."
+                );
                 d["recommendation"] =
                     json!("Give each page a unique H1 that reflects its specific topic.");
                 out.push(warn(
@@ -1304,7 +1372,14 @@ fn near(ctx: &Context) -> Value {
                 .chars()
                 .rev()
                 .collect::<String>();
-            return not_measured(id,format!("Too many similar pages to compare ({grouped} candidate pairs); run a smaller crawl or narrow it with include/exclude"),json!({"url":ctx.url}),"could-not-verify");
+            return not_measured(
+                id,
+                format!(
+                    "Too many similar pages to compare ({grouped} candidate pairs); run a smaller crawl or narrow it with include/exclude"
+                ),
+                json!({"url":ctx.url}),
+                "could-not-verify",
+            );
         }
     };
     let list = matches.first;
@@ -1312,8 +1387,12 @@ fn near(ctx: &Context) -> Value {
     let mut details = json!({"url":ctx.url,"highestSimilarity":highest.map(|p|(p.similarity*100.).round()/100.).unwrap_or(0.),"mostSimilarUrl":highest.map(|p|p.url.clone()),"similarUrls":list.iter().map(|p| &p.url).collect::<Vec<_>>(),"similarCount":matches.count,"thresholds":{"duplicate":fail_above,"similar":warn_above}});
     if let Some(highest) = highest {
         if highest.similarity > fail_above {
-            details["impact"]=json!("Near-duplicate pages compete for the same queries, and a search engine may rank a different one than you intend");
-            details["recommendation"]=json!("Consolidate similar pages, differentiate their content significantly, or use canonical tags to indicate the preferred version.");
+            details["impact"] = json!(
+                "Near-duplicate pages compete for the same queries, and a search engine may rank a different one than you intend"
+            );
+            details["recommendation"] = json!(
+                "Consolidate similar pages, differentiate their content significantly, or use canonical tags to indicate the preferred version."
+            );
             fail(
                 id,
                 format!(
@@ -1326,7 +1405,9 @@ fn near(ctx: &Context) -> Value {
         } else {
             details["impact"] =
                 json!("Highly similar content may compete with itself in search rankings");
-            details["recommendation"]=json!("Review both pages and differentiate their content, titles, and meta descriptions to target different search intents.");
+            details["recommendation"] = json!(
+                "Review both pages and differentiate their content, titles, and meta descriptions to target different search intents."
+            );
             warn(
                 id,
                 format!(
@@ -1603,11 +1684,13 @@ mod unicode_tests {
         assert_eq!(details["totalWords"], 300);
         assert_eq!(details["topicTerm"], "café");
         assert_eq!(details["topicTermCount"], 150);
-        assert!(details["severelyOverusedWords"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|word| word["word"] == "می‌روم" && word["count"] == 75));
+        assert!(
+            details["severelyOverusedWords"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|word| word["word"] == "می‌روم" && word["count"] == 75)
+        );
     }
 
     #[test]

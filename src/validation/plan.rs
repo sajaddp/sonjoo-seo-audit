@@ -1,8 +1,8 @@
 //! Select the evidence-bearing pages and the smallest audit scope that can reproduce a finding.
 use crate::{config, context::validate_url, engine, engine::AuditOptions};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 const MAX_EXPLICIT_URLS: usize = 1_000;
@@ -42,7 +42,9 @@ impl Plan {
         let coverage_note = if self.baseline_comparable {
             self.coverage_note
         } else {
-            Some("The original measurement settings or engine could not be fully reproduced. The result will be inconclusive.")
+            Some(
+                "The original measurement settings or engine could not be fully reproduced. The result will be inconclusive.",
+            )
         };
         if let Some(note) = coverage_note {
             preview["coverageNote"] = json!(note);
@@ -250,7 +252,9 @@ pub(super) fn build_indexed(
         bail!("This rule is unavailable for validation in this version of Sonjoo.");
     }
     if baseline["coverage"]["detail"] == "aggregated" {
-        bail!("This report only retains summary findings. Run a fresh audit to collect per-URL evidence before validation.");
+        bail!(
+            "This report only retains summary findings. Run a fresh audit to collect per-URL evidence before validation."
+        );
     }
     let entry = baseline["url"]
         .as_str()
@@ -309,9 +313,13 @@ pub(super) fn build_indexed(
         .query_row("SELECT count(*) FROM targets", [], |r| r.get(0))?;
     if target_count == 0 {
         if rule_id.is_none() {
-            bail!("This URL has no scored warning or failure to recheck. Choose an advisory rule to validate its observation.");
+            bail!(
+                "This URL has no scored warning or failure to recheck. Choose an advisory rule to validate its observation."
+            );
         }
-        bail!("This selection has no measured warning or failure with an exact URL in the original audit.");
+        bail!(
+            "This selection has no measured warning or failure with an exact URL in the original audit."
+        );
     }
     if !options.crawl
         && index.0.query_row(
@@ -335,7 +343,9 @@ pub(super) fn build_indexed(
         Scope::AffectedUrls
     };
     if scope == Scope::AffectedUrls && exceeds_explicit_limit {
-        bail!("Choose a URL to validate. This report has more affected URLs than one URL-list audit can check.");
+        bail!(
+            "Choose a URL to validate. This report has more affected URLs than one URL-list audit can check."
+        );
     }
     if scope == Scope::AffectedUrls {
         affected_ids.extend(passing);

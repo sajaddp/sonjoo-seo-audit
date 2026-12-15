@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -267,15 +267,14 @@ impl SpooledAudit {
     }
 
     pub(crate) fn published(&self) -> Result<()> {
-        if let Some(work) = &self.checkpoint {
-            if let Some(job) = work
+        if let Some(work) = &self.checkpoint
+            && let Some(job) = work
                 .lock()
                 .map_err(|_| anyhow!("Audit checkpoint lock failed"))?
                 .take()
-            {
-                job.discard_work()
-                    .context("Report saved but audit checkpoint cleanup failed")?;
-            }
+        {
+            job.discard_work()
+                .context("Report saved but audit checkpoint cleanup failed")?;
         }
         Ok(())
     }
@@ -321,10 +320,10 @@ impl SpooledAudit {
         if let Some(index) = &self.inventory {
             header["extras"]["crawlIndex"] = serde_json::to_value(index)?;
         }
-        if let Some(scores) = &self.scores {
-            if header["extras"].get("linkScores").is_some() {
-                header["extras"]["linkScores"] = serde_json::to_value(scores)?;
-            }
+        if let Some(scores) = &self.scores
+            && header["extras"].get("linkScores").is_some()
+        {
+            header["extras"]["linkScores"] = serde_json::to_value(scores)?;
         }
         if self.staged_gate {
             header["gate"] =
@@ -346,13 +345,13 @@ impl SpooledAudit {
         row: &mut Value,
         admission: &mut crate::resource::OwnedDocument,
     ) -> Result<()> {
-        if let Some(peers) = &self.peers {
-            if crate::peers::has_list(&row["details"]) {
-                let finding = crate::peers::Finding(row, crate::peers::Lists::Live(peers));
-                serde_json::to_writer(admission, &finding)?;
-                *row = serde_json::to_value(&finding)?;
-                return Ok(());
-            }
+        if let Some(peers) = &self.peers
+            && crate::peers::has_list(&row["details"])
+        {
+            let finding = crate::peers::Finding(row, crate::peers::Lists::Live(peers));
+            serde_json::to_writer(admission, &finding)?;
+            *row = serde_json::to_value(&finding)?;
+            return Ok(());
         }
         serde_json::to_writer(admission, row)?;
         Ok(())

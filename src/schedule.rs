@@ -5,10 +5,10 @@ use crate::{
     profiles::{self, Profile},
     storage::{self, Store},
 };
-use anyhow::{bail, ensure, Context, Result};
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use anyhow::{Context, Result, bail, ensure};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::fs::{File, OpenOptions, TryLockError};
 
 const GRACE_SECONDS: i64 = 5 * 60;
@@ -192,7 +192,7 @@ pub(crate) struct Claimed {
 }
 
 pub(crate) fn now() -> i64 {
-    chrono::Utc::now().timestamp()
+    jiff::Timestamp::now().as_second()
 }
 
 /// Coordinate dashboard audits across every process using this store. The OS
@@ -830,8 +830,9 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
 }
 
 fn date(seconds: Option<i64>) -> Option<String> {
-    chrono::DateTime::from_timestamp(seconds?, 0)
-        .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+    jiff::Timestamp::from_second(seconds?)
+        .ok()
+        .map(|time| time.to_string())
 }
 
 #[cfg(test)]
@@ -1425,9 +1426,11 @@ mod tests {
                 .unwrap(),
             73
         );
-        assert!(stored
-            .query_row("PRAGMA foreign_keys", [], |row| row.get::<_, bool>(0))
-            .unwrap());
+        assert!(
+            stored
+                .query_row("PRAGMA foreign_keys", [], |row| row.get::<_, bool>(0))
+                .unwrap()
+        );
         let next = claim_due(store, START + DAY).unwrap().unwrap();
         assert_eq!(next.options.url, "https://example.com/");
         assert_eq!(next.options.max_pages, 12);

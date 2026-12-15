@@ -1,12 +1,12 @@
 //! The crawl index is staged in output order. No cursor borrows a page DOM.
 use crate::reports::url_detail::{Inventory, Request, Section};
-use anyhow::{anyhow, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use anyhow::{Result, anyhow};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{
-    ser::{Error as _, SerializeMap, SerializeSeq},
     Serialize, Serializer,
+    ser::{Error as _, SerializeMap, SerializeSeq},
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::Mutex;
 
 pub(crate) struct Staged {
@@ -133,17 +133,16 @@ impl Staged {
             return Ok(result);
         };
         result.record_url(&row, request);
-        if request.section == Section::Overview {
-            if let Some(detail) = db
+        if request.section == Section::Overview
+            && let Some(detail) = db
                 .query_row(
                     "SELECT data FROM details WHERE url=?1",
                     [request.url],
                     |r| r.get::<_, String>(0),
                 )
                 .optional()?
-            {
-                result.evidence = serde_json::from_str(&detail)?;
-            }
+        {
+            result.evidence = serde_json::from_str(&detail)?;
         }
         read_links(&db, "", request, &mut result)?;
         Ok(result)

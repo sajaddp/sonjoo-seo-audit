@@ -1,7 +1,7 @@
 mod network_support;
 use network_support::{Response, Server};
 use sonjoo::{
-    context::{parse_retry_after, Fetcher, RequestOptions, StatusCache, TransportOptions},
+    context::{Fetcher, RequestOptions, StatusCache, TransportOptions, parse_retry_after},
     crawler::{self, CrawlOptions, RobotsMatcher},
     sitemap,
     url_filter::UrlFilterOptions,
@@ -10,8 +10,8 @@ use std::{
     collections::HashMap,
     io::Write,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -500,17 +500,30 @@ fn normalize_oracle(value: &serde_json::Value, server: &Server) -> serde_json::V
     .unwrap()
 }
 fn request_sequence(server: &Server) -> serde_json::Value {
-    serde_json::json!(server
-        .requests
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(r, _)| format!("{} {}", r.method, r.path))
-        .collect::<Vec<_>>())
+    serde_json::json!(
+        server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(r, _)| format!("{} {}", r.method, r.path))
+            .collect::<Vec<_>>()
+    )
 }
 #[test]
 fn retry_after_parses_seconds_dates_and_invalid_values() {
     assert_eq!(parse_retry_after(Some("1.5"), 0), Some(1500));
+    for date in [
+        "Sunday, 06-Nov-94 08:49:37 GMT",
+        "Sun Nov  6 08:49:37 1994",
+        "1994-11-06T09:49:37+01:00",
+    ] {
+        assert_eq!(
+            parse_retry_after(Some(date), 784111776000),
+            Some(1000),
+            "{date}"
+        );
+    }
     assert_eq!(
         parse_retry_after(Some("Wed, 21 Oct 2015 07:28:00 GMT"), 1445412479000),
         Some(1000)
@@ -747,12 +760,14 @@ fn long_paused_host_does_not_hold_global_slot_and_cancel_is_responsive() {
         assert!(start.elapsed() < Duration::from_secs(1));
         cancel.store(true, Ordering::Relaxed);
         let start = Instant::now();
-        assert!(worker
-            .join()
-            .unwrap()
-            .unwrap_err()
-            .to_string()
-            .contains("aborted"));
+        assert!(
+            worker
+                .join()
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+                .contains("aborted")
+        );
         assert!(start.elapsed() < Duration::from_millis(250));
     });
 }
@@ -813,9 +828,10 @@ fn browser_private_origins_and_strict_mode_block_before_request() {
     let site = Server::new(|_| Response::html("site"));
     let sentinel = Server::new(|_| Response::html("sentinel"));
     let f = fetcher(&site);
-    assert!(f
-        .fetch_browser(&sentinel.url("/private"), "GET", &[])
-        .is_err());
+    assert!(
+        f.fetch_browser(&sentinel.url("/private"), "GET", &[])
+            .is_err()
+    );
     let alias = sentinel.url("/alias").replace("127.0.0.1", "localhost");
     assert!(f.fetch_browser(&alias, "GET", &[]).is_err());
     assert_eq!(sentinel.requests.lock().unwrap().len(), 0);
@@ -826,9 +842,11 @@ fn browser_private_origins_and_strict_mode_block_before_request() {
         200
     );
     let strict = f.clone().with_network_mode("strict", vec![]);
-    assert!(strict
-        .fetch_browser(&site.url("/blocked"), "GET", &[])
-        .is_err());
+    assert!(
+        strict
+            .fetch_browser(&site.url("/blocked"), "GET", &[])
+            .is_err()
+    );
     assert_eq!(site.count("/blocked"), 0);
     let allowed = Url::parse(&sentinel.base).unwrap().authority().to_owned();
     assert_eq!(
@@ -882,7 +900,10 @@ fn browser_post_body_stays_guarded_and_unmodified() {
 }
 #[test]
 fn robots_product_token_longest_path_and_delay_match_reference() {
-    let robots=RobotsMatcher::new("User-agent: *\nDisallow: /\nUser-agent: Sonjoo\nDisallow: /private\nAllow: /private/open$\nCrawl-delay: 0.25\nUser-agent: bot\nDisallow: /wrong\n","SonjooBot/3.0 (+https://example.com)");
+    let robots = RobotsMatcher::new(
+        "User-agent: *\nDisallow: /\nUser-agent: Sonjoo\nDisallow: /private\nAllow: /private/open$\nCrawl-delay: 0.25\nUser-agent: bot\nDisallow: /wrong\n",
+        "SonjooBot/3.0 (+https://example.com)",
+    );
     assert!(robots.is_allowed("https://example.com/"));
     assert!(!robots.is_allowed("https://example.com/private"));
     assert!(robots.is_allowed("https://example.com/private/open"));
@@ -895,8 +916,12 @@ fn robots_product_token_longest_path_and_delay_match_reference() {
 }
 #[test]
 fn crawl_normalizes_filters_nofollow_and_canonical_discovery() {
-    let site = Server::new(|r| {
-        match r.path.as_str(){"/robots.txt"=>Response::new(200,"User-agent: *\nDisallow: /blocked\n"),"/"=>Response::html("<link rel='canonical' href='/canonical'><a href='/a?z=2&utm_source=x&a=1'>A</a><a href='/blocked'>No</a><a href='/nofollow' rel='nofollow'>No</a><a href='/excluded/x'>No</a><a href='/file.pdf'>PDF</a>"),_=>Response::html("leaf")}
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked\n"),
+        "/" => Response::html(
+            "<link rel='canonical' href='/canonical'><a href='/a?z=2&utm_source=x&a=1'>A</a><a href='/blocked'>No</a><a href='/nofollow' rel='nofollow'>No</a><a href='/excluded/x'>No</a><a href='/file.pdf'>PDF</a>",
+        ),
+        _ => Response::html("leaf"),
     });
     let outcome = crawl(
         &site,
@@ -981,19 +1006,17 @@ fn canonical_checks_use_observed_http_evidence_without_an_html_body() {
     use serde_json::json;
     use sonjoo::{
         config,
-        engine::{audit_configured, AuditOptions},
+        engine::{AuditOptions, audit_configured},
     };
 
     for (robots_status, expected_status) in [(404, "pass"), (503, "not-measured")] {
-        let site = Server::new(move |request| {
-            match request.path.as_str() {
+        let site = Server::new(move |request| match request.path.as_str() {
             "/" => Response::html(
                 "<title>Entry</title><link rel='canonical' href='/target'><a href='/target'>Target</a>",
             ),
             "/target" => Response::html("").header("X-Robots-Tag", "noindex"),
             "/robots.txt" => Response::new(robots_status, ""),
             _ => Response::new(404, ""),
-        }
         });
         let entry = site.url("/");
         let target = site.url("/target");
@@ -1243,26 +1266,32 @@ fn list_audits_measure_only_successful_html_and_keep_excluded_urls_in_the_invent
     assert_eq!(row("/redirect")["status"], 302);
     assert_eq!(row("/redirect")["finalUrl"], site.url("/file"));
     assert_eq!(row("/redirect")["finalStatus"], 200);
-    assert!(row("/redirect")["error"]
-        .as_str()
-        .unwrap()
-        .contains("text/plain"));
+    assert!(
+        row("/redirect")["error"]
+            .as_str()
+            .unwrap()
+            .contains("text/plain")
+    );
     assert_eq!(inventory["links"].as_array().unwrap().len(), 1);
     assert_eq!(inventory["links"][0]["sourceUrl"], site.url("/guide"));
     assert_eq!(inventory["links"][0]["targetUrl"], site.url("/missing"));
-    assert!(!report["categoryResults"][0]["results"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|rule| rule["details"]["pageUrl"] == site.url("/missing")));
+    assert!(
+        !report["categoryResults"][0]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|rule| rule["details"]["pageUrl"] == site.url("/missing"))
+    );
 
     let error = audit(vec![site.url("/missing"), site.url("/file")]).unwrap_err();
     let error = sonjoo::errors::classify_message(&error.to_string());
     assert_eq!(error["code"], "no-eligible-pages");
-    assert!(error["hint"]
-        .as_str()
-        .unwrap()
-        .contains("reachable HTML page"));
+    assert!(
+        error["hint"]
+            .as_str()
+            .unwrap()
+            .contains("reachable HTML page")
+    );
 }
 
 #[test]
@@ -1489,29 +1518,58 @@ fn sitemap_validation_keeps_verified_children_and_does_not_expand_the_default_cr
             let origin = format!("http://{}", r.headers["host"]);
             let ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
             match r.path.as_str() {
-                "/" | "/listed" => Response::html("<title>Healthy fixture</title><p>Useful information</p>"),
-                "/robots.txt" => Response::new(200, format!(
-                    "User-agent: *\nDisallow: /denied.xml\nSitemap: /index.xml # relative\nSitemap: {origin}/index.xml\n"
-                )),
+                "/" | "/listed" => {
+                    Response::html("<title>Healthy fixture</title><p>Useful information</p>")
+                }
+                "/robots.txt" => Response::new(
+                    200,
+                    format!(
+                        "User-agent: *\nDisallow: /denied.xml\nSitemap: /index.xml # relative\nSitemap: {origin}/index.xml\n"
+                    ),
+                ),
                 "/index.xml" => Response::new(301, "").header("Location", "/first-hop.xml"),
-                "/first-hop.xml" => Response::new(302, "").header("Location", "/index-terminal.xml"),
-                "/index-terminal.xml" => Response::new(200, format!(
-                    "<sitemapindex xmlns='{ns}'>{}</sitemapindex>",
-                    ["/index.xml", "/loop.xml", "/via-redirect.xml", "/healthy.xml", "/bad.xml", "/denied.xml", "/offline.xml", "/partial.xml"]
-                        .iter().map(|path| format!("<sitemap><loc>{origin}{path}</loc></sitemap>")).collect::<String>()
-                )),
+                "/first-hop.xml" => {
+                    Response::new(302, "").header("Location", "/index-terminal.xml")
+                }
+                "/index-terminal.xml" => Response::new(
+                    200,
+                    format!(
+                        "<sitemapindex xmlns='{ns}'>{}</sitemapindex>",
+                        [
+                            "/index.xml",
+                            "/loop.xml",
+                            "/via-redirect.xml",
+                            "/healthy.xml",
+                            "/bad.xml",
+                            "/denied.xml",
+                            "/offline.xml",
+                            "/partial.xml"
+                        ]
+                        .iter()
+                        .map(|path| format!("<sitemap><loc>{origin}{path}</loc></sitemap>"))
+                        .collect::<String>()
+                    ),
+                ),
                 "/loop.xml" => Response::new(301, "").header("Location", "/first-hop.xml"),
                 "/via-redirect.xml" => Response::new(302, "").header("Location", "/healthy.xml"),
-                "/healthy.xml" => Response::new(200, format!(
-                    "<urlset xmlns='{ns}'><url><loc>{origin}/listed</loc><lastmod>2025-01-02T03:04+00:00</lastmod></url></urlset>"
-                )),
-                "/bad.xml" => Response::new(200, format!(
-                    "<urlset xmlns='{ns}'><url><loc>{origin}/bogus</loc></url>"
-                )),
+                "/healthy.xml" => Response::new(
+                    200,
+                    format!(
+                        "<urlset xmlns='{ns}'><url><loc>{origin}/listed</loc><lastmod>2025-01-02T03:04+00:00</lastmod></url></urlset>"
+                    ),
+                ),
+                "/bad.xml" => Response::new(
+                    200,
+                    format!("<urlset xmlns='{ns}'><url><loc>{origin}/bogus</loc></url>"),
+                ),
                 "/offline.xml" => Response::new(503, ""),
-                "/partial.xml" => Response::new(206, format!(
-                    "<urlset xmlns='{ns}'><url><loc>{origin}/partial-url</loc></url></urlset>"
-                )).header("Content-Range", "bytes 0-127/256"),
+                "/partial.xml" => Response::new(
+                    206,
+                    format!(
+                        "<urlset xmlns='{ns}'><url><loc>{origin}/partial-url</loc></url></urlset>"
+                    ),
+                )
+                .header("Content-Range", "bytes 0-127/256"),
                 _ => Response::new(404, ""),
             }
         });
@@ -1526,11 +1584,13 @@ fn sitemap_validation_keeps_verified_children_and_does_not_expand_the_default_cr
         let sitemap = result.sitemap;
         assert_eq!(sitemap.urls, [site.url("/listed")]);
         assert!(!sitemap.complete);
-        assert!(sitemap
-            .issues
-            .iter()
-            .any(|issue| issue["kind"] == "invalid-declaration"
-                && issue["recoveredUrl"] == site.url("/index.xml")));
+        assert!(
+            sitemap
+                .issues
+                .iter()
+                .any(|issue| issue["kind"] == "invalid-declaration"
+                    && issue["recoveredUrl"] == site.url("/index.xml"))
+        );
         for (kind, path) in [
             ("circular-index", "/index.xml"),
             ("invalid", "/bad.xml"),
@@ -1547,12 +1607,14 @@ fn sitemap_validation_keeps_verified_children_and_does_not_expand_the_default_cr
                 sitemap.gaps
             );
         }
-        assert!(sitemap
-            .gaps
-            .iter()
-            .any(|gap| gap["kind"] == "circular-index"
-                && gap["url"] == site.url("/loop.xml")
-                && gap["redirectTarget"] == site.url("/index-terminal.xml")));
+        assert!(
+            sitemap
+                .gaps
+                .iter()
+                .any(|gap| gap["kind"] == "circular-index"
+                    && gap["url"] == site.url("/loop.xml")
+                    && gap["redirectTarget"] == site.url("/index-terminal.xml"))
+        );
         assert_eq!(site.count("/index.xml"), 1);
         assert_eq!(site.count("/first-hop.xml"), 1);
         assert_eq!(site.count("/index-terminal.xml"), 1);
@@ -1570,14 +1632,15 @@ fn sitemap_validation_keeps_verified_children_and_does_not_expand_the_default_cr
 
 #[test]
 fn fallback_sitemap_does_not_validate_a_missing_relative_declaration() {
-    let site = Server::new(|r| {
-        match r.path.as_str() {
-        "/sitemap.xml" => Response::new(200, format!(
-            "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://{}/</loc></url></urlset>",
-            r.headers["host"]
-        )),
+    let site = Server::new(|r| match r.path.as_str() {
+        "/sitemap.xml" => Response::new(
+            200,
+            format!(
+                "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://{}/</loc></url></urlset>",
+                r.headers["host"]
+            ),
+        ),
         _ => Response::new(404, ""),
-    }
     });
     let result = sitemap::fetch_sitemap(
         &fetcher(&site),
@@ -1595,14 +1658,15 @@ fn fallback_sitemap_does_not_validate_a_missing_relative_declaration() {
 
 #[test]
 fn unresolvable_sitemap_declaration_keeps_conventional_inventory_incomplete() {
-    let site = Server::new(|r| {
-        match r.path.as_str() {
-        "/sitemap.xml" => Response::new(200, format!(
-            "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://{}/</loc></url></urlset>",
-            r.headers["host"]
-        )),
+    let site = Server::new(|r| match r.path.as_str() {
+        "/sitemap.xml" => Response::new(
+            200,
+            format!(
+                "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://{}/</loc></url></urlset>",
+                r.headers["host"]
+            ),
+        ),
         _ => Response::new(404, ""),
-    }
     });
     let result = sitemap::fetch_sitemap(
         &fetcher(&site),
@@ -1716,11 +1780,13 @@ fn forbidden_fetch_ports_match_executed_reference_before_dns_policy() {
         );
     }
     let site = Server::new(|_| Response::new(302, "").header("Location", "http://127.0.0.1:25/"));
-    assert!(fetcher(&site)
-        .fetch_status(&site.url("/redirect"))
-        .unwrap_err()
-        .to_string()
-        .contains("bad port"));
+    assert!(
+        fetcher(&site)
+            .fetch_status(&site.url("/redirect"))
+            .unwrap_err()
+            .to_string()
+            .contains("bad port")
+    );
     assert_eq!(site.count("/redirect"), 2);
 }
 #[test]
@@ -1793,9 +1859,11 @@ fn crawl_snapshot_removes_cookie_secrets_and_resume_keeps_attribute_evidence() {
     let first = crawl(&site, options.clone());
     let expected = first.pages[0].cookies.clone();
     assert!(!first.snapshot.to_string().contains("do-not-persist-this"));
-    assert!(first.snapshot["pages"][0]["headers"]
-        .get("set-cookie")
-        .is_none());
+    assert!(
+        first.snapshot["pages"][0]["headers"]
+            .get("set-cookie")
+            .is_none()
+    );
     assert_eq!(
         first.snapshot["pages"][0]["cookies"],
         serde_json::json!(expected)
@@ -1955,10 +2023,12 @@ fn sitemap_url_limit_preserves_duplicates_and_reports_unread_roots() {
             .count(),
         1
     );
-    assert!(result
-        .gaps
-        .iter()
-        .any(|g| g["kind"] == "unread" && g["url"] == site.url("/unread.xml")));
+    assert!(
+        result
+            .gaps
+            .iter()
+            .any(|g| g["kind"] == "unread" && g["url"] == site.url("/unread.xml"))
+    );
     assert_eq!(site.count("/unread.xml"), 0);
     assert!(!result.complete);
 }
@@ -2069,7 +2139,7 @@ fn private_entry_preflight_stops_after_five_reference_hops() {
 fn selected_rules_do_not_issue_disabled_network_probes() {
     use sonjoo::{
         config,
-        engine::{audit_configured, AuditOptions},
+        engine::{AuditOptions, audit_configured},
     };
     for rule in [
         "core-title-present",
@@ -2078,8 +2148,13 @@ fn selected_rules_do_not_issue_disabled_network_probes() {
         "social-og-title",
         "geo-content-structure",
     ] {
-        let server = Server::new(|request| {
-            match request.path.as_str(){"/"=>Response::html("<html><head><title>Real useful page</title><link rel='canonical' href='/canonical-target'><link rel='amphtml' href='/amp-target'><meta property='og:title' content='Useful page'><meta property='og:image' content='/og-image'></head><body><h1>Useful page</h1><p>Useful informative content for visitors and search engines.</p><a href='/document.pdf'>PDF</a><a href='https://external.invalid.example/'>External reference</a></body></html>"),"/robots.txt"=>Response::new(200,"User-agent: *\nAllow: /\n"),"/sitemap.xml"=>Response::new(404,"Not found"),_=>Response::new(500,"Unexpected disabled probe")}
+        let server = Server::new(|request| match request.path.as_str() {
+            "/" => Response::html(
+                "<html><head><title>Real useful page</title><link rel='canonical' href='/canonical-target'><link rel='amphtml' href='/amp-target'><meta property='og:title' content='Useful page'><meta property='og:image' content='/og-image'></head><body><h1>Useful page</h1><p>Useful informative content for visitors and search engines.</p><a href='/document.pdf'>PDF</a><a href='https://external.invalid.example/'>External reference</a></body></html>",
+            ),
+            "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /\n"),
+            "/sitemap.xml" => Response::new(404, "Not found"),
+            _ => Response::new(500, "Unexpected disabled probe"),
         });
         let options = AuditOptions {
             url: server.url("/"),
@@ -2129,10 +2204,14 @@ fn selected_rules_do_not_issue_disabled_network_probes() {
 fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_requests() {
     use sonjoo::{
         config,
-        engine::{audit_configured, AuditOptions},
+        engine::{AuditOptions, audit_configured},
     };
-    let server = Server::new(|request| {
-        match request.path.as_str(){"/"=>Response::html("<html><head><title>Useful page</title></head><body><h1>Shop</h1><span class='sku'>A1</span></body></html>"),"/robots.txt"=>Response::new(200,"User-agent: *\nAllow: /\n"),_=>Response::new(404,"Not found")}
+    let server = Server::new(|request| match request.path.as_str() {
+        "/" => Response::html(
+            "<html><head><title>Useful page</title></head><body><h1>Shop</h1><span class='sku'>A1</span></body></html>",
+        ),
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /\n"),
+        _ => Response::new(404, "Not found"),
     });
     let options = AuditOptions {
         url: server.url("/"),
@@ -2193,10 +2272,15 @@ fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_reques
 fn fractional_timeout_keeps_robots_protection_and_capacity_rounding() {
     use sonjoo::{
         config,
-        engine::{audit_configured, AuditOptions},
+        engine::{AuditOptions, audit_configured},
     };
-    let server = Server::new(|request| {
-        match request.path.as_str(){"/"=>Response::html("<title>Root</title><a href='/blocked'>Blocked</a><a href='/allowed'>Allowed</a><a href='/third'>Third</a>"),"/robots.txt"=>Response::new(200,"User-agent: *\nDisallow: /blocked\n"),"/sitemap.xml"=>Response::new(404,"Not found"),_=>Response::html("<title>Allowed child</title>")}
+    let server = Server::new(|request| match request.path.as_str() {
+        "/" => Response::html(
+            "<title>Root</title><a href='/blocked'>Blocked</a><a href='/allowed'>Allowed</a><a href='/third'>Third</a>",
+        ),
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked\n"),
+        "/sitemap.xml" => Response::new(404, "Not found"),
+        _ => Response::html("<title>Allowed child</title>"),
     });
     let config = config::merge_configs(
         &config::default_config(),

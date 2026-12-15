@@ -64,9 +64,11 @@ fn javascript_only_values_and_excessive_depth_are_explicitly_unmeasured_not_inva
     for c in fixture()["safetyCases"].as_array().unwrap() {
         assert_eq!(c["sourceAccepted"], true);
         let raw = c["raw"].as_str().unwrap();
-        assert!(jsonld::parse(raw)
-            .unwrap_err()
-            .starts_with(jsonld::SAFETY_PREFIX));
+        assert!(
+            jsonld::parse(raw)
+                .unwrap_err()
+                .starts_with(jsonld::SAFETY_PREFIX)
+        );
         let ctx = Context::from_html(
             "https://example.com/page",
             &format!("<script type=\"application/ld+json\">{raw}</script>"),
@@ -77,10 +79,12 @@ fn javascript_only_values_and_excessive_depth_are_explicitly_unmeasured_not_inva
         {
             assert_eq!(r["status"], "not-measured", "{r}");
             assert_eq!(r["weight"], 0);
-            assert!(r["message"]
-                .as_str()
-                .unwrap()
-                .starts_with(jsonld::SAFETY_PREFIX));
+            assert!(
+                r["message"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with(jsonld::SAFETY_PREFIX)
+            );
         }
     }
 }

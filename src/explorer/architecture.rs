@@ -1,18 +1,18 @@
 //! Compact, read-only views of recorded crawl relationships.
 
-use super::{measurement, text, InventoryQuery};
+use super::{InventoryQuery, measurement, text};
 use crate::{
     context::validate_url,
     engine::SpooledAudit,
     rules::group3::is_broken_internal_status,
     url_filter::{UrlFilter, UrlFilterOptions},
 };
-use anyhow::{bail, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use anyhow::{Result, bail};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::Error as _;
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::fmt;
 use std::fs::File;
@@ -322,7 +322,7 @@ impl<'de> Deserialize<'de> for BrokenFindings {
                 while let Some(category) = rows.next_element::<Category>()? {
                     category
                         .0
-                         .0
+                        .0
                         .visit(|item| findings.0.push(&item))
                         .map_err(S::Error::custom)?;
                 }
@@ -698,9 +698,10 @@ impl Architecture {
                 Ok(())
             })?;
         }
-        self.coverage["linkScoresAvailable"] = json!(db
-            .prepare("SELECT 1 FROM nodes WHERE score IS NOT NULL LIMIT 1")?
-            .exists([])?);
+        self.coverage["linkScoresAvailable"] = json!(
+            db.prepare("SELECT 1 FROM nodes WHERE score IS NOT NULL LIMIT 1")?
+                .exists([])?
+        );
         Ok(())
     }
     pub(crate) fn apply_indexed_link_row(&mut self, source: &str, details: &str) -> Result<()> {
@@ -727,12 +728,12 @@ impl Architecture {
         coverage: Option<&Coverage>,
         findings: Option<BrokenFindings>,
     ) -> Result<()> {
-        if coverage.and_then(|c| c.detail.as_deref()) != Some("aggregated") {
-            if let Some(findings) = findings {
-                findings
-                    .0
-                    .visit(|details| self.record_link_checks(details))?;
-            }
+        if coverage.and_then(|c| c.detail.as_deref()) != Some("aggregated")
+            && let Some(findings) = findings
+        {
+            findings
+                .0
+                .visit(|details| self.record_link_checks(details))?;
         }
         Ok(())
     }
@@ -826,15 +827,15 @@ impl Architecture {
                 SELECT ?1,?2,?3,?4 FROM nodes a JOIN nodes b ON a.origin=b.host WHERE a.url=?1 AND b.url=?2
                 ON CONFLICT(src,dst) DO UPDATE SET followed=min(4294967295,followed+?3),nofollow=min(4294967295,nofollow+?4)")?;
             links.visit(|link| {
-                if let (Some(a), Some(b)) = (link.source_url, link.target_url) {
-                    if a != b {
-                        insert.execute(params![
-                            a,
-                            b,
-                            link.link_type.as_deref() == Some("follow"),
-                            link.link_type.as_deref() == Some("nofollow")
-                        ])?;
-                    }
+                if let (Some(a), Some(b)) = (link.source_url, link.target_url)
+                    && a != b
+                {
+                    insert.execute(params![
+                        a,
+                        b,
+                        link.link_type.as_deref() == Some("follow"),
+                        link.link_type.as_deref() == Some("nofollow")
+                    ])?;
                 }
                 Ok(())
             })?;

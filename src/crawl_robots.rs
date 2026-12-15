@@ -1,12 +1,12 @@
 //! Store observations once per origin. Only the active policy and one list
 //! matcher are resident. Readers reserve space before loading a body.
-use super::{robots_lines, CrawlOptions, RobotsMatcher};
+use super::{CrawlOptions, RobotsMatcher, robots_lines};
 use crate::{
     context::{Context, Fetcher, RequestOptions},
     resource::{MemoryBudget, Reservation},
 };
-use anyhow::{anyhow, bail, ensure, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use anyhow::{Result, anyhow, bail, ensure};
+use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 use url::Url;

@@ -153,7 +153,13 @@ fn og_rule(ctx: &Context, key: &str, label: &str, field: &str, is_url: bool) -> 
     }
     if attr == "name" {
         d["attribute"] = json!("name");
-        return warn(&id,format!("{label} is present but declared as <meta name=\"{key}\">; the Open Graph protocol specifies <meta property=\"{key}\">"),d);
+        return warn(
+            &id,
+            format!(
+                "{label} is present but declared as <meta name=\"{key}\">; the Open Graph protocol specifies <meta property=\"{key}\">"
+            ),
+            d,
+        );
     }
     pass(
         &id,
@@ -326,7 +332,14 @@ fn share_buttons(ctx: &Context) -> Value {
             json!({"hasShareButtons":true,"hasShareContainer":container,"hasShareScript":script,"platforms":platforms}),
         )
     } else if n == 1 {
-        warn("social-share-buttons",format!("Only found share button for {}. Consider adding more platforms (Facebook, Twitter/X, LinkedIn)",platforms[0]),json!({"hasShareButtons":true,"platformCount":1,"platforms":platforms,"limitedPlatforms":true}))
+        warn(
+            "social-share-buttons",
+            format!(
+                "Only found share button for {}. Consider adding more platforms (Facebook, Twitter/X, LinkedIn)",
+                platforms[0]
+            ),
+            json!({"hasShareButtons":true,"platformCount":1,"platforms":platforms,"limitedPlatforms":true}),
+        )
     } else {
         warn(
             "social-share-buttons",
@@ -371,21 +384,17 @@ fn profile(href: &str) -> Option<&'static str> {
         _ if segments.len() == 1 && p.starts_with('@') => "Mastodon",
         _ => return None,
     };
-    if p.is_empty() {
-        None
-    } else {
-        Some(platform)
-    }
+    if p.is_empty() { None } else { Some(platform) }
 }
 fn profiles(ctx: &Context) -> Value {
     let mut found = vec![];
     let mut platforms = vec![];
     let mut add = |href: &str| {
-        if let Some(p) = profile(href) {
-            if !platforms.contains(&p) {
-                platforms.push(p);
-                found.push(json!({"platform":p,"url":href}));
-            }
+        if let Some(p) = profile(href)
+            && !platforms.contains(&p)
+        {
+            platforms.push(p);
+            found.push(json!({"platform":p,"url":href}));
         }
     };
     for script in json_scripts(ctx).iter().flatten() {
@@ -416,11 +425,11 @@ fn profiles(ctx: &Context) -> Value {
     if found.is_empty() {
         for e in ctx.select("a[href]") {
             let href = e.value().attr("href").unwrap_or("");
-            if let Some(p) = profile(href) {
-                if !platforms.contains(&p) {
-                    platforms.push(p);
-                    found.push(json!({"platform":p,"url":href}));
-                }
+            if let Some(p) = profile(href)
+                && !platforms.contains(&p)
+            {
+                platforms.push(p);
+                found.push(json!({"platform":p,"url":href}));
             }
         }
     }
@@ -445,7 +454,11 @@ fn profiles(ctx: &Context) -> Value {
             json!({"hasProfiles":true,"profileCount":n,"profiles":found,"suggestion":"Add links to major platforms like Facebook, Twitter/X, Instagram, or LinkedIn"}),
         )
     } else {
-        warn("social-profiles","No social media profile links found. Add links to your social profiles in header/footer",json!({"hasProfiles":false,"profileCount":0,"suggestion":"Add social profile links in header/footer and include sameAs in Organization schema"}))
+        warn(
+            "social-profiles",
+            "No social media profile links found. Add links to your social profiles in header/footer",
+            json!({"hasProfiles":false,"profileCount":0,"suggestion":"Add social profile links in header/footer and include sameAs in Organization schema"}),
+        )
     }
 }
 fn duplicate_og(ctx: &Context) -> Value {
@@ -583,14 +596,14 @@ fn image_header(b: &[u8]) -> (&'static str, Option<(u32, u32)>) {
                     1 + (((b[24] as u32 & 15) << 10)
                         | ((b[23] as u32) << 2)
                         | ((b[22] as u32 & 0xc0) >> 6)),
-                )
+                );
             }
             b"VP8X" => {
                 return sized(
                     "webp",
                     1 + (b[24] as u32 | ((b[25] as u32) << 8) | ((b[26] as u32) << 16)),
                     1 + (b[27] as u32 | ((b[28] as u32) << 8) | ((b[29] as u32) << 16)),
-                )
+                );
             }
             _ => return ("webp", None),
         }
@@ -624,30 +637,27 @@ fn share_images(ctx: &Context) -> Vec<Value> {
             .iter()
             .all(|v| v.parse::<u32>().is_ok_and(|n| n > 0));
     let mut images = vec![];
-    if let Some((s, _)) = primary_image {
-        if let Some(u) = ctx
+    if let Some((s, _)) = primary_image
+        && let Some(u) = ctx
             .resolve(&s)
             .filter(|u| ["http", "https"].contains(&u.scheme()))
-        {
-            images.push(("og:image", u.to_string(), false))
-        }
+    {
+        images.push(("og:image", u.to_string(), false))
     }
     let twitter=ctx.attr("head meta[name=\"twitter:image\" i],head meta[property=\"twitter:image\" i],head meta[name=\"twitter:image:src\" i]","content");
-    if let Some(s) = twitter.filter(|value| !value.trim().is_empty()) {
-        if let Some(u) = ctx
+    if let Some(s) = twitter.filter(|value| !value.trim().is_empty())
+        && let Some(u) = ctx
             .resolve(s.trim())
             .filter(|u| ["http", "https"].contains(&u.scheme()))
-        {
-            if !images.iter().any(|(_, s, _)| s == u.as_str()) {
-                let square = ctx
-                    .attr(
-                        "head meta[name=\"twitter:card\" i],head meta[property=\"twitter:card\" i]",
-                        "content",
-                    )
-                    .is_some_and(|s| s.trim().eq_ignore_ascii_case("summary"));
-                images.push(("twitter:image", u.to_string(), square))
-            }
-        }
+        && !images.iter().any(|(_, s, _)| s == u.as_str())
+    {
+        let square = ctx
+            .attr(
+                "head meta[name=\"twitter:card\" i],head meta[property=\"twitter:card\" i]",
+                "content",
+            )
+            .is_some_and(|s| s.trim().eq_ignore_ascii_case("summary"));
+        images.push(("twitter:image", u.to_string(), square))
     }
     let mut details = vec![];
     let mut failures = vec![];
@@ -727,13 +737,13 @@ fn share_images(ctx: &Context) -> Vec<Value> {
                             }
                         ));
                     } else {
-                        if let Some(n) = size {
-                            if n > 5 * 1024 * 1024 {
-                                failures.push(format!(
-                                    "{label} is {:.1} MB; platforms may refuse images over 5 MB",
-                                    n as f64 / (1024. * 1024.)
-                                ))
-                            }
+                        if let Some(n) = size
+                            && n > 5 * 1024 * 1024
+                        {
+                            failures.push(format!(
+                                "{label} is {:.1} MB; platforms may refuse images over 5 MB",
+                                n as f64 / (1024. * 1024.)
+                            ))
                         }
                         if let Some((w, h)) = shape {
                             let (minw, minh, goodw, goodh, ratio_percent) = if *square {

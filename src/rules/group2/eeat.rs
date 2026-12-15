@@ -340,7 +340,24 @@ fn contact(ctx: &Context) -> Value {
             methods.push(format!("{kind} (visible)"))
         }
     }
-    for(kind,s)in [("contact form","form[action*=contact],form[id*=contact],form[class*=contact],form:has(textarea)"),("address (structured)","[itemtype*=PostalAddress],[itemprop=address]"),("live chat","[class*=chat],[id*=chat],[class*=intercom],[class*=zendesk],[class*=crisp],[class*=drift]")]{if ctx.count(s)>0{methods.push(kind.to_owned())}}
+    for (kind, s) in [
+        (
+            "contact form",
+            "form[action*=contact],form[id*=contact],form[class*=contact],form:has(textarea)",
+        ),
+        (
+            "address (structured)",
+            "[itemtype*=PostalAddress],[itemprop=address]",
+        ),
+        (
+            "live chat",
+            "[class*=chat],[id*=chat],[class*=intercom],[class*=zendesk],[class*=crisp],[class*=drift]",
+        ),
+    ] {
+        if ctx.count(s) > 0 {
+            methods.push(kind.to_owned())
+        }
+    }
     if ctx
         .select("script[type='application/ld+json']")
         .iter()
@@ -540,12 +557,12 @@ fn expertise(ctx: &Context) -> Value {
         ))
     }
     for e in ctx.select("a[href]") {
-        if inside(e, "[class*=author],[class*=bio],.byline") {
-            if let Some(o) = pats.as_object() {
-                for (k, p) in o {
-                    if rx(p).is_match(e.value().attr("href").unwrap_or("")) && !social.contains(k) {
-                        social.push(k.clone())
-                    }
+        if inside(e, "[class*=author],[class*=bio],.byline")
+            && let Some(o) = pats.as_object()
+        {
+            for (k, p) in o {
+                if rx(p).is_match(e.value().attr("href").unwrap_or("")) && !social.contains(k) {
+                    social.push(k.clone())
                 }
             }
         }
@@ -618,10 +635,10 @@ fn citations(ctx: &Context) -> Value {
         if sources.len() < 8 {
             sources.push(json!({"url":u.as_str(),"label":truncate(&text(e),120)}));
         }
-        if let Some(obj) = patterns.as_object() {
-            if let Some((kind, _)) = obj.iter().find(|(_, p)| first_match(p, domain).is_some()) {
-                found.push(json!({"href":truncate(href,100),"domain":domain,"type":kind,"hasNofollow":e.value().attr("rel").unwrap_or("").contains("nofollow")}));
-            }
+        if let Some(obj) = patterns.as_object()
+            && let Some((kind, _)) = obj.iter().find(|(_, p)| first_match(p, domain).is_some())
+        {
+            found.push(json!({"href":truncate(href,100),"domain":domain,"type":kind,"hasNofollow":e.value().attr("rel").unwrap_or("").contains("nofollow")}));
         }
     }
     let markup = strings(&constants("eeat/citations.ts", "CITATION_SELECTORS"))
@@ -777,10 +794,10 @@ fn affiliate(ctx: &Context) -> Value {
         }
     }
     let body = ctx.body_text();
-    if disclosures.is_empty() {
-        if let Some(m) = first_match(&dp["explicit"], &body) {
-            disclosures.push(json!({"location":"body","text":truncate(&m,80)}))
-        }
+    if disclosures.is_empty()
+        && let Some(m) = first_match(&dp["explicit"], &body)
+    {
+        disclosures.push(json!({"location":"body","text":truncate(&m,80)}))
     }
     let ftc = first_match(&dp["ftcCompliant"], &body).is_some();
     let page = ctx
@@ -813,8 +830,9 @@ fn affiliate(ctx: &Context) -> Value {
             .any(|v| v["location"] != "body" && v["location"] != "aside");
         let mut d = json!({"hasAffiliateLinks":true,"affiliateLinkCount":n,"hasDisclosure":true,"hasCompensationWording":ftc,"hasDisclosurePage":page,"hasDisclosureInCandidateSection":prominent,"disclosures":disclosures.iter().take(3).collect::<Vec<_>>(),"affiliateLinks":links.iter().take(5).collect::<Vec<_>>()});
         if !prominent {
-            d["recommendation"] =
-                json!("Review whether visitors can see and understand the disclosure near the endorsement.")
+            d["recommendation"] = json!(
+                "Review whether visitors can see and understand the disclosure near the endorsement."
+            )
         }
         pass(
             "eeat-affiliate-disclosure",
@@ -955,16 +973,14 @@ fn physical(ctx: &Context) -> Value {
     for s in strings(&constants("eeat/physical-address.ts", "ADDRESS_SELECTORS")) {
         for e in ctx.select(&s) {
             let t = text(e);
-            if length(&t) > 10 && length(&t) < 200 {
-                if let Some(config) = pats.as_object() {
-                    if let Some(m) = config
-                        .values()
-                        .find_map(|p| rx(p).find(&t).map(|m| m.as_str().to_owned()))
-                    {
-                        addresses
-                            .push(json!({"source":format!("HTML ({s})"),"value":truncate(&m,100)}));
-                    }
-                }
+            if length(&t) > 10
+                && length(&t) < 200
+                && let Some(config) = pats.as_object()
+                && let Some(m) = config
+                    .values()
+                    .find_map(|p| rx(p).find(&t).map(|m| m.as_str().to_owned()))
+            {
+                addresses.push(json!({"source":format!("HTML ({s})"),"value":truncate(&m,100)}));
             }
         }
     }
@@ -973,15 +989,13 @@ fn physical(ctx: &Context) -> Value {
         .iter()
         .map(|e| text(*e))
         .collect::<String>();
-    if addresses.is_empty() {
-        if let Some(pats) = pats.as_object() {
-            if let Some(m) = pats
-                .values()
-                .find_map(|p| rx(p).find(&footer).map(|m| m.as_str().to_owned()))
-            {
-                addresses.push(json!({"source":"Footer","value":truncate(&m,100)}))
-            }
-        }
+    if addresses.is_empty()
+        && let Some(pats) = pats.as_object()
+        && let Some(m) = pats
+            .values()
+            .find_map(|p| rx(p).find(&footer).map(|m| m.as_str().to_owned()))
+    {
+        addresses.push(json!({"source":"Footer","value":truncate(&m,100)}))
     }
     let maps = ctx.count("iframe[src*='google.com/maps'],iframe[src*='maps.google']") > 0;
     let street = ctx
@@ -1023,7 +1037,9 @@ fn physical(ctx: &Context) -> Value {
         .is_empty();
         let mut details = json!({"hasAddress":false,"isBusinessSite":local,"hasGoogleMaps":maps});
         if local {
-            details["recommendation"] = json!("If this business has a location open to visitors, review how the site communicates its address.");
+            details["recommendation"] = json!(
+                "If this business has a location open to visitors, review how the site communicates its address."
+            );
             warn(
                 id,
                 "No address-like text detected for the declared local business",
@@ -1073,9 +1089,8 @@ fn trust(ctx: &Context) -> Value {
             "Schema.org Review/Rating markup".to_owned(),
         ))
     }
-    if !found.iter().any(|(k, _)| k == "media") {
-        if let Some(m)=re(r"(?i)(\d{1,3}(,\d{3})*|\d+[kKmM]?)\+?\s*(customers?|users?|clients?|subscribers?|downloads?|reviews?)").find(&body){found.push(("social-proof".to_owned(),format!("Text: \"{}\"",truncate(m.as_str(),50))))}
-    }
+    if !found.iter().any(|(k, _)| k == "media")
+        && let Some(m)=re(r"(?i)(\d{1,3}(,\d{3})*|\d+[kKmM]?)\+?\s*(customers?|users?|clients?|subscribers?|downloads?|reviews?)").find(&body){found.push(("social-proof".to_owned(),format!("Text: \"{}\"",truncate(m.as_str(),50))))}
     let types: Vec<_> = found.iter().map(|(k, _)| k.clone()).collect();
     let mut signals = json!({});
     for (k, v) in &found {

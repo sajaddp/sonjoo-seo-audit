@@ -258,8 +258,12 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
             .or_else(|| crawl["rows"].as_array().map(Vec::len))
     };
     if let Some(count) = count {
-        write!(out, "<section><details><summary>Crawl Explorer · {} URLs</summary><p>{} pages checked</p><div class=\"crawl-table\" tabindex=\"0\" role=\"region\" aria-label=\"Crawl URLs\"><table><thead><tr><th>URL</th><th>HTTP</th><th>Final URL</th><th>Final HTTP</th><th>Canonical</th><th>Indexability</th><th>Discovery</th><th>Depth</th><th>Inlinks</th><th>Orphan candidate</th></tr></thead><tbody>",
-            count, n(&crawl["coverage"], "measured"))?;
+        write!(
+            out,
+            "<section><details><summary>Crawl Explorer · {} URLs</summary><p>{} pages checked</p><div class=\"crawl-table\" tabindex=\"0\" role=\"region\" aria-label=\"Crawl URLs\"><table><thead><tr><th>URL</th><th>HTTP</th><th>Final URL</th><th>Final HTTP</th><th>Canonical</th><th>Indexability</th><th>Discovery</th><th>Depth</th><th>Inlinks</th><th>Orphan candidate</th></tr></thead><tbody>",
+            count,
+            n(&crawl["coverage"], "measured")
+        )?;
         let mut write_page = |page: &Value| -> Result<()> {
             out.write_all(b"<tr>")?;
             for key in [
@@ -404,7 +408,8 @@ fn write_row(
         "pass" => ("pass", "Passed"),
         _ => ("unmeasured", "Not measured"),
     };
-    write!(out,
+    write!(
+        out,
         "<li data-rule-id=\"{}\" data-page-url=\"{}\"><details><summary><strong class=\"tag {class}\">{label}</strong> {}</summary><p>",
         xml(id),
         xml(s(&row["details"], "pageUrl")),
@@ -417,10 +422,10 @@ fn write_row(
         out.write_all(xml(s(row, "message")).as_bytes())?;
     }
     out.write_all(b"</p>")?;
-    if matches!(s(row, "scoringRole"), "measured" | "diagnostic") {
-        if let Some(role) = role_label(row) {
-            write!(out, "<p>{role}</p>")?;
-        }
+    if matches!(s(row, "scoringRole"), "measured" | "diagnostic")
+        && let Some(role) = role_label(row)
+    {
+        write!(out, "<p>{role}</p>")?;
     }
     if let Some(reason) = row["reason"].as_str() {
         write!(out, "<p>{}</p>", xml(reason))?;

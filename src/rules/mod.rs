@@ -1,5 +1,5 @@
 mod graph_store;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 pub mod group1;
 pub mod group2;
 pub mod group3;
@@ -30,20 +30,19 @@ pub(crate) fn compiled_regex(pattern: &str) -> regex::Regex {
     };
     static CACHE: OnceLock<RwLock<HashMap<String, regex::Regex>>> = OnceLock::new();
     let cache = CACHE.get_or_init(|| RwLock::new(HashMap::new()));
-    if let Ok(entries) = cache.read() {
-        if let Some(compiled) = entries.get(pattern) {
-            return compiled.clone();
-        }
+    if let Ok(entries) = cache.read()
+        && let Some(compiled) = entries.get(pattern)
+    {
+        return compiled.clone();
     }
     let compiled = regex::Regex::new(pattern).expect("valid rule regular expression");
-    if pattern.len() <= 4096 {
-        if let Ok(mut entries) = cache.write() {
-            if entries.len() < 1024 {
-                entries
-                    .entry(pattern.to_owned())
-                    .or_insert_with(|| compiled.clone());
-            }
-        }
+    if pattern.len() <= 4096
+        && let Ok(mut entries) = cache.write()
+        && entries.len() < 1024
+    {
+        entries
+            .entry(pattern.to_owned())
+            .or_insert_with(|| compiled.clone());
     }
     compiled
 }

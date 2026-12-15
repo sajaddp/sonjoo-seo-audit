@@ -4,7 +4,7 @@ use crate::context::Context;
 use crate::rules::{fail, not_measured, pass, site_query, warn};
 use regex::Regex;
 use scraper::{ElementRef, Selector};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use unicode_segmentation::UnicodeSegmentation;
 mod content;

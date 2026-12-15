@@ -195,7 +195,7 @@ fn collect_pages_impl(
     opts.validate()?;
     crate::config::assert_runnable_config(config, None, &opts.categories)?;
     aborted(&cancel)?;
-    let started_at = chrono::Utc::now().timestamp_millis();
+    let started_at = jiff::Timestamp::now().as_millisecond();
     let url = validate_url(&opts.url)?;
     let mut fetcher = configure_fetcher(
         Fetcher::new(&url, opts.timeout),
@@ -359,10 +359,10 @@ fn collect_pages_impl(
                 record["discoverySources"] = json!(sources);
             }
         }
-        if opts.measure_cwv {
-            if let Some(evidence) = profile.evidence(opts.timeout) {
-                outcome.snapshot["renderingProfile"] = evidence;
-            }
+        if opts.measure_cwv
+            && let Some(evidence) = profile.evidence(opts.timeout)
+        {
+            outcome.snapshot["renderingProfile"] = evidence;
         }
         let not_fetched = outcome.index.not_fetched;
         let blocked = outcome.index.blocked;
@@ -394,7 +394,7 @@ fn collect_pages_impl(
     if matches!(page.status, 429 | 503) {
         let requested = crate::context::parse_retry_after(
             page.header("retry-after"),
-            chrono::Utc::now().timestamp_millis().max(0) as u64,
+            jiff::Timestamp::now().as_millisecond().max(0) as u64,
         );
         let host = &url[url::Position::BeforeHost..url::Position::AfterPort];
         bail!(
@@ -1227,9 +1227,11 @@ fn analyze_contexts_with_rows(
     };
     if opts.crawl {
         let discovery = crawl_report.get("discovery");
-        result["run"]["discoverSitemaps"] = json!(discovery
-            .and_then(|coverage| coverage["sitemap"]["enabled"].as_bool())
-            .unwrap_or(false));
+        result["run"]["discoverSitemaps"] = json!(
+            discovery
+                .and_then(|coverage| coverage["sitemap"]["enabled"].as_bool())
+                .unwrap_or(false)
+        );
         if let Some(discovery) = discovery {
             result["run"]["discoverJavascript"] = discovery["javascript"]["enabled"].clone();
             result["coverage"]["discovery"] = discovery.clone();
@@ -1654,9 +1656,11 @@ mod entry_response_tests {
     fn reference_empty_media_type_and_markup_refusals() {
         let u = "http://example.test/";
         for body in ["", " \t\n", "\u{feff}"] {
-            assert!(unauditable_reason(u, Some("text/html"), body)
-                .unwrap()
-                .contains("empty response body"));
+            assert!(
+                unauditable_reason(u, Some("text/html"), body)
+                    .unwrap()
+                    .contains("empty response body")
+            );
         }
         assert_eq!(
             unauditable_reason(u, Some(" Text/HTML; charset=utf-8"), "<p>ok"),
@@ -1664,12 +1668,16 @@ mod entry_response_tests {
         );
         assert_eq!(unauditable_reason(u, None, "<\u{feff}HTML>ok"), None);
         assert_eq!(unauditable_reason(u, None, "<htmlé>ok"), None);
-        assert!(unauditable_reason(u, None, "<\u{85}HTML>ok")
-            .unwrap()
-            .contains("no HTML markup"));
-        assert!(unauditable_reason(u, Some("application/json"), "{}")
-            .unwrap()
-            .contains("application/json, which is not an HTML page"));
+        assert!(
+            unauditable_reason(u, None, "<\u{85}HTML>ok")
+                .unwrap()
+                .contains("no HTML markup")
+        );
+        assert!(
+            unauditable_reason(u, Some("application/json"), "{}")
+                .unwrap()
+                .contains("application/json, which is not an HTML page")
+        );
         assert!(unauditable_reason(u, None, "plain text").is_some());
     }
 }

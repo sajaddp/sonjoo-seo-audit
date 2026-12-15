@@ -1,12 +1,12 @@
 //! Domain history uses a single read snapshot. Only the current summary is owned.
 use super::{
-    history_row, iso, observed_history_score, Store, AUDIT_HISTORY_BOUNDS, AUDIT_HISTORY_SELECT,
-    INCOMPARABLE_SCORE_DELTA,
+    AUDIT_HISTORY_BOUNDS, AUDIT_HISTORY_SELECT, INCOMPARABLE_SCORE_DELTA, Store, history_row, iso,
+    observed_history_score,
 };
-use crate::resource::{json::Record, JsonCost, OwnedDocument};
+use crate::resource::{JsonCost, OwnedDocument, json::Record};
 use anyhow::{Context, Result};
-use rusqlite::{params, OptionalExtension};
-use serde_json::{json, Value};
+use rusqlite::{OptionalExtension, params};
+use serde_json::{Value, json};
 use std::io::Write;
 
 impl Store {
@@ -133,12 +133,13 @@ impl Store {
                 })
                 .optional()?;
             let mut delta = None;
-            if let Some((Some(score), _, _, _, previous)) = comparison {
-                if score != INCOMPARABLE_SCORE_DELTA && observed_history_score(&latest).is_some() {
-                    let mut history = baseline.query(params![previous, domain])?;
-                    if let Some(row) = history.next()? {
-                        delta = observed_history_score(&summary(row, &mut memory)?).map(|_| score);
-                    }
+            if let Some((Some(score), _, _, _, previous)) = comparison
+                && score != INCOMPARABLE_SCORE_DELTA
+                && observed_history_score(&latest).is_some()
+            {
+                let mut history = baseline.query(params![previous, domain])?;
+                if let Some(row) = history.next()? {
+                    delta = observed_history_score(&summary(row, &mut memory)?).map(|_| score);
                 }
             }
             let mut item = json!({"domain":domain,"auditCount":total,"latest":null,

@@ -1,10 +1,10 @@
 //! Restricted report fields for agent workflows. Full exports retain the original evidence.
 use super::{array, registry, s, summary};
 use crate::crawl_store::DiscardJson;
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{fmt, io::Read};
 
 const FINDING_LIMIT: usize = 20;
@@ -469,9 +469,11 @@ pub(crate) fn limit_evidence(mut result: Value, bytes: usize, offset: usize) -> 
         pages.truncate(returned);
     }
     let returned = array(&result, "pages").len();
-    result["truncated"] = json!(result["total"]
-        .as_u64()
-        .is_some_and(|total| total > (offset + returned) as u64));
+    result["truncated"] = json!(
+        result["total"]
+            .as_u64()
+            .is_some_and(|total| total > (offset + returned) as u64)
+    );
     result
 }
 
@@ -813,15 +815,16 @@ fn read_report(
     if !header["categoryResults"].is_array() {
         bail!("Expected a Sonjoo JSON audit report");
     }
-    if !scan.aggregated && header["coverage"]["detail"] != "aggregated" {
-        if let Some(categories) = header["categoryResults"].as_array_mut() {
-            for (category, outcomes) in categories
-                .iter_mut()
-                .zip(std::mem::take(&mut scan.outcomes))
-            {
-                if let Some(outcomes) = outcomes.filter(|_| !category["outcomes"].is_object()) {
-                    category["outcomes"] = outcomes;
-                }
+    if !scan.aggregated
+        && header["coverage"]["detail"] != "aggregated"
+        && let Some(categories) = header["categoryResults"].as_array_mut()
+    {
+        for (category, outcomes) in categories
+            .iter_mut()
+            .zip(std::mem::take(&mut scan.outcomes))
+        {
+            if let Some(outcomes) = outcomes.filter(|_| !category["outcomes"].is_object()) {
+                category["outcomes"] = outcomes;
             }
         }
     }
@@ -1274,9 +1277,11 @@ mod tests {
             summary["coverage"]["discovery"]["sitemap"]["complete"],
             false
         );
-        assert!(summary["coverage"]["discovery"]["sitemap"]
-            .get("gaps")
-            .is_none());
+        assert!(
+            summary["coverage"]["discovery"]["sitemap"]
+                .get("gaps")
+                .is_none()
+        );
         assert_eq!(
             summary["coverage"]["discovery"]["javascript"]["pagesUnmeasured"],
             1

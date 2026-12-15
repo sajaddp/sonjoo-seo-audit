@@ -1,8 +1,8 @@
 //! Private JSON ranges for dashboard fields. Only schema positions replaced
 //! during the scan may be read back. Never interpret arbitrary user objects
 //! as file references.
-use anyhow::{ensure, Context, Result};
-use serde_json::{json, Value};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
 use std::fs::File;
 use std::io::{self, BufWriter, Read, Seek, SeekFrom, Write};
 

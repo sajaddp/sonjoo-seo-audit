@@ -1,7 +1,7 @@
-use super::{jaccard_sorted, minhash_signature, ShingledPage, SimilarPage};
+use super::{ShingledPage, SimilarPage, jaccard_sorted, minhash_signature};
 use crate::rules::graph_store::GraphStore;
 use anyhow::{Context as _, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 
 const REPORTED_URLS: usize = 20;
 
@@ -257,7 +257,7 @@ pub(super) fn all(pages: Vec<ShingledPage>, threshold: f64, cap: usize) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::group2::near_duplicates::{find_near_duplicates, Analysis};
+    use crate::rules::group2::near_duplicates::{Analysis, find_near_duplicates};
 
     #[test]
     fn compact_results_keep_duplicate_observations_thresholds_and_utf16_order() {
@@ -285,9 +285,11 @@ mod tests {
                 let actual = RuleAnalysis::build(pages.clone(), threshold, cap);
                 match expected {
                     Analysis::Compared { similar, .. } => {
-                        assert!(similar
-                            .values()
-                            .any(|matches| matches.len() > REPORTED_URLS));
+                        assert!(
+                            similar
+                                .values()
+                                .any(|matches| matches.len() > REPORTED_URLS)
+                        );
                         for label in &labels {
                             let expected: Vec<_> = similar
                                 .get(label)

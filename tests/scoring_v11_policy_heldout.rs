@@ -3,11 +3,11 @@
 mod network_support;
 
 use network_support::{Response, Server};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{
     config::{default_config, result_gate},
     context::Context,
-    engine::{analyze_contexts_configured, audit_configured, AuditOptions, Collected},
+    engine::{AuditOptions, Collected, analyze_contexts_configured, audit_configured},
     reports,
     storage::Store,
 };
@@ -117,12 +117,14 @@ fn named_button_changes_score_but_a_page_without_controls_does_not_vote() {
     );
     near(score(&mixed), 50.);
     near(score(&with_irrelevant), score(&mixed));
-    assert!(finding(
-        &with_irrelevant,
-        rules[0],
-        "https://museum.example/location"
-    )["score"]
-        .is_null());
+    assert!(
+        finding(
+            &with_irrelevant,
+            rules[0],
+            "https://museum.example/location"
+        )["score"]
+            .is_null()
+    );
 }
 
 #[test]
@@ -599,9 +601,11 @@ fn rendered_contrast_defect_is_measured_but_manual_review_cannot_award_a_pass() 
         audit(vec![context], &[id], true).0
     };
     let defect = case("violations", "#ccc", 200);
-    assert!(finding(&defect, id, ENTRY)["score"]
-        .as_f64()
-        .is_some_and(|value| value < 100.));
+    assert!(
+        finding(&defect, id, ENTRY)["score"]
+            .as_f64()
+            .is_some_and(|value| value < 100.)
+    );
     let good = case("passes", "#111", 200);
     near(score(&good), 100.);
     let incomplete = case("incomplete", "#ccc", 200);
@@ -954,11 +958,13 @@ fn different_scoring_models_preserve_history_without_numeric_deltas() {
     let result = store.compare(&current, Some(&old)).unwrap();
     assert_eq!(result["scoringModelChanged"], true);
     assert!(result["scoreDelta"].is_null());
-    assert!(result["categoryDeltas"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|row| row["delta"].is_null()));
+    assert!(
+        result["categoryDeltas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["delta"].is_null())
+    );
     assert_eq!(store.raw(&old).unwrap(), old_report);
     let projected = store.detail(&old).unwrap();
     let recorded = &projected["result"]["categoryResults"]

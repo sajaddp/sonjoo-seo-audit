@@ -840,23 +840,29 @@ fn schema_drift(ctx: &Context) -> Value {
             };
             contains_visible_phrase(words, value)
         });
-    details["consistentFields"] = json!(consistent
-        .iter()
-        .map(|(field, _)| field)
-        .collect::<Vec<_>>());
+    details["consistentFields"] = json!(
+        consistent
+            .iter()
+            .map(|(field, _)| field)
+            .collect::<Vec<_>>()
+    );
     let (unverified, drift): (Vec<_>, Vec<_>) = drift.into_iter().partition(|(_, value)| {
         segmentation_limited || crate::context::needs_word_dictionary(value)
     });
     if !unverified.is_empty() {
-        details["unverifiedFields"] = json!(unverified
-            .iter()
-            .map(|(field, _)| field)
-            .collect::<Vec<_>>());
+        details["unverifiedFields"] = json!(
+            unverified
+                .iter()
+                .map(|(field, _)| field)
+                .collect::<Vec<_>>()
+        );
     }
-    details["driftFields"] = json!(drift
-        .iter()
-        .map(|(field, value)| json!({"field":field,"schemaValue":short(value,100)}))
-        .collect::<Vec<_>>());
+    details["driftFields"] = json!(
+        drift
+            .iter()
+            .map(|(field, value)| json!({"field":field,"schemaValue":short(value,100)}))
+            .collect::<Vec<_>>()
+    );
     if drift.is_empty() && !unverified.is_empty() {
         not_measured(
             ID,
@@ -955,12 +961,12 @@ fn signals(ctx: &Context) -> Value {
                             "conflicting values for {key} on line {line_number}"
                         ));
                         line_conflicts.insert(key.clone());
-                    } else if let Some((old, previous_line)) = scoped_pairs.get(&key) {
-                        if old != &value {
-                            errors.push(format!(
+                    } else if let Some((old, previous_line)) = scoped_pairs.get(&key)
+                        && old != &value
+                    {
+                        errors.push(format!(
                                 "conflicting values for {key} on lines {previous_line} and {line_number}"
                             ));
-                        }
                     }
                     scoped_pairs
                         .entry(key.clone())

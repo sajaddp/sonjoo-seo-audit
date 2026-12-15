@@ -1,6 +1,6 @@
-use crate::context::{normalize_whitespace, validate_url, Context};
+use crate::context::{Context, normalize_whitespace, validate_url};
 use scraper::{ElementRef, Html, Selector};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -180,7 +180,10 @@ mod tests {
     #[test]
     fn only_visible_evidence_contributes_to_an_answer() {
         let url = "https://example.com/returns";
-        let page = Context::from_html(url, "<html lang=en><h2>What is the return window?</h2><p>30 days after delivery.</p><p hidden>Customers pay return shipping.</p><p>The return window starts on delivery.</p>");
+        let page = Context::from_html(
+            url,
+            "<html lang=en><h2>What is the return window?</h2><p>30 days after delivery.</p><p hidden>Customers pay return shipping.</p><p>The return window starts on delivery.</p>",
+        );
         let complete = assess("What is the return window?", url, Some(&page));
         assert_eq!(complete["state"], "answer-found");
         let partial = assess(

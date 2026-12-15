@@ -1,8 +1,8 @@
 //! Exact ready-queue scheduling for the crawl coordinator.
-use super::{host, HostState, MAX_BACKOFF_MS};
+use super::{HostState, MAX_BACKOFF_MS, host};
 use crate::crawl_store::CrawlJournal;
 use anyhow::Result;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 

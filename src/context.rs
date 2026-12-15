@@ -1,13 +1,13 @@
 //! Parsed page and a per-audit, bounded HTTP cache. Requests pin DNS and validate every redirect.
-use anyhow::{bail, Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use scraper::{ElementRef, Html, Selector};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
     net::IpAddr,
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
     },
 };
 use url::Url;
@@ -134,10 +134,10 @@ impl FetchedPage {
 mod transport;
 
 pub(crate) use transport::BodyLimitExceeded;
-pub use transport::{
-    parse_retry_after, Fetcher, RequestOptions, StatusCache, TlsObservation, TransportOptions,
-};
 pub(crate) use transport::{CrawlRedirectDenied, RedirectLoop};
+pub use transport::{
+    Fetcher, RequestOptions, StatusCache, TlsObservation, TransportOptions, parse_retry_after,
+};
 pub fn is_blocked_address(ip: IpAddr) -> bool {
     private_ip(ip)
 }
@@ -327,12 +327,12 @@ fn html_title_elements(document: &Html) -> impl Iterator<Item = ElementRef<'_>> 
     static TITLES: std::sync::LazyLock<Selector> =
         std::sync::LazyLock::new(|| Selector::parse("title").unwrap());
     document.select(&TITLES).filter(|title| {
-        title.value().name.ns.as_ref() == HTML_NAMESPACE
+        title.value().name.ns.as_str() == HTML_NAMESPACE
             && !title
                 .ancestors()
                 .filter_map(ElementRef::wrap)
                 .any(|ancestor| {
-                    ancestor.value().name.ns.as_ref() == HTML_NAMESPACE
+                    ancestor.value().name.ns.as_str() == HTML_NAMESPACE
                         && ancestor.value().name() == "template"
                 })
     })
@@ -359,7 +359,7 @@ pub(crate) fn discovery_base(document: &Html, url: &Url) -> Url {
         std::sync::LazyLock::new(|| Selector::parse("base[href]").unwrap());
     document
         .select(&BASE)
-        .find(|element| element.value().name.ns.as_ref() == "http://www.w3.org/1999/xhtml")
+        .find(|element| element.value().name.ns.as_str() == "http://www.w3.org/1999/xhtml")
         .and_then(|element| element.value().attr("href"))
         .and_then(|href| url.join(href).ok())
         .filter(|base| !matches!(base.scheme(), "data" | "javascript"))
@@ -1051,10 +1051,10 @@ impl Context {
             if (line_break || block != previous) && !visit(None) {
                 return false;
             }
-            if let Some(text) = text {
-                if !visit(Some(text)) {
-                    return false;
-                }
+            if let Some(text) = text
+                && !visit(Some(text))
+            {
+                return false;
             }
             previous = block;
         }
@@ -1078,8 +1078,41 @@ mod tests {
     use super::*;
     #[test]
     fn content_excludes_chrome() {
-        let c=Context::from_html("https://example.com","<body><header>Ignored</header><main>Hello <b>world</b></main><script>ignored</script></body>");
+        let c = Context::from_html(
+            "https://example.com",
+            "<body><header>Ignored</header><main>Hello <b>world</b></main><script>ignored</script></body>",
+        );
         assert_eq!(c.main_text(), "Hello world");
+    }
+
+    #[test]
+    fn malformed_table_keeps_metadata_and_separates_raw_and_rendered_links() {
+        let mut page = Context::from_html(
+            "https://example.test/",
+            r#"<title>One &amp; Two</title><base href="/raw/">
+               <link rel="canonical" href="/preferred">
+               <table><tr><td>First<td><a href="next" rel="NOFOLLOW">Next</a></tr>
+               <div id="outside">Moved out of the table</div></table>"#,
+        );
+        page.rendered_html = Some(r#"<base href="/dom/"><a href="next">Next</a>"#.into());
+        assert_eq!(page.document_title().as_deref(), Some("One & Two"));
+        assert_eq!(
+            page.attr("link[rel=canonical]", "href").as_deref(),
+            Some("/preferred")
+        );
+        assert_eq!(
+            page.text("table > tbody > tr > td:nth-child(2) > a"),
+            "Next"
+        );
+        assert_eq!(page.count("body > #outside"), 1);
+        assert_eq!(
+            page.raw_discovery_links().collect::<Vec<_>>(),
+            [(Url::parse("https://example.test/raw/next").unwrap(), true)]
+        );
+        assert_eq!(
+            page.rendered_discovery_links().unwrap(),
+            [(Url::parse("https://example.test/dom/next").unwrap(), false)]
+        );
     }
 
     #[test]
@@ -1265,10 +1298,12 @@ mod transport_audit_tests {
         assert_eq!(decode_body(br, "br").unwrap(), original);
         let mut bomb = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         bomb.write_all(&vec![b'a'; MAX_BODY_BYTES + 1]).unwrap();
-        assert!(decode_body(bomb.finish().unwrap(), "gzip")
-            .unwrap_err()
-            .to_string()
-            .contains("10485760 byte"));
+        assert!(
+            decode_body(bomb.finish().unwrap(), "gzip")
+                .unwrap_err()
+                .to_string()
+                .contains("10485760 byte")
+        );
         assert!(decode_body(b"bad stream".to_vec(), "gzip").is_err());
     }
     #[test]
@@ -1309,9 +1344,11 @@ mod transport_audit_tests {
         assert_eq!(cookies.len(), 2);
         assert_eq!(cookies[0]["name"], "sid");
         assert_eq!(cookies[1]["expires"], "Wed, 09 Jun 2027 10:18:14 GMT");
-        assert!(!serde_json::to_string(cookies)
-            .unwrap()
-            .contains("PRIVATE_VALUE"));
+        assert!(
+            !serde_json::to_string(cookies)
+                .unwrap()
+                .contains("PRIVATE_VALUE")
+        );
     }
     #[test]
     fn redirect_hops_reject_credentials_and_non_http_targets() {
@@ -1328,15 +1365,20 @@ mod transport_audit_tests {
                 assert!(stream.read(&mut request).unwrap() > 0);
                 write!(stream,"HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
             });
-            assert!(Fetcher::new(&Url::parse(&target).unwrap(), 1000)
-                .fetch(&target)
-                .is_err());
+            assert!(
+                Fetcher::new(&Url::parse(&target).unwrap(), 1000)
+                    .fetch(&target)
+                    .is_err()
+            );
             worker.join().unwrap();
         }
     }
     #[test]
     fn parsed_links_preserve_schemes_and_match_nofollow_tokens() {
-        let c=Context::from_html("https://example.com/","<body class='nav'><div role='navigation'><a href='ftp://files.example.com/pub' rel='nofollowed'>Download</a><a href='/guide' rel='ugc NOFOLLOW'>Guide</a></div><a href='mailto:person@example.com'>Email</a><a href='javascript:alert(1)'>Action</a><main>Article</main></body>");
+        let c = Context::from_html(
+            "https://example.com/",
+            "<body class='nav'><div role='navigation'><a href='ftp://files.example.com/pub' rel='nofollowed'>Download</a><a href='/guide' rel='ugc NOFOLLOW'>Guide</a></div><a href='mailto:person@example.com'>Email</a><a href='javascript:alert(1)'>Action</a><main>Article</main></body>",
+        );
         assert_eq!(c.links.len(), 2);
         assert_eq!(c.links[0].href, "ftp://files.example.com/pub");
         assert!(!c.links[0].is_no_follow);
@@ -1389,11 +1431,12 @@ mod status_probe_tests {
         let cancel = Arc::new(AtomicBool::new(true));
         let f = Fetcher::new(&Url::parse("http://127.0.0.1:1/").unwrap(), 1000)
             .with_cancel(cancel.clone());
-        assert!(f
-            .fetch("http://127.0.0.1:1/")
-            .unwrap_err()
-            .to_string()
-            .contains("aborted"));
+        assert!(
+            f.fetch("http://127.0.0.1:1/")
+                .unwrap_err()
+                .to_string()
+                .contains("aborted")
+        );
     }
 }
 

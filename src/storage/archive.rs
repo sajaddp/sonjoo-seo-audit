@@ -1,6 +1,6 @@
 //! Indexed chunks of the gzip stream, with a reader for previously saved BLOBs.
-use anyhow::{ensure, Result};
-use rusqlite::{blob::Blob, params, Connection, OptionalExtension, MAIN_DB};
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, MAIN_DB, OptionalExtension, blob::Blob, params};
 use std::io::{self, Read};
 
 const CHUNK_BYTES: usize = 1024 * 1024;

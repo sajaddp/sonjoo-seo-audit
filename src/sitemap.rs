@@ -1,18 +1,18 @@
 //! Bounded sitemap retrieval and shared validation evidence.
 mod rows;
-use crate::context::{validate_url, BodyLimitExceeded, FetchedPage, Fetcher, RequestOptions};
+use crate::context::{BodyLimitExceeded, FetchedPage, Fetcher, RequestOptions, validate_url};
 use crate::resource::{MemoryBudget, OwnedDocument, Reservation};
 use anyhow::Result;
 use quick_xml::{
+    NsReader,
     escape::resolve_xml_entity,
     events::Event,
     name::{Namespace, ResolveResult},
-    NsReader,
 };
 use regex::Regex;
 pub(crate) use rows::{LastInventory, Rows};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
@@ -430,14 +430,14 @@ struct SitemapDocument {
 }
 
 fn append_field(field: Option<usize>, values: &mut [Option<String>; 4], text: &str) {
-    if let Some(slot) = field {
-        if let Some(value) = values[slot].as_mut() {
-            let limit = if slot == 0 { 2047 } else { 256 };
-            if text.len() <= limit - value.len() {
-                value.push_str(text);
-            } else {
-                values[slot] = None;
-            }
+    if let Some(slot) = field
+        && let Some(value) = values[slot].as_mut()
+    {
+        let limit = if slot == 0 { 2047 } else { 256 };
+        if text.len() <= limit - value.len() {
+            value.push_str(text);
+        } else {
+            values[slot] = None;
         }
     }
 }
@@ -496,24 +496,19 @@ fn valid_xml_text(text: &str) -> bool {
         && !text.contains(['\u{fffe}', '\u{ffff}'])
 }
 
-pub(crate) fn parse_lastmod(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
-    use chrono::{DateTime, NaiveDate, Utc};
+pub(crate) fn parse_lastmod(text: &str) -> Option<jiff::Timestamp> {
     if text.len() == 10 {
-        return NaiveDate::parse_from_str(text, "%Y-%m-%d")
-            .ok()
-            .filter(|date| date.format("%Y-%m-%d").to_string() == text)?
-            .and_hms_opt(0, 0, 0)
-            .map(|date| date.and_utc());
+        let date = text.parse::<jiff::civil::Date>().ok()?;
+        return jiff::tz::Offset::UTC.to_timestamp(date.at(0, 0, 0, 0)).ok();
     }
-    let timestamp = DateTime::parse_from_rfc3339(text).ok().or_else(|| {
+    crate::engine::parse_timestamp(text).or_else(|| {
         // The W3C Datetime profile also permits a timezone-bearing time without seconds.
-        let (time, zone) = (text.get(..16)?, text.get(16..)?);
+        let (time, zone) = text.split_at_checked(16)?;
         if !zone.starts_with(['Z', '+', '-']) {
             return None;
         }
-        DateTime::parse_from_rfc3339(&format!("{time}:00{zone}")).ok()
-    })?;
-    Some(timestamp.with_timezone(&Utc))
+        crate::engine::parse_timestamp(&format!("{time}:00{zone}"))
+    })
 }
 
 fn parse_discovery_xml(xml: &str, deadline: Option<Instant>) -> Result<Option<SitemapDocument>> {
@@ -1300,6 +1295,22 @@ mod shared_inventory_tests {
 #[cfg(test)]
 mod discovery_tests {
     use super::*;
+
+    #[test]
+    fn lastmod_accepts_w3c_precision_but_rejects_extended_temporal_syntax() {
+        let midnight = parse_lastmod("2024-02-29").unwrap();
+        assert_eq!(parse_lastmod("2024-02-29T01:30+01:30"), Some(midnight));
+        assert_eq!(parse_lastmod("2024-02-28T19:00:00-05:00"), Some(midnight));
+        for invalid in [
+            "2023-02-29",
+            "2024-02-29T12:00",
+            "2024-02-29T12:00:00Z[UTC]",
+            "2024-02-29T12:00:00+2400",
+            "2024-02-29T12:00:00+24:00",
+        ] {
+            assert!(parse_lastmod(invalid).is_none(), "{invalid}");
+        }
+    }
 
     #[test]
     fn reads_prefixed_sitemaps_and_only_direct_locations() {

@@ -1,11 +1,11 @@
-use super::{agent_call, agent_failure, fail, tool_error, tools, validate_args, Service};
-use anyhow::{bail, Result};
-use serde_json::{json, Value};
+use super::{Service, agent_call, agent_failure, fail, tool_error, tools, validate_args};
+use anyhow::{Result, bail};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
 };
 use std::thread;
 use std::time::Duration;
@@ -40,10 +40,10 @@ fn response(id: &Value, era: Era, mut result: Value) -> Value {
         result["resultType"] = json!("complete");
         result["_meta"][SERVER_INFO_KEY] = server_info();
     }
-    if era.old_tool_schema() {
-        if let Some(payload) = result.as_object_mut() {
-            payload.remove("structuredContent");
-        }
+    if era.old_tool_schema()
+        && let Some(payload) = result.as_object_mut()
+    {
+        payload.remove("structuredContent");
     }
     json!({"jsonrpc": "2.0", "id": id, "result": result})
 }
@@ -360,10 +360,10 @@ fn read_frames(service: &Service, input: &mut impl BufRead, output: &Output) -> 
         let Some(id) = id else {
             if method == "notifications/cancelled" {
                 let target = &request["params"]["requestId"];
-                if request_id(target) {
-                    if let Some(cancelled) = pending.lock().unwrap().get(&target.to_string()) {
-                        cancelled.store(true, Ordering::SeqCst);
-                    }
+                if request_id(target)
+                    && let Some(cancelled) = pending.lock().unwrap().get(&target.to_string())
+                {
+                    cancelled.store(true, Ordering::SeqCst);
                 }
             }
             continue;
@@ -490,9 +490,11 @@ mod tests {
                 assert_eq!(result["supportedVersions"], json!([MODERN_VERSION]));
                 assert_eq!(result["capabilities"]["tools"], json!({}));
             } else {
-                assert!(result["tools"]
-                    .as_array()
-                    .is_some_and(|tools| !tools.is_empty()));
+                assert!(
+                    result["tools"]
+                        .as_array()
+                        .is_some_and(|tools| !tools.is_empty())
+                );
             }
         }
         assert!(legacy_version.is_none());

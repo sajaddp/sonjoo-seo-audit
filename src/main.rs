@@ -1,6 +1,6 @@
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{
     config, crawl_store, desktop, donation,
     engine::{self, AuditOptions},
@@ -10,7 +10,7 @@ use sonjoo::{
 use std::{
     io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
-    sync::{atomic::AtomicBool, Arc},
+    sync::{Arc, atomic::AtomicBool},
 };
 #[derive(Parser)]
 #[command(
@@ -726,7 +726,11 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 eprintln!();
             }
             if opts.crawl && (format == "console" || a.verbose) {
-                let message=format!("\nCrawling and auditing up to {} pages...\n(Each page runs {} SEO checks across 20 categories)\n",opts.max_pages,engine::registry().len());
+                let message = format!(
+                    "\nCrawling and auditing up to {} pages...\n(Each page runs {} SEO checks across 20 categories)\n",
+                    opts.max_pages,
+                    engine::registry().len()
+                );
                 if format == "console" {
                     println!("{message}")
                 } else {
@@ -898,7 +902,10 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 crawl_store::save_streamed_journal_snapshot(&journal, &opts, run, &config, output)?;
                 counts
             };
-            println!("\nCrawl complete!\n  Pages crawled: {page_count}\n  Errors: {failures}\n  Duration: {:.1}s\n  Crawl ID: {id}",started.elapsed().as_secs_f64());
+            println!(
+                "\nCrawl complete!\n  Pages crawled: {page_count}\n  Errors: {failures}\n  Duration: {:.1}s\n  Crawl ID: {id}",
+                started.elapsed().as_secs_f64()
+            );
             for line in coverage {
                 println!("  {line}");
             }
@@ -1105,7 +1112,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 )
             } else {
                 let name = prompt("Project name", default)?;
-                println!("\nSelect a preset:\n  1. default - Standard configuration\n  2. blog - Optimized for blog/content sites\n  3. ecommerce - Optimized for e-commerce sites\n  4. ci - Minimal config for CI/CD pipelines");
+                println!(
+                    "\nSelect a preset:\n  1. default - Standard configuration\n  2. blog - Optimized for blog/content sites\n  3. ecommerce - Optimized for e-commerce sites\n  4. ci - Minimal config for CI/CD pipelines"
+                );
                 let preset = match prompt("Enter choice", "1")?.as_str() {
                     "2" => "blog",
                     "3" => "ecommerce",
@@ -1118,7 +1127,10 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut config = config::preset_config(&preset)?;
             config["project"] = json!({"name":name,"domains":[]});
             config::write_config_file(&path, &config)?;
-            println!("\nCreated {file}\n\nNext steps:\n  1. Edit {file} to customize settings\n  2. Run: sonjoo audit <url>\n", file = config::CONFIG_FILE);
+            println!(
+                "\nCreated {file}\n\nNext steps:\n  1. Edit {file} to customize settings\n  2. Run: sonjoo audit <url>\n",
+                file = config::CONFIG_FILE
+            );
             Ok(0)
         }
         Commands::Config {
@@ -1450,17 +1462,17 @@ fn table(headers: &[&str], widths: &[usize], rows: &[Vec<String>]) -> String {
     out.join("\n")
 }
 fn local_date(raw: &str, short: bool) -> String {
-    chrono::DateTime::parse_from_rfc3339(raw)
+    engine::parse_timestamp(raw)
         .map(|date| {
-            date.with_timezone(&chrono::Local)
-                .format(if short {
+            date.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime(if short {
                     "%Y-%m-%d %H:%M"
                 } else {
                     "%-m/%-d/%Y, %-I:%M:%S %p"
                 })
                 .to_string()
         })
-        .unwrap_or_else(|_| "Invalid Date".into())
+        .unwrap_or_else(|| "Invalid Date".into())
 }
 fn delta(v: i64) -> String {
     if v > 0 {
@@ -1516,7 +1528,11 @@ fn comparison_table(result: &Value) {
         println!("  Score change unavailable for these audits.");
     }
     if result["engineChanged"] == true {
-        println!("  Engine changed: {} → {}. Some differences may come from rule updates rather than the site.",text(&result["engineVersions"]["previous"]),text(&result["engineVersions"]["current"]));
+        println!(
+            "  Engine changed: {} → {}. Some differences may come from rule updates rather than the site.",
+            text(&result["engineVersions"]["previous"]),
+            text(&result["engineVersions"]["current"])
+        );
     }
     let differences = result["runDifferences"].as_array().unwrap();
     if !differences.is_empty() {
@@ -1667,9 +1683,9 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     }
     let store = Store::open()?;
     if let Some(s) = &since {
-        chrono::DateTime::parse_from_rfc3339(s)
-            .or_else(|_| chrono::DateTime::parse_from_rfc3339(&format!("{s}T00:00:00Z")))
-            .map_err(|_| failure("usage", format!("Invalid date: {s}"), None))?;
+        engine::parse_timestamp(s)
+            .or_else(|| engine::parse_timestamp(&format!("{s}T00:00:00Z")))
+            .ok_or_else(|| failure("usage", format!("Invalid date: {s}"), None))?;
     }
     if query.is_none() || list {
         let audits = store.list_filtered(None, project.as_deref(), since.as_deref(), 100, 0)?;
@@ -1924,7 +1940,7 @@ fn compare_command(
         comparison_table(&result);
     }
     if fail_on_regression && !comparable {
-        let note="  Not failing on regression: the two audits were measured differently, so any difference is not attributable to the site.";
+        let note = "  Not failing on regression: the two audits were measured differently, so any difference is not attributable to the site.";
         if json_mode {
             eprintln!("{note}")
         } else {
@@ -2110,11 +2126,7 @@ fn main() {
                     eprintln!("  {h}");
                 }
             }
-            if serve {
-                1
-            } else {
-                2
-            }
+            if serve { 1 } else { 2 }
         }
     };
     let _ = io::stdout().flush();

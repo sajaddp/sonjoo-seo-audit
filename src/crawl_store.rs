@@ -1,21 +1,21 @@
 //! Upstream StoredCrawl snapshots, with additive native measurement evidence.
-use crate::crawl_inventory::{Inventory, Section, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
+use crate::crawl_inventory::{DEPTH, Inventory, MEASUREMENT, OBSERVATION, SOURCES, Section};
 use crate::resource::{
-    json::{checked_input, Record},
     MemoryBudget,
+    json::{Record, checked_input},
 };
 use crate::{
-    context::{validate_url, Context, FetchedPage, Fetcher},
+    context::{Context, FetchedPage, Fetcher, validate_url},
     engine::{self, AuditOptions, Collected},
     storage,
 };
-use anyhow::{bail, Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use serde::{
+    Deserialize, Serialize, Serializer,
     de::{IgnoredAny, MapAccess, Visitor},
     ser::{Error as _, SerializeMap, SerializeSeq},
-    Deserialize, Serialize, Serializer,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     borrow::Cow,
     cell::RefCell,
@@ -137,7 +137,7 @@ pub fn save_streamed_journal_snapshot(
                     key.as_str(),
                     "pageRecords" | "_frontier" | DEPTH | SOURCES | MEASUREMENT
                 ) {
-                    map.serialize_entry(key, &Section(self.1 .2, key))?;
+                    map.serialize_entry(key, &Section(self.1.2, key))?;
                 } else {
                     map.serialize_entry(key, value)?;
                 }
@@ -256,7 +256,7 @@ fn select_snapshot(id: Option<&str>, budget: &MemoryBudget) -> Result<PathBuf> {
                     let timestamp = match snapshot_timestamp(&p, budget) {
                         Ok(timestamp) => timestamp,
                         Err(error) if error.to_string().contains("resource-exhausted:") => {
-                            return Err(error)
+                            return Err(error);
                         }
                         Err(_) => String::new(),
                     };
@@ -551,8 +551,8 @@ fn stored_context(
     c.coverage = p.get("coverage").cloned();
     c.now = v["timestamp"]
         .as_str()
-        .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
-        .map(|t| t.timestamp_millis());
+        .and_then(crate::engine::parse_timestamp)
+        .map(|t| t.as_millisecond());
     Ok(c)
 }
 
@@ -778,11 +778,11 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
         while let Some(key) = map.next_key::<String>()? {
             if key == "pages" {
                 self.page_array += 1;
-                if let Some((selected, consume)) = &mut self.pages {
-                    if self.page_array == *selected {
-                        map.next_value_seed(SnapshotPages(self.budget, *consume))?;
-                        continue;
-                    }
+                if let Some((selected, consume)) = &mut self.pages
+                    && self.page_array == *selected
+                {
+                    map.next_value_seed(SnapshotPages(self.budget, *consume))?;
+                    continue;
                 }
             } else if self.pages.is_none()
                 && matches!(key.as_str(), "pageRecords" | DEPTH | SOURCES | MEASUREMENT)
@@ -956,15 +956,17 @@ mod tests {
         let crawl_directory = directory.path().join(".sonjoo/crawls");
         let destination = crawl_directory.join(format!("{id}.json"));
         std::fs::create_dir_all(&destination).unwrap();
-        assert!(write_snapshot(
-            id,
-            &options,
-            &collected,
-            &json!({}),
-            Some(directory.path()),
-            None,
-        )
-        .is_err());
+        assert!(
+            write_snapshot(
+                id,
+                &options,
+                &collected,
+                &json!({}),
+                Some(directory.path()),
+                None,
+            )
+            .is_err()
+        );
         let entries = std::fs::read_dir(crawl_directory)
             .unwrap()
             .map(|entry| entry.unwrap().path())
@@ -1057,12 +1059,14 @@ mod out_of_core_tests {
             200
         );
         let snapshot = loaded.collected.crawl_snapshot.as_ref().unwrap();
-        assert!(loaded
-            .collected
-            .page_records
-            .get(OBSERVATION, page.url.as_str())
-            .unwrap()["html"]
-            .is_null());
+        assert!(
+            loaded
+                .collected
+                .page_records
+                .get(OBSERVATION, page.url.as_str())
+                .unwrap()["html"]
+                .is_null()
+        );
         assert_eq!(snapshot["_frontierPending"], true);
         let mut config = crate::config::default_config();
         config["crawler"]["max_depth"] = json!(1);

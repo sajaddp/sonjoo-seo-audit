@@ -1,20 +1,20 @@
 use crate::{
     model::{
-        Case, Category, Input, Mode, TlsFixture, TLS_KEY, TLS_LEAF, TLS_OTHER_IP_LEAF, TLS_ROOT,
-        TLS_UTC_LEAF,
+        Case, Category, Input, Mode, TLS_KEY, TLS_LEAF, TLS_OTHER_IP_LEAF, TLS_ROOT, TLS_UTC_LEAF,
+        TlsFixture,
     },
     network_support::{Response, Server},
     suite::{asset_path, command_version, input_for, inventory, write_report},
 };
-use anyhow::{bail, ensure, Context as _, Result};
-use serde_json::{json, Value};
+use anyhow::{Context as _, Result, bail, ensure};
+use serde_json::{Value, json};
 use sonjoo::{
     browser::{self, BrowserOptions, BrowserSession},
     config::{default_config, merge_configs},
     context::{Context, FetchedPage, Fetcher},
     engine::{
-        analyze_contexts_configured, audit_configured, collect_pages_configured, AuditOptions,
-        Collected,
+        AuditOptions, Collected, analyze_contexts_configured, audit_configured,
+        collect_pages_configured,
     },
 };
 use std::{
@@ -22,8 +22,8 @@ use std::{
     fs,
     process::Command,
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, Condvar, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
     },
     time::Duration,
 };
@@ -411,7 +411,7 @@ fn fixture_tls(profile: TlsFixture, leaf_override: Option<&str>) -> Result<rustl
         }
     };
     let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
+        rustls::crypto::aws_lc_rs::default_provider(),
     ))
     .with_protocol_versions(&[version])?
     .with_no_client_auth()
@@ -632,8 +632,8 @@ fn with_deadline<T>(operation: impl FnOnce(Arc<AtomicBool>) -> Result<T>) -> Res
         struct WakeOnDrop(Arc<(Mutex<bool>, Condvar)>);
         impl Drop for WakeOnDrop {
             fn drop(&mut self) {
-                *self.0 .0.lock().unwrap() = true;
-                self.0 .1.notify_all();
+                *self.0.0.lock().unwrap() = true;
+                self.0.1.notify_all();
             }
         }
         let _wake = WakeOnDrop(finished.clone());
@@ -713,27 +713,19 @@ fn expected_score(row: &Value) -> Option<f64> {
     };
     match id {
         "a11y-color-contrast" | "a11y-touch-targets" | "a11y-link-text" => {
-            return rendered("renderedEvidence")
+            return rendered("renderedEvidence");
         }
         id if id.starts_with("a11y-axe-") => return rendered("renderedEvidence"),
         "a11y-video-captions" => return rendered("observedCaptionAvailability"),
         "a11y-aria-labels" => {
-            return evidence["unnamedAdditionalControls"].as_u64().map(|n| {
-                if n == 0 {
-                    100.
-                } else {
-                    0.
-                }
-            })
+            return evidence["unnamedAdditionalControls"]
+                .as_u64()
+                .map(|n| if n == 0 { 100. } else { 0. });
         }
         "a11y-landmark-regions" => {
-            return evidence["landmarks"]["main"]["count"].as_u64().map(|n| {
-                if n == 1 {
-                    100.
-                } else {
-                    90.
-                }
-            })
+            return evidence["landmarks"]["main"]["count"]
+                .as_u64()
+                .map(|n| if n == 1 { 100. } else { 90. });
         }
         "content-date-agreement" => {
             let sources = evidence["sources"].as_array()?;
@@ -758,7 +750,7 @@ fn expected_score(row: &Value) -> Option<f64> {
                 evidence["mimeType"]
                     .as_str()
                     .map(|_| if status == "fail" { 0. } else { 100. })
-            }
+            };
         }
         "crawl-sitemap-lastmod" => {
             let invalid = ["futureDates", "invalidDates"].iter().any(|key| {
@@ -772,17 +764,17 @@ fn expected_score(row: &Value) -> Option<f64> {
             return evidence["critical"]
                 .as_array()
                 .map(|items| if items.is_empty() { 100. } else { 0. })
-                .or(Some(100.))
+                .or(Some(100.));
         }
         "mobile-horizontal-scroll" => {
             return evidence["renderedOverflow"]
                 .as_bool()
-                .map(|x| if x { 0. } else { 100. })
+                .map(|x| if x { 0. } else { 100. });
         }
         "legal-cookie-consent" => {
             return evidence["choiceControl"]
                 .as_bool()
-                .map(|x| if x { 100. } else { 0. })
+                .map(|x| if x { 100. } else { 0. });
         }
         "technical-404-page" => {
             return match evidence["statusCode"].as_u64() {
@@ -790,16 +782,12 @@ fn expected_score(row: &Value) -> Option<f64> {
                 Some(200) => Some(0.),
                 Some(300..=399) => Some(90.),
                 _ => None,
-            }
+            };
         }
         "perf-render-blocking" => {
-            return evidence["blockingScripts"].as_array().map(|scripts| {
-                if scripts.is_empty() {
-                    100.
-                } else {
-                    90.
-                }
-            })
+            return evidence["blockingScripts"]
+                .as_array()
+                .map(|scripts| if scripts.is_empty() { 100. } else { 90. });
         }
         "links-orphan-pages" if evidence["inboundLinkCount"] == 1 => return Some(100.),
         "links-whitespace-href" if status == "warn" => {
@@ -809,12 +797,12 @@ fn expected_score(row: &Value) -> Option<f64> {
                 } else {
                     90.
                 },
-            )
+            );
         }
         "images-picture-element" if status == "warn" => return Some(100.),
         "htmlval-missing-charset" if evidence["headerValue"].is_string() => return Some(100.),
         "redirect-http-refresh" | "redirect-meta-refresh" if evidence["delay"].is_number() => {
-            return Some(90.)
+            return Some(90.);
         }
         _ => {}
     }

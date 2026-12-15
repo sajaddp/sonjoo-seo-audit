@@ -2,13 +2,13 @@
 //! intentionally differ (literal, normalized, resource and document identity).
 pub(crate) mod evidence;
 use crate::context::Context;
-use anyhow::{anyhow, Context as _, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use anyhow::{Context as _, Result, anyhow};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::{
-    ser::{Error as _, SerializeMap, SerializeSeq},
     Serialize, Serializer,
+    ser::{Error as _, SerializeMap, SerializeSeq},
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::sync::Mutex;
 
 pub(crate) struct Peers {
@@ -551,11 +551,17 @@ impl Peers {
         expected: u64,
         limit: Option<u64>,
     ) -> Result<()> {
-        let sql=match list["_sonjooList"].as_str(){
-            Some("content")=>"SELECT rowid,url FROM comparisons WHERE g=?1 AND identity!=?2 AND (url,rowid)>(?4,?3) ORDER BY url,rowid LIMIT 128",
-            Some("social")=>"SELECT rowid,url FROM comparisons WHERE g=?1 AND identity!=?2 AND rowid>?3 ORDER BY rowid LIMIT 128",
-            Some("inbound")=>"SELECT rowid,source FROM inbound WHERE target=?2 AND rowid>?3 ORDER BY rowid LIMIT 128",
-            _=>anyhow::bail!("Invalid finding index"),
+        let sql = match list["_sonjooList"].as_str() {
+            Some("content") => {
+                "SELECT rowid,url FROM comparisons WHERE g=?1 AND identity!=?2 AND (url,rowid)>(?4,?3) ORDER BY url,rowid LIMIT 128"
+            }
+            Some("social") => {
+                "SELECT rowid,url FROM comparisons WHERE g=?1 AND identity!=?2 AND rowid>?3 ORDER BY rowid LIMIT 128"
+            }
+            Some("inbound") => {
+                "SELECT rowid,source FROM inbound WHERE target=?2 AND rowid>?3 ORDER BY rowid LIMIT 128"
+            }
+            _ => anyhow::bail!("Invalid finding index"),
         };
         let mut last = String::new();
         let mut ordinal = 0i64;

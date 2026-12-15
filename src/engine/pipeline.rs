@@ -1,17 +1,17 @@
 //! Private, exact capture records for an audit whose page data outlives its DOM.
-use super::spooled::{parse_row, FrameEncoder, FrameReader, BLOCK_BYTES};
+use super::spooled::{BLOCK_BYTES, FrameEncoder, FrameReader, parse_row};
 use crate::{
     context::{
         Context, ContextAccess, CrawlBodies, CrawlBodySource, FetchedPage, Fetcher, LinkInfo,
         TlsObservation,
     },
     rules::group1::CrawlLinksCache,
-    sitemap::{apply_inventory, SharedSitemapInventory},
+    sitemap::{SharedSitemapInventory, apply_inventory},
     url_filter::UrlFilterOptions,
 };
-use anyhow::{anyhow, ensure, Context as _, Result};
+use anyhow::{Context as _, Result, anyhow, ensure};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs::File,
@@ -720,10 +720,10 @@ impl AnalysisPages {
     }
 
     pub(super) fn bind_budget(&mut self, budget: &mut crate::resource::MemoryBudget) -> Result<()> {
-        if let Self::Memory(pages) = self {
-            if let Some(lease) = pages.first().and_then(|page| page.capture_lease.as_ref()) {
-                budget.share_with(&lease.budget);
-            }
+        if let Self::Memory(pages) = self
+            && let Some(lease) = pages.first().and_then(|page| page.capture_lease.as_ref())
+        {
+            budget.share_with(&lease.budget);
         }
         if let Self::Disk(pages) = self {
             budget.share_with(&pages.spool.budget);

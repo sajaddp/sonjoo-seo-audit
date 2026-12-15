@@ -1,23 +1,42 @@
 //! Audit failure presentation shared by the CLI, HTTP runs and MCP runs.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 pub fn hint(code: &str) -> Option<&'static str> {
-    Some(match code{
-"dns"=>"Check the hostname for typos and that you are online.",
-"unreachable"=>"Nothing answered at that address. Check the URL and port, that the site is running, and any firewall or proxy in between.",
-"tls"=>"The HTTPS certificate was rejected. Check it is valid for this hostname and not expired, or audit the http:// URL if the site has no certificate.",
-"timeout"=>"Try again, raise --timeout, or audit without --crawl.",
-"non-html"=>"Point the audit at an HTML page rather than a file, API or feed.",
-"http-error"=>"Make sure the URL is publicly reachable and returns 200.",
-"config"=>"Check the --config path, or drop the flag to search for sonjoo.toml.",
-"rate-limited"=>"Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out.",
-"resource-exhausted"=>"Wait for other operations to finish or free memory. Increase crawler.memory_budget_bytes if the run budget is too low. Resume the crawl if it has a journal.",
-"save-failed"=>"Run `sonjoo self doctor` to check the audit data directory.",
-"crawl-too-slow"=>"The site's Crawl-delay makes this crawl longer than allowed. Crawl fewer pages, raise the duration limit, or skip the Crawl-delay.",
-"private-address"=>"The address is loopback, private or link-local. From the CLI, dashboard or desktop app, a local or intranet site and the private hosts its start page redirects to are audited; other private hosts its pages point to are refused. Over MCP, every private host the run needs must be allowed: `sonjoo mcp --allow-private`, or one `--allow-host <host:port>` per host.",
-"playwright-missing"=>"Run `npx playwright install chromium`, or audit without --cwv to skip the browser render.",
-"no-pages"=>"The crawl found nothing to audit. Check robots.txt, the include/exclude patterns and that the start URL links to other pages.",
-"no-eligible-pages"=>"Check the URLs, HTTP statuses, robots.txt and Content-Type. Include at least one reachable HTML page, then run the audit again.",
-_=>return None})
+    Some(match code {
+        "dns" => "Check the hostname for typos and that you are online.",
+        "unreachable" => {
+            "Nothing answered at that address. Check the URL and port, that the site is running, and any firewall or proxy in between."
+        }
+        "tls" => {
+            "The HTTPS certificate was rejected. Check it is valid for this hostname and not expired, or audit the http:// URL if the site has no certificate."
+        }
+        "timeout" => "Try again, raise --timeout, or audit without --crawl.",
+        "non-html" => "Point the audit at an HTML page rather than a file, API or feed.",
+        "http-error" => "Make sure the URL is publicly reachable and returns 200.",
+        "config" => "Check the --config path, or drop the flag to search for sonjoo.toml.",
+        "rate-limited" => {
+            "Try again later, lower --concurrency to 1, or set crawler.per_host_delay_ms (for example 2000) to space requests out."
+        }
+        "resource-exhausted" => {
+            "Wait for other operations to finish or free memory. Increase crawler.memory_budget_bytes if the run budget is too low. Resume the crawl if it has a journal."
+        }
+        "save-failed" => "Run `sonjoo self doctor` to check the audit data directory.",
+        "crawl-too-slow" => {
+            "The site's Crawl-delay makes this crawl longer than allowed. Crawl fewer pages, raise the duration limit, or skip the Crawl-delay."
+        }
+        "private-address" => {
+            "The address is loopback, private or link-local. From the CLI, dashboard or desktop app, a local or intranet site and the private hosts its start page redirects to are audited; other private hosts its pages point to are refused. Over MCP, every private host the run needs must be allowed: `sonjoo mcp --allow-private`, or one `--allow-host <host:port>` per host."
+        }
+        "playwright-missing" => {
+            "Run `npx playwright install chromium`, or audit without --cwv to skip the browser render."
+        }
+        "no-pages" => {
+            "The crawl found nothing to audit. Check robots.txt, the include/exclude patterns and that the start URL links to other pages."
+        }
+        "no-eligible-pages" => {
+            "Check the URLs, HTTP statuses, robots.txt and Content-Type. Include at least one reachable HTML page, then run the audit again."
+        }
+        _ => return None,
+    })
 }
 /// A diagnostic that can be returned without forwarding arbitrary error text.
 pub fn agent_error(code: &str) -> Value {
@@ -94,10 +113,10 @@ pub fn classify_message(message: &str) -> Value {
         "usage",
         "audit-not-found",
     ];
-    if let Some((prefix, _)) = message.split_once(':') {
-        if CODES.contains(&prefix) {
-            return typed(prefix, message, None);
-        }
+    if let Some((prefix, _)) = message.split_once(':')
+        && CODES.contains(&prefix)
+    {
+        return typed(prefix, message, None);
     }
     let lower = message.to_ascii_lowercase();
     let code = if lower.contains("dns")

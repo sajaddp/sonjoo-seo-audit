@@ -1,5 +1,5 @@
 //! Controlled 40-page example of verified defects amid substantial diagnostic evidence.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{config, context::Context, engine};
 use std::sync::Arc;
 

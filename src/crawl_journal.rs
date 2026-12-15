@@ -5,11 +5,11 @@ use crate::{
     sitemap::SitemapResult,
     storage,
 };
-use anyhow::{bail, ensure, Context, Result};
-use rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension};
+use anyhow::{Context, Result, bail, ensure};
+use rusqlite::{Connection, OptionalExtension, params, types::Value as SqlValue};
+use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
-use serde_json::Value;
 use std::{
     fs::{File, OpenOptions},
     io::{BufRead, BufReader, ErrorKind, Read, Write},
@@ -82,12 +82,12 @@ impl CrawlJournal {
         config: &Value,
     ) -> Result<(Self, bool)> {
         use sha2::{Digest, Sha256};
-        let mut digest = Sha256::new();
+        let mut digest = digest_io::IoWrapper(Sha256::new());
         serde_json::to_writer(
             &mut digest,
             &("capture-v1", env!("CARGO_PKG_VERSION"), scope, opts, config),
         )?;
-        let key = hex::encode(digest.finalize());
+        let key = hex::encode(digest.0.finalize());
         let directory = database.with_added_extension("audit-work").join(&key);
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
@@ -120,7 +120,7 @@ impl CrawlJournal {
                         Some(std::fs::TryLockError::WouldBlock)
                     ) =>
                 {
-                    continue
+                    continue;
                 }
                 Err(_) if !path.try_exists()? => continue,
                 Err(error) => return Err(error),
@@ -178,7 +178,7 @@ impl CrawlJournal {
         )?;
         tx.execute(
             "INSERT INTO audit_start VALUES (?1,?2,randomblob(16))",
-            params![chrono::Utc::now().timestamp_millis(), key],
+            params![jiff::Timestamp::now().as_millisecond(), key],
         )?;
         tx.commit()?;
         Ok((journal, false))
@@ -828,9 +828,11 @@ mod tests {
         journal
             .db
             .execute("DELETE FROM sitemap_items WHERE rowid=1", [])?;
-        assert!(journal
-            .sitemap_discovery(&filter, &Rows::new()?, &mut OwnedDocument::default())
-            .is_err());
+        assert!(
+            journal
+                .sitemap_discovery(&filter, &Rows::new()?, &mut OwnedDocument::default())
+                .is_err()
+        );
         Ok(())
     }
 
@@ -845,13 +847,17 @@ mod tests {
         let record = json!({"url": root, "statusCode": 200, "depth": 0});
         let page = json!({"url": root, "html": "<p>Recovered page</p>"});
 
-        assert!(journal
-            .finish_url_from_ready(root, &record, Some(&page), Some(30), |_| Ok(()))
-            .is_err());
-        assert!(journal
-            .find_first_page(&MemoryBudget::reader(), |_| true)
-            .unwrap()
-            .is_none());
+        assert!(
+            journal
+                .finish_url_from_ready(root, &record, Some(&page), Some(30), |_| Ok(()))
+                .is_err()
+        );
+        assert!(
+            journal
+                .find_first_page(&MemoryBudget::reader(), |_| true)
+                .unwrap()
+                .is_none()
+        );
         let mut frontier = Vec::new();
         journal
             .visit_frontier(|url, depth| {

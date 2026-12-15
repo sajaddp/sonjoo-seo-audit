@@ -1,7 +1,7 @@
 //! One ordinal per occurrence. Repeated locations and document provenance
 //! must survive discovery, checkpointing and replay.
-use anyhow::{anyhow, Result};
-use rusqlite::{params, Connection, OptionalExtension};
+use anyhow::{Result, anyhow};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::ser::{Error as _, SerializeSeq};
 use serde_json::Value;
 use std::sync::{Arc, Mutex, Weak};
@@ -136,7 +136,7 @@ impl Rows {
                 .as_str_or_null()?
                 .and_then(super::parse_lastmod)
             {
-                insert.execute([date.format("%Y-%m-%d").to_string()])?;
+                insert.execute([date.strftime("%Y-%m-%d").to_string()])?;
             }
         }
         Ok(db

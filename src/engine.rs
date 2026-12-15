@@ -1,16 +1,16 @@
 use crate::{
     config,
-    context::{validate_url, Context, Fetcher},
+    context::{Context, Fetcher, validate_url},
     rules,
 };
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, LazyLock,
+        atomic::{AtomicBool, Ordering},
     },
 };
 
@@ -175,8 +175,34 @@ fn has_html_markup(html: &str) -> bool {
 }
 
 pub fn now() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    format!("{:.3}", jiff::Timestamp::now())
 }
+
+/// Accept RFC 3339 instants, without the extended forms accepted by Temporal
+/// (calendar annotations, compact offsets or omitted seconds).
+pub fn parse_timestamp(raw: &str) -> Option<jiff::Timestamp> {
+    static SYNTAX: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}",
+            r"(?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"
+        ))
+        .unwrap()
+    });
+    if !SYNTAX.is_match(raw) {
+        return None;
+    }
+    // RFC 3339 permits arbitrary fractional precision. Keep the first nine digits.
+    if raw.len() > 29 && raw.as_bytes()[19] == b'.' {
+        let zone = if raw.ends_with(['Z', 'z']) { 1 } else { 6 };
+        if raw.len() > 29 + zone {
+            return format!("{}{}", &raw[..29], &raw[raw.len() - zone..])
+                .parse()
+                .ok();
+        }
+    }
+    raw.parse().ok()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AuditOptions {
@@ -411,10 +437,10 @@ fn run_rules(
                 );
             }
         }
-        if id == "security" {
-            if let Some(result) = security_txt.take() {
-                raw.insert(rules::security_txt::ID, result);
-            }
+        if id == "security"
+            && let Some(result) = security_txt.take()
+        {
+            raw.insert(rules::security_txt::ID, result);
         }
         if let Some(rows) = &ctx.sitemap_rows {
             rows.check()?;
@@ -644,16 +670,35 @@ pub(crate) use sections::Lists;
 pub(crate) mod spooled;
 pub use pipeline::SpoolCollected;
 pub use runtime::{
-    analyze_contexts, analyze_contexts_configured, analyze_spooled_contexts, audit,
-    audit_configured, audit_for_store, audit_spooled, collect_journal_snapshot, collect_pages,
-    collect_pages_configured, collect_pages_with_journal, collect_spooled_audit, Collected,
-    JournalCollection,
+    Collected, JournalCollection, analyze_contexts, analyze_contexts_configured,
+    analyze_spooled_contexts, audit, audit_configured, audit_for_store, audit_spooled,
+    collect_journal_snapshot, collect_pages, collect_pages_configured, collect_pages_with_journal,
+    collect_spooled_audit,
 };
 pub(crate) use spooled::parse_row as parse_preserved_row;
 pub use spooled::{SpooledAudit, SpooledRows};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timestamps_preserve_offsets_precision_and_explicit_zones() {
+        let expected = parse_timestamp("2026-01-01T00:00:00.123456789Z").unwrap();
+        assert_eq!(
+            parse_timestamp("2025-12-31t23:00:00.1234567899-01:00"),
+            Some(expected)
+        );
+        assert_eq!(
+            parse_timestamp("2026-01-01 00:00:00.1234567890z"),
+            Some(expected)
+        );
+        assert_eq!(parse_timestamp("2026-01-01T00:00:00+24:00"), None);
+        assert_eq!(parse_timestamp("2026-01-01T00:00:00"), None);
+        let stamp = now();
+        assert_eq!(stamp.len(), 24);
+        assert_eq!(format!("{:.3}", parse_timestamp(&stamp).unwrap()), stamp);
+    }
+
     #[test]
     fn adding_only_advisory_rules_never_adds_a_scored_category() {
         let html = format!(

@@ -137,10 +137,10 @@ fn evidence_bytes(raw: &[FieldItem]) -> anyhow::Result<usize> {
         let count = |kind: &str| group.iter().filter(|i| i.kind == kind).count() as u128;
         // Allow independent issue lists, validation slots and message copies.
         total += 4096 * group.len() as u128;
-        if let Some(id) = data["@id"].as_str().map(str::trim) {
-            if !re("(?i)^https?://").is_match(id) {
-                total += 6 * id.len() as u128 * group.len() as u128;
-            }
+        if let Some(id) = data["@id"].as_str().map(str::trim)
+            && !re("(?i)^https?://").is_match(id)
+        {
+            total += 6 * id.len() as u128 * group.len() as u128;
         }
         let fields = data
             .as_object()
@@ -223,7 +223,14 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         d["formats"] = json!(formats);
         if scripts.is_empty() {
             d["recommendation"] = json!("JSON-LD is recommended over microdata and RDFa");
-            warn("schema-present",format!("Structured data found ({}), but consider using JSON-LD for better compatibility",formats.join(", ")),d)
+            warn(
+                "schema-present",
+                format!(
+                    "Structured data found ({}), but consider using JSON-LD for better compatibility",
+                    formats.join(", ")
+                ),
+                d,
+            )
         } else {
             pass(
                 "schema-present",
@@ -247,11 +254,16 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         let invalid = scripts.len() - valid;
         let mut d = json!({"totalScripts":scripts.len(),"validCount":valid,"invalidCount":invalid});
         if invalid > 0 {
-            d["invalidScripts"] = json!(scripts
-                .iter()
-                .enumerate()
-                .filter_map(|(i, v)| v.as_ref().err().map(|e| json!({"scriptIndex":i,"error":e})))
-                .collect::<Vec<_>>())
+            d["invalidScripts"] = json!(
+                scripts
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, v)| v
+                        .as_ref()
+                        .err()
+                        .map(|e| json!({"scriptIndex":i,"error":e})))
+                    .collect::<Vec<_>>()
+            )
         }
         out.push(if invalid == 0 {
             pass(
@@ -518,10 +530,12 @@ fn required_fields(all: &[FieldItem]) -> Value {
     if req > 0 || rec > 0 {
         d["validations"]=json!(validations.iter().map(|v|json!({"type":v["type"],"missingRequired":v["missingRequired"],"missingRecommended":v["missingRecommended"]})).collect::<Vec<_>>());
     } else {
-        d["validations"] = json!(validations
-            .iter()
-            .map(|v| json!({"type":v["type"],"presentFields":v["presentFields"]}))
-            .collect::<Vec<_>>());
+        d["validations"] = json!(
+            validations
+                .iter()
+                .map(|v| json!({"type":v["type"],"presentFields":v["presentFields"]}))
+                .collect::<Vec<_>>()
+        );
     }
     if req > 0 {
         let issues: Vec<_> = validations
@@ -545,15 +559,17 @@ fn required_fields(all: &[FieldItem]) -> Value {
             d,
         )
     } else if rec > 0 {
-        d["recommendations"] = json!(validations
-            .iter()
-            .filter(|v| !v["missingRecommended"].as_array().unwrap().is_empty())
-            .map(|v| format!(
-                "{}: consider adding {}",
-                schema_string(&v["type"]),
-                strings(&v["missingRecommended"]).join(", ")
-            ))
-            .collect::<Vec<_>>());
+        d["recommendations"] = json!(
+            validations
+                .iter()
+                .filter(|v| !v["missingRecommended"].as_array().unwrap().is_empty())
+                .map(|v| format!(
+                    "{}: consider adding {}",
+                    schema_string(&v["type"]),
+                    strings(&v["missingRecommended"]).join(", ")
+                ))
+                .collect::<Vec<_>>()
+        );
         warn(
             "schema-required-fields",
             format!("All required fields present, but {rec} recommended field(s) missing"),
@@ -1001,15 +1017,14 @@ fn product(all: &[Item]) -> Value {
                         issues.push(format!("Offer missing {f}"))
                     }
                 }
-                if let Some(av) = o["availability"].as_str() {
-                    if !["InStock", "OutOfStock", "PreOrder", "BackOrder"]
+                if let Some(av) = o["availability"].as_str()
+                    && !["InStock", "OutOfStock", "PreOrder", "BackOrder"]
                         .iter()
                         .any(|v| av.contains(v))
-                    {
-                        warnings.push(
-                            "availability should use schema.org ItemAvailability values".to_owned(),
-                        )
-                    }
+                {
+                    warnings.push(
+                        "availability should use schema.org ItemAvailability values".to_owned(),
+                    )
                 }
             }
         } else {
@@ -1403,10 +1418,10 @@ fn collect_defined_ids(value: &Value, defined: &mut HashSet<String>) {
         Value::Object(object) => {
             // A bare node reference contains only @id. A node with an
             // ordinary property can define an identity without an @type.
-            if let Some(id) = value["@id"].as_str().filter(|id| absolute_identity(id)) {
-                if present(&value["@type"]) || object.keys().any(|key| !key.starts_with('@')) {
-                    defined.insert(id.to_owned());
-                }
+            if let Some(id) = value["@id"].as_str().filter(|id| absolute_identity(id))
+                && (present(&value["@type"]) || object.keys().any(|key| !key.starts_with('@')))
+            {
+                defined.insert(id.to_owned());
             }
             for (key, value) in object {
                 if key != "@context" {
@@ -1507,18 +1522,17 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
                 if let Some(phone) = item.data["telephone"].as_str() {
                     fact.execute(["phone", id, phone.trim()])?;
                 }
-                if item.kind == "Person"
+                if (item.kind == "Person"
                     || item.kind.ends_with("Organization")
-                    || item.kind.ends_with("Business")
+                    || item.kind.ends_with("Business"))
+                    && let Some(name) = item.data["name"].as_str()
                 {
-                    if let Some(name) = item.data["name"].as_str() {
-                        let name = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
-                            .replace_all(&name.to_lowercase(), " ")
-                            .trim()
-                            .to_owned();
-                        if !name.is_empty() {
-                            fact.execute(["name", &name, id])?;
-                        }
+                    let name = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
+                        .replace_all(&name.to_lowercase(), " ")
+                        .trim()
+                        .to_owned();
+                    if !name.is_empty() {
+                        fact.execute(["name", &name, id])?;
                     }
                 }
             }

@@ -1,5 +1,5 @@
 use super::{array, category_name, is_evidence_only_category, n, s, scoring_impacts, severity};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn rule_coverage(result: &Value, catalog: usize, selected: Option<usize>) -> Value {
@@ -224,7 +224,7 @@ fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
         "social-og-url-canonical"
             if details["hasOgUrl"] != true || details["hasCanonical"] != true =>
         {
-            return false
+            return false;
         }
         _ => {}
     }
@@ -252,12 +252,22 @@ fn repair_impact<'a>(row: &'a Value, rule: &str, category: &str) -> &'a str {
         return impact;
     }
     match category {
-        "security" => "The recorded security condition can affect the safety of visitors or site data.",
-        "a11y" => "The recorded accessibility condition can make the affected content harder to use.",
+        "security" => {
+            "The recorded security condition can affect the safety of visitors or site data."
+        }
+        "a11y" => {
+            "The recorded accessibility condition can make the affected content harder to use."
+        }
         "perf" => "The recorded performance condition can add work or waiting when the page loads.",
-        "links" | "redirect" | "crawl" => "This condition can affect how users or search engines reach the affected URLs.",
-        "schema" => "Invalid or missing information can affect how search engines interpret the relevant page content.",
-        _ => "This condition affects a technical check on the audited pages. Review the recorded evidence to see its scope.",
+        "links" | "redirect" | "crawl" => {
+            "This condition can affect how users or search engines reach the affected URLs."
+        }
+        "schema" => {
+            "Invalid or missing information can affect how search engines interpret the relevant page content."
+        }
+        _ => {
+            "This condition affects a technical check on the audited pages. Review the recorded evidence to see its scope."
+        }
     }
 }
 
@@ -702,7 +712,8 @@ pub(crate) fn refresh_legacy(result: &mut Value) -> bool {
             fix["ruleName"] = json!(super::rule_metadata("schema-present", "name"));
             if fix["status"] == "fail"
                 && (s(fix, "recommendation").is_empty()
-                    || fix["recommendation"] == "Resolve the condition described in the evidence and rerun the Present check.")
+                    || fix["recommendation"]
+                        == "Resolve the condition described in the evidence and rerun the Present check.")
             {
                 fix["recommendation"] = json!(super::fix("schema-present"));
             }

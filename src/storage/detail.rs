@@ -1,15 +1,15 @@
 //! Saved audit detail and comparison projections. Consume findings in their
 //! recorded order and retain only the public per-rule aggregates.
 use super::rank;
-use crate::reports::{download, Deferred};
+use crate::reports::{Deferred, download};
 use crate::{crawl_store::DiscardJson, engine, reports::summary};
 use anyhow::Result;
-use rusqlite::{params, Connection, Statement};
+use rusqlite::{Connection, Statement, params};
 use serde::{
-    de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor},
     Deserializer,
+    de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor},
 };
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::{collections::HashMap, fmt, io::Read};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -78,12 +78,11 @@ impl Rules {
         if projection == Projection::Comparison {
             return;
         }
-        if rule.measured == 0 {
-            if let Some(reason) = row["reason"].as_str() {
-                if rule.max_reason.as_deref().is_none_or(|old| reason > old) {
-                    rule.max_reason = Some(reason.to_owned());
-                }
-            }
+        if rule.measured == 0
+            && let Some(reason) = row["reason"].as_str()
+            && rule.max_reason.as_deref().is_none_or(|old| reason > old)
+        {
+            rule.max_reason = Some(reason.to_owned());
         }
         // Insert after equal severities to preserve the original stable sort.
         let position = rule
@@ -528,16 +527,16 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
         let mut fields = Map::new();
         let mut header = crate::resource::json::Record::default();
         while let Some(key) = map.next_key::<String>()? {
-            if let Some(deferred) = self.scan.deferred.as_deref_mut() {
-                if matches!(
+            if let Some(deferred) = self.scan.deferred.as_deref_mut()
+                && matches!(
                     (self.part, key.as_str()),
                     (Part::Report, "gate")
                         | (Part::Extras, "linkScores" | "custom")
                         | (Part::Coverage, "pages")
-                ) {
-                    fields.insert(key, download::defer_field(deferred, &mut map)?);
-                    continue;
-                }
+                )
+            {
+                fields.insert(key, download::defer_field(deferred, &mut map)?);
+                continue;
             }
             let part = match (self.part, key.as_str()) {
                 (Part::Report, "categoryResults") => Some(Part::Categories),
@@ -556,10 +555,10 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 _ => None,
             };
             if let Some(part) = part {
-                if matches!(part, Part::Coverage | Part::CoveredPages) {
-                    if let Some(pages) = &mut self.scan.pages {
-                        pages.reset(false).map_err(M::Error::custom)?;
-                    }
+                if matches!(part, Part::Coverage | Part::CoveredPages)
+                    && let Some(pages) = &mut self.scan.pages
+                {
+                    pages.reset(false).map_err(M::Error::custom)?;
                 }
                 if matches!(part, Part::Categories | Part::Rows) && fields.contains_key(&key) {
                     self.scan.fallback = true;

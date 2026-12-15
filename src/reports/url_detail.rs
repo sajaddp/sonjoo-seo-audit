@@ -1,8 +1,8 @@
 //! Bounded URL detail projections over evidence already recorded in an audit.
 use anyhow::Result;
-use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::Deserializer;
-use serde_json::{json, Map, Value};
+use serde::de::{DeserializeSeed, IgnoredAny, MapAccess, SeqAccess, Visitor};
+use serde_json::{Map, Value, json};
 use std::{collections::HashSet, fmt, io::Read};
 
 #[derive(Clone, Copy, PartialEq, Eq)]

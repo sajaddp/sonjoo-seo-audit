@@ -1,6 +1,6 @@
 //! Compare original and re-audited observations without replacing either report.
-use super::plan::{measured, requires_site, Plan, Scope};
-use serde_json::{json, Value};
+use super::plan::{Plan, Scope, measured, requires_site};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 
 const MAX_ITEMS: usize = 100;
@@ -205,10 +205,16 @@ fn missing_pass_evidence(
         return Some("A required field was missing, so the audit skipped this check.");
     }
     match rule {
-        "mobile-viewport-width" if details["widthValue"].as_str().is_none_or(|value| value.trim().is_empty()) => {
+        "mobile-viewport-width"
+            if details["widthValue"]
+                .as_str()
+                .is_none_or(|value| value.trim().is_empty()) =>
+        {
             Some("The audit did not find a viewport width to measure.")
         }
-        "core-canonical-http-mismatch" | "core-canonical-to-homepage" if details["canonicalFound"] == false => {
+        "core-canonical-http-mismatch" | "core-canonical-to-homepage"
+            if details["canonicalFound"] == false =>
+        {
             Some("The audit did not find a canonical URL for this check.")
         }
         "crawl-canonical-chain" if nonempty_evidence(&details["path"]) => {
@@ -237,7 +243,9 @@ fn missing_pass_evidence(
         | "crawl-sitemap-disallowed"
             if !sitemap_complete(before) || !sitemap_complete(after) =>
         {
-            Some("The original or validation audit did not confirm that the sitemap inventory was collected in full.")
+            Some(
+                "The original or validation audit did not confirm that the sitemap inventory was collected in full.",
+            )
         }
         _ => None,
     }
@@ -391,7 +399,9 @@ pub(super) fn indexed(
     let coverage_gap = if !site {
         None
     } else if before.missing_site_coverage() {
-        Some("The original linked crawl did not establish complete coverage within its configured scope.")
+        Some(
+            "The original linked crawl did not establish complete coverage within its configured scope.",
+        )
     } else if after.missing_site_coverage() {
         Some("The validation crawl did not complete coverage within its configured scope.")
     } else if entry(baseline)
@@ -504,12 +514,12 @@ pub(super) fn indexed(
                         Some(_) => {
                             return Some(
                                 "The validation URL did not return a successful HTTP response.",
-                            )
+                            );
                         }
                         None => {
                             return Some(
                                 "The validation audit did not record the URL's HTTP response.",
-                            )
+                            );
                         }
                     }
                 }
@@ -990,9 +1000,11 @@ mod tests {
             let result = compare(&baseline, &current, &planned);
             assert_eq!(result["status"], "inconclusive", "{rule}: {result}");
             assert_eq!(result["items"][0]["after"]["status"], "pass");
-            assert!(result["items"][0]["reason"]
-                .as_str()
-                .is_some_and(|s| !s.is_empty()));
+            assert!(
+                result["items"][0]["reason"]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty())
+            );
         }
     }
 

@@ -3,16 +3,16 @@
 mod network_support;
 
 use network_support::{Response, Server};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{
     config::default_config,
     context::Context,
-    engine::{analyze_contexts_configured, AuditOptions, Collected},
+    engine::{AuditOptions, Collected, analyze_contexts_configured},
     storage::Store,
 };
 use std::sync::{
-    atomic::{AtomicU16, Ordering},
     Arc,
+    atomic::{AtomicU16, Ordering},
 };
 
 const ARTICLE: &str = "https://example.test/guides/winter";

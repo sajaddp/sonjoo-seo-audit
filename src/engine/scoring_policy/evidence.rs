@@ -1,7 +1,7 @@
 //! Applicability and verified observation scoring for the expanded catalog.
-use super::{count, measured_status, nonempty_array, Kind, Observation, Scope};
-use serde_json::Value;
+use super::{Kind, Observation, Scope, count, measured_status, nonempty_array};
 use Observation::{Diagnostic, Measured, NotApplicable, UnknownApplicability, Unmeasured};
+use serde_json::Value;
 
 const PASS: Observation = Measured(10_000);
 const MINOR: Observation = Measured(9_000);

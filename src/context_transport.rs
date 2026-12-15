@@ -1,16 +1,16 @@
 //! Per-run guarded HTTP requests, source-compatible memoization, scheduling and retries.
-use super::{check_cancellation, private_ip, validate_url, FetchedPage, MAX_BODY_BYTES};
-use anyhow::{anyhow, bail, Context as _, Result};
+use super::{FetchedPage, MAX_BODY_BYTES, check_cancellation, private_ip, validate_url};
+use anyhow::{Context as _, Result, anyhow, bail};
 use futures_util::{StreamExt, TryStreamExt};
 use hickory_resolver::{
-    config::LookupIpStrategy,
-    net::{runtime::TokioRuntimeProvider, DnsError, NetError},
-    proto::op::ResponseCode,
     ResolverBuilder, TokioResolver,
+    config::LookupIpStrategy,
+    net::{DnsError, NetError, runtime::TokioRuntimeProvider},
+    proto::op::ResponseCode,
 };
 use reqwest::{Client, Method};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -19,8 +19,8 @@ use std::{
     io::{Seek, SeekFrom, Write},
     net::{IpAddr, SocketAddr},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Condvar, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -309,8 +309,7 @@ pub struct Fetcher {
     crawl_navigation: Option<Arc<NavigationPolicy>>,
 }
 struct FixtureAuthority {
-    der: Vec<u8>,
-    certificate: reqwest::Certificate,
+    config: rustls::ClientConfig,
     fingerprint: [u8; 32],
 }
 fn canonical(input: &str) -> Result<Url> {
@@ -348,29 +347,23 @@ pub fn parse_retry_after(value: Option<&str>, now_ms: u64) -> Option<u64> {
             .filter(|n| n.is_finite())
             .map(|n| (n * 1000.).round().max(0.) as u64);
     }
-    let timestamp = chrono::DateTime::parse_from_rfc2822(value)
+    let timestamp = jiff::fmt::rfc2822::DateTimeParser::new()
+        .parse_timestamp(value)
         .ok()
-        .map(|d| d.timestamp_millis())
+        .or_else(|| crate::engine::parse_timestamp(value))
         .or_else(|| {
-            chrono::DateTime::parse_from_rfc3339(value)
-                .ok()
-                .map(|d| d.timestamp_millis())
-        })
-        .or_else(|| {
-            use chrono::Datelike;
             for format in ["%A, %d-%b-%y %H:%M:%S GMT", "%a %b %e %H:%M:%S %Y"] {
-                if let Ok(mut date) = chrono::NaiveDateTime::parse_from_str(value, format) {
+                if let Ok(mut date) = jiff::civil::DateTime::strptime(format, value) {
                     if format.contains("%y") && date.year() >= 2050 {
-                        date = date.with_year(date.year() - 100)?
+                        date = date.with().year(date.year() - 100).build().ok()?;
                     }
-                    return Some(date.and_utc().timestamp_millis());
+                    return jiff::tz::Offset::UTC.to_timestamp(date).ok();
                 }
             }
-            chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                .ok()?
-                .and_hms_opt(0, 0, 0)
-                .map(|d| d.and_utc().timestamp_millis())
-        });
+            let date = jiff::civil::Date::strptime("%Y-%m-%d", value).ok()?;
+            jiff::tz::Offset::UTC.to_timestamp(date.at(0, 0, 0, 0)).ok()
+        })
+        .map(jiff::Timestamp::as_millisecond);
     timestamp.map(|time| (time.max(0) as u64).saturating_sub(now_ms))
 }
 fn check_fetch_port(url: &Url) -> Result<()> {
@@ -473,13 +466,18 @@ impl Fetcher {
         if !loopback_scope {
             bail!("TLS fixture trust requires an exclusive HTTPS loopback origin scope");
         }
-        let certificate = reqwest::Certificate::from_der(&root)?;
         self.fixture_root = Some(Arc::new(FixtureAuthority {
             fingerprint: Sha256::digest(&root).into(),
-            der: root,
-            certificate,
+            config: tls::client_config(Some(&root))?,
         }));
         Ok(self)
+    }
+
+    fn tls_config(&self) -> Result<rustls::ClientConfig> {
+        match &self.fixture_root {
+            Some(root) => Ok(root.config.clone()),
+            None => tls::client_config(None),
+        }
     }
 
     fn fixture_fingerprint(&self) -> Option<&[u8; 32]> {
@@ -502,12 +500,7 @@ impl Fetcher {
             let _slot = self.take_slot(&host(url), deadline)?;
             self.run_io(budget, deadline, async {
                 let addresses = self.socket_addresses(url, None).await?;
-                tls::observe(
-                    url,
-                    &addresses,
-                    self.fixture_root.as_ref().map(|root| root.der.as_slice()),
-                )
-                .await
+                tls::observe(url, &addresses, self.tls_config()?).await
             })
         })
     }
@@ -683,23 +676,23 @@ impl Fetcher {
             let persists = self.fixture_root.is_none()
                 && self.status_cache.is_some()
                 && pin_key(&url) != self.entry_host;
-            if persists && !self.options.refresh {
-                if let Some(status) = self
+            if persists
+                && !self.options.refresh
+                && let Some(status) = self
                     .status_cache
                     .as_ref()
                     .and_then(|c| c.get(url.as_str()))
                     .filter(|s| *s < 400 || [404, 410].contains(s))
-                {
-                    return Ok(FetchedPage {
-                        url: url.clone(),
-                        html: String::new(),
-                        bytes: vec![],
-                        headers: HashMap::new(),
-                        status,
-                        response_time_ms: 0.,
-                        redirect_chain: vec![],
-                    });
-                }
+            {
+                return Ok(FetchedPage {
+                    url: url.clone(),
+                    html: String::new(),
+                    bytes: vec![],
+                    headers: HashMap::new(),
+                    status,
+                    response_time_ms: 0.,
+                    redirect_chain: vec![],
+                });
             }
             let options = RequestOptions {
                 read_body: false,
@@ -730,10 +723,11 @@ impl Fetcher {
                     }
                 }
             })?;
-            if persists && (page.status < 400 || [404, 410].contains(&page.status)) {
-                if let Some(cache) = &self.status_cache {
-                    cache.set(url.as_str(), page.status)
-                }
+            if persists
+                && (page.status < 400 || [404, 410].contains(&page.status))
+                && let Some(cache) = &self.status_cache
+            {
+                cache.set(url.as_str(), page.status)
             }
             Ok(page)
         })
@@ -899,15 +893,14 @@ impl Fetcher {
             // also wake all waiters and invalidate the audit evidence.
             {
                 let mut memo = memo.lock().map_err(|_| anyhow!("HTTP memo poisoned"))?;
-                if !result.as_ref().is_err_and(interrupted) {
-                    if let Err(error) = self
+                if !result.as_ref().is_err_and(interrupted)
+                    && let Err(error) = self
                         .shared
                         .memo_bodies
                         .record_error(memo.save(&key, &cached))
-                    {
-                        cached = Err(MemoError::from(&error));
-                        result = Err(error);
-                    }
+                {
+                    cached = Err(MemoError::from(&error));
+                    result = Err(error);
                 }
                 memo.pending.remove(&key);
                 *entry
@@ -1156,7 +1149,9 @@ impl Fetcher {
             return Ok(addresses);
         }
         if addresses.iter().any(|a| private_ip(a.ip())) {
-            bail!("private-address: destination resolves to a private, loopback or link-local address")
+            bail!(
+                "private-address: destination resolves to a private, loopback or link-local address"
+            )
         }
         Ok(addresses)
     }
@@ -1244,19 +1239,21 @@ impl Fetcher {
             if remaining.is_zero() {
                 bail!("abandoned: Request abandoned by its caller")
             }
-            let mut client = Client::builder()
+            let mut tls = self.tls_config()?;
+            tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+            let client = Client::builder()
+                .tls_backend_preconfigured(tls)
                 .no_proxy()
-                .gzip(false)
-                .brotli(false)
-                .deflate(false)
+                // Decode only in our bounded reader, preserving wire headers and sizes.
+                .no_gzip()
+                .no_brotli()
+                .no_deflate()
+                .no_zstd()
                 .timeout(remaining)
                 .redirect(reqwest::redirect::Policy::none())
                 .resolve_to_addrs(url.host_str().unwrap(), &addresses)
-                .user_agent(&self.options.user_agent);
-            if let Some(root) = &self.fixture_root {
-                client = client.add_root_certificate(root.certificate.clone());
-            }
-            let client = client.build()?;
+                .user_agent(&self.options.user_agent)
+                .build()?;
             let mut headers = reqwest::header::HeaderMap::new();
             headers.insert(
                 reqwest::header::ACCEPT,
@@ -1293,10 +1290,11 @@ impl Fetcher {
                 );
             }
             let mut request = client.request(method.clone(), url.clone()).headers(headers);
-            if let Some(body) = &options.body {
-                if method != Method::GET && method != Method::HEAD {
-                    request = request.body(body.clone());
-                }
+            if let Some(body) = &options.body
+                && method != Method::GET
+                && method != Method::HEAD
+            {
+                request = request.body(body.clone());
             }
             self.shared.request_count.fetch_add(1, Ordering::Relaxed);
             self.check(options.abandon_deadline)?;
@@ -1323,24 +1321,25 @@ impl Fetcher {
             self.check(options.abandon_deadline)?;
             let status = response.status().as_u16();
             chain.push(json!({"url":url.as_str(),"statusCode":status}));
-            if options.follow_redirects && (300..400).contains(&status) {
-                if let Some(location) = response.headers().get("location") {
-                    let next = canonical(url.join(location.to_str()?)?.as_str())?;
-                    if let Some(repeated) = chain.iter().find(|h| h["url"] == next.as_str()) {
-                        chain.push(repeated.clone());
-                        return Err(RedirectLoop(chain).into());
-                    }
-                    if navigation.is_some_and(|allowed| !allowed(&next)) {
-                        return Err(CrawlRedirectDenied.into());
-                    }
-                    if status == 303 && method != Method::HEAD
-                        || matches!(status, 301 | 302) && method == Method::POST
-                    {
-                        method = Method::GET;
-                    }
-                    url = next;
-                    continue;
+            if options.follow_redirects
+                && (300..400).contains(&status)
+                && let Some(location) = response.headers().get("location")
+            {
+                let next = canonical(url.join(location.to_str()?)?.as_str())?;
+                if let Some(repeated) = chain.iter().find(|h| h["url"] == next.as_str()) {
+                    chain.push(repeated.clone());
+                    return Err(RedirectLoop(chain).into());
                 }
+                if navigation.is_some_and(|allowed| !allowed(&next)) {
+                    return Err(CrawlRedirectDenied.into());
+                }
+                if status == 303 && method != Method::HEAD
+                    || matches!(status, 301 | 302) && method == Method::POST
+                {
+                    method = Method::GET;
+                }
+                url = next;
+                continue;
             }
             let mut headers = HashMap::new();
             for (k, v) in response.headers() {
@@ -1615,14 +1614,13 @@ fn cache_dns(cache: &mut HashMap<String, DnsEntry>, host: &str, entry: DnsEntry)
     if cache.len() >= MAX_ENTRIES {
         let now = Instant::now();
         cache.retain(|_, entry| entry.valid_until > now);
-        if cache.len() >= MAX_ENTRIES {
-            if let Some(key) = cache
+        if cache.len() >= MAX_ENTRIES
+            && let Some(key) = cache
                 .iter()
                 .min_by_key(|(_, entry)| entry.valid_until)
                 .map(|(key, _)| key.clone())
-            {
-                cache.remove(&key);
-            }
+        {
+            cache.remove(&key);
         }
     }
     cache.insert(host.to_owned(), entry);
@@ -1674,17 +1672,17 @@ async fn resolve_addresses(
                 ) =>
             {
                 let message = "dns: Domain does not resolve";
-                if let Some(ttl) = records.negative_ttl.filter(|ttl| *ttl > 0) {
-                    if let Ok(mut cache) = cache.lock() {
-                        cache_dns(
-                            &mut cache,
-                            hostname,
-                            DnsEntry {
-                                result: Err(message.into()),
-                                valid_until: Instant::now() + Duration::from_secs(u64::from(ttl)),
-                            },
-                        );
-                    }
+                if let Some(ttl) = records.negative_ttl.filter(|ttl| *ttl > 0)
+                    && let Ok(mut cache) = cache.lock()
+                {
+                    cache_dns(
+                        &mut cache,
+                        hostname,
+                        DnsEntry {
+                            result: Err(message.into()),
+                            valid_until: Instant::now() + Duration::from_secs(u64::from(ttl)),
+                        },
+                    );
                 }
                 anyhow!(message)
             }
@@ -1901,12 +1899,14 @@ mod recovery_regressions {
         assert!(socket.recv_from(&mut query).unwrap().0 > 0);
         let start = Instant::now();
         cancel.store(true, Ordering::Relaxed);
-        assert!(worker
-            .join()
-            .unwrap()
-            .unwrap_err()
-            .to_string()
-            .contains("aborted"));
+        assert!(
+            worker
+                .join()
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+                .contains("aborted")
+        );
         assert!(start.elapsed() < Duration::from_millis(500));
     }
     #[test]
@@ -1922,15 +1922,17 @@ mod recovery_regressions {
         let target = Url::parse("http://cached.example:8765/").unwrap();
         for mode in ["auto", "strict"] {
             let guarded = f.clone().with_network_mode(mode, vec![]);
-            assert!(guarded
-                .run_io(
-                    Duration::from_secs(1),
-                    None,
-                    guarded.socket_addresses(&target, None)
-                )
-                .unwrap_err()
-                .to_string()
-                .contains("private-address"));
+            assert!(
+                guarded
+                    .run_io(
+                        Duration::from_secs(1),
+                        None,
+                        guarded.socket_addresses(&target, None)
+                    )
+                    .unwrap_err()
+                    .to_string()
+                    .contains("private-address")
+            );
         }
         let open = f.clone().with_network_mode("open", vec![]);
         assert_eq!(
@@ -1983,8 +1985,8 @@ mod recovery_regressions {
         use hickory_resolver::proto::{
             op::Message,
             rr::{
-                rdata::{A, AAAA},
                 RData, Record, RecordType,
+                rdata::{A, AAAA},
             },
         };
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -2034,11 +2036,12 @@ mod recovery_regressions {
                 valid_until: Instant::now() + Duration::from_secs(60),
             },
         );
-        assert!(f
-            .run_io(Duration::from_secs(1), None, f.socket_addresses(&url, None))
-            .unwrap_err()
-            .to_string()
-            .contains("private-address"));
+        assert!(
+            f.run_io(Duration::from_secs(1), None, f.socket_addresses(&url, None))
+                .unwrap_err()
+                .to_string()
+                .contains("private-address")
+        );
         assert_eq!(f.request_count(), 0);
     }
 }
@@ -2129,9 +2132,11 @@ mod response_staging_tests {
         let mut file = staging.file.lock().unwrap();
         file.as_mut().unwrap().set_len(0).unwrap();
         drop(file);
-        assert!(fetcher
-            .memoized_page("key".into(), None, || unreachable!())
-            .is_err());
+        assert!(
+            fetcher
+                .memoized_page("key".into(), None, || unreachable!())
+                .is_err()
+        );
         assert!(fetcher.check_body_staging().is_err());
     }
 }
