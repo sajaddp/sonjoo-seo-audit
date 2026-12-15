@@ -6,12 +6,14 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use regex::Regex;
-use serde_json::{json, Map, Value};
-use std::{
-    cmp::Ordering,
-    collections::{hash_map::Entry, HashMap},
-    sync::Arc,
-};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::ser::{Error as _, SerializeMap};
+#[cfg(test)]
+use serde_json::Map;
+use serde_json::{json, Value};
+#[cfg(test)]
+use std::sync::Arc;
+use std::{cmp::Ordering, sync::Mutex};
 use url::Url;
 
 mod graph;
@@ -29,21 +31,6 @@ fn normalize_for(contexts: &[Context], raw: &str) -> String {
         || normalize_url(raw),
         |context| context.normalize_site_url(raw),
     )
-}
-
-/// Upstream folds at most ten recorded redirect hops, including cyclic aliases.
-fn resolve_redirect<'a>(raw: &'a str, redirects: &HashMap<&str, &'a str>) -> &'a str {
-    let mut current = raw;
-    for _ in 0..10 {
-        let Some(next) = redirects.get(current) else {
-            break;
-        };
-        if *next == current {
-            break;
-        }
-        current = next;
-    }
-    current
 }
 
 pub(crate) fn canonical(context: &Context) -> Option<String> {
@@ -79,44 +66,27 @@ pub(crate) fn canonical(context: &Context) -> Option<String> {
     None
 }
 
-struct Page {
-    key: String,
-    ordinal: usize,
-    status: u16,
-    redirect: Option<String>,
-    canonical: Option<String>,
-    rate_limited: bool,
-    eligible: bool,
-}
-
-fn pages_from_source(
+fn index_pages(
     contexts: &(impl ContextAccess + ?Sized),
     normalize: &impl Fn(&str) -> String,
-) -> Result<Vec<Page>> {
+) -> Result<Connection> {
+    let db = crate::resource::temporary_database()?;
+    db.execute_batch("CREATE TABLE pages(id INTEGER PRIMARY KEY, url TEXT UNIQUE, ordinal INTEGER, status INTEGER,
+            redirect TEXT, canonical TEXT, limited INTEGER, eligible INTEGER);
+        CREATE TABLE nodes(id INTEGER PRIMARY KEY,url TEXT UNIQUE,canonical INTEGER, eligible INTEGER DEFAULT 0, score REAL);
+        CREATE TABLE sources(node INTEGER, ordinal INTEGER, url TEXT);
+        CREATE INDEX by_node ON sources(node); BEGIN;")?;
     let pagination =
         Regex::new(r"(?i)[?&](page|p|pg|paged)=\d+|/page/\d+/?$").expect("constant regex");
-    let mut shared_inventory = None;
-    if !contexts.is_empty() {
-        let first = contexts.site_inventory(0)?;
-        for index in 1..contexts.len() {
-            if Arc::ptr_eq(&contexts.site_inventory(index)?, &first) {
-                shared_inventory = Some(first);
-                break;
-            }
-        }
-    }
-    let mut shared_records = HashMap::new();
-    if let Some(inventory) = &shared_inventory {
-        for record in inventory.iter() {
-            if let Some(url) = record["url"].as_str() {
-                shared_records.entry(normalize(url)).or_insert(record);
-            }
-        }
-    }
-    let mut positions = HashMap::new();
-    let mut pages: Vec<Page> = Vec::new();
+    // On duplicate normalized URLs the last observation replaces the first,
+    // retaining the first insertion position.
+    let mut insert = db.prepare_cached(
+        "INSERT INTO pages(url,ordinal,status,redirect,canonical,limited,eligible)
+        VALUES(?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(url) DO UPDATE SET ordinal=?2,status=?3,
+        redirect=?4,canonical=?5,limited=?6,eligible=?7",
+    )?;
     for ordinal in 0..contexts.len() {
-        let page = contexts.with_context(ordinal, |context| {
+        contexts.with_context(ordinal, |context| -> Result<()> {
             // Contexts fetched through a redirect can retain the final URL; the
             // first recorded hop is the crawl's requested URL, as upstream records it.
             let requested = if context.redirect_chain.len() > 1 {
@@ -129,11 +99,10 @@ fn pages_from_source(
                 context.url.as_str()
             };
             let key = normalize(requested);
-            let recorded = if shared_inventory
-                .as_ref()
-                .is_some_and(|inventory| Arc::ptr_eq(inventory, &context.site_pages))
-            {
-                shared_records.get(&key).copied()
+            let indexed;
+            let recorded = if let Some(peers) = &context.peers {
+                indexed = peers.lookup(crate::peers::Identity::Normalized, &key)?;
+                indexed.as_ref()
             } else {
                 context.site_pages.iter().find(|page| {
                     page["url"]
@@ -173,39 +142,39 @@ fn pages_from_source(
             } else {
                 None
             };
-            Page {
+            insert.execute(params![
                 key,
                 ordinal,
-                status: context.status,
+                context.status,
                 redirect,
                 canonical,
                 rate_limited,
-                eligible,
-            }
-        })?;
-        match positions.entry(page.key.clone()) {
-            Entry::Occupied(index) => pages[*index.get()] = page,
-            Entry::Vacant(slot) => {
-                slot.insert(pages.len());
-                pages.push(page);
-            }
-        }
+                eligible
+            ])?;
+            Ok(())
+        })??;
     }
-    Ok(pages)
+    drop(insert);
+    Ok(db)
 }
 
 #[cfg(test)]
 fn pages_from_contexts(contexts: &[Context]) -> Vec<TestPage<'_>> {
-    pages_from_source(contexts, &|url| normalize_for(contexts, url))
-        .unwrap()
-        .into_iter()
-        .map(|page| TestPage {
-            key: page.key,
-            context: &contexts[page.ordinal],
-            rate_limited: page.rate_limited,
-            eligible: page.eligible,
+    let db = index_pages(contexts, &|url| normalize_for(contexts, url)).unwrap();
+    let mut stmt = db
+        .prepare("SELECT url,ordinal,limited,eligible FROM pages ORDER BY id")
+        .unwrap();
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(TestPage {
+                key: r.get(0)?,
+                context: &contexts[r.get::<_, usize>(1)?],
+                rate_limited: r.get(2)?,
+                eligible: r.get(3)?,
+            })
         })
-        .collect()
+        .unwrap();
+    rows.collect::<rusqlite::Result<_>>().unwrap()
 }
 
 #[cfg(test)]
@@ -247,137 +216,177 @@ fn score_json(score: f64) -> Value {
     }
 }
 
-/// Per-page link scores and the ten strongest / ten weakest indexable pages.
-/// Call for a finished crawl; it performs no network or browser operations.
-pub fn link_score_summary(contexts: &[Context]) -> Value {
-    link_score_summary_from_source(contexts, |url| normalize_for(contexts, url))
-        .expect("reading in-memory crawl pages cannot fail")
+/// Stream scores in node order, propagating temporary storage and writer errors.
+pub fn write_link_score_summary(contexts: &[Context], output: impl std::io::Write) -> Result<()> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Report<'a> {
+        link_scores: &'a LinkScores,
+        link_score_summary: &'a Value,
+    }
+    let scores = link_scores(contexts, |url| normalize_for(contexts, url))?;
+    serde_json::to_writer(
+        output,
+        &Report {
+            link_scores: &scores,
+            link_score_summary: &scores.summary,
+        },
+    )?;
+    Ok(())
 }
 
-pub(crate) fn link_score_summary_from_source(
+/// Convenience for callers explicitly requesting an owned JSON value.
+pub fn link_score_summary(contexts: &[Context]) -> Value {
+    link_scores(contexts, |url| normalize_for(contexts, url))
+        .and_then(|scores| scores.value())
+        .expect("computing link score summary")
+}
+
+// Match the ten-hop reference limit, including cyclic redirect aliases.
+fn resolve(db: &Connection, url: &str) -> Result<String> {
+    let mut key = url.to_owned();
+    let mut statement =
+        db.prepare_cached("SELECT redirect FROM pages WHERE url=?1 AND redirect IS NOT NULL")?;
+    for _ in 0..10 {
+        let Some(next) = statement
+            .query_row([&key], |r| r.get::<_, String>(0))
+            .optional()?
+        else {
+            break;
+        };
+        if key == next {
+            break;
+        }
+        key = next;
+    }
+    Ok(key)
+}
+fn node(db: &Connection, url: &str) -> Result<Option<usize>> {
+    let key = resolve(db, url)?;
+    Ok(db
+        .prepare_cached("SELECT id FROM nodes WHERE url=?1")?
+        .query_row([key], |r| r.get(0))
+        .optional()?)
+}
+
+pub(crate) fn link_scores(
     contexts: &(impl ContextAccess + ?Sized),
     normalize: impl Fn(&str) -> String,
-) -> Result<Value> {
-    let pages = pages_from_source(contexts, &normalize)?;
-    let redirects: HashMap<_, _> = pages
-        .iter()
-        .filter_map(|page| {
-            let from = page.key.as_str();
-            let to = page.redirect.as_deref()?;
-            (from != to).then_some((from, to))
-        })
-        .collect();
-    let mut urls = Vec::new();
-    let mut index = HashMap::new();
-    for page in &pages {
-        if page.status == 200 && !page.rate_limited {
-            let url = resolve_redirect(&page.key, &redirects);
-            if let Entry::Vacant(slot) = index.entry(url) {
-                slot.insert(u32::try_from(urls.len()).context("Too many link graph nodes")?);
-                urls.push(url);
+) -> Result<LinkScores> {
+    let db = index_pages(contexts, &normalize)?;
+    let mut n = 0usize;
+    {
+        let mut scan =
+            db.prepare("SELECT url FROM pages WHERE status=200 AND NOT limited ORDER BY id")?;
+        let mut rows = scan.query([])?;
+        let mut insert = db.prepare("INSERT OR IGNORE INTO nodes(id,url) VALUES(?1,?2)")?;
+        while let Some(r) = rows.next()? {
+            let url = resolve(&db, r.get_ref(0)?.as_str()?)?;
+            n = n
+                .checked_add(insert.execute(params![n, url])?)
+                .context("Link node count overflow")?;
+        }
+    }
+    {
+        let mut scan = db.prepare(
+            "SELECT url,ordinal,status,limited,eligible,canonical FROM pages ORDER BY id",
+        )?;
+        let mut rows = scan.query([])?;
+        while let Some(r) = rows.next()? {
+            let key = r.get_ref(0)?.as_str()?;
+            if r.get::<_, bool>(4)? {
+                db.prepare_cached("UPDATE nodes SET eligible=1 WHERE url=?1")?
+                    .execute([key])?;
+            }
+            let Some(from) = node(&db, key)? else {
+                continue;
+            };
+            if let Some(canonical) = r.get::<_, Option<String>>(5)? {
+                if let Some(target) =
+                    node(&db, &normalize(&canonical))?.filter(|&target| target != from)
+                {
+                    db.prepare_cached("UPDATE nodes SET canonical=?2 WHERE id=?1")?
+                        .execute(params![from, target])?;
+                }
+            }
+            if r.get::<_, u16>(2)? != 0 && !r.get::<_, bool>(3)? {
+                db.prepare_cached("INSERT INTO sources VALUES(?1,?2,?3)")?
+                    .execute(params![from, r.get::<_, usize>(1)?, key])?;
             }
         }
     }
-
-    let node_id = |url: &str| index.get(resolve_redirect(url, &redirects)).copied();
-    let mut canonicalized = vec![None; urls.len()];
-    let mut eligible = vec![false; urls.len()];
-    for page in &pages {
-        if page.eligible {
-            if let Some(&node) = index.get(page.key.as_str()) {
-                eligible[node as usize] = true;
-            }
-        }
-        let Some(from) = node_id(page.key.as_str()) else {
-            continue;
-        };
-        if let Some(target) = page
-            .canonical
-            .as_deref()
-            .and_then(|canonical| node_id(&normalize(canonical)))
-            .filter(|&target| target != from)
-        {
-            canonicalized[from as usize] = Some(target);
-        }
-    }
-
-    // Aliases can contribute links to the same resolved node. Group page indices
-    // by source node, visiting pages of each source in their original order.
-    let mut first_page = vec![None; urls.len()];
-    let mut next_page = vec![None; pages.len()];
-    for (row, page) in pages.iter().enumerate().rev() {
-        if page.status != 0 && !page.rate_limited {
-            if let Some(node) = node_id(page.key.as_str()) {
-                next_page[row] = first_page[node as usize].replace(row);
-            }
-        }
-    }
-
     let entry = (!contexts.is_empty())
-        .then(|| Url::parse(contexts.url(0)).ok())
-        .flatten();
+        .then(|| contexts.url(0))
+        .transpose()?
+        .and_then(|url| Url::parse(&url).ok());
     let hostname = entry.as_ref().and_then(Url::host_str);
-    let mut graph = graph::Builder::new(urls.len());
-    for (from, canonical) in canonicalized.into_iter().enumerate() {
-        if let Some(target) = canonical {
-            graph.follow(target)?;
-            graph.finish_row(1);
-            continue;
-        }
-        let mut degree = 0;
-        let mut row = first_page[from];
-        while let Some(index) = row {
-            let page = &pages[index];
-            contexts.with_context(page.ordinal, |context| -> Result<()> {
-                for link in &context.links {
-                    if !link.is_internal {
-                        continue;
-                    }
-                    let target = normalize(&link.href);
-                    if target == page.key
-                        || !Url::parse(&target).is_ok_and(|url| url.host_str() == hostname)
-                    {
-                        continue;
-                    }
-                    if let Some(target) = node_id(&target).filter(|&target| target as usize != from)
-                    {
-                        degree += 1;
-                        if !link.is_no_follow {
-                            graph.follow(target)?;
+    let mut graph = graph::Builder::new(n)?;
+    {
+        let mut scan = db.prepare("SELECT id,canonical FROM nodes ORDER BY id")?;
+        let mut rows = scan.query([])?;
+        let mut sources =
+            db.prepare("SELECT ordinal,url FROM sources WHERE node=?1 ORDER BY rowid")?;
+        while let Some(r) = rows.next()? {
+            let from = r.get::<_, usize>(0)?;
+            if let Some(target) = r.get::<_, Option<usize>>(1)? {
+                graph.follow(target)?;
+                graph.finish_row(1)?;
+                continue;
+            }
+            let mut degree = 0usize;
+            let mut pages = sources.query([from])?;
+            while let Some(page) = pages.next()? {
+                let key = page.get_ref(1)?.as_str()?;
+                contexts.with_context(page.get(0)?, |context| -> Result<()> {
+                    for link in context.links.iter().filter(|link| link.is_internal) {
+                        let target = normalize(&link.href);
+                        if target == key
+                            || !Url::parse(&target).is_ok_and(|u| u.host_str() == hostname)
+                        {
+                            continue;
+                        }
+                        if let Some(target) = node(&db, &target)?.filter(|&t| t != from) {
+                            degree = degree.checked_add(1).context("Link degree overflow")?;
+                            if !link.is_no_follow {
+                                graph.follow(target)?;
+                            }
                         }
                     }
-                }
-                Ok(())
-            })??;
-            row = next_page[index];
+                    Ok(())
+                })??;
+            }
+            graph.finish_row(degree)?;
         }
-        // Every contribution from this source is the same f64 value. Changing
-        // neighbor order leaves each target's sequence of additions intact.
-        graph.finish_row(degree);
     }
-    let scores = graph.scores()?;
-    Ok(summarize_scores(&urls, &scores, &eligible))
+    db.execute_batch("DROP TABLE sources; DROP TABLE pages;")?;
+    graph.scores(|id, score| {
+        anyhow::ensure!(
+            db.prepare_cached("UPDATE nodes SET score=?2 WHERE id=?1")?
+                .execute(params![id, score])?
+                == 1,
+            "Unknown link score node"
+        );
+        Ok(())
+    })?;
+    LinkScores::finish(db, n)
 }
 
-#[derive(Clone, Copy)]
-struct Ranked<'a> {
+struct Ranked {
     ordinal: usize,
-    url: &'a str,
+    url: String,
     score: f64,
 }
-
-fn rank_order(left: &Ranked<'_>, right: &Ranked<'_>) -> Ordering {
+fn rank_order(left: &Ranked, right: &Ranked) -> Ordering {
     right
         .score
         .total_cmp(&left.score)
-        .then_with(|| compare_urls(left.url, right.url))
+        .then_with(|| compare_urls(&left.url, &right.url))
         .then_with(|| left.ordinal.cmp(&right.ordinal))
 }
-
-fn retain_ranked<'a>(
-    selected: &mut Vec<Ranked<'a>>,
-    candidate: Ranked<'a>,
-    order: impl Fn(&Ranked<'a>, &Ranked<'a>) -> Ordering,
+fn retain_ranked(
+    selected: &mut Vec<Ranked>,
+    candidate: Ranked,
+    order: impl Fn(&Ranked, &Ranked) -> Ordering,
 ) {
     let spot = selected.partition_point(|current| order(current, &candidate).is_lt());
     if spot < SUMMARY_SIZE {
@@ -388,44 +397,90 @@ fn retain_ranked<'a>(
     }
 }
 
-fn summarize_scores(urls: &[&str], scores: &[f64], eligible: &[bool]) -> Value {
-    let ranked = || {
-        urls.iter()
-            .zip(scores)
-            .enumerate()
-            .map(|(ordinal, (&url, &score))| Ranked {
-                ordinal,
-                url,
-                score,
-            })
-    };
-    let mut map = Map::with_capacity(urls.len());
-    let mut top = Vec::with_capacity(SUMMARY_SIZE);
-    for candidate in ranked() {
-        map.insert(candidate.url.to_owned(), score_json(candidate.score));
-        retain_ranked(&mut top, candidate, rank_order);
-    }
-    let mut lowest = Vec::with_capacity(SUMMARY_SIZE);
-    let best = top.first().map_or(0.0, |item| item.score);
-    for candidate in ranked() {
-        if candidate.score < best
-            && eligible[candidate.ordinal]
-            && !top.iter().any(|item| item.ordinal == candidate.ordinal)
+pub(crate) struct LinkScores {
+    db: Mutex<Connection>,
+    pub(crate) summary: Value,
+    pub(crate) len: usize,
+}
+impl LinkScores {
+    fn finish(db: Connection, len: usize) -> Result<Self> {
+        db.execute_batch("COMMIT")?;
+        let mut top = Vec::with_capacity(SUMMARY_SIZE);
+        let mut lowest = Vec::with_capacity(SUMMARY_SIZE);
         {
-            retain_ranked(&mut lowest, candidate, |left, right| {
-                rank_order(right, left)
-            });
+            let mut stmt = db.prepare("SELECT id,url,score,eligible FROM nodes ORDER BY id")?;
+            for second in [false, true] {
+                let mut rows = stmt.query([])?;
+                while let Some(r) = rows.next()? {
+                    let candidate = Ranked {
+                        ordinal: r.get(0)?,
+                        url: r.get(1)?,
+                        score: r.get(2)?,
+                    };
+                    if !second {
+                        retain_ranked(&mut top, candidate, rank_order);
+                    } else if candidate.score < top[0].score
+                        && r.get::<_, bool>(3)?
+                        && !top.iter().any(|t| t.ordinal == candidate.ordinal)
+                    {
+                        retain_ranked(&mut lowest, candidate, |a, b| rank_order(b, a));
+                    }
+                }
+            }
         }
+        let entry = |item: Ranked| json!({"url":item.url,"score":score_json(item.score)});
+        let summary = json!({"pages":len,"top":top.into_iter().map(entry).collect::<Vec<_>>(),"lowestIndexable":lowest.into_iter().map(entry).collect::<Vec<_>>()});
+        Ok(Self {
+            db: Mutex::new(db),
+            summary,
+            len,
+        })
     }
-    let entry = |item: Ranked<'_>| json!({"url":item.url,"score":score_json(item.score)});
-    let top: Vec<_> = top.into_iter().map(entry).collect();
-    let lowest: Vec<_> = lowest.into_iter().map(entry).collect();
-    let mut result = json!({
-        "linkScores": null,
-        "linkScoreSummary": {"pages":urls.len(),"top":top,"lowestIndexable":lowest}
-    });
-    result["linkScores"] = Value::Object(map);
-    result
+    pub(crate) fn visit(&self, mut visit: impl FnMut(&str, f64) -> Result<()>) -> Result<()> {
+        let db = self
+            .db
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Score index lock failed"))?;
+        let mut query = db.prepare("SELECT url,score FROM nodes ORDER BY id")?;
+        let mut rows = query.query([])?;
+        while let Some(row) = rows.next()? {
+            visit(row.get_ref(0)?.as_str()?, row.get(1)?)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn value(&self) -> Result<Value> {
+        let mut result = json!({"linkScores":null,"linkScoreSummary":self.summary});
+        result["linkScores"] = serde_json::to_value(self)?;
+        Ok(result)
+    }
+}
+
+impl serde::Serialize for LinkScores {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut map = serializer.serialize_map(Some(self.len))?;
+        let db = self
+            .db
+            .lock()
+            .map_err(|_| S::Error::custom("Score index lock failed"))?;
+        let mut stmt = db
+            .prepare("SELECT url,score FROM nodes ORDER BY id")
+            .map_err(S::Error::custom)?;
+        let mut rows = stmt.query([]).map_err(S::Error::custom)?;
+        let mut count = 0;
+        while let Some(row) = rows.next().map_err(S::Error::custom)? {
+            let url = row
+                .get_ref(0)
+                .map_err(S::Error::custom)?
+                .as_str()
+                .map_err(S::Error::custom)?;
+            map.serialize_entry(url, &score_json(row.get(1).map_err(S::Error::custom)?))?;
+            count += 1;
+        }
+        if count != self.len {
+            return Err(S::Error::custom("Incomplete score index"));
+        }
+        map.end()
+    }
 }
 
 #[cfg(test)]
@@ -1801,7 +1856,15 @@ mod ranking_selection_tests {
                 "linkScores":map,
                 "linkScoreSummary":{"pages":urls.len(),"top":top,"lowestIndexable":lowest}
             });
-            let actual = summarize_scores(&urls, &scores, &eligible);
+            let db = index_pages(&[] as &[Context], &normalize_url).unwrap();
+            for (i, url) in urls.iter().enumerate() {
+                db.execute(
+                    "INSERT INTO nodes(id,url,eligible,score) VALUES(?1,?2,?3,?4)",
+                    params![i, url, eligible[i], scores[i]],
+                )
+                .unwrap();
+            }
+            let actual = LinkScores::finish(db, urls.len()).unwrap().value().unwrap();
             assert_eq!(actual.to_string(), expected.to_string());
         }
     }

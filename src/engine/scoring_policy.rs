@@ -389,6 +389,8 @@ fn nonempty_array(value: &Value, field: &str) -> bool {
     value[field]
         .as_array()
         .is_some_and(|items| !items.is_empty())
+        || value[field]["_sonjooList"] == "global"
+            && value[field]["count"].as_u64().is_some_and(|n| n > 0)
 }
 
 fn canonical_response(details: &Value, status: &str) -> Observation {

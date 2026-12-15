@@ -1,9 +1,27 @@
+mod graph_store;
 use serde_json::{json, Value};
 pub mod group1;
 pub mod group2;
 pub mod group3;
 pub mod group4;
 pub(crate) mod security_txt;
+
+/// A short-lived grouping index for one cached site rule. No database lock
+/// is held on the peer inventory while the rule reads documents.
+fn site_query<T: Default>(
+    ctx: &crate::context::Context,
+    query: impl FnOnce(&rusqlite::Connection) -> anyhow::Result<T>,
+) -> T {
+    let result = (|| {
+        let db = crate::resource::scratch()?;
+        query(&db)
+    })();
+    match &ctx.peers {
+        Some(index) => index.capture(result).unwrap_or_default(),
+        None => result.expect("reading caller-supplied comparison records"),
+    }
+}
+
 /// Reuse rule expressions across pages with a bounded, process-wide cache.
 pub(crate) fn compiled_regex(pattern: &str) -> regex::Regex {
     use std::{

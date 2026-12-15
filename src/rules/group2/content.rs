@@ -1026,7 +1026,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
         .to_owned();
     if desc.is_empty() {
         out.push(fail("content-duplicate-description","Page has no meta description",json!({"description":Value::Null,"url":ctx.url.as_str(),"impact":"Missing meta description reduces control over how the page appears in search results","recommendation":"Add a unique, compelling meta description between 120-160 characters"})))
-    } else if ctx.site_pages.is_empty() {
+    } else if ctx.peer_count() == 0 {
         out.push(not_measured(
             "content-duplicate-description",
             "Description uniqueness needs other pages to compare against - run with --crawl",
@@ -1047,16 +1047,16 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
         );
         let short = length(&desc) < 50;
         let mut d = json!({"description":desc,"length":length(&desc)});
-        if !urls.is_empty() {
-            d["duplicateUrls"] = json!(urls);
-            d["duplicateCount"] = json!(urls.len());
+        if urls.count != 0 {
+            d["duplicateUrls"] = urls.evidence();
+            d["duplicateCount"] = json!(urls.count);
             d["impact"]=json!("Pages that share a description show the same summary in search results, so a searcher cannot tell them apart.");
             d["recommendation"]=json!("Create unique, descriptive meta descriptions for each page that accurately summarize the specific content");
             out.push(warn(
                 "content-duplicate-description",
                 format!(
                     "Duplicate description found on {} pages{}",
-                    urls.len() + 1,
+                    urls.count + 1,
                     if short { " (also too short)" } else { "" }
                 ),
                 d,
@@ -1081,7 +1081,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             ));
         }
     }
-    if ctx.site_pages.is_empty() {
+    if ctx.peer_count() == 0 {
         for(id,msg)in [("content-duplicate-exact","Duplicate content detection needs other pages to compare against - run with --crawl"),("content-duplicate-near","Near-duplicate detection needs other pages to compare against - run with --crawl"),("content-duplicate-h1","Cross-page H1 comparison needs the crawl page inventory - run with --crawl to build it")]{out.push(not_measured(id,msg,Value::Null,"needs-crawl"));}
     } else {
         let nfc = ComposingNormalizerBorrowed::new_nfc();
@@ -1100,24 +1100,24 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             let urls = other_pages(ctx, "content-duplicate-exact", &main, |page| {
                 nfc.normalize(&page.body_text()).into_owned()
             });
-            if urls.is_empty() {
+            if urls.count == 0 {
                 out.push(pass(
                     "content-duplicate-exact",
                     "No exact duplicates detected in the comparable crawled pages",
                     d,
                 ));
             } else {
-                d["duplicateOf"] = json!(urls[0]);
-                d["duplicateCount"] = json!(urls.len());
-                d["duplicateUrls"] = json!(urls);
+                d["duplicateOf"] = json!(urls.urls[0]);
+                d["duplicateCount"] = json!(urls.count);
+                d["duplicateUrls"] = urls.evidence();
                 d["impact"] = json!("Multiple URLs carry identical collected text. Review whether they should be consolidated.");
                 d["recommendation"] = json!("Where duplicates are unintentional, select a preferred URL and align relevant canonical or redirect signals.");
                 out.push(fail(
                     "content-duplicate-exact",
                     format!(
                         "Exact duplicate content detected on {} pages (matches {})",
-                        urls.len() + 1,
-                        urls[0]
+                        urls.count + 1,
+                        urls.urls[0]
                     ),
                     d,
                 ));
@@ -1137,10 +1137,10 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
             let urls = other_pages(ctx, "content-duplicate-h1", &nfc.normalize(&h1), |p| {
                 nfc.normalize(&p.text("h1")).into_owned()
             });
-            let mut d = json!({"url":ctx.url.as_str(),"h1":h1,"pagesCrawled":ctx.site_pages.len()});
-            if !urls.is_empty() {
-                d["duplicateCount"] = json!(urls.len());
-                d["duplicateUrls"] = json!(urls.iter().take(10).collect::<Vec<_>>());
+            let mut d = json!({"url":ctx.url.as_str(),"h1":h1,"pagesCrawled":ctx.peer_count()});
+            if urls.count != 0 {
+                d["duplicateCount"] = json!(urls.count);
+                d["duplicateUrls"] = urls.evidence();
                 d["impact"]=json!("Identical H1s across pages suggest templated or duplicated content and blur the topical difference between URLs.");
                 d["recommendation"] =
                     json!("Give each page a unique H1 that reflects its specific topic.");
@@ -1148,7 +1148,7 @@ fn cross_page(ctx: &Context) -> Vec<Value> {
                     "content-duplicate-h1",
                     format!(
                         "This page's H1 is identical to {} other crawled page(s)",
-                        urls.len()
+                        urls.count
                     ),
                     d,
                 ));
@@ -1200,17 +1200,20 @@ fn other_pages(
     rule_id: &str,
     own: &str,
     extract: impl Fn(&Context) -> String,
-) -> Vec<String> {
-    crate::config::matching_crawl_urls(ctx, rule_id, own, |page| {
+) -> crate::peers::Matches {
+    use crate::peers::Comparison;
+    let mode = if rule_id == "content-duplicate-h1" {
+        Comparison::Heading
+    } else {
+        Comparison::Content
+    };
+    crate::config::matching_crawl_urls(ctx, rule_id, own, mode, |page| {
         let url = page["url"].as_str()?;
         Some(extract(&Context::from_html(
             url,
             &ctx.peer_html(page).unwrap_or_default(),
         )))
     })
-    .into_iter()
-    .filter(|url| url != ctx.url.as_str())
-    .collect()
 }
 fn near(ctx: &Context) -> Value {
     let id = "content-duplicate-near";
@@ -1222,7 +1225,8 @@ fn near(ctx: &Context) -> Value {
         .min(fail_above);
     let own_key = ctx.normalize_site_url(ctx.url.as_str());
     let fallback;
-    let own = match ctx.normalized_crawl_record(&own_key) {
+    let own_row = ctx.normalized_crawl_record(&own_key);
+    let own = match own_row.as_ref() {
         Some(record) => record,
         None => {
             fallback = json!({"url":ctx.url,"html":ctx.html,"statusCode":ctx.status});
@@ -1259,18 +1263,16 @@ fn near(ctx: &Context) -> Value {
     }
     let build = || {
         let pages = ctx
-            .site_pages
-            .iter()
+            .peer_rows()
             .filter(|p| crate::config::page_eligibility(ctx, p, id).is_none())
             .filter_map(|p| {
                 let url = p["url"].as_str()?;
-                let shingles = shingles(p);
+                let shingles = shingles(&p);
                 (shingles.len() >= 5).then(|| near_duplicates::ShingledPage {
                     url: ctx.normalize_site_url(url),
                     shingles,
                 })
-            })
-            .collect();
+            });
         near_duplicates::RuleAnalysis::build(
             pages,
             warn_above,
@@ -1366,7 +1368,7 @@ fn page_kind(ctx: &Context) -> &'static str {
     }
 }
 fn thin_site(ctx: &Context) -> Value {
-    if ctx.site_pages.len() < 4 {
+    if ctx.peer_count() < 4 {
         return not_measured(
             "content-thin-vs-site",
             "Comparing length with the rest of the site needs a crawl of at least four pages",
@@ -1400,15 +1402,17 @@ fn thin_site(ctx: &Context) -> Value {
         let analysis = cache
             .entry("content-length-cohorts".into())
             .or_insert_with(|| {
-                let mut cohorts: HashMap<_, Vec<usize>> = HashMap::new();
-                for p in ctx.site_pages.iter() {
+                site_query(ctx,|db|{
+                db.execute_batch("CREATE TABLE lengths(kind TEXT,n INTEGER); CREATE INDEX by_length ON lengths(kind,n)")?;
+                let mut insert=db.prepare("INSERT INTO lengths VALUES(?1,?2)")?;
+                for p in ctx.peer_rows() {
                     if p["statusCode"]
                         .as_u64()
                         .is_some_and(|status| !(200..300).contains(&status))
                     {
                         continue;
                     }
-                    let Some(html) = ctx.peer_html(p).filter(|html| !html.is_empty()) else {
+                    let Some(html) = ctx.peer_html(&p).filter(|html| !html.is_empty()) else {
                         continue;
                     };
                     let page =
@@ -1416,27 +1420,18 @@ fn thin_site(ctx: &Context) -> Value {
                     if let Some(key) = cohort(&page) {
                         let text = page.main_text_with_block_boundaries();
                         if !crate::context::needs_word_dictionary(&text) {
-                            cohorts
-                                .entry(key)
-                                .or_default()
-                                .push(text.unicode_words().count());
+                            insert.execute(rusqlite::params![key,text.unicode_words().count()])?;
                         }
                     }
                 }
-                serde_json::to_value(
-                    cohorts
-                        .into_iter()
-                        .map(|(kind, mut lengths)| {
-                            lengths.sort_unstable();
-                            let mid = lengths.len() / 2;
-                            let median = (lengths[mid] as f64
-                                + lengths[(lengths.len() - 1) / 2] as f64)
-                                / 2.;
-                            (kind, (lengths.len(), median))
-                        })
-                        .collect::<HashMap<_, _>>(),
-                )
-                .expect("finite word counts")
+                let mut query=db.prepare("SELECT kind,size,avg(n) FROM (SELECT kind,n,row_number() OVER (PARTITION BY kind ORDER BY n) AS pos,count(*) OVER (PARTITION BY kind) AS size FROM lengths) WHERE pos IN ((size+1)/2,(size+2)/2) GROUP BY kind")?;
+                let mut rows=query.query([])?;
+                let mut medians=serde_json::Map::new();
+                while let Some(row)=rows.next()?{
+                    medians.insert(row.get(0)?,json!([row.get::<_,usize>(1)?,row.get::<_,f64>(2)?]));
+                }
+                Ok(Value::Object(medians))
+                })
             });
         (
             analysis[key.as_str()][0].as_u64().unwrap_or_default(),
@@ -1492,7 +1487,7 @@ fn suffix(title: &str) -> Option<String> {
     }
 }
 fn title_pattern(ctx: &Context) -> Value {
-    if ctx.site_pages.len() < 4 {
+    if ctx.peer_count() < 4 {
         return not_measured(
             "content-title-pattern",
             "A title template needs a crawl of at least four titled pages",
@@ -1502,21 +1497,30 @@ fn title_pattern(ctx: &Context) -> Value {
     }
     let pattern = ctx.crawl_result("content-title-pattern-inventory", || {
         let titles = ctx
-            .site_pages
-            .iter()
-            .filter_map(|page| page["title"].as_str())
+            .peer_rows()
+            .filter_map(|page| page["title"].as_str().map(str::to_owned))
             .filter(|title| !title.is_empty());
         let mut total = 0;
-        let mut counts = HashMap::<String, usize>::new();
-        for title in titles {
-            total += 1;
-            if let Some(suffix) = suffix(title) {
-                *counts.entry(suffix).or_default() += 1;
+        site_query(ctx, |db| {
+            db.execute_batch(
+                "CREATE TABLE suffixes(suffix TEXT PRIMARY KEY,n INTEGER) WITHOUT ROWID;",
+            )?;
+            let mut insert = db.prepare(
+                "INSERT INTO suffixes VALUES(?1,1) ON CONFLICT(suffix) DO UPDATE SET n=n+1",
+            )?;
+            for title in titles {
+                total += 1;
+                if let Some(key) = suffix(&title) {
+                    insert.execute([key])?;
+                }
             }
-        }
-        let dominant = counts.iter().max_by_key(|(_, count)| *count);
-        json!({"titles":total, "dominant":dominant.map(|(suffix, _)| suffix),
-            "count":dominant.map(|(_, count)| *count).unwrap_or(0)})
+            let (dominant, count): (Option<String>, usize) = db.query_row(
+                "SELECT suffix,coalesce(max(n),0) FROM suffixes",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+            Ok(json!({"titles":total,"dominant":dominant,"count":count}))
+        })
     });
     let total = pattern["titles"].as_u64().unwrap_or(0);
     if total < 4 {

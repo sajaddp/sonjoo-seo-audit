@@ -538,10 +538,13 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
     Ok(())
 }
 
-fn write_inventory(out: &mut impl Write, metadata: &Value, inventory: &Value) -> Result<()> {
-    let items = array(inventory, "rows");
-    let selected = inventory["selected"].as_u64().unwrap_or(items.len() as u64);
-    let total = inventory["total"].as_u64().unwrap_or(selected);
+fn write_inventory(
+    out: &mut impl Write,
+    metadata: &Value,
+    inventory: &super::Inventory,
+) -> Result<()> {
+    let selected = inventory.rows.count;
+    let total = inventory.meta["total"].as_u64().unwrap_or(selected as u64);
     write!(out, "<section><h2>Export selection</h2><p>{selected} of {total} recorded URLs are included.</p>")?;
     if let Some(filters) = metadata["scope"]["filters"]
         .as_object()
@@ -581,7 +584,7 @@ fn write_inventory(out: &mut impl Write, metadata: &Value, inventory: &Value) ->
     }
     write!(out, "</section>")?;
     write_coverage(out, metadata)?;
-    if items.is_empty() {
+    if selected == 0 {
         write!(
             out,
             "<p class=\"note\">No recorded URLs match this selection.</p>"
@@ -589,9 +592,10 @@ fn write_inventory(out: &mut impl Write, metadata: &Value, inventory: &Value) ->
         return Ok(());
     }
     write!(out, "<section><h2>Recorded pages</h2>")?;
-    for batch in items.chunks(INVENTORY_ROWS_PER_TABLE) {
+    inventory.rows.visit(|index,row|{
+        if index.is_multiple_of(INVENTORY_ROWS_PER_TABLE){
         write!(out, "<table><thead><tr><th>Page URL</th><th>HTTP</th><th>Measurement</th><th>Indexability</th><th>Discovered via</th><th>Title</th></tr></thead><tbody>")?;
-        for row in batch {
+        }
             write!(out, "<tr>")?;
             for key in [
                 "url",
@@ -611,9 +615,11 @@ fn write_inventory(out: &mut impl Write, metadata: &Value, inventory: &Value) ->
                 write!(out, "<td><bdi>{}</bdi></td>", xml(&value))?;
             }
             write!(out, "</tr>")?;
+        if (index+1).is_multiple_of(INVENTORY_ROWS_PER_TABLE) || index+1==selected {
+            write!(out, "</tbody></table>")?;
         }
-        write!(out, "</tbody></table>")?;
-    }
+        Ok(())
+    })?;
     write!(out, "</section>")?;
     Ok(())
 }
@@ -839,13 +845,13 @@ mod tests {
     fn filtered_inventory_pdf_uses_export_order_and_matching_counts() {
         let report = ExportReport {
             header: json!({"url": HOST, "scope": {"kind":"inventory", "mode":"linked","filters":{"q":"safe","measurement":"measured"}}}),
-            inventory: Some(json!({
+            inventory: Some(super::super::Inventory::fixture(json!({
                 "total": 8, "selected": 2,
                 "rows": [
                     {"url":"https://example.test/safe-z", "status":200, "title":"& Unicode گروه"},
                     {"url":"https://example.test/safe-a", "status":200, "title":"Another page"}
                 ]
-            })),
+            }))),
             issue: None,
         };
         let html = write_html(&report, &Branding::default());
@@ -863,7 +869,9 @@ mod tests {
             .collect::<Vec<_>>();
         let report = ExportReport {
             header: json!({"url":HOST,"scope":{"kind":"inventory","mode":"linked"}}),
-            inventory: Some(json!({"total":total,"selected":total,"rows":rows})),
+            inventory: Some(super::super::Inventory::fixture(
+                json!({"total":total,"selected":total,"rows":rows}),
+            )),
             issue: None,
         };
         let html = write_html(&report, &Branding::default());

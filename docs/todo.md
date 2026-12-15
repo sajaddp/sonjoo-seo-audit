@@ -18,55 +18,63 @@ architecture remains a separate effort with its own acceptance criteria.
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
 
-Work through the phases in order, starting with Phase 0. Within each phase,
-follow the branch rows from top to bottom after checking their prerequisites.
+Follow the phases and branch rows in order. Check each branch's prerequisites,
+code scope and verification requirements before implementation.
 Issue numbers identify work items. The priority column records their priority
 in the backlog. Board statuses record progress through Backlog, Ready,
 In progress, In review, and Done.
-
 
 ### Phase 0 — Large-audit architecture
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 0 | `perf/large-audit-foundation` | Remove the fixed engine page ceiling first. Develop one adaptive, bounded-memory production audit pipeline and its mechanically connected Lean 4 proof together. Preserve audit correctness, evidence, scoring, durable recovery, and complete reports. | P1 | [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) |
+| 0 | `perf/large-audit-foundation` | Use one adaptive audit pipeline for explicit page budgets, durable recovery and complete reports. Verify its reservation arithmetic with Lean 4. | P1 | [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) |
 
-Remove the fixed 10,000-page engine ceiling in the first implementation
-commit. Retain configured defaults, explicit per-run budgets, and independent
-resource and network protections. Use the same production pipeline for audits
-at every scale, without parallel implementations or scale-only shortcuts.
+#### Memory policy
 
-Design the pipeline to support at least five million distinct eligible pages
-with a memory bound independent of page count. Use an adaptive memory budget
-with a maximum Sonjoo design target of 2 GiB (2,147,483,648 bytes), including
-all Sonjoo-side processing and rendering buffers. Preserve rendering defaults;
-Chromium's own process memory is outside this target. Reduce concurrency and
-working sets under memory pressure, and preserve recoverable state when safe
-progress is not possible.
+- **Automatic** is the default. Sonjoo shares available memory across audits
+  and readers, leaving at least 128 MiB of headroom. It can use more than
+  2 GiB. If measurement fails, the fallback target is 512 MiB.
+- **Custom** in Audit → Checks and collection → Advanced settings sets a
+  per-audit maximum starting at 2.5 GiB. Both the form and server enforce
+  the minimum. Automatic and explicit CLI budgets can operate below it.
+- **2 GiB** is the reference budget. Set
+  `SONJOO_PROCESS_MEMORY_BYTES=2147483648` to reproduce it. Page budgets
+  are independent of memory settings and have no fixed engine ceiling.
 
-Develop Rust and Lean 4 together. Prove inductive memory invariants and
-establish a mechanically checkable connection to the production Rust operations
-within the verified scope. Maintain one authoritative proof suite, with a pinned
-toolchain, reproducible verification, and automated checks. Distinguish proven
-managed-memory properties from actual executable memory consumption and
-document all trusted assumptions. Keep only the unified production architecture
-and its current proof.
+The process and run ledgers account for a 256 MiB infrastructure allowance.
+Under pressure, reduce concurrency and caches, spill to disk and defer new
+work. A lower target becomes effective only once live reservations fit.
+Preserve durable progress and return a recoverable resource error when
+necessary. Keep all rules, evidence and default JavaScript rendering.
+Count Sonjoo's helpers, protocol buffers and captured documents. External
+browser processes are outside this boundary.
 
-**Architectural acceptance:** independently verify the implementation, Lean
-proof, Rust-to-proof connection, bounded working state, adaptive resource
-handling, complete findings, evidence, scoring, coverage, deterministic
-reporting, durable recovery, saved-audit access, and complete streaming JSON.GZ
-export. Require practical correctness, memory-pressure, regression, and
-rendering tests as specified in [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96).
-Complete architectural acceptance before Phase 1.
+#### Acceptance criteria
 
-**Empirical capacity validation:** separately reproduce a complete live audit of
-five million distinct eligible pages with Chromium rendering enabled, durable
-persistence, complete export, and independently measured Sonjoo peak memory
-within 2 GiB, without Sonjoo swap or OOM. Report Chromium and combined memory
-separately. This validation is not a prerequisite for architectural acceptance
-or Phase 1. Do not claim empirically verified five-million-page capacity or an
-unconditional executable memory guarantee without corresponding evidence.
+**Architecture.** Keep working memory independent of page count across
+collection, analysis, scoring, persistence and report access. Use indexed
+storage for the frontier, observations, links and findings. Commit capture
+references only after durable writes. Verify restart in a fresh process,
+saved-audit access and complete, deterministic streaming JSON.GZ export.
+Provision disk for indexes, captures and all evidence. Dense relationships
+can require quadratic disk space. Callers retaining owned outputs must
+budget for those values separately.
+
+The [Lean suite](../proofs/README.md) verifies the ledger invariant
+`reserved ≤ effective ≤ limit` and generates the production Rust arithmetic.
+Verify the proof and generated code together. Independently check allocation
+lifetimes, native libraries, policy, pressure, recovery, rendering and SEO
+parity. The [benchmark guide](CRAWL_BENCHMARK.md) records the methods and
+results for both memory modes, the 2 GiB VM and the isolated cgroup runs,
+including 1,000 and 10,001 pages. Ledger verification alone cannot establish
+a process or cgroup peak.
+
+**Empirical capacity.** A live audit of five million distinct eligible pages
+remains unverified. It requires default rendering, durable persistence,
+complete export and an independently measured Sonjoo peak at or below 2 GiB
+without swap or OOM. This separate milestone does not gate architectural
+acceptance or Phase 1.
 
 ### Phase 1 — Accuracy, stability, and core capabilities
 
@@ -75,7 +83,7 @@ unconditional executable memory guarantee without corresponding evidence.
 | 1 | `feat/evidence-validation` | Validate links in `llms.txt` and Schema.org `sameAs`, flag potentially self-serving review markup such as `AggregateRating`, corroborate duplicate URL variants, and preserve conflicting evidence, complete redirect chains, and staging-link observations. | P1 | [#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47), [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48) |
 | 2 | `fix/frame-provenance` | Compare original and rendered iframe content when the response evidence can be matched to the frame. | P1 | [#44](https://github.com/sajaddp/sonjoo-seo-audit/issues/44) |
 | 3 | `feat/unified-crawl-limits` | Apply one validated, configurable page-budget and default policy across all crawl and audit interfaces without a fixed page ceiling. | P1 | [#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42) |
-| 4 | `feat/crawl-reliability` | Add structured crawl diagnostics, live CPU and memory monitoring, and adaptive crawl pacing. | P1–P2 | [#46](https://github.com/sajaddp/sonjoo-seo-audit/issues/46), [#54](https://github.com/sajaddp/sonjoo-seo-audit/issues/54), [#51](https://github.com/sajaddp/sonjoo-seo-audit/issues/51) |
+| 4 | `feat/crawl-reliability` | Add structured crawl diagnostics, monitor CPU and Sonjoo memory use, and adapt crawl pacing. | P1–P2 | [#46](https://github.com/sajaddp/sonjoo-seo-audit/issues/46), [#54](https://github.com/sajaddp/sonjoo-seo-audit/issues/54), [#51](https://github.com/sajaddp/sonjoo-seo-audit/issues/51) |
 | 5 | `feat/repair-workbench` | Group findings with a verified common cause. Add configurable Dashboard priorities once the shared-cause repair workflow is established. | P1–P2 | [#41](https://github.com/sajaddp/sonjoo-seo-audit/issues/41), [#50](https://github.com/sajaddp/sonjoo-seo-audit/issues/50) |
 | 6 | `feat/sitemap-workflows` | Add standalone sitemap audits and generate XML and image sitemaps from verified inventory. | P2 | [#62](https://github.com/sajaddp/sonjoo-seo-audit/issues/62), [#61](https://github.com/sajaddp/sonjoo-seo-audit/issues/61) |
 | 7 | `feat/rich-result-validation` | Extend Schema.org validation and explain eligibility for supported rich-result features. | P2 | [#66](https://github.com/sajaddp/sonjoo-seo-audit/issues/66) |
@@ -97,7 +105,7 @@ unconditional executable memory guarantee without corresponding evidence.
 | 18 | `feat/browser-evidence-capture` | Capture original HTML, rendered DOM, and screenshots. Extend mobile usability checks to selected pages or bounded crawls. | P2 | [#63](https://github.com/sajaddp/sonjoo-seo-audit/issues/63), [#65](https://github.com/sajaddp/sonjoo-seo-audit/issues/65) |
 | 19 | `feat/warc-capture` | Stream observed HTTP responses and page resources into an optional WARC archive. | P2 | [#57](https://github.com/sajaddp/sonjoo-seo-audit/issues/57) |
 | 20 | `feat/regression-monitoring` | Compare saved audits and authorized staging and production inventories, then surface local regression alerts. | P2 | [#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53) |
-| 21 | `perf/pdf-rendering` | Investigate Chromium resource use during PDF exports and improve it where measurements justify a change. | P2 | [#69](https://github.com/sajaddp/sonjoo-seo-audit/issues/69) |
+| 21 | `perf/pdf-rendering` | Measure Sonjoo's memory use when preparing, receiving and writing PDF exports. Optimize where justified by evidence. | P2 | [#69](https://github.com/sajaddp/sonjoo-seo-audit/issues/69) |
 | 22 | `docs/reproducible-evidence` | Publish sanitized benchmark evidence and the instructions and artifacts needed to reproduce the measurements. | P2 | [#70](https://github.com/sajaddp/sonjoo-seo-audit/issues/70) |
 
 Finish core extraction before extending it with custom JavaScript. Review the
@@ -194,11 +202,6 @@ Start optional P4 work when there is a concrete user need.
 | Open development issues | 56 |
 | Proposed branches | 40 |
 | Independent release checks | 3 |
-
-**Where to start** Complete the architectural acceptance of Phase 0 ([#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)), then move to the first
-branch in Phase 1, `feat/evidence-validation`
-([#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47) and [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48)).
-Confirm each branch's code scope and verification before implementation.
 
 ## Release and distribution verification
 

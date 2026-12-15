@@ -627,6 +627,7 @@ pub(crate) fn fail_run(store: &Store, id: i64, status: &str, error: &str) -> Res
     Ok(())
 }
 
+#[cfg(test)]
 pub(crate) fn save_result(
     store: &Store,
     id: i64,
@@ -644,9 +645,11 @@ pub(crate) fn save_spooled_result(
     result: &crate::engine::SpooledAudit,
     config: &Value,
 ) -> Result<String> {
-    save_report(store, id, &result.header, config, |conn, audit_id| {
+    let saved = save_report(store, id, &result.header, config, |conn, audit_id| {
         storage::insert_spooled_record(conn, audit_id, result, "schedule", None, Some(config))
-    })
+    })?;
+    result.published()?;
+    Ok(saved)
 }
 
 fn save_report(
@@ -1085,7 +1088,7 @@ mod tests {
                 attempted: 1,
                 failures: 0,
                 crawl_report: json!({}),
-                page_records: Vec::new(),
+                page_records: crate::crawl_inventory::Inventory::new().unwrap(),
                 crawl_snapshot: None,
             },
             std::sync::Arc::default(),

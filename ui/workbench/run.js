@@ -193,11 +193,29 @@ export function renderSetup(main, { url }) {
   if (Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 1000) maxPages.value = requestedLimit;
   networkSection.open = ['timeout', 'concurrency', 'maxDuration', 'maxDepth'].some((key) => query.has(key));
 
+  const memoryMode = el('select', { id: 'audit-memory-mode', 'aria-describedby': 'audit-memory-hint' },
+    el('option', { value: 'auto' }, 'Automatic'), el('option', { value: 'custom' }, 'Custom'));
+  const memory = el('input', { id: 'audit-memory', type: 'number', min: 2.5, step: 'any',
+    inputmode: 'decimal', required: true, value: '2.5' });
+  const memoryField = labelInput('Maximum memory (GiB)', memory, 'Minimum 2.5 GiB.');
+  const memoryHint = el('p', { class: 'run-hint', id: 'audit-memory-hint' });
+  const memorySection = disclosure('Advanced settings', el('div', { class: 'run-memory' },
+    labelInput('Sonjoo memory', memoryMode), memoryField, memoryHint));
+  const memorySummary = el('span');
+  const memoryPlan = term('Memory limit', memorySummary);
+
+  function restoreMemory(gib) {
+    const custom = Number.isFinite(gib) && gib >= 2.5;
+    memoryMode.value = custom ? 'custom' : 'auto';
+    memory.value = custom ? gib : 2.5;
+    if (custom) memorySection.open = options.open = true;
+  }
+
   const advancedSlot = el('div', { class: 'run-profile-advanced' });
   const options = el('details', { class: 'panel run-panel run-options run-disclosure',
     open: matchMedia('(min-width: 821px)').matches || questionSection.open || networkSection.open || wantsChromium || sitemaps.input.checked },
     el('summary', {}, el('span', {}, 'Checks and collection')),
-    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label), questionSection, networkSection, advancedSlot);
+    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label), questionSection, networkSection, memorySection, advancedSlot);
 
   const save = toggle('Save report to history', 'audit-save', 'Saved reports support comparisons and recurring crawls.');
   save.input.checked = query.get('save') !== 'false';
@@ -216,7 +234,7 @@ export function renderSetup(main, { url }) {
   const review = el('aside', { class: 'panel run-review', 'aria-labelledby': 'audit-review-title' },
     el('h2', { id: 'audit-review-title' }, 'Run plan'),
     el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary),
-      term('Rules', ruleSummary), term('Crawl profile', profileSummary), extractionPlan),
+      term('Rules', ruleSummary), term('Crawl profile', profileSummary), memoryPlan, extractionPlan),
     save.label, el('p', { class: 'run-temporary run-hint' }, 'An unsaved report stays available for up to 15 minutes or until another audit starts.'),
     fieldError, submit);
   const form = el('form', { class: 'run-setup', id: 'audit-setup' }, targetPanel, options, review);
@@ -249,6 +267,9 @@ export function renderSetup(main, { url }) {
     if (reset) {
       manual.clear();
       file.value = '';
+    }
+    if (profile?.sourceAuditId || selectedProfile?.sourceAuditId) {
+      restoreMemory(profile?.config?.crawler?.memory_budget_bytes / 2 ** 30);
     }
     selectedProfile = profile;
     const values = profile?.options ?? {};
@@ -346,6 +367,15 @@ export function renderSetup(main, { url }) {
   }
 
   function sync() {
+    const customMemory = memoryMode.value === 'custom';
+    memoryMode.disabled = restoring || starting;
+    memoryField.hidden = !customMemory;
+    memory.disabled = !customMemory || restoring || starting;
+    memoryHint.textContent = customMemory
+      ? 'This limit applies only to this audit. Sonjoo may use less when other apps need memory. Browser memory is separate.'
+      : 'Sonjoo adjusts to available memory as the audit runs. Browser memory is separate.';
+    memoryPlan.hidden = !customMemory;
+    memorySummary.textContent = memoryIssue() ? 'Check the limit' : `${memory.valueAsNumber} GiB`;
     const listing = mode === 'list';
     const crawling = mode !== 'single';
     const discoverLinks = mode === 'crawl';
@@ -403,7 +433,8 @@ export function renderSetup(main, { url }) {
     }
     invalidInput = input;
     const adjacent = input?.closest('.run-field, .run-toggle');
-    (adjacent ?? submit).before(fieldError);
+    if (input === memory) memoryField.after(fieldError);
+    else (adjacent ?? submit).before(fieldError);
     setMessage(fieldError, message);
     if (!message) return;
     if (input) {
@@ -414,6 +445,15 @@ export function renderSetup(main, { url }) {
       input.setAttribute('aria-describedby', [input.getAttribute('aria-describedby'), fieldError.id].filter(Boolean).join(' '));
       input.focus();
     } else fieldError.focus();
+  }
+
+  function memoryIssue() {
+    const gib = memory.valueAsNumber;
+    // A decimal just below 2.5 can round up in valueAsNumber, even in exponent notation.
+    const roundedUp = gib === 2.5 && memory.value.replace('.', '').replace(/^0+/, '').startsWith('24');
+    if (!Number.isFinite(gib) || gib < 2.5 || roundedUp) return 'Enter at least 2.5 GiB or choose Automatic.';
+    if (gib >= 2 ** 34) return 'This memory limit is too large. Enter a smaller value in GiB.';
+    return null;
   }
 
   function fieldIssue(field, name, required) {
@@ -473,11 +513,17 @@ export function renderSetup(main, { url }) {
         return;
       }
     }
+    if (memoryMode.value === 'custom' && memoryIssue()) {
+      showError(memoryIssue(), memory);
+      return;
+    }
     starting = true;
     sync();
     const measureCwv = !chromium.input.disabled && chromium.input.checked;
     const settings = { crawl: mode !== 'single', measureCwv, save: save.input.checked,
       timeout: timeout.valueAsNumber || 30000 };
+    if (memoryMode.value === 'custom') settings.memoryGiB = memory.valueAsNumber;
+    else if (selectedProfile?.sourceAuditId) settings.memoryGiB = null;
     if (selectedProfile?.sourceAuditId) settings.sourceAuditId = selectedProfile.sourceAuditId;
     else if (selectedProfile) settings.profileId = selectedProfile.id;
     else settings.useSiteProfile = false;
@@ -522,6 +568,12 @@ export function renderSetup(main, { url }) {
           buttonLink('View activity', activityHref(failure.details.currentRun.runId)));
         return;
       }
+      if (failure.details?.option === 'memoryGiB') {
+        starting = false;
+        sync();
+        showError('Enter a supported limit of at least 2.5 GiB or choose Automatic.', memory);
+        return;
+      }
       const invalid = failure.details?.invalidRows ?? [];
       const samples = invalid.slice(0, 3).map((row) => `Row ${row.row}: ${row.reason ?? row.value}`).join(' ');
       showError([failure.message, samples].filter(Boolean).join(' '), invalid.length ? (upload ? file : textarea) : null);
@@ -552,6 +604,7 @@ export function renderSetup(main, { url }) {
     timeout.value = args.timeout ?? 30000;
     maxDuration.value = args.maxDuration ?? '';
     maxDepth.value = args.maxDepth ?? '';
+    restoreMemory(args.memoryGiB);
     if (maxDepth.value !== '') options.open = networkSection.open = true;
     question.value = args.question ?? '';
     questionSection.open = Boolean(question.value);

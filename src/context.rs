@@ -28,7 +28,7 @@ pub struct LinkInfo {
     pub in_chrome: bool,
 }
 
-fn link_info(url: Url, element: ElementRef<'_>, is_internal: bool) -> LinkInfo {
+pub(crate) fn link_info(url: Url, element: ElementRef<'_>, is_internal: bool) -> LinkInfo {
     LinkInfo {
         href: url.into(),
         text: anchor_text(element).chars().take(200).collect(),
@@ -100,7 +100,7 @@ pub struct ImageInfo {
     pub height: Option<String>,
     pub is_lazy_loaded: bool,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct FetchedPage {
     pub url: Url,
     pub html: String,
@@ -111,6 +111,13 @@ pub struct FetchedPage {
     pub redirect_chain: Vec<Value>,
 }
 impl FetchedPage {
+    pub(crate) fn parser_cost(&self) -> Result<usize> {
+        crate::resource::html_cost(
+            &self.html,
+            final_response_url(&self.url, &self.redirect_chain).as_str(),
+        )
+    }
+
     pub fn content_length(&self) -> Option<u64> {
         self.header("content-range")
             .and_then(|v| v.rsplit_once('/'))
@@ -205,6 +212,8 @@ fn decode_body(bytes: Vec<u8>, encoding: &str) -> Result<Vec<u8>> {
             None,
         ))
 }
+pub(crate) const MAX_URL_BYTES: usize = 2048;
+
 pub fn validate_url(input: &str) -> Result<Url> {
     let u = Url::parse(input).context("Invalid URL; use an absolute http:// or https:// URL")?;
     if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() {
@@ -213,7 +222,7 @@ pub fn validate_url(input: &str) -> Result<Url> {
     if !u.username().is_empty() || u.password().is_some() {
         bail!("Credentials in URLs are not supported");
     }
-    if input.len() > 2048 {
+    if input.len() > MAX_URL_BYTES {
         bail!("URL exceeds 2048 characters");
     }
     Ok(u)
@@ -373,28 +382,62 @@ pub(crate) fn discovery_links(
     })
 }
 
+#[derive(Default)]
+pub(crate) struct PeerHtml<'a> {
+    pub(crate) text: std::borrow::Cow<'a, str>,
+    pub(crate) _lease: Option<crate::resource::Reservation>,
+}
+// A parsed peer may outlive its temporary source string. Transfer the
+// charge to the returned document or context until its tree is dropped.
+pub(crate) struct PeerDocument {
+    document: Html,
+    _lease: Option<crate::resource::Reservation>,
+}
+impl std::ops::Deref for PeerDocument {
+    type Target = Html;
+    fn deref(&self) -> &Html {
+        &self.document
+    }
+}
+impl PeerHtml<'_> {
+    pub(crate) fn into_document(self) -> PeerDocument {
+        PeerDocument {
+            document: Html::parse_document(&self.text),
+            _lease: self._lease,
+        }
+    }
+    pub(crate) fn into_context(self, url: &str) -> Context {
+        let mut page = Context::from_html(url, &self.text);
+        page.capture_lease = self._lease;
+        page
+    }
+}
+impl std::ops::Deref for PeerHtml<'_> {
+    type Target = str;
+    fn deref(&self) -> &str {
+        &self.text
+    }
+}
+impl<'a> From<&'a str> for PeerHtml<'a> {
+    fn from(text: &'a str) -> Self {
+        Self {
+            text: text.into(),
+            _lease: None,
+        }
+    }
+}
+
 pub(crate) trait CrawlBodySource: Send + Sync {
-    fn read_body(&self, ordinal: usize) -> anyhow::Result<String>;
+    fn read_body(&self, ordinal: usize) -> anyhow::Result<PeerHtml<'static>>;
 }
 
 pub(crate) trait ContextAccess {
     fn len(&self) -> usize;
-    fn url(&self, index: usize) -> &str;
+    fn url(&self, index: usize) -> Result<String>;
     fn with_context<T>(&self, index: usize, use_context: impl FnOnce(&Context) -> T) -> Result<T>;
-
-    fn site_inventory(&self, index: usize) -> Result<Arc<Vec<Value>>> {
-        self.with_context(index, |page| Arc::clone(&page.site_pages))
-    }
 
     fn is_empty(&self) -> bool {
         self.len() == 0
-    }
-
-    fn visit(&self, mut visitor: impl FnMut(&Context)) -> Result<()> {
-        for index in 0..self.len() {
-            self.with_context(index, &mut visitor)?;
-        }
-        Ok(())
     }
 }
 
@@ -403,8 +446,8 @@ impl ContextAccess for [Context] {
         <[Context]>::len(self)
     }
 
-    fn url(&self, index: usize) -> &str {
-        self[index].url.as_str()
+    fn url(&self, index: usize) -> Result<String> {
+        Ok(self[index].url.to_string())
     }
 
     fn with_context<T>(&self, index: usize, use_context: impl FnOnce(&Context) -> T) -> Result<T> {
@@ -450,9 +493,11 @@ pub struct Context {
     pub robots_txt: Option<String>,
     pub(crate) robots_response_status: Option<u16>,
     pub sitemap_content: Option<Arc<str>>,
+    pub(crate) sitemap_rows: Option<Arc<crate::sitemap::Rows>>,
     pub sitemap_urls: Arc<Vec<String>>,
     pub redirect_chain: Vec<Value>,
     /// Shared immutable crawl records; all pages in a run reference one allocation.
+    pub(crate) peers: Option<Arc<crate::peers::Peers>>,
     pub site_pages: Arc<Vec<Value>>,
     pub(crate) crawl_links: Option<Arc<crate::rules::group1::CrawlLinksCache>>,
     pub(crate) crawl_bodies: Option<Arc<CrawlBodies>>,
@@ -479,21 +524,45 @@ pub struct Context {
     pub site_analysis_cache: Arc<Mutex<HashMap<String, Value>>>,
     pub external_link_check: Arc<Value>,
     pub sitemap_inventory: Option<Arc<Value>>,
+    pub(crate) inventory_lease: Option<Arc<crate::resource::OwnedDocument>>,
+    pub(crate) json_ld: std::sync::OnceLock<crate::rules::group2::JsonScripts>,
+    parser_error: std::sync::OnceLock<String>,
+    pub(crate) capture_lease: Option<crate::resource::Reservation>,
+    pub(crate) browser_memory: Option<crate::browser::CaptureMemory>,
 }
 impl Context {
-    pub(crate) fn peer_html<'a>(&'a self, row: &'a Value) -> Option<std::borrow::Cow<'a, str>> {
+    pub(crate) fn peer_html<'a>(&'a self, row: &'a Value) -> Option<PeerHtml<'a>> {
         if let Some(html) = row["html"].as_str() {
-            return Some(std::borrow::Cow::Borrowed(html));
+            let lease = self
+                .reserve_tree("peer HTML", || {
+                    crate::resource::html_cost(html, row["url"].as_str().unwrap_or_default())
+                })
+                .ok()?;
+            return Some(PeerHtml {
+                text: html.into(),
+                _lease: lease,
+            });
         }
         let bodies = self.crawl_bodies.as_ref()?;
         let ordinal = usize::try_from(row["_sonjooBodyOrdinal"].as_u64()?).ok()?;
-        if self.crawl_body_ordinal == Some(ordinal) {
-            // The context and its own inventory row reference the same capture.
-            // The return lifetime must also cover the local context borrow.
-            return Some(std::borrow::Cow::Borrowed(self.html.as_str()));
-        }
-        match bodies.source.read_body(ordinal) {
-            Ok(body) => Some(std::borrow::Cow::Owned(body)),
+        let read = || -> Result<PeerHtml<'a>> {
+            let mut body = if self.crawl_body_ordinal == Some(ordinal) {
+                // Reuse the text but account for the second tree.
+                PeerHtml::from(self.html.as_str())
+            } else {
+                bodies.source.read_body(ordinal)?
+            };
+            let size = crate::resource::html_cost(&body, row["url"].as_str().unwrap_or_default())?;
+            if let Some(lease) = &mut body._lease {
+                // The body source already reserved the decoded string.
+                lease.grow("peer HTML", size.saturating_sub(body.text.len()))?;
+            } else if let Some(parent) = &self.capture_lease {
+                body._lease = Some(parent.budget.acquire("peer HTML", size)?);
+            }
+            Ok(body)
+        };
+        match read() {
+            Ok(body) => Some(body),
             Err(error) => {
                 bodies
                     .error
@@ -529,6 +598,48 @@ impl Context {
             .entry(key.into())
             .or_insert_with(compute)
             .clone()
+    }
+
+    // Rules return findings, so preserve the first admission error for
+    // the engine to propagate before accepting any of the category's rows.
+    pub(crate) fn admit_probe(
+        &self,
+        page: &FetchedPage,
+    ) -> Result<Option<crate::resource::Reservation>, ()> {
+        self.reserve_tree("probe HTML parser", || page.parser_cost())
+    }
+
+    pub(crate) fn reserve_tree(
+        &self,
+        phase: &str,
+        cost: impl FnOnce() -> Result<usize>,
+    ) -> Result<Option<crate::resource::Reservation>, ()> {
+        let Some(parent) = &self.capture_lease else {
+            return Ok(None);
+        };
+        cost()
+            .and_then(|bytes| parent.budget.acquire(phase, bytes))
+            .map(Some)
+            .map_err(|error| {
+                let _ = self.parser_error.set(error.to_string());
+            })
+    }
+
+    pub(crate) fn check_parser_memory(&self) -> Result<()> {
+        if let Some(error) = self.parser_error.get() {
+            anyhow::bail!("{error}");
+        }
+        Ok(())
+    }
+
+    pub(crate) fn admit_rendered_document(&mut self, html: &str) -> Result<()> {
+        if !html.is_empty() {
+            let cost = crate::resource::html_cost(html, self.document_url().as_str())?;
+            if let Some(lease) = &mut self.capture_lease {
+                lease.grow("rendered HTML parser", cost)?;
+            }
+        }
+        Ok(())
     }
 
     /// Attach measurements and DOM snapshots from the production renderer.
@@ -571,12 +682,19 @@ impl Context {
             robots_txt: None,
             robots_response_status: None,
             sitemap_content: None,
+            sitemap_rows: None,
             sitemap_urls: Arc::new(vec![]),
             redirect_chain: p.redirect_chain,
             site_pages: Arc::new(vec![]),
+            peers: None,
             crawl_links: None,
             crawl_bodies: None,
             crawl_body_ordinal: None,
+            inventory_lease: None,
+            json_ld: Default::default(),
+            parser_error: Default::default(),
+            capture_lease: None,
+            browser_memory: None,
             rendered_html: None,
             expects_rendered_document: false,
             crawl_rendered_links: None,
@@ -718,36 +836,42 @@ impl Context {
         (url.origin() == self.document_url().origin()).then_some(layout)
     }
 
-    /// Resolve the rendered anchors against Chromium's base at the time of capture.
-    pub(crate) fn rendered_discovery_anchors(&self) -> Option<Vec<LinkInfo>> {
-        let html = self.rendered_html.as_ref()?;
-        let diagnostics = self.render_diagnostics.as_ref();
-        let raw_url = self.document_url();
-        let url = self.rendered_document_url()?;
-        if url.host_str() != raw_url.host_str() {
-            return None;
+    /// Keep a single resolved anchor live, even when a short relative href
+    /// expands against a long browser-supplied base. False means unmeasured.
+    pub(crate) fn visit_rendered_anchors(
+        &self,
+        mut visit: impl FnMut(Url, ElementRef<'_>) -> Result<()>,
+    ) -> Result<bool> {
+        let (Some(html), Some(url)) = (&self.rendered_html, self.rendered_document_url()) else {
+            return Ok(false);
+        };
+        if url.host_str() != self.document_url().host_str() {
+            return Ok(false);
         }
         let document = Html::parse_document(html);
-        let base = diagnostics
+        let base = self
+            .render_diagnostics
+            .as_ref()
             .and_then(|value| value["documentBaseUrl"].as_str())
             .and_then(|base| Url::parse(base).ok())
             .unwrap_or_else(|| discovery_base(&document, &url));
-        Some(
-            discovery_links(&document, base)
-                .filter(|(target, _)| target.host_str() == url.host_str())
-                .map(|(url, element)| link_info(url, element, true))
-                .collect(),
-        )
+        for (target, element) in discovery_links(&document, base) {
+            if target.host_str() == url.host_str() {
+                visit(target, element)?;
+            }
+        }
+        Ok(true)
     }
 
     #[cfg(test)]
     pub(crate) fn rendered_discovery_links(&self) -> Option<Vec<(Url, bool)>> {
-        self.rendered_discovery_anchors().map(|anchors| {
-            anchors
-                .into_iter()
-                .filter_map(|anchor| Some((Url::parse(&anchor.href).ok()?, anchor.is_no_follow)))
-                .collect()
+        let mut anchors = Vec::new();
+        self.visit_rendered_anchors(|url, element| {
+            anchors.push((url, has_link_rel(element, "nofollow")));
+            Ok(())
         })
+        .unwrap()
+        .then_some(anchors)
     }
 
     pub fn rule_enabled(&self, id: &str) -> bool {
@@ -770,39 +894,11 @@ impl Context {
         crate::url_filter::UrlFilter::normalize_with_options(url, &self.url_filter_options)
     }
 
-    pub(crate) fn exact_crawl_record(&self) -> Option<&Value> {
-        let url = self.url.as_str();
-        if let Some(cache) = self
-            .crawl_links
-            .as_ref()
-            .filter(|cache| cache.matches(self))
-        {
-            return cache
-                .exact_records(self)
-                .get(url)
-                .and_then(|&index| self.site_pages.get(index));
-        }
-        self.site_pages
-            .iter()
-            .find(|page| page["url"].as_str() == Some(url))
+    pub(crate) fn exact_crawl_record(&self) -> Option<Value> {
+        self.lookup_peer(crate::peers::Identity::Exact, self.url.as_str())
     }
-
-    pub(crate) fn normalized_crawl_record(&self, key: &str) -> Option<&Value> {
-        if let Some(records) = self
-            .crawl_links
-            .as_ref()
-            .filter(|cache| cache.matches(self))
-            .and_then(|cache| cache.normalized_records(self))
-        {
-            return records
-                .get(key)
-                .and_then(|&index| self.site_pages.get(index));
-        }
-        self.site_pages.iter().find(|page| {
-            page["url"]
-                .as_str()
-                .is_some_and(|url| self.normalize_site_url(url) == key)
-        })
+    pub(crate) fn normalized_crawl_record(&self, key: &str) -> Option<Value> {
+        self.lookup_peer(crate::peers::Identity::Normalized, key)
     }
 
     pub(crate) fn tls_peer(&self) -> Option<TlsObservation> {

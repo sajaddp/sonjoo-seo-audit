@@ -28,6 +28,8 @@ class WorkflowRoutingTests(unittest.TestCase):
     def test_api_verifier_document_and_safe_metadata(self):
         article = "docs/site/src/content/docs/api/runs-and-findings.md"
         self.assertEqual(classify({article}, workflow_selection=True)[0], {"markdown", "docs", "examples"})
+        self.assertEqual(classify({"docs/benchmark-results/external.md"}, workflow_selection=True)[0],
+                         {"markdown", "docs"})
         for path in ("docs/CI.md", ".github/FUNDING.yml", "docs/benchmark-results/report.md",
                      "docs/benchmark-results/evidence.tar.gz"):
             with self.subTest(path=path):
@@ -35,6 +37,16 @@ class WorkflowRoutingTests(unittest.TestCase):
                 self.assertEqual(classify({path}, workflow_selection=True)[0], {"markdown"})
         self.assertEqual(classify({"docs/benchmark-results/tool.py"}, workflow_selection=True),
                          (ALL, "unmapped-path"))
+
+    def test_lean_follows_proof_and_memory_core_changes(self):
+        ordinary = {"ui/workbench/run.js", "src/rules/group2/schema.rs", "src/reports/mod.rs",
+                    "docs/SCORING_RULE_EVIDENCE.md", "README.md"}
+        self.assertNotIn("lean", classify(ordinary, workflow_selection=True)[0])
+        for path in ("proofs/AdaptiveMemory.lean", "proofs/verify.sh", "proofs/lean-toolchain",
+                     "src/resource.rs", "src/resource/arithmetic.rs"):
+            with self.subTest(path=path):
+                selected, _ = classify(ordinary | {path}, workflow_selection=True)
+                self.assertIn("lean", selected & DRAFT_JOBS)
 
     def test_roadmap_only_checks_markdown_without_masking_package_changes(self):
         roadmap = "docs/todo.md"

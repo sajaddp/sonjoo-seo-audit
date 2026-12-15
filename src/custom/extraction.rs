@@ -2,10 +2,10 @@
 use super::{clean_value, compile_selector, selector_syntax_problem, CompiledSelector};
 use crate::context::Context;
 use anyhow::{anyhow, bail, ensure, Result};
-use rquickjs::{Context as JsContext, Object, Runtime};
+use rquickjs::{Context as JsContext, Function, Object, Runtime};
 use rusty_xml_tree::{NodeId, NodeKind, ParseSettings, XmlDoc};
 use rusty_xml_xpath::{
-    xml_xpath_cast_to_string, xml_xpath_eval_with, XPathObject, XmlXPathContext,
+    xml_xpath_cast_to_string, xml_xpath_eval_with, XPathError, XPathObject, XmlXPathContext,
 };
 use scraper::{selector::ToCss, ElementRef, Html, Node, Selector};
 use serde::Serialize;
@@ -157,8 +157,16 @@ impl ExtractionRule {
             }
             "xpath" => {
                 let doc = XmlDoc::xml_new_doc(None);
-                xpath_result(expression, &doc, Instant::now() + RULE_TIME)
-                    .map_err(|error| anyhow!("Invalid XPath expression: {error}"))?;
+                xpath_result(expression, &doc, Instant::now() + RULE_TIME).map_err(|error| {
+                    if matches!(
+                        error.downcast_ref::<XPathError>(),
+                        Some(XPathError::Interrupted)
+                    ) {
+                        error
+                    } else {
+                        anyhow!("Invalid XPath expression: {error}")
+                    }
+                })?;
                 Expression::XPath(expression.to_owned())
             }
             "regex" => {
@@ -319,7 +327,7 @@ impl ExtractionRule {
             }
             Expression::Regex { pattern, group } => {
                 if regex.is_none() {
-                    *regex = Some(RegexEngine::new()?);
+                    *regex = Some(RegexEngine::new(deadline)?);
                 }
                 let engine = regex
                     .as_ref()
@@ -663,10 +671,16 @@ fn xpath_result(expression: &str, doc: &XmlDoc, deadline: Instant) -> Result<XPa
         &context,
         &ParseSettings::new().with_interrupt(&interrupted),
     )
-    .map_err(|error| anyhow!("{error}"))
+    .map_err(|error| match error {
+        XPathError::Interrupted => anyhow!(error).context("Extraction exceeded the time limit."),
+        other => anyhow!(other),
+    })
 }
 
-const REGEX_EXTRACT: &str = r#"(() => {
+// Compile once per runtime. Keep the subject local to each call, including on interruption.
+const REGEX_EXTRACT: &str = r#"
+const patterns = new Map();
+function extract(pattern, group, subject, maxCount, maxChars) {
     let re = patterns.get(pattern);
     if (!re) {
         re = new RegExp(pattern, 'g');
@@ -692,7 +706,7 @@ const REGEX_EXTRACT: &str = r#"(() => {
         if (match[0].length === 0) re.lastIndex += 1;
     }
     return { values, truncated };
-})()"#;
+}"#;
 
 struct RegexEngine {
     // Keep the runtime alive while its context and compiled RegExp cache are used.
@@ -702,11 +716,9 @@ struct RegexEngine {
 }
 
 impl RegexEngine {
-    fn new() -> Result<Self> {
-        let runtime = Runtime::new()?;
-        runtime.set_memory_limit(64 * 1024 * 1024);
-        runtime.set_max_stack_size(1024 * 1024);
-        let deadline = Arc::new(Mutex::new(Instant::now() + RULE_TIME));
+    fn new(deadline: Instant) -> Result<Self> {
+        let runtime = super::limited_runtime()?;
+        let deadline = Arc::new(Mutex::new(deadline));
         let limit = Arc::clone(&deadline);
         runtime.set_interrupt_handler(Some(Box::new(move || {
             limit
@@ -714,7 +726,7 @@ impl RegexEngine {
                 .is_ok_and(|deadline| Instant::now() >= *deadline)
         })));
         let context = JsContext::full(&runtime)?;
-        context.with(|ctx| ctx.eval::<(), _>("globalThis.patterns = new Map(); void 0"))?;
+        context.with(|ctx| ctx.eval::<(), _>(REGEX_EXTRACT))?;
         Ok(Self {
             _runtime: runtime,
             context,
@@ -735,23 +747,17 @@ impl RegexEngine {
             .lock()
             .map_err(|_| anyhow!("The regex deadline is unavailable."))? = deadline;
         self.context.with(|ctx| -> Result<()> {
-            let globals = ctx.globals();
-            let evaluation = || -> rquickjs::Result<Object<'_>> {
-                globals.set("pattern", pattern)?;
-                globals.set("subject", subject)?;
-                globals.set("group", group)?;
-                globals.set("maxCount", values.max_count)?;
-                globals.set("maxChars", MAX_VALUE_BYTES)?;
-                ctx.eval(REGEX_EXTRACT)
-            };
-            let evaluated = evaluation();
-            if evaluated.is_err() {
-                ctx.catch();
-            }
-            globals.set("subject", "")?;
-            let result = evaluated.map_err(|_| {
-                anyhow!("The regular expression exceeded its time or memory limit.")
-            })?;
+            check_time(deadline)?;
+            let extract: Function = ctx.globals().get("extract")?;
+            let result: Object =
+                match extract.call((pattern, group, subject, values.max_count, MAX_VALUE_BYTES)) {
+                    Ok(result) => result,
+                    Err(_) => {
+                        ctx.catch();
+                        check_time(deadline)?;
+                        bail!("The regular expression exceeded its time or memory limit.");
+                    }
+                };
             for value in result.get::<_, Vec<String>>("values")? {
                 values.store(value);
                 if values.finished() {
@@ -983,7 +989,11 @@ pub(crate) fn preview_extraction(rule: &Value, html: &str) -> Value {
             } else {
                 Source::Original
             };
-            return json!({"name":name, "source":source, "status":"invalid", "values":[], "message":error.to_string()});
+            let status = match error.downcast_ref::<XPathError>() {
+                Some(XPathError::Interrupted) => "failed",
+                _ => "invalid",
+            };
+            return json!({"name":name, "source":source, "status":status, "values":[], "message":error.to_string()});
         }
     };
     let deadline = Instant::now() + RULE_TIME;
@@ -1216,9 +1226,31 @@ mod tests {
         ];
         let mut extractor = Extractor::new(&rules, &[]).unwrap();
         let page = Context::from_html("https://example.test/", HTML);
+        // A page can lose its entire budget while waiting for CPU. No
+        // rule may treat that as a missing value or consume output quota.
+        let mut input = PageInput::new(&page.html, Ok(Some(&page.document)));
+        let expired = Instant::now();
+        for rule in &extractor.rules {
+            let result = rule.execute(
+                Some(&mut input),
+                &mut extractor.regex,
+                &mut extractor.remaining,
+                expired,
+            );
+            assert_eq!(result["status"], "failed");
+            assert_eq!(result["values"], json!([]));
+            assert_eq!(result["message"], "Extraction exceeded the time limit.");
+        }
+        assert_eq!(extractor.remaining, MAX_AUDIT_BYTES);
         let started = Instant::now();
-        for _ in 0..10_000 {
+        for index in 0..10_000 {
             let observations = extractor.run_page(&page);
+            for observation in &observations {
+                assert_eq!(
+                    observation["status"], "matched",
+                    "page {index}: {observation}"
+                );
+            }
             assert_eq!(observations[0]["values"][0], "Violet teapot");
             assert_eq!(observations[1]["values"], json!(["12.50", "9.00"]));
             assert_eq!(observations[2]["values"], json!(["12.50", "9.00"]));

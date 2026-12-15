@@ -388,8 +388,11 @@ fn profiles(ctx: &Context) -> Value {
             }
         }
     };
-    for script in json_scripts(ctx).into_iter().flatten() {
-        let vals = script.as_array().cloned().unwrap_or_else(|| vec![script]);
+    for script in json_scripts(ctx).iter().flatten() {
+        let vals = script
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_else(|| std::slice::from_ref(script));
         for v in vals {
             for href in strings(&v["sameAs"]) {
                 add(&href)
@@ -447,7 +450,7 @@ fn profiles(ctx: &Context) -> Value {
 }
 fn duplicate_og(ctx: &Context) -> Value {
     let id = "social-duplicate-og";
-    if ctx.site_pages.is_empty() {
+    if ctx.peer_count() == 0 {
         return not_measured(
             id,
             "Needs other pages to compare against - run with --crawl",
@@ -473,26 +476,25 @@ fn duplicate_og(ctx: &Context) -> Value {
             "not-applicable",
         );
     }
-    let mut same_title = vec![];
-    let mut same_desc = vec![];
-    for page in ctx.site_pages.iter() {
-        let url = page["url"].as_str().unwrap_or("");
-        if url == ctx.url.as_str() || crate::config::page_eligibility(ctx, page, id).is_some() {
-            continue;
+    let matching = |field: &'static str, value: &str| {
+        if value.is_empty() {
+            return crate::peers::Matches::default();
         }
-        let p = Context::from_html(url, &ctx.peer_html(page).unwrap_or_default());
-        if !title.is_empty()
-            && og(&p, "og:title").is_some_and(|v| normalize(&v.0) == normalize(&title))
-        {
-            same_title.push(url.to_owned())
-        }
-        if !desc.is_empty()
-            && og(&p, "og:description").is_some_and(|v| normalize(&v.0) == normalize(&desc))
-        {
-            same_desc.push(url.to_owned())
-        }
-    }
-    if same_title.is_empty() && same_desc.is_empty() {
+        crate::config::matching_crawl_urls(
+            ctx,
+            id,
+            &normalize(value),
+            crate::peers::Comparison::Social(field),
+            |page| {
+                let url = page["url"].as_str().unwrap_or("");
+                let document = ctx.peer_html(page).unwrap_or_default().into_context(url);
+                og(&document, field).map(|v| normalize(&v.0))
+            },
+        )
+    };
+    let same_title = matching("og:title", &title);
+    let same_desc = matching("og:description", &desc);
+    if same_title.count == 0 && same_desc.count == 0 {
         return pass(
             id,
             "og:title and og:description are unique across the crawl",
@@ -501,21 +503,21 @@ fn duplicate_og(ctx: &Context) -> Value {
     }
     let mut parts = vec![];
     let mut d = json!({"recommendation":"Write a share title and description for each page."});
-    if !same_title.is_empty() {
+    if same_title.count != 0 {
         parts.push(format!(
             "og:title is shared with {} other page(s)",
-            same_title.len()
+            same_title.count
         ));
         d["ogTitle"] = json!(title);
-        d["sameTitleUrls"] = json!(same_title);
+        d["sameTitleUrls"] = same_title.evidence();
     }
-    if !same_desc.is_empty() {
+    if same_desc.count != 0 {
         parts.push(format!(
             "og:description is shared with {} other page(s)",
-            same_desc.len()
+            same_desc.count
         ));
         d["ogDescription"] = json!(desc);
-        d["sameDescriptionUrls"] = json!(same_desc);
+        d["sameDescriptionUrls"] = same_desc.evidence();
     }
     warn(id, parts.join("; "), d)
 }

@@ -230,13 +230,10 @@ impl Default for AuditOptions {
 }
 impl AuditOptions {
     /// Build fresh audit options using the effective project configuration.
-    pub fn from_config(url: String, config: &Value) -> Self {
-        Self {
+    pub fn from_config(url: String, config: &Value) -> Result<Self> {
+        Ok(Self {
             url,
-            max_pages: config["crawler"]["max_pages"]
-                .as_f64()
-                .unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES as f64)
-                .ceil() as usize,
+            max_pages: config::audit_page_budget(config)?,
             concurrency: config["crawler"]["concurrency"]
                 .as_f64()
                 .unwrap_or(3.)
@@ -245,7 +242,7 @@ impl AuditOptions {
             save: config["output"]["save"] != false,
             measure_cwv: config::audit_render(config),
             ..Default::default()
-        }
+        })
     }
     pub fn validate(&self) -> Result<()> {
         validate_url(&self.url)?;
@@ -267,11 +264,8 @@ impl AuditOptions {
         {
             bail!("question must be between 1 and 500 characters");
         }
-        if !(1..=crate::crawler::MAX_CRAWL_PAGES).contains(&self.max_pages) {
-            bail!(
-                "maxPages must be between 1 and {}",
-                crate::crawler::MAX_CRAWL_PAGES
-            );
+        if self.max_pages == 0 {
+            bail!("maxPages must be at least 1");
         }
         if !(1..=20).contains(&self.concurrency) {
             bail!("concurrency must be between 1 and 20");
@@ -400,6 +394,7 @@ fn run_rules(
             .chain(rules::group2::run_filtered(ctx, &selected))
             .chain(rules::group3::run_filtered(ctx, &selected))
             .chain(rules::group4::run_filtered(ctx, &selected));
+        ctx.check_parser_memory()?;
         let mut raw = HashMap::new();
         for result in all {
             let Some(rule_id) = result["ruleId"].as_str() else {
@@ -420,6 +415,15 @@ fn run_rules(
             if let Some(result) = security_txt.take() {
                 raw.insert(rules::security_txt::ID, result);
             }
+        }
+        if let Some(rows) = &ctx.sitemap_rows {
+            rows.check()?;
+        }
+        if let Some(graph) = &ctx.crawl_links {
+            graph.check()?;
+        }
+        if let Some(peers) = &ctx.peers {
+            peers.check()?;
         }
         if let Some(bodies) = &ctx.crawl_bodies {
             bodies.check()?;
@@ -635,12 +639,15 @@ pub(crate) mod pipeline;
 mod runtime;
 mod scoring;
 mod scoring_policy;
-mod spooled;
+mod sections;
+pub(crate) use sections::Lists;
+pub(crate) mod spooled;
 pub use pipeline::SpoolCollected;
 pub use runtime::{
     analyze_contexts, analyze_contexts_configured, analyze_spooled_contexts, audit,
-    audit_configured, audit_spooled, collect_journal_snapshot, collect_pages,
-    collect_pages_configured, collect_pages_with_journal, Collected, JournalCollection,
+    audit_configured, audit_for_store, audit_spooled, collect_journal_snapshot, collect_pages,
+    collect_pages_configured, collect_pages_with_journal, collect_spooled_audit, Collected,
+    JournalCollection,
 };
 pub(crate) use spooled::parse_row as parse_preserved_row;
 pub use spooled::{SpooledAudit, SpooledRows};

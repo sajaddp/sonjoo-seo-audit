@@ -5,10 +5,9 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
-    sync::Arc,
 };
 pub const PRESETS: &[&str] = &["default", "blog", "ecommerce", "ci"];
 pub const CONFIG_FILE: &str = "sonjoo.toml";
@@ -358,6 +357,45 @@ fn validate_type(
         }
     }
 }
+pub(crate) fn audit_page_budget(config: &Value) -> Result<usize> {
+    let Some(value) = get_value(config, "crawler.max_pages") else {
+        return Ok(DEFAULT_AUDIT_MAX_PAGES);
+    };
+    let invalid_range =
+        || anyhow::anyhow!("crawler.max_pages must be at least 1 and fit in a page count");
+    if let Some(number) = value.as_u64() {
+        return usize::try_from(number)
+            .ok()
+            .filter(|&number| number != 0)
+            .ok_or_else(invalid_range);
+    }
+    let number = value
+        .as_f64()
+        .ok_or_else(|| anyhow::anyhow!("crawler.max_pages must be a number"))?;
+    // Fractional capacities have historically rounded up. Check against the
+    // exclusive integer boundary before converting to avoid a saturating cast.
+    let rounded = number.ceil();
+    if number < 1. || rounded >= 2_f64.powi(usize::BITS as i32) {
+        return Err(invalid_range());
+    }
+    Ok(rounded as usize)
+}
+
+pub(crate) fn crawl_memory_budget(config: &Value) -> Result<u64> {
+    let Some(value) = get_value(config, "crawler.memory_budget_bytes") else {
+        return Ok(crate::resource::AUTOMATIC);
+    };
+    let min = crate::resource::MIN_BYTES;
+    value
+        .as_u64()
+        .filter(|value| *value >= min && usize::try_from(*value).is_ok())
+        .ok_or_else(|| {
+            anyhow::anyhow!(
+                "crawler.memory_budget_bytes must be an integer of at least {min} bytes that fits this platform"
+            )
+        })
+}
+
 pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) -> ValidationResult {
     let mut errors = crate::custom::custom_config_problems(&config["custom"]);
     let mut warnings = vec![];
@@ -369,7 +407,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
         ));
     }
     if let Some(depth) = get_value(config, "crawler.max_depth").filter(|depth| !depth.is_null()) {
-        let maximum = crate::crawler::MAX_CRAWL_PAGES;
+        let maximum = crate::crawler::MAX_CRAWL_DEPTH;
         if depth.as_u64().is_none_or(|depth| depth > maximum as u64) {
             errors.push(issue(
                 "crawler.max_depth",
@@ -378,8 +416,29 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
             ));
         }
     }
+    if let Some(value) = get_value(config, "crawler.max_pages") {
+        match audit_page_budget(config) {
+            Err(error) => errors.push(issue(
+                "crawler.max_pages",
+                error.to_string(),
+                Some(value.clone()),
+            )),
+            Ok(_) if value.as_f64().is_some_and(|number| number > 5000.) => warnings.push(issue(
+                "crawler.max_pages",
+                "crawler.max_pages is high (>5000), may cause performance issues",
+                Some(value.clone()),
+            )),
+            Ok(_) => {}
+        }
+    }
+    if let Err(error) = crawl_memory_budget(config) {
+        errors.push(issue(
+            "crawler.memory_budget_bytes",
+            error.to_string(),
+            get_value(config, "crawler.memory_budget_bytes").cloned(),
+        ));
+    }
     for (path, min, max, warn_above) in [
-        ("crawler.max_pages", 1., 10000., Some(5000.)),
         ("crawler.concurrency", 1., 20., Some(10.)),
         ("crawler.per_host_concurrency", 1., 5., None),
         ("crawler.per_host_delay_ms", 0., 60000., None),
@@ -846,53 +905,53 @@ pub(crate) fn matching_crawl_urls(
     context: &Context,
     rule_id: &str,
     value: &str,
+    mode: crate::peers::Comparison,
     extract: impl Fn(&Value) -> Option<String>,
-) -> Vec<String> {
+) -> crate::peers::Matches {
+    use crate::peers::Comparison;
+    let field = if let Comparison::Social(key) = mode {
+        key
+    } else {
+        ""
+    };
     let key = format!(
-        "comparisons:{rule_id}:{}:{:?}:{:?}",
+        "comparisons:{rule_id}:{field}:{}:{:?}:{:?}",
         read_rule_options(context, rule_id),
         context.robots_txt,
         context.url_filter_options,
     );
-    let build = || {
-        let mut groups = std::collections::BTreeMap::<String, Vec<&str>>::new();
-        for page in context.site_pages.iter() {
-            let Some(url) = page["url"].as_str() else {
-                continue;
-            };
-            if page_eligibility(context, page, rule_id).is_some() {
-                continue;
-            }
-            if let Some(metadata) = extract(page) {
-                groups.entry(metadata).or_default().push(url);
-            }
+    let comparable = |page: &Value| {
+        if page_eligibility(context, page, rule_id).is_some() {
+            return None;
         }
-        for urls in groups.values_mut() {
-            urls.sort_unstable();
-        }
-        serde_json::json!(groups)
+        extract(page)
     };
-    let matching = |index: &Value| {
-        index[value]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect()
-    };
-    if !context
-        .crawl_links
-        .as_ref()
-        .is_some_and(|cache| cache.matches(context))
-    {
-        return matching(&build());
+    if let Some(index) = &context.peers {
+        return index
+            .capture(index.matching(&key, value, comparable, context.url.as_str(), mode))
+            .unwrap_or_default();
     }
-    let mut cache = context
-        .site_analysis_cache
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    matching(cache.entry(key).or_insert_with(build))
+    // Standalone rule callers can supply their own records without a crawl.
+    let mut matches: Vec<_> = context
+        .site_pages
+        .iter()
+        .filter(|page| comparable(page).as_deref() == Some(value))
+        .filter_map(|page| page["url"].as_str().map(str::to_owned))
+        .collect();
+    let own = mode.identity(context.url.as_str());
+    matches.retain(|url| mode.identity(url) != own);
+    if !matches!(mode, Comparison::Social(_)) {
+        matches.sort_unstable();
+    }
+    let count = matches.len();
+    if let Some(n) = mode.limit() {
+        matches.truncate(n);
+    }
+    crate::peers::Matches {
+        count,
+        urls: matches,
+        list: None,
+    }
 }
 
 pub fn page_eligibility(context: &Context, page: &Value, rule_id: &str) -> Option<String> {
@@ -905,7 +964,10 @@ pub fn page_eligibility(context: &Context, page: &Value, rule_id: &str) -> Optio
         return Some(format!("the page returned HTTP {status}"));
     }
     let options = read_rule_options(context, rule_id);
-    let mut document = Context::from_html(url, &context.peer_html(page).unwrap_or_default());
+    let mut document = context
+        .peer_html(page)
+        .unwrap_or_default()
+        .into_context(url);
     if let Some(headers) = page["headers"].as_object() {
         document.headers = headers
             .iter()
@@ -1013,6 +1075,7 @@ pub fn result_gate(
     min_coverage: Option<f64>,
 ) -> Value {
     let mut findings = GateFindings::new(config);
+    let mut pages = BTreeMap::<&str, serde_json::Map<String, Value>>::new();
     if !findings.rules.is_empty() {
         let rows = result["categoryResults"]
             .as_array()
@@ -1020,10 +1083,24 @@ pub fn result_gate(
             .flatten()
             .flat_map(|category| category["results"].as_array().into_iter().flatten());
         for row in rows {
-            findings.record(row);
+            if let Some((rule, page)) = findings.record(row) {
+                pages
+                    .entry(rule)
+                    .or_default()
+                    .insert(page.to_owned(), Value::Null);
+            }
         }
     }
-    findings.finish(result, config, fail_under, min_coverage)
+    findings.finish(result, config, fail_under, min_coverage, |rule| {
+        Value::Array(
+            pages
+                .remove(rule)
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(k, _)| Value::String(k))
+                .collect(),
+        )
+    })
 }
 
 #[derive(Default)]
@@ -1032,8 +1109,6 @@ struct GatedRule {
     blind_message: Option<Value>,
     has_measured_or_reason: bool,
     has_failure: bool,
-    failed_pages: Vec<Arc<str>>,
-    seen_failed_pages: HashSet<Arc<str>>,
 }
 
 pub(crate) struct GateFindings {
@@ -1050,13 +1125,9 @@ impl GateFindings {
         }
     }
 
-    pub(crate) fn record(&mut self, row: &Value) {
-        if self.rules.is_empty() {
-            return;
-        }
-        let Some(rule) = row["ruleId"].as_str().and_then(|id| self.rules.get_mut(id)) else {
-            return;
-        };
+    pub(crate) fn record<'a>(&mut self, row: &'a Value) -> Option<(&'a str, &'a str)> {
+        let id = row["ruleId"].as_str()?;
+        let rule = self.rules.get_mut(id)?;
         rule.first_message
             .get_or_insert_with(|| row["message"].clone());
         let out_of_scope = row["scoringRole"] == "not-applicable";
@@ -1086,12 +1157,9 @@ impl GateFindings {
                 .filter(|value| !value.is_null())
                 .or_else(|| row["details"].get("url"))
                 .and_then(Value::as_str);
-            if let Some(page) = page.filter(|page| !rule.seen_failed_pages.contains(*page)) {
-                let page = Arc::<str>::from(page);
-                rule.seen_failed_pages.insert(Arc::clone(&page));
-                rule.failed_pages.push(page);
-            }
+            return page.map(|url| (id, url));
         }
+        None
     }
 
     pub(crate) fn finish(
@@ -1100,12 +1168,13 @@ impl GateFindings {
         config: &Value,
         fail_under: Option<f64>,
         min_coverage: Option<f64>,
+        mut pages: impl FnMut(&str) -> Value,
     ) -> Value {
         let mut failed = Vec::new();
         let mut unevaluated = Vec::new();
         for (id, rule) in &self.rules {
             if rule.has_failure {
-                failed.push(json!({"ruleId":id,"pages":rule.failed_pages}));
+                failed.push(json!({"ruleId":id,"pages":pages(id)}));
             } else if let Some(message) = &rule.blind_message {
                 unevaluated.push(json!({"ruleId":id,"reason":message}));
             } else if rule.first_message.is_none() {
@@ -1184,7 +1253,10 @@ fn finish_result_gate(
     if exit == 1 {
         let mut parts = vec![];
         for row in failed {
-            let count = row["pages"].as_array().unwrap().len();
+            let count = row["pages"].as_array().map_or_else(
+                || row["pages"].as_u64().unwrap_or(0),
+                |items| items.len() as u64,
+            );
             let where_ = if count > 1 {
                 format!(" on {count} pages")
             } else {
@@ -1384,9 +1456,14 @@ mod tests {
                 attempted: 1,
                 ..Default::default()
             };
-            let report =
-                analyze_contexts_configured(&opts, &config, collected, Arc::default(), |_| {})
-                    .unwrap();
+            let report = analyze_contexts_configured(
+                &opts,
+                &config,
+                collected,
+                std::sync::Arc::default(),
+                |_| {},
+            )
+            .unwrap();
             (report, config)
         };
         for (rules, categories) in [

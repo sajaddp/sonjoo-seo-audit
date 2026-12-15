@@ -42,8 +42,8 @@ pub(crate) fn write(report: &ExportReport, writer: impl Write + Send) -> Result<
             }
         }
         if let Some(inventory) = &report.inventory {
-            pages(&mut workbook, &inventory["rows"])?;
-            custom_extraction(&mut workbook, &inventory["rows"])?;
+            pages(&mut workbook, &inventory.rows)?;
+            custom_extraction(&mut workbook, &inventory.rows)?;
         }
     }
     workbook
@@ -256,10 +256,14 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     if let Some(inventory) = &report.inventory {
         table.metric(
             "Inventory rows in export",
-            (&inventory["selected"]).into(),
+            (&inventory.meta["selected"]).into(),
             "Includes recorded rows without measurements",
         )?;
-        table.metric("Inventory rows in audit", (&inventory["total"]).into(), "")?;
+        table.metric(
+            "Inventory rows in audit",
+            (&inventory.meta["total"]).into(),
+            "",
+        )?;
         if let Some(filters) = scope["filters"].as_object() {
             for (name, value) in filters {
                 table.metric("Inventory selection", value.into(), filter_name(name))?;
@@ -494,9 +498,8 @@ fn issues(workbook: &mut Workbook, source: &[Value]) -> Result<()> {
     table.filter()
 }
 
-fn pages(workbook: &mut Workbook, source: &Value) -> Result<()> {
+fn pages(workbook: &mut Workbook, source: &crate::explorer::Selected) -> Result<()> {
     let keys: Vec<_> = inventory_columns().collect();
-    let rows = source.as_array().into_iter().flatten();
     let mut has_long_values = false;
     {
         let mut table = Table::new(
@@ -505,7 +508,7 @@ fn pages(workbook: &mut Workbook, source: &Value) -> Result<()> {
             keys.iter().map(|key| page_column(key)),
             1,
         )?;
-        for row in rows.clone() {
+        source.visit(|_, row| {
             table.write(keys.iter().map(|key| {
                 let cell = page_cell(row, key);
                 if let Cell::Text(text) = &cell {
@@ -516,7 +519,8 @@ fn pages(workbook: &mut Workbook, source: &Value) -> Result<()> {
                 }
                 cell
             }))?;
-        }
+            Ok(())
+        })?;
         table.filter()?;
     }
     if has_long_values {
@@ -531,7 +535,7 @@ fn pages(workbook: &mut Workbook, source: &Value) -> Result<()> {
             ],
             0,
         )?;
-        for (index, row) in rows.enumerate() {
+        source.visit(|index, row| {
             for key in &keys {
                 if let Cell::Text(text) = page_cell(row, key) {
                     if utf16_boundary(&text, EXCEL_TEXT_LIMIT) < text.len() {
@@ -546,7 +550,8 @@ fn pages(workbook: &mut Workbook, source: &Value) -> Result<()> {
                     }
                 }
             }
-        }
+            Ok(())
+        })?;
         table.filter()?;
     }
     Ok(())
@@ -564,10 +569,9 @@ fn page_cell<'a>(row: &'a Value, key: &str) -> Cell<'a> {
     }
 }
 
-fn custom_extraction(workbook: &mut Workbook, source: &Value) -> Result<()> {
+fn custom_extraction(workbook: &mut Workbook, source: &crate::explorer::Selected) -> Result<()> {
     use crate::explorer::{extraction_entries, extraction_text};
-    let rows = source.as_array().into_iter().flatten();
-    if !rows.clone().any(|row| !extraction_entries(row).is_empty()) {
+    if !source.extractions {
         return Ok(());
     }
     let mut table = Table::new(
@@ -587,7 +591,7 @@ fn custom_extraction(workbook: &mut Workbook, source: &Value) -> Result<()> {
         2,
     )?;
     table.wrap_columns(&[7, 8]);
-    for row in rows {
+    source.visit(|_, row| {
         for entry in extraction_entries(row) {
             let values = extraction_text(entry);
             let value_count = entry["values"].as_array().map_or(0, Vec::len);
@@ -606,7 +610,8 @@ fn custom_extraction(workbook: &mut Workbook, source: &Value) -> Result<()> {
                 ])?;
             }
         }
-    }
+        Ok(())
+    })?;
     table.filter()
 }
 
@@ -938,7 +943,7 @@ mod tests {
                 "categoryResults":[{"categoryName":"Core","categoryId":"core","passCount":2,"failCount":1,"score":90}],
                 "reportSummary":{"fixQueue":[{"ruleId":"core-title-present","ruleName":"Title present","status":"fail","recommendation":"Provide a page-specific title."}]}
             }),
-            inventory,
+            inventory: inventory.map(super::super::Inventory::fixture),
             issue: None,
         }
     }

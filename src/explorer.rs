@@ -6,12 +6,150 @@ use crate::{
 use anyhow::{bail, Result};
 use serde_json::{json, Map, Value};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::collections::{BTreeSet, HashMap};
 use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) mod architecture;
 mod detail;
 pub(crate) mod history;
+pub(crate) mod staged;
+
+/// Keep the saved SQLite snapshot open across both sections. Staged and
+/// historical data expose the same ordered visitor without an owned graph.
+pub(crate) struct Source<'a> {
+    pub(crate) header: Value,
+    pub(crate) run: Value,
+    pub(crate) rows: SourceRows<'a>,
+}
+
+pub(crate) enum SourceRows<'a> {
+    Indexed {
+        db: rusqlite::Connection,
+        id: String,
+        counts: (usize, usize),
+    },
+    Archived(rusqlite::Connection),
+    Staged(&'a staged::Staged, &'a crate::resource::MemoryBudget),
+    Borrowed(&'a Value),
+}
+
+impl<'a> Source<'a> {
+    pub(crate) fn borrowed(index: &'a Value) -> Option<Self> {
+        index["rows"].is_array().then(|| Self {
+            header:json!({"scope":index["scope"],"coverage":index["coverage"],"invalidRows":index["invalidRows"]}),
+            run:Value::Null, rows:SourceRows::Borrowed(index),
+        })
+    }
+    pub(crate) fn archived(
+        input: impl std::io::Read,
+        links: bool,
+    ) -> Result<Option<Source<'static>>> {
+        history::archived(input, links)
+    }
+    pub(crate) fn budget(&self) -> crate::resource::MemoryBudget {
+        match &self.rows {
+            SourceRows::Staged(_, budget) => (*budget).clone(),
+            _ => crate::resource::MemoryBudget::reader(),
+        }
+    }
+    /// Both volatile and saved indexes expose the same indexed views.
+    /// Historical arrays preserve occurrence order through the ordered visitor.
+    pub(crate) fn related(
+        &self,
+        field: &str,
+        url: &str,
+        mut visit: impl FnMut(&Value) -> Result<()>,
+    ) -> Result<()> {
+        let sql = match field {
+            "url" => "SELECT data FROM native_crawl_rows WHERE audit_id=?1 AND url=?2",
+            "sourceUrl" => "SELECT data FROM native_crawl_edges WHERE audit_id=?1 AND source=?2 ORDER BY ordinal",
+            "targetUrl" => "SELECT data FROM native_crawl_edges WHERE audit_id=?1 AND target=?2 ORDER BY ordinal",
+            _ => bail!("Invalid inventory identity"),
+        };
+        let guard;
+        let (db, id) = match &self.rows {
+            SourceRows::Indexed { db, id, .. } => (db, id.as_str()),
+            SourceRows::Staged(index, _) => {
+                guard = index.lock()?;
+                (&*guard, "")
+            }
+            _ => {
+                return self.visit(if field == "url" { "rows" } else { "links" }, |row| {
+                    if row[field] == url {
+                        visit(row)?;
+                    }
+                    Ok(())
+                })
+            }
+        };
+        let mut lease = self.budget().acquire("inventory relationship", 0)?;
+        let mut query = db.prepare(sql)?;
+        let mut cursor = query.query([id, url])?;
+        while let Some(row) = cursor.next()? {
+            let raw = row.get_ref(0)?.as_str()?;
+            lease.cover_json(raw.as_bytes())?;
+            let value: Value = serde_json::from_str(raw)?;
+            anyhow::ensure!(value[field] == url, "Inconsistent crawl index identity");
+            visit(&value)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn visit(
+        &self,
+        name: &str,
+        mut visit: impl FnMut(&Value) -> Result<()>,
+    ) -> Result<()> {
+        let pages = match name {
+            "rows" => true,
+            "links" => false,
+            _ => bail!("Unknown inventory section"),
+        };
+        let budget = self.budget();
+        let mut lease = budget.acquire("inventory reader", 0)?;
+        let mut decode = |raw: &str| {
+            lease.cover_json(raw.as_bytes())?;
+            visit(&serde_json::from_str(raw)?)
+        };
+        let (db, sql, id, expected) = match &self.rows {
+            SourceRows::Borrowed(index) => return rows(&index[name]).iter().try_for_each(visit),
+            SourceRows::Staged(index, _) => return index.visit(name, |_, raw| decode(raw)),
+            SourceRows::Archived(db) => (
+                db,
+                if pages {
+                    "SELECT data FROM pages ORDER BY rowid"
+                } else {
+                    "SELECT data FROM links ORDER BY rowid"
+                },
+                None,
+                None,
+            ),
+            SourceRows::Indexed { db, id, counts } => (
+                db,
+                if pages {
+                    "SELECT data FROM native_crawl_rows WHERE audit_id=?1 ORDER BY url"
+                } else {
+                    "SELECT data FROM native_crawl_edges WHERE audit_id=?1 ORDER BY ordinal"
+                },
+                Some(id),
+                Some(if pages { counts.0 } else { counts.1 }),
+            ),
+        };
+        let mut stmt = db.prepare(sql)?;
+        let mut cursor = stmt.query(rusqlite::params_from_iter(id))?;
+        let mut count = 0usize;
+        while let Some(row) = cursor.next()? {
+            decode(row.get_ref(0)?.as_str()?)?;
+            count += 1;
+        }
+        anyhow::ensure!(
+            expected.is_none_or(|n| n == count),
+            "Incomplete saved crawl index section {name}"
+        );
+        Ok(())
+    }
+}
 
 fn rows(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
@@ -73,6 +211,7 @@ pub(crate) fn parse_seeds(input: &str, csv: bool) -> Result<(Vec<String>, Vec<Va
     Ok((valid, invalid))
 }
 
+use crate::crawl_inventory::{Inventory, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
 #[cfg(test)]
 pub(crate) fn capture(
     opts: &AuditOptions,
@@ -87,102 +226,91 @@ pub(crate) fn capture(
             .first()
             .map_or_else(|| url.to_owned(), |page| page.normalize_site_url(url))
     };
-    capture_from_source(
-        opts,
-        pages,
-        excluded_pages,
-        records,
-        snapshot,
-        coverage,
-        normalize,
+    let index = Inventory::import(records, snapshot).unwrap();
+    index.register_pages(pages, true).unwrap();
+    index.register_pages(excluded_pages, false).unwrap();
+    serde_json::to_value(
+        capture_from_source(
+            opts,
+            pages,
+            excluded_pages,
+            &index,
+            coverage,
+            normalize,
+            None,
+        )
+        .unwrap(),
     )
-    .expect("reading in-memory crawl pages cannot fail")
+    .unwrap()
 }
 
 pub(crate) fn capture_from_source(
     opts: &AuditOptions,
     pages: &(impl ContextAccess + ?Sized),
     excluded_pages: &(impl ContextAccess + ?Sized),
-    records: &[Value],
-    snapshot: &Value,
+    records: &Inventory,
     coverage: &Value,
     normalize: impl Fn(&str) -> String,
-) -> Result<Value> {
-    let pages_by_url: HashMap<_, _> = (0..pages.len())
-        .map(|index| (pages.url(index), (index, true)))
-        .chain((0..excluded_pages.len()).map(|index| (excluded_pages.url(index), (index, false))))
-        .collect();
-    let snapshots_by_url: HashMap<_, _> = rows(&snapshot["pages"])
-        .iter()
-        .filter_map(|page| Some((page["url"].as_str()?, page)))
-        .collect();
-    let mut inventory = BTreeMap::new();
-    let mut details = Map::new();
-    let mut links = Vec::new();
-    let mut inbound: HashMap<String, BTreeSet<String>> = HashMap::new();
-    let mut candidates = BTreeMap::<String, BTreeSet<&str>>::new();
-    let mut sitemap_inventories = BTreeSet::new();
+    mut extractions: Option<(&mut crate::custom::CustomRunner, Value)>,
+) -> Result<staged::Staged> {
+    use staged::{get, set};
+    let db = staged::open()?;
+    let mut last_inventory = crate::sitemap::LastInventory::default();
     let discover_sitemaps = coverage["discovery"]["sitemap"]["enabled"] == true;
     let discover_javascript = coverage["discovery"]["javascript"]["enabled"] == true;
-    let discovery_measurements = &snapshot["_discoveryMeasurement"];
     let graph = if opts.seed_urls.is_empty() && !pages.is_empty() {
         pages.with_context(0, crate::rules::group3::InboundGraph::shared)?
     } else {
         None
     };
     for index in 0..pages.len() {
-        let source = pages.url(index);
-        pages.with_context(index, |page| {
-        let source_key = normalize(source);
+        let source = pages.url(index)?;
+        pages.with_context(index, |page| -> Result<()> {
+        let source_key = normalize(&source);
         let final_key = normalize(page.document_url().as_str());
-        if !discover_sitemaps
-            && sitemap_inventories.insert(std::sync::Arc::as_ptr(&page.sitemap_urls))
-        {
-            for url in page.sitemap_urls.iter() {
-                candidates
-                    .entry(normalize(url))
-                    .or_default()
-                    .insert("sitemap");
-            }
+        if !discover_sitemaps {
+            last_inventory.visit_changes(page, |url| staged::candidate(&db, &normalize(url), "sitemap"))?;
         }
-        let mut add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool| {
+        let add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool| -> Result<()> {
             // Self and fragment links do not establish discovery by another page.
             if target != source_key && target != final_key {
-                inbound.entry(target.clone()).or_default().insert(final_key.clone());
+                db.prepare_cached("INSERT OR IGNORE INTO parents VALUES(?1,?2)")?.execute([&target,&final_key])?;
             }
             let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"}});
             if rendered {
                 edge["source"] = json!("javascript");
             }
-            links.push(edge);
+            db.prepare_cached("INSERT INTO edges VALUES(?1,?2,?3)")?.execute(rusqlite::params![source,target,serde_json::to_string(&edge)?])?;
+            Ok(())
         };
         for link in page.raw_discovery_anchors() {
             if crate::context::validate_url(&link.href).is_ok() {
-                add_link(normalize(&link.href), &link.text, link.is_no_follow, false);
+                add_link(normalize(&link.href), &link.text, link.is_no_follow, false)?;
             }
         }
         if discover_javascript {
             for link in page.crawl_rendered_links.iter().flatten() {
-                add_link(link.href.clone(), &link.text, link.is_no_follow, true);
+                add_link(link.href.clone(), &link.text, link.is_no_follow, true)?;
             }
         }
-        })?;
+        if let Some(peers)=&page.peers{peers.check()?;}
+        if let Some(bodies)=&page.crawl_bodies{bodies.check()?;}
+        Ok(())
+        })??;
     }
     for url in &opts.seed_urls {
-        candidates
-            .entry(normalize(url))
-            .or_default()
-            .insert("import");
+        staged::candidate(&db, &normalize(url), "import")?;
     }
     let entry = normalize(&opts.url);
-    let mut measured_aliases = HashMap::new();
     let mut robots_by_body = HashMap::new();
-    for record in records {
+    records.visit_records(|record| {
+        let record=&record;
         let url = text(record, "url");
-        if url.is_empty() {
-            continue;
-        }
-        let mut capture_record = |captured: Option<(&Context, bool)>| {
+        if url.is_empty() { return Ok(()); }
+        let stored=records.get(OBSERVATION,url)?;
+        let stored=(!stored.is_null()).then_some(&stored);
+        let discovery=records.get(SOURCES,url)?;
+        let mut capture_record = |captured: Option<(&Context, bool)>| -> Result<()> {
             let page = captured.map(|(page, _)| page);
             let final_url = page.map(Context::document_url);
             let canonical = page
@@ -208,6 +336,7 @@ pub(crate) fn capture_from_source(
                 || page.is_some_and(|page| {
                     page.robots_txt.as_deref().is_some_and(|body| {
                         if !robots_by_body.contains_key(body) {
+                            robots_by_body.clear();
                             robots_by_body.insert(
                                 body.to_owned(),
                                 crate::crawler::RobotsMatcher::new(body, "Googlebot"),
@@ -241,21 +370,17 @@ pub(crate) fn capture_from_source(
                     .filter(|_| final_status.is_some())
                     .map(|(page, has_links)| {
                         page_observations(
+                            &db,
                             page,
-                            snapshots_by_url.get(url).copied(),
+                            stored,
                             canonical.as_deref(),
                             robots_directives.as_deref().unwrap_or_default(),
                             discover_javascript,
                             has_links,
                         )
-                    });
-            if let Some(final_url) = final_url
-                .as_ref()
-                .map(|url| normalize(url.as_str()))
-                .filter(|final_url| {
-                    final_url != url && discovery_measurements[final_url] == "measured"
-                })
-            {
+                    }).transpose()?;
+            if let Some(final_url) = final_url.as_ref().map(|url|normalize(url.as_str())).filter(|dest|dest!=url) {
+                if records.get(MEASUREMENT,&final_url)?=="measured" {
                 let indexability = page_indexability(
                     final_status,
                     page,
@@ -267,7 +392,7 @@ pub(crate) fn capture_from_source(
                 let mut alias = json!({
                     "url":final_url,"status":final_status,"finalStatus":final_status,
                     "finalUrl":final_url,"canonical":canonical,"indexability":indexability,
-                    "depth":snapshot["_depthByUrl"][&final_url]
+                    "depth":records.get(DEPTH,&final_url)?
                 });
                 if let Some(observations) = &observations {
                     // This final document was observed through the redirect.
@@ -290,32 +415,28 @@ pub(crate) fn capture_from_source(
                             .map(|(key, value)| (key.clone(), value.clone())),
                     );
                 }
-                measured_aliases.insert(final_url.clone(), (alias, url));
+                set(&db,"alias",&final_url,&json!([alias,url]))?;
+                }
             }
             let html = observations
                 .as_ref()
                 .is_some_and(|fields| fields.contains_key("title"));
             if let Some(evidence) =
-                detail::capture(page, record, snapshots_by_url.get(url).copied(), html)
+                detail::capture(page, record, stored, html)
             {
-                details.insert(url.to_owned(), evidence);
+                staged::detail(&db,url,&evidence)?;
             }
             let mut sources: BTreeSet<_> = rows(&record["discoverySources"])
                 .iter()
                 .filter_map(Value::as_str)
                 .collect();
             sources.extend(
-                rows(&snapshot["_discoverySources"][url])
+                rows(&discovery)
                     .iter()
                     .filter_map(Value::as_str),
             );
-            sources.extend(
-                candidates
-                    .get(&normalize(url))
-                    .into_iter()
-                    .flatten()
-                    .copied(),
-            );
+            let candidates=get(&db,"candidate",&normalize(url))?.unwrap_or_default();
+            sources.extend(rows(&candidates).iter().filter_map(Value::as_str));
             if sources.is_empty() && normalize(url) == entry {
                 sources.insert("entry");
             }
@@ -332,9 +453,10 @@ pub(crate) fn capture_from_source(
             } else if let Some(chain) = record["redirectChain"].as_array() {
                 row["redirectCount"] = json!(chain.len().saturating_sub(1));
             }
-            inventory.insert(url.to_owned(), row);
+            set(&db,"base",url,&row)?;
+            Ok(())
         };
-        match pages_by_url.get(url).copied() {
+        match records.captured(url)? {
             Some((index, true)) => {
                 pages.with_context(index, |page| capture_record(Some((page, true))))?
             }
@@ -343,15 +465,20 @@ pub(crate) fn capture_from_source(
             }
             None => capture_record(None),
         }
-    }
-    for (url, sources) in &candidates {
-        inventory
-            .entry(url.clone())
-            .or_insert_with(|| json!({"url":url,"indexability":"not-fetched","sources":sources}));
-    }
-    if let Some(discovery) = snapshot["_discoverySources"].as_object() {
-        let matcher = if let Some(index) = (0..pages.len()).find(|&index| pages.url(index) == entry)
-        {
+    })?;
+    staged::for_items(&db, "candidate", |url, sources| {
+        if get(&db, "base", url)?.is_none() {
+            set(
+                &db,
+                "base",
+                url,
+                &json!({"url":url,"indexability":"not-fetched","sources":sources}),
+            )?;
+        }
+        Ok(())
+    })?;
+    {
+        let matcher = if let Some((index, true)) = records.captured(&entry)? {
             pages.with_context(index, |page| {
                 page.robots_txt
                     .as_deref()
@@ -360,49 +487,64 @@ pub(crate) fn capture_from_source(
         } else {
             None
         };
-        for (url, sources) in discovery {
-            if !inventory.contains_key(url)
-                && rows(sources).iter().all(|source| source == "redirect")
-            {
-                continue;
+        records.visit(SOURCES, |url,sources| {
+            let sources=&sources;
+            let base=get(&db,"base",url)?;
+            if base.is_none() && rows(sources).iter().all(|source| source=="redirect") {
+                return Ok(());
             }
-            let row = inventory.entry(url.clone()).or_insert_with(|| {
-                if let Some((alias, source)) = measured_aliases.remove(url) {
-                    // This destination was seen through the recorded request. Do
-                    // not attribute its redirect timing to an independent fetch.
-                    if details.contains_key(source) {
-                        details.insert(url.clone(), json!({"documentSourceUrl":source}));
-                    }
-                    return alias;
+            let mut row=if let Some(row)=base {row}
+            else if let Some(mut alias)=get(&db,"alias",url)? {
+                let source=alias[1].as_str().ok_or_else(||anyhow::anyhow!("Invalid document alias"))?;
+                if db.prepare_cached("SELECT 1 FROM details WHERE url=?1")?.exists([source])?{
+                    staged::detail(&db,url,&json!({"documentSourceUrl":source}))?;
                 }
-                let blocked = matcher.as_ref().is_some_and(|robots| !robots.is_allowed(url));
-                json!({"url":url,"indexability":if blocked{"robots-blocked"}else{"not-fetched"},"depth":snapshot["_depthByUrl"][url]})
-            });
+                alias[0].take()
+            }else{
+                let blocked=matcher.as_ref().is_some_and(|robots| !robots.is_allowed(url));
+                json!({"url":url,"indexability":if blocked{"robots-blocked"}else{"not-fetched"},"depth":records.get(DEPTH,url)?})
+            };
             let known: BTreeSet<_> = rows(&row["sources"])
                 .iter()
                 .chain(rows(sources))
                 .filter_map(Value::as_str)
                 .collect();
             row["sources"] = json!(known);
-            if let Some(state) = discovery_measurements[url].as_str() {
+            if let Some(state) = records.get(MEASUREMENT,url)?.as_str() {
                 row["measurement"] = json!(state);
                 if row["status"].is_null() && state == "robots-blocked" {
                     row["indexability"] = json!("robots-blocked");
                 }
             }
+            set(&db,"base",url,&row)
+        })?;
+    }
+    if let Some((custom, _)) = &mut extractions {
+        let mut stmt=db.prepare("SELECT url,json_extract(data,'$.documentSourceUrl') FROM details WHERE json_type(data,'$.documentSourceUrl')='text' ORDER BY rowid")?;
+        let mut aliases = stmt.query([])?;
+        while let Some(alias) = aliases.next()? {
+            let url = alias.get_ref(0)?.as_str()?;
+            if records.get("extraction", url)?.is_null() {
+                let fields = records.get("extraction", alias.get_ref(1)?.as_str()?)?;
+                if !fields.is_null() {
+                    set(&db, "copy", url, &custom.copy_extractions(&fields))?;
+                }
+            }
         }
     }
-    for row in inventory.values_mut() {
-        let url = normalize(text(row, "url"));
-        let parents = inbound.get(&url);
-        row["inlinkCount"] = json!(parents.map_or(0, BTreeSet::len));
+    staged::for_items(&db, "base", |key, mut row| {
+        let url = normalize(text(&row, "url"));
+        let parents: usize = db
+            .prepare_cached("SELECT count(*) FROM parents WHERE target=?1")?
+            .query_row([&url], |r| r.get(0))?;
+        row["inlinkCount"] = json!(parents);
         let link_distance = graph.as_ref().and_then(|graph| graph.distance_for(&url));
-        let indexability = text(row, "indexability");
+        let indexability = text(&row, "indexability");
         let excluded = matches!(
             indexability,
             "robots-blocked" | "noindex" | "canonical-elsewhere" | "redirect" | "non-html"
         ) || matches!(
-            discovery_measurements[&url].as_str(),
+            records.get(MEASUREMENT, &url)?.as_str(),
             Some("filtered" | "redirect-policy-blocked")
         );
         let has_seed = rows(&row["sources"])
@@ -412,12 +554,12 @@ pub(crate) fn capture_from_source(
             && has_seed
             && (url != entry || !opts.seed_urls.is_empty())
             && link_distance.is_none()
-            && parents.is_none();
+            && parents == 0;
         let relationship = if excluded {
             "excluded"
         } else if link_distance.is_some() {
             "reachable"
-        } else if graph.is_some() && parents.is_some() {
+        } else if graph.is_some() && parents != 0 {
             "unreachable-linked"
         } else if orphan {
             "orphan-candidate"
@@ -428,19 +570,28 @@ pub(crate) fn capture_from_source(
         row["crawlDepth"] = row["depth"].clone();
         row["linkDistance"] = json!(link_distance);
         row["reachability"] = json!(relationship);
+        if let Some((_, unavailable)) = &extractions {
+            let fields = records.get("extraction", key)?;
+            row["customExtraction"] = if fields.is_null() {
+                get(&db, "copy", key)?.unwrap_or_else(|| unavailable.clone())
+            } else {
+                fields
+            };
+        }
+        set(&db, "row", key, &row)
+    })?;
+    if let Some(graph) = &graph {
+        graph.check()?;
     }
     let mut result = json!({
-        "rows":inventory.into_values().collect::<Vec<_>>(), "links":links, "invalidRows":opts.invalid_seeds,
+        "rows":null, "links":null, "invalidRows":opts.invalid_seeds,
         "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.seed_urls.is_empty(){"linked"}else{"list"}},
         "coverage":{"attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
     });
     if let Some(discovery) = coverage.get("discovery") {
         result["coverage"]["discovery"] = discovery.clone();
     }
-    if !details.is_empty() {
-        result["details"] = Value::Object(details);
-    }
-    Ok(result)
+    staged::Staged::finish(db, result)
 }
 
 fn media_type(value: &str) -> Option<&str> {
@@ -458,13 +609,14 @@ fn media_type(value: &str) -> Option<&str> {
 }
 
 fn page_observations(
+    db: &rusqlite::Connection,
     page: &Context,
     stored: Option<&Value>,
     canonical: Option<&str>,
     robots_directives: &[String],
     discover_javascript: bool,
     has_links: bool,
-) -> Map<String, Value> {
+) -> Result<Map<String, Value>> {
     let mut fields = Map::new();
     let timing = stored.and_then(|row| {
         ["loadTime", "responseTime"]
@@ -530,7 +682,7 @@ fn page_observations(
                 .count()),
         );
         if has_links {
-            let (internal, external) = outbound_counts(page, discover_javascript);
+            let (internal, external) = outbound_counts(db, page, discover_javascript)?;
             fields.insert("internalOutlinkCount".into(), json!(internal));
             fields.insert("externalOutlinkCount".into(), json!(external));
         }
@@ -579,7 +731,7 @@ fn page_observations(
             }
         }
     }
-    fields
+    Ok(fields)
 }
 
 fn observed_number(value: &Value) -> Option<f64> {
@@ -614,34 +766,37 @@ fn compact_text(text: &str, limit: usize) -> String {
     result
 }
 
-fn outbound_counts(page: &Context, discover_javascript: bool) -> (usize, usize) {
-    let mut internal = HashSet::new();
-    let mut external = HashSet::new();
+fn outbound_counts(
+    db: &rusqlite::Connection,
+    page: &Context,
+    discover_javascript: bool,
+) -> Result<(usize, usize)> {
+    db.prepare_cached("DELETE FROM outbound")?.execute([])?;
+    let mut insert = db.prepare_cached("INSERT OR IGNORE INTO outbound VALUES(?1,?2)")?;
+    let mut counts = [0usize; 2];
     let current = page.normalize_site_url(page.document_url().as_str());
     let requested = page.normalize_site_url(page.url.as_str());
-    let mut add = |href: &str, is_internal| {
-        let Ok(url) = crate::context::validate_url(href) else {
-            return;
-        };
-        let url = page.normalize_site_url(url.as_str());
-        if url == current || url == requested {
-            return;
+    let mut add = |href: &str, internal: bool| -> Result<()> {
+        if href.len() <= crate::context::MAX_URL_BYTES {
+            if let Ok(url) = crate::context::validate_url(href) {
+                let url = page.normalize_site_url(url.as_str());
+                if url != current && url != requested {
+                    counts[usize::from(internal)] +=
+                        insert.execute(rusqlite::params![internal, url])?;
+                }
+            }
         }
-        if is_internal {
-            internal.insert(url);
-        } else {
-            external.insert(url);
-        }
+        Ok(())
     };
     for (url, is_internal) in page.original_outbound_destinations() {
-        add(url.as_str(), is_internal);
+        add(url.as_str(), is_internal)?;
     }
     if discover_javascript {
         for link in page.crawl_rendered_links.iter().flatten() {
-            add(&link.href, true);
+            add(&link.href, true)?;
         }
     }
-    (internal.len(), external.len())
+    Ok((counts[1], counts[0]))
 }
 
 fn page_indexability(
@@ -772,7 +927,7 @@ impl<'a> InventoryQuery<'a> {
         })
     }
 
-    fn matches(&self, row: &Value) -> bool {
+    pub(crate) fn matches(&self, row: &Value) -> bool {
         let status = row["status"].as_u64();
         self.status
             .is_none_or(|wanted| status.is_some_and(|code| code.to_string() == wanted))
@@ -829,6 +984,78 @@ impl<'a> InventoryQuery<'a> {
             })
     }
 
+    /// Scan a saved or staged inventory in its recorded order. Only an explicit
+    /// sort needs a disk index. The response owns just the requested window.
+    pub(crate) fn listing(
+        &self,
+        offset: usize,
+        limit: usize,
+        retained: &mut crate::resource::OwnedDocument,
+        scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<Option<Value>>,
+    ) -> Result<Option<Value>> {
+        let mut selected = Vec::new();
+        let mut total = 0;
+        let mut sources = BTreeSet::<String>::new();
+        let db = if self.sort.is_some() {
+            let db = crate::resource::scratch()?;
+            db.execute_batch("CREATE TABLE ordered(k,url TEXT,data TEXT)")?;
+            Some(db)
+        } else {
+            None
+        };
+        let mut insert = db
+            .as_ref()
+            .map(|db| db.prepare("INSERT INTO ordered VALUES(?1,?2,?3)"))
+            .transpose()?;
+        let Some(header) = scan(&mut |row| {
+            for source in rows(&row["sources"]).iter().filter_map(Value::as_str) {
+                if !sources.contains(source) {
+                    serde_json::to_writer(&mut *retained, &[source])?;
+                    sources.insert(source.to_owned());
+                }
+            }
+            if !self.matches(row) {
+                return Ok(());
+            }
+            if let (Some(field), Some(stmt)) = (self.sort, &mut insert) {
+                let key = sort_key(row, field).map(SortKey::sqlite);
+                stmt.execute(rusqlite::params![
+                    key,
+                    text(row, "url"),
+                    serde_json::to_string(&inventory_listing_row(row))?
+                ])?;
+            } else if total >= offset && selected.len() < limit {
+                let item = inventory_listing_row(row);
+                serde_json::to_writer(&mut *retained, &item)?;
+                selected.push(item);
+            }
+            total += 1;
+            Ok(())
+        })?
+        else {
+            return Ok(None);
+        };
+        drop(insert);
+        if let Some(db) = db {
+            let mut query = db.prepare(if self.descending {
+                "SELECT data FROM ordered ORDER BY k DESC NULLS LAST,url,rowid LIMIT ?1 OFFSET ?2"
+            } else {
+                "SELECT data FROM ordered ORDER BY k NULLS LAST,url,rowid LIMIT ?1 OFFSET ?2"
+            })?;
+            let mut rows = query.query([limit, offset])?;
+            while let Some(row) = rows.next()? {
+                let bytes = row.get_ref(0)?.as_str()?.as_bytes();
+                std::io::Write::write_all(retained, bytes)?;
+                selected.push(crate::engine::parse_preserved_row(&mut bytes.to_vec())?);
+            }
+        }
+        let mut listing = json!({"total":total,"sources":sources,"scope":header["scope"],
+            "coverage":header["coverage"],"invalidRows":header["invalidRows"]});
+        listing["rows"] = Value::Array(selected);
+        Ok(Some(listing))
+    }
+
+    #[cfg(test)]
     pub(crate) fn select<'row>(&self, inventory: &'row Value) -> Vec<&'row Value> {
         let selected = rows(&inventory["rows"])
             .iter()
@@ -919,6 +1146,21 @@ enum SortKey {
 }
 
 impl SortKey {
+    // SQLite orders integer, text and blob keys in that order. The signed
+    // integer transform is the one used by f64::total_cmp, including -0.
+    fn sqlite(self) -> rusqlite::types::Value {
+        use rusqlite::types::Value;
+        match self {
+            Self::Number(n) => {
+                let bits = n.to_bits() as i64;
+                Value::Integer(bits ^ (((bits >> 63) as u64 >> 1) as i64))
+            }
+            Self::Text(text) => Value::Text(text),
+            Self::Bool(flag) => Value::Blob(vec![u8::from(flag)]),
+        }
+    }
+
+    #[cfg(test)]
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         use std::cmp::Ordering::{Greater, Less};
         use SortKey::{Bool, Number, Text};
@@ -968,6 +1210,7 @@ fn sort_key(row: &Value, field: &str) -> Option<SortKey> {
     }
 }
 
+#[cfg(test)]
 pub(crate) fn page(inventory: &Value, url: &str) -> Option<Value> {
     let row = rows(&inventory["rows"])
         .iter()
@@ -1082,11 +1325,126 @@ pub(crate) enum InventoryExport {
     BrokenInlinks,
 }
 
-pub(crate) fn csv(
-    inventory: &Value,
-    selected: &[&Value],
+/// Order on the original (unredacted) keys and retain only the requested
+/// projection. Repeated scans do not reconstruct the selected population.
+pub(crate) struct Selected {
+    budget: crate::resource::MemoryBudget,
+    db: rusqlite::Connection,
+    order: &'static str,
+    pub(crate) count: usize,
+    pub(crate) extractions: bool,
+}
+
+impl Selected {
+    pub(crate) fn new(
+        query: &InventoryQuery<'_>,
+        budget: crate::resource::MemoryBudget,
+    ) -> Result<Self> {
+        let db = crate::resource::scratch()?;
+        db.execute_batch("CREATE TABLE selected(k,url TEXT,data TEXT)")?;
+        let order = if query.sort.is_none() {
+            "SELECT data FROM selected ORDER BY rowid"
+        } else if query.descending {
+            "SELECT data FROM selected ORDER BY k DESC NULLS LAST,url,rowid"
+        } else {
+            "SELECT data FROM selected ORDER BY k NULLS LAST,url,rowid"
+        };
+        Ok(Self {
+            db,
+            budget,
+            order,
+            count: 0,
+            extractions: false,
+        })
+    }
+    pub(crate) fn push(
+        &mut self,
+        query: &InventoryQuery<'_>,
+        row: &Value,
+        projected: &Value,
+    ) -> Result<()> {
+        let key = query
+            .sort
+            .and_then(|field| sort_key(row, field))
+            .map(SortKey::sqlite);
+        self.db
+            .prepare_cached("INSERT INTO selected VALUES (?1,?2,?3)")?
+            .execute(rusqlite::params![
+                key,
+                text(row, "url"),
+                serde_json::to_string(projected)?
+            ])?;
+        self.count += 1;
+        self.extractions |= !extraction_entries(projected).is_empty();
+        Ok(())
+    }
+    pub(crate) fn visit(&self, mut visit: impl FnMut(usize, &Value) -> Result<()>) -> Result<()> {
+        let mut query = self.db.prepare(self.order)?;
+        let mut cursor = query.query([])?;
+        let mut index = 0;
+        let mut lease = self.budget.acquire("inventory export", 0)?;
+        while let Some(record) = cursor.next()? {
+            let raw = record.get_ref(0)?.as_str()?;
+            lease.cover_json(raw.as_bytes())?;
+            visit(index, &serde_json::from_str(raw)?)?;
+            index += 1;
+        }
+        anyhow::ensure!(index == self.count, "Missing inventory export rows");
+        Ok(())
+    }
+}
+
+/// Spool only matching rows. Extraction columns come from the first
+/// unfiltered observation, even when no row matches the export.
+pub(crate) fn write_csv(
+    inventory: &Source<'_>,
+    selection: &InventoryQuery<'_>,
     export: InventoryExport,
-) -> Result<Vec<u8>> {
+    output: impl std::io::Write,
+) -> Result<()> {
+    let mut selected = Selected::new(selection, inventory.budget())?;
+    selected
+        .db
+        .execute_batch("CREATE TABLE broken(url TEXT PRIMARY KEY) WITHOUT ROWID;")?;
+    let mut extraction_columns = Vec::new();
+    inventory.visit("rows", |row| {
+        if extraction_columns.is_empty() && export == InventoryExport::Inventory {
+            extraction_columns.extend(extraction_entries(row).iter().map(|entry| {
+                (
+                    text(entry, "name").to_owned(),
+                    text(entry, "source").to_owned(),
+                )
+            }));
+        }
+        if selection.matches(row) {
+            let url = text(row, "url");
+            if export == InventoryExport::BrokenInlinks {
+                if row["finalStatus"]
+                    .as_u64()
+                    .and_then(|status| u16::try_from(status).ok())
+                    .is_some_and(crate::rules::group3::is_broken_internal_status)
+                {
+                    selected
+                        .db
+                        .prepare_cached("INSERT OR IGNORE INTO broken VALUES (?1)")?
+                        .execute([url])?;
+                }
+            } else {
+                selected.push(selection, row, row)?;
+            }
+        }
+        Ok(())
+    })?;
+    write_csv_rows(inventory, &selected, export, &extraction_columns, output)
+}
+
+fn write_csv_rows(
+    inventory: &Source<'_>,
+    selected: &Selected,
+    export: InventoryExport,
+    extraction_columns: &[(String, String)],
+    output: impl std::io::Write,
+) -> Result<()> {
     fn bytes(value: Cow<'_, str>) -> Cow<'_, [u8]> {
         match value {
             Cow::Borrowed(value) => Cow::Borrowed(value.as_bytes()),
@@ -1117,42 +1475,19 @@ pub(crate) fn csv(
         };
         safe_cell(value.into()).into_owned()
     }
-    let mut writer = csv::Writer::from_writer(vec![]);
+    let mut writer = csv::Writer::from_writer(output);
     if export == InventoryExport::BrokenInlinks {
         let columns = ["sourceUrl", "targetUrl", "anchor", "linkType"];
         writer.write_record(columns)?;
-        let targets: BTreeSet<_> = selected
-            .iter()
-            .filter(|row| {
-                row["finalStatus"]
-                    .as_u64()
-                    .and_then(|status| u16::try_from(status).ok())
-                    .is_some_and(crate::rules::group3::is_broken_internal_status)
-            })
-            .map(|row| text(row, "url"))
-            .collect();
-        for link in rows(&inventory["links"])
-            .iter()
-            .filter(|link| targets.contains(text(link, "targetUrl")))
-        {
-            writer.write_record(columns.map(|key| field(&link[key])))?;
-        }
+        let mut targets = selected.db.prepare("SELECT 1 FROM broken WHERE url=?1")?;
+        inventory.visit("links", |link| {
+            if targets.exists([text(link, "targetUrl")])? {
+                writer.write_record(columns.map(|key| field(&link[key])))?;
+            }
+            Ok(())
+        })?;
     } else {
         let fields = || columns(export == InventoryExport::Inventory);
-        // All URLs in an audit use the same named rules. Discover the columns
-        // outside the filtered selection, so filtered and empty exports agree.
-        let extraction_columns: Vec<_> = (export == InventoryExport::Inventory)
-            .then(|| {
-                rows(&inventory["rows"])
-                    .iter()
-                    .map(extraction_entries)
-                    .find(|entries| !entries.is_empty())
-                    .unwrap_or_default()
-            })
-            .into_iter()
-            .flatten()
-            .map(|entry| (text(entry, "name"), text(entry, "source")))
-            .collect();
         let extraction_headers =
             extraction_columns
                 .iter()
@@ -1160,7 +1495,7 @@ pub(crate) fn csv(
                 .flat_map(|(index, (name, source))| {
                     let label = if extraction_columns
                         .iter()
-                        .filter(|column| **column == (*name, *source))
+                        .filter(|(n, s)| n == name && s == source)
                         .count()
                         > 1
                     {
@@ -1177,7 +1512,7 @@ pub(crate) fn csv(
                 .chain(extraction_headers)
                 .map(bytes),
         )?;
-        for row in selected {
+        selected.visit(|_, row| {
             let base_fields = fields().map(|key| {
                 if key == "measurement" {
                     field(&json!(measurement(row)))
@@ -1218,9 +1553,11 @@ pub(crate) fn csv(
                     .chain(extraction_fields)
                     .map(bytes),
             )?;
-        }
+            Ok(())
+        })?;
     }
-    Ok(writer.into_inner()?)
+    writer.flush()?;
+    Ok(())
 }
 
 const COMPARED_PAGE_FIELDS: [&str; 5] = [
@@ -1231,8 +1568,10 @@ const COMPARED_PAGE_FIELDS: [&str; 5] = [
     "indexability",
 ];
 
+#[cfg(test)]
 type InboundLink<'a> = (&'a str, &'a str, &'a str);
 
+#[cfg(test)]
 fn pages_by_url(inventory: &Value) -> BTreeMap<&str, &Value> {
     rows(&inventory["rows"])
         .iter()
@@ -1240,6 +1579,7 @@ fn pages_by_url(inventory: &Value) -> BTreeMap<&str, &Value> {
         .collect()
 }
 
+#[cfg(test)]
 fn inbound_links(inventory: &Value) -> BTreeMap<&str, Vec<InboundLink<'_>>> {
     let mut by_target = BTreeMap::<_, Vec<_>>::new();
     for link in rows(&inventory["links"]) {
@@ -1256,6 +1596,7 @@ fn inbound_links(inventory: &Value) -> BTreeMap<&str, Vec<InboundLink<'_>>> {
     by_target
 }
 
+#[cfg(test)]
 pub(crate) fn comparison(before: &Value, after: &Value, prior_run: &Value, run: &Value) -> Value {
     let previous = pages_by_url(before);
     let current = pages_by_url(after);
@@ -1295,6 +1636,21 @@ pub(crate) fn comparison(before: &Value, after: &Value, prior_run: &Value, run: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn csv(
+        inventory: &Value,
+        query: &InventoryQuery<'_>,
+        export: InventoryExport,
+    ) -> Result<Vec<u8>> {
+        let mut out = Vec::new();
+        write_csv(
+            &Source::borrowed(inventory).unwrap(),
+            query,
+            export,
+            &mut out,
+        )?;
+        Ok(out)
+    }
 
     #[test]
     fn page_inventory_reuses_collected_html_http_robots_and_lab_evidence() {
@@ -1499,7 +1855,12 @@ mod tests {
             row["customExtraction"]
         );
 
-        let bytes = csv(&inventory, &[row], InventoryExport::Inventory).unwrap();
+        let bytes = csv(
+            &inventory,
+            &InventoryQuery::parse(|_| None).unwrap(),
+            InventoryExport::Inventory,
+        )
+        .unwrap();
         let mut reader = csv::Reader::from_reader(bytes.as_slice());
         let header = reader.headers().unwrap().clone();
         let record = reader.records().next().unwrap().unwrap();
@@ -1515,14 +1876,24 @@ mod tests {
             "unavailable"
         );
         assert_eq!(
-            csv(&inventory, &[], InventoryExport::Inventory).unwrap(),
+            csv(
+                &inventory,
+                &InventoryQuery::parse(|key| (key == "status").then_some("404")).unwrap(),
+                InventoryExport::Inventory
+            )
+            .unwrap(),
             bytes.split_inclusive(|&byte| byte == b'\n').next().unwrap(),
         );
-        assert!(
-            !String::from_utf8(csv(&inventory, &[row], InventoryExport::Urls).unwrap())
-                .unwrap()
-                .contains("Extraction")
-        );
+        assert!(!String::from_utf8(
+            csv(
+                &inventory,
+                &InventoryQuery::parse(|_| None).unwrap(),
+                InventoryExport::Urls
+            )
+            .unwrap()
+        )
+        .unwrap()
+        .contains("Extraction"));
     }
 
     #[test]
@@ -1541,10 +1912,8 @@ mod tests {
             "rows":[{"url":target,"status":404,"finalStatus":404},{"url":"https://example.com/healthy","status":200,"finalStatus":200}],
             "links":anchors.map(|anchor| json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":"follow"}))
         });
-        let selected = InventoryQuery::parse(|key| (key == "status").then_some("404"))
-            .unwrap()
-            .select(&inventory);
-        assert_eq!(selected.len(), 1);
+        let selected = InventoryQuery::parse(|key| (key == "status").then_some("404")).unwrap();
+        assert_eq!(selected.select(&inventory).len(), 1);
         let bytes = csv(&inventory, &selected, InventoryExport::BrokenInlinks).unwrap();
         let mut reader = csv::Reader::from_reader(bytes.as_slice());
         let actual: Vec<_> = reader
@@ -1574,7 +1943,7 @@ mod tests {
             json!({"sourceUrl":"https://example.com/","targetUrl":row["url"],"anchor":"Reference","linkType":"follow"})
         });
         let inventory = json!({"rows":rows,"links":links});
-        let read_targets = |selected: Vec<&Value>| {
+        let read_targets = |selected: InventoryQuery| {
             let bytes = csv(&inventory, &selected, InventoryExport::BrokenInlinks).unwrap();
             csv::Reader::from_reader(bytes.as_slice())
                 .records()
@@ -1582,7 +1951,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(
-            read_targets(InventoryQuery::parse(|_| None).unwrap().select(&inventory)),
+            read_targets(InventoryQuery::parse(|_| None).unwrap()),
             [
                 "https://example.com/404",
                 "https://example.com/410",
@@ -1590,11 +1959,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            read_targets(
-                InventoryQuery::parse(|key| (key == "status").then_some("410"))
-                    .unwrap()
-                    .select(&inventory)
-            ),
+            read_targets(InventoryQuery::parse(|key| (key == "status").then_some("410")).unwrap()),
             ["https://example.com/410"]
         );
     }
@@ -1670,15 +2035,14 @@ mod tests {
                 _ => None,
             })
             .unwrap()
-            .select(&inventory)
         };
         let paths = |rows: Vec<&Value>| {
             rows.into_iter()
                 .map(|row| text(row, "url").chars().last().unwrap())
                 .collect::<Vec<_>>()
         };
-        assert_eq!(paths(sort("asc")), ['b', 'a', 'c', 'd']);
-        assert_eq!(paths(sort("desc")), ['a', 'c', 'b', 'd']);
+        assert_eq!(paths(sort("asc").select(&inventory)), ['b', 'a', 'c', 'd']);
+        assert_eq!(paths(sort("desc").select(&inventory)), ['a', 'c', 'b', 'd']);
         let bytes = csv(&inventory, &sort("desc"), InventoryExport::Inventory).unwrap();
         let mut reader = csv::Reader::from_reader(bytes.as_slice());
         let title = reader

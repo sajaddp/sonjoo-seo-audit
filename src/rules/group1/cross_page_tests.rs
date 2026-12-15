@@ -147,34 +147,27 @@ fn sitemap_caches_fall_back_for_different_document_origins_and_url_filters() {
 #[test]
 fn isolation_worklist_matches_the_fixed_point_for_reverse_chains_and_cycles() {
     let node = |i| format!("https://example.test/{i}");
-    let mut graph = CrawlLinks::default();
-    graph.isolated.insert(node(0));
+    let mut incoming = HashMap::<String, Vec<String>>::new();
     let mut ordered = Vec::new();
     for i in (1..=512).rev() {
         let page = node(i);
         ordered.push(page.clone());
         // Repeated linkers are preserved by the output graph.
-        graph.incoming.insert(page, vec![node(i - 1), node(i - 1)]);
+        incoming.insert(page, vec![node(i - 1), node(i - 1)]);
     }
     let cycle_a = node(513);
     let cycle_b = node(514);
-    graph
-        .incoming
-        .insert(cycle_a.clone(), vec![node(0), cycle_b.clone()]);
-    graph
-        .incoming
-        .insert(cycle_b.clone(), vec![cycle_a.clone()]);
+    incoming.insert(cycle_a.clone(), vec![node(0), cycle_b.clone()]);
+    incoming.insert(cycle_b.clone(), vec![cycle_a.clone()]);
     let external = node(515);
-    graph
-        .incoming
-        .insert(external.clone(), vec!["https://outside.test/".into()]);
+    incoming.insert(external.clone(), vec!["https://outside.test/".into()]);
     let missing = node(516);
     ordered.extend([cycle_a, cycle_b, external, missing]);
-    let mut expected = graph.isolated.clone();
+    let mut expected = HashSet::from([node(0)]);
     loop {
         let mut changed = false;
         for page in &ordered {
-            if graph.incoming.get(page).is_some_and(|sources| {
+            if incoming.get(page).is_some_and(|sources| {
                 sources
                     .iter()
                     .all(|source| expected.contains(&resource_key(source)))
@@ -186,7 +179,23 @@ fn isolation_worklist_matches_the_fixed_point_for_reverse_chains_and_cycles() {
             break;
         }
     }
-    graph.propagate_isolation(ordered.into_iter().collect());
-    assert_eq!(graph.isolated, expected);
-    assert_eq!(graph.isolated.len(), 513);
+    let db = GraphStore::build(|db| {
+        CrawlLinks::schema(db)?;
+        CrawlLinks::candidate(db, &node(0), true)?;
+        for target in ordered {
+            CrawlLinks::candidate(db, &target, false)?;
+            for source in incoming.get(&target).into_iter().flatten() {
+                CrawlLinks::add(db, &target, source, &resource_key(source))?;
+            }
+        }
+        CrawlLinks::propagate(db)
+    });
+    db.check().unwrap();
+    let graph = CrawlLinks {
+        db,
+        targets: incoming.len(),
+        has_discovery: true,
+    };
+    assert_eq!(graph.isolated(), expected);
+    assert_eq!(graph.isolated().len(), 513);
 }

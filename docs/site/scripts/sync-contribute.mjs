@@ -44,10 +44,14 @@ const targets = new Map([
   ...pages.map(({ source, section = 'contribute', slug }) => [source, `${siteBase}/${section}/${slug}/`]),
   ['AGENT_SKILLS.md#verify-the-package-in-a-client', `${siteBase}/ai/agent-skills/#verify-the-package-in-a-client`],
   ['CI.md', `${repository}/blob/main/docs/CI.md`],
-  ['benchmark-results/current.md', `${repository}/blob/main/docs/benchmark-results/current.md`],
+  ['todo.md#phase-0--large-audit-architecture', `${repository}/blob/main/docs/todo.md#phase-0--large-audit-architecture`],
   ['SCORING_RULE_EVIDENCE.md', `${repository}/blob/main/docs/SCORING_RULE_EVIDENCE.md`],
   ['examples/README.md', `${repository}/blob/main/docs/examples/README.md`],
   ['../assets/audit/checks.tsv', `${repository}/blob/main/assets/audit/checks.tsv`],
+  ...['verify_audit.py', 'measure_cgroup.py'].map((name) => {
+    const path = `tests/fixtures/crawl_benchmark/${name}`;
+    return [`../${path}`, `${repository}/blob/main/${path}`];
+  }),
   ['../tests/fixtures/rule_validation/README.md', `${repository}/blob/main/tests/fixtures/rule_validation/README.md`],
   ['../tests/rule_validation.rs', `${repository}/blob/main/tests/rule_validation.rs`],
   ['../scripts/verify_rule_validation.py', `${repository}/blob/main/scripts/verify_rule_validation.py`],

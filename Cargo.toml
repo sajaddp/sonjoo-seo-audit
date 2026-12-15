@@ -1,6 +1,6 @@
 [package]
 name = "sonjoo"
-version = "1.5.0"
+version = "1.6.0"
 edition = "2021"
 description = "Local website audits for technical SEO, trust evidence, and AI search signals"
 license = "MIT"
@@ -19,7 +19,7 @@ rand = "0.9"
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "gzip", "brotli", "deflate", "json", "stream"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rusqlite = { version = "0.41", default-features = false, features = ["blob", "bundled", "cache", "fallible_uint"] }
+rusqlite = { version = "0.41", default-features = false, features = ["blob", "bundled", "cache", "collation", "fallible_uint"] }
 scraper = "0.24"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value", "unbounded_depth"] }
@@ -55,3 +55,9 @@ rusty_xml-xpath = "0.11.1"
 brotli = "8"
 serde_json = { version = "1", features = ["raw_value"] }
 zip = { version = "9", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation"] }

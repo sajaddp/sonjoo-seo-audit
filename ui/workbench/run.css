@@ -140,6 +140,11 @@ details.run-options > summary { grid-template-columns: minmax(0, 1fr) 9px; min-h
 .run-profile-advanced { padding-inline: var(--run-panel-padding, 17px); }
 .run-crawl-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 14px; }
 
+.run-memory { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 8px 14px; align-items: start; }
+.run-memory > :is(p, .run-feedback) { grid-column: 1 / -1; margin: 0; }
+.run-memory select { min-width: 0; width: 100%; }
+.run-memory input { font-variant-numeric: tabular-nums; }
+
 .run-plan { display: grid; margin: 0; }
 .run-plan > div { display: grid; grid-template-columns: 1fr minmax(0, 1.22fr); align-items: start; padding: 11px 0; column-gap: 12px; border-block-end: 1px solid var(--line); font-size: .86rem; }
 .run-plan dt { color: var(--muted); }

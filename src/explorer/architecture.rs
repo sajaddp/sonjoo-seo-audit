@@ -8,14 +8,16 @@ use crate::{
     url_filter::{UrlFilter, UrlFilterOptions},
 };
 use anyhow::{bail, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::de::Error as _;
 use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt;
-use std::io::Read;
-use std::ops::Range;
-use std::sync::OnceLock;
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Read, Seek, Write};
+use std::sync::Mutex;
 
 const DEFAULT_NODES: usize = 36;
 const MAX_NODES: usize = 80;
@@ -134,14 +136,14 @@ struct RecordedRun {
 #[serde(default, rename_all = "camelCase")]
 struct Extras {
     crawl_index: Option<RecordedIndex>,
-    link_scores: Option<HashMap<String, f64>>,
+    link_scores: Option<ScoreMap>,
     link_score_summary: Option<ScoreSummary>,
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub(crate) struct Scores {
-    link_scores: Option<HashMap<String, f64>>,
+    link_scores: Option<ScoreMap>,
     link_score_summary: Option<ScoreSummary>,
 }
 
@@ -159,8 +161,8 @@ struct RankedUrl {
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 struct RecordedIndex {
-    rows: Option<Vec<Value>>,
-    links: Option<RecordedLinks>,
+    rows: Option<Tape<Value>>,
+    links: Option<Tape<RecordedLink>>,
     coverage: Option<Coverage>,
     scope: Option<Scope>,
 }
@@ -195,7 +197,7 @@ struct DiscoveryCoverage {
 }
 
 #[derive(Default)]
-struct BrokenFindings(Vec<BrokenDetails>);
+struct BrokenFindings(Tape<BrokenDetails>);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -225,14 +227,14 @@ impl RecordedRule {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BrokenDetails {
     page_url: Option<String>,
     broken_links: Option<Vec<BrokenCheck>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BrokenCheck {
     href: Option<String>,
@@ -297,7 +299,9 @@ impl<'de> Deserialize<'de> for BrokenFindings {
                     fn visit_seq<S: SeqAccess<'de>>(self, mut rows: S) -> Result<Rules, S::Error> {
                         let mut findings = BrokenFindings::default();
                         while let Some(row) = rows.next_element::<RecordedRule>()? {
-                            findings.0.extend(row.into_broken_details());
+                            if let Some(details) = row.into_broken_details() {
+                                findings.0.push(&details).map_err(S::Error::custom)?;
+                            }
                         }
                         Ok(Rules(findings))
                     }
@@ -316,7 +320,11 @@ impl<'de> Deserialize<'de> for BrokenFindings {
             fn visit_seq<S: SeqAccess<'de>>(self, mut rows: S) -> Result<BrokenFindings, S::Error> {
                 let mut findings = BrokenFindings::default();
                 while let Some(category) = rows.next_element::<Category>()? {
-                    findings.0.extend(category.0 .0);
+                    category
+                        .0
+                         .0
+                        .visit(|item| findings.0.push(&item))
+                        .map_err(S::Error::custom)?;
                 }
                 Ok(findings)
             }
@@ -326,69 +334,88 @@ impl<'de> Deserialize<'de> for BrokenFindings {
     }
 }
 
-#[derive(Default)]
-struct RecordedLinks {
-    urls: HashMap<String, usize>,
-    pairs: HashMap<(usize, usize), EdgeCounts>,
+// Arbitrary JSON member order means links and scores may precede their nodes.
+// Each input is replayed once in dependency order.
+struct Tape<T> {
+    out: Option<BufWriter<File>>,
+    marker: std::marker::PhantomData<T>,
 }
-
-#[derive(Clone, Copy, Default, Serialize)]
-struct EdgeCounts {
-    followed: u32,
-    nofollow: u32,
+impl<T> Default for Tape<T> {
+    fn default() -> Self {
+        Self {
+            out: None,
+            marker: Default::default(),
+        }
+    }
 }
-
-#[derive(Deserialize)]
+impl<T: Serialize + serde::de::DeserializeOwned> Tape<T> {
+    fn push(&mut self, value: &T) -> Result<()> {
+        if self.out.is_none() {
+            self.out = Some(BufWriter::new(tempfile::tempfile()?));
+        }
+        let file = self.out.as_mut().unwrap();
+        serde_json::to_writer(&mut *file, value)?;
+        file.write_all(b"\n")?;
+        Ok(())
+    }
+    fn visit(self, mut f: impl FnMut(T) -> Result<()>) -> Result<()> {
+        if let Some(mut file) = self.out {
+            file.rewind()?;
+            for item in serde_json::Deserializer::from_reader(BufReader::new(file.get_ref()))
+                .into_iter::<T>()
+            {
+                f(item?)?;
+            }
+        }
+        Ok(())
+    }
+}
+impl<'de, T: Serialize + serde::de::DeserializeOwned> Deserialize<'de> for Tape<T> {
+    fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        struct Sequence<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Serialize + serde::de::DeserializeOwned> Visitor<'de> for Sequence<T> {
+            type Value = Tape<T>;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a crawl sequence")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut out = Tape::default();
+                while let Some(item) = seq.next_element::<T>()? {
+                    out.push(&item).map_err(A::Error::custom)?;
+                }
+                Ok(out)
+            }
+        }
+        input.deserialize_seq(Sequence(std::marker::PhantomData))
+    }
+}
+struct ScoreMap(Tape<(String, f64)>);
+impl<'de> Deserialize<'de> for ScoreMap {
+    fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        struct ScoresVisitor;
+        impl<'de> Visitor<'de> for ScoresVisitor {
+            type Value = ScoreMap;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("per-URL link scores")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut out = Tape::default();
+                while let Some(item) = map.next_entry::<String, f64>()? {
+                    out.push(&item).map_err(A::Error::custom)?;
+                }
+                Ok(ScoreMap(out))
+            }
+        }
+        input.deserialize_map(ScoresVisitor)
+    }
+}
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct RecordedLink {
     source_url: Option<String>,
     target_url: Option<String>,
     link_type: Option<String>,
 }
-
-impl<'de> Deserialize<'de> for RecordedLinks {
-    fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
-        struct LinksVisitor;
-
-        impl<'de> Visitor<'de> for LinksVisitor {
-            type Value = RecordedLinks;
-
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("the recorded crawl links")
-            }
-
-            fn visit_seq<S: SeqAccess<'de>>(
-                self,
-                mut sequence: S,
-            ) -> Result<RecordedLinks, S::Error> {
-                let mut links = RecordedLinks::default();
-                while let Some(link) = sequence.next_element::<RecordedLink>()? {
-                    let (Some(source), Some(target)) = (link.source_url, link.target_url) else {
-                        continue;
-                    };
-                    if source == target {
-                        continue;
-                    }
-                    let mut intern = |url| {
-                        let next = links.urls.len();
-                        *links.urls.entry(url).or_insert(next)
-                    };
-                    let pair = (intern(source), intern(target));
-                    let counts = links.pairs.entry(pair).or_default();
-                    match link.link_type.as_deref() {
-                        Some("follow") => counts.followed = counts.followed.saturating_add(1),
-                        Some("nofollow") => counts.nofollow = counts.nofollow.saturating_add(1),
-                        _ => {}
-                    }
-                }
-                Ok(links)
-            }
-        }
-
-        input.deserialize_seq(LinksVisitor)
-    }
-}
-
 struct Node {
     row: Value,
     group: String,
@@ -482,14 +509,6 @@ impl Node {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Edge {
-    source: usize,
-    target: usize,
-    counts: EdgeCounts,
-    broken_link_status: Option<u16>,
-}
-
 #[derive(Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Totals {
@@ -503,215 +522,102 @@ struct Totals {
     weak_pages: usize,
 }
 
-impl Totals {
-    fn record(&mut self, node: &Node) {
-        self.urls += 1;
-        self.broken_targets += usize::from(node.broken_inlinks > 0);
-        self.broken_pages += usize::from(node.broken_outlinks > 0);
-        self.orphan_candidates += usize::from(node.row["orphanCandidate"] == true);
-        self.unmeasured += usize::from(measurement(&node.row) != "measured");
-        self.deep_pages += usize::from(node.depth().is_some_and(|depth| depth >= DEEP_PAGE));
-        self.deep_link_pages +=
-            usize::from(node.link_distance().is_some_and(|depth| depth >= DEEP_PAGE));
-        self.weak_pages += usize::from(node.weak);
-    }
-}
-
-// Outgoing adjacency is already sorted in the edge array. Incoming
-// adjacency uses one stable permutation of those same edges.
-struct Adjacency {
-    outgoing: Vec<usize>,
-    incoming: Vec<usize>,
-    incoming_edges: Vec<usize>,
-}
-
-impl Adjacency {
-    fn new(nodes: usize, edges: &[Edge]) -> Self {
-        let mut outgoing = vec![0; nodes + 1];
-        let mut incoming = vec![0; nodes + 1];
-        for edge in edges {
-            outgoing[edge.source + 1] += 1;
-            incoming[edge.target + 1] += 1;
-        }
-        for node in 1..=nodes {
-            outgoing[node] += outgoing[node - 1];
-            incoming[node] += incoming[node - 1];
-        }
-        let mut incoming_edges = vec![0; edges.len()];
-        // Fill backward to keep the original (source, target) edge order
-        // inside each target. The end offsets double as insertion cursors.
-        for (index, edge) in edges.iter().enumerate().rev() {
-            incoming[edge.target + 1] -= 1;
-            incoming_edges[incoming[edge.target + 1]] = index;
-        }
-        incoming.copy_within(1.., 0);
-        incoming[nodes] = edges.len();
-        Self {
-            outgoing,
-            incoming,
-            incoming_edges,
-        }
-    }
-
-    fn outward(&self, node: usize) -> Range<usize> {
-        self.outgoing[node]..self.outgoing[node + 1]
-    }
-
-    fn inward(&self, node: usize) -> &[usize] {
-        &self.incoming_edges[self.incoming[node]..self.incoming[node + 1]]
-    }
-}
-
-struct Summary {
-    totals: Totals,
-    groups: BTreeMap<String, Totals>,
-    leading_groups: Vec<String>,
-    depths: Vec<Value>,
-    depth_count: usize,
-    link_distances: Vec<Value>,
-    link_distance_count: Option<usize>,
-}
-
-#[derive(Default)]
-struct DepthCounts {
-    known: BTreeMap<u64, usize>,
-    unknown: usize,
-}
-
-impl DepthCounts {
-    fn record(&mut self, depth: Option<u64>) {
-        if let Some(depth) = depth {
-            *self.known.entry(depth).or_default() += 1;
-        } else {
-            self.unknown += 1;
-        }
-    }
-
-    fn finish(self) -> (Vec<Value>, usize) {
-        let unknown_bucket = usize::from(self.unknown > 0);
-        let count = self.known.len() + unknown_bucket;
-        let mut rows: Vec<_> = self
-            .known
-            .into_iter()
-            .take(MAX_GROUPS - unknown_bucket)
-            .map(|(depth, count)| json!({"depth":depth,"count":count}))
-            .collect();
-        if self.unknown > 0 {
-            rows.push(json!({"depth":null,"count":self.unknown}));
-        }
-        (rows, count)
-    }
-}
-
-impl Summary {
-    fn new(nodes: &[Node]) -> Self {
-        let mut totals = Totals::default();
-        let mut by_group = BTreeMap::<&str, Totals>::new();
-        let mut by_depth = DepthCounts::default();
-        let mut by_link_distance = DepthCounts::default();
-        let mut observed_distances = false;
-        for node in nodes {
-            totals.record(node);
-            by_group.entry(&node.group).or_default().record(node);
-            by_depth.record(node.depth());
-            by_link_distance.record(node.link_distance());
-            observed_distances |= node.row.get("linkDistance").is_some();
-        }
-        let mut ranked = by_group.iter().collect::<Vec<_>>();
-        let rank = |(left, a): &(&&str, &Totals), (right, b): &(&&str, &Totals)| {
-            b.urls.cmp(&a.urls).then_with(|| left.cmp(right))
-        };
-        if ranked.len() > MAX_GROUPS {
-            ranked.select_nth_unstable_by(MAX_GROUPS, rank);
-            ranked.truncate(MAX_GROUPS);
-        }
-        ranked.sort_unstable_by(rank);
-        let leading_groups = ranked
-            .into_iter()
-            .map(|(key, _)| (*key).to_owned())
-            .collect();
-        let groups = by_group
-            .into_iter()
-            .map(|(group, totals)| (group.to_owned(), totals))
-            .collect();
-        let (depths, depth_count) = by_depth.finish();
-        let (link_distances, link_distance_count) = by_link_distance.finish();
-        Self {
-            totals,
-            groups,
-            leading_groups,
-            depths,
-            depth_count,
-            link_distances,
-            link_distance_count: observed_distances.then_some(link_distance_count),
-        }
-    }
-
-    fn groups(&self, selected: Option<&str>) -> Vec<Value> {
-        let leading = selected.and_then(|key| self.groups.get_key_value(key));
-        leading
-            .map(|(key, _)| key)
-            .into_iter()
-            .chain(self.leading_groups.iter().filter(|key| Some(key.as_str()) != selected))
-            .take(MAX_GROUPS)
-            .map(|key| {
-                let totals = &self.groups[key];
-                json!({"key":key,"label":key,"count":totals.urls,"brokenTargets":totals.broken_targets,
-                    "orphanCandidates":totals.orphan_candidates,"unmeasured":totals.unmeasured})
-            })
-            .collect()
-    }
-}
-
 pub(crate) struct Architecture {
     scope: Scope,
     coverage: Value,
-    nodes: Vec<Node>,
-    edges: Vec<Edge>,
-    adjacency: Adjacency,
-    summary: OnceLock<Summary>,
-    ordered: Vec<usize>,
+    db: Mutex<Connection>,
     scores_recorded: bool,
     crawl_filters: Option<UrlFilterOptions>,
 }
 
+fn layer_counts(db: &Connection, key: &str) -> Result<(Vec<Value>, usize)> {
+    let mut stmt = db.prepare(&format!(
+        "SELECT {key},count(*) FROM nodes GROUP BY {key} ORDER BY {key}"
+    ))?;
+    let mut rows = stmt.query([])?;
+    let mut layers = Vec::new();
+    let mut count = 0;
+    let mut unknown = None;
+    while let Some(row) = rows.next()? {
+        count += 1;
+        let n: usize = row.get(1)?;
+        if let Some(depth) = row.get_ref(0)?.as_str_or_null()? {
+            if layers.len() < MAX_GROUPS - usize::from(unknown.is_some()) {
+                layers.push(json!({"depth":depth.parse::<u64>()?,"count":n}));
+            }
+        } else {
+            unknown = Some(n);
+        }
+    }
+    if let Some(n) = unknown {
+        layers.push(json!({"depth":null,"count":n}));
+    }
+    Ok((layers, count))
+}
+
+fn node(row: &rusqlite::Row<'_>) -> Result<Node> {
+    let mut n = Node::new(serde_json::from_str(row.get_ref("data")?.as_str()?)?)
+        .ok_or_else(|| anyhow::anyhow!("Invalid stored graph node"))?;
+    n.weak = row.get("weak")?;
+    n.link_score = row.get("score")?;
+    n.broken_link_status = row.get("broken")?;
+    n.broken_inlinks = row.get("inbound")?;
+    n.broken_outlinks = row.get("outbound")?;
+    Ok(n)
+}
+fn depth_key(depth: Option<u64>) -> Option<String> {
+    depth.map(|n| format!("{n:020}"))
+}
+
 impl Architecture {
     pub(crate) fn read(input: impl Read) -> Result<Option<Self>> {
-        Ok(Self::from_archive(serde_json::from_reader(input)?))
-    }
-
-    pub(crate) fn from_json(input: &str) -> Result<Option<Self>> {
-        Ok(Self::from_archive(serde_json::from_str(input)?))
-    }
-
-    pub(crate) fn from_indexed_json(input: &str) -> Result<Option<Self>> {
-        Ok(Self::build(serde_json::from_str::<Archive<IgnoredAny>>(
+        Self::from_archive(serde_json::from_reader(crate::resource::json::input(
             input,
-        )?))
+        ))?)
     }
-
+    pub(crate) fn read_indexed(input: impl Read) -> Result<(Option<Self>, bool)> {
+        let archive: Archive<IgnoredAny> =
+            serde_json::from_reader(crate::resource::json::input(input))?;
+        let aggregate =
+            archive.coverage.as_ref().and_then(|c| c.detail.as_deref()) == Some("aggregated");
+        Ok((Self::build(archive)?, aggregate))
+    }
+    #[cfg(test)]
     pub(crate) fn from_value(input: &Value) -> Result<Option<Self>> {
-        Ok(Self::from_archive(Archive::deserialize(input)?))
+        Self::from_archive(Archive::deserialize(input)?)
     }
-
     pub(crate) fn from_spooled(report: &SpooledAudit) -> Result<Option<Self>> {
         let mut archive = Archive::<IgnoredAny>::deserialize(&report.header)?;
-        if let Some(scores) = archive
-            .extras
-            .as_mut()
-            .and_then(|extras| extras.link_scores.as_mut())
-        {
-            // Link scores keep the same float decoding as the archived graph view.
-            let mut decimal = Vec::with_capacity(32);
-            for score in scores.values_mut() {
-                decimal.clear();
-                serde_json::to_writer(&mut decimal, score)?;
-                *score = serde_json::from_slice(&decimal)?;
-            }
+        if let Some(index) = &report.inventory {
+            let mut pages = Tape::default();
+            let mut links = Tape::default();
+            index.visit("rows", |_, raw| pages.push(&serde_json::from_str(raw)?))?;
+            index.visit("links", |_, raw| links.push(&serde_json::from_str(raw)?))?;
+            let target = archive
+                .extras
+                .get_or_insert_with(Extras::default)
+                .crawl_index
+                .get_or_insert_with(RecordedIndex::default);
+            target.rows = Some(pages);
+            target.links = Some(links);
         }
-        let Some(mut graph) = Self::build(archive) else {
+        let Some(mut graph) = Self::build(archive)? else {
             return Ok(None);
         };
+        if let Some(scores) = &report.scores {
+            let db = graph
+                .db
+                .get_mut()
+                .map_err(|_| anyhow::anyhow!("Graph lock failed"))?;
+            let mut stmt = db.prepare("UPDATE nodes SET score=?2 WHERE url=?1")?;
+            let mut available = false;
+            scores.visit(|url, score| {
+                available |= stmt.execute(params![url, score])? != 0;
+                Ok(())
+            })?;
+            graph.scores_recorded = true;
+            graph.coverage["linkScoresAvailable"] = json!(available);
+        }
         if report.header["coverage"]["detail"] != "aggregated" {
             for (index, category) in super::rows(&report.header["categoryResults"])
                 .iter()
@@ -721,10 +627,10 @@ impl Architecture {
                     continue;
                 }
                 let mut rows = report.rows(index)?;
-                while let Some(row) = rows.raw_row()? {
+                while let Some(row) = rows.compact_row()? {
                     let row: RecordedRule = serde_json::from_slice(row)?;
                     if let Some(details) = row.into_broken_details() {
-                        graph.record_link_checks(details);
+                        graph.record_link_checks(details)?;
                     }
                 }
             }
@@ -745,18 +651,19 @@ impl Architecture {
             run: Option<RecordedRun>,
             category_results: Option<Findings>,
         }
+        let input = crate::resource::json::input(input);
         let scores = if include_findings {
             let metadata: Metadata<BrokenFindings> = serde_json::from_reader(input)?;
             if self.crawl_filters.is_none() {
                 self.crawl_filters = metadata.run.and_then(|run| run.crawl_filters);
             }
-            self.apply_findings(metadata.coverage.as_ref(), metadata.category_results);
+            self.apply_findings(metadata.coverage.as_ref(), metadata.category_results)?;
             metadata.extras
         } else {
             serde_json::from_reader::<_, Metadata<IgnoredAny>>(input)?.extras
         };
         if !self.scores_recorded {
-            self.apply_scores(scores.unwrap_or_default());
+            self.apply_scores(scores.unwrap_or_default())?;
         }
         Ok(())
     }
@@ -765,176 +672,187 @@ impl Architecture {
         self.scores_recorded
     }
 
-    fn apply_scores(&mut self, scores: Scores) {
-        self.summary.take();
-        let ranking = scores
-            .link_score_summary
-            .as_ref()
-            .and_then(|summary| summary.lowest_indexable.as_ref());
-        let weak: HashSet<_> = ranking
-            .into_iter()
-            .flatten()
-            .map(|rank| rank.url.as_str())
-            .collect();
-        self.scores_recorded = scores.link_scores.is_some();
-        let mut available = false;
-        for node in &mut self.nodes {
-            node.link_score = scores
-                .link_scores
-                .as_ref()
-                .and_then(|scores| scores.get(node.url()))
-                .copied()
-                .filter(|score| (0.0..=100.0).contains(score));
-            node.weak = weak.contains(node.url());
-            available |= node.link_score.is_some();
-        }
-        self.coverage["linkScoresAvailable"] = json!(available);
+    fn apply_scores(&mut self, scores: Scores) -> Result<()> {
+        let db = self
+            .db
+            .get_mut()
+            .map_err(|_| anyhow::anyhow!("Graph lock failed"))?;
+        db.execute(
+            "UPDATE nodes SET weak=0,score=NULL WHERE weak=1 OR score IS NOT NULL",
+            [],
+        )?;
+        let ranking = scores.link_score_summary.and_then(|s| s.lowest_indexable);
         self.coverage["weakRankingAvailable"] = json!(ranking.is_some());
+        for rank in ranking.into_iter().flatten() {
+            db.prepare_cached("UPDATE nodes SET weak=1 WHERE url=?1")?
+                .execute([rank.url])?;
+        }
+        self.scores_recorded = scores.link_scores.is_some();
+        if let Some(scores) = scores.link_scores {
+            let mut update = db.prepare("UPDATE nodes SET score=?2 WHERE url=?1")?;
+            scores.0.visit(|(url, score)| {
+                update.execute(params![
+                    url,
+                    (0.0..=100.0).contains(&score).then_some(score)
+                ])?;
+                Ok(())
+            })?;
+        }
+        self.coverage["linkScoresAvailable"] = json!(db
+            .prepare("SELECT 1 FROM nodes WHERE score IS NOT NULL LIMIT 1")?
+            .exists([])?);
+        Ok(())
     }
-
     pub(crate) fn apply_indexed_link_row(&mut self, source: &str, details: &str) -> Result<()> {
         let details: BrokenDetails = serde_json::from_str(details)?;
         if details.page_url.as_deref() == Some(source) {
-            self.record_link_checks(details);
+            self.record_link_checks(details)?;
         }
         Ok(())
     }
-
-    fn from_archive(mut archive: Archive<BrokenFindings>) -> Option<Self> {
+    fn from_archive(mut archive: Archive<BrokenFindings>) -> Result<Option<Self>> {
         let findings = archive.category_results.take();
-        let aggregated = archive
-            .coverage
-            .as_ref()
-            .and_then(|coverage| coverage.detail.as_deref())
-            == Some("aggregated");
-        let mut graph = Self::build(archive)?;
-        if !aggregated {
-            graph.apply_findings(None, findings);
-        }
-        Some(graph)
-    }
-
-    fn apply_findings(&mut self, coverage: Option<&Coverage>, findings: Option<BrokenFindings>) {
-        if coverage.and_then(|coverage| coverage.detail.as_deref()) == Some("aggregated") {
-            return;
-        }
-        for details in findings.into_iter().flat_map(|findings| findings.0) {
-            self.record_link_checks(details);
-        }
-    }
-
-    fn record_link_checks(&mut self, details: BrokenDetails) {
-        self.summary.take();
-        let Some(source) = details
-            .page_url
-            .as_deref()
-            .and_then(|source| node_id(&self.nodes, source))
-        else {
-            return;
+        let aggregate =
+            archive.coverage.as_ref().and_then(|c| c.detail.as_deref()) == Some("aggregated");
+        let Some(mut graph) = Self::build(archive)? else {
+            return Ok(None);
         };
+        if !aggregate {
+            graph.apply_findings(None, findings)?;
+        }
+        Ok(Some(graph))
+    }
+    fn apply_findings(
+        &mut self,
+        coverage: Option<&Coverage>,
+        findings: Option<BrokenFindings>,
+    ) -> Result<()> {
+        if coverage.and_then(|c| c.detail.as_deref()) != Some("aggregated") {
+            if let Some(findings) = findings {
+                findings
+                    .0
+                    .visit(|details| self.record_link_checks(details))?;
+            }
+        }
+        Ok(())
+    }
+    fn record_link_checks(&mut self, details: BrokenDetails) -> Result<()> {
+        let Some(source) = details.page_url else {
+            return Ok(());
+        };
+        let db = self
+            .db
+            .get_mut()
+            .map_err(|_| anyhow::anyhow!("Graph lock failed"))?;
+        let mut lookup = db.prepare_cached("SELECT broken FROM edges WHERE src=?1 AND dst=?2")?;
         for check in details.broken_links.into_iter().flatten() {
             let Some(status) = check
                 .status_code
-                .filter(|&code| code <= 599 && is_broken_internal_status(code))
+                .filter(|&s| s <= 599 && is_broken_internal_status(s))
             else {
                 continue;
             };
-            let Some(href) = check.href.as_deref() else {
+            let Some(mut target) = check.href else {
                 continue;
             };
-            let find = |url: &str| {
-                let target = node_id(&self.nodes, url)?;
-                let outgoing = self.adjacency.outward(source);
-                let position = self.edges[outgoing.clone()]
-                    .binary_search_by_key(&target, |edge| edge.target)
-                    .ok()?;
-                Some((target, outgoing.start + position))
+            let mut find = |url: &str| {
+                lookup
+                    .query_row([&source, url], |r| r.get::<_, Option<u16>>(0))
+                    .optional()
             };
-            // Link checks retain the anchor href. The inventory can use a
-            // tracking-free or otherwise normalized identity for that anchor.
-            let Some((target, edge)) = find(href).or_else(|| {
-                let filters = self.crawl_filters.as_ref()?;
-                validate_url(href).ok()?;
-                find(&UrlFilter::normalize_with_options(href, filters))
-            }) else {
+            let previous = if let Some(value) = find(&target)? {
+                value
+            } else {
+                let Some(filters) = &self.crawl_filters else {
+                    continue;
+                };
+                if validate_url(&target).is_err() {
+                    continue;
+                }
+                target = UrlFilter::normalize_with_options(&target, filters);
+                let Some(value) = find(&target)? else {
+                    continue;
+                };
+                value
+            };
+            if previous.is_some_and(|old| old <= status) {
                 continue;
-            };
-            let edge = &mut self.edges[edge];
-            if !self.nodes[target].bad_http && edge.broken_link_status.is_none() {
-                self.nodes[target].broken_inlinks += 1;
-                self.nodes[source].broken_outlinks += 1;
             }
-            edge.broken_link_status = Some(
-                edge.broken_link_status
-                    .map_or(status, |previous| previous.min(status)),
-            );
-            let previous = self.nodes[target].broken_link_status;
-            self.nodes[target].broken_link_status =
-                Some(previous.map_or(status, |previous| previous.min(status)));
+            db.prepare_cached("UPDATE edges SET broken=?3 WHERE src=?1 AND dst=?2")?
+                .execute(params![source, target, status])?;
+            if previous.is_none() {
+                let changed = db
+                    .prepare_cached("UPDATE nodes SET inbound=inbound+1 WHERE url=?1 AND bad=0")?
+                    .execute([&target])?;
+                if changed > 0 {
+                    db.prepare_cached("UPDATE nodes SET outbound=outbound+1 WHERE url=?1")?
+                        .execute([&source])?;
+                }
+            }
+            db.prepare_cached(
+                "UPDATE nodes SET broken=?2 WHERE url=?1 AND (broken IS NULL OR broken>?2)",
+            )?
+            .execute(params![target, status])?;
         }
+        Ok(())
     }
-
-    fn build<F>(archive: Archive<F>) -> Option<Self> {
-        let extras = archive.extras?;
-        let index = extras.crawl_index?;
-        let mut nodes: Vec<_> = index.rows?.into_iter().filter_map(Node::new).collect();
-        nodes.sort_by(|left, right| left.url().cmp(right.url()));
-        nodes.dedup_by(|left, right| left.url() == right.url());
+    fn build<F>(archive: Archive<F>) -> Result<Option<Self>> {
+        let Some(extras) = archive.extras else {
+            return Ok(None);
+        };
+        let Some(index) = extras.crawl_index else {
+            return Ok(None);
+        };
+        let Some(rows) = index.rows else {
+            return Ok(None);
+        };
+        let db = crate::resource::temporary_database()?;
+        db.execute_batch("CREATE TABLE nodes(url TEXT PRIMARY KEY,data TEXT,host TEXT,origin TEXT,bad INTEGER,section TEXT,depth TEXT,distance TEXT,
+                measured INTEGER,orphan INTEGER,has_distance INTEGER,weak INTEGER DEFAULT 0,score REAL,broken INTEGER,inbound INTEGER DEFAULT 0,outbound INTEGER DEFAULT 0, first_page INTEGER,sort_depth TEXT) WITHOUT ROWID;
+            CREATE TABLE edges(src TEXT,dst TEXT,followed INTEGER,nofollow INTEGER,broken INTEGER, PRIMARY KEY(src,dst)) WITHOUT ROWID;
+            CREATE INDEX incoming ON edges(dst,src);
+            BEGIN;")?;
+        let mut unmeasured = false;
+        rows.visit(|row|{
+            let Some(node)=Node::new(row) else{return Ok(())};
+            let measured=measurement(&node.row)=="measured";
+            let added=db.prepare_cached("INSERT OR IGNORE INTO nodes(url,data,host,origin,bad,section,depth,distance,measured,orphan,has_distance) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)")?.execute(params![node.url(),serde_json::to_string(&node.row)?,node.host,node.final_host.as_ref().unwrap_or(&node.host),node.bad_http,node.group,depth_key(node.depth()),depth_key(node.link_distance()),measured,node.row["orphanCandidate"]==true,node.row.get("linkDistance").is_some()])?;
+            unmeasured|=added!=0&&!measured;
+            Ok(())
+        })?;
         let links_recorded = index.links.is_some();
-        let mut edges = Vec::new();
         if let Some(links) = index.links {
-            let mut ids = vec![None; links.urls.len()];
-            for (url, id) in links.urls {
-                ids[id] = node_id(&nodes, &url);
-            }
-            edges = links
-                .pairs
-                .into_iter()
-                .filter_map(|((from, to), counts)| {
-                    let (source, target) = (ids[from]?, ids[to]?);
-                    // Captured anchors are internal to the measured document, even
-                    // when its request URL originally redirected from another host.
-                    let source_host = nodes[source]
-                        .final_host
-                        .as_deref()
-                        .unwrap_or(&nodes[source].host);
-                    if source_host != nodes[target].host {
-                        return None;
+            let mut insert=db.prepare("INSERT INTO edges(src,dst,followed,nofollow)
+                SELECT ?1,?2,?3,?4 FROM nodes a JOIN nodes b ON a.origin=b.host WHERE a.url=?1 AND b.url=?2
+                ON CONFLICT(src,dst) DO UPDATE SET followed=min(4294967295,followed+?3),nofollow=min(4294967295,nofollow+?4)")?;
+            links.visit(|link| {
+                if let (Some(a), Some(b)) = (link.source_url, link.target_url) {
+                    if a != b {
+                        insert.execute(params![
+                            a,
+                            b,
+                            link.link_type.as_deref() == Some("follow"),
+                            link.link_type.as_deref() == Some("nofollow")
+                        ])?;
                     }
-                    Some(Edge {
-                        source,
-                        target,
-                        counts,
-                        broken_link_status: None,
-                    })
-                })
-                .collect();
-            edges.sort_unstable_by_key(|edge| (edge.source, edge.target));
+                }
+                Ok(())
+            })?;
         }
-        let adjacency = Adjacency::new(nodes.len(), &edges);
-        for edge in &edges {
-            if nodes[edge.target].bad_http {
-                nodes[edge.target].broken_inlinks += 1;
-                nodes[edge.source].broken_outlinks += 1;
-            }
-        }
+        db.execute_batch("UPDATE nodes SET inbound=(SELECT count(*) FROM edges WHERE dst=nodes.url) WHERE bad=1;
+            UPDATE nodes SET outbound=(SELECT count(*) FROM edges JOIN nodes t ON t.url=edges.dst WHERE src=nodes.url AND t.bad=1);
+            CREATE INDEX groups ON nodes(section); CREATE INDEX depths ON nodes(depth); CREATE INDEX distances ON nodes(distance);")?;
+        let has_edges = db.prepare("SELECT 1 FROM edges LIMIT 1")?.exists([])?;
         let mut scope = index.scope.unwrap_or_default();
         scope.entry = scope.entry.filter(|url| validate_url(url).is_ok());
         scope.display_entry = scope.entry.as_deref().and_then(|entry| {
             super::detail::evidence_url(validate_url(entry).ok()?).map(|(url, _)| url)
         });
-        let entry = scope.entry.as_deref();
-        let mut ordered: Vec<_> = (0..nodes.len()).collect();
-        // Unmeasured paths without depth belong after the recorded depth lanes.
-        ordered.sort_unstable_by_key(|&id| {
-            let node = &nodes[id];
-            (
-                Some(node.url()) != entry,
-                node.depth().unwrap_or(u64::MAX),
-                id,
-            )
-        });
-
+        db.execute(
+            "UPDATE nodes SET first_page=(url IS NOT ?1), sort_depth=coalesce(depth,?2)",
+            params![scope.entry, depth_key(Some(u64::MAX))],
+        )?;
+        db.execute_batch("CREATE INDEX ordering ON nodes(first_page,sort_depth,url)")?;
         let coverage = archive.coverage.unwrap_or_default();
         let index_coverage = index.coverage.unwrap_or_default();
         let attempted = coverage.attempted.or(index_coverage.attempted);
@@ -945,7 +863,7 @@ impl Architecture {
             .or(index_coverage.discovery)
             .unwrap_or_default();
         let graph_available =
-            links_recorded && (measured.is_some_and(|count| count > 0) || !edges.is_empty());
+            links_recorded && (measured.is_some_and(|count| count > 0) || has_edges);
         let page_limit = archive
             .run
             .as_ref()
@@ -964,9 +882,7 @@ impl Architecture {
                 &discovery,
                 graph_available,
             )
-            || nodes
-                .iter()
-                .any(|node| measurement(&node.row) != "measured");
+            || unmeasured;
         let mut coverage = json!({"attempted":attempted,"measured":measured,"notFetched":not_fetched,
                 "pageLimit":page_limit,"atPageLimit":at_page_limit,
                 "eligible":discovery.eligible,"unmeasured":discovery.unmeasured,"graphAvailable":graph_available,"limited":limited});
@@ -976,128 +892,173 @@ impl Architecture {
         let mut output = Self {
             scope,
             coverage,
-            nodes,
-            edges,
-            adjacency,
-            summary: OnceLock::new(),
-            ordered,
+            db: Mutex::new(db),
             scores_recorded: false,
             crawl_filters: archive.run.and_then(|run| run.crawl_filters),
         };
         output.apply_scores(Scores {
             link_scores: extras.link_scores,
             link_score_summary: extras.link_score_summary,
-        });
-        Some(output)
+        })?;
+        Ok(Some(output))
     }
 
-    pub(crate) fn response(&self, query: &Query<'_>) -> Option<Value> {
-        let focus = match query.focus {
-            Some(url) => Some(node_id(&self.nodes, url)?),
-            None => None,
-        };
-        let summary = self.summary.get_or_init(|| Summary::new(&self.nodes));
-        let groups = summary.groups(query.group);
-
+    pub(crate) fn response(&self, query: &Query<'_>) -> Result<Option<Value>> {
+        let db = self
+            .db
+            .lock()
+            .map_err(|_| anyhow::anyhow!("Graph lock failed"))?;
+        let focus = query.focus;
         let mut visible = Vec::with_capacity(query.limit);
         let mut included = HashSet::with_capacity(query.limit);
-        let mut include = |id| {
-            if visible.len() < query.limit && included.insert(id) {
-                visible.push(id);
+        let mut include = |url: &str| {
+            if visible.len() < query.limit && included.insert(url.to_owned()) {
+                visible.push(url.to_owned());
             }
         };
-        if let Some(id) = focus {
-            include(id);
-            // Balance incoming and outgoing neighbors. Filter matches remain
-            // separate from the neighborhood around the selected URL.
-            let outgoing = self.adjacency.outward(id);
-            let incoming = self.adjacency.inward(id);
-            for index in 0..query.limit.min(outgoing.len().max(incoming.len())) {
-                if let Some(edge) = self.edges[outgoing.clone()].get(index) {
-                    include(edge.target);
+        if let Some(url) = focus {
+            if !db
+                .prepare("SELECT 1 FROM nodes WHERE url=?1")?
+                .exists([url])?
+            {
+                return Ok(None);
+            }
+            include(url);
+            let mut outgoing =
+                db.prepare("SELECT dst FROM edges WHERE src=?1 ORDER BY dst LIMIT ?2")?;
+            let mut incoming =
+                db.prepare("SELECT src FROM edges WHERE dst=?1 ORDER BY src LIMIT ?2")?;
+            let mut out = outgoing.query(params![url, query.limit])?;
+            let mut inc = incoming.query(params![url, query.limit])?;
+            for _ in 0..query.limit {
+                if let Some(row) = out.next()? {
+                    include(row.get_ref(0)?.as_str()?);
                 }
-                if let Some(&edge) = incoming.get(index) {
-                    include(self.edges[edge].source);
+                if let Some(row) = inc.next()? {
+                    include(row.get_ref(0)?.as_str()?);
                 }
             }
         }
-        let matches = if query.issue.is_none()
+        let total: usize = db.query_row("SELECT count(*) FROM nodes", [], |r| r.get(0))?;
+        let mut matches = 0;
+        if query.issue.is_none()
             && query.group.is_none()
             && query.depth.is_none()
             && query.link_distance.is_none()
             && !query.inventory.has_filters()
         {
+            matches = total;
             if focus.is_none() {
-                for &id in self.ordered.iter().skip(query.offset).take(query.limit) {
-                    include(id);
+                let mut stmt = db.prepare(
+                    "SELECT url FROM nodes ORDER BY first_page,sort_depth,url LIMIT ?1 OFFSET ?2",
+                )?;
+                let mut rows = stmt.query(params![query.limit, query.offset])?;
+                while let Some(row) = rows.next()? {
+                    include(row.get_ref(0)?.as_str()?);
                 }
             }
-            self.nodes.len()
         } else {
-            let mut matches = 0;
-            for &id in &self.ordered {
-                if query.matches(&self.nodes[id]) {
+            let mut stmt = db.prepare("SELECT * FROM nodes ORDER BY first_page,sort_depth,url")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let n = node(row)?;
+                if query.matches(&n) {
                     if focus.is_none() && matches >= query.offset {
-                        include(id);
+                        include(n.url());
                     }
                     matches += 1;
                 }
             }
-            matches
-        };
-
+        }
+        let mut nodes = Vec::new();
+        let mut get = db.prepare("SELECT * FROM nodes WHERE url=?1")?;
+        for url in &visible {
+            let mut rows = get.query([url])?;
+            nodes.push(
+                node(
+                    rows.next()?
+                        .ok_or_else(|| anyhow::anyhow!("Missing graph node"))?,
+                )?
+                .view(),
+            );
+        }
         let mut edges = Vec::new();
-        let mut visible_total = 0;
-        let mut shown_incoming = 0;
-        let mut shown_outgoing = 0;
-        // Put focus edges ahead of the other visible pairs so the diagram
-        // and inspector both retain relationships around the selected URL.
+        let (mut visible_total, mut shown_incoming, mut shown_outgoing) = (0usize, 0usize, 0usize);
+        let mut neighbors=db.prepare("SELECT e.dst,e.followed,e.nofollow,e.broken,n.bad FROM edges e JOIN nodes n ON n.url=e.dst
+            WHERE e.src=?1 AND e.dst IN (SELECT value FROM json_each(?2)) ORDER BY e.dst")?;
+        let targets = serde_json::to_string(&visible)?;
         for focused_only in [true, false] {
             if focused_only && focus.is_none() {
                 continue;
             }
-            for &id in &visible {
-                for edge in &self.edges[self.adjacency.outward(id)] {
-                    let touches_focus = focus == Some(edge.source) || focus == Some(edge.target);
-                    if touches_focus != focused_only || !included.contains(&edge.target) {
+            for src in &visible {
+                let mut found = neighbors.query(params![src, targets])?;
+                while let Some(row) = found.next()? {
+                    let dst = row.get_ref(0)?.as_str()?;
+                    let incoming = focus == Some(dst);
+                    let outgoing = focus == Some(src.as_str());
+                    if (incoming || outgoing) != focused_only {
                         continue;
                     }
                     visible_total += 1;
-                    if edges.len() < MAX_EDGES {
-                        shown_incoming += usize::from(focus == Some(edge.target));
-                        shown_outgoing += usize::from(focus == Some(edge.source));
-                        edges.push(json!({"sourceUrl":self.nodes[edge.source].url(),"targetUrl":self.nodes[edge.target].url(),
-                            "followed":edge.counts.followed,"nofollow":edge.counts.nofollow,
-                            "broken":self.nodes[edge.target].bad_http || edge.broken_link_status.is_some(),
-                            "brokenLinkStatus":edge.broken_link_status}));
+                    if edges.len() >= MAX_EDGES {
+                        continue;
                     }
+                    shown_incoming += usize::from(incoming);
+                    shown_outgoing += usize::from(outgoing);
+                    let status: Option<u16> = row.get(3)?;
+                    edges.push(json!({"sourceUrl":src,"targetUrl":dst,"followed":row.get::<_,u32>(1)?,"nofollow":row.get::<_,u32>(2)?,
+                       "broken":row.get::<_,bool>(4)?||status.is_some(),"brokenLinkStatus":status}));
                 }
             }
         }
-        let focused = focus.map(|id| json!({"url":self.nodes[id].url(),"incoming":self.adjacency.inward(id).len(),
-            "outgoing":self.adjacency.outward(id).len(),"shownIncoming":shown_incoming,"shownOutgoing":shown_outgoing}));
-        let edge_count = edges.len();
-        let nodes: Vec<_> = visible
-            .into_iter()
-            .map(|id| self.nodes[id].view())
-            .collect();
-        let mut view = json!({
-            "scope":self.scope,"coverage":self.coverage,"summary":summary.totals,"matches":matches,"groups":groups,
-            "groupCount":summary.groups.len(),"depths":summary.depths,"depthCount":summary.depth_count,"nodes":nodes,"edges":edges,"focused":focused,
-            "links":{"visible":edge_count,"total":visible_total,"recordedTotal":self.edges.len(),"truncated":edge_count < visible_total},
-        });
-        if let Some(count) = summary.link_distance_count {
-            view["linkDistances"] = json!(summary.link_distances);
+        let focused = if let Some(url) = focus {
+            let incoming: usize =
+                db.query_row("SELECT count(*) FROM edges WHERE dst=?1", [url], |r| {
+                    r.get(0)
+                })?;
+            let outgoing: usize =
+                db.query_row("SELECT count(*) FROM edges WHERE src=?1", [url], |r| {
+                    r.get(0)
+                })?;
+            json!({"url":url,"incoming":incoming,"outgoing":outgoing,"shownIncoming":shown_incoming,"shownOutgoing":shown_outgoing})
+        } else {
+            Value::Null
+        };
+        let mut groups = Vec::new();
+        let mut grouped = db.prepare(
+            "SELECT section,count(*),sum(inbound>0),sum(orphan),sum(measured=0) FROM nodes
+             GROUP BY section ORDER BY section=?1 DESC,count(*) DESC,section LIMIT ?2",
+        )?;
+        let mut group_rows = grouped.query(params![query.group, MAX_GROUPS])?;
+        while let Some(r) = group_rows.next()? {
+            let key = r.get_ref(0)?.as_str()?;
+            groups.push(json!({"key":key,"label":key,"count":r.get::<_,usize>(1)?,"brokenTargets":r.get::<_,usize>(2)?,
+                "orphanCandidates":r.get::<_,usize>(3)?,"unmeasured":r.get::<_,usize>(4)?}));
+        }
+        let group_count: usize =
+            db.query_row("SELECT count(DISTINCT section) FROM nodes", [], |r| {
+                r.get(0)
+            })?;
+        let edge_count: usize = db.query_row("SELECT count(*) FROM edges", [], |r| r.get(0))?;
+        let summary=db.query_row("SELECT count(*) FILTER(WHERE inbound>0),count(*) FILTER(WHERE outbound>0),count(*) FILTER(WHERE orphan),
+             count(*) FILTER(WHERE NOT measured),count(*) FILTER(WHERE depth>=?1),count(*) FILTER(WHERE distance>=?1),count(*) FILTER(WHERE weak) FROM nodes",
+             [depth_key(Some(DEEP_PAGE))],|r|Ok(Totals{urls:total,broken_targets:r.get(0)?,broken_pages:r.get(1)?,orphan_candidates:r.get(2)?,unmeasured:r.get(3)?,deep_pages:r.get(4)?,deep_link_pages:r.get(5)?,weak_pages:r.get(6)?}))?;
+        let (depths, depth_count) = layer_counts(&db, "depth")?;
+        let mut view = json!({"scope":self.scope,"coverage":self.coverage,"summary":summary,"matches":matches,"groups":groups,"groupCount":group_count,
+            "depths":depths,"depthCount":depth_count,"nodes":nodes,"edges":edges,"focused":focused,
+            "links":{"visible":edges.len(),"total":visible_total,"recordedTotal":edge_count,"truncated":edges.len()<visible_total}});
+        if db
+            .prepare("SELECT 1 FROM nodes WHERE has_distance LIMIT 1")?
+            .exists([])?
+        {
+            let (distances, count) = layer_counts(&db, "distance")?;
+            view["linkDistances"] = json!(distances);
             view["linkDistanceCount"] = json!(count);
         }
-        Some(view)
+        Ok(Some(view))
     }
 }
-
-fn node_id(nodes: &[Node], url: &str) -> Option<usize> {
-    nodes.binary_search_by(|node| node.url().cmp(url)).ok()
-}
-
 fn disposition_limited(
     mode: Option<&str>,
     attempted: Option<u64>,
@@ -1131,15 +1092,17 @@ mod tests {
     const EXTERNAL: &str = "https://other.test/link";
 
     fn response(graph: &Architecture, fields: &[(&str, &str)]) -> Option<Value> {
-        graph.response(
-            &Query::parse(|key| {
-                fields
-                    .iter()
-                    .find(|field| field.0 == key)
-                    .map(|field| field.1)
-            })
-            .unwrap(),
-        )
+        graph
+            .response(
+                &Query::parse(|key| {
+                    fields
+                        .iter()
+                        .find(|field| field.0 == key)
+                        .map(|field| field.1)
+                })
+                .unwrap(),
+            )
+            .unwrap()
     }
 
     fn urls(view: &Value) -> Vec<&str> {
@@ -1233,7 +1196,7 @@ mod tests {
             "coverage":null,
             "extras":{"crawlIndex":{"scope":null,"rows":[{"url":ENTRY}],"links":null}},
         });
-        let graph = Architecture::from_json(&result.to_string())
+        let graph = Architecture::read(result.to_string().as_bytes())
             .unwrap()
             .unwrap();
         let view = response(&graph, &[("statusClass", "none")]).unwrap();
@@ -1243,9 +1206,11 @@ mod tests {
         assert_eq!(view["coverage"]["limited"], true);
         assert!(view["nodes"][0]["linkScore"].is_null());
         assert!(view["nodes"][0]["depth"].is_null());
-        assert!(Architecture::from_json(r#"{"extras":{"crawlIndex":null}}"#)
-            .unwrap()
-            .is_none());
+        assert!(
+            Architecture::read(r#"{"extras":{"crawlIndex":null}}"#.as_bytes())
+                .unwrap()
+                .is_none()
+        );
         for (key, value) in [
             ("focus", "javascript:alert(1)"),
             ("focus", "https://user:pass@example.test/"),
@@ -1410,27 +1375,50 @@ mod adjacency_tests {
     use super::*;
 
     #[test]
-    fn compressed_adjacency_preserves_source_and_target_edge_order() {
-        let edges =
-            [(0, 0), (0, 2), (0, 4), (2, 0), (2, 2), (4, 2), (4, 4)].map(|(source, target)| Edge {
-                source,
-                target,
-                counts: Default::default(),
-                broken_link_status: None,
-            });
-        let adjacency = Adjacency::new(6, &edges);
+    fn disk_adjacency_preserves_source_and_target_edge_order() -> Result<()> {
+        let pairs = [
+            (0, 0),
+            (0, 2),
+            (0, 4),
+            (2, 0),
+            (2, 2),
+            (4, 2),
+            (4, 4),
+            (3, 2),
+            (2, 1),
+        ];
+        let url = |i| format!("https://example.test/{i}");
+        let rows = (0..6).map(|i| json!({"url":url(i)})).collect::<Vec<_>>();
+        let links = pairs
+            .iter()
+            .rev()
+            .map(|&(s, t)| json!({"sourceUrl":url(s),"targetUrl":url(t),"linkType":"follow"}))
+            .collect::<Vec<_>>();
+        let graph = Architecture::from_value(
+            &json!({"extras":{"crawlIndex":{"links":links,"rows":rows}}}),
+        )?
+        .unwrap();
+        let db = graph.db.lock().unwrap();
         for id in 0..6 {
-            let matching = |incoming| {
-                edges
+            for (key, other) in [("src", "dst"), ("dst", "src")] {
+                let mut expected = pairs
                     .iter()
-                    .enumerate()
-                    .filter_map(|(index, edge)| {
-                        (if incoming { edge.target } else { edge.source } == id).then_some(index)
+                    .filter(|(s, t)| s != t)
+                    .filter_map(|&(s, t)| {
+                        let (a, b) = if key == "src" { (s, t) } else { (t, s) };
+                        (a == id).then(|| url(b))
                     })
-                    .collect::<Vec<_>>()
-            };
-            assert_eq!(adjacency.outward(id).collect::<Vec<_>>(), matching(false));
-            assert_eq!(adjacency.inward(id), matching(true));
+                    .collect::<Vec<_>>();
+                expected.sort();
+                let mut stmt = db.prepare(&format!(
+                    "SELECT {other} FROM edges WHERE {key}=?1 ORDER BY {other}"
+                ))?;
+                let actual = stmt
+                    .query_map([url(id)], |r| r.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                assert_eq!(actual, expected);
+            }
         }
+        Ok(())
     }
 }

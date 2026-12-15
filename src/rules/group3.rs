@@ -1,6 +1,8 @@
 //! Native ports of the upstream image, link, performance and security rules.
+use super::graph_store::GraphStore;
 use crate::context::{anchor_text, has_link_rel, image_source, Context};
 use crate::rules::{compiled_regex, fail, not_measured, pass, warn};
+use rusqlite::{params, OptionalExtension};
 use scraper::{ElementRef, Selector};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -2019,15 +2021,12 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
 
 pub(crate) struct InboundGraph {
     entry: String,
-    depths: HashMap<String, usize>,
-    redirects: HashMap<String, String>,
-    adjacency: HashMap<String, Vec<String>>,
-    edges: HashMap<String, Vec<Value>>,
+    pub(super) db: GraphStore,
 }
 
 impl InboundGraph {
     pub(crate) fn shared(c: &Context) -> Option<Arc<Self>> {
-        if c.site_pages.is_empty() {
+        if c.peer_count() == 0 {
             return None;
         }
         Some(
@@ -2038,172 +2037,241 @@ impl InboundGraph {
         )
     }
 
-    fn destination<'a>(&'a self, url: &'a str) -> &'a str {
-        self.redirects.get(url).map_or(url, String::as_str)
+    pub(crate) fn check(&self) -> anyhow::Result<()> {
+        self.db.check()
     }
-
     pub(crate) fn distance_for(&self, url: &str) -> Option<usize> {
-        self.depths.get(url).copied()
+        self.db.read(|db| {
+            Ok(db
+                .prepare_cached("SELECT depth FROM paths WHERE url=?1")?
+                .query_row([url], |r| r.get(0))
+                .optional()?)
+        })
     }
-
     pub(crate) fn new(c: &Context) -> Self {
-        let mut edges = HashMap::<String, Vec<Value>>::new();
-        let first = &c.site_pages[0];
+        let first = &c.peer_at(0).unwrap_or_default();
         let entry = first
             .get("linkedGraphEntry")
             .unwrap_or(&first["url"])
             .as_str()
             .map(|url| c.normalize_site_url(url))
             .unwrap_or_default();
-        let audited = c
-            .site_pages
-            .iter()
-            .filter_map(|page| page["url"].as_str())
-            .chain(std::iter::once(c.url.as_str()))
-            .map(|url| c.normalize_site_url(url))
-            .collect::<HashSet<_>>();
-        let mut adjacency: HashMap<String, Vec<String>> = HashMap::new();
-        let redirects: HashMap<_, _> = c
-            .site_pages
-            .iter()
-            .filter_map(|page| {
+        let db = GraphStore::build(|db| {
+            db.execute_batch("CREATE TABLE audited(url TEXT PRIMARY KEY) WITHOUT ROWID;
+              CREATE TABLE redirects(src TEXT PRIMARY KEY,dst TEXT) WITHOUT ROWID;
+              CREATE TABLE adj(src TEXT,dst TEXT,PRIMARY KEY(src,dst)) WITHOUT ROWID;
+              CREATE TABLE english(href TEXT, label TEXT, PRIMARY KEY(href,label)) WITHOUT ROWID;
+              CREATE TABLE edges(dst TEXT, data TEXT);
+              CREATE INDEX by_destination ON edges(dst);
+              CREATE TABLE parents(dst TEXT,src TEXT,UNIQUE(dst,src));
+              CREATE TABLE paths(url TEXT PRIMARY KEY,depth INTEGER,done INTEGER DEFAULT 0) WITHOUT ROWID;
+              CREATE INDEX pending_depth ON paths(depth) WHERE done=0;")?;
+            db.execute(
+                "INSERT INTO audited VALUES(?1)",
+                [c.normalize_site_url(c.url.as_str())],
+            )?;
+            for page in c.peer_rows() {
+                let Some(url) = page["url"].as_str() else {
+                    continue;
+                };
+                db.prepare_cached("INSERT OR IGNORE INTO audited VALUES(?1)")?
+                    .execute([c.normalize_site_url(url)])?;
                 if page["redirectPolicyBlocked"] == true || page["statusCode"] == 0 {
-                    return None;
+                    continue;
                 }
-                let requested = crate::context::validate_url(page["url"].as_str()?).ok()?;
-                let chain = page["redirectChain"].as_array()?;
+                let (Ok(requested), Some(chain)) = (
+                    crate::context::validate_url(url),
+                    page["redirectChain"].as_array(),
+                ) else {
+                    continue;
+                };
                 let final_url = crate::context::final_response_url(&requested, chain);
                 let from = c.normalize_site_url(requested.as_str());
                 let to = c.normalize_site_url(final_url.as_str());
-                (from != to && (requested.origin() == final_url.origin() || from == entry))
-                    .then_some((from, to))
-            })
-            .collect();
-        let canonical_selector = Selector::parse("link[rel=canonical]").unwrap();
-        for p in c.site_pages.iter() {
-            let from = p["url"].as_str().unwrap_or("");
-            let Ok(requested) = Url::parse(from) else {
-                continue;
-            };
-            let base = crate::context::final_response_url(
-                &requested,
-                p["redirectChain"]
-                    .as_array()
-                    .map(Vec::as_slice)
-                    .unwrap_or_default(),
-            );
-            let from = c.normalize_site_url(from);
-            let effective = redirects.get(&from).unwrap_or(&from);
-            // A cross-origin redirect is outside the graph unless it defines the crawl entry.
-            if base.origin() != requested.origin() && from != entry {
-                continue;
+                if from != to && (requested.origin() == final_url.origin() || from == entry) {
+                    db.prepare_cached("INSERT OR REPLACE INTO redirects VALUES(?1,?2)")?
+                        .execute(params![from, to])?;
+                }
             }
-            let doc = scraper::Html::parse_document(&c.peer_html(p).unwrap_or_default());
-            let canonical = doc
-                .select(&canonical_selector)
-                .next()
-                .and_then(|e| e.value().attr("href"))
-                .and_then(|h| base.join(h).ok());
-            let canon_away =
-                canonical.is_some_and(|u| c.normalize_site_url(u.as_str()) != *effective);
-            let mut add_edge = |url: Url, evidence: &dyn Fn() -> Value| {
-                if url.host_str() != base.host_str() {
-                    return;
+            let canonical_selector = Selector::parse("link[rel=canonical]").unwrap();
+            for p in c.peer_rows() {
+                let from = p["url"].as_str().unwrap_or("");
+                let Ok(requested) = Url::parse(from) else {
+                    continue;
+                };
+                let base = crate::context::final_response_url(
+                    &requested,
+                    p["redirectChain"]
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_default(),
+                );
+                let from = c.normalize_site_url(from);
+                let redirect = db
+                    .prepare_cached("SELECT dst FROM redirects WHERE src=?1")?
+                    .query_row([&from], |r| r.get::<_, String>(0))
+                    .optional()?;
+                let effective = redirect.as_ref().unwrap_or(&from);
+                // A cross-origin redirect is outside the graph unless it defines the crawl entry.
+                if base.origin() != requested.origin() && from != entry {
+                    continue;
                 }
-                let target = c.normalize_site_url(url.as_str());
-                if *effective != target {
-                    adjacency
-                        .entry(effective.clone())
-                        .or_default()
-                        .push(target.clone());
-                }
-                // A link to a redirect is evidence for its literal target even if
-                // navigation returns to the current document.
-                if from != target && *effective != target && audited.contains(&target) {
-                    edges.entry(target.clone()).or_default().push(evidence());
-                }
-            };
-            if let Some(links) = p["crawlLinks"].as_array() {
-                // Rendered-only anchors do not carry language metadata. Use
-                // the source DOM when the same destination and label appeared there.
-                let mut english_anchors = HashMap::<String, HashSet<String>>::new();
-                if c.rule_enabled("links-inbound-anchor-text") {
-                    for (url, link) in crate::context::discovery_links(
-                        &doc,
-                        crate::context::discovery_base(&doc, &base),
-                    ) {
-                        if crate::context::declared_language(link)
-                            .is_some_and(|id| id.language.as_str() == "en")
+                let doc = c.peer_html(&p).unwrap_or_default().into_document();
+                let canonical = doc
+                    .select(&canonical_selector)
+                    .next()
+                    .and_then(|e| e.value().attr("href"))
+                    .and_then(|h| base.join(h).ok());
+                let canon_away =
+                    canonical.is_some_and(|u| c.normalize_site_url(u.as_str()) != *effective);
+                let add_edge = |url: Url, evidence: &dyn Fn() -> Value| -> anyhow::Result<()> {
+                    if url.host_str() != base.host_str() {
+                        return Ok(());
+                    }
+                    let target = c.normalize_site_url(url.as_str());
+                    if *effective != target {
+                        db.prepare_cached("INSERT OR IGNORE INTO adj VALUES(?1,?2)")?
+                            .execute(params![effective, target])?;
+                        if from != target
+                            && db
+                                .prepare_cached("SELECT 1 FROM audited WHERE url=?1")?
+                                .exists([&target])?
                         {
-                            english_anchors
-                                .entry(url.into())
-                                .or_default()
-                                .insert(cut(&anchor_text(link), 200));
+                            db.prepare_cached("INSERT INTO edges VALUES(?1,?2)")?
+                                .execute(params![target, serde_json::to_string(&evidence())?])?;
+                            db.prepare_cached("INSERT OR IGNORE INTO parents VALUES(?1,?2)")?
+                                .execute(params![target, effective])?;
                         }
                     }
-                }
-                for link in links {
-                    let Some(href) = link["href"].as_str() else {
-                        continue;
-                    };
-                    let Ok(url) = crate::context::validate_url(href) else {
-                        continue;
-                    };
-                    add_edge(url, &|| {
-                        let label = link["text"].as_str().unwrap_or("");
-                        json!({
-                                "from":effective,"anchor":link["text"],"nofollow":link["isNoFollow"],
-                                "chrome":link["inChrome"],"canonicalized":canon_away,
-                                "englishSource":english_anchors.get(href).is_some_and(|labels| labels.contains(label))
-                        })
-                    });
-                }
-                continue;
-            }
-            for (url, link) in
-                crate::context::discovery_links(&doc, crate::context::discovery_base(&doc, &base))
-            {
-                add_edge(
-                    url,
-                    &|| json!({"from":effective,"anchor":cut(&anchor_text(link),200),"nofollow":has_link_rel(link, "nofollow"),"chrome":link.ancestors().filter_map(ElementRef::wrap).any(|a|["nav","header","footer"].contains(&a.value().name())||[Some("navigation"),Some("banner"),Some("contentinfo")].contains(&a.value().attr("role"))),"canonicalized":canon_away,"englishSource":crate::context::declared_language(link).is_some_and(|id| id.language.as_str() == "en")}),
-                );
-            }
-        }
-        let mut depths = HashMap::new();
-        let mut queue = std::collections::VecDeque::new();
-        if !entry.is_empty() {
-            depths.insert(entry.clone(), 0usize);
-            queue.push_back((entry.clone(), 0usize));
-        }
-        while let Some((from, distance)) = queue.pop_front() {
-            if depths[&from] != distance {
-                continue;
-            }
-            // A recorded redirect consumes no click, in its observed direction only.
-            if let Some(to) = redirects.get(&from) {
-                if depths.get(to).is_none_or(|current| distance < *current) {
-                    depths.insert(to.clone(), distance);
-                    queue.push_front((to.clone(), distance));
-                }
-            }
-            if let Some(links) = adjacency.get(&from) {
-                for to in links {
-                    let clicked = distance + 1;
-                    if depths.get(to).is_none_or(|current| clicked < *current) {
-                        depths.insert(to.clone(), clicked);
-                        queue.push_back((to.clone(), clicked));
+                    Ok(())
+                };
+                if p["crawlLinks"].is_array() || p["_sonjooAnchorPage"].is_u64() {
+                    // Rendered-only anchors do not carry language metadata. Use
+                    // the source DOM when the same destination and label appeared there.
+                    db.execute("DELETE FROM english", [])?;
+                    if c.rule_enabled("links-inbound-anchor-text") {
+                        let mut stage =
+                            db.prepare_cached("INSERT OR IGNORE INTO english VALUES(?1,?2)")?;
+                        for (url, link) in crate::context::discovery_links(
+                            &doc,
+                            crate::context::discovery_base(&doc, &base),
+                        ) {
+                            if url.as_str().len() <= crate::context::MAX_URL_BYTES
+                                && crate::context::declared_language(link)
+                                    .is_some_and(|id| id.language.as_str() == "en")
+                            {
+                                stage
+                                    .execute(params![url.as_str(), cut(&anchor_text(link), 200)])?;
+                            }
+                        }
                     }
+                    let mut english =
+                        db.prepare_cached("SELECT 1 FROM english WHERE href=?1 AND label=?2")?;
+                    crate::peers::Peers::visit_anchors(Some(c), &p, |link| {
+                        let Some(href) = link["href"].as_str() else {
+                            return Ok(());
+                        };
+                        let Ok(url) = crate::context::validate_url(href) else {
+                            return Ok(());
+                        };
+                        let label = link["text"].as_str().unwrap_or("");
+                        let english_source = english.exists([href, label])?;
+                        add_edge(url, &|| {
+                            json!({
+                                    "from":effective,"anchor":link["text"],"nofollow":link["isNoFollow"],
+                                    "chrome":link["inChrome"],"canonicalized":canon_away,
+                                    "englishSource":english_source
+                            })
+                        })
+                    })?;
+                    continue;
+                }
+                for (url, link) in crate::context::discovery_links(
+                    &doc,
+                    crate::context::discovery_base(&doc, &base),
+                ) {
+                    add_edge(
+                        url,
+                        &|| json!({"from":effective,"anchor":cut(&anchor_text(link),200),"nofollow":has_link_rel(link, "nofollow"),"chrome":link.ancestors().filter_map(ElementRef::wrap).any(|a|["nav","header","footer"].contains(&a.value().name())||[Some("navigation"),Some("banner"),Some("contentinfo")].contains(&a.value().attr("role"))),"canonicalized":canon_away,"englishSource":crate::context::declared_language(link).is_some_and(|id| id.language.as_str() == "en")}),
+                    )?;
                 }
             }
-        }
-        Self {
-            entry,
-            depths,
-            redirects,
-            adjacency,
-            edges,
-        }
+            // Indexed minimum-depth queue. A redirect costs zero clicks, each
+            // outgoing anchor costs one. Only settle a URL at its least distance.
+            if !entry.is_empty() {
+                db.execute("INSERT INTO paths(url,depth) VALUES(?1,0)", [&entry])?;
+                let mut pop=db.prepare("UPDATE paths SET done=1 WHERE url=(SELECT url FROM paths WHERE done=0 ORDER BY depth LIMIT 1) RETURNING url,depth")?;
+                let mut go=db.prepare("INSERT INTO paths(url,depth) SELECT dst,?2 FROM redirects WHERE src=?1
+               ON CONFLICT(url) DO UPDATE SET depth=excluded.depth WHERE excluded.depth<paths.depth")?;
+                let mut click=db.prepare("INSERT INTO paths(url,depth) SELECT dst,?2 FROM adj WHERE src=?1
+               ON CONFLICT(url) DO UPDATE SET depth=excluded.depth WHERE excluded.depth<paths.depth")?;
+                while let Some((url, d)) = pop
+                    .query_row([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, usize>(1)?)))
+                    .optional()?
+                {
+                    go.execute(params![url, d])?;
+                    click.execute(params![
+                        url,
+                        d.checked_add(1)
+                            .ok_or_else(|| anyhow::anyhow!("Click depth overflow"))?
+                    ])?;
+                }
+            }
+            Ok(())
+        });
+        Self { entry, db }
     }
+
+    fn stats(&self, url: &str) -> InboundStats {
+        self.db.read(|db|{
+            let mut stats=InboundStats {
+            outbound: db.prepare_cached("SELECT count(*) FROM adj WHERE src=coalesce((SELECT dst FROM redirects WHERE src=?1),?1)")?.query_row([url],|r|r.get(0))?,
+            parents: db.prepare_cached("SELECT count(*) FROM parents WHERE dst=?1")?.query_row([url],|r|r.get(0))?,
+                ..Default::default()
+            };
+            let mut sources=db.prepare_cached("SELECT src FROM parents WHERE dst=?1 ORDER BY rowid LIMIT 5")?;
+            let mut rows=sources.query([url])?;
+            while let Some(row)=rows.next()?{stats.examples.push(row.get(0)?);}
+            let mut stmt=db.prepare_cached("SELECT data FROM edges WHERE dst=?1 ORDER BY rowid")?;
+            let mut edges=stmt.query([url])?;
+            while let Some(row)=edges.next()?{
+                let v:Value=serde_json::from_str(row.get_ref(0)?.as_str()?)?;
+                stats.total+=1;
+                stats.editorial+=usize::from(v["chrome"]==false);
+                stats.canonicalized+=usize::from(v["canonicalized"]==true);
+                if v["nofollow"]==true {
+                    stats.nofollow+=1;
+                    if stats.no_examples.len()<5{stats.no_examples.push(v["from"].clone());}
+                }else{
+                    stats.equity+=usize::from(v["canonicalized"]!=true);
+                    stats.unknown_language|=v["englishSource"]!=true;
+                    if anchor_generic(v["anchor"].as_str().unwrap_or(""),v["englishSource"]==true){
+                        stats.generic+=1;
+                        if stats.anchors.len()<5{stats.anchors.push(json!({"from":v["from"],"anchor":v["anchor"]}));}
+                    }
+                    if stats.first.is_null(){stats.first=v;}
+                }
+            }
+            Ok(stats)
+        })
+    }
+}
+
+#[derive(Default)]
+struct InboundStats {
+    parents: usize,
+    outbound: usize,
+    total: usize,
+    nofollow: usize,
+    editorial: usize,
+    canonicalized: usize,
+    equity: usize,
+    generic: usize,
+    unknown_language: bool,
+    examples: Vec<String>,
+    no_examples: Vec<Value>,
+    anchors: Vec<Value>,
+    first: Value,
 }
 
 fn link_depth_finding(graph: &InboundGraph, url: &str, page_count: usize) -> Value {
@@ -2257,40 +2325,25 @@ fn inbound(c: &Context) -> Vec<Value> {
     };
     let current = c.normalize_site_url(c.url.as_str());
     let entry = graph.entry.as_str();
-    let count = c.site_pages.len();
-    let edges = graph
-        .edges
-        .get(&current)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let adjacency = &graph.adjacency;
+    let count = c.peer_count();
+    let stats = graph.stats(&current);
+    let from = stats.parents;
+    let outbound = stats.outbound;
     let mut r = vec![link_depth_finding(&graph, &current, count)];
-    let from = uniq(
-        edges
-            .iter()
-            .map(|v| v["from"].as_str().unwrap_or("").into()),
-    );
-    let outbound = uniq(
-        adjacency
-            .get(graph.destination(&current))
-            .cloned()
-            .unwrap_or_default(),
-    )
-    .len();
     let rule = "links-orphan-pages";
-    let mut details = json!({"inboundLinkCount":from.len(),"outboundInternalLinkCount":outbound,"pagesCrawled":count,"linkedFrom":from.iter().take(5).collect::<Vec<_>>()});
+    let mut details = json!({"inboundLinkCount":from,"outboundInternalLinkCount":outbound,"pagesCrawled":count,"linkedFrom":stats.examples});
     r.push(if let Some((message, reason)) = crate::rules::group1::orphan_url_ineligibility(c) {
         not_measured(rule, message, details, reason)
     } else if current == entry {
         pass(rule, "Crawl entry point - pages inside the crawl are not expected to link back to where it started", details)
     } else if count < 2 {
         not_measured(rule, "Only one page was crawled, which is too few to measure inbound linking", details, "")
-    } else if from.is_empty() && c.site_pages.first().is_some_and(|page| {
+    } else if from==0 && c.peer_at(0).as_ref().is_some_and(|page| {
         page["linkedGraphIncomplete"] == true && page["linkedGraphEntry"].is_string()
     }) {
         not_measured(rule, "No inbound links were observed in the incomplete crawl", details, "could-not-verify")
     } else {
-        match from.len() {
+        match from {
             0 => {
                 details["impact"] = json!("No inspected page linked to this URL. If it should be reachable from within the site, provide a link from a relevant page and check whether other sections were outside this audit.");
                 fail(rule, format!("No internal links to this URL were observed across {count} checked pages"), details)
@@ -2299,70 +2352,54 @@ fn inbound(c: &Context) -> Vec<Value> {
             count => pass(rule, format!("{count} inspected pages link to this URL"), details),
         }
     });
-    let nofollow = edges.iter().filter(|v| v["nofollow"] == true).count();
-    let followed: Vec<_> = edges.iter().filter(|v| v["nofollow"] != true).collect();
+    let nofollow = stats.nofollow;
+    let followed = stats.total - nofollow;
     for id in [
         "links-inbound-all-nofollow",
         "links-inbound-mixed-follow",
         "links-inbound-low-quality",
         "links-inbound-anchor-text",
     ] {
-        if edges.is_empty() {
+        if stats.total == 0 {
             r.push(pass(id,"No inbound internal links - inbound link counting is covered by links-orphan-pages",Value::Null));
             continue;
         }
-        let mut d = json!({"inboundEdgeCount":edges.len(),"nofollowCount":nofollow,"followedCount":followed.len()});
+        let mut d = json!({"inboundEdgeCount":stats.total,"nofollowCount":nofollow,"followedCount":followed});
         match id {
             "links-inbound-all-nofollow" => {
-                r.push(if nofollow==edges.len(){d["suggestion"]=json!("If these pages should pass ranking signal, remove nofollow from the internal links pointing here");warn(id,format!("All {} inbound internal link(s) are nofollow, so no link equity reaches this page",edges.len()),d)}else{pass(id,format!("{} of {} inbound internal link(s) are followed",followed.len(),edges.len()),d)});
+                r.push(if nofollow==stats.total{d["suggestion"]=json!("If these pages should pass ranking signal, remove nofollow from the internal links pointing here");warn(id,format!("All {} inbound internal link(s) are nofollow, so no link equity reaches this page",stats.total),d)}else{pass(id,format!("{} of {} inbound internal link(s) are followed",followed,stats.total),d)});
             }
             "links-inbound-mixed-follow" => {
-                d["nofollowFrom"] = json!(edges
-                    .iter()
-                    .filter(|v| v["nofollow"] == true)
-                    .take(5)
-                    .map(|v| &v["from"])
-                    .collect::<Vec<_>>());
-                r.push(if nofollow>0&&!followed.is_empty(){d["suggestion"]=json!("Decide whether internal links to this page should be nofollowed and apply it consistently");warn(id,format!("Receives both followed ({}) and nofollowed ({nofollow}) internal links",followed.len()),d)}else{pass(id,if nofollow==0{format!("All {} inbound internal link(s) are followed",edges.len())}else{"All inbound internal links are nofollow - covered by links-inbound-all-nofollow".into()},d)});
+                d["nofollowFrom"] = json!(stats.no_examples);
+                r.push(if nofollow>0&&followed!=0{d["suggestion"]=json!("Decide whether internal links to this page should be nofollowed and apply it consistently");warn(id,format!("Receives both followed ({}) and nofollowed ({nofollow}) internal links",followed),d)}else{pass(id,if nofollow==0{format!("All {} inbound internal link(s) are followed",stats.total)}else{"All inbound internal links are nofollow - covered by links-inbound-all-nofollow".into()},d)});
             }
             "links-inbound-low-quality" => {
-                let canonicalized = edges.iter().filter(|v| v["canonicalized"] == true).count();
-                let equity = followed
-                    .iter()
-                    .filter(|v| v["canonicalized"] != true)
-                    .count();
-                let mut d = json!({"inboundEdgeCount":edges.len(),"nofollowCount":nofollow,"canonicalizedSourceCount":canonicalized,"equityPassingCount":equity});
-                r.push(if equity==0{d["suggestion"]=json!("Earn followed links from indexable, self-canonical pages so this URL receives internal link equity");warn(id,"No inbound internal link passes link equity - every link is nofollow or from a page canonicalized elsewhere",d)}else{pass(id,format!("{equity} of {} inbound internal link(s) pass link equity",edges.len()),d)});
+                let canonicalized = stats.canonicalized;
+                let equity = stats.equity;
+                let mut d = json!({"inboundEdgeCount":stats.total,"nofollowCount":nofollow,"canonicalizedSourceCount":canonicalized,"equityPassingCount":equity});
+                r.push(if equity==0{d["suggestion"]=json!("Earn followed links from indexable, self-canonical pages so this URL receives internal link equity");warn(id,"No inbound internal link passes link equity - every link is nofollow or from a page canonicalized elsewhere",d)}else{pass(id,format!("{equity} of {} inbound internal link(s) pass link equity",stats.total),d)});
             }
             _ => {
-                if followed.is_empty() {
+                if followed == 0 {
                     r.push(pass(id,"No followed inbound internal links - covered by links-inbound-all-nofollow",Value::Null));
                     continue;
                 }
-                let generic: Vec<_> = followed
-                    .iter()
-                    .filter(|v| {
-                        anchor_generic(
-                            v["anchor"].as_str().unwrap_or(""),
-                            v["englishSource"] == true,
-                        )
-                    })
-                    .collect();
-                let mut d = json!({"followedInboundCount":followed.len(),"genericAnchorCount":generic.len(),"genericAnchors":generic.iter().take(5).map(|v|json!({"from":v["from"],"anchor":v["anchor"]})).collect::<Vec<_>>()});
-                r.push(if generic.len() == followed.len() {
+                let generic = stats.generic;
+                let mut d = json!({"followedInboundCount":followed,"genericAnchorCount":generic,"genericAnchors":stats.anchors});
+                r.push(if generic == followed {
                     d["suggestion"] = json!("Use descriptive anchor text on the internal links pointing here.");
-                    warn(id, format!("All {} followed inbound links have empty or generic anchors", followed.len()), d)
-                } else if followed.iter().any(|v| v["englishSource"] != true) {
+                    warn(id, format!("All {} followed inbound links have empty or generic anchors", followed), d)
+                } else if stats.unknown_language {
                     not_measured(id, "Some inbound anchor wording could not be assessed from the source language evidence", d, "could-not-verify")
                 } else {
-                    pass(id, format!("{} of {} followed inbound links have no supported generic wording indicators", followed.len() - generic.len(), followed.len()), d)
+                    pass(id, format!("{} of {} followed inbound links have no supported generic wording indicators", followed - generic, followed), d)
                 });
             }
         }
     }
-    r.push(if current==entry{pass("links-weak-inbound","The crawl entry URL is not judged for a single inbound link",json!({"inbound":edges.len()}))}else if followed.len()==1{warn("links-weak-inbound","Only one dofollow internal link points at this page",json!({"from":followed[0]["from"],"anchor":followed[0]["anchor"],"recommendation":"Add another followed internal link from a relevant page."}))}else{pass("links-weak-inbound",if followed.is_empty(){"No dofollow inbound links (orphan rules cover that case)".into()}else{format!("{} dofollow inbound links",followed.len())},json!({"followed":followed.len()}))});
-    let editorial = edges.iter().filter(|v| v["chrome"] == false).count();
-    r.push(if edges.is_empty(){pass("links-chrome-inbound","No inbound links to classify (orphan rules cover that case)",json!({"inbound":0}))}else if editorial>0{pass("links-chrome-inbound",format!("{editorial} inbound link(s) sit outside site chrome"),json!({"editorial":editorial,"inbound":edges.len()}))}else{warn("links-chrome-inbound","Every inbound internal link is in the nav, header, or footer",json!({"inbound":edges.len(),"recommendation":"Link to this page from body copy on a relevant page, not only from sitewide chrome."}))});
+    r.push(if current==entry{pass("links-weak-inbound","The crawl entry URL is not judged for a single inbound link",json!({"inbound":stats.total}))}else if followed==1{warn("links-weak-inbound","Only one dofollow internal link points at this page",json!({"from":stats.first["from"],"anchor":stats.first["anchor"],"recommendation":"Add another followed internal link from a relevant page."}))}else{pass("links-weak-inbound",if followed==0{"No dofollow inbound links (orphan rules cover that case)".into()}else{format!("{} dofollow inbound links",followed)},json!({"followed":followed}))});
+    let editorial = stats.editorial;
+    r.push(if stats.total==0{pass("links-chrome-inbound","No inbound links to classify (orphan rules cover that case)",json!({"inbound":0}))}else if editorial>0{pass("links-chrome-inbound",format!("{editorial} inbound link(s) sit outside site chrome"),json!({"editorial":editorial,"inbound":stats.total}))}else{warn("links-chrome-inbound","Every inbound internal link is in the nav, header, or footer",json!({"inbound":stats.total,"recommendation":"Link to this page from body copy on a relevant page, not only from sitewide chrome."}))});
     r
 }
 

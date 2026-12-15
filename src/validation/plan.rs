@@ -19,7 +19,9 @@ pub(crate) struct Plan {
     pub options: AuditOptions,
     pub config: Value,
     pub scope: Scope,
-    pub target_urls: Vec<String>,
+    pub(super) index: super::Index,
+    target_urls: Vec<String>,
+    target_count: usize,
     pub selected_url: Option<String>,
     pub rule_ids: Vec<String>,
     pub baseline_comparable: bool,
@@ -31,7 +33,7 @@ impl Plan {
     pub(crate) fn preview(&self) -> Value {
         let mut preview = json!({
             "scope": self.scope,
-            "urlCount": self.target_urls.len(),
+            "urlCount": self.target_count,
             "urls": &self.target_urls[..self.target_urls.len().min(PREVIEW_URLS)],
             "ruleIds": self.rule_ids,
             "pageLimit": self.options.max_pages,
@@ -214,12 +216,31 @@ fn replay_config(original: &Value, profile: &Value, ids: &[String]) -> (Value, b
     (config, recorded_matches && original.is_object())
 }
 
+#[cfg(test)]
 pub(crate) fn build(
     baseline: &Value,
     rule_id: Option<&str>,
     page_url: Option<&str>,
     rule_rows: &[Value],
     config: &Value,
+) -> Result<Plan> {
+    build_indexed(
+        baseline,
+        rule_id,
+        page_url,
+        super::Index::new()?,
+        config,
+        |visit| rule_rows.iter().try_for_each(visit),
+    )
+}
+
+pub(super) fn build_indexed(
+    baseline: &Value,
+    rule_id: Option<&str>,
+    page_url: Option<&str>,
+    index: super::Index,
+    config: &Value,
+    scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<()>,
 ) -> Result<Plan> {
     let definitions = engine::rule_definitions();
     if rule_id.is_none() && page_url.is_none() {
@@ -239,22 +260,25 @@ pub(crate) fn build(
     let source_mode = baseline["extras"]["crawlIndex"]["scope"]["mode"].as_str();
     let mut options = settings(profile, entry, source_mode);
     let linked = profile["crawl"] == true && source_mode == Some("linked");
-    let mut affected_urls = BTreeSet::new();
+
     let mut affected_ids = BTreeSet::new();
     let mut passing = BTreeSet::new();
-    for row in rule_rows {
+    scan(&mut |row| {
+        if baseline["coverage"]["detail"] == "per-page" {
+            index.observation(0, row)?;
+        }
         let Some(url) = row_url(row).filter(|url| page_url.is_none_or(|page| *url == page)) else {
-            continue;
+            return Ok(());
         };
         let Some(id) = row["ruleId"]
             .as_str()
             .or(rule_id)
             .filter(|id| rule_id.is_none_or(|requested| *id == requested))
         else {
-            continue;
+            return Ok(());
         };
         let Some(definition) = definitions.iter().find(|rule| rule.id == id) else {
-            continue;
+            return Ok(());
         };
         if !measured(row)
             || (rule_id.is_none()
@@ -264,30 +288,47 @@ pub(crate) fn build(
                         |role| role != "measured",
                     )))
         {
-            continue;
+            return Ok(());
         }
         if row["status"] == "pass" {
             if rule_id.is_none() && !requires_site(id) {
-                passing.insert(id);
+                passing.insert(id.to_owned());
             }
-            continue;
+            return Ok(());
         }
         validate_url(url)?;
-        affected_urls.insert(url.to_owned());
-        affected_ids.insert(id);
-    }
-    if affected_urls.is_empty() {
+        index
+            .0
+            .prepare_cached("INSERT OR IGNORE INTO targets VALUES(?)")?
+            .execute([url])?;
+        affected_ids.insert(id.to_owned());
+        Ok(())
+    })?;
+    let target_count: usize = index
+        .0
+        .query_row("SELECT count(*) FROM targets", [], |r| r.get(0))?;
+    if target_count == 0 {
         if rule_id.is_none() {
             bail!("This URL has no scored warning or failure to recheck. Choose an advisory rule to validate its observation.");
         }
         bail!("This selection has no measured warning or failure with an exact URL in the original audit.");
     }
-    if !options.crawl && affected_urls.iter().any(|url| *url != options.url) {
+    if !options.crawl
+        && index.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM targets WHERE url<>?)",
+            [&options.url],
+            |r| r.get::<_, bool>(0),
+        )?
+    {
         bail!("This single-page report has no corresponding finding for the requested URL.");
     }
-    let target_urls = affected_urls.into_iter().collect::<Vec<_>>();
+    let target_urls = index
+        .0
+        .prepare("SELECT url FROM targets ORDER BY url LIMIT ?")?
+        .query_map([MAX_EXPLICIT_URLS], |r| r.get(0))?
+        .collect::<rusqlite::Result<Vec<String>>>()?;
     let cross_page = affected_ids.iter().any(|id| requires_site(id));
-    let exceeds_explicit_limit = target_urls.len() > MAX_EXPLICIT_URLS;
+    let exceeds_explicit_limit = target_count > MAX_EXPLICIT_URLS;
     let scope = if linked && (cross_page || exceeds_explicit_limit) {
         Scope::SiteCrawl
     } else {
@@ -299,10 +340,7 @@ pub(crate) fn build(
     if scope == Scope::AffectedUrls {
         affected_ids.extend(passing);
     }
-    let rule_ids = affected_ids
-        .into_iter()
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
+    let rule_ids = affected_ids.into_iter().collect::<Vec<_>>();
     let (config, config_comparable) = replay_config(config, profile, &rule_ids);
     options.categories = definitions
         .iter()
@@ -349,6 +387,8 @@ pub(crate) fn build(
         config,
         scope,
         target_urls,
+        index,
+        target_count,
         selected_url: page_url.map(str::to_owned),
         rule_ids,
         baseline_comparable,

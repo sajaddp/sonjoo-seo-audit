@@ -1,21 +1,34 @@
 //! Transactional crawl state. A URL stays queued until its result and discoveries commit together.
-use crate::{engine::AuditOptions, sitemap::SitemapResult, storage};
-use anyhow::{bail, ensure, Context, Result};
-use rusqlite::{
-    params,
-    types::{Value as SqlValue, ValueRef},
-    Connection, OptionalExtension,
+use crate::{
+    engine::AuditOptions,
+    resource::{MemoryBudget, OwnedDocument},
+    sitemap::SitemapResult,
+    storage,
 };
+use anyhow::{bail, ensure, Context, Result};
+use rusqlite::{params, types::Value as SqlValue, Connection, OptionalExtension};
 #[cfg(test)]
 use serde_json::json;
 use serde_json::Value;
 use std::{
     fs::{File, OpenOptions},
-    io::{BufReader, ErrorKind, Read, Write},
+    io::{BufRead, BufReader, ErrorKind, Read, Write},
     path::{Path, PathBuf},
     time::Duration,
 };
 use tempfile::NamedTempFile;
+
+// A replacement receives a new rowid, matching push_front (newest retry first).
+pub(crate) const RETRY_SCHEMA: &str = "
+    CREATE TABLE IF NOT EXISTS crawl_retries (
+        url TEXT NOT NULL UNIQUE, attempts INTEGER NOT NULL CHECK(attempts > 0),
+        until_ms INTEGER NOT NULL, backoffs INTEGER NOT NULL, delay_ms INTEGER NOT NULL,
+        retry_after INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS crawl_host_pacing (
+        host TEXT PRIMARY KEY, backoffs INTEGER NOT NULL, delay_ms INTEGER NOT NULL,
+        retry_after INTEGER
+    ) WITHOUT ROWID;";
 
 const STAGE_SUFFIX: &str = ".tmp";
 const STAGE_RANDOM_LEN: usize = 6;
@@ -35,18 +48,9 @@ pub struct CrawlJournal {
 
 impl CrawlJournal {
     pub fn create(output: Option<&Path>, options: &AuditOptions, config: &Value) -> Result<Self> {
-        let id = storage::id();
         let directory = journal_directory(output)?;
         std::fs::create_dir_all(&directory)?;
-        let path = directory.join(format!("{id}.sqlite"));
-        open_private(&path, true)?;
-        let journal = Self::open(&directory, &id, false)?;
-        journal.db.execute_batch(
-            "PRAGMA journal_mode=WAL;
-             CREATE TABLE crawl_job (options TEXT NOT NULL, config TEXT NOT NULL);
-             CREATE TABLE frontier (url TEXT NOT NULL UNIQUE, depth INTEGER NOT NULL);
-             CREATE TABLE completed (url TEXT NOT NULL UNIQUE, record TEXT NOT NULL, page TEXT);",
-        )?;
+        let journal = Self::create_in(&directory)?;
         journal.db.execute(
             "INSERT INTO crawl_job(options, config) VALUES (?1,?2)",
             params![
@@ -57,16 +61,181 @@ impl CrawlJournal {
         Ok(journal)
     }
 
+    fn create_in(directory: &Path) -> Result<Self> {
+        let id = storage::id();
+        let journal = Self::open(directory, &id, true)?;
+        journal.db.execute_batch(
+            "PRAGMA journal_mode=WAL;
+             CREATE TABLE crawl_job (options TEXT NOT NULL, config TEXT NOT NULL);
+             CREATE TABLE frontier (url TEXT NOT NULL UNIQUE, depth INTEGER NOT NULL);
+             CREATE TABLE completed (url TEXT NOT NULL UNIQUE, record TEXT NOT NULL, page TEXT);",
+        )?;
+        Ok(journal)
+    }
+
+    /// The work directory is scoped to the report store, caller and exact
+    /// request. Never serialize the configuration or credentials into its name.
+    pub(crate) fn audit_work(
+        database: &Path,
+        scope: &str,
+        opts: &AuditOptions,
+        config: &Value,
+    ) -> Result<(Self, bool)> {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        serde_json::to_writer(
+            &mut digest,
+            &("capture-v1", env!("CARGO_PKG_VERSION"), scope, opts, config),
+        )?;
+        let key = hex::encode(digest.finalize());
+        let directory = database.with_added_extension("audit-work").join(&key);
+        let mut builder = std::fs::DirBuilder::new();
+        builder.recursive(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::DirBuilderExt;
+            builder.mode(0o700);
+        }
+        builder.create(&directory)?;
+        // A live owner always keeps its lock through publication. An identical
+        // simultaneous request gets its own journal.
+        for item in std::fs::read_dir(&directory)? {
+            let item = item?;
+            let path = item.path();
+            let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            if opts.refresh
+                || path.extension().is_none_or(|x| x != "sqlite")
+                || !item.file_type()?.is_file()
+                || !super::valid_id(id)
+            {
+                continue;
+            }
+            let journal = match Self::open(&directory, id, false) {
+                Ok(job) => job,
+                Err(error)
+                    if matches!(
+                        error.downcast_ref::<std::fs::TryLockError>(),
+                        Some(std::fs::TryLockError::WouldBlock)
+                    ) =>
+                {
+                    continue
+                }
+                Err(_) if !path.try_exists()? => continue,
+                Err(error) => return Err(error),
+            };
+            // Initialization publishes audit_start only after syncing the
+            // capture file. Never attempt to resume a half-created empty job.
+            if !journal.db.table_exists(None, "audit_start")? {
+                ensure!(
+                    !journal.db.table_exists(None, "completed")?
+                        || !journal
+                            .db
+                            .prepare("SELECT 1 FROM completed LIMIT 1")?
+                            .exists([])?,
+                    "Missing audit checkpoint identity"
+                );
+                journal.discard_work()?;
+                continue;
+            }
+            ensure!(
+                journal
+                    .db
+                    .prepare("SELECT 1 FROM audit_start WHERE request=?1")?
+                    .exists([&key])?,
+                "Audit checkpoint does not match the current request"
+            );
+            // A process can die between report commit and checkpoint cleanup.
+            // Never publish the same observations under a second audit ID.
+            if database.is_file() {
+                let db = Connection::open_with_flags(
+                    database,
+                    rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+                )?;
+                if db.table_exists(None, "audit_checkpoints")?
+                    && db
+                        .prepare("SELECT 1 FROM audit_checkpoints WHERE token=?1")?
+                        .exists([journal.token()?])?
+                {
+                    journal.discard_work()?;
+                    continue;
+                }
+            }
+            return Ok((journal, true));
+        }
+        let journal = Self::create_in(&directory)?;
+        open_private(
+            &journal.directory.join(format!("{}.frames", journal.id)),
+            true,
+        )?
+        .sync_all()?;
+        #[cfg(unix)]
+        File::open(&directory)?.sync_all()?;
+        let tx = journal.db.unchecked_transaction()?;
+        tx.execute_batch(
+            "CREATE TABLE audit_start (started INTEGER NOT NULL,request TEXT NOT NULL,token BLOB NOT NULL)",
+        )?;
+        tx.execute(
+            "INSERT INTO audit_start VALUES (?1,?2,randomblob(16))",
+            params![chrono::Utc::now().timestamp_millis(), key],
+        )?;
+        tx.commit()?;
+        Ok((journal, false))
+    }
+
+    pub(crate) fn token(&self) -> Result<[u8; 16]> {
+        Ok(self
+            .db
+            .query_row("SELECT token FROM audit_start", [], |row| row.get(0))?)
+    }
+
+    pub(crate) fn capture_file(&self) -> Result<(File, i64)> {
+        let started = self
+            .db
+            .query_row("SELECT started FROM audit_start", [], |row| row.get(0))?;
+        let path = self.directory.join(format!("{}.frames", self.id));
+        ensure!(
+            path.symlink_metadata()?.is_file(),
+            "Invalid audit capture file"
+        );
+        Ok((
+            OpenOptions::new().read(true).write(true).open(path)?,
+            started,
+        ))
+    }
+
+    pub(crate) fn discard_work(self) -> Result<()> {
+        let Self {
+            db,
+            _lock,
+            directory,
+            id,
+        } = self;
+        db.close().map_err(|(_, e)| e)?;
+        for suffix in ["sqlite", "sqlite-wal", "sqlite-shm", "frames", "lock"] {
+            match std::fs::remove_file(directory.join(format!("{id}.{suffix}"))) {
+                Ok(()) => (),
+                Err(e) if e.kind() == ErrorKind::NotFound => (),
+                Err(e) => return Err(e.into()),
+            }
+        }
+        drop(_lock);
+        Ok(())
+    }
+
     pub fn resume(output: Option<&Path>, id: &str) -> Result<Self> {
         if !super::valid_id(id) {
             bail!("Malformed crawl id");
         }
-        Self::open(&journal_directory(output)?, id, true)
+        let journal = Self::open(&journal_directory(output)?, id, false)?;
+        remove_snapshot_stages(&journal.directory, id)?;
+        Ok(journal)
     }
 
-    fn open(directory: &Path, id: &str, resume: bool) -> Result<Self> {
+    fn open(directory: &Path, id: &str, create: bool) -> Result<Self> {
         let path = directory.join(format!("{id}.sqlite"));
-        if !path.is_file() {
+        if !create && !path.is_file() {
             bail!("No resumable crawl found for {id}");
         }
         let verified_directory = directory.canonicalize()?;
@@ -74,17 +243,23 @@ impl CrawlJournal {
         lock.try_lock().with_context(|| {
             format!("Could not take the lock for crawl {id}; check whether it is already running")
         })?;
-        if resume {
-            remove_snapshot_stages(directory, id)?;
+        // The SQLite file becomes discoverable only while we hold its lock.
+        if create {
+            open_private(&path, true)?;
         }
         let db = Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         db.busy_timeout(Duration::from_secs(2))?;
+        crate::resource::configure_database(&db)?;
         db.pragma_update(None, "synchronous", "FULL")?;
         db.execute_batch(
-            "CREATE TABLE IF NOT EXISTS sitemap_discovery (
+            "CREATE TABLE IF NOT EXISTS sitemap_items(entry TEXT NOT NULL,source TEXT);
+             CREATE TABLE IF NOT EXISTS sitemap_history(url TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS sitemap_counts(id INTEGER PRIMARY KEY,items INTEGER NOT NULL,prior INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS sitemap_discovery (
                 id INTEGER PRIMARY KEY CHECK (id = 1), inventory BLOB NOT NULL
              );",
         )?;
+        db.execute_batch(RETRY_SCHEMA)?;
         Ok(Self {
             db,
             _lock: lock,
@@ -109,15 +284,19 @@ impl CrawlJournal {
     }
 
     pub fn profile(&self) -> Result<(AuditOptions, Value)> {
-        let (options, config): (String, String) =
-            self.db
-                .query_row("SELECT options, config FROM crawl_job", [], |row| {
-                    Ok((row.get(0)?, row.get(1)?))
-                })?;
-        Ok((
-            serde_json::from_str(&options)?,
-            serde_json::from_str(&config)?,
-        ))
+        let id = self
+            .db
+            .query_row("SELECT rowid FROM crawl_job", [], |row| {
+                row.get::<_, i64>(0)
+            })?;
+        let mut charge = OwnedDocument::default();
+        let mut options = self
+            .db
+            .blob_open(rusqlite::MAIN_DB, "crawl_job", "options", id, true)?;
+        let mut config = self
+            .db
+            .blob_open(rusqlite::MAIN_DB, "crawl_job", "config", id, true)?;
+        Ok((charge.decode_as(&mut options)?, charge.decode(&mut config)?))
     }
 
     pub fn update_profile(&self, opts: &AuditOptions, config: &Value) -> Result<()> {
@@ -128,40 +307,146 @@ impl CrawlJournal {
         Ok(())
     }
 
-    pub(crate) fn sitemap_discovery(&self) -> Result<Option<(SitemapResult, Vec<String>)>> {
-        let compressed: Option<Vec<u8>> = self
+    pub(crate) fn sitemap_discovery(
+        &self,
+        filter: &crate::url_filter::UrlFilter,
+        prior: &crate::sitemap::Rows,
+        charge: &mut OwnedDocument,
+    ) -> Result<Option<SitemapResult>> {
+        if !self
+            .db
+            .prepare_cached("SELECT 1 FROM sitemap_discovery WHERE id=1")?
+            .exists([])?
+        {
+            return Ok(None);
+        }
+        let blob =
+            self.db
+                .blob_open(rusqlite::MAIN_DB, "sitemap_discovery", "inventory", 1, true)?;
+        let mut reader = flate2::read::GzDecoder::new(BufReader::new(blob));
+        // Restore inline occurrences before reading the indexed sitemap history.
+        let (mut inventory, sources, urls): (SitemapResult, Vec<String>, Vec<String>) =
+            charge.decode_as(&mut reader)?;
+        for url in urls {
+            prior.remember(&filter.normalize_url(&url), &url)?;
+        }
+        let mut history = self
+            .db
+            .prepare("SELECT url FROM sitemap_history ORDER BY rowid")?;
+        let mut previous = history.query([])?;
+        while let Some(row) = previous.next()? {
+            let url = row.get_ref(0)?.as_str()?;
+            prior.remember(&filter.normalize_url(url), url)?;
+        }
+        let mut items = crate::sitemap::Rows::new()?;
+        for (i, entry) in std::mem::take(&mut inventory.entries)
+            .into_iter()
+            .enumerate()
+        {
+            let url = entry["loc"].as_str().context("Missing saved sitemap URL")?;
+            items.append(url, &entry, sources.get(i).map(String::as_str))?;
+        }
+        inventory.urls = Vec::new();
+        inventory.url_sources = None;
+        let mut stmt = self
+            .db
+            .prepare("SELECT rowid,source FROM sitemap_items ORDER BY rowid")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let mut item_charge = charge.sibling();
+            let mut blob = self.db.blob_open(
+                rusqlite::MAIN_DB,
+                "sitemap_items",
+                "entry",
+                row.get(0)?,
+                true,
+            )?;
+            let entry = item_charge.decode(&mut blob)?;
+            items.append(
+                entry["loc"].as_str().context("Missing saved sitemap URL")?,
+                &entry,
+                row.get_ref(1)?.as_str_or_null()?,
+            )?;
+        }
+        if let Some(expected) = self
             .db
             .query_row(
-                "SELECT inventory FROM sitemap_discovery WHERE id = 1",
+                "SELECT items,prior FROM sitemap_counts WHERE id=1",
                 [],
-                |row| row.get(0),
+                |r| Ok((r.get::<_, usize>(0)?, r.get::<_, usize>(1)?)),
             )
-            .optional()?;
-        compressed
-            .map(|compressed| {
-                let reader = flate2::read::GzDecoder::new(compressed.as_slice());
-                let (mut inventory, sources, urls): (SitemapResult, Vec<String>, Vec<String>) =
-                    serde_json::from_reader(reader)?;
-                inventory.entry_sources = sources;
-                Ok((inventory, urls))
-            })
-            .transpose()
+            .optional()?
+        {
+            ensure!(
+                expected.0 == items.len
+                    && expected.1
+                        == self
+                            .db
+                            .query_row("SELECT count(*) FROM sitemap_history", [], |r| r
+                                .get::<_, usize>(0))?,
+                "Incomplete sitemap checkpoint"
+            );
+        }
+        inventory.rows = Some(std::sync::Arc::new(items));
+        drop(sources);
+        inventory.account_discovery(charge)?;
+        Ok(Some(inventory))
     }
 
     pub(crate) fn save_sitemap_discovery(
         &self,
         inventory: &SitemapResult,
-        prior_urls: &[String],
+        prior: &crate::sitemap::Rows,
     ) -> Result<()> {
-        let mut writer = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        serde_json::to_writer(
-            &mut writer,
-            &(inventory, &inventory.entry_sources, prior_urls),
+        use std::io::Seek;
+        let mut writer =
+            flate2::write::GzEncoder::new(tempfile::tempfile()?, flate2::Compression::fast());
+        let empty: &[String] = &[];
+        serde_json::to_writer(&mut writer, &(inventory, empty, empty))?;
+        let mut metadata = writer.finish()?;
+        let len = metadata.stream_position()?;
+        metadata.rewind()?;
+        let tx = self.db.unchecked_transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO sitemap_discovery(id,inventory) VALUES(1,zeroblob(?1))",
+            [len],
         )?;
-        self.db.execute(
-            "INSERT OR REPLACE INTO sitemap_discovery (id, inventory) VALUES (1, ?1)",
-            [writer.finish()?],
+        {
+            let mut blob = tx.blob_open(
+                rusqlite::MAIN_DB,
+                "sitemap_discovery",
+                "inventory",
+                1,
+                false,
+            )?;
+            ensure!(
+                std::io::copy(&mut metadata, &mut blob)? == len,
+                "Incomplete sitemap write"
+            );
+            blob.close()?;
+        }
+        tx.execute_batch("DELETE FROM sitemap_items; DELETE FROM sitemap_history;")?;
+        let mut count = 0;
+        if let Some(items) = &inventory.rows {
+            let mut insert = tx.prepare("INSERT INTO sitemap_items VALUES(?1,?2)")?;
+            for i in 0..items.len {
+                let (entry, source) = items.item(i)?;
+                insert.execute(params![serde_json::to_string(&entry)?, source])?;
+            }
+            count = items.len;
+        }
+        let mut history = 0usize;
+        prior.history(|url| {
+            tx.prepare_cached("INSERT INTO sitemap_history VALUES(?1)")?
+                .execute([url])?;
+            history += 1;
+            Ok(())
+        })?;
+        tx.execute(
+            "INSERT OR REPLACE INTO sitemap_counts VALUES(1,?1,?2)",
+            params![count, history],
         )?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -169,16 +454,14 @@ impl CrawlJournal {
     pub(crate) fn checkpoint(&self) -> Result<Value> {
         let mut pages = Vec::new();
         let mut records = Vec::new();
-        let mut statement = self
-            .db
-            .prepare("SELECT record,page FROM completed ORDER BY rowid")?;
-        let mut done = statement.query([])?;
-        while let Some(row) = done.next()? {
-            records.push(serde_json::from_str::<Value>(row.get_ref(0)?.as_str()?)?);
-            if let Some(page) = read_page(row.get_ref(1)?)? {
-                pages.push(page);
-            }
-        }
+        self.visit_records(|record| {
+            records.push(record);
+            Ok(())
+        })?;
+        self.visit_pages(|page| {
+            pages.push(page);
+            Ok(())
+        })?;
         let mut queue = Vec::new();
         let mut pending = self
             .db
@@ -191,86 +474,112 @@ impl CrawlJournal {
     }
 
     /// Visit completed records in commit order without reading their page data.
-    pub(crate) fn visit_records(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
-        let mut statement = self
-            .db
-            .prepare("SELECT record FROM completed ORDER BY rowid")?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            visit(serde_json::from_str(row.get_ref(0)?.as_str()?)?)?;
-        }
-        Ok(())
+    pub fn visit_records(&self, visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+        self.visit_records_in(&MemoryBudget::reader(), visit)
     }
 
-    /// Decode one stored page at a time in the historical checkpoint order.
-    pub(crate) fn visit_pages(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
-        let mut statement = self
-            .db
-            .prepare("SELECT page FROM completed WHERE page IS NOT NULL ORDER BY rowid")?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            if let Some(page) = read_page(row.get_ref(0)?)? {
-                visit(page)?;
-            }
-        }
-        Ok(())
-    }
-
-    /// Locate a page by its exact journal key, preserving the first matching
-    /// row when a legacy snapshot contains a normalized alias.
-    pub(crate) fn find_first_page(
+    pub(crate) fn visit_records_in(
         &self,
-        url: &str,
-        matches: impl Fn(&Value) -> bool,
-    ) -> Result<Option<Value>> {
-        let exact = {
-            let mut statement = self
-                .db
-                .prepare_cached("SELECT rowid,page FROM completed WHERE url=?1")?;
-            let mut rows = statement.query([url])?;
-            if let Some(row) = rows.next()? {
-                let rowid = row.get::<_, i64>(0)?;
-                read_page(row.get_ref(1)?)?
-                    .filter(&matches)
-                    .map(|page| (rowid, page))
-            } else {
-                None
-            }
-        };
-        let statement = if exact.is_some() {
-            "SELECT page FROM completed WHERE rowid<?1 AND page IS NOT NULL ORDER BY rowid"
-        } else {
-            "SELECT page FROM completed WHERE page IS NOT NULL ORDER BY rowid"
-        };
-        let mut prior = self.db.prepare_cached(statement)?;
-        let mut rows = match &exact {
-            Some((rowid, _)) => prior.query([rowid])?,
-            None => prior.query([])?,
-        };
-        while let Some(row) = rows.next()? {
-            if let Some(page) = read_page(row.get_ref(0)?)?.filter(&matches) {
-                return Ok(Some(page));
-            }
-        }
-        Ok(exact.map(|(_, page)| page))
-    }
-
-    /// Visit the exact persisted frontier in its historical insertion order.
-    pub(crate) fn visit_frontier(
-        &self,
-        mut visit: impl FnMut(&str, usize) -> Result<()>,
+        budget: &MemoryBudget,
+        mut visit: impl FnMut(Value) -> Result<()>,
     ) -> Result<()> {
         let mut statement = self
             .db
-            .prepare("SELECT url,depth FROM frontier ORDER BY rowid")?;
+            .prepare("SELECT rowid FROM completed ORDER BY rowid")?;
         let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let mut charge = OwnedDocument::new(budget.clone());
+            let mut record =
+                self.db
+                    .blob_open(rusqlite::MAIN_DB, "completed", "record", row.get(0)?, true)?;
+            visit(charge.decode(&mut record)?)?;
+        }
+        Ok(())
+    }
+
+    /// The visitor owns any values it retains after the callback returns.
+    pub fn visit_pages(&self, visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
+        self.visit_pages_in(&MemoryBudget::reader(), visit)
+    }
+
+    pub(crate) fn visit_pages_in(
+        &self,
+        budget: &MemoryBudget,
+        mut visit: impl FnMut(Value) -> Result<()>,
+    ) -> Result<()> {
+        let mut statement = self.page_rows()?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let (page, _charge) = self.read_page(row, budget)?;
+            visit(page)?;
+        }
+        Ok(())
+    }
+
+    /// An alias can precede the exact key. Stop at the first matching committed row.
+    pub(crate) fn find_first_page(
+        &self,
+        budget: &MemoryBudget,
+        matches: impl Fn(&Value) -> bool,
+    ) -> Result<Option<(Value, OwnedDocument)>> {
+        let mut statement = self.page_rows()?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            let page = self.read_page(row, budget)?;
+            if matches(&page.0) {
+                return Ok(Some(page));
+            }
+        }
+        Ok(None)
+    }
+
+    fn page_rows(&self) -> Result<rusqlite::Statement<'_>> {
+        Ok(self.db.prepare(
+            "SELECT rowid,typeof(page) FROM completed WHERE page IS NOT NULL ORDER BY rowid",
+        )?)
+    }
+
+    // SQLite's incremental reader handles TEXT as well as BLOB. A normal
+    // column read could materialize the full payload before admission.
+    fn read_page(
+        &self,
+        row: &rusqlite::Row<'_>,
+        budget: &MemoryBudget,
+    ) -> Result<(Value, OwnedDocument)> {
+        let mut charge = OwnedDocument::new(budget.clone());
+        let mut data =
+            self.db
+                .blob_open(rusqlite::MAIN_DB, "completed", "page", row.get(0)?, true)?;
+        let page = match row.get_ref(1)?.as_str()? {
+            "text" => charge.decode(&mut data)?,
+            "blob" => read_compressed_page(data.len(), data, &mut charge)?,
+            _ => bail!("Invalid crawl journal page type"),
+        };
+        Ok((page, charge))
+    }
+
+    /// Resume retries at the front and preserve FIFO order for other discoveries.
+    pub fn visit_frontier(&self, mut visit: impl FnMut(&str, usize) -> Result<()>) -> Result<()> {
+        let mut statement = self
+            .db
+            .prepare("SELECT f.url,f.depth FROM crawl_retries r JOIN frontier f USING(url) ORDER BY r.rowid DESC")?;
+        let mut rows = statement.query([])?;
+        while let Some(row) = rows.next()? {
+            visit(row.get_ref(0)?.as_str()?, row.get(1)?)?;
+        }
+        let mut pending = self.db.prepare(
+            "SELECT url,depth FROM frontier f WHERE NOT EXISTS
+             (SELECT 1 FROM crawl_retries r WHERE r.url=f.url) ORDER BY f.rowid",
+        )?;
+        let mut rows = pending.query([])?;
         while let Some(row) = rows.next()? {
             visit(row.get_ref(0)?.as_str()?, row.get(1)?)?;
         }
         Ok(())
     }
 
-    pub(crate) fn enqueue<'a>(&self, urls: impl Iterator<Item = (&'a str, usize)>) -> Result<()> {
+    #[cfg(test)]
+    fn enqueue<'a>(&self, urls: impl Iterator<Item = (&'a str, usize)>) -> Result<()> {
         let transaction = self.db.unchecked_transaction()?;
         Self::insert_discoveries(&transaction, urls)?;
         transaction.commit()?;
@@ -304,10 +613,15 @@ impl CrawlJournal {
         url: &str,
         record: &Value,
         page: Option<&Value>,
-        position: i64,
+        position: Option<i64>,
+        save_pacing: impl FnOnce(&Connection) -> Result<()>,
     ) -> Result<()> {
         self.finish_and_enqueue(url, record, page, |transaction| {
-            Self::insert_ready(transaction, position)
+            save_pacing(transaction)?;
+            if let Some(position) = position {
+                Self::insert_ready(transaction, position)?;
+            }
+            Ok(())
         })
     }
 
@@ -326,6 +640,9 @@ impl CrawlJournal {
             .execute(params![url, record, page])?;
         transaction
             .prepare_cached("DELETE FROM frontier WHERE url=?1")?
+            .execute([url])?;
+        transaction
+            .prepare_cached("DELETE FROM crawl_retries WHERE url=?1")?
             .execute([url])?;
         enqueue(&transaction)?;
         transaction.commit()?;
@@ -374,34 +691,32 @@ fn store_page(page: &Value) -> Result<SqlValue> {
     Ok(SqlValue::Text(json))
 }
 
-fn read_page(page: ValueRef<'_>) -> Result<Option<Value>> {
-    match page {
-        ValueRef::Null => Ok(None),
-        ValueRef::Blob(data) => Ok(Some(read_compressed_page(data)?)),
-        _ => Ok(Some(serde_json::from_str(page.as_str()?)?)),
-    }
-}
-
-fn read_compressed_page(data: &[u8]) -> Result<Value> {
-    let payload = data
-        .strip_prefix(GZIP_PAGE_TAG)
-        .context("Unknown compressed crawl page format")?;
-    let (length, compressed) = payload
-        .split_first_chunk::<4>()
-        .context("Missing compressed crawl page length")?;
-    let length = u32::from_le_bytes(*length) as usize;
+fn read_compressed_page(
+    stored: usize,
+    mut data: impl Read,
+    charge: &mut OwnedDocument,
+) -> Result<Value> {
+    let mut tag = [0; 4];
+    data.read_exact(&mut tag)?;
+    ensure!(
+        &tag == GZIP_PAGE_TAG,
+        "Unknown compressed crawl page format"
+    );
+    let mut declared = [0; 4];
+    data.read_exact(&mut declared)?;
+    let length = u32::from_le_bytes(declared) as usize;
     ensure!(
         length <= MAX_COMPRESSED_PAGE,
         "Invalid compressed crawl page length"
     );
-    ensure!(data.len() < length, "Invalid compressed crawl page size");
-    let mut decoder = flate2::bufread::GzDecoder::new(compressed);
+    ensure!(stored < length, "Invalid compressed crawl page size");
+    let mut decoder = flate2::bufread::GzDecoder::new(BufReader::new(data));
     // Allow one extra byte so parsing reaches and validates the gzip trailer
     // when the declared size matches the actual size.
-    let mut input = BufReader::new(decoder.by_ref().take(length as u64 + 1));
-    let page = serde_json::from_reader(&mut input)?;
+    let mut input = decoder.by_ref().take(length as u64 + 1);
+    let page = charge.decode(&mut input)?;
     ensure!(
-        input.into_inner().limit() == 1 && decoder.get_ref().is_empty(),
+        input.limit() == 1 && decoder.get_mut().fill_buf()?.is_empty(),
         "Compressed crawl page length differs from its stored length"
     );
     Ok(page)
@@ -466,6 +781,60 @@ mod tests {
     use super::*;
 
     #[test]
+    fn sitemap_checkpoint_is_atomic_and_retains_duplicate_sources() -> Result<()> {
+        use crate::sitemap::Rows;
+        let dir = tempfile::tempdir()?;
+        let journal = CrawlJournal::create(Some(dir.path()), &AuditOptions::default(), &json!({}))?;
+        let id = journal.id().to_owned();
+        let mut rows = Rows::new()?;
+        let loc = "https://example.test/کتاب";
+        for source in ["a", "a", "b"] {
+            rows.append(
+                loc,
+                &json!({"loc":loc,"lastmod":"2026-01-01"}),
+                Some(source),
+            )?;
+        }
+        let filter = crate::url_filter::UrlFilter::new(Default::default())?;
+        let prior = Rows::new()?;
+        prior.remember("old", "https://example.test/old")?;
+        let mut map = SitemapResult {
+            content: Some("original".into()),
+            rows: Some(std::sync::Arc::new(rows)),
+            ..Default::default()
+        };
+        journal.save_sitemap_discovery(&map, &prior)?;
+        journal.db.execute_batch("CREATE TEMP TRIGGER no_space BEFORE INSERT ON sitemap_items BEGIN SELECT raise(ABORT,'disk full'); END;")?;
+        map.content = Some("replacement".into());
+        assert!(journal.save_sitemap_discovery(&map, &prior).is_err());
+        drop(journal);
+        let journal = CrawlJournal::resume(Some(dir.path()), &id)?;
+        let recovered = Rows::new()?;
+        let map = journal
+            .sitemap_discovery(&filter, &recovered, &mut OwnedDocument::default())?
+            .unwrap();
+        let rows = map.rows.unwrap();
+        assert_eq!(map.content.as_deref(), Some("original"));
+        assert_eq!(rows.len, 3);
+        assert_eq!(rows.item(2)?.1.as_deref(), Some("b"));
+        assert_eq!(rows.sources()?.2[0]["sitemaps"], json!(["a", "b"]));
+        assert_eq!(rows.duplicates()?.1, 1);
+        let mut history = Vec::new();
+        recovered.history(|url| {
+            history.push(url.to_string());
+            Ok(())
+        })?;
+        assert_eq!(history, ["https://example.test/old"]);
+        journal
+            .db
+            .execute("DELETE FROM sitemap_items WHERE rowid=1", [])?;
+        assert!(journal
+            .sitemap_discovery(&filter, &Rows::new()?, &mut OwnedDocument::default())
+            .is_err());
+        Ok(())
+    }
+
+    #[test]
     fn ready_index_updates_frontier_with_atomic_completion() {
         let directory = tempfile::tempdir().unwrap();
         let journal =
@@ -477,9 +846,12 @@ mod tests {
         let page = json!({"url": root, "html": "<p>Recovered page</p>"});
 
         assert!(journal
-            .finish_url_from_ready(root, &record, Some(&page), 30)
+            .finish_url_from_ready(root, &record, Some(&page), Some(30), |_| Ok(()))
             .is_err());
-        assert!(journal.find_first_page(root, |_| true).unwrap().is_none());
+        assert!(journal
+            .find_first_page(&MemoryBudget::reader(), |_| true)
+            .unwrap()
+            .is_none());
         let mut frontier = Vec::new();
         journal
             .visit_frontier(|url, depth| {
@@ -516,7 +888,7 @@ mod tests {
             )
             .unwrap();
         journal
-            .finish_url_from_ready(root, &record, Some(&page), 30)
+            .finish_url_from_ready(root, &record, Some(&page), Some(30), |_| Ok(()))
             .unwrap();
         let id = journal.id().to_owned();
         drop(journal);
@@ -572,8 +944,9 @@ mod tests {
         let resumed = CrawlJournal::resume(Some(directory.path()), &id).unwrap();
         let find = |url| {
             resumed
-                .find_first_page(url, |page| page["url"] == url)
+                .find_first_page(&MemoryBudget::reader(), |page| page["url"] == url)
                 .unwrap()
+                .map(|(page, _)| page)
         };
         assert_eq!(find(old), Some(old_page.clone()));
         assert_eq!(find(success), Some(page.clone()));
@@ -581,8 +954,10 @@ mod tests {
         assert_eq!(find("https://example.test/z?x=1"), None);
         assert_eq!(
             resumed
-                .find_first_page(success, |page| page["url"] == old || page["url"] == success)
-                .unwrap(),
+                .find_first_page(&MemoryBudget::reader(), |page| page["url"] == old
+                    || page["url"] == success)
+                .unwrap()
+                .map(|(page, _)| page),
             Some(old_page.clone())
         );
         let mut pages = Vec::new();
@@ -687,6 +1062,42 @@ mod tests {
     }
 
     #[test]
+    fn journal_decode_charges_text_and_gzip_until_the_visitor_returns() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let journal =
+            CrawlJournal::create(Some(directory.path()), &AuditOptions::default(), &json!({}))?;
+        let budget = MemoryBudget::new(false, crate::resource::MIN_BYTES)?;
+        let room = budget.available();
+        // Both representations must reject before yielding a page to the consumer.
+        let page = json!({"html":"x".repeat(90_000)});
+        for encoded in [SqlValue::Text(page.to_string()), store_page(&page)?] {
+            journal.db.execute(
+                "INSERT OR REPLACE INTO completed VALUES('url','{}',?1)",
+                [encoded],
+            )?;
+            let pressure = budget.acquire("pressure", room - 300_000)?;
+            let error = journal
+                .visit_pages_in(&budget, |_| panic!("unexpected admission"))
+                .unwrap_err();
+            assert!(
+                error.to_string().contains("resource-exhausted"),
+                "{error:#}"
+            );
+            drop(pressure);
+            let mut visits = 0;
+            journal.visit_pages_in(&budget, |observed| {
+                assert_eq!(observed, page);
+                assert!(budget.available() <= room - 540_000);
+                visits += 1;
+                Ok(())
+            })?;
+            assert_eq!(visits, 1);
+            assert_eq!(budget.available(), room);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn compressed_page_validates_version_size_and_gzip_trailer() {
         let tiny = json!({"html": "<b>Small</b>"});
         assert!(matches!(store_page(&tiny).unwrap(), SqlValue::Text(_)));
@@ -694,7 +1105,9 @@ mod tests {
         let SqlValue::Blob(blob) = store_page(&large).unwrap() else {
             panic!("expected gzip page");
         };
-        assert_eq!(read_compressed_page(&blob).unwrap(), large);
+        let decode =
+            |bytes: &[u8]| read_compressed_page(bytes.len(), bytes, &mut OwnedDocument::default());
+        assert_eq!(decode(&blob).unwrap(), large);
         let mut permutations = [(); 5].map(|_| blob.clone());
         permutations[0][3] ^= 1;
         permutations[1][4..8].copy_from_slice(&u32::MAX.to_le_bytes());
@@ -703,8 +1116,8 @@ mod tests {
         permutations[3][blob.len() - 8] ^= 1;
         permutations[4].extend_from_slice(b"trailing");
         for bad in permutations {
-            assert!(read_compressed_page(&bad).is_err());
+            assert!(decode(&bad).is_err());
         }
-        assert!(read_compressed_page(&blob[..blob.len() - 1]).is_err());
+        assert!(decode(&blob[..blob.len() - 1]).is_err());
     }
 }

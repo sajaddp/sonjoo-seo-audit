@@ -1,4 +1,5 @@
 use super::*;
+const PRODUCT_TYPES: &[&str] = &["Product", "ProductGroup"];
 const COMMON: &[&str] = &[
     "Article",
     "NewsArticle",
@@ -51,11 +52,18 @@ fn schema_string(value: &Value) -> String {
         _ => value.to_string(),
     }
 }
-struct FieldItem {
-    kind: Value,
-    data: Value,
+struct FieldItem<'a> {
+    kind: &'a Value,
+    data: &'a Value,
 }
-fn shallow_items(v: &Value, out: &mut Vec<FieldItem>) {
+
+fn one_or_many(value: &Value) -> &[Value] {
+    value
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_else(|| std::slice::from_ref(value))
+}
+fn shallow_items<'a>(v: &'a Value, out: &mut Vec<FieldItem<'a>>) {
     if let Some(items) = v.as_array() {
         for item in items {
             shallow_items(item, out);
@@ -66,22 +74,15 @@ fn shallow_items(v: &Value, out: &mut Vec<FieldItem>) {
         return;
     }
     if schema_truthy(&v["@type"]) {
-        let types = v["@type"]
-            .as_array()
-            .cloned()
-            .unwrap_or_else(|| vec![v["@type"].clone()]);
-        for kind in types {
-            out.push(FieldItem {
-                kind,
-                data: v.clone(),
-            });
+        for kind in one_or_many(&v["@type"]) {
+            out.push(FieldItem { kind, data: v });
         }
     }
     for item in v["@graph"].as_array().into_iter().flatten() {
         shallow_items(item, out);
     }
 }
-fn type_values(v: &Value, out: &mut Vec<Value>) {
+fn type_values<'a>(v: &'a Value, out: &mut Vec<&'a Value>) {
     if let Some(items) = v.as_array() {
         for item in items {
             type_values(item, out);
@@ -92,48 +93,112 @@ fn type_values(v: &Value, out: &mut Vec<Value>) {
         return;
     }
     match &v["@type"] {
-        Value::Array(types) => out.extend(types.iter().cloned()),
-        Value::String(kind) if !kind.is_empty() => out.push(Value::String(kind.clone())),
+        Value::Array(types) => out.extend(types),
+        Value::String(kind) if !kind.is_empty() => out.push(&v["@type"]),
         _ => {}
     }
     for item in v["@graph"].as_array().into_iter().flatten() {
         type_values(item, out);
     }
 }
-fn typed_items(v: &Value, out: &mut Vec<FieldItem>) {
+fn typed_items<'a>(v: &'a Value, out: &mut Vec<FieldItem<'a>>, object_graphs: &mut Vec<&'a Value>) {
     match v {
         Value::Array(values) => {
             for v in values {
-                typed_items(v, out);
+                typed_items(v, out, object_graphs);
             }
         }
         Value::Object(object) => {
-            for v in v["@graph"].as_array().into_iter().flatten() {
-                typed_items(v, out);
+            match object.get("@graph") {
+                Some(graph @ Value::Object(_)) => object_graphs.push(graph),
+                Some(graph @ Value::Array(_)) => typed_items(graph, out, object_graphs),
+                _ => {}
             }
             if schema_truthy(&v["@type"]) {
-                let kinds = v["@type"]
-                    .as_array()
-                    .cloned()
-                    .unwrap_or_else(|| vec![v["@type"].clone()]);
-                for kind in kinds {
-                    out.push(FieldItem {
-                        kind,
-                        data: v.clone(),
-                    });
+                for kind in one_or_many(&v["@type"]) {
+                    out.push(FieldItem { kind, data: v });
                 }
             }
             for (k, v) in object {
                 if k != "@graph" && (v.is_array() || v.is_object()) {
-                    typed_items(v, out);
+                    typed_items(v, out, object_graphs);
                 }
             }
         }
         _ => {}
     }
 }
+// Type-specific output can legitimately repeat evidence. Charge those copies
+// separately from the parsed tree, before building any validation rows.
+fn evidence_bytes(raw: &[FieldItem]) -> anyhow::Result<usize> {
+    let mut total = 0u128;
+    for group in raw.chunk_by(|a, b| std::ptr::eq(a.data, b.data)) {
+        let data = group[0].data;
+        let count = |kind: &str| group.iter().filter(|i| i.kind == kind).count() as u128;
+        // Allow independent issue lists, validation slots and message copies.
+        total += 4096 * group.len() as u128;
+        if let Some(id) = data["@id"].as_str().map(str::trim) {
+            if !re("(?i)^https?://").is_match(id) {
+                total += 6 * id.len() as u128 * group.len() as u128;
+            }
+        }
+        let fields = data
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|k| !k.starts_with('@'))
+            .map(|k| k.len() as u128 + 96)
+            .sum::<u128>();
+        let checked = group
+            .iter()
+            .filter(|i| required_spec(&schema_string(i.kind)).is_some())
+            .count() as u128;
+        total += 4 * checked * fields;
+        let products = PRODUCT_TYPES.iter().map(|kind| count(kind)).sum::<u128>();
+        total += 1024 * products * one_or_many(&data["offers"]).len() as u128;
+        total += 1024 * count("WebSite") * one_or_many(&data["potentialAction"]).len() as u128;
+        let faq = count("FAQPage");
+        if faq != 0 {
+            for q in data["mainEntity"].as_array().into_iter().flatten() {
+                let text = q["@type"].as_str().map_or(0, str::len) as u128
+                    + q["acceptedAnswer"]["@type"].as_str().map_or(0, str::len) as u128;
+                total += faq * (1024 + 6 * text);
+            }
+        }
+        let ratings = count("AggregateRating");
+        if ratings != 0 {
+            total += ratings * 6 * value_string(&data["ratingValue"]).len() as u128;
+        }
+    }
+    usize::try_from(total)
+        .map_err(|_| anyhow::anyhow!("resource-exhausted: JSON-LD evidence size overflow"))
+}
+
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let scripts = json_scripts(ctx);
+    let mut raw = vec![];
+    let mut object_graphs = vec![];
+    for script in scripts.iter().flatten() {
+        typed_items(script, &mut raw, &mut object_graphs);
+    }
+    // Type validators also expand object graphs. Include them in admission
+    // without changing the array-only graph semantics of schema-entity-id.
+    let entity_count = raw.len();
+    while let Some(graph) = object_graphs.pop() {
+        typed_items(graph, &mut raw, &mut object_graphs);
+    }
+    if !raw.is_empty() {
+        let cache = ctx.json_ld.get().expect("parsed JSON-LD");
+        cache.evidence.get_or_init(|| {
+            ctx.reserve_tree("JSON-LD evidence", || evidence_bytes(&raw))
+                .ok()
+                .flatten()
+        });
+        if ctx.check_parser_memory().is_err() {
+            return vec![];
+        }
+    }
+    raw.truncate(entity_count);
     let all = items(ctx);
     let micro = ctx.count("[itemscope]");
     let rdfa = ctx.count("[typeof]");
@@ -232,21 +297,20 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             .filter(|value| value.as_str().is_some_and(|kind| COMMON.contains(&kind)))
             .cloned()
             .collect();
-        let mut unique = vec![];
-        for t in types {
-            if t.is_array()
-                || t.is_object()
-                || !unique.iter().any(|other: &Value| {
-                    if t.is_number() && other.is_number() {
-                        t.as_f64() == other.as_f64()
-                    } else {
-                        &t == other
-                    }
-                })
-            {
-                unique.push(t)
-            }
-        }
+        let mut seen = HashSet::new();
+        let mut seen_numbers = HashSet::new();
+        let unique: Vec<_> = types
+            .into_iter()
+            .filter(|&t| {
+                // Preserve first occurrence order and JS reference identity for
+                // objects. JSON-LD parsing already normalizes negative zero.
+                match t {
+                    Value::Array(_) | Value::Object(_) => true,
+                    Value::Number(n) => seen_numbers.insert(n.as_f64().map(f64::to_bits)),
+                    _ => seen.insert(t),
+                }
+            })
+            .collect();
         let mut d = json!({"totalScripts":scripts.len(),"scriptsWithType":with});
         if with == 0 || without > 0 || invalid > 0 {
             d["scriptsWithoutType"] = json!(without);
@@ -313,7 +377,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     out.push(review(&all));
     out.push(video(&all));
     out.push(website(ctx, &all));
-    out.push(entity_id(ctx, &scripts));
+    out.push(entity_id(ctx, raw));
     out.push(rating_scope(ctx, &all));
     out.extend(entity_crawl(ctx));
     if let Some(diagnostic) = scripts
@@ -406,7 +470,7 @@ fn required_fields(all: &[FieldItem]) -> Value {
     let mut req = 0;
     let mut rec = 0;
     for i in all {
-        if let Some((r, c)) = required_spec(&schema_string(&i.kind)) {
+        if let Some((r, c)) = required_spec(&schema_string(i.kind)) {
             let fields: Vec<_> = i
                 .data
                 .as_object()
@@ -524,7 +588,7 @@ fn article(all: &[Item]) -> Value {
     let mut issues = vec![];
     let mut warnings = vec![];
     for i in &a {
-        let m = missing(&i.data, &["headline", "author", "datePublished"]);
+        let m = missing(i.data, &["headline", "author", "datePublished"]);
         if !m.is_empty() {
             issues.push(format!(
                 "{}: missing required fields: {}",
@@ -539,7 +603,7 @@ fn article(all: &[Item]) -> Value {
             ))
         }
         let m = missing(
-            &i.data,
+            i.data,
             &[
                 "image",
                 "publisher",
@@ -771,7 +835,7 @@ fn local_business(all: &[Item]) -> Value {
     let mut issues = vec![];
     let mut warnings = vec![];
     for i in &a {
-        let m = missing(&i.data, &["name", "address"]);
+        let m = missing(i.data, &["name", "address"]);
         if !m.is_empty() {
             issues.push(format!(
                 "{}: missing required fields: {}",
@@ -801,7 +865,7 @@ fn local_business(all: &[Item]) -> Value {
             }
         }
         let m = missing(
-            &i.data,
+            i.data,
             &[
                 "telephone",
                 "openingHours",
@@ -869,7 +933,7 @@ fn organization(all: &[Item]) -> Value {
     }
     let mut warnings = vec![];
     for i in &a {
-        let m = missing(&i.data, &["name"]);
+        let m = missing(i.data, &["name"]);
         if !m.is_empty() {
             return warn(
                 "schema-organization",
@@ -889,7 +953,7 @@ fn organization(all: &[Item]) -> Value {
             warnings.push("consider adding sameAs with social media profiles".to_owned())
         }
         let m = missing(
-            &i.data,
+            i.data,
             &["url", "logo", "sameAs", "contactPoint", "address"],
         );
         if !m.is_empty() {
@@ -911,7 +975,7 @@ fn organization(all: &[Item]) -> Value {
     }
 }
 fn product(all: &[Item]) -> Value {
-    let a = by_type(all, &["Product", "ProductGroup"]);
+    let a = by_type(all, PRODUCT_TYPES);
     if a.is_empty() {
         return pass(
             "schema-product",
@@ -922,15 +986,12 @@ fn product(all: &[Item]) -> Value {
     let mut issues = vec![];
     let mut warnings = vec![];
     for i in &a {
-        let m = missing(&i.data, &["name", "image"]);
+        let m = missing(i.data, &["name", "image"]);
         if !m.is_empty() {
             issues.push(format!("Product missing: {}", m.join(", ")))
         }
         if present(&i.data["offers"]) {
-            let offers = i.data["offers"]
-                .as_array()
-                .cloned()
-                .unwrap_or_else(|| vec![i.data["offers"].clone()]);
+            let offers = one_or_many(&i.data["offers"]);
             for o in offers {
                 if !o.is_object() {
                     continue;
@@ -955,7 +1016,7 @@ fn product(all: &[Item]) -> Value {
             issues.push("Product missing offers for the merchant listing profile".to_owned())
         }
         let m = missing(
-            &i.data,
+            i.data,
             &[
                 "description",
                 "brand",
@@ -1068,7 +1129,7 @@ fn video(all: &[Item]) -> Value {
     let mut issues = vec![];
     let mut warnings = vec![];
     for i in &a {
-        let m = missing(&i.data, &["name", "thumbnailUrl", "uploadDate"]);
+        let m = missing(i.data, &["name", "thumbnailUrl", "uploadDate"]);
         if !m.is_empty() {
             issues.push(format!("VideoObject missing: {}", m.join(", ")))
         }
@@ -1091,7 +1152,7 @@ fn video(all: &[Item]) -> Value {
             warnings.push("uploadDate should be ISO 8601 date format".to_owned())
         }
         let m = missing(
-            &i.data,
+            i.data,
             &[
                 "description",
                 "contentUrl",
@@ -1150,10 +1211,7 @@ fn website(ctx: &Context, all: &[Item]) -> Value {
                 issues.push(format!("WebSite missing {f}"))
             }
         }
-        let acts = i.data["potentialAction"]
-            .as_array()
-            .cloned()
-            .unwrap_or_else(|| vec![i.data["potentialAction"].clone()]);
+        let acts = one_or_many(&i.data["potentialAction"]);
         for act in acts {
             if act["@type"] != "SearchAction" {
                 continue;
@@ -1198,11 +1256,7 @@ fn website(ctx: &Context, all: &[Item]) -> Value {
         )
     }
 }
-fn entity_id(ctx: &Context, scripts: &[Result<Value, String>]) -> Value {
-    let mut raw = vec![];
-    for script in scripts.iter().flatten() {
-        typed_items(script, &mut raw);
-    }
+fn entity_id(ctx: &Context, raw: Vec<FieldItem>) -> Value {
     let mut all = vec![];
     for i in raw {
         if let Some(kind) = i.kind.as_str() {
@@ -1212,7 +1266,7 @@ fn entity_id(ctx: &Context, scripts: &[Result<Value, String>]) -> Value {
             });
         } else if i.data["@id"].as_str().is_some_and(|s| !s.trim().is_empty()) {
             all.push(Item {
-                kind: schema_string(&i.kind),
+                kind: schema_string(i.kind),
                 data: i.data,
             });
         } else {
@@ -1234,7 +1288,7 @@ fn entity_id(ctx: &Context, scripts: &[Result<Value, String>]) -> Value {
             .map(str::trim)
             .filter(|s| !s.is_empty());
         if let Some(s) = id {
-            if !seen.insert((i.kind.clone(), s.to_owned())) {
+            if !seen.insert((i.kind.as_str(), s)) {
                 continue;
             }
             if !re("(?i)^https?://").is_match(s) {
@@ -1383,42 +1437,155 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
         "schema-entity-type-drift",
         "schema-entity-split",
     ];
-    if ctx.site_pages.len() < 2 {
+    if ctx.peer_count() < 2 {
         return ids.iter().map(|id|not_measured(id,"Schema identity across pages needs a crawl of at least two pages — run with --crawl",Value::Null,"needs-crawl")).collect();
     }
-    let mut all = vec![];
-    let mut types: Vec<(String, Vec<Vec<String>>)> = vec![];
-    let mut declared = HashSet::new();
-    for p in ctx.site_pages.iter() {
-        let c = Context::from_html(
-            p["url"].as_str().unwrap_or(ctx.url.as_str()),
-            &ctx.peer_html(p).unwrap_or_default(),
-        );
-        let items = summary_items(&c);
-        if ctx.rule_enabled(ids[1]) {
-            for value in json_scripts(&c).iter().flatten() {
-                collect_defined_ids(value, &mut declared);
+    let (any, conflicts, missing_count, missing, drifts, splits) = site_query(ctx, |db| {
+        db.execute_batch(
+            "CREATE TABLE declared(id TEXT PRIMARY KEY) WITHOUT ROWID;
+            CREATE TABLE refs(id TEXT UNIQUE);
+            CREATE TABLE facts(kind TEXT,entity TEXT,datum TEXT,UNIQUE(kind,entity,datum));",
+        )?;
+        let mut fact = db.prepare("INSERT OR IGNORE INTO facts VALUES(?1,?2,?3)")?;
+        let mut declare = db.prepare("INSERT OR IGNORE INTO declared VALUES(?1)")?;
+        let mut refer = db.prepare("INSERT OR IGNORE INTO refs VALUES(?1)")?;
+        let mut any = false;
+        for p in ctx.peer_rows() {
+            let c = ctx
+                .peer_html(&p)
+                .unwrap_or_default()
+                .into_context(p["url"].as_str().unwrap_or(ctx.url.as_str()));
+            let items = summary_items(&c);
+            c.check_parser_memory()?;
+            any |= !items.is_empty();
+            if ctx.rule_enabled(ids[1]) {
+                let mut declared = HashSet::new();
+                for value in json_scripts(&c).iter().flatten() {
+                    collect_defined_ids(value, &mut declared);
+                }
+                for id in declared {
+                    declare.execute([id])?;
+                }
+            }
+            let mut profiles = std::collections::BTreeMap::<&str, Vec<String>>::new();
+            for item in &items {
+                for key in [
+                    "publisher",
+                    "author",
+                    "isPartOf",
+                    "mainEntityOfPage",
+                    "about",
+                    "brand",
+                    "provider",
+                ] {
+                    let v = &item.data[key];
+                    for value in v
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or(std::slice::from_ref(v))
+                    {
+                        if let Some(id) = value
+                            .as_str()
+                            .or(value["@id"].as_str())
+                            .filter(|id| absolute_identity(id))
+                        {
+                            refer.execute([id])?;
+                        }
+                    }
+                }
+                let Some(id) = item.data["@id"].as_str().filter(|id| absolute_identity(id)) else {
+                    continue;
+                };
+                declare.execute([id])?;
+                profiles.entry(id).or_default().push(item.kind.clone());
+                if let Some(logo) = item.data["logo"]
+                    .as_str()
+                    .or(item.data["logo"]["url"].as_str())
+                {
+                    fact.execute(["logo", id, logo])?;
+                }
+                if let Some(phone) = item.data["telephone"].as_str() {
+                    fact.execute(["phone", id, phone.trim()])?;
+                }
+                if item.kind == "Person"
+                    || item.kind.ends_with("Organization")
+                    || item.kind.ends_with("Business")
+                {
+                    if let Some(name) = item.data["name"].as_str() {
+                        let name = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
+                            .replace_all(&name.to_lowercase(), " ")
+                            .trim()
+                            .to_owned();
+                        if !name.is_empty() {
+                            fact.execute(["name", &name, id])?;
+                        }
+                    }
+                }
+            }
+            for (id, mut profile) in profiles {
+                profile.sort();
+                profile.dedup();
+                fact.execute(["type", id, &serde_json::to_string(&profile)?])?;
             }
         }
-        let mut page_profiles: std::collections::BTreeMap<&str, Vec<String>> =
-            std::collections::BTreeMap::new();
-        for item in &items {
-            if let Some(id) = item.data["@id"].as_str().filter(|id| absolute_identity(id)) {
-                page_profiles.entry(id).or_default().push(item.kind.clone());
+        let mut conflicts = crate::peers::evidence::Evidence::new(ctx);
+        let mut drifts = crate::peers::evidence::Evidence::new(ctx);
+        let mut splits = crate::peers::evidence::Evidence::new(ctx);
+        let mut groups=db.prepare("SELECT entity,count(*) FROM facts WHERE kind=?1 GROUP BY entity HAVING count(*)>1 ORDER BY min(rowid)")?;
+        let mut values =
+            db.prepare("SELECT datum FROM facts WHERE kind=?1 AND entity=?2 ORDER BY rowid")?;
+        for kind in ["logo", "phone", "type", "name"] {
+            let mut rows = groups.query([kind])?;
+            while let Some(row) = rows.next()? {
+                let entity = row.get_ref(0)?.as_str()?;
+                let count: usize = row.get(1)?;
+                match kind {
+                    "logo" => conflicts.push(&format!("{entity} has {count} logos"))?,
+                    "phone" => conflicts.push(&format!("{entity} has {count} phone numbers"))?,
+                    _ => {
+                        let labels = if kind == "type" {
+                            &mut drifts
+                        } else {
+                            &mut splits
+                        };
+                        labels.push(entity)?;
+                        labels.extend(": ")?;
+                        let mut entries = values.query([kind, entity])?;
+                        let mut first = true;
+                        while let Some(entry) = entries.next()? {
+                            let value = entry.get_ref(0)?.as_str()?;
+                            if !first {
+                                labels.extend(if kind == "type" { " vs " } else { ", " })?;
+                            }
+                            first = false;
+                            if kind == "type" {
+                                labels.extend(
+                                    &serde_json::from_str::<Vec<String>>(value)?.join(" + "),
+                                )?;
+                            } else {
+                                labels.extend(value)?;
+                            }
+                        }
+                    }
+                }
             }
         }
-        for (id, mut profile) in page_profiles {
-            profile.sort();
-            profile.dedup();
-            match types.iter_mut().find(|(known, _)| known == id) {
-                Some((_, profiles)) if !profiles.contains(&profile) => profiles.push(profile),
-                Some(_) => {}
-                None => types.push((id.to_owned(), vec![profile])),
+        let conflicts = conflicts.finish(ids[0], "", 5)?;
+        let drifts = drifts.finish(ids[2], "", 3)?;
+        let splits = splits.finish(ids[3], "One name is published under more than one @id: ", 1)?;
+        let mut missing = Vec::new();
+        let mut missing_count = 0usize;
+        let mut refs=db.prepare("SELECT id FROM refs WHERE NOT EXISTS(SELECT 1 FROM declared WHERE declared.id=refs.id) ORDER BY rowid")?;
+        let mut rows = refs.query([])?;
+        while let Some(row) = rows.next()? {
+            missing_count += 1;
+            if missing.len() < 10 {
+                missing.push(row.get::<_, String>(0)?);
             }
         }
-        all.extend(items);
-    }
-    if all.is_empty() {
+        Ok((any, conflicts, missing_count, missing, drifts, splits))
+    });
+    if !any {
         return ids
             .iter()
             .map(|id| {
@@ -1431,57 +1598,7 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
             })
             .collect();
     }
-    let mut logos: Vec<(String, Vec<String>)> = vec![];
-    let mut phones: Vec<(String, Vec<String>)> = vec![];
-    let mut names: Vec<(String, Vec<String>)> = vec![];
-    let add = |map: &mut Vec<(String, Vec<String>)>, key: String, val: String| {
-        if let Some((_, vs)) = map.iter_mut().find(|(k, _)| k == &key) {
-            if !vs.contains(&val) {
-                vs.push(val)
-            }
-        } else {
-            map.push((key, vec![val]))
-        }
-    };
-    for i in &all {
-        let Some(id) = i.data["@id"].as_str().filter(|id| absolute_identity(id)) else {
-            continue;
-        };
-        declared.insert(id.to_owned());
-        if let Some(logo) = i.data["logo"].as_str().or(i.data["logo"]["url"].as_str()) {
-            add(&mut logos, id.to_owned(), logo.to_owned())
-        }
-        if let Some(phone) = i.data["telephone"].as_str() {
-            add(&mut phones, id.to_owned(), phone.trim().to_owned())
-        }
-        if i.kind == "Person"
-            || i.kind == "Organization"
-            || i.kind.ends_with("Organization")
-            || i.kind.ends_with("Business")
-        {
-            if let Some(name) = i.data["name"].as_str() {
-                let name = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
-                    .replace_all(&name.to_lowercase(), " ")
-                    .trim()
-                    .to_owned();
-                if !name.is_empty() {
-                    add(&mut names, name, id.to_owned())
-                }
-            }
-        }
-    }
-    let mut conflicts: Vec<_> = logos
-        .iter()
-        .filter(|(_, v)| v.len() > 1)
-        .map(|(k, v)| format!("{k} has {} logos", v.len()))
-        .collect();
-    conflicts.extend(
-        phones
-            .iter()
-            .filter(|(_, v)| v.len() > 1)
-            .map(|(k, v)| format!("{k} has {} phone numbers", v.len())),
-    );
-    let conflict = if conflicts.is_empty() {
+    let conflict = if conflicts.count == 0 {
         pass(
             ids[0],
             "Absolute @ids do not disagree on logo or telephone",
@@ -1490,40 +1607,10 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
     } else {
         warn(
             ids[0],
-            conflicts
-                .iter()
-                .take(5)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("; "),
-            json!({"conflicts":conflicts,"recommendation":"Use one logo and one telephone for each @id. Pages that describe the same entity should repeat the same values."}),
+            conflicts.message,
+            json!({"conflicts":conflicts.data,"recommendation":"Use one logo and one telephone for each @id. Pages that describe the same entity should repeat the same values."}),
         )
     };
-    let mut missing = vec![];
-    for i in &all {
-        for key in [
-            "publisher",
-            "author",
-            "isPartOf",
-            "mainEntityOfPage",
-            "about",
-            "brand",
-            "provider",
-        ] {
-            let v = &i.data[key];
-            let vals = v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
-            for r in vals {
-                if let Some(id) = r.as_str().or(r["@id"].as_str()) {
-                    if absolute_identity(id)
-                        && !declared.contains(id)
-                        && !missing.contains(&id.to_owned())
-                    {
-                        missing.push(id.to_owned())
-                    }
-                }
-            }
-        }
-    }
     let dangling = if missing.is_empty() {
         pass(
             ids[1],
@@ -1535,7 +1622,7 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
             ids[1],
             format!(
                 "{} schema @id reference(s) are never declared: {}",
-                missing.len(),
+                missing_count,
                 missing
                     .iter()
                     .take(3)
@@ -1546,18 +1633,7 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
             json!({"missing":missing.iter().take(10).collect::<Vec<_>>(),"recommendation":"Declare the referenced entity on at least one crawled page, or point the reference at an @id that page already publishes."}),
         )
     };
-    let drifts: Vec<_> = types
-        .iter()
-        .filter(|(_, v)| v.len() > 1)
-        .map(|(id, profiles)| {
-            let labels = profiles
-                .iter()
-                .map(|profile| profile.join(" + "))
-                .collect::<Vec<_>>();
-            format!("{id}: {}", labels.join(" vs "))
-        })
-        .collect();
-    let drift = if drifts.is_empty() {
+    let drift = if drifts.count == 0 {
         pass(
             ids[2],
             "Absolute @ids keep a consistent @type",
@@ -1566,21 +1642,11 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
     } else {
         warn(
             ids[2],
-            drifts
-                .iter()
-                .take(3)
-                .cloned()
-                .collect::<Vec<_>>()
-                .join("; "),
-            json!({"drifts":drifts,"recommendation":"Use a consistent set of types on pages that declare the same @id."}),
+            drifts.message,
+            json!({"drifts":drifts.data,"recommendation":"Use a consistent set of types on pages that declare the same @id."}),
         )
     };
-    let splits: Vec<_> = names
-        .iter()
-        .filter(|(_, v)| v.len() > 1)
-        .map(|(k, v)| format!("{k}: {}", v.join(", ")))
-        .collect();
-    let split = if splits.is_empty() {
+    let split = if splits.count == 0 {
         pass(
             ids[3],
             "Each named identity uses one absolute @id",
@@ -1589,11 +1655,8 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
     } else {
         warn(
             ids[3],
-            format!(
-                "One name is published under more than one @id: {}",
-                splits[0]
-            ),
-            json!({"splits":splits,"recommendation":"Pick one absolute @id for that name and reuse it everywhere."}),
+            splits.message,
+            json!({"splits":splits.data,"recommendation":"Pick one absolute @id for that name and reuse it everywhere."}),
         )
     };
     vec![conflict, dangling, drift, split]

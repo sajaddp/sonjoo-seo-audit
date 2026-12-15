@@ -32,11 +32,39 @@ const EXTRACT_KEYS: &[&str] = &[
     "expression",
     "group",
 ];
-fn js_runtime() -> Result<(Runtime, JsContext)> {
+const REGEX_HEAP: usize = 64 * 1024 * 1024;
+const REGEX_STACK: usize = 1024 * 1024;
+
+fn limited_runtime() -> Result<Runtime> {
     let runtime = Runtime::new()
         .map_err(|error| anyhow!("Cannot initialize regular expression engine: {error}"))?;
-    runtime.set_memory_limit(64 * 1024 * 1024);
-    runtime.set_max_stack_size(1024 * 1024);
+    runtime.set_memory_limit(REGEX_HEAP);
+    runtime.set_max_stack_size(REGEX_STACK);
+    Ok(runtime)
+}
+
+/// One reusable extraction runtime can coexist with one short-lived
+/// search runtime. More expressions reuse those same slots.
+pub(crate) fn reserve_regex(
+    config: &Value,
+    budget: &crate::resource::MemoryBudget,
+) -> Result<Option<crate::resource::Reservation>> {
+    let uses = |section: &str, field: &str| {
+        config[section]
+            .as_array()
+            .is_some_and(|rules| rules.iter().any(|rule| rule[field] == "regex"))
+    };
+    let slots = usize::from(uses("extract", "method")) + usize::from(uses("search", "match"));
+    if slots == 0 {
+        return Ok(None);
+    }
+    Ok(Some(budget.acquire(
+        "custom regex runtimes",
+        slots * (REGEX_HEAP + REGEX_STACK),
+    )?))
+}
+fn js_runtime() -> Result<(Runtime, JsContext)> {
+    let runtime = limited_runtime()?;
     let deadline = Instant::now() + Duration::from_millis(REGEX_TIME_LIMIT_MS);
     runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
     let context = JsContext::full(&runtime)
@@ -967,6 +995,9 @@ impl CustomRunner {
     pub fn empty(&self) -> bool {
         self.searches.is_empty() && self.extractions.is_empty() && self.extractor.empty()
     }
+    pub(crate) fn into_results(self) -> Option<Value> {
+        (!self.empty()).then_some(self.results)
+    }
     pub fn results(&self) -> Value {
         self.results.clone()
     }
@@ -976,6 +1007,23 @@ impl CustomRunner {
         let mut observations = self.extractor.run_page(context);
         self.run_legacy(context, Some(&mut observations));
         (!observations.is_empty()).then_some(Value::Array(observations))
+    }
+
+    pub(crate) fn drain_pages(
+        &mut self,
+        mut write: impl FnMut(usize, &Value) -> Result<()>,
+    ) -> Result<()> {
+        for (index, field) in self.results["extractions"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .enumerate()
+        {
+            for page in field["pages"].as_array_mut().unwrap().drain(..) {
+                write(index, &page)?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn unavailable_extractions(&self) -> Option<Value> {

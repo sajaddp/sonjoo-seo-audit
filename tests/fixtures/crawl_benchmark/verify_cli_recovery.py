@@ -2,6 +2,7 @@
 """Stop the real CLI mid-crawl and verify durable recovery at its page limit."""
 import argparse
 from contextlib import closing
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -11,7 +12,7 @@ from tempfile import TemporaryDirectory
 from threading import Thread
 import time
 
-from generator import Fixture, MAX_PAGES, Site
+from generator import DEFAULT_SCALE_PAGES, Fixture, Site
 
 
 def open_journal(path):
@@ -39,17 +40,26 @@ def stop_after_checkpoint(command, work, env):
                 crawl.kill()
 
 
-def verify(binary, work, fixture):
+def committed(db):
+    return {url: hashlib.sha256(page.encode()).digest()
+            for url, page in db.execute("SELECT url, page FROM completed")}
+
+
+def verify(binary, work, fixture, no_render):
     expected = {fixture.origin + row["path"] for row in fixture.site.oracle()["records"]}
     (work / "sonjoo.toml").write_text(
         "[crawler]\nconcurrency = 10\nper_host_concurrency = 5\ndelay_ms = 0\nper_host_delay_ms = 0\n"
     )
     env = dict(os.environ, SONJOO_HOME=str(work / "home"))
-    journal = stop_after_checkpoint([binary, "crawl", fixture.origin + "/", "--max-pages", str(MAX_PAGES)], work, env)
+    command = [binary, "crawl", fixture.origin + "/", "--max-pages", str(fixture.site.size)]
+    if no_render:
+        command.append("--no-render")
+    journal = stop_after_checkpoint(command, work, env)
     with open_journal(journal) as db:
-        completed = {url for (url,) in db.execute("SELECT url FROM completed")}
+        captures = committed(db)
+        completed = captures.keys()
         pending = {url for (url,) in db.execute("SELECT url FROM frontier")}
-    assert 500 <= len(completed) < MAX_PAGES and completed <= expected
+    assert 500 <= len(completed) < fixture.site.size and completed <= expected
     assert pending and completed.isdisjoint(pending)
 
     with fixture.lock:
@@ -63,11 +73,14 @@ def verify(binary, work, fixture):
     snapshot = json.loads(journal.with_suffix(".json").read_text())
     records = snapshot["pageRecords"]
     pages = snapshot["pages"]
-    assert len(records) == len(pages) == MAX_PAGES
+    assert len(records) == len(pages) == fixture.site.size
     assert {row["url"] for row in records if row["statusCode"] == 200} == expected
     assert {page["url"] for page in pages if page["status"] == 200} == expected
     with open_journal(journal) as db:
-        assert {url for (url,) in db.execute("SELECT url FROM completed")} == expected
+        assert db.execute("PRAGMA quick_check").fetchone() == ("ok",)
+        restored = committed(db)
+        assert restored.keys() == expected
+        assert captures.items() <= restored.items(), "Committed evidence changed after recovery"
 
     print(f"Verified {len(pages):,} pages after forced stop, with {len(completed):,} committed, "
           f"{len(pending):,} queued at restart, and {refetched} completed-page GETs repeated.")
@@ -76,12 +89,17 @@ def verify(binary, work, fixture):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path, help="path to a built Sonjoo CLI")
-    binary = parser.parse_args().binary.resolve(strict=True)
-    with TemporaryDirectory(prefix="sonjoo-cli-recovery-") as directory, Fixture(Site("healthy", MAX_PAGES)) as fixture:
+    parser.add_argument("--no-render", action="store_true", help="explicitly run the HTTP-only fixture")
+    parser.add_argument("--pages", type=int, default=DEFAULT_SCALE_PAGES)
+    args = parser.parse_args()
+    if args.pages <= 500:
+        parser.error("recovery requires more than the 500-page checkpoint")
+    binary = args.binary.resolve(strict=True)
+    with TemporaryDirectory(prefix="sonjoo-cli-recovery-") as directory, Fixture(Site("healthy", args.pages)) as fixture:
         server = Thread(target=fixture.serve_forever)
         server.start()
         try:
-            verify(binary, Path(directory), fixture)
+            verify(binary, Path(directory), fixture, args.no_render)
         finally:
             fixture.shutdown()
             server.join()

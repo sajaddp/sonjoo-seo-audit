@@ -15,7 +15,9 @@ pub mod server;
 pub mod storage;
 mod validation;
 
+mod crawl_inventory;
 pub mod crawl_store;
+mod peers;
 
 pub mod site;
 

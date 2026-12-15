@@ -6,7 +6,7 @@ use anyhow::Result;
 use regex::Regex;
 use serde_json::{json, Map, Value};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     io::{BufRead, BufReader, BufWriter, Read, Write},
     sync::LazyLock,
 };
@@ -28,7 +28,7 @@ pub(crate) struct ExportReport {
     /// Audit identity, scope, coverage, category scores and ranked fixes, without raw options.
     pub header: Value,
     /// A scope and coverage summary and the public inventory columns, in display order.
-    pub inventory: Option<Value>,
+    pub inventory: Option<Inventory>,
     pub issue: Option<ExportIssue>,
 }
 
@@ -52,7 +52,9 @@ impl ExportIssue {
     pub(crate) fn for_each_row(&self, mut visit: impl FnMut(&Value) -> Result<()>) -> Result<()> {
         let mut reader = BufReader::new(self.rows.reopen()?);
         let mut line = Vec::new();
+        let mut lease = crate::resource::MemoryBudget::reader().acquire("export issue", 0)?;
         while reader.read_until(b'\n', &mut line)? > 0 {
+            lease.cover_json(&line)?;
             let mut row: Value = serde_json::from_slice(&line)?;
             if (row["advisory"] == true) == self.advisory {
                 if let Some(url) = self
@@ -77,18 +79,52 @@ impl ExportReport {
         inventory: ExportInventory<'_>,
     ) -> Result<Self> {
         let mut issue = rule.map(IssueRows::new).transpose()?;
-        let projection = agent::read_export(
+        let (projection, source) = agent::read_export(
             reader,
             !matches!(inventory, ExportInventory::Omit),
             matches!(inventory, ExportInventory::Filtered { .. }),
+            rule.is_some(),
             &mut |row| match issue.as_mut() {
                 Some(issue) => issue.record(row),
                 None => Ok(()),
             },
         )?;
-        Self::project(&projection, inventory, issue)
+        Self::project(&projection, inventory, issue, source.as_ref())
     }
 
+    pub(crate) fn spooled(
+        report: &crate::engine::SpooledAudit,
+        rule: Option<&str>,
+        inventory: ExportInventory<'_>,
+        source: Option<&explorer::Source<'_>>,
+    ) -> Result<Self> {
+        let mut header = report.header.clone();
+        header["reportSummary"] = report.report_summary.clone();
+        if header["extras"]["fixValidation"].is_object() {
+            header["extras"]["hasFixValidation"] = json!(true);
+        }
+        let mut issue = rule.map(IssueRows::new).transpose()?;
+        if let Some(issue) = issue.as_mut() {
+            for index in 0..array(&header, "categoryResults").len() {
+                let mut rows = report.rows(index)?;
+                while let Some(mut row) = rows.next_compact()? {
+                    if row["ruleId"] == issue.id {
+                        let mut admission =
+                            crate::resource::OwnedDocument::new(report.budget.clone());
+                        if crate::peers::has_list(&row["details"])
+                            && (row["advisory"] == true || adverse(&row, status(&row)))
+                        {
+                            report.admit_row(&mut row, &mut admission)?;
+                        }
+                        issue.record(&row)?;
+                    }
+                }
+            }
+        }
+        Self::project(&header, inventory, issue, source)
+    }
+
+    #[cfg(test)]
     pub(crate) fn from_value(
         result: &Value,
         rule: Option<&str>,
@@ -131,7 +167,7 @@ impl ExportReport {
         if !matches!(inventory, ExportInventory::Omit) {
             let index = &result["extras"]["crawlIndex"];
             if index["rows"].is_array() {
-                report["extras"]["crawlIndex"] = pick(index, &["rows", "scope", "coverage"]);
+                report["extras"]["crawlIndex"] = pick(index, &["scope", "coverage"]);
             }
         } else if let Some(scope) = result.pointer("/extras/crawlIndex/scope") {
             report["extras"]["crawlIndex"]["scope"] = scope.clone();
@@ -164,20 +200,22 @@ impl ExportReport {
                 report["coverage"]["detail"] = json!("aggregated");
             }
             if need_summary && !aggregated {
-                report["reportSummary"] =
-                    summary.finish(&report, |index| array(&categories[index], "results").len());
+                report["reportSummary"] = summary
+                    .try_finish(&report, |index| array(&categories[index], "results").len())?;
             }
             if need_coverage && !aggregated {
                 report["ruleCoverage"] = coverage.finish();
             }
         }
-        Self::project(&report, inventory, issue)
+        let source = explorer::Source::borrowed(&result["extras"]["crawlIndex"]);
+        Self::project(&report, inventory, issue, source.as_ref())
     }
 
     fn project(
         result: &Value,
         scope: ExportInventory<'_>,
         issue: Option<IssueRows<'_>>,
+        source: Option<&explorer::Source<'_>>,
     ) -> Result<Self> {
         let crawl = &result["extras"]["crawlIndex"];
         let mut redactions = Redactions::default();
@@ -253,26 +291,27 @@ impl ExportReport {
             header["scope"]["filters"] = Value::Object(applied);
         }
         header = redactions.value(&header);
-        let rows = array(crawl, "rows");
-        let inventory = match scope {
-            ExportInventory::Omit => None,
-            ExportInventory::All if crawl["rows"].is_array() => Some(project_inventory(
-                crawl,
-                rows.iter(),
-                rows.len(),
-                &mut redactions,
-            )),
-            ExportInventory::All if mode == Some("single") && result["page"].is_object() => {
-                let page = single_page(result);
-                let source = json!({
-                    "scope":{"entry":result["url"],"mode":"single"},
-                    "coverage":{"attempted":1,"measured":1},
-                });
-                Some(project_inventory(&source, [&page], 1, &mut redactions))
+        let inventory = match (scope, source) {
+            (ExportInventory::Omit, _) => None,
+            (ExportInventory::Filtered { selection, .. }, Some(source)) => {
+                Some(project_inventory(source, selection, &mut redactions)?)
             }
-            ExportInventory::Filtered { selection, .. } if crawl["rows"].is_array() => Some(
-                project_inventory(crawl, selection.select(crawl), rows.len(), &mut redactions),
-            ),
+            (ExportInventory::All, Some(source)) => Some(project_inventory(
+                source,
+                &InventoryQuery::parse(|_| None)?,
+                &mut redactions,
+            )?),
+            (ExportInventory::All, None)
+                if mode == Some("single") && result["page"].is_object() =>
+            {
+                let page = json!({"rows":[single_page(result)],"scope":{"entry":result["url"],"mode":"single"},
+                    "coverage":{"attempted":1,"measured":1}});
+                Some(project_inventory(
+                    &explorer::Source::borrowed(&page).unwrap(),
+                    &InventoryQuery::parse(|_| None)?,
+                    &mut redactions,
+                )?)
+            }
             _ => None,
         };
         let issue = issue
@@ -375,50 +414,83 @@ pub(crate) fn inventory_columns() -> impl Iterator<Item = &'static str> {
     explorer::columns(true)
 }
 
-fn project_inventory<'a>(
-    source: &Value,
-    selected: impl IntoIterator<Item = &'a Value>,
-    total: usize,
+pub(crate) struct Inventory {
+    meta: Value,
+    rows: explorer::Selected,
+}
+
+#[cfg(test)]
+impl Inventory {
+    fn fixture(mut value: Value) -> Self {
+        let query = InventoryQuery::parse(|_| None).unwrap();
+        let mut rows =
+            explorer::Selected::new(&query, crate::resource::MemoryBudget::reader()).unwrap();
+        for row in array(&value, "rows") {
+            rows.push(&query, row, row).unwrap();
+        }
+        value["rows"].take();
+        Self { meta: value, rows }
+    }
+    pub(crate) fn snapshot(&self) -> Value {
+        let mut result = self.meta.clone();
+        let mut items = Vec::new();
+        self.rows
+            .visit(|_, row| {
+                items.push(row.clone());
+                Ok(())
+            })
+            .unwrap();
+        result["rows"] = Value::Array(items);
+        result
+    }
+}
+fn project_inventory(
+    source: &explorer::Source<'_>,
+    selection: &InventoryQuery<'_>,
     redactions: &mut Redactions,
-) -> Value {
-    let rows = selected
-        .into_iter()
-        .map(|row| {
-            let mut projection = Map::new();
-            for key in inventory_columns() {
-                if key == "measurement" {
-                    projection.insert(key.into(), json!(explorer::measurement(row)));
-                } else if let Some(value) = row.get(key) {
-                    projection.insert(key.into(), redactions.value(value));
-                }
+) -> Result<Inventory> {
+    let mut rows = explorer::Selected::new(selection, source.budget())?;
+    let mut total = 0;
+    source.visit("rows", |row| {
+        total += 1;
+        if !selection.matches(row) {
+            return Ok(());
+        }
+        let mut projection = Map::new();
+        for key in inventory_columns() {
+            if key == "measurement" {
+                projection.insert(key.into(), json!(explorer::measurement(row)));
+            } else if let Some(value) = row.get(key) {
+                projection.insert(key.into(), redactions.value(value));
             }
-            if let Some(extractions) = row["customExtraction"].as_array() {
-                let projected = extractions
-                    .iter()
-                    .map(|entry| {
-                        let mut entry = pick(
-                            entry,
-                            &["name", "source", "status", "values", "truncated", "message"],
-                        );
-                        if entry["name"].as_str().is_some_and(sensitive_key) {
-                            if let Some(values) = entry["values"].as_array_mut() {
-                                redactions.count += values.len();
-                                values.fill(json!("[redacted]"));
-                            }
+        }
+        if let Some(extractions) = row["customExtraction"].as_array() {
+            let projected = extractions
+                .iter()
+                .map(|entry| {
+                    let mut entry = pick(
+                        entry,
+                        &["name", "source", "status", "values", "truncated", "message"],
+                    );
+                    if entry["name"].as_str().is_some_and(sensitive_key) {
+                        if let Some(values) = entry["values"].as_array_mut() {
+                            redactions.count += values.len();
+                            values.fill(json!("[redacted]"));
                         }
-                        redactions.value(&entry)
-                    })
-                    .collect();
-                projection.insert("customExtraction".into(), Value::Array(projected));
-            }
-            Value::Object(projection)
-        })
-        .collect::<Vec<_>>();
-    json!({
-        "total":total,"selected":rows.len(),"rows":rows,
-        "scope":redactions.value(&pick(&source["scope"], &["entry", "mode"])),
-        "coverage":coverage(&source["coverage"]),
-    })
+                    }
+                    redactions.value(&entry)
+                })
+                .collect();
+            projection.insert("customExtraction".into(), Value::Array(projected));
+        }
+        rows.push(selection, row, &Value::Object(projection))
+    })?;
+    let meta = json!({
+        "total":total,"selected":rows.count,
+        "scope":redactions.value(&pick(&source.header["scope"], &["entry", "mode"])),
+        "coverage":coverage(&source.header["coverage"]),
+    });
+    Ok(Inventory { meta, rows })
 }
 
 fn single_page(result: &Value) -> Value {
@@ -448,7 +520,8 @@ struct IssueRows<'a> {
 
 #[derive(Default)]
 struct EvidenceRows {
-    urls: HashSet<String>,
+    urls: crate::resource::Distinct,
+    distinct: usize,
     row_count: usize,
     summary: Option<Value>,
     missing_urls: bool,
@@ -562,7 +635,7 @@ impl<'a> IssueRows<'a> {
         };
         let url = url.filter(|url| !url.is_empty());
         if let Some(url) = url {
-            evidence.urls.insert(url.to_owned());
+            evidence.distinct += usize::from(evidence.urls.insert(0, 0, None, url)?);
         } else {
             evidence.missing_urls = true;
         }
@@ -622,7 +695,7 @@ impl<'a> IssueRows<'a> {
             None
         };
         if let Some(url) = fallback_url {
-            evidence.urls.insert(url.to_owned());
+            evidence.distinct += usize::from(evidence.urls.insert(0, 0, None, url)?);
         }
         let legacy_affected = observation
             .as_ref()
@@ -630,11 +703,11 @@ impl<'a> IssueRows<'a> {
         if let Some(count) = legacy_affected.filter(|_| historical) {
             summary["affectedUrls"] = json!(count);
         } else if !historical && !summary_only || summary["affectedUrls"].is_null() {
-            summary["affectedUrls"] = json!(evidence.urls.len());
+            summary["affectedUrls"] = json!(evidence.distinct);
         }
         let coverage =
             if historical || summary_only || evidence.missing_urls && fallback_url.is_none() {
-                if evidence.urls.is_empty() && (!advisory || evidence.row_count == 0) {
+                if evidence.distinct == 0 && (!advisory || evidence.row_count == 0) {
                     "unavailable"
                 } else {
                     "samples"
@@ -646,7 +719,7 @@ impl<'a> IssueRows<'a> {
         Ok(Some(ExportIssue {
             summary: redactions.value(&summary),
             coverage,
-            affected_urls: evidence.urls.len(),
+            affected_urls: evidence.distinct,
             evidence_rows: evidence.row_count,
             advisory,
             fallback_url: fallback_url.map(|url| redactions.text(url)),
@@ -906,7 +979,10 @@ mod tests {
         .unwrap();
         let in_memory = ExportReport::from_value(&report, None, filtered()).unwrap();
         assert_eq!(exported.header, in_memory.header);
-        assert_eq!(exported.inventory, in_memory.inventory);
+        assert_eq!(
+            exported.inventory.as_ref().map(Inventory::snapshot),
+            in_memory.inventory.as_ref().map(Inventory::snapshot)
+        );
         assert_eq!(exported.header["scope"]["mode"], "list");
         assert_eq!(exported.header["scope"]["kind"], "inventory");
         assert!(exported.header["scope"]["filters"]["offset"].is_null());
@@ -914,7 +990,7 @@ mod tests {
             exported.header["scope"]["filters"]["q"],
             "/a?id=1&token=[redacted]"
         );
-        let inventory = exported.inventory.unwrap();
+        let inventory = exported.inventory.unwrap().snapshot();
         assert_eq!(inventory["total"], 3);
         assert_eq!(inventory["selected"], 1);
         assert_eq!(

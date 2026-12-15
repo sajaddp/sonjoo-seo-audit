@@ -1,7 +1,7 @@
 //! Compare original and re-audited observations without replacing either report.
 use super::plan::{measured, requires_site, Plan, Scope};
 use serde_json::{json, Value};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 const MAX_ITEMS: usize = 100;
 const NO_ORIGINAL: &str = "The original audit has no exact observation for this URL and rule.";
@@ -52,7 +52,7 @@ impl Outcome {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Rating {
+pub(super) enum Rating {
     Pass,
     Warning,
     Failure,
@@ -60,7 +60,7 @@ enum Rating {
 }
 
 impl Rating {
-    fn read(row: &Value) -> Self {
+    pub(super) fn read(row: &Value) -> Self {
         if !measured(row) {
             return Self::Unmeasured;
         }
@@ -72,7 +72,7 @@ impl Rating {
         }
     }
 
-    fn issue(self) -> bool {
+    pub(super) fn issue(self) -> bool {
         matches!(self, Self::Warning | Self::Failure)
     }
 
@@ -86,89 +86,34 @@ impl Rating {
     }
 }
 
+#[cfg(test)]
 fn array(value: &Value) -> &[Value] {
     value.as_array().map(Vec::as_slice).unwrap_or_default()
 }
 
 struct Evidence<'a> {
     report: &'a Value,
-    observations: HashMap<(&'a str, &'a str), Option<&'a Value>>,
-    inventory: HashMap<&'a str, &'a Value>,
-    covered: HashSet<&'a str>,
+    covered: usize,
+    inventory: bool,
 }
 
 impl<'a> Evidence<'a> {
-    fn new(report: &'a Value, rules: &HashSet<&str>, targets: Option<&HashSet<&str>>) -> Self {
-        let mut observations = HashMap::new();
-        if report["coverage"]["detail"] == "per-page" {
-            for row in array(&report["categoryResults"])
-                .iter()
-                .flat_map(|category| array(&category["results"]))
-            {
-                let (Some(rule), Some(url)) =
-                    (row["ruleId"].as_str(), row["details"]["pageUrl"].as_str())
-                else {
-                    continue;
-                };
-                if rules.contains(rule)
-                    && targets.is_none_or(|urls| urls.contains(url))
-                    && row.get("samplePages").is_none()
-                {
-                    observations
-                        .entry((rule, url))
-                        .and_modify(|previous| *previous = None)
-                        .or_insert(Some(row));
-                }
-            }
-        }
-        Self {
+    fn new(
+        db: &rusqlite::Connection,
+        side: u8,
+        report: &'a Value,
+        site: bool,
+    ) -> anyhow::Result<Self> {
+        let (covered,inventory)=db.query_row("SELECT count(*) FILTER(WHERE covered AND (?2 OR url IN targets)), coalesce(max(inventory),0) FROM docs WHERE side=?1", (side,site),|r|Ok((r.get(0)?,r.get(1)?)))?;
+        Ok(Self {
             report,
-            observations,
-            inventory: array(&report["extras"]["crawlIndex"]["rows"])
-                .iter()
-                .filter_map(|row| row["url"].as_str().map(|url| (url, row)))
-                .collect(),
-            covered: array(&report["coverage"]["pages"])
-                .iter()
-                .filter_map(Value::as_str)
-                .collect(),
-        }
+            covered,
+            inventory,
+        })
     }
-
-    fn row(&self, rule: &str, url: &str) -> Option<&'a Value> {
-        self.observations.get(&(rule, url)).copied().flatten()
+    fn single(&self, covered: bool) -> Option<&Value> {
+        (covered && self.report["run"]["crawl"] == false).then(|| &self.report["page"])
     }
-
-    fn knows(&self, url: &str) -> bool {
-        self.inventory.contains_key(url) || self.covered.contains(url)
-    }
-
-    fn document_url(&self, url: &str) -> Option<&'a str> {
-        self.inventory
-            .get(url)
-            .and_then(|row| row["finalUrl"].as_str())
-            .or_else(|| {
-                (self.report["run"]["crawl"] == false && self.covered.contains(url))
-                    .then(|| self.report["page"]["documentUrl"].as_str())
-                    .flatten()
-            })
-    }
-
-    fn response_status(&self, url: &str) -> Option<u64> {
-        self.inventory
-            .get(url)
-            .and_then(|row| {
-                row["finalStatus"]
-                    .as_u64()
-                    .or_else(|| row["status"].as_u64())
-            })
-            .or_else(|| {
-                (self.report["run"]["crawl"] == false && self.covered.contains(url))
-                    .then(|| self.report["page"]["responseStatus"].as_u64())
-                    .flatten()
-            })
-    }
-
     fn missing_site_coverage(&self) -> bool {
         let coverage = &self.report["coverage"];
         let run = &self.report["run"];
@@ -184,13 +129,13 @@ impl<'a> Evidence<'a> {
         self.report["extras"]["crawlIndex"]["scope"]["mode"] != "linked"
             || self.report["completionState"] != "completed"
             || coverage["detail"] != "per-page"
-            || self.covered.is_empty()
-            || self.inventory.is_empty()
+            || self.covered == 0
+            || !self.inventory
             || !below_cap
             || ["failed", "notFetched", "rateLimited"]
                 .into_iter()
                 .any(|key| coverage[key].as_u64() != Some(0))
-            || coverage["measured"].as_u64() != Some(self.covered.len() as u64)
+            || coverage["measured"].as_u64() != Some(self.covered as u64)
             || crawl["stoppedByDeadline"] == true
             || options["unmeasured"].as_u64().unwrap_or(0) > 0
             || options["depthLimited"].as_u64().unwrap_or(0) > 0
@@ -298,7 +243,7 @@ fn missing_pass_evidence(
     }
 }
 
-fn has_required_row(row: Option<&Value>) -> bool {
+pub(super) fn has_required_row(row: Option<&Value>) -> bool {
     row.is_some_and(|row| {
         if Rating::read(row) == Rating::Unmeasured {
             matches!(
@@ -311,18 +256,20 @@ fn has_required_row(row: Option<&Value>) -> bool {
     })
 }
 
-fn missing_relationships(before: &Evidence<'_>, after: &Evidence<'_>, rule: &str) -> bool {
-    before.covered.iter().any(|url| {
-        let previous = before.row(rule, url);
-        let current = after.row(rule, url);
-        !has_required_row(previous)
-            || !has_required_row(current)
-            || previous.is_some_and(|row| Rating::read(row) != Rating::Unmeasured)
-                && current.is_some_and(|row| Rating::read(row) == Rating::Unmeasured)
-    }) || after
-        .covered
-        .difference(&before.covered)
-        .any(|url| !has_required_row(after.row(rule, url)))
+fn missing_relationships(db: &rusqlite::Connection, rule: &str) -> anyhow::Result<bool> {
+    // Coverage containment was checked first. Every current page requires
+    // evidence, and measured original pages must still be measured.
+    Ok(db.query_row(
+        "SELECT EXISTS(
+        SELECT 1 FROM docs d
+        LEFT JOIN docs p ON p.side=0 AND p.url=d.url
+        LEFT JOIN observations a ON a.side=0 AND a.rule=?1 AND a.url=d.url
+        LEFT JOIN observations b ON b.side=1 AND b.rule=?1 AND b.url=d.url
+        WHERE d.side=1 AND d.covered AND (b.required IS NOT 1 OR
+            (p.covered AND (a.required IS NOT 1 OR (a.measured AND NOT b.measured)))))",
+        [rule],
+        |r| r.get(0),
+    )?)
 }
 
 struct Change<'a> {
@@ -332,7 +279,6 @@ struct Change<'a> {
     after: Option<&'a Value>,
     outcome: Outcome,
     reason: Option<&'static str>,
-    target: bool,
 }
 
 impl Change<'_> {
@@ -401,13 +347,42 @@ fn detect_change(
     }
 }
 
-pub(crate) fn compare(baseline: &Value, current: &Value, plan: &Plan) -> Value {
-    let rules: HashSet<_> = plan.rule_ids.iter().map(String::as_str).collect();
-    let targets: HashSet<_> = plan.target_urls.iter().map(String::as_str).collect();
+#[cfg(test)]
+fn compare(baseline: &Value, current: &Value, plan: &Plan) -> Value {
+    plan.index
+        .0
+        .execute_batch("DELETE FROM docs; DELETE FROM observations;")
+        .unwrap();
+    for (side, report) in [(0, baseline), (1, current)] {
+        plan.index.inline(side, report).unwrap();
+        if report["coverage"]["detail"] == "per-page" {
+            for row in array(&report["categoryResults"])
+                .iter()
+                .flat_map(|c| array(&c["results"]))
+            {
+                plan.index.observation(side, row).unwrap();
+            }
+        }
+    }
+    indexed(
+        baseline,
+        current,
+        plan,
+        &crate::resource::MemoryBudget::reader(),
+    )
+    .unwrap()
+}
+
+pub(super) fn indexed(
+    baseline: &Value,
+    current: &Value,
+    plan: &Plan,
+    budget: &crate::resource::MemoryBudget,
+) -> anyhow::Result<Value> {
+    let db = &plan.index.0;
     let site = plan.scope == Scope::SiteCrawl;
-    let filter = (!site).then_some(&targets);
-    let before = Evidence::new(baseline, &rules, filter);
-    let after = Evidence::new(current, &rules, filter);
+    let before = Evidence::new(db, 0, baseline, site)?;
+    let after = Evidence::new(db, 1, current, site)?;
     let entry = |report: &Value| {
         report["url"]
             .as_str()
@@ -422,37 +397,42 @@ pub(crate) fn compare(baseline: &Value, current: &Value, plan: &Plan) -> Value {
     } else if entry(baseline)
         .zip(entry(current))
         .is_none_or(|(a, b)| a != b)
-        || !before.covered.is_subset(&after.covered)
+        || db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM docs a WHERE a.side=0 AND a.covered AND NOT EXISTS
+        (SELECT 1 FROM docs b WHERE b.side=1 AND b.url=a.url AND b.covered))",
+            [],
+            |r| r.get::<_, bool>(0),
+        )?
     {
         Some("The validation crawl did not recheck every URL observed in the original crawl.")
     } else {
         None
     };
-    let mut keys = BTreeSet::new();
-    for (&(rule, url), row) in before.observations.iter().chain(&after.observations) {
-        if plan
-            .selected_url
-            .as_deref()
-            .is_none_or(|selected| selected == url)
-            && row.is_some_and(|row| Rating::read(row).issue())
-        {
-            keys.insert((rule, url));
-        }
-    }
-    for &url in &targets {
-        for &rule in &rules {
-            let old = before.row(rule, url);
-            let new = after.row(rule, url);
-            if old.is_none()
-                || old.is_some_and(|row| Rating::read(row).issue())
-                || new.is_some_and(|row| Rating::read(row).issue())
-            {
-                keys.insert((rule, url));
-            }
-        }
-    }
-    let mut rule_gaps = HashMap::new();
-    for &rule in &rules {
+    let mut changes = BTreeMap::new();
+    let mut counts = [0usize; 6];
+    let names = crate::engine::registry();
+    let names = names
+        .iter()
+        .filter_map(|rule| Some((rule["id"].as_str()?, rule["name"].as_str()?)))
+        .collect();
+    let mut left = budget.acquire("validation original", 0)?;
+    let mut right = budget.acquire("validation current", 0)?;
+    // The UNION deduplicates on disk. A matching NULL observation means
+    // ambiguity, distinct from a URL never observed in the original crawl.
+    let mut pairs = db.prepare(
+        "WITH urls(url) AS (
+        SELECT url FROM targets UNION
+        SELECT url FROM observations WHERE ?2 AND rule=?1 AND issue AND (?3 IS NULL OR url=?3))
+        SELECT u.url,t.url IS NOT NULL,a.data,b.data,a.url IS NOT NULL,p.url IS NOT NULL,
+            p.final_url,d.final_url,d.status,coalesce(p.covered,0),coalesce(d.covered,0)
+        FROM urls u LEFT JOIN targets t ON t.url=u.url
+        LEFT JOIN observations a ON a.side=0 AND a.rule=?1 AND a.url=u.url
+        LEFT JOIN observations b ON b.side=1 AND b.rule=?1 AND b.url=u.url
+        LEFT JOIN docs p ON p.side=0 AND p.url=u.url
+        LEFT JOIN docs d ON d.side=1 AND d.url=u.url
+        WHERE a.data IS NULL OR a.issue OR b.issue",
+    )?;
+    for rule in plan.rule_ids.iter().map(String::as_str) {
         let scoped = requires_site(rule);
         let reason = if !plan.baseline_comparable
             || !settings_match(baseline, current, rule, scoped && site)
@@ -461,113 +441,126 @@ pub(crate) fn compare(baseline: &Value, current: &Value, plan: &Plan) -> Value {
         } else if scoped && !site {
             Some("This rule needs a linked crawl to recheck its cross-page evidence.")
         } else if scoped {
-            coverage_gap.or_else(|| {
-                missing_relationships(&before, &after, rule).then_some(PARTIAL_RELATIONSHIPS)
-            })
+            if coverage_gap.is_none() && missing_relationships(db, rule)? {
+                Some(PARTIAL_RELATIONSHIPS)
+            } else {
+                coverage_gap
+            }
         } else {
             None
         };
-        rule_gaps.insert(rule, reason);
-    }
-    let mut changes = Vec::new();
-    let mut counts = [0; 6];
-    for (rule, url) in keys {
-        let old = before.row(rule, url);
-        let new = after.row(rule, url);
-        let unknown = rule_gaps[rule].or_else(|| {
-            let closing_issue = old.is_some_and(|row| Rating::read(row).issue())
-                && new.is_some_and(|row| Rating::read(row) == Rating::Pass);
-            let opening_issue = old.is_some_and(|row| Rating::read(row) == Rating::Pass)
-                && new.is_some_and(|row| Rating::read(row).issue());
-            if opening_issue
-                && old.is_some_and(|row| {
-                    missing_pass_evidence(rule, row, baseline, current).is_some()
-                })
-            {
-                return Some(
-                    "The original audit did not verify the required evidence for this rule.",
-                );
-            }
-            if closing_issue {
-                if let Some(reason) =
-                    new.and_then(|row| missing_pass_evidence(rule, row, baseline, current))
+        let mut rows = pairs.query((rule, site, plan.selected_url.as_deref()))?;
+        while let Some(row) = rows.next()? {
+            let url = row.get_ref(0)?.as_str()?;
+            let target: bool = row.get(1)?;
+            let decode = |i: usize,
+                          lease: &mut crate::resource::Reservation|
+             -> anyhow::Result<Option<Value>> {
+                let Some(data) = row.get_ref(i)?.as_blob_or_null()? else {
+                    return Ok(None);
+                };
+                lease.cover_json(data)?;
+                Ok(Some(serde_json::from_slice(data)?))
+            };
+            let old_row = decode(2, &mut left)?;
+            let new_row = decode(3, &mut right)?;
+            let (old, new) = (old_row.as_ref(), new_row.as_ref());
+            let known = row.get::<_, bool>(4)? || row.get::<_, bool>(5)?;
+            let first = before.single(row.get(9)?);
+            let second = after.single(row.get(10)?);
+            let old_url = row
+                .get_ref(6)?
+                .as_str_or_null()?
+                .or_else(|| first?["documentUrl"].as_str());
+            let new_url = row
+                .get_ref(7)?
+                .as_str_or_null()?
+                .or_else(|| second?["documentUrl"].as_str());
+            let response = row
+                .get::<_, Option<u64>>(8)?
+                .or_else(|| second?["responseStatus"].as_u64());
+            let unknown = reason.or_else(|| {
+                let closing_issue = old.is_some_and(|row| Rating::read(row).issue())
+                    && new.is_some_and(|row| Rating::read(row) == Rating::Pass);
+                let opening_issue = old.is_some_and(|row| Rating::read(row) == Rating::Pass)
+                    && new.is_some_and(|row| Rating::read(row).issue());
+                if opening_issue
+                    && old.is_some_and(|row| {
+                        missing_pass_evidence(rule, row, baseline, current).is_some()
+                    })
                 {
-                    return Some(reason);
+                    return Some(
+                        "The original audit did not verify the required evidence for this rule.",
+                    );
                 }
-                match after.response_status(url) {
-                    Some(200..=299) => (),
-                    Some(_) => {
-                        return Some(
-                            "The validation URL did not return a successful HTTP response.",
-                        )
+                if closing_issue {
+                    if let Some(reason) =
+                        new.and_then(|row| missing_pass_evidence(rule, row, baseline, current))
+                    {
+                        return Some(reason);
                     }
-                    None => {
-                        return Some("The validation audit did not record the URL's HTTP response.")
+                    match response {
+                        Some(200..=299) => (),
+                        Some(_) => {
+                            return Some(
+                                "The validation URL did not return a successful HTTP response.",
+                            )
+                        }
+                        None => {
+                            return Some(
+                                "The validation audit did not record the URL's HTTP response.",
+                            )
+                        }
                     }
                 }
-            }
-            if rule.starts_with("redirect-") {
-                return None;
-            }
-            match (before.document_url(url), after.document_url(url)) {
-                (Some(a), Some(b)) if a != b => {
-                    Some("The URL returned a different final document in the validation audit.")
+                if rule.starts_with("redirect-") {
+                    return None;
                 }
-                (None, _) | (_, None) if closing_issue => {
-                    Some("The original or validation audit did not record the final document URL.")
+                match (old_url, new_url) {
+                    (Some(a), Some(b)) if a != b => {
+                        Some("The URL returned a different final document in the validation audit.")
+                    }
+                    (None, _) | (_, None) if closing_issue => Some(
+                        "The original or validation audit did not record the final document URL.",
+                    ),
+                    _ => None,
                 }
-                _ => None,
+            });
+            let (outcome, reason) =
+                detect_change(old, new, unknown, site && coverage_gap.is_none() && !known);
+            counts[outcome as usize] += 1;
+            changes.insert(
+                (!target, outcome, url.to_owned(), rule),
+                Change {
+                    rule,
+                    url,
+                    before: old,
+                    after: new,
+                    outcome,
+                    reason,
+                }
+                .value(&names),
+            );
+            if changes.len() > MAX_ITEMS {
+                changes.pop_last();
             }
-        });
-        let (outcome, reason) = detect_change(
-            old,
-            new,
-            unknown,
-            site && coverage_gap.is_none()
-                && !before.knows(url)
-                && !before.observations.contains_key(&(rule, url)),
-        );
-        counts[outcome as usize] += 1;
-        changes.push(Change {
-            rule,
-            url,
-            before: old,
-            after: new,
-            outcome,
-            reason,
-            target: targets.contains(url),
-        });
+        }
     }
-    changes.sort_unstable_by_key(|item| (!item.target, item.outcome, item.url, item.rule));
-    let total = changes.len();
+    let total: usize = counts.iter().sum();
     let status = Outcome::ALL
         .into_iter()
         .find(|&outcome| counts[outcome as usize] > 0)
         .unwrap_or(Outcome::Inconclusive);
-    let names = crate::engine::registry();
-    let names = names
-        .iter()
-        .filter_map(|rule| Some((rule["id"].as_str()?, rule["name"].as_str()?)))
-        .collect();
-    let items = changes
-        .iter()
-        .take(MAX_ITEMS)
-        .map(|item| item.value(&names))
-        .collect::<Vec<_>>();
+    let items = changes.into_values().collect::<Vec<_>>();
     let counts = Outcome::ALL
         .into_iter()
         .map(|outcome| (outcome.key().to_owned(), json!(counts[outcome as usize])))
         .collect::<serde_json::Map<_, _>>();
-    let relevant_count = |evidence: &Evidence<'_>| {
-        if site {
-            evidence.covered.len()
-        } else {
-            evidence.covered.intersection(&targets).count()
-        }
-    };
-    json!({"status":status.status(),"counts":counts,"items":items,"total":total,"truncated":total > MAX_ITEMS,
-        "coverage":{"before":relevant_count(&before),"after":relevant_count(&after),
-        "complete":coverage_gap.is_none() && status != Outcome::Inconclusive,"reason":coverage_gap}})
+    Ok(
+        json!({"status":status.status(),"counts":counts,"items":items,"total":total,"truncated":total > MAX_ITEMS,
+        "coverage":{"before":before.covered,"after":after.covered,
+        "complete":coverage_gap.is_none() && status != Outcome::Inconclusive,"reason":coverage_gap}}),
+    )
 }
 
 #[cfg(test)]

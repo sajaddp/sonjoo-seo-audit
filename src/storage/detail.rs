@@ -1,6 +1,7 @@
 //! Saved audit detail and comparison projections. Consume findings in their
 //! recorded order and retain only the public per-rule aggregates.
 use super::rank;
+use crate::reports::{download, Deferred};
 use crate::{crawl_store::DiscardJson, engine, reports::summary};
 use anyhow::Result;
 use rusqlite::{params, Connection, Statement};
@@ -206,6 +207,7 @@ pub(super) fn aggregate(raw: &mut Value, metadata: &HashMap<String, Value>) {
 pub(super) fn spooled(
     report: &engine::SpooledAudit,
     metadata: &HashMap<String, Value>,
+    deferred: &mut Deferred,
 ) -> Result<Value> {
     let fields = report.header.as_object().expect("spooled audit header");
     let mut raw = Value::Object(
@@ -234,6 +236,40 @@ pub(super) fn spooled(
             })
             .collect(),
     );
+    // Replace the known large slots even for a non-staged, inline value.
+    // The response writer only follows ranges in these schema positions.
+    if let Some(value) = raw.get_mut("gate") {
+        *value = deferred.capture(|out| {
+            if report.staged_gate {
+                serde_json::to_writer(out, &report.lists.section(value, "failedCiRules"))?;
+            } else {
+                serde_json::to_writer(out, value)?;
+            }
+            Ok(())
+        })?;
+    }
+    if let Some(value) = raw["extras"].get_mut("custom") {
+        *value = deferred.capture(|out| {
+            if value.is_object() {
+                serde_json::to_writer(out, &report.lists.section(value, "extractions"))?;
+            } else {
+                serde_json::to_writer(out, value)?;
+            }
+            Ok(())
+        })?;
+    }
+    if let Some(covered) = &report.covered {
+        raw["coverage"]["pages"] =
+            deferred.capture(|out| Ok(serde_json::to_writer(out, covered)?))?;
+    } else if let Some(value) = raw["coverage"].get_mut("pages") {
+        *value = deferred.capture(|out| Ok(serde_json::to_writer(out, value)?))?;
+    }
+    if let Some(scores) = &report.scores {
+        raw["extras"]["linkScores"] =
+            deferred.capture(|out| Ok(serde_json::to_writer(out, scores)?))?;
+    } else if let Some(value) = raw["extras"].get_mut("linkScores") {
+        *value = deferred.capture(|out| Ok(serde_json::to_writer(out, value)?))?;
+    }
     if !summary::refresh_legacy(&mut raw) {
         raw["reportSummary"] = report.report_summary.clone();
     }
@@ -243,17 +279,52 @@ pub(super) fn spooled(
     for (index, category) in categories.iter_mut().enumerate() {
         let mut rules = Rules::default();
         let mut rows = report.rows(index)?;
-        while let Some(bytes) = rows.raw_row()? {
+        while let Some(bytes) = rows.compact_row()? {
             // Recent run details use the same JSON decoding as saved reports.
             let row: Value = serde_json::from_slice(bytes)?;
             let id = row["ruleId"].as_str().expect("spooled rule ID");
             rules.record(id, &row, Projection::Dashboard);
         }
         finish_category(category, rules, metadata, Projection::Dashboard);
+        for row in category["results"].as_array_mut().unwrap() {
+            let lists = report
+                .peers
+                .as_deref()
+                .map_or(crate::peers::Lists::Inline, crate::peers::Lists::Live);
+            defer_lists(deferred, row, lists)?;
+            for sample in row["samplePages"].as_array_mut().into_iter().flatten() {
+                defer_lists(deferred, sample, lists)?;
+            }
+        }
     }
     apply_recorded_impacts(&mut raw);
     raw["coverage"]["detail"] = json!("aggregated");
     Ok(raw)
+}
+
+fn defer_lists(
+    deferred: &mut Deferred,
+    row: &mut Value,
+    lists: crate::peers::Lists<'_>,
+) -> Result<()> {
+    let Some(details) = row.get_mut("details") else {
+        return Ok(());
+    };
+    for (field, value) in details.as_object_mut().into_iter().flatten() {
+        if Deferred::external(field) {
+            *value = deferred.capture(|out| {
+                if crate::peers::LIST_FIELDS.contains(&field.as_str())
+                    && value.get("_sonjooList").is_some()
+                {
+                    serde_json::to_writer(out, &crate::peers::Urls(value, lists))?;
+                } else {
+                    serde_json::to_writer(out, value)?;
+                }
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) struct StoredDetail {
@@ -264,10 +335,9 @@ pub(super) struct StoredDetail {
 /// Exact sets for comparing coverage. SQLite's temporary database is private
 /// to the comparison and spills past its bounded page cache.
 pub(super) fn coverage_database() -> Result<Connection> {
-    let db = Connection::open("")?;
+    let db = crate::resource::temporary_database()?;
     db.execute_batch(
         "PRAGMA journal_mode=OFF;
-         PRAGMA cache_size=-2048;
          CREATE TABLE coverage_pages (
            side INTEGER NOT NULL, url TEXT NOT NULL, PRIMARY KEY (side, url)
          ) WITHOUT ROWID;",
@@ -308,15 +378,6 @@ impl<'db> CoveragePages<'db> {
         Ok(())
     }
 
-    pub(super) fn collect_value(&mut self, coverage: &Value) -> Result<()> {
-        let rows = coverage["pages"].as_array();
-        self.reset(rows.is_some())?;
-        for row in rows.into_iter().flatten() {
-            self.push(row.as_str())?;
-        }
-        Ok(())
-    }
-
     pub(super) fn count(&self) -> Option<usize> {
         self.count
     }
@@ -349,8 +410,19 @@ pub(super) fn read(
     metadata: &HashMap<String, Value>,
     pages: Option<&mut CoveragePages<'_>>,
 ) -> Result<Option<StoredDetail>> {
+    read_with_fields(input, projection, metadata, pages, None)
+}
+
+pub(super) fn read_with_fields<'a>(
+    input: impl Read,
+    projection: Projection,
+    metadata: &HashMap<String, Value>,
+    pages: Option<&'a mut CoveragePages<'_>>,
+    deferred: Option<&'a mut Deferred>,
+) -> Result<Option<StoredDetail>> {
     let mut scan = Scan::new(projection, metadata.len(), pages);
-    let mut parser = serde_json::Deserializer::from_reader(input);
+    scan.deferred = deferred;
+    let mut parser = serde_json::Deserializer::from_reader(crate::resource::json::input(input));
     let result = Seed {
         scan: &mut scan,
         part: Part::Report,
@@ -368,7 +440,7 @@ pub(super) fn read(
             raw["ruleCoverage"] = scan.coverage.finish();
         }
         if !summary::refresh_legacy(&mut raw) {
-            raw["reportSummary"] = scan.summary.finish(&raw, |index| scan.counts[index]);
+            raw["reportSummary"] = scan.summary.try_finish(&raw, |index| scan.counts[index])?;
         }
     }
     let categories = raw["categoryResults"]
@@ -385,6 +457,7 @@ pub(super) fn read(
 }
 
 struct Scan<'a, 'db> {
+    deferred: Option<&'a mut Deferred>,
     projection: Projection,
     fallback: bool,
     rules: Vec<Rules>,
@@ -403,6 +476,7 @@ impl<'a, 'db> Scan<'a, 'db> {
         Self {
             projection,
             fallback: false,
+            deferred: None,
             rules: Vec::new(),
             counts: Vec::new(),
             coverage: summary::RuleCoverage::new(catalog_size, None),
@@ -452,7 +526,19 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
 
     fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Value, M::Error> {
         let mut fields = Map::new();
+        let mut header = crate::resource::json::Record::default();
         while let Some(key) = map.next_key::<String>()? {
+            if let Some(deferred) = self.scan.deferred.as_deref_mut() {
+                if matches!(
+                    (self.part, key.as_str()),
+                    (Part::Report, "gate")
+                        | (Part::Extras, "linkScores" | "custom")
+                        | (Part::Coverage, "pages")
+                ) {
+                    fields.insert(key, download::defer_field(deferred, &mut map)?);
+                    continue;
+                }
+            }
             let part = match (self.part, key.as_str()) {
                 (Part::Report, "categoryResults") => Some(Part::Categories),
                 (Part::Category, "results") => Some(Part::Rows),
@@ -460,7 +546,10 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                     Some(Part::Extras)
                 }
                 (Part::Extras, "crawlIndex") => Some(Part::CrawlIndex),
-                (Part::Report, "coverage") if self.scan.projection == Projection::Comparison => {
+                (Part::Report, "coverage")
+                    if self.scan.projection == Projection::Comparison
+                        || self.scan.deferred.is_some() =>
+                {
                     Some(Part::Coverage)
                 }
                 (Part::Coverage, "pages") if self.scan.pages.is_some() => Some(Part::CoveredPages),
@@ -485,7 +574,9 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 );
             } else if match self.part {
                 Part::CrawlIndex => matches!(key.as_str(), "scope" | "coverage"),
-                Part::Coverage => key == "measured",
+                Part::Coverage => {
+                    self.scan.projection == Projection::Dashboard || key == "measured"
+                }
                 Part::CoveredPages => false,
                 Part::Report if self.scan.projection == Projection::Comparison => {
                     matches!(
@@ -499,7 +590,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 }
                 _ => true,
             } {
-                fields.insert(key, map.next_value()?);
+                fields.insert(key, map.next_value_seed(&mut header)?);
             } else {
                 map.next_value::<DiscardJson>()?;
             }
@@ -531,7 +622,19 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 let index = self.scan.rules.len();
                 let mut rules = Rules::default();
                 let mut count = 0;
-                while let Some(row) = input.next_element::<Value>()? {
+                let mut record = crate::resource::json::Record::default();
+                while let Some(row) = if self.scan.deferred.is_some()
+                    || self.scan.projection == Projection::Comparison
+                {
+                    download::read_row(
+                        &mut input,
+                        false,
+                        self.scan.deferred.as_deref_mut(),
+                        &mut record,
+                    )?
+                } else {
+                    record.next(&mut input)?
+                } {
                     let id = row["ruleId"]
                         .as_str()
                         .ok_or_else(|| S::Error::custom("Stored rule ID is missing"))?;
@@ -550,7 +653,8 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
             Part::CoveredPages => {
                 let pages = self.scan.pages.as_mut().expect("comparison coverage sets");
                 pages.reset(true).map_err(S::Error::custom)?;
-                while let Some(url) = input.next_element::<Value>()? {
+                let mut record = crate::resource::json::Record::default();
+                while let Some(url) = record.next(&mut input)? {
                     pages.push(url.as_str()).map_err(S::Error::custom)?;
                 }
                 Ok(Value::Null)

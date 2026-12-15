@@ -22,7 +22,7 @@ pub(super) fn write(result: &Value, out: &mut impl Write) -> Result<()> {
             }
         }
     }
-    write_document(result, overview, &mut Memory { result, briefs }, out)
+    write_document(result, overview, &mut Memory { result, briefs }, out, None)
 }
 
 pub(crate) mod archive;
@@ -33,6 +33,9 @@ struct Memory<'a> {
 }
 
 trait Source {
+    fn archived_extras(&self) -> Option<&super::download::ArchivedExtras> {
+        None
+    }
     fn write_rows(&mut self, category: usize, focus: bool, out: &mut impl Write) -> Result<()>;
     fn write_brief(&mut self, rule: &str, url: &str, out: &mut impl Write) -> Result<()>;
 }
@@ -42,7 +45,7 @@ impl Source for Memory<'_> {
         let rows = array(&self.result["categoryResults"][category], "results");
         for rank in 0..4 {
             for row in rows.iter().filter(|row| row_rank(row) == rank) {
-                write_row(row, focus, out)?;
+                write_row(row, focus, out, None, None)?;
             }
         }
         Ok(())
@@ -151,6 +154,7 @@ fn write_document(
     overview: Overview,
     source: &mut impl Source,
     out: &mut impl Write,
+    staged: Option<&crate::engine::SpooledAudit>,
 ) -> Result<()> {
     use base64::Engine as _;
     let url = s(result, "url");
@@ -244,10 +248,19 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
         .collect::<Vec<_>>();
     out.write_all(b"</header><main>")?;
     let crawl = &result["extras"]["crawlIndex"];
-    if let Some(pages) = crawl["rows"].as_array() {
+    let index = staged.and_then(|report| report.inventory.as_ref());
+    let archived = source.archived_extras();
+    let count = if let Some(index) = index {
+        Some(index.page_count()?)
+    } else {
+        archived
+            .and_then(|input| input.count())
+            .or_else(|| crawl["rows"].as_array().map(Vec::len))
+    };
+    if let Some(count) = count {
         write!(out, "<section><details><summary>Crawl Explorer · {} URLs</summary><p>{} pages checked</p><div class=\"crawl-table\" tabindex=\"0\" role=\"region\" aria-label=\"Crawl URLs\"><table><thead><tr><th>URL</th><th>HTTP</th><th>Final URL</th><th>Final HTTP</th><th>Canonical</th><th>Indexability</th><th>Discovery</th><th>Depth</th><th>Inlinks</th><th>Orphan candidate</th></tr></thead><tbody>",
-            pages.len(), n(&crawl["coverage"], "measured"))?;
-        for page in pages {
+            count, n(&crawl["coverage"], "measured"))?;
+        let mut write_page = |page: &Value| -> Result<()> {
             out.write_all(b"<tr>")?;
             for key in [
                 "url",
@@ -274,6 +287,16 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
                 write!(out, "<td>{}</td>", xml(&cell))?;
             }
             out.write_all(b"</tr>")?;
+            Ok(())
+        };
+        if let Some(index) = index {
+            index.visit("rows", |_, data| write_page(&serde_json::from_str(data)?))?;
+        } else if let Some(input) = archived {
+            input.visit(write_page)?;
+        } else {
+            for page in array(crawl, "rows") {
+                write_page(page)?;
+            }
         }
         out.write_all(b"</tbody></table></div></details></section>")?;
     }
@@ -336,7 +359,13 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
                 out,
                 "<section><details><summary>{title}</summary><pre tabindex=\"0\" aria-label=\"{title}\">",
             )?;
-            serde_json::to_writer_pretty(Escaped(out), value)?;
+            if let Some(report) = staged.filter(|_| field == "extras") {
+                serde_json::to_writer_pretty(Escaped(out), &super::spooled::Extras(report, value))?;
+            } else if let Some(input) = source.archived_extras().filter(|_| field == "extras") {
+                input.write(Escaped(out))?;
+            } else {
+                serde_json::to_writer_pretty(Escaped(out), value)?;
+            }
             out.write_all(b"</pre></details></section>")?;
         }
     }
@@ -349,7 +378,13 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
     Ok(())
 }
 
-fn write_row(row: &Value, focus: bool, out: &mut impl Write) -> Result<()> {
+fn write_row(
+    row: &Value,
+    focus: bool,
+    out: &mut impl Write,
+    peers: Option<&crate::peers::Peers>,
+    technical: Option<&mut super::Deferred>,
+) -> Result<()> {
     let id = s(row, "ruleId");
     let name = row["ruleName"]
         .as_str()
@@ -370,12 +405,18 @@ fn write_row(row: &Value, focus: bool, out: &mut impl Write) -> Result<()> {
         _ => ("unmeasured", "Not measured"),
     };
     write!(out,
-        "<li data-rule-id=\"{}\" data-page-url=\"{}\"><details><summary><strong class=\"tag {class}\">{label}</strong> {}</summary><p>{}</p>",
+        "<li data-rule-id=\"{}\" data-page-url=\"{}\"><details><summary><strong class=\"tag {class}\">{label}</strong> {}</summary><p>",
         xml(id),
         xml(s(&row["details"], "pageUrl")),
         xml(name),
-        xml(s(row, "message"))
     )?;
+    if let Some((peers, list)) = peers.zip(crate::peers::evidence::message(&row["details"])) {
+        crate::peers::evidence::Message(list, crate::peers::Lists::Live(peers))
+            .write(|piece| Ok(out.write_all(xml(piece).as_bytes())?))?;
+    } else {
+        out.write_all(xml(s(row, "message")).as_bytes())?;
+    }
+    out.write_all(b"</p>")?;
     if matches!(s(row, "scoringRole"), "measured" | "diagnostic") {
         if let Some(role) = role_label(row) {
             write!(out, "<p>{role}</p>")?;
@@ -406,7 +447,16 @@ fn write_row(row: &Value, focus: bool, out: &mut impl Write) -> Result<()> {
             out.write_all(b"</ul></details>")?;
         }
         out.write_all(b"<details><summary>Technical evidence</summary><pre tabindex=\"0\" aria-label=\"Technical evidence\">")?;
-        serde_json::to_writer_pretty(Escaped(out), details)?;
+        if let Some(file) = technical {
+            file.copy(&row["_htmlRange"], &mut Escaped(out))?;
+        } else if let Some(index) = peers.filter(|_| details.is_object()) {
+            serde_json::to_writer_pretty(
+                Escaped(out),
+                &crate::peers::Details(details, crate::peers::Lists::Live(index)),
+            )?;
+        } else {
+            serde_json::to_writer_pretty(Escaped(out), details)?;
+        }
         out.write_all(b"</pre></details>")?;
     }
     out.write_all(b"</details></li>")?;

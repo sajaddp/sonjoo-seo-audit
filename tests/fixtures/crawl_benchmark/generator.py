@@ -8,13 +8,14 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
 import re
+import sys
 import threading
 import time
 from urllib.parse import urlsplit
 
 
-MAX_PAGES = 10_000
-TIERS = (100, 1000, MAX_PAGES)
+DEFAULT_SCALE_PAGES = 10_000
+TIERS = (100, 1000, DEFAULT_SCALE_PAGES)
 PROFILES = ("baseline", "scale", "rendered", "recovery")
 DEFINITIONS = Path(__file__).with_name("scenarios.json")
 ASSETS = {"/assets/site.css": ("text/css", b"main { max-width: 70ch; }"),
@@ -22,12 +23,12 @@ ASSETS = {"/assets/site.css": ("text/css", b"main { max-width: 70ch; }"),
           "/assets/logo.svg": ("image/svg+xml", b'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0h10v10H0z"/></svg>')}
 MIXED_EXCLUDED = ("/private", "/filtered", "/orphan", "/sitemap-only")
 SECTIONS = ("category", "listing", "article", "product")
-NODE = re.compile(r"/(?:category|listing|article|product)/(\d{5})\Z")
+NODE = re.compile(r"/(?:category|listing|article|product)/([0-9]{5,})\Z")
 
 
 def check_count(value):
-    if type(value) is not int or not 1 <= value <= MAX_PAGES:
-        raise ValueError(f"page-record budget must be in 1..={MAX_PAGES}")
+    if type(value) is not int or not 1 <= value <= sys.maxsize:
+        raise ValueError("page-record budget must be positive and fit a Python collection size")
     return value
 
 
@@ -36,8 +37,8 @@ def definitions():
     if set(data["profiles"]) != set(PROFILES) or set(data["tiers"]) != set(map(str, TIERS)):
         raise ValueError("unexpected benchmark profiles or tiers")
     for profile, cases in data["profiles"].items():
-        allowed = {"baseline": (100, 1000), "scale": (MAX_PAGES,),
-                   "rendered": (100, 1000), "recovery": (MAX_PAGES,)}[profile]
+        allowed = {"baseline": (100, 1000), "scale": (DEFAULT_SCALE_PAGES,),
+                   "rendered": (100, 1000), "recovery": (DEFAULT_SCALE_PAGES,)}[profile]
         if not cases:
             raise ValueError(f"empty benchmark profile {profile}")
         for size, name, mode, policy, concurrency in cases:
@@ -151,7 +152,7 @@ class Site:
 
     def index(self, path):
         match = NODE.fullmatch(path)
-        if not match:
+        if not match or len(match[1]) > len(str(sys.maxsize)):
             return 0 if path == "/" else None
         index = int(match[1])
         return index if 0 < index < self.size and node(index) == path else None

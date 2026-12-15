@@ -83,12 +83,26 @@ try {
   const singlePage = new URLSearchParams({ url: fixture('/healthy?remove-title=1'), crawl: 'false', timeout: '' });
   await open('/run?' + singlePage, 'New audit');
   assert(await main.getByRole('radio', { name: 'Single page', exact: true }).isChecked());
+  await main.getByText('Advanced settings', { exact: true }).click();
+  const memoryMode = main.locator('#audit-memory-mode');
+  const memory = main.locator('#audit-memory');
+  assert.equal(await memoryMode.inputValue(), 'auto');
+  assert(!await memory.isVisible());
+  await memoryMode.selectOption('custom');
+  for (const belowMinimum of ['2.49', '2.4999999999999999']) {
+    await memory.fill(belowMinimum);
+    await main.getByRole('button', { name: 'Run audit', exact: true }).click();
+    assert.equal(await memory.getAttribute('aria-invalid'), 'true');
+  }
+  await memory.fill('2.5');
   const firstOptions = await submit();
+  assert.equal(firstOptions.memoryGiB, 2.5);
   assert.equal(firstOptions.timeout, 30000);
   assert.equal(firstOptions.crawl, false);
   assert.equal(firstOptions.categories, undefined);
   const first = await report();
   const evidence = await api('/api' + first);
+  assert.equal(evidence.audit.run.effectiveConfig.crawler.memory_budget_bytes, 2684354560);
   assert(evidence.result.categoryResults.some(({ categoryId }) => categoryId === 'core'));
   await page.goto(`${base}${first}#finding-core-title-present`);
   await page.waitForFunction(() => document.activeElement.textContent.toLowerCase().includes('title'));

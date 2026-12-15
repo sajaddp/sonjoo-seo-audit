@@ -615,6 +615,111 @@ fn global_limit_bounds_actual_requests_across_distinct_host_authorities() {
     assert_eq!(peak.load(Ordering::SeqCst), 2);
 }
 #[test]
+fn reduced_memory_budget_limits_workers_without_dropping_pages() {
+    let active = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+    let site = Server::new({
+        let active = active.clone();
+        let peak = peak.clone();
+        move |request| {
+            if request.path == "/" {
+                let links = (1..=24)
+                    .map(|n| format!("<a href=\"/{n}\">{n}</a>"))
+                    .collect::<String>();
+                return Response::new(200, links);
+            }
+            let count = active.fetch_add(1, Ordering::SeqCst) + 1;
+            peak.fetch_max(count, Ordering::SeqCst);
+            std::thread::sleep(Duration::from_millis(30));
+            active.fetch_sub(1, Ordering::SeqCst);
+            Response::new(200, "<title>Collected</title>")
+        }
+    });
+    let options = CrawlOptions {
+        max_pages: 25,
+        memory_budget_bytes: 512 * 1024 * 1024,
+        concurrency: 20,
+        respect_robots: false,
+        ..Default::default()
+    };
+    let result = crawler::crawl(
+        &site.url("/"),
+        &options,
+        fetcher(&site).with_options(TransportOptions {
+            concurrency: 20,
+            per_host_concurrency: 20,
+            ..Default::default()
+        }),
+        Arc::new(AtomicBool::new(false)),
+        |_| {},
+    )
+    .unwrap();
+    assert_eq!(result.records.len(), options.max_pages);
+    assert!(result.errors.is_empty());
+    for n in 1..=24 {
+        assert_eq!(site.count(&format!("/{n}")), 1);
+    }
+    assert!((1..=6).contains(&peak.load(Ordering::SeqCst)));
+}
+
+#[test]
+fn failed_audit_transaction_does_not_publish_a_report() {
+    let site = Server::new(|request| match request.path.as_str() {
+        "/" => Response::new(200, "<title>Audit fixture</title><p>Observed content.</p>")
+            .header("Content-Type", "text/html"),
+        _ => Response::new(404, ""),
+    });
+    let directory = tempfile::tempdir().unwrap();
+    let db = directory.path().join("audits.db");
+    sonjoo::storage::Store::at(db.clone()).unwrap();
+    let connection = rusqlite::Connection::open(db).unwrap();
+    connection
+        .execute_batch(
+            "CREATE TRIGGER reject_finding
+             BEFORE INSERT ON audit_results
+             BEGIN SELECT RAISE(ABORT, 'fixture write failure'); END;",
+        )
+        .unwrap();
+    let report = directory.path().join("audit.json.gz");
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_sonjoo"))
+        .current_dir(directory.path())
+        .env("SONJOO_HOME", directory.path())
+        .args([
+            "audit",
+            &site.url("/"),
+            "--crawl",
+            "--max-pages",
+            "1",
+            "--categories",
+            "core",
+            "--no-render",
+            "--format",
+            "json.gz",
+            "--save",
+            "--output",
+        ])
+        .arg(&report)
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.status.success(), "{stderr}");
+    assert!(stderr.contains("fixture write failure"), "{stderr}");
+    assert!(!report.exists());
+    for sql in [
+        "SELECT count(*) FROM audits",
+        "SELECT count(*) FROM audit_results",
+        "SELECT count(*) FROM native_audit_payloads",
+    ] {
+        assert_eq!(
+            connection
+                .query_row(sql, [], |row| row.get::<_, u64>(0))
+                .unwrap(),
+            0
+        );
+    }
+}
+
+#[test]
 fn long_paused_host_does_not_hold_global_slot_and_cancel_is_responsive() {
     let busy = Server::new(|_| Response::new(429, "").header("Retry-After", "60"));
     let okay = Server::new(|_| Response::new(200, "OK"));
@@ -2304,4 +2409,257 @@ fn interrupted_large_crawl_resumes_without_refetching_completed_pages() {
     assert_eq!(saved.file_stem().unwrap().to_str().unwrap(), id);
     drop(journal);
     let _ = std::fs::remove_dir_all(directory);
+}
+
+#[test]
+fn journal_resume_preserves_retry_priority_and_does_not_restart_the_allowance() {
+    use sonjoo::{config, crawl_store::CrawlJournal, engine};
+
+    let site = Server::new(|request| match request.path.as_str() {
+        "/" => Response::html("<a href='/busy'>Busy</a><a href='/later'>Later</a>"),
+        "/busy" => Response::new(429, "").header("Retry-After", "0"),
+        "/later" => Response::html("Later"),
+        _ => Response::new(404, ""),
+    });
+    let mut settings = config::default_config();
+    settings["crawler"]["delay_ms"] = 0.into();
+    settings["crawler"]["per_host_delay_ms"] = 0.into();
+    let options = engine::AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        max_pages: 2,
+        concurrency: 1,
+        discover_sitemaps: Some(false),
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let mut journal = CrawlJournal::create(Some(dir.path()), &options, &settings).unwrap();
+    let id = journal.id().to_owned();
+    for attempt in 1..=crawler::MAX_RATE_LIMIT_RETRIES {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let result = engine::collect_journal_snapshot(
+            &options,
+            &settings,
+            cancel.clone(),
+            &journal,
+            |event| {
+                if event["crawlEvent"]["event"] == "waiting" {
+                    cancel.store(true, Ordering::Release);
+                }
+            },
+        );
+        assert!(matches!(result, Err(error) if error.to_string().contains("cancel")));
+        assert_eq!(site.count("/busy"), attempt);
+        drop(journal);
+        journal = CrawlJournal::resume(Some(dir.path()), &id).unwrap();
+    }
+    let run =
+        engine::collect_journal_snapshot(&options, &settings, Arc::default(), &journal, |_| {})
+            .unwrap();
+    assert_eq!(run.collected.failures, 1);
+    let limited = &run.collected.crawl_report["rateLimitedHosts"];
+    assert_eq!(limited[0]["pages"], 1);
+    assert_eq!(limited[0]["lastRetryAfterS"], 0);
+    drop(journal);
+    let journal = CrawlJournal::resume(Some(dir.path()), &id).unwrap();
+    let replay =
+        engine::collect_journal_snapshot(&options, &settings, Arc::default(), &journal, |_| {})
+            .unwrap();
+    assert_eq!(&replay.collected.crawl_report["rateLimitedHosts"], limited);
+    assert_eq!(site.count("/"), 2); // Initial redirect pin and one committed fetch.
+    assert_eq!(site.count("/busy"), 4);
+    assert_eq!(site.count("/later"), 0);
+}
+
+#[test]
+fn streamed_journal_projects_ordered_sources_depth_and_pending_pages_on_resume() {
+    use sonjoo::{config, crawl_store, engine};
+    let site = Server::new(|request| match request.path.as_str() {
+        "/" => Response::html("<a href='/child'>Child</a>"),
+        "/child" => Response::html("<link rel='canonical' href='/'><a href='/leaf'>Leaf</a>"),
+        _ => Response::new(404, ""),
+    });
+    let config = config::default_config();
+    let options = engine::AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        max_pages: 2,
+        concurrency: 1,
+        discover_sitemaps: Some(false),
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let journal = crawl_store::CrawlJournal::create(Some(dir.path()), &options, &config).unwrap();
+    let id = journal.id().to_owned();
+    for journal in [journal].into_iter().chain(std::iter::once_with(|| {
+        crawl_store::CrawlJournal::resume(Some(dir.path()), &id).unwrap()
+    })) {
+        let run =
+            engine::collect_journal_snapshot(&options, &config, Arc::default(), &journal, |_| {})
+                .unwrap();
+        let path = crawl_store::save_streamed_journal_snapshot(
+            &journal,
+            &options,
+            run,
+            &config,
+            Some(dir.path()),
+        )
+        .unwrap();
+        let value: serde_json::Value =
+            serde_json::from_reader(std::fs::File::open(path).unwrap()).unwrap();
+        assert_eq!(value["pages"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            value["pageRecords"][0]["discoverySources"],
+            serde_json::json!(["entry", "canonical"])
+        );
+        assert_eq!(
+            value["_discoverySources"][site.url("/")],
+            value["pageRecords"][0]["discoverySources"]
+        );
+        assert_eq!(value["_depthByUrl"][site.url("/leaf")], 2);
+        assert_eq!(value["pageRecords"][1]["depth"], 1);
+        assert_eq!(value["_frontier"], serde_json::json!([site.url("/leaf")]));
+    }
+    assert_eq!(site.count("/child"), 1);
+}
+
+#[test]
+fn raw_snapshot_keeps_retry_state_when_a_deadline_interrupts_backoff() {
+    let site = Server::new(|r| match r.path.as_str() {
+        "/" => Response::html("<a href='/busy'>Busy</a><a href='/later'>Later</a>"),
+        "/busy" => Response::new(503, "").header("Retry-After", "1"),
+        _ => Response::new(404, ""),
+    });
+    let opts = CrawlOptions {
+        max_pages: 2,
+        concurrency: 1,
+        respect_robots: false,
+        max_retry_after_ms: 1000,
+        backoff_base_ms: 1,
+        deadline: Some(Instant::now() + Duration::from_millis(350)),
+        ..crawl_options()
+    };
+    let first = crawl(&site, opts.clone());
+    assert_eq!(first.snapshot["_retries"][0]["attempts"], 1);
+    assert_eq!(site.count("/busy"), 1);
+    let resumed = crawl(
+        &site,
+        CrawlOptions {
+            deadline: None,
+            resume: Some(first.snapshot),
+            ..opts
+        },
+    );
+    assert_eq!(resumed.errors.len(), 1);
+    assert_eq!(site.count("/busy"), 4);
+    assert_eq!(site.count("/later"), 0);
+    assert!(resumed.snapshot.get("_retries").is_none());
+}
+
+#[test]
+fn list_snapshot_recovers_only_seeds_and_keeps_origin_policy() {
+    use sonjoo::{config, crawl_store, engine};
+    let a = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        "/" => Response::html("<a href='/unexpected'>child</a>"),
+        _ => Response::new(404, ""),
+    });
+    let b = Server::new(|r| match r.path.as_str() {
+        "/other" => Response::html("<title>Other</title>"),
+        _ => Response::new(404, ""),
+    });
+    let config = config::default_config();
+    let options = engine::AuditOptions {
+        url: a.url("/"),
+        crawl: true,
+        seed_urls: vec![a.url("/"), b.url("/other")],
+        max_pages: 2,
+        concurrency: 1,
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let journal = crawl_store::CrawlJournal::create(Some(dir.path()), &options, &config).unwrap();
+    let id = journal.id().to_owned();
+    for journal in [journal].into_iter().chain(std::iter::once_with(|| {
+        crawl_store::CrawlJournal::resume(Some(dir.path()), &id).unwrap()
+    })) {
+        let run =
+            engine::collect_journal_snapshot(&options, &config, Arc::default(), &journal, |_| {})
+                .unwrap();
+        let path = crawl_store::save_streamed_journal_snapshot(
+            &journal,
+            &options,
+            run,
+            &config,
+            Some(dir.path()),
+        )
+        .unwrap();
+        let value: serde_json::Value =
+            serde_json::from_reader(std::fs::File::open(path).unwrap()).unwrap();
+        let pages = value["pages"].as_array().unwrap();
+        assert_eq!(pages.len(), 2);
+        for (url, status) in [(a.url("/"), 200), (b.url("/other"), 404)] {
+            let page = pages.iter().find(|p| p["url"] == url).unwrap();
+            assert_eq!(page["robotsTxtStatus"], status);
+            assert_eq!(
+                value["_discoverySources"][url],
+                serde_json::json!(["import"])
+            );
+        }
+        assert!(value["_discoverySources"][a.url("/unexpected")].is_null());
+    }
+    assert_eq!(a.count("/"), 1);
+    assert_eq!(b.count("/other"), 1);
+}
+
+#[test]
+fn list_policy_eviction_keeps_origin_decisions_and_spooled_evidence() {
+    use sonjoo::{config, engine};
+    let allowed = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        _ => Response::html("<title>Allowed</title>"),
+    });
+    let restricted = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /private"),
+        _ => Response::html("<title>Restricted</title>"),
+    });
+    let missing = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(404, "Not found"),
+        _ => Response::html("<title>Third site</title>"),
+    });
+    let seeds = vec![
+        allowed.url("/"),
+        restricted.url("/public"),
+        missing.url("/"),
+        restricted.url("/private"),
+    ];
+    let opts = engine::AuditOptions {
+        url: seeds[0].clone(),
+        crawl: true,
+        max_pages: seeds.len(),
+        seed_urls: seeds,
+        concurrency: 1,
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let mut config = config::default_config();
+    config["crawler"]["memory_budget_bytes"] = (512 * 1024 * 1024).into();
+    config["crawler"]["delay_ms"] = 0.into();
+    config["crawler"]["per_host_delay_ms"] = 0.into();
+    let captured = engine::collect_spooled_audit(&opts, &config, Arc::default(), |_| {}).unwrap();
+    assert_eq!(restricted.count("/private"), 0);
+    assert_eq!(restricted.count("/robots.txt"), 1);
+    assert_eq!(captured.page_count(), 3);
+    let public = captured.page_at(1).unwrap();
+    assert_eq!(public.url.as_str(), restricted.url("/public"));
+    assert_eq!(
+        public.robots_txt.as_deref(),
+        Some("User-agent: *\nDisallow: /private")
+    );
+    let third = captured.page_at(2).unwrap();
+    assert!(third.robots_txt.is_none());
+    assert_eq!(third.url.as_str(), missing.url("/"));
 }

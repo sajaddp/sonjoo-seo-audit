@@ -178,11 +178,72 @@ impl<R: Read> Read for FrameReader<R> {
     }
 }
 
+/// One JSON string per line. This preserves duplicates, order and embedded newlines.
+pub(crate) struct Covered {
+    file: Arc<Mutex<File>>,
+    count: usize,
+}
+impl Covered {
+    pub(super) fn write(
+        fill: impl FnOnce(&mut dyn FnMut(&str) -> Result<()>) -> Result<()>,
+    ) -> Result<Self> {
+        let mut out = BufWriter::new(tempfile::tempfile()?);
+        let mut count = 0usize;
+        fill(&mut |url| {
+            serde_json::to_writer(&mut out, url)?;
+            out.write_all(b"\n")?;
+            count = count.checked_add(1).context("Coverage count overflow")?;
+            Ok(())
+        })?;
+        Ok(Self {
+            file: Arc::new(Mutex::new(out.into_inner().map_err(|e| e.into_error())?)),
+            count,
+        })
+    }
+    pub(crate) fn visit(&self, mut visit: impl FnMut(&str) -> Result<()>) -> Result<()> {
+        let mut rows = BufReader::new(SpoolFileReader {
+            file: Arc::clone(&self.file),
+            position: 0,
+        });
+        let mut line = String::new();
+        for _ in 0..self.count {
+            line.clear();
+            rows.read_line(&mut line)?;
+            visit(&serde_json::from_str::<String>(&line)?)?;
+        }
+        anyhow::ensure!(rows.fill_buf()?.is_empty(), "Unexpected coverage record");
+        Ok(())
+    }
+}
+impl serde::Serialize for Covered {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{Error as _, SerializeSeq};
+        let mut seq = serializer.serialize_seq(Some(self.count))?;
+        self.visit(|url| {
+            seq.serialize_element(url)
+                .map_err(|e| anyhow!(e.to_string()))
+        })
+        .map_err(S::Error::custom)?;
+        seq.end()
+    }
+}
+
 /// Audit metadata and per-category results kept in private temporary files.
 pub struct SpooledAudit {
+    pub(super) checkpoint: Option<Mutex<Option<crate::crawl_store::CrawlJournal>>>,
+    pub(crate) lists: Box<super::sections::Lists>,
+    pub(crate) staged_gate: bool,
+    pub(crate) peers: Option<Arc<crate::peers::Peers>>,
+    pub(crate) budget: crate::resource::MemoryBudget,
+    pub(crate) covered: Option<Box<Covered>>,
+    pub(crate) inventory: Option<Box<crate::explorer::staged::Staged>>,
+    pub(crate) scores: Option<Box<crate::site::LinkScores>>,
+    /// Metadata only. Use the streaming report writer for findings, crawl
+    /// inventory, covered URLs, gate lists, custom extractions and Link Score values.
     pub header: Value,
     pub report_summary: Value,
     categories: Vec<SpooledCategory>,
+    _metadata: Box<crate::resource::OwnedDocument>,
     gate: GateFindings,
 }
 
@@ -193,13 +254,59 @@ struct SpooledCategory {
 }
 
 impl SpooledAudit {
+    pub(crate) fn checkpoint_token(&self) -> Result<Option<[u8; 16]>> {
+        let Some(work) = &self.checkpoint else {
+            return Ok(None);
+        };
+        let job = work
+            .lock()
+            .map_err(|_| anyhow!("Audit checkpoint lock failed"))?;
+        Ok(Some(
+            job.as_ref().context("Audit already published")?.token()?,
+        ))
+    }
+
+    pub(crate) fn published(&self) -> Result<()> {
+        if let Some(work) = &self.checkpoint {
+            if let Some(job) = work
+                .lock()
+                .map_err(|_| anyhow!("Audit checkpoint lock failed"))?
+                .take()
+            {
+                job.discard_work()
+                    .context("Report saved but audit checkpoint cleanup failed")?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn visit_covered_pages(&self, mut visit: impl FnMut(&str) -> Result<()>) -> Result<()> {
+        if let Some(urls) = &self.covered {
+            return urls.visit(visit);
+        }
+        for url in self.header["coverage"]["pages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            visit(url)?;
+        }
+        Ok(())
+    }
+
     pub fn into_value(mut self) -> Result<Value> {
+        let mut admission = crate::resource::OwnedDocument::new(self.budget.clone());
+        crate::reports::write_spooled_audit_raw(&self, &mut admission)?;
         // Moving the header avoids a copy of the crawl inventory for consuming callers.
         let header = std::mem::take(&mut self.header);
         self.materialize(header)
     }
 
+    #[cfg(test)]
     pub(crate) fn to_value(&self) -> Result<Value> {
+        let mut admission = crate::resource::OwnedDocument::new(self.budget.clone());
+        crate::reports::write_spooled_audit_raw(self, &mut admission)?;
         self.materialize(self.header.clone())
     }
 
@@ -208,7 +315,47 @@ impl SpooledAudit {
             let rows = self.rows(index)?.collect::<Result<Vec<_>>>()?;
             header["categoryResults"][index]["results"] = Value::Array(rows);
         }
+        if let Some(urls) = &self.covered {
+            header["coverage"]["pages"] = serde_json::to_value(urls)?;
+        }
+        if let Some(index) = &self.inventory {
+            header["extras"]["crawlIndex"] = serde_json::to_value(index)?;
+        }
+        if let Some(scores) = &self.scores {
+            if header["extras"].get("linkScores").is_some() {
+                header["extras"]["linkScores"] = serde_json::to_value(scores)?;
+            }
+        }
+        if self.staged_gate {
+            header["gate"] =
+                serde_json::to_value(self.lists.section(&header["gate"], "failedCiRules"))?;
+        }
+        if header["extras"]["custom"].is_object() {
+            header["extras"]["custom"] = serde_json::to_value(
+                self.lists
+                    .section(&header["extras"]["custom"], "extractions"),
+            )?;
+        }
         Ok(header)
+    }
+
+    /// Materialize only the selected row of a paginated response. The lease
+    /// in the caller accumulates every page retained in this response.
+    pub(crate) fn admit_row(
+        &self,
+        row: &mut Value,
+        admission: &mut crate::resource::OwnedDocument,
+    ) -> Result<()> {
+        if let Some(peers) = &self.peers {
+            if crate::peers::has_list(&row["details"]) {
+                let finding = crate::peers::Finding(row, crate::peers::Lists::Live(peers));
+                serde_json::to_writer(admission, &finding)?;
+                *row = serde_json::to_value(&finding)?;
+                return Ok(());
+            }
+        }
+        serde_json::to_writer(admission, row)?;
+        Ok(())
     }
 
     pub fn rows(&self, category_index: usize) -> Result<SpooledRows> {
@@ -216,6 +363,12 @@ impl SpooledAudit {
             .categories
             .get(category_index)
             .ok_or_else(|| anyhow!("Audit category index is out of range"))?;
+        let size = category
+            .largest_row
+            .checked_mul(6)
+            .and_then(|v| v.checked_add(3 * BLOCK_BYTES))
+            .context("resource-exhausted: finding size overflow")?;
+        let lease = self.budget.acquire("finding reader", size)?;
         let reader = category
             .file
             .as_ref()
@@ -231,7 +384,13 @@ impl SpooledAudit {
         Ok(SpooledRows {
             reader,
             line: Vec::new(),
+            peers: self.peers.clone(),
+            budget: self.budget.clone(),
+            expanded: Vec::new(),
+            growth: None,
+            structural: 0,
             remaining: category.count,
+            _lease: lease,
             largest_row: category.largest_row,
         })
     }
@@ -246,8 +405,30 @@ impl SpooledAudit {
         fail_under: Option<f64>,
         min_coverage: Option<f64>,
     ) -> Value {
+        let gate = self.gate_metadata(config, fail_under, min_coverage);
+        serde_json::to_value(self.lists.section(&gate, "failedCiRules"))
+            .unwrap_or_else(|e| serde_json::json!({"exitCode":1,"reason":e.to_string()}))
+    }
+    fn gate_metadata(
+        &self,
+        config: &Value,
+        fail_under: Option<f64>,
+        min_coverage: Option<f64>,
+    ) -> Value {
         self.gate
-            .finish(&self.header, config, fail_under, min_coverage)
+            .finish(&self.header, config, fail_under, min_coverage, |rule| {
+                serde_json::json!(self.lists.count(&format!("gate:{rule}")))
+            })
+    }
+    /// Keep failing URLs on disk until serialization.
+    pub fn apply_gate(
+        &mut self,
+        config: &Value,
+        fail_under: Option<f64>,
+        min_coverage: Option<f64>,
+    ) {
+        self.header["gate"] = self.gate_metadata(config, fail_under, min_coverage);
+        self.staged_gate = true;
     }
 }
 
@@ -273,15 +454,60 @@ impl Read for SpoolFileReader {
 
 /// A forward reader over one category, in audit order.
 pub struct SpooledRows<R = SpoolFileReader> {
+    peers: Option<Arc<crate::peers::Peers>>,
+    budget: crate::resource::MemoryBudget,
+    expanded: Vec<u8>,
+    growth: Option<crate::resource::Reservation>,
+    structural: usize,
     reader: Option<FrameReader<BufReader<R>>>,
     line: Vec<u8>,
     remaining: usize,
     largest_row: usize,
+    _lease: crate::resource::Reservation,
 }
 
 impl<R: Read> SpooledRows<R> {
-    pub(crate) fn raw_row(&mut self) -> Result<Option<&[u8]>> {
+    pub(crate) fn compact_row(&mut self) -> Result<Option<&[u8]>> {
         self.read_row().map(|row| row.map(|line| &*line))
+    }
+
+    pub(crate) fn next_compact(&mut self) -> Result<Option<Value>> {
+        self.read_row()?.map(parse_row).transpose()
+    }
+    pub(crate) fn next_text(&mut self) -> Result<Option<Value>> {
+        let Some(mut row) = self.next_compact()? else {
+            return Ok(None);
+        };
+        if indexed(&self.line) {
+            self.peers
+                .as_deref()
+                .context("Missing finding index")?
+                // Even an array of empty strings covers the existing 100-unit text preview.
+                .preview_details(&mut row, 101)?;
+        }
+        Ok(Some(row))
+    }
+
+    pub(crate) fn raw_row(&mut self) -> Result<Option<&[u8]>> {
+        if self.read_row()?.is_none() {
+            return Ok(None);
+        }
+        if !indexed(&self.line) {
+            return Ok(Some(&self.line));
+        }
+        let peers = self.peers.as_deref().context("Missing finding index")?;
+        let row: Value = serde_json::from_slice(&self.line)?;
+        let finding = crate::peers::Finding(&row, crate::peers::Lists::Live(peers));
+        // Owned row consumers need an explicit admission before expansion.
+        // JSON export itself serializes straight from the index in one pass.
+        let mut counter = Counter::default();
+        serde_json::to_writer(&mut counter, &finding)?;
+        self.expanded = Vec::new();
+        self.growth = None;
+        self.growth = Some(self.budget.acquire("URL evidence", counter.cost.bytes)?);
+        self.expanded.try_reserve_exact(counter.len)?;
+        serde_json::to_writer(&mut self.expanded, &finding)?;
+        Ok(Some(&self.expanded))
     }
 
     fn read_row(&mut self) -> Result<Option<&mut [u8]>> {
@@ -318,7 +544,36 @@ impl<R: Read> SpooledRows<R> {
         }
         self.remaining -= 1;
         self.line.pop();
+        let structural = crate::resource::JsonCost::estimate(&self.line)?
+            .saturating_sub(self.largest_row.saturating_mul(6));
+        if structural > self.structural {
+            self._lease
+                .grow("finding structure", structural - self.structural)?;
+            self.structural = structural;
+        }
         Ok(Some(&mut self.line))
+    }
+}
+
+pub(crate) fn indexed(line: &[u8]) -> bool {
+    std::str::from_utf8(line).is_ok_and(|text| text.contains(r#""_sonjooList":"#))
+}
+#[derive(Default)]
+struct Counter {
+    len: usize,
+    cost: crate::resource::JsonCost,
+}
+impl Write for Counter {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.cost.add(data)?;
+        self.len = self
+            .len
+            .checked_add(data.len())
+            .ok_or_else(|| io::Error::other("URL evidence too large"))?;
+        Ok(data.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -326,7 +581,15 @@ impl<R: Read> Iterator for SpooledRows<R> {
     type Item = Result<Value>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.read_row().transpose().map(|line| parse_row(line?))
+        match self.raw_row() {
+            Ok(Some(_)) => Some(if indexed(&self.line) {
+                parse_row(&mut self.expanded)
+            } else {
+                parse_row(&mut self.line)
+            }),
+            Ok(None) => None,
+            Err(err) => Some(Err(err)),
+        }
     }
 }
 
@@ -416,22 +679,50 @@ struct CategoryWriter {
 }
 
 pub(super) struct DiskRows {
+    pub(super) lists: super::sections::Lists,
+    pub(super) peers: Option<Arc<crate::peers::Peers>>,
+    pub(super) budget: crate::resource::MemoryBudget,
+    pub(super) covered: Option<Box<Covered>>,
+    pub(super) inventory: Option<Box<crate::explorer::staged::Staged>>,
+    pub(super) scores: Option<crate::site::LinkScores>,
     indices: HashMap<&'static str, usize>,
     writers: Vec<CategoryWriter>,
     encoder: FrameEncoder,
     summary: ReportSummary,
     gate: GateFindings,
+    _buffers: crate::resource::Reservation,
 }
 
 impl DiskRows {
-    pub(super) fn new(config: &Value) -> Self {
-        Self {
+    #[cfg(test)]
+    pub(super) fn new(config: &Value) -> Result<Self> {
+        let budget =
+            crate::resource::MemoryBudget::new(false, crate::config::crawl_memory_budget(config)?)?;
+        Self::with_budget(config, budget)
+    }
+    pub(super) fn with_budget(
+        config: &Value,
+        budget: crate::resource::MemoryBudget,
+    ) -> Result<Self> {
+        // One compressor and one pending frame plus file buffer per category.
+        let buffers = budget.acquire(
+            "finding spool",
+            2 * BLOCK_BYTES + super::category_definitions().len() * (BLOCK_BYTES + 64 * 1024),
+        )?;
+        Ok(Self {
+            budget,
+            lists: Default::default(),
+            _buffers: buffers,
+            peers: None,
+            covered: None,
+            scores: None,
+            inventory: None,
             indices: HashMap::new(),
             writers: Vec::new(),
             encoder: FrameEncoder::default(),
             summary: ReportSummary::default(),
             gate: GateFindings::new(config),
-        }
+        })
     }
 
     pub(super) fn register(&mut self, id: &'static str) {
@@ -462,7 +753,11 @@ impl DiskRows {
         };
         crate::config::apply_rule_override(&mut row, overrides);
         self.summary.record(index, &row, url);
-        self.gate.record(&row);
+        self.summary.check()?;
+        if let Some((id, url)) = self.gate.record(&row) {
+            self.lists
+                .append(&format!("gate:{id}"), &serde_json::json!(url), true)?;
+        }
         let mut writer = FrameWriter {
             output: file,
             pending: &mut category.pending,
@@ -505,8 +800,19 @@ impl DiskRows {
             .collect::<Result<Vec<_>>>()?;
         let report_summary = self
             .summary
-            .finish(&header, |index| categories[index].count);
+            .try_finish(&header, |index| categories[index].count)?;
+        let mut metadata = crate::resource::OwnedDocument::new(self.budget.clone());
+        serde_json::to_writer(&mut metadata, &(&header, &report_summary))?;
         Ok(SpooledAudit {
+            checkpoint: None,
+            _metadata: Box::new(metadata),
+            lists: Box::new(self.lists),
+            staged_gate: false,
+            peers: self.peers,
+            budget: self.budget,
+            covered: self.covered,
+            scores: self.scores.map(Box::new),
+            inventory: self.inventory,
             header,
             report_summary,
             categories,
@@ -534,6 +840,28 @@ mod tests {
         writer.flush().unwrap();
         assert_eq!(writer.written, raw.len());
         output
+    }
+
+    #[test]
+    fn covered_page_readers_are_independent_and_detect_truncation() -> Result<()> {
+        let urls = [
+            "https://example.test/الف",
+            "https://example.test/الف",
+            "https://example.test/🦀",
+        ];
+        let covered = Covered::write(|emit| {
+            for url in urls {
+                emit(url)?;
+            }
+            Ok(())
+        })?;
+        covered.visit(|_| {
+            assert_eq!(serde_json::to_value(&covered)?, serde_json::json!(urls));
+            Ok(())
+        })?;
+        covered.file.lock().unwrap().set_len(1)?;
+        assert!(covered.visit(|_| Ok(())).is_err());
+        Ok(())
     }
 
     #[test]
@@ -600,7 +928,16 @@ mod tests {
         let open_rows = |largest_row| SpooledRows {
             reader: Some(FrameReader::new(BufReader::new(file.reopen().unwrap())).unwrap()),
             line: Vec::new(),
+            peers: None,
+            budget: crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC).unwrap(),
+            expanded: Vec::new(),
+            growth: None,
+            structural: 0,
             remaining: 2,
+            _lease: crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC)
+                .unwrap()
+                .acquire("reader", BLOCK_BYTES)
+                .unwrap(),
             largest_row,
         };
         let mut rows = open_rows(BLOCK_BYTES + 32);
@@ -617,7 +954,7 @@ mod tests {
     #[test]
     fn temporary_category_readers_have_independent_positions_and_lifetimes() {
         let config = Value::Null;
-        let mut spool = DiskRows::new(&config);
+        let mut spool = DiskRows::new(&config).unwrap();
         spool.register("core");
         let mut state = 0x8272_9c08_b837_a411_u64;
         let mut message = || {

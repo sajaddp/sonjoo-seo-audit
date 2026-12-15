@@ -22,7 +22,7 @@ Open Sonjoo's [reproducible sample crawl](docs/examples/README.md). In this four
 
 After making the change, run scoped validation. A successful recheck gives you evidence that the finding was resolved, rather than asking you to infer success from a higher score.
 
-That is the Sonjoo workflow: **discover, prioritize, repair, and verify.** Keep audit data local, inspect the evidence yourself, and work with the tools you already use. Read the [audit and validation methodology](docs/METHODOLOGY.md) to see how Sonjoo collects evidence and verifies its findings. Explore the [rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/), [scoring methodology](docs/SCORING.md), and [published benchmarks](docs/benchmark-results/current.md) for the details.
+That is the Sonjoo workflow: **discover, prioritize, repair, and verify.** Keep audit data local, inspect the evidence yourself, and work with the tools you already use. Read the [audit and validation methodology](docs/METHODOLOGY.md) to see how Sonjoo collects evidence and verifies its findings. Explore the [rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rules/), [scoring methodology](docs/SCORING.md), and [published benchmarks](docs/CRAWL_BENCHMARK.md#isolated-linux-measurements) for the details.
 
 ## Quick start
 
@@ -53,7 +53,7 @@ The [audit rule catalog](https://sajaddehshiri.ir/sonjoo-seo-audit/features/rule
 
 Sonjoo is designed for local website audits, including large crawls and detailed reports. Its Rust engine and SQLite storage support resource-conscious processing. Compressed JSON exports and bounded-memory reporting help keep large results manageable.
 
-See the [published benchmarks](docs/benchmark-results/current.md) and [reproduction guide](docs/CRAWL_BENCHMARK.md) for measured audit time, CPU usage, memory, storage, and correctness checks. Results depend on the tested executable, website, network, hardware, crawl scope, and browser settings.
+See the [published benchmarks](docs/CRAWL_BENCHMARK.md#isolated-linux-measurements) and [reproduction guide](docs/CRAWL_BENCHMARK.md#reproduce-the-workloads) for measured audit time, CPU usage, memory, storage, and correctness checks. Results depend on the tested executable, website, network, hardware, crawl scope, and browser settings.
 
 ## Dashboard
 
@@ -100,7 +100,7 @@ sonjoo audit https://example.com/ --crawl --max-pages 1000 --max-depth 10000 \
   --no-save --fail-under 0
 ```
 
-These website audit examples select the same rules under the default rule configuration, but the evidence and coverage can differ. The `--max-pages` audit flag supports up to 1,000 pages; for larger audits, omit that flag and configure `crawler.max_pages` in TOML (up to 10,000). Review **Rule coverage** before interpreting findings or comparing scores, especially when crawl limits or unavailable measurements leave part of the site unmeasured.
+These website audit examples select the same rules under the default rule configuration, but the evidence and coverage can differ. Set a positive page budget with `--max-pages` for one run or `crawler.max_pages` in TOML for the project. Allow disk space for captures, indexes and reports. Review **Rule coverage** before interpreting findings or comparing scores, especially when crawl limits or unavailable measurements leave part of the site unmeasured.
 
 For automation, configure score, coverage, and required-rule gates. The zero score threshold in the first-audit example lets you collect evidence without requiring a minimum score; configure appropriate thresholds for production CI.
 

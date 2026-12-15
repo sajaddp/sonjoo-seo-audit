@@ -23,7 +23,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, build_opener
 
-from generator import MAX_PAGES, PROFILES, Site, check_count, definitions, node
+from generator import PROFILES, Site, check_count, definitions, node
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -186,8 +186,19 @@ def fixture(site, log_dir):
                              lifetimeSeconds=time.monotonic() - started)
 
 
+def process_high_water(pid):
+    """Linux high-water mark for this executable alone, excluding reaped children."""
+    try:
+        for line in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if line.startswith("VmHWM:"):
+                return int(line.split()[1]) * 1024
+    except OSError:
+        pass
+    return 0
+
+
 def observed_process(args, work, budget, logfile, fixture_group=0, fixture_resources=None, env=None):
-    peak_rss = peak_disk = 0
+    peak_rss = peak_disk = process_hwm = 0
     reason = None
     usage = None
     started = time.monotonic()
@@ -198,6 +209,7 @@ def observed_process(args, work, budget, logfile, fixture_group=0, fixture_resou
             while True:
                 now = time.monotonic()
                 if now >= next_sample:
+                    process_hwm = max(process_hwm, process_high_water(process.pid))
                     rss = group_rss(process.pid, fixture_group)
                     peak_rss = max(peak_rss, rss[process.pid])
                     peak_disk = max(peak_disk, disk_bytes(work))
@@ -232,6 +244,7 @@ def observed_process(args, work, budget, logfile, fixture_group=0, fixture_resou
         reason = reason or "isolated workspace disk budget exceeded"
     cpu = (usage.ru_utime + usage.ru_stime) if usage else None
     return {"wallSeconds": wall, "peakRssBytes": peak_rss, "sampledTreePeakRssBytes": sampled_rss,
+            "sampledProcessHwmBytes": process_hwm or None,
             "leaderHighWaterRssBytes": leader_rss, "peakDiskBytes": peak_disk,
             "finalDiskBytes": disk_bytes(work), "cpuUserSeconds": usage.ru_utime if usage else None,
             "cpuSystemSeconds": usage.ru_stime if usage else None,
@@ -544,11 +557,11 @@ def summarize(runs):
             for key in sorted(common) if (values := [sample[key] for sample in samples])}
 
 
-def case_definition(values):
-    size, scenario, mode, policy, concurrency = values
-    check_count(size)
+def case_definition(values, pages=None):
+    tier, scenario, mode, policy, concurrency = values
+    size = check_count(tier if pages is None else pages)
     return {"id": f"{size}-{scenario}-{mode}-{policy}-{concurrency}", "pages": size, "scenario": scenario,
-            "mode": mode, "policy": policy, "concurrency": concurrency, "budget": DATA["tiers"][str(size)],
+            "mode": mode, "policy": policy, "concurrency": concurrency, "budget": DATA["tiers"][str(tier)],
             "effectivePerHostConcurrency": min(concurrency, 5) if policy == "local-throughput" else 2,
             "rules": "all-default" if mode in ("phases", "audit", "rendered") else "none"}
 
@@ -587,8 +600,11 @@ def publish(args, results):
 
 
 def smoke_guards(args):
-    require(check_count(MAX_PAGES) == MAX_PAGES, "upper boundary rejected")
-    for size in (0, MAX_PAGES + 1):
+    large = Site("healthy", 5_000_000)
+    for index in (10_001, 100_000, large.size - 1):
+        require(large.index(node(index)) == index, "large fixture URL did not round-trip")
+    require(large.index(node(large.size)) is None, "out-of-range fixture URL accepted")
+    for size in (0, -1):
         rejected = subprocess.run([sys.executable, "-B", str(HERE / "generator.py"), "serve", "healthy", str(size)],
                                   capture_output=True, timeout=5)
         require(rejected.returncode and not rejected.stdout and b"page-record budget" in rejected.stderr,
@@ -614,7 +630,11 @@ def execute(args):
     is_smoke = args.profile == "smoke"
     matrix = ([[100, scenario, "collection", "local-throughput", 3] for scenario in ("healthy", "mixed")]
               if is_smoke else DATA["profiles"][args.profile])
-    cases = [case_definition(values) for values in matrix]
+    pages = None
+    if args.profile == "scale" and "SONJOO_BENCH_SCALE_PAGES" in os.environ:
+        pages = check_count(int(os.environ["SONJOO_BENCH_SCALE_PAGES"]))
+        require(pages >= 8, "mixed scenarios require at least eight records")
+    cases = [case_definition(values, pages) for values in matrix]
     context = environment(args.build, args.profile)
     results = {"schemaVersion": 1, "fixtureVersion": DATA["version"], "seed": DATA["seed"], "profile": args.profile,
                "environment": context, "cases": []}

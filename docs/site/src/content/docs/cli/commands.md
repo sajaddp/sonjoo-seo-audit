@@ -15,7 +15,7 @@ sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --f
 
 | Option | Behavior |
 | --- | --- |
-| `--crawl`, `--max-pages N` | Follow internal links. The flag accepts 1–1,000 pages. With the flag omitted, `crawler.max_pages` can set up to 10,000 pages and defaults to 50. |
+| `--crawl`, `--max-pages N` | Follow internal links. Use a positive page budget. With the flag omitted, the audit uses `crawler.max_pages`, which defaults to 50. |
 | `--max-depth N` | Limit link following during a linked crawl. Accepts 0–10,000. The entry starts at depth 0. Omit the flag to use `crawler.max_depth`. |
 | `--discover-sitemaps`, `--no-discover-sitemaps` | Enable or disable discovery of additional XML sitemap URLs in the crawl origin. Enabled by default for `--crawl`. |
 | `--concurrency N`, `--timeout MS` | Set crawler concurrency (default 3, range 1–20) and request timeout (default 30,000 ms, flag range 1,000–120,000 ms). Without `--timeout`, the TOML setting `crawler.timeout_ms` can be as high as 300,000 ms. |
@@ -35,7 +35,7 @@ sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --f
 
 ## Crawl and analyze
 
-- `sonjoo crawl <url> [--max-pages N] [--max-depth N] [--output DIRECTORY]` fetches and stores snapshots for up to 10,000 pages. Use `--no-discover-sitemaps` or `--no-render` to opt out of those defaults. `--output` selects a directory, and the command prints a crawl ID.
+- `sonjoo crawl <url> [--max-pages N] [--max-depth N] [--output DIRECTORY]` fetches and stores snapshots up to the requested page budget. If you omit `--max-pages`, Sonjoo uses `crawler.max_pages` (default 50). Use `--no-discover-sitemaps` or `--no-render` to opt out of those defaults. `--output` selects a directory, and the command prints a crawl ID.
 - `sonjoo crawl --resume <crawl-id> [--max-pages N] [--output DIRECTORY]` continues fetching with the saved settings. The optional page limit can stay the same or increase.
 - `sonjoo analyze <crawl-id>` or `sonjoo analyze --latest` evaluates saved snapshots from the working directory. Use `--json` for machine output, `--save` or `--no-save` to override history, `--categories` and `--config` to select checks, and `--fail-under` to set the score gate. Use `--staging` to treat pages blocked by recorded robots or `noindex` directives as outside public search eligibility. See [snapshot limitations](../../guides/audit-and-crawl/#rerun-rules-on-the-latest-snapshot).
 

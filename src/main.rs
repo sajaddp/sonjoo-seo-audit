@@ -83,8 +83,8 @@ struct AuditArgs {
     /// Disable sitemap-driven URL discovery.
     #[arg(long, requires = "crawl", conflicts_with = "discover_sitemaps")]
     no_discover_sitemaps: bool,
-    #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
-    max_pages: Option<u16>,
+    #[arg(short='m',long,value_parser=clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+    max_pages: Option<usize>,
     /// Limit linked crawl scheduling depth (zero schedules only seeds).
     #[arg(long, requires="crawl", value_parser=clap::value_parser!(u16).range(0..=10000))]
     max_depth: Option<u16>,
@@ -167,8 +167,8 @@ enum Commands {
         /// Resume a saved crawl using its existing URL and settings.
         #[arg(long, value_name = "CRAWL_ID")]
         resume: Option<String>,
-        #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=10000))]
-        max_pages: Option<u16>,
+        #[arg(short='m',long,value_parser=clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+        max_pages: Option<usize>,
         /// Limit crawl scheduling depth (zero schedules only seeds).
         #[arg(long, conflicts_with="resume", value_parser=clap::value_parser!(u16).range(0..=10000))]
         max_depth: Option<u16>,
@@ -241,8 +241,8 @@ enum Commands {
         /// Audit HTTP responses without Chromium.
         #[arg(long, requires = "audit", conflicts_with_all = ["cwv", "mobile", "simulate_interaction"])]
         no_render: bool,
-        #[arg(short='m',long,value_parser=clap::value_parser!(u16).range(1..=1000))]
-        max_pages: Option<u16>,
+        #[arg(short='m',long,value_parser=clap::builder::RangedU64ValueParser::<usize>::new().range(1..))]
+        max_pages: Option<usize>,
         /// Limit linked crawl scheduling depth (zero schedules only seeds).
         #[arg(long, requires_all=["audit", "crawl"], value_parser=clap::value_parser!(u16).range(0..=10000))]
         max_depth: Option<u16>,
@@ -428,23 +428,6 @@ fn resolve_output_target(
     });
     (resolved, output)
 }
-fn emit(value: Value, format: &str, path: Option<PathBuf>, live: bool) -> Result<()> {
-    let text = if live {
-        reports::render_live_owned(value, format)?
-    } else {
-        reports::render_owned(value, format, false)?
-    };
-    if let Some(path) = path {
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(&path, text)?;
-        eprintln!("Report saved to: {}", path.display());
-    } else {
-        println!("{text}");
-    }
-    Ok(())
-}
 fn write_json_stdout(write_json: impl FnOnce(&mut dyn Write) -> Result<()>) -> Result<()> {
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     // Match println!'s treatment of stdout write failures, including a closed pipe.
@@ -462,17 +445,6 @@ fn write_json_stdout(write_json: impl FnOnce(&mut dyn Write) -> Result<()>) -> R
         .unwrap_or_else(|error| panic!("failed printing to stdout: {error}"));
     Ok(())
 }
-fn persist(result: &Value, config: &Value, no_save: bool, explicit_save: bool, console: bool) {
-    persist_audit(
-        result,
-        config,
-        no_save,
-        explicit_save,
-        console,
-        |store, project| store.save_with(result, "cli", Some(project), Some(config)),
-    );
-}
-
 fn persist_audit(
     header: &Value,
     config: &Value,
@@ -480,32 +452,32 @@ fn persist_audit(
     explicit_save: bool,
     console: bool,
     save: impl FnOnce(Store, &str) -> Result<String>,
-) {
+) -> Result<()> {
     if no_save || (!explicit_save && config["output"]["save"] == false) {
-        return;
+        return Ok(());
     }
     let project = config["project"]["name"]
         .as_str()
         .filter(|s| !s.is_empty())
         .unwrap_or("default");
-    match Store::open().and_then(|store| save(store, project)) {
-        Ok(id) if console => {
-            let domain = url::Url::parse(header["url"].as_str().unwrap_or(""))
-                .ok()
-                .and_then(|u| u.host_str().map(str::to_owned))
-                .unwrap_or_default();
-            println!("  Saved as {id} — compare with: sonjoo compare {domain}");
-        }
-        Ok(_) => {}
-        Err(e) => {
-            eprintln!(
-                "  Could not store this audit in {}: {e}",
+    let id = Store::open()
+        .and_then(|store| save(store, project))
+        .map_err(|error| {
+            anyhow::anyhow!(
+                "save-failed: Could not store the audit in {}: {error:#}",
                 storage::home().join("audits.db").display()
-            );
-            eprintln!("  The report below is complete. Run `sonjoo self doctor` to check the data directory.");
-        }
+            )
+        })?;
+    if console {
+        let domain = url::Url::parse(header["url"].as_str().unwrap_or(""))
+            .ok()
+            .and_then(|u| u.host_str().map(str::to_owned))
+            .unwrap_or_default();
+        println!("  Saved as {id} — compare with: sonjoo compare {domain}");
     }
+    Ok(())
 }
+
 fn write_audit_json_output(
     output: Option<&Path>,
     new_file: bool,
@@ -683,7 +655,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let loaded = loaded(a.config.as_deref(), &overrides, &cats)?;
             let config_path = loaded.config_path;
             let mut config = loaded.config;
-            let mut opts = AuditOptions::from_config(a.url, &config);
+            let mut opts = AuditOptions::from_config(a.url, &config)?;
             opts.question = a.question.map(|q| q.trim().to_owned());
             opts.crawl = a.crawl;
             opts.discover_sitemaps = sitemap_override(a.discover_sitemaps, a.no_discover_sitemaps);
@@ -761,59 +733,36 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     eprintln!("{message}")
                 }
             }
-            if opts.crawl && (format == "json" || gzip) {
-                let mut report = engine::audit_spooled(&opts, &config, cancel.clone(), |state| {
-                    cli_progress(&state, format, a.verbose, opts.crawl)
-                })?;
-                let gate = report.gate(
-                    &config,
-                    a.fail_under.map(f64::from),
-                    a.min_coverage.map(f64::from),
-                );
-                let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
-                report.header["gate"] = gate;
-                persist_audit(
-                    &report.header,
-                    &config,
-                    a.no_save,
-                    a.save,
-                    false,
-                    |store, project| {
-                        store.save_spooled_with(&report, "cli", Some(project), Some(&config))
-                    },
-                );
-                write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
-                    reports::write_spooled_audit(&report, writer)
-                })?;
-                if a.summary {
-                    let summary =
-                        reports::agent::summarize(&report.header, Some(&report.report_summary));
-                    write_json_stdout(|writer| Ok(serde_json::to_writer(writer, &summary)?))?;
-                } else if let Some(reason) = report.header["gate"]["reason"]
-                    .as_str()
-                    .filter(|s| !s.is_empty())
-                {
-                    eprintln!("Exit 1: {reason}");
-                }
-                return Ok(code);
-            }
             let started = std::time::Instant::now();
-            let mut result = engine::audit_configured(&opts, &config, cancel.clone(), |state| {
-                cli_progress(&state, format, a.verbose, opts.crawl)
-            })?;
-            let gate = config::result_gate(
-                &result,
+            let database = storage::home().join("audits.db");
+            let mut report = engine::audit_for_store(
+                &opts,
+                &config,
+                cancel.clone(),
+                |state| {
+                    if state["resumed"] == true {
+                        eprintln!(
+                            "Resuming interrupted audit {}. Use --refresh for a fresh capture.",
+                            text(&state["checkpointId"])
+                        );
+                    }
+                    cli_progress(&state, format, a.verbose, opts.crawl)
+                },
+                opts.save.then_some((database.as_path(), "cli")),
+            )?;
+            report.apply_gate(
                 &config,
                 a.fail_under.map(f64::from),
                 a.min_coverage.map(f64::from),
             );
+            let gate = &report.header["gate"];
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
-            result["gate"] = gate;
+            let header = &report.header;
             if format == "console" {
                 println!(
                     "\n✓ Audited {} {} in {:.1}s",
-                    result["crawledPages"],
-                    if result["crawledPages"] == 1 {
+                    header["crawledPages"],
+                    if header["crawledPages"] == 1 {
                         "page"
                     } else {
                         "pages"
@@ -821,25 +770,31 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     started.elapsed().as_secs_f64()
                 );
             }
-            persist(&result, &config, a.no_save, a.save, format == "console");
+            persist_audit(
+                header,
+                &config,
+                a.no_save,
+                a.save,
+                format == "console",
+                |store, project| {
+                    store.save_spooled_with(&report, "cli", Some(project), Some(&config))
+                },
+            )?;
             let writes_to_file = output.is_some();
-            let completed = result["completionState"]
+            let completed = header["completionState"]
                 .as_str()
                 .is_none_or(|state| state == "completed");
-            let gate_reason = result["gate"]["reason"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned);
-            if format == "json" || gzip {
-                write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
-                    reports::write_audit_json(&mut result, writer)
-                })?;
-                if a.summary {
-                    let summary = reports::agent::summarize(&result, None);
-                    write_json_stdout(|writer| Ok(serde_json::to_writer(writer, &summary)?))?;
+            let gate_reason = header["gate"]["reason"].as_str().map(str::to_owned);
+            write_audit_json_output(output.as_deref(), a.summary, gzip, |writer| {
+                if format == "json" || gzip {
+                    reports::write_spooled_audit(&report, writer)
+                } else {
+                    reports::write_spooled_presentation(&report, format, writer)
                 }
-            } else {
-                emit(result, format, output, true)?;
+            })?;
+            if a.summary {
+                let summary = reports::agent::summarize(header, Some(&report.report_summary));
+                write_json_stdout(|writer| Ok(serde_json::to_writer(writer, &summary)?))?;
             }
             if format == "console"
                 && !writes_to_file
@@ -887,7 +842,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let (journal, opts, config) = if let Some(id) = resume {
                 let journal = crawl_store::CrawlJournal::resume(output, &id)?;
                 let (mut opts, mut config) = journal.profile()?;
-                if let Some(max_pages) = max_pages.map(usize::from) {
+                if let Some(max_pages) = max_pages {
                     if max_pages < opts.max_pages {
                         bail!(
                             "The resumed crawl's page limit must be at least {}",
@@ -909,7 +864,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 }
                 let config = loaded(None, &overrides, &[])?.config;
                 let url = sonjoo::context::validate_url(&url.expect("URL required by CLI"))?;
-                let mut opts = AuditOptions::from_config(url.into(), &config);
+                let mut opts = AuditOptions::from_config(url.into(), &config)?;
                 opts.crawl = true;
                 opts.discover_sitemaps = sitemap_override(discover_sitemaps, no_discover_sitemaps);
                 opts.measure_cwv = render || (!no_render && opts.measure_cwv);
@@ -931,7 +886,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     eprintln!("{state}")
                 }
             };
-            let (page_count, failures, coverage) = if opts.seed_urls.is_empty() {
+            let (page_count, failures, coverage) = {
                 let run =
                     engine::collect_journal_snapshot(&opts, &config, cancel, &journal, progress)?;
                 let counts = (
@@ -942,21 +897,6 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 );
                 crawl_store::save_streamed_journal_snapshot(&journal, &opts, run, &config, output)?;
                 counts
-            } else {
-                let collected = engine::collect_pages_with_journal(
-                    &opts,
-                    &config,
-                    cancel,
-                    Some(&journal),
-                    progress,
-                )?;
-                crawl_store::save_journal_snapshot(&journal, &opts, &collected, &config, output)?;
-                (
-                    collected.pages.len(),
-                    collected.failures,
-                    reports::discovery_coverage_lines(&collected.crawl_report["discovery"])
-                        .collect::<Vec<_>>(),
-                )
             };
             println!("\nCrawl complete!\n  Pages crawled: {page_count}\n  Errors: {failures}\n  Duration: {:.1}s\n  Crawl ID: {id}",started.elapsed().as_secs_f64());
             for line in coverage {
@@ -983,12 +923,12 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let cats = categories(cats)?;
             let mut config = loaded(config_path.as_deref(), &json!({}), &cats)?.config;
             config["_runtime"]["storedAnalysis"] = json!(true);
-            let (mut opts, collected) = crawl_store::load_spooled(if latest {
-                None
-            } else {
-                crawl_id.as_deref()
-            })
-            .map_err(|_| {
+            let requested = if latest { None } else { crawl_id.as_deref() };
+            let (mut opts, collected) = crawl_store::load_spooled_with_config(requested, &config)
+            .map_err(|error| {
+                if error.to_string().contains("resource-exhausted:") {
+                    return error;
+                }
                 failure(
                     if latest || crawl_id.is_none() {
                         "no-crawls"
@@ -1040,10 +980,10 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             if let Some(depth) = report.header["run"].get("maxDepth") {
                 config["crawler"]["max_depth"] = depth.clone();
             }
-            let gate = report.gate(&config, fail_under.map(f64::from), None);
+            report.apply_gate(&config, fail_under.map(f64::from), None);
+            let gate = &report.header["gate"];
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
             let gate_reason = gate["reason"].as_str().map(str::to_owned);
-            report.header["gate"] = gate;
             persist_audit(
                 &report.header,
                 &config,
@@ -1053,7 +993,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 |store, project| {
                     store.save_spooled_with(&report, "cli", Some(project), Some(&config))
                 },
-            );
+            )?;
             if let Some(o) = report.header.as_object_mut() {
                 o.remove("completionState");
             }
@@ -1069,7 +1009,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 reports::omit_analysis_run(&mut report.header);
                 write_json_stdout(|writer| reports::write_spooled_audit(&report, writer))?;
             } else {
-                println!("{}", reports::render_spooled_crawl_console(&report)?);
+                reports::write_spooled_crawl_console(&report, &mut io::stdout().lock())?;
+                println!();
             }
             if let Some(reason) = gate_reason {
                 eprintln!("Exit 1: {reason}");
@@ -1125,9 +1066,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     url,
                     crawl,
                     discover_sitemaps: sitemap_override(discover_sitemaps, no_discover_sitemaps),
-                    max_pages: max_pages
-                        .map(usize::from)
-                        .unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES),
+                    max_pages: max_pages.unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES),
                     measure_cwv,
                     categories: cats,
                     mobile,
@@ -1795,16 +1734,7 @@ fn report_command(args: ReportArgs) -> Result<u8> {
         io::copy(&mut file, &mut io::stdout().lock())?;
         return Ok(0);
     }
-    if format == "json" {
-        if let Some((mut file, _)) = store.spool_json_report(&id) {
-            write_json_stdout(|writer| {
-                io::copy(&mut file, writer).map_err(serde_json::Error::io)?;
-                Ok(())
-            })?;
-            return Ok(0);
-        }
-    }
-    let not_found = |_| {
+    let not_found = || {
         failure(
             "audit-not-found",
             format!("Audit not found: {id}"),
@@ -1812,11 +1742,34 @@ fn report_command(args: ReportArgs) -> Result<u8> {
         )
     };
     if format == "json" {
-        let mut detail = store.report(&id).map_err(not_found)?;
-        write_json_stdout(|writer| reports::write_audit_json(&mut detail, writer))?;
+        let (mut file, _) = store
+            .spool_json_report(&id)
+            .map_err(|error| {
+                if error.to_string() == "not-found" {
+                    return not_found();
+                }
+                failure(
+                    "export-error",
+                    format!("Could not prepare JSON export: {error}"),
+                    None,
+                )
+            })?
+            .ok_or_else(not_found)?;
+        write_json_stdout(|writer| {
+            io::copy(&mut file, writer).map_err(serde_json::Error::io)?;
+            Ok(())
+        })?;
     } else {
-        let text = store.text_report(&id, "console", 0).map_err(not_found)?;
-        println!("{text}");
+        store
+            .write_text_report(&id, "console", 0, &mut io::stdout().lock())
+            .map_err(|err| {
+                if err.to_string() == "not-found" {
+                    not_found()
+                } else {
+                    failure("export-error", err.to_string(), None)
+                }
+            })?;
+        println!();
     }
     Ok(0)
 }
@@ -2255,7 +2208,7 @@ mod interface_tests {
     #[test]
     fn fresh_audit_defaults_and_static_override() {
         let config = config::default_config();
-        let opts = AuditOptions::from_config("https://example.com/".into(), &config);
+        let opts = AuditOptions::from_config("https://example.com/".into(), &config).unwrap();
         assert_eq!(opts.max_pages, 50);
         assert!(opts.measure_cwv);
         let Cli {
@@ -2286,14 +2239,14 @@ mod interface_tests {
             (false, false, false)
         );
         let config = json!({"crawler":{"render":false,"max_pages":7}});
-        let opts = AuditOptions::from_config("https://example.com/".into(), &config);
+        let opts = AuditOptions::from_config("https://example.com/".into(), &config).unwrap();
         assert_eq!(opts.max_pages, 7);
         assert!(!opts.measure_cwv);
     }
     #[test]
     fn fractional_config_capacities() {
         let config = json!({"crawler":{"max_pages":1.5,"concurrency":1.5,"timeout_ms":1000.5},"output":{"save":false}});
-        let opts = AuditOptions::from_config("https://example.com/".into(), &config);
+        let opts = AuditOptions::from_config("https://example.com/".into(), &config).unwrap();
         assert_eq!(
             (opts.max_pages, opts.concurrency, opts.timeout),
             (2, 2, 1000)

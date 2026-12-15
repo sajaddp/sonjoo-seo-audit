@@ -199,7 +199,7 @@
         "errors": [
           {
             "path": "crawler.max_pages",
-            "message": "crawler.max_pages must be between 1 and 10000",
+            "message": "crawler.max_pages must be at least 1 and fit in a page count",
             "value": 0
           }
         ],
@@ -1289,7 +1289,7 @@
         "errors": [
           {
             "path": "crawler.max_pages",
-            "message": "crawler.max_pages must be between 1 and 10000",
+            "message": "crawler.max_pages must be at least 1 and fit in a page count",
             "value": 0
           }
         ],
@@ -1331,7 +1331,7 @@
         "errors": [
           {
             "path": "crawler.max_pages",
-            "message": "crawler.max_pages must be between 1 and 10000",
+            "message": "crawler.max_pages must be at least 1 and fit in a page count",
             "value": -1
           }
         ],
@@ -1341,19 +1341,19 @@
     {
       "config": {
         "crawler": {
-          "max_pages": 1000001
+          "max_pages": 5000000
         }
       },
       "expected": {
-        "valid": false,
-        "errors": [
+        "valid": true,
+        "errors": [],
+        "warnings": [
           {
             "path": "crawler.max_pages",
-            "message": "crawler.max_pages must be between 1 and 10000",
-            "value": 1000001
+            "message": "crawler.max_pages is high (>5000), may cause performance issues",
+            "value": 5000000
           }
-        ],
-        "warnings": []
+        ]
       }
     },
     {

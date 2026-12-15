@@ -108,12 +108,13 @@ The stock benchmark runs deterministic loopback workloads and verifies the expec
 | --- | --- |
 | Wall-clock time | Elapsed time across the stated workload boundary. Compilation, fixture startup, calibration, and post-run verification are outside the stock timed workload. |
 | CPU time | User plus system CPU time for the worker and descendants it reaps via `wait4`. The stock report normalizes utilization to one CPU core. |
-| Peak RAM and browser resources | The stock sampler combines simultaneous process-group RSS with the worker high-water mark, taking the greater value. Chromium contributes when its processes are in the measured group. Report separately sampled Chromium RSS or PSS only when collected. RSS can double-count shared pages. Sampling can miss transient peaks. |
+| Sonjoo peak memory | Measure Sonjoo and its helpers in isolation. Include protocol buffers, captured documents and evidence held by Sonjoo for any rendering engine. Exclude external browser processes and their children. |
+| Benchmark process-tree RSS | The stock sampler takes the greater of simultaneous process-group RSS and the worker high-water mark. This diagnostic can include other processes, double-count shared pages and miss transient peaks. It cannot establish compliance with Sonjoo's memory budget. |
 | Storage | Peak and final sizes within the scoped workspace. The stock runner sums logical file sizes. Label allocated bytes separately when collected, and identify the outputs included. |
 | Network activity | Fixture request counts, including applicable retries, assets, and rule probes. Separate collection and analysis traffic when available. |
 | Throughput | The verified number of units, such as eligible HTML pages, divided by elapsed time for the named phase. State the denominator and time boundary. |
 
-Fixture capacity, local network conditions, and system caches matter. The stock workload calibrates the fixture and can mark a saturated or uncalibrated case inconclusive. The [published benchmark report](benchmark-results/current.md) identifies its published executable as [v1.3.0](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.3.0) and labels source-built cohorts separately. Its historical measurements apply to the documented environment and workloads.
+Fixture capacity, local network conditions, and system caches matter. The stock workload calibrates the fixture and can mark a saturated or uncalibrated case inconclusive. The [benchmark guide](CRAWL_BENCHMARK.md) records each measured build and workload. Distinguish the configured reservation budget, process RSS and the isolated Sonjoo cgroup peak. The cgroup includes charged file cache and kernel memory. External browser processes run separately.
 
 ## Reproducibility and regression prevention
 
@@ -128,7 +129,7 @@ python3 scripts/verify_rule_validation.py --input "$SONJOO_VALIDATION_OUTPUT" --
 
 Compare the inventory and case results with the verifier’s `summary.json` and `summary.txt`. The artifacts identify the source revision, fixture digest, build fingerprint, and runtime information. CI publishes rule evidence when the selected validation run produces it. Artifact availability depends on access and retention. Use targeted regression fixtures for deliberate changes in behavior. [Commands and acceptance criteria](RULE_VALIDATION.md)
 
-For performance, use the documented fixture generator, scenarios, and oracle, and verify any release archive against its published checksums. The workload oracle verifies the expected URL population, observed outcomes, and relevant evidence. The benchmark comparator checks compatibility and correctness before applying performance tolerances. The benchmark report documents the environment and reproduction commands. The exact v1.3.0 raw evidence bundle requires access to the benchmark workspace, and public download and long-term retention were unavailable. Separate reproduction with the published inputs does not establish that the private receipts have been independently inspected. [Crawl benchmark lab](CRAWL_BENCHMARK.md) · [Published reproduction and evidence](benchmark-results/current.md)
+For performance, use the documented fixture generator, scenarios, and oracle, and verify any release archive against its published checksums. The workload oracle verifies the expected URL population, observed outcomes, and relevant evidence. The benchmark comparator checks compatibility and correctness before applying performance tolerances. Use the [reproduction commands](CRAWL_BENCHMARK.md) to collect fresh receipts for the revision under review.
 
 ## Limitations and non-claims
 

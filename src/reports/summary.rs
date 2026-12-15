@@ -1,6 +1,6 @@
 use super::{array, category_name, is_evidence_only_category, n, s, scoring_impacts, severity};
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) fn rule_coverage(result: &Value, catalog: usize, selected: Option<usize>) -> Value {
     let mut coverage = RuleCoverage::new(catalog, selected);
@@ -103,52 +103,15 @@ struct Fix {
 
 #[derive(Default)]
 struct AffectedPages {
-    // URL IDs are shared across fixes. A bit per URL keeps large audits compact.
-    urls: Vec<[u64; 2]>,
-    needs_report_url: [bool; 2],
+    counts: (u64, u64, u64),
     missing_page_url: bool,
     representative_row: bool,
 }
 
 impl AffectedPages {
-    fn record(&mut self, rank: u8, id: Option<usize>, row: &Value) {
-        let rank = usize::from(rank);
+    fn record(&mut self, row: &Value) {
         self.missing_page_url |= !row["details"]["pageUrl"].is_string();
         self.representative_row |= row["samplePages"].is_array() || row["affectedPages"].is_u64();
-        if let Some(id) = id {
-            let word = id / u64::BITS as usize;
-            if word >= self.urls.len() {
-                self.urls.resize(word + 1, [0; 2]);
-            }
-            self.urls[word][rank] |= 1 << (id % u64::BITS as usize);
-        } else {
-            self.needs_report_url[rank] = true;
-        }
-    }
-
-    fn counts(&self, report_url: Option<&str>, report_url_id: Option<usize>) -> (u32, u32, u32) {
-        let (mut affected, mut failed, mut warned) = (0, 0, 0);
-        for &[failures, warnings] in &self.urls {
-            affected += (failures | warnings).count_ones();
-            failed += failures.count_ones();
-            warned += warnings.count_ones();
-        }
-        if self.needs_report_url.contains(&true) && report_url.is_some() {
-            // A stored archive may put the report URL after its findings.
-            let [has_failed, has_warned] = report_url_id
-                .and_then(|id| {
-                    let word = id / u64::BITS as usize;
-                    let bit = id % u64::BITS as usize;
-                    self.urls
-                        .get(word)
-                        .map(|bits| bits.map(|bits| bits & (1 << bit) != 0))
-                })
-                .unwrap_or_default();
-            affected += u32::from(!has_failed && !has_warned);
-            failed += u32::from(self.needs_report_url[0] && !has_failed);
-            warned += u32::from(self.needs_report_url[1] && !has_warned);
-        }
-        (affected, failed, warned)
     }
 
     fn exact(&self, result: &Value) -> bool {
@@ -159,7 +122,7 @@ impl AffectedPages {
                     && result["url"].as_str().is_some_and(|url| !url.is_empty())))
     }
 
-    fn add_severity(&self, action: &mut Value, result: &Value, failed: u32, warned: u32) {
+    fn add_severity(&self, action: &mut Value, result: &Value, failed: u64, warned: u64) {
         if self.exact(result) {
             action["failedPages"] = json!(failed);
             action["warningPages"] = json!(warned);
@@ -177,7 +140,7 @@ struct Repair {
 }
 
 impl Repair {
-    fn record(&mut self, row: &Value, rank: u8, id: Option<usize>) {
+    fn record(&mut self, row: &Value, rank: u8) {
         let details = &row["details"];
         self.has_scored |= row["scoringRole"] == "measured";
         self.has_diagnostic |= row["scoringRole"] == "diagnostic";
@@ -218,7 +181,7 @@ impl Repair {
         }) {
             self.shared_target = None;
         }
-        self.fix.pages.record(rank, id, row);
+        self.fix.pages.record(row);
     }
 }
 
@@ -336,10 +299,92 @@ impl Observation {
 #[derive(Default)]
 pub(crate) struct ReportSummary {
     categories: Vec<CategorySummary>,
-    urls: HashMap<String, usize>,
+    audience: Option<rusqlite::Connection>,
+    last_url: Option<(String, i64)>,
+    error: Option<anyhow::Error>,
 }
 
 impl ReportSummary {
+    // Two bits each for fixes and repairs. Keep a separate identity for
+    // missing page URLs until we see the report URL (possibly after the rows).
+    fn mark(
+        &mut self,
+        category: usize,
+        rule: &str,
+        url: Option<&str>,
+        mask: u8,
+    ) -> anyhow::Result<()> {
+        if self.audience.is_none() {
+            let db = crate::resource::scratch()?;
+            db.execute_batch(
+                "CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT UNIQUE);
+                CREATE TABLE audience(category INTEGER,rule TEXT,page INTEGER,mask INTEGER,
+                PRIMARY KEY(category,rule,page)) WITHOUT ROWID",
+            )?;
+            self.audience = Some(db);
+        }
+        let db = self.audience.as_ref().unwrap();
+        let page = if let Some(url) = url {
+            if let Some((_, id)) = self.last_url.as_ref().filter(|(last, _)| last == url) {
+                *id
+            } else {
+                db.prepare_cached("INSERT OR IGNORE INTO urls(url) VALUES(?1)")?
+                    .execute([url])?;
+                let id = db
+                    .prepare_cached("SELECT id FROM urls WHERE url=?1")?
+                    .query_row([url], |r| r.get(0))?;
+                self.last_url = Some((url.to_owned(), id));
+                id
+            }
+        } else {
+            0
+        };
+        db.prepare_cached(
+            "INSERT INTO audience VALUES(?1,?2,?3,?4)
+            ON CONFLICT(category,rule,page) DO UPDATE SET mask=mask|excluded.mask",
+        )?
+        .execute(rusqlite::params![category, rule, page, mask])?;
+        Ok(())
+    }
+
+    pub(crate) fn resolve(&mut self, result: &Value) -> anyhow::Result<()> {
+        if let Some(error) = self.error.take() {
+            return Err(error);
+        }
+        let Some(db) = self.audience.take() else {
+            return Ok(());
+        };
+        if let Some(url) = result["url"].as_str() {
+            db.execute("INSERT OR IGNORE INTO urls(url) VALUES(?1)", [url])?;
+            db.execute("INSERT INTO audience SELECT category,rule,(SELECT id FROM urls WHERE url=?1),mask
+                FROM audience WHERE page=0 ON CONFLICT(category,rule,page) DO UPDATE SET mask=mask|excluded.mask",[url])?;
+        }
+        let mut stmt = db.prepare(
+            "SELECT category,rule,sum((mask&3)!=0),sum(mask&1),sum((mask&2)!=0),
+            sum((mask&12)!=0),sum((mask&4)!=0),sum((mask&8)!=0)
+            FROM audience WHERE page!=0 GROUP BY category,rule",
+        )?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let cat = &mut self.categories[row.get::<_, usize>(0)?];
+            let rule = row.get_ref(1)?.as_str()?;
+            if let Some(fix) = cat.fixes.get_mut(rule) {
+                fix.pages.counts = (row.get(2)?, row.get(3)?, row.get(4)?);
+            }
+            if let Some(repair) = cat.repairs.get_mut(rule) {
+                repair.fix.pages.counts = (row.get(5)?, row.get(6)?, row.get(7)?);
+            }
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check(&self) -> anyhow::Result<()> {
+        if let Some(error) = &self.error {
+            anyhow::bail!("Recording affected pages: {error:#}");
+        }
+        Ok(())
+    }
+
     pub(crate) fn record(&mut self, category_index: usize, row: &Value, report_url: &str) {
         self.record_optional_url(category_index, row, Some(report_url));
     }
@@ -391,42 +436,45 @@ impl ReportSummary {
         if !scored_fix && !repair {
             return;
         }
-        let url_id = row["details"]["pageUrl"]
-            .as_str()
-            .or(report_url)
-            .map(|url| match self.urls.get(url) {
-                Some(&id) => id,
-                None => {
-                    let id = self.urls.len();
-                    self.urls.insert(url.to_owned(), id);
-                    id
-                }
-            });
         let rank = severity(status);
+        let mask = (u8::from(scored_fix) | (u8::from(repair) << 2)) << rank;
+        let url = row["details"]["pageUrl"].as_str().or(report_url);
+        if self.error.is_none() {
+            self.error = self.mark(category_index, rule, url, mask).err();
+        }
+        let category = &mut self.categories[category_index];
         if scored_fix {
             let fix = match category.fixes.get_mut(rule) {
                 Some(fix) => fix,
                 None => category.fixes.entry(rule.to_owned()).or_default(),
             };
             if fix.example.is_none() || rank < fix.severity {
-                fix.example = Some(row.clone());
+                fix.example = Some(json!({"status":row["status"], "message":row["message"],
+                    "details":{"recommendation":row["details"]["recommendation"],"suggestion":row["details"]["suggestion"]}}));
                 fix.severity = rank;
             }
-            fix.pages.record(rank, url_id, row);
+            fix.pages.record(row);
         }
         if repair {
             let issue = match category.repairs.get_mut(rule) {
                 Some(issue) => issue,
                 None => category.repairs.entry(rule.to_owned()).or_default(),
             };
-            issue.record(row, rank, url_id);
+            issue.record(row, rank);
         }
     }
 
-    pub(crate) fn finish(self, result: &Value, row_count: impl Fn(usize) -> usize) -> Value {
+    pub(crate) fn try_finish(
+        mut self,
+        result: &Value,
+        row_count: impl Fn(usize) -> usize,
+    ) -> anyhow::Result<Value> {
+        self.resolve(result)?;
+        Ok(self.build(result, row_count))
+    }
+
+    fn build(self, result: &Value, row_count: impl Fn(usize) -> usize) -> Value {
         let categories = array(result, "categoryResults");
-        let report_url = result["url"].as_str();
-        let report_url_id = report_url.and_then(|url| self.urls.get(url).copied());
         let impacts = scoring_impacts(result);
         let mut queue = Vec::new();
         let mut repairs = Vec::new();
@@ -451,7 +499,7 @@ impl ReportSummary {
                 let row = fix.example.as_ref().expect("fix retains an example");
                 let rule_name = super::rule_metadata(&rule, "name");
                 let recommendation = super::suggested_fix(row, &rule, rule_name);
-                let (affected, failed, warned) = fix.pages.counts(report_url, report_url_id);
+                let (affected, failed, warned) = fix.pages.counts;
                 let points = impacts[&rule].as_f64();
                 let mut action = json!({"ruleId":rule,"categoryId":id,"categoryName":category_name(id),
                     "ruleName":rule_name,"status":row["status"],
@@ -467,7 +515,7 @@ impl ReportSummary {
                     .as_ref()
                     .expect("repair retains an example");
                 let rule_name = super::rule_metadata(&rule, "name");
-                let (affected, failed, warned) = repair.fix.pages.counts(report_url, report_url_id);
+                let (affected, failed, warned) = repair.fix.pages.counts;
                 let (preference, preference_rank) = match s(&row["overridden"], "priority") {
                     "high" => ("high", 0),
                     "low" => ("low", 2),
@@ -556,12 +604,11 @@ impl ReportSummary {
         summary
     }
 
-    pub(super) fn restore_severity_counts(&self, result: &mut Value) {
+    pub(super) fn restore_severity_counts(&mut self, result: &mut Value) -> anyhow::Result<()> {
         if !needs_severity_counts(result) {
-            return;
+            return Ok(());
         }
-        let report_url = result["url"].as_str();
-        let report_url_id = report_url.and_then(|url| self.urls.get(url).copied());
+        self.resolve(result)?;
         let recovered: Vec<_> = array(&result["reportSummary"], "fixQueue")
             .iter()
             .enumerate()
@@ -569,16 +616,12 @@ impl ReportSummary {
             .filter_map(|(index, row)| {
                 let rule = s(row, "ruleId");
                 let fix = self.categories.iter().find_map(|c| c.fixes.get(rule))?;
-                let (affected, failed, warned) = fix.pages.counts(report_url, report_url_id);
+                let (affected, failed, warned) = fix.pages.counts;
                 (fix.pages.exact(result)
-                    && row["affectedUrls"].as_u64() == Some(affected.into())
+                    && row["affectedUrls"].as_u64() == Some(affected)
                     && severity(s(row, "status")) == fix.severity
-                    && row["failedPages"]
-                        .as_u64()
-                        .is_none_or(|n| n == u64::from(failed))
-                    && row["warningPages"]
-                        .as_u64()
-                        .is_none_or(|n| n == u64::from(warned)))
+                    && row["failedPages"].as_u64().is_none_or(|n| n == failed)
+                    && row["warningPages"].as_u64().is_none_or(|n| n == warned))
                 .then_some((index, failed, warned))
             })
             .collect();
@@ -587,6 +630,7 @@ impl ReportSummary {
             row["failedPages"] = json!(failed);
             row["warningPages"] = json!(warned);
         }
+        Ok(())
     }
 }
 
@@ -600,16 +644,16 @@ fn round(points: f64) -> f64 {
     (points * 100.).round() / 100.
 }
 
-pub(crate) fn prepare(result: &mut Value) {
+pub(crate) fn prepare(result: &mut Value) -> anyhow::Result<()> {
     if !result["categoryResults"].is_array() {
-        return;
+        return Ok(());
     }
     if !result["ruleCoverage"].is_object() {
         result["ruleCoverage"] = rule_coverage(result, crate::engine::registry().len(), None);
     }
     let has_summary = refresh_legacy(result);
     if has_summary && !needs_severity_counts(result) {
-        return;
+        return Ok(());
     }
     let categories = array(result, "categoryResults");
     let mut summary = ReportSummary::default();
@@ -619,11 +663,12 @@ pub(crate) fn prepare(result: &mut Value) {
         }
     }
     if has_summary {
-        summary.restore_severity_counts(result);
+        summary.restore_severity_counts(result)?;
     } else {
         result["reportSummary"] =
-            summary.finish(result, |index| array(&categories[index], "results").len());
+            summary.try_finish(result, |index| array(&categories[index], "results").len())?;
     }
+    Ok(())
 }
 
 fn severity_counts(row: &Value) -> Option<(u64, u64)> {
@@ -1139,7 +1184,7 @@ mod tests {
             row["details"]["recommendation"] = json!("Inspect this recorded condition");
             summary.record(index, &row, "https://example.test/");
         }
-        let recorded = summary.finish(&report, |_| 1);
+        let recorded = summary.try_finish(&report, |_| 1).unwrap();
         let repairs = array(&recorded, "repairQueue");
         assert_eq!(repairs.len(), 1);
         assert_eq!(repairs[0]["ruleId"], "security-mixed-content");
@@ -1198,7 +1243,7 @@ mod tests {
         ] {
             summary.record_optional_url(index, &row, report["url"].as_str());
         }
-        let view = summary.finish(&report, |_| 1);
+        let view = summary.try_finish(&report, |_| 1).unwrap();
         assert_eq!(array(&view, "fixQueue").len(), 1);
         assert_eq!(view["fixQueue"][0]["ruleId"], "core-title-present");
         let repairs = array(&view, "repairQueue");
@@ -1237,7 +1282,7 @@ mod tests {
             finding_scope(&recorded["reportSummary"]["fixQueue"][0]),
             "Includes failures · 1000 affected URLs"
         );
-        summary.restore_severity_counts(&mut recorded);
+        summary.restore_severity_counts(&mut recorded).unwrap();
         let restored = &recorded["reportSummary"]["fixQueue"][0];
         assert_eq!(restored["evidence"], "Recorded evidence");
         assert_eq!(restored["estimatedPoints"], 4.25);
@@ -1246,7 +1291,7 @@ mod tests {
             "1 failed, 999 with warnings · 1000 affected URLs"
         );
 
-        let fresh = summary.finish(&report, |_| 1_001);
+        let fresh = summary.try_finish(&report, |_| 1_001).unwrap();
         for key in ["fixQueue", "repairQueue"] {
             assert_eq!(fresh[key][0]["affectedUrls"], 1_000);
             assert_eq!(fresh[key][0]["failedPages"], 1);
@@ -1273,14 +1318,14 @@ mod tests {
         row["details"]["brokenCount"] = json!(2);
         incomplete.record_optional_url(0, &row, report["url"].as_str());
 
-        let shared = summary.finish(&report, |_| 3);
+        let shared = summary.try_finish(&report, |_| 3).unwrap();
         assert_eq!(shared["repairQueue"][0]["affectedUrls"], 2);
         assert_eq!(
             shared["repairQueue"][0]["sharedCause"],
             json!({"kind":"broken-link-target","url":"https://example.test/missing","statusCode":404})
         );
         assert_eq!(
-            incomplete.finish(&report, |_| 2)["repairQueue"][0]["sharedCause"],
+            incomplete.try_finish(&report, |_| 2).unwrap()["repairQueue"][0]["sharedCause"],
             Value::Null
         );
     }

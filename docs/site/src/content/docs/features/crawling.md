@@ -16,6 +16,18 @@ Sonjoo can measure one HTTP(S) page, discover linked pages on a site, or audit a
 
 List mode accepts up to 1,000 input rows. In plain text, put one URL on each nonblank line. In CSV, supply a column titled `url` or put URLs in the first column. Sonjoo reports invalid rows, strips URL fragments, and deduplicates inputs. The crawler can also merge seeds that differ only by dropped query parameters. The first valid URL is the entry URL. For a list spanning multiple origins, the default crawl policy checks `robots.txt` for each submitted origin, and sitemap evidence is collected for the entry origin. Only successful HTML pages are eligible for rules in list mode. HTTP errors and non-HTML responses can still appear in the [crawl inventory](../../api/runs-and-findings/). The run returns an error if none of the supplied URLs yields an eligible HTML page. In website mode, the entry URL needs to return usable HTML before a report can be scored.
 
+## Choose a memory budget
+
+On **New audit**, open **Checks and collection → Advanced settings → Sonjoo memory**.
+Leave **Automatic** selected to let Sonjoo adjust to available RAM throughout the audit.
+To leave room for other work, choose **Custom** and enter a maximum in GiB.
+The minimum is 2.5 GiB. You can enter a fraction such as 3.5.
+
+The limit applies to managed reservations for this audit. Sonjoo may use less
+under pressure. Allow extra RAM for the browser, operating system and file cache.
+A saved audit keeps the choice for **Audit again**. Switch back to **Automatic**
+to clear it without editing your site profile.
+
 ## Control link discovery and URL scope
 
 A linked crawl queues eligible internal links and same-host HTML canonical targets. Discovery uses the effective entry hostname after a successful entry redirect. Sonjoo records crawl depth, link, canonical, and redirect discovery where available. It does not queue links marked `nofollow` or URLs excluded by the crawl policy. Common image, document, archive, script, or stylesheet URLs are not queued as pages; individual rules can still inspect relevant resources.
@@ -47,7 +59,7 @@ sonjoo audit 'https://example.com/' --crawl --max-pages 50 --max-duration 120 \
   --concurrency 2 --no-save --format json --output audit.json
 ~~~
 
-The default page budget is 50. The `audit --crawl --max-pages` flag and HTTP API allow up to 1,000 pages per run. A CLI audit can use up to 10,000 through `crawler.max_pages` when that flag is omitted. `sonjoo crawl --max-pages` accepts up to 10,000 explicitly. Dashboard and API options, including duration, follow the [HTTP limits](../../api/reference/#start-request-options). The CLI also supports explicit request timeouts and a crawl collection time budget. A collection deadline can leave URLs unfetched, and reporting work can continue afterward. Additional requests can occur for robots files, redirects, link probes, or assets during a page audit.
+The default page budget is 50. Use `--max-pages` or `crawler.max_pages` to set the budget for a CLI crawl or audit. Dashboard and API options, including page budget and duration, follow the [HTTP limits](../../api/reference/#start-request-options). The CLI also supports explicit request timeouts and a crawl collection time budget. A collection deadline can leave URLs unfetched, and reporting work can continue afterward. Additional requests can occur for robots files, redirects, link probes, or assets during a page audit.
 
 By default, the crawler follows its user agent's `robots.txt` rules for discovered URLs and fixed list seeds. A single-page audit or the explicit entry URL of a linked crawl is fetched for analysis even if a robots rule would block crawl discovery. Project configuration controls the user agent, global and per-host pacing, and per-host concurrency. HTTP 429 and 503 responses can pause requests to the affected host and can trigger up to three retries, subject to the crawl deadline and `Retry-After` policy. The inventory and coverage distinguish measured pages from errors, rate limits, and URLs that were not fetched.
 

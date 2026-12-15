@@ -65,9 +65,14 @@ fn archived_aggregate_reuses_legacy_summary_unchanged() {
 }
 
 #[test]
-fn legacy_late_url_and_duplicate_keys_fall_back_before_writing() {
-    for raw in [
+fn late_url_streams_and_ambiguous_archives_fall_back_before_writing() {
+    check_output(
         r#"{"categoryResults":[{"categoryId":"core","results":[{}]}],"url":"https://example.test/"}"#,
+    );
+    check_output(
+        r#"{"categoryResults":[{"categoryId":"core","results":[{"details":["<escaped>"]},{"details":"legacy"}]}]}"#,
+    );
+    for raw in [
         r#"{"url":"https://one.test/","url":"https://two.test/","categoryResults":[]}"#,
         r#"{"result":{"url":"https://example.test/","categoryResults":[]}}"#,
         r#"{}"#,
@@ -75,6 +80,15 @@ fn legacy_late_url_and_duplicate_keys_fall_back_before_writing() {
         let mut output = Vec::new();
         assert!(!write(raw.as_bytes(), &mut output).unwrap());
         assert!(output.is_empty());
+        let normalized = crate::reports::normalize::archive(raw.as_bytes()).unwrap();
+        let written = write(normalized, &mut output).unwrap();
+        assert_eq!(written, raw != "{}");
+        if written {
+            let report: Value = serde_json::from_str(raw).unwrap();
+            let inner = report.get("result").unwrap_or(&report);
+            let expected = crate::reports::render_owned(inner.clone(), "html", false).unwrap();
+            assert_eq!(output, expected.as_bytes());
+        }
     }
 }
 
