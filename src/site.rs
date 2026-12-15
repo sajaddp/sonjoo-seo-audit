@@ -131,7 +131,7 @@ fn index_pages(
                 && !blocked
                 && canonical.as_ref().is_none_or(|url| normalize(url) == key)
                 && !pagination.is_match(requested)
-                && context.count("link[rel=prev]") == 0
+                && !context.has("link[rel=prev]")
                 && !recorded.is_some_and(|page| page["isPaginated"] == true);
             let redirect = if context.redirect_chain.len() > 1 {
                 context

@@ -1158,21 +1158,15 @@ fn found(search: &Value, context: &Context) -> Option<bool> {
         Some(false)
     } else {
         let subject = match search["where"].as_str().unwrap_or("text") {
-            "html" => context.html.clone(),
-            "head" => context
-                .select("head")
-                .first()
-                .map(ElementRef::inner_html)
-                .unwrap_or_default(),
-            "body" => context
-                .select("body")
-                .first()
-                .map(ElementRef::inner_html)
+            "html" => return check(&context.html),
+            tag @ ("head" | "body") => context
+                .first(tag)
+                .map(|element| element.inner_html())
                 .unwrap_or_default(),
             _ => context
                 .select("body")
-                .iter()
-                .map(|element| element.text().collect::<String>())
+                .into_iter()
+                .flat_map(|element| element.text())
                 .collect(),
         };
         check(&subject)

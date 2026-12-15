@@ -130,8 +130,7 @@ fn inside(el: ElementRef<'_>, s: &str) -> bool {
 fn visible(ctx: &Context, extra: &str) -> String {
     let exclude = format!("script,style,noscript{}", extra);
     let sel = Selector::parse(&exclude).unwrap();
-    ctx.select("body")
-        .first()
+    ctx.first("body")
         .map(|body| {
             body.descendants()
                 .filter_map(|n| n.value().as_text().map(|t| (n, t)))
@@ -140,7 +139,7 @@ fn visible(ctx: &Context, extra: &str) -> String {
                         .filter_map(ElementRef::wrap)
                         .any(|p| sel.matches(&p))
                 })
-                .map(|(_, t)| t.to_string())
+                .map(|(_, t)| -> &str { t })
                 .collect::<String>()
                 .trim()
                 .to_owned()

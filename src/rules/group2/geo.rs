@@ -333,8 +333,8 @@ fn structure(ctx: &Context) -> Value {
     });
     let main_count = ctx.count("main,[role=main]");
     let article_count = ctx.count("article");
-    let lists = ctx.count("ul,ol,dl") > 0;
-    let tables = ctx.count("table") > 0;
+    let lists = ctx.has("ul,ol,dl");
+    let tables = ctx.has("table");
     pass(
         "geo-content-structure",
         "Recorded page headings, content landmarks, paragraphs, lists, and tables",

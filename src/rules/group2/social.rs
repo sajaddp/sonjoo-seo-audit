@@ -310,7 +310,7 @@ fn share_buttons(ctx: &Context) -> Value {
             }
         }
     }
-    let container=ctx.count("[class*=share],[class*=sharing],[id*=share],.addthis_toolbox,.addtoany_share,.sharethis-inline,[class*=addtoany],[aria-label*=share],[aria-label*=Share],[data-share],[data-social-share]")>0;
+    let container=ctx.has("[class*=share],[class*=sharing],[id*=share],.addthis_toolbox,.addtoany_share,.sharethis-inline,[class*=addtoany],[aria-label*=share],[aria-label*=Share],[data-share],[data-social-share]");
     let script = ctx.select("script[src]").iter().any(|e| {
         re("(?i)addthis|sharethis|addtoany|socialshare")
             .is_match(e.value().attr("src").unwrap_or(""))

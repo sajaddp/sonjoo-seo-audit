@@ -344,7 +344,7 @@ fn core(c: &Context, o: &mut Vec<Value>) {
     let options = crate::config::read_rule_options(c, "core-description-length");
     let min = options["min_length"].as_f64().unwrap_or(120.);
     let max = options["max_length"].as_f64().unwrap_or(160.);
-    o.push(if c.count("meta[name=description]")==0 {warn("core-description-length","No <meta name=\"description\"> tag found in the document",json!({"found":false}))}else if description.is_empty(){warn("core-description-length","Meta description tag exists but has no content",json!({"found":true,"length":0}))}else if min == 120. && max == 160. && crate::context::needs_word_dictionary(&description) {
+    o.push(if !c.has("meta[name=description]") {warn("core-description-length","No <meta name=\"description\"> tag found in the document",json!({"found":false}))}else if description.is_empty(){warn("core-description-length","Meta description tag exists but has no content",json!({"found":true,"length":0}))}else if min == 120. && max == 160. && crate::context::needs_word_dictionary(&description) {
         not_measured("core-description-length",
             "Recorded the description length; the built-in character range is not calibrated for this text",
             json!({"length":dl,"description":description}), "could-not-verify")
@@ -392,7 +392,7 @@ fn core(c: &Context, o: &mut Vec<Value>) {
             json!({"count":1,"text":h1}),
         )
     });
-    let favicon = if c.count("link[rel=icon]") > 0 {
+    let favicon = if c.has("link[rel=icon]") {
         "link[rel=icon]"
     } else {
         "link[rel='shortcut icon']"
@@ -2994,7 +2994,7 @@ pub(crate) fn redirect_loop_result(chain: &[Value]) -> Value {
 fn case_normalization(c: &Context, current: &str) -> Value {
     const ID: &str = "redirect-case-normalization";
     let Some(href) = canonical(c) else {
-        let message = if c.count("link[rel=canonical]") == 0 {
+        let message = if !c.has("link[rel=canonical]") {
             "No canonical URL to compare"
         } else {
             "Canonical tag has no href value"
@@ -3192,7 +3192,7 @@ fn redirects(c: &Context, o: &mut Vec<Value>) {
             c.header("refresh").map(str::to_string)
         };
         let exists = if id.ends_with("meta-refresh") {
-            c.count("meta[http-equiv=refresh i]") > 0
+            c.has("meta[http-equiv=refresh i]")
         } else {
             content.as_ref().is_some_and(|c| !c.is_empty())
         };

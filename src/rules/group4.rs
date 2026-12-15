@@ -813,7 +813,7 @@ fn hreflang_canonical(c: &Context, tags: &[(String, String)], header_hreflang: b
 fn internationalization(c: &Context, out: &mut Vec<Value>) {
     let id = "i18n-lang-attribute";
     let lang = c.attr("html", "lang");
-    out.push(if c.count("html")==0{fail(id,"No <html> element found in the document",json!({"found":false}))}else if lang.as_deref().unwrap_or("").is_empty(){fail(id,"Missing lang attribute on <html> element",json!({"found":true,"hasLang":false,"recommendation":"Add lang attribute: <html lang=\"en\">"}))}else {let lang=lang.unwrap();let lang=lang.trim();if lang.is_empty(){fail(id,"The lang attribute on <html> is empty",json!({"found":true,"hasLang":true,"empty":true}))}else if !language_tag(lang,false){warn(id,format!("Lang attribute \"{lang}\" may not be valid BCP 47 format"),json!({"found":true,"lang":lang,"validFormat":false,"examples":["en","en-US","zh-Hans","pt-BR"]}))}else{pass(id,format!("HTML lang attribute set to \"{lang}\""),json!({"found":true,"lang":lang,"validFormat":true}))}});
+    out.push(if !c.has("html"){fail(id,"No <html> element found in the document",json!({"found":false}))}else if lang.as_deref().unwrap_or("").is_empty(){fail(id,"Missing lang attribute on <html> element",json!({"found":true,"hasLang":false,"recommendation":"Add lang attribute: <html lang=\"en\">"}))}else {let lang=lang.unwrap();let lang=lang.trim();if lang.is_empty(){fail(id,"The lang attribute on <html> is empty",json!({"found":true,"hasLang":true,"empty":true}))}else if !language_tag(lang,false){warn(id,format!("Lang attribute \"{lang}\" may not be valid BCP 47 format"),json!({"found":true,"lang":lang,"validFormat":false,"examples":["en","en-US","zh-Hans","pt-BR"]}))}else{pass(id,format!("HTML lang attribute set to \"{lang}\""),json!({"found":true,"lang":lang,"validFormat":true}))}});
     let tags = annotations(c);
     let count = tags.len();
     let list: Vec<_> = tags
@@ -2451,7 +2451,7 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
     ));
     let id = "a11y-aria-hidden-focusable";
     let mut issues = Vec::new();
-    if c.count("body[aria-hidden=true i]") > 0 {
+    if c.has("body[aria-hidden=true i]") {
         issues.push(json!({"problem":"aria-hidden-body","detail":"aria-hidden=\"true\" on <body>"}))
     }
     for e in c.select("[aria-hidden=true i]") {
@@ -3619,7 +3619,7 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
             }
         }
     }
-    let has_main = c.count("main,[role=main]") > 0;
+    let has_main = c.has("main,[role=main]");
     let nav = c.count("nav,[role=navigation]");
     let header_size: usize = c
         .select("header")
@@ -3712,7 +3712,7 @@ fn contrast(c: &Context, out: &mut Vec<Value>) {
         out.push(v);
         return;
     }
-    if c.count("[style*=color],[style*=background-image]") == 0 {
+    if !c.has("[style*=color],[style*=background-image]") {
         out.push(nm(
             id,
             "No inline colours to check; contrast set in stylesheets needs a rendered check",
@@ -4158,7 +4158,7 @@ fn viewport_directives(content: &str, semicolon: bool) -> HashMap<String, String
 }
 fn zoom(c: &Context, out: &mut Vec<Value>) {
     let id = "a11y-zoom-disabled";
-    if c.count("meta[name=viewport]") == 0 {
+    if !c.has("meta[name=viewport]") {
         out.push(pass(
             id,
             "No viewport meta tag found",

@@ -740,8 +740,8 @@ fn meta_body(ctx: &Context) -> Value {
         }
         issues.push(d)
     }
-    if let Some(e) = ctx.select("body title:not(svg title)").first() {
-        issues.push(json!({"tag":"<title>","content":truncate(&text(*e),50)}))
+    if let Some(e) = ctx.first("body title:not(svg title)") {
+        issues.push(json!({"tag":"<title>","content":truncate(&text(e),50)}))
     }
     for e in
         ctx.select("body link[rel=canonical],body link[rel=icon],body link[rel='shortcut icon']")
@@ -798,7 +798,7 @@ fn mime(ctx: &Context) -> Value {
                 .then_some(value)
         });
     let meta = if header.is_none()
-        && ctx.count("head meta[charset],head meta[http-equiv='content-type' i]") > 0
+        && ctx.has("head meta[charset],head meta[http-equiv='content-type' i]")
     {
         let bytes = &ctx.html.as_bytes()[..ctx.html.len().min(1024)];
         let head = String::from_utf8_lossy(bytes);

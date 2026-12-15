@@ -3333,13 +3333,13 @@ fn lcp_hints(c: &Context) -> Value {
         "main > figure:first-child img",
         "main > section:first-child img",
     ] {
-        if let Some(e) = c.select(sel).first() {
-            found = Some(candidate(*e, sel, "image"));
+        if let Some(e) = c.first(sel) {
+            found = Some(candidate(e, sel, "image"));
             break;
         }
     }
     if found.is_none()
-        && let Some(e) = c.select("img").first()
+        && let Some(e) = c.first("img")
     {
         let w = n(e.value().attr("width").map(str::to_string).as_ref());
         let h = n(e.value().attr("height").map(str::to_string).as_ref());
@@ -3351,13 +3351,13 @@ fn lcp_hints(c: &Context) -> Value {
                 e.value().attr("class").unwrap_or(""),
             )
         {
-            found = Some(candidate(*e, "img:first", "image"));
+            found = Some(candidate(e, "img:first", "image"));
         }
     }
     if found.is_none()
-        && let Some(e) = c.select("video[poster]").first()
+        && let Some(e) = c.first("video[poster]")
     {
-        found = Some(candidate(*e, "video[poster]", "video-poster"));
+        found = Some(candidate(e, "video[poster]", "video-poster"));
     }
     let details = json!({
         "source":"html-estimate","candidate":found,

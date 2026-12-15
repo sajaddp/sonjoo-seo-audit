@@ -296,7 +296,7 @@ fn page_type(ctx: &Context) -> &'static str {
         ],
     )
     .is_empty()
-        || ctx.count("meta[property='og:type'][content='article']") > 0
+        || ctx.has("meta[property='og:type'][content='article']")
     {
         "article"
     } else if !by_type(&entities, &["Product"]).is_empty() {
@@ -305,7 +305,7 @@ fn page_type(ctx: &Context) -> &'static str {
         "guide"
     } else if !by_type(&entities, &["FAQPage", "QAPage"]).is_empty() {
         "faq"
-    } else if ctx.count("article, [rel=author], .byline, .author-bio, meta[name=author]") > 0 {
+    } else if ctx.has("article, [rel=author], .byline, .author-bio, meta[name=author]") {
         "article"
     } else if site_type(ctx) == Some("e-commerce") {
         "product"
@@ -316,7 +316,7 @@ fn page_type(ctx: &Context) -> &'static str {
     }
 }
 fn site_type(ctx: &Context) -> Option<&'static str> {
-    if ctx.count("[class*=cart],[class*=checkout],[class*=add-to-cart],[class*=buy-now],[class*=product-price],form[action*=checkout]")>0||ctx.select("button").iter().any(|e|text(*e).contains("Add to Cart")||text(*e).contains("Buy Now")){Some("e-commerce")}else if ctx.count("form[action*=login],form[action*=signup],form[action*=register],[class*=login],[class*=signup],[class*=register]")>0||ctx.select("button,a").iter().any(|e|["Sign Up","Log In","Create Account"].iter().any(|s|text(*e).contains(s))){Some("SaaS/membership")}else if ctx.count("[class*=comment],[class*=review],form[action*=comment],textarea[name*=comment],[class*=user-content]")>0{Some("user-generated content")}else{None}
+    if ctx.has("[class*=cart],[class*=checkout],[class*=add-to-cart],[class*=buy-now],[class*=product-price],form[action*=checkout]")||ctx.select("button").iter().any(|e|text(*e).contains("Add to Cart")||text(*e).contains("Buy Now")){Some("e-commerce")}else if ctx.has("form[action*=login],form[action*=signup],form[action*=register],[class*=login],[class*=signup],[class*=register]")||ctx.select("button,a").iter().any(|e|["Sign Up","Log In","Create Account"].iter().any(|s|text(*e).contains(s))){Some("SaaS/membership")}else if ctx.has("[class*=comment],[class*=review],form[action*=comment],textarea[name*=comment],[class*=user-content]"){Some("user-generated content")}else{None}
 }
 fn contact(ctx: &Context) -> Value {
     let links = links_matching(ctx, "eeat/contact-page.ts", "CONTACT_PATTERNS", false);
@@ -410,7 +410,7 @@ fn author(ctx: &Context) -> Value {
     if let Some(s) = schema {
         signals.push(format!("Schema.org author: \"{s}\""))
     }
-    if ctx.count("a[rel=author]") > 0 {
+    if ctx.has("a[rel=author]") {
         let t = ctx.text("a[rel=author]");
         let t = if t.is_empty() {
             ctx.attr("a[rel=author]", "href").unwrap_or_default()
@@ -480,15 +480,15 @@ fn expertise(ctx: &Context) -> Value {
     let mut social = vec![];
     let pats = constants("eeat/author-expertise.ts", "SOCIAL_PATTERNS");
     for s in selectors {
-        if let Some(e) = ctx.select(s).first() {
-            let t = text(*e);
+        if let Some(e) = ctx.first(s) {
+            let t = text(e);
             if !t.is_empty() {
                 author_text = t.clone();
                 if s == ".author-bio" {
                     bio = t.clone();
                     signals.push(format!("Author bio found ({} chars)", length(&t)))
                 }
-                if !select_in(*e, "a[href*=author],a[href*=team],a[href*=about]").is_empty() {
+                if !select_in(e, "a[href*=author],a[href*=team],a[href*=about]").is_empty() {
                     has_link = true;
                     signals.push("Author page link found".to_owned())
                 }
@@ -887,8 +887,7 @@ fn editorial(ctx: &Context) -> Value {
     if schema {
         signals.push("schema.org editorial markup".to_owned())
     }
-    let content =
-        ctx.count("article,.post,.blog-post,[class*=article],[class*=blog],[class*=news]") > 0;
+    let content = ctx.has("article,.post,.blog-post,[class*=article],[class*=blog],[class*=news]");
     let n = signals.len();
     if !links.is_empty() {
         pass(
@@ -997,7 +996,7 @@ fn physical(ctx: &Context) -> Value {
     {
         addresses.push(json!({"source":"Footer","value":truncate(&m,100)}))
     }
-    let maps = ctx.count("iframe[src*='google.com/maps'],iframe[src*='maps.google']") > 0;
+    let maps = ctx.has("iframe[src*='google.com/maps'],iframe[src*='maps.google']");
     let street = ctx
         .select("[itemprop=streetAddress]")
         .iter()
@@ -1385,7 +1384,7 @@ pub(super) fn cookie(ctx: &Context) -> Value {
     let mut seen = HashSet::new();
     detected.retain(|s| seen.insert(s.clone()));
     let n = detected.len();
-    let mut result = if n>0{pass("legal-cookie-consent",format!("Cookie consent mechanism detected ({n} indicator{})",if n>1{"s"}else{""}),json!({"detected":detected.iter().take(5).collect::<Vec<_>>(),"hasConsent":true}))}else if ctx.count("script[src*=googletagmanager],script[src*=google-analytics],script[src*=analytics],script[src*=facebook],script[src*=hotjar],script[src*=mixpanel]")>0{warn("legal-cookie-consent","No cookie consent mechanism detected (tracking scripts present)",json!({"hasConsent":false,"hasTracking":true,"issues":["Tracking scripts detected but no cookie consent mechanism found"]}))}else{pass("legal-cookie-consent","No cookie consent mechanism detected (may not be required if no tracking cookies used)",json!({"hasConsent":false,"hasTracking":false}))};
+    let mut result = if n>0{pass("legal-cookie-consent",format!("Cookie consent mechanism detected ({n} indicator{})",if n>1{"s"}else{""}),json!({"detected":detected.iter().take(5).collect::<Vec<_>>(),"hasConsent":true}))}else if ctx.has("script[src*=googletagmanager],script[src*=google-analytics],script[src*=analytics],script[src*=facebook],script[src*=hotjar],script[src*=mixpanel]"){warn("legal-cookie-consent","No cookie consent mechanism detected (tracking scripts present)",json!({"hasConsent":false,"hasTracking":true,"issues":["Tracking scripts detected but no cookie consent mechanism found"]}))}else{pass("legal-cookie-consent","No cookie consent mechanism detected (may not be required if no tracking cookies used)",json!({"hasConsent":false,"hasTracking":false}))};
     if result["status"] == "warn" && !crate::context::english_document(&ctx.document) {
         result = not_measured(
             "legal-cookie-consent",
