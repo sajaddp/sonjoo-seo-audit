@@ -190,8 +190,7 @@ impl Index {
 }
 
 fn staged_fields(raw: &str) -> Result<[Value; 5]> {
-    let value = crate::engine::parse_preserved_row(&mut raw.as_bytes().to_vec())?;
-    Ok(serde_json::from_value(value)?)
+    crate::engine::parse_preserved_row(raw.as_bytes())
 }
 
 fn write_links(

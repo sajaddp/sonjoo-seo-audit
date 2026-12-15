@@ -211,7 +211,7 @@ impl Groups {
             };
             let raw = row.get_ref(2)?.as_blob()?;
             lease.cover_json(raw)?;
-            let rule = crate::engine::parse_preserved_row(&mut raw.to_vec())?;
+            let rule = crate::engine::parse_preserved_row::<Value>(raw)?;
             update.execute((
                 finding_priority(&rule, scoring_impacts(result)),
                 !is_current_focus_observation(result, category),
@@ -305,7 +305,7 @@ impl Groups {
             let id = row.get::<_, i64>(0)?;
             let raw = row.get_ref(3)?.as_blob()?;
             lease.cover_json(raw)?;
-            let mut rule = crate::engine::parse_preserved_row(&mut raw.to_vec())?;
+            let mut rule = crate::engine::parse_preserved_row::<Value>(raw)?;
             let measured_pages = rule["measuredPages"].as_u64().unwrap_or(row.get(8)?);
             if self.samples == usize::MAX {
                 decorate(&mut rule);

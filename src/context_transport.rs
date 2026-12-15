@@ -279,8 +279,18 @@ struct DnsEntry {
     result: std::result::Result<Vec<IpAddr>, String>,
     valid_until: Instant,
 }
+// Keep a single origin's pool per run, even when a crawl visits many hosts.
+struct HttpClient {
+    origin: url::Origin,
+    addresses: Vec<SocketAddr>,
+    authority: Option<[u8; 32]>,
+    user_agent: String,
+    client: Client,
+}
+
 #[derive(Default)]
 struct Shared {
+    http: Mutex<Option<HttpClient>>,
     runtime: Mutex<Option<Runtime>>,
     memo: Memo<MemoPage>,
     memo_bodies: MemoBodies,
@@ -680,9 +690,26 @@ impl Fetcher {
         )
     }
     pub fn fetch_page(&self, input: &str, timeout_ms: u64) -> Result<FetchedPage> {
-        self.fetch_page_with_deadline(input, timeout_ms, None)
+        let mut page = self.page_bytes(input, timeout_ms, None)?;
+        page.html = String::from_utf8_lossy(&page.bytes).into_owned();
+        Ok(page)
     }
-    pub(crate) fn fetch_page_with_deadline(
+
+    pub(crate) fn fetch_crawl_page(
+        &self,
+        input: &str,
+        timeout_ms: u64,
+        deadline: Option<Instant>,
+    ) -> Result<FetchedPage> {
+        // The coordinator only needs HTML. Reuse valid UTF-8 rather than
+        // retaining both representations until the page reaches the parser.
+        let mut page = self.page_bytes(input, timeout_ms, deadline)?;
+        page.html = String::from_utf8(std::mem::take(&mut page.bytes))
+            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
+        Ok(page)
+    }
+
+    fn page_bytes(
         &self,
         input: &str,
         timeout_ms: u64,
@@ -692,6 +719,7 @@ impl Fetcher {
             headers: page_headers(),
             timeout_ms: Some(timeout_ms),
             abandon_deadline: deadline,
+            bytes_only: true,
             retry_rate_limits: false,
             scheduled: false,
             memoize: false,
@@ -1319,6 +1347,50 @@ impl Fetcher {
         }
     }
 
+    // Called only after checking this hop's origin, port and resolved addresses.
+    // A changed DNS answer or trust root must never reuse a previous socket.
+    fn http_client(&self, url: &Url, addresses: Vec<SocketAddr>) -> Result<Client> {
+        let origin = url.origin();
+        let authority = self.fixture_fingerprint().copied();
+        let mut slot = self
+            .shared
+            .http
+            .lock()
+            .map_err(|_| anyhow!("HTTP client poisoned"))?;
+        if let Some(cached) = slot.as_ref()
+            && cached.origin == origin
+            && cached.addresses == addresses
+            && cached.authority == authority
+            && cached.user_agent == self.options.user_agent
+        {
+            return Ok(cached.client.clone());
+        }
+        let mut tls = self.tls_config()?;
+        tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        let client = Client::builder()
+            .tls_backend_preconfigured(tls)
+            .no_proxy()
+            // Decode only in our bounded reader, preserving wire headers and sizes.
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
+            .pool_max_idle_per_host(2)
+            .pool_idle_timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .resolve_to_addrs(url.host_str().unwrap(), &addresses)
+            .user_agent(&self.options.user_agent)
+            .build()?;
+        *slot = Some(HttpClient {
+            origin,
+            addresses,
+            authority,
+            user_agent: self.options.user_agent.clone(),
+            client: client.clone(),
+        });
+        Ok(client)
+    }
+
     async fn send_async(
         &self,
         input: &Url,
@@ -1350,21 +1422,7 @@ impl Fetcher {
             if remaining.is_zero() {
                 bail!("abandoned: Request abandoned by its caller")
             }
-            let mut tls = self.tls_config()?;
-            tls.alpn_protocols = vec![b"http/1.1".to_vec()];
-            let client = Client::builder()
-                .tls_backend_preconfigured(tls)
-                .no_proxy()
-                // Decode only in our bounded reader, preserving wire headers and sizes.
-                .no_gzip()
-                .no_brotli()
-                .no_deflate()
-                .no_zstd()
-                .timeout(remaining)
-                .redirect(reqwest::redirect::Policy::none())
-                .resolve_to_addrs(url.host_str().unwrap(), &addresses)
-                .user_agent(&self.options.user_agent)
-                .build()?;
+            let client = self.http_client(&url, addresses)?;
             let mut headers = reqwest::header::HeaderMap::new();
             headers.insert(
                 reqwest::header::ACCEPT,
@@ -1400,7 +1458,10 @@ impl Fetcher {
                     ))?,
                 );
             }
-            let mut request = client.request(method.clone(), url.clone()).headers(headers);
+            let mut request = client
+                .request(method.clone(), url.clone())
+                .timeout(remaining)
+                .headers(headers);
             if let Some(body) = &options.body
                 && method != Method::GET
                 && method != Method::HEAD
@@ -1452,7 +1513,7 @@ impl Fetcher {
                 url = next;
                 continue;
             }
-            let mut headers = HashMap::new();
+            let mut headers = HashMap::with_capacity(response.headers().len());
             for (k, v) in response.headers() {
                 headers
                     .entry(k.as_str().to_owned())
@@ -1857,7 +1918,7 @@ async fn read_decoded_body(
         .split(',')
         .map(str::trim)
         .all(|coding| coding.is_empty() || coding.eq_ignore_ascii_case("identity"));
-    let stream = response
+    let mut stream = response
         .bytes_stream()
         .map_err(std::io::Error::other)
         .map(move |chunk| {
@@ -1871,6 +1932,25 @@ async fn read_decoded_body(
             }
             Ok(chunk)
         });
+    if identity {
+        // Copy each wire chunk directly into the result. The stream still
+        // enforces the wire limit before any prefix truncation.
+        let limit = prefix.unwrap_or(max_bytes).min(max_bytes);
+        let mut bytes = Vec::new();
+        while prefix.is_none() || bytes.len() < limit {
+            let Some(chunk) = stream.next().await else {
+                break;
+            };
+            let chunk = chunk?;
+            let n = chunk.len().min(limit - bytes.len());
+            if bytes.len() + n > bytes.capacity() && bytes.capacity() > limit / 2 {
+                bytes.reserve_exact(limit - bytes.len());
+            }
+            bytes.extend_from_slice(&chunk[..n]);
+            tokio::task::yield_now().await;
+        }
+        return Ok(bytes);
+    }
     decode_reader(
         Box::new(tokio_util::io::StreamReader::new(stream)),
         encoding,
@@ -1986,6 +2066,50 @@ mod recovery_regressions {
         let config = ResolverConfig::from_name_servers(vec![nameserver]);
         TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
     }
+    #[tokio::test]
+    async fn pooled_requests_recheck_policy_and_preserve_wire_and_lossy_html() -> Result<()> {
+        use axum::{Router, extract::ConnectInfo, routing::get};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = Url::parse(&format!("http://{}/", listener.local_addr()?))?;
+        let connections = Arc::new(Mutex::new(HashSet::new()));
+        let seen = connections.clone();
+        let site = Router::new().route(
+            "/",
+            get(move |ConnectInfo(peer): ConnectInfo<SocketAddr>| {
+                seen.lock().unwrap().insert(peer);
+                async { b"a\xffb".as_slice() }
+            }),
+        );
+        let server = axum::serve(
+            listener,
+            site.into_make_service_with_connect_info::<SocketAddr>(),
+        );
+        let requests = tokio::task::spawn_blocking(move || -> Result<()> {
+            let f = Fetcher::new(&url, 5000);
+            let first = f.fetch_page(url.as_str(), 5000)?;
+            assert_eq!(first.bytes, b"a\xffb");
+            assert_eq!(first.html, "a\u{fffd}b");
+            let strict = f.clone().with_network_mode("strict", vec![]);
+            let denied = strict.fetch_page(url.as_str(), 5000).unwrap_err();
+            assert!(denied.to_string().contains("private-address"));
+            for _ in 1..8 {
+                let next = f.clone().fetch_crawl_page(url.as_str(), 5000, None)?;
+                assert_eq!(next.html, first.html);
+                assert!(next.bytes.is_empty());
+            }
+            assert_eq!(f.request_count(), 8);
+            Ok(())
+        });
+        tokio::select! {
+            result = server => bail!("Unexpected HTTP fixture exit: {result:?}"),
+            result = requests => result??,
+        }
+        // A just-completed socket may still be returning to the pool.
+        assert!((1..8).contains(&connections.lock().unwrap().len()));
+        Ok(())
+    }
+
     #[test]
     fn transport_clones_share_one_lazy_driver_and_can_drop_in_async_context() -> Result<()> {
         let f = Fetcher::offline(&Url::parse("https://example.test/")?, 1000);

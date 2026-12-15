@@ -1049,7 +1049,7 @@ impl<'a> InventoryQuery<'a> {
             while let Some(row) = rows.next()? {
                 let bytes = row.get_ref(0)?.as_str()?.as_bytes();
                 std::io::Write::write_all(retained, bytes)?;
-                selected.push(crate::engine::parse_preserved_row(&mut bytes.to_vec())?);
+                selected.push(crate::engine::parse_preserved_row(bytes)?);
             }
         }
         let mut listing = json!({"total":total,"sources":sources,"scope":header["scope"],

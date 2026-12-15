@@ -21,8 +21,9 @@ pub(crate) struct Inventory {
 
 impl Inventory {
     pub(crate) fn new() -> Result<Self> {
-        // An empty SQLite filename selects a private temporary file, not :memory:.
-        let db = crate::resource::temporary_database()?;
+        // Batch this disposable projection in one file-backed transaction.
+        // Its durable inputs have their own journal and commit boundaries.
+        let db = crate::resource::scratch()?;
         db.execute_batch(
             "CREATE TABLE fields(section TEXT NOT NULL, url TEXT NOT NULL, data TEXT NOT NULL,
                 PRIMARY KEY(section,url)) WITHOUT ROWID;
@@ -107,12 +108,13 @@ impl Inventory {
     }
 
     pub(crate) fn record(&self, url: &str) -> Result<Option<Value>> {
-        let data = self
+        let mut statement = self
             .db
-            .prepare_cached("SELECT data FROM records WHERE url=?1 ORDER BY rowid LIMIT 1")?
-            .query_row([url], |row| row.get::<_, String>(0))
-            .optional()?;
-        data.map(|s| Ok(serde_json::from_str(&s)?)).transpose()
+            .prepare_cached("SELECT data FROM records WHERE url=?1 ORDER BY rowid LIMIT 1")?;
+        let mut rows = statement.query([url])?;
+        rows.next()?
+            .map(|row| Ok(serde_json::from_str(row.get_ref(0)?.as_str()?)?))
+            .transpose()
     }
 
     pub(crate) fn mark_unobserved(&self, url: &str) -> Result<bool> {
@@ -202,15 +204,14 @@ impl Inventory {
     }
 
     pub(crate) fn get(&self, section: &str, url: &str) -> Result<Value> {
-        let data = self
+        let mut statement = self
             .db
-            .prepare_cached("SELECT data FROM fields WHERE section=?1 AND url=?2")?
-            .query_row(params![section, url], |row| row.get::<_, String>(0))
-            .optional()?;
-        Ok(data
-            .map(|s| serde_json::from_str(&s))
-            .transpose()?
-            .unwrap_or_default())
+            .prepare_cached("SELECT data FROM fields WHERE section=?1 AND url=?2")?;
+        let mut rows = statement.query(params![section, url])?;
+        match rows.next()? {
+            Some(row) => Ok(serde_json::from_str(row.get_ref(0)?.as_str()?)?),
+            None => Ok(Value::Null),
+        }
     }
 
     pub(crate) fn visit(
@@ -359,12 +360,16 @@ impl Inventory {
         &self,
         ordinal: usize,
     ) -> Result<Option<super::crawler::SnapshotPageUpdates>> {
-        let data = self
+        let mut statement = self
             .db
-            .prepare_cached("SELECT data FROM updates WHERE rowid=?1")?
-            .query_row([ordinal], |row| row.get::<_, Option<String>>(0))
-            .context("Missing journal page projection")?;
-        data.map(|s| Ok(serde_json::from_str(&s)?)).transpose()
+            .prepare_cached("SELECT data FROM updates WHERE rowid=?1")?;
+        let mut rows = statement.query([ordinal])?;
+        let row = rows.next()?.context("Missing journal page projection")?;
+        Ok(row
+            .get_ref(0)?
+            .as_str_or_null()?
+            .map(serde_json::from_str)
+            .transpose()?)
     }
 }
 

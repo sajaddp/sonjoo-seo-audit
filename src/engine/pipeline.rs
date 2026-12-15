@@ -190,7 +190,9 @@ impl PageSpool {
         let file = tempfile::tempfile().context("Could not create temporary captured pages")?;
         let body_index =
             tempfile::tempfile().context("Could not create temporary capture index")?;
-        let index = crate::resource::temporary_database()?;
+        // Only this spool reads the disposable index. Durable checkpoints
+        // are committed separately by the crawl journal.
+        let index = crate::resource::scratch()?;
         index.execute_batch(
             "CREATE TABLE captures(id INTEGER PRIMARY KEY, url TEXT NOT NULL, data BLOB NOT NULL);",
         )?;
@@ -429,7 +431,7 @@ impl PageSpool {
             .lock()
             .map_err(|_| anyhow!("Temporary captured page file lock failed"))?;
         let html = String::from_utf8(read_record(&mut handle, page.body)?)?;
-        let mut bytes = read_record(&mut handle, page.evidence)?;
+        let bytes = read_record(&mut handle, page.evidence)?;
         drop(handle);
         let structural = crate::resource::JsonCost::estimate(&bytes)?
             .saturating_sub(bytes.len().saturating_mul(8));
@@ -444,18 +446,17 @@ impl PageSpool {
                 .checked_add(markup)
                 .context("resource-exhausted: capture structure overflow")?,
         )?;
-        // Reuse the exact float parser for native temporary JSON. The default
-        // float decoder may round some serialized f64 values by one ULP.
-        let evidence: Evidence = serde_json::from_value(parse_row(&mut bytes)?)?;
+        let evidence: Evidence = parse_row(&bytes)?;
+        drop(bytes);
         let mut restored = Context::from_page(
             FetchedPage {
-                url: page.url.clone(),
+                url: page.url,
                 html,
                 bytes: Vec::new(),
                 headers: evidence.headers,
                 status: page.status,
                 response_time_ms: f64::from_bits(page.response_time_bits),
-                redirect_chain: page.redirect_chain.clone(),
+                redirect_chain: page.redirect_chain,
             },
             self.fetcher.clone().context("Missing capture transport")?,
         );
@@ -485,7 +486,7 @@ impl PageSpool {
             restored.robots_txt = Some(body.to_owned());
         }
         restored.robots_response_status = page.robots_response_status;
-        restored.sitemap_content = page.sitemap_content.clone();
+        restored.sitemap_content = page.sitemap_content;
         if page.sitemap_urls.is_none() {
             restored.sitemap_rows = self.shared_sitemap.clone();
         }
@@ -493,9 +494,9 @@ impl PageSpool {
             .sitemap_urls
             .or_else(|| self.shared_urls.clone())
             .context("Missing sitemap URL inventory")?;
-        restored.sitemap_entries = Arc::clone(&page.sitemap_entries);
-        restored.sitemap_documents = Arc::clone(&page.sitemap_documents);
-        restored.sitemap_inventory = page.sitemap_inventory.clone();
+        restored.sitemap_entries = page.sitemap_entries;
+        restored.sitemap_documents = page.sitemap_documents;
+        restored.sitemap_inventory = page.sitemap_inventory;
         if let Some(metadata) = &self.metadata {
             metadata.robots.apply(&mut restored)?;
             if let Some(sitemap) = metadata.sitemap.as_ref().filter(|_| {

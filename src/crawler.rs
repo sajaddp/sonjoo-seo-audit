@@ -1944,8 +1944,7 @@ fn crawl_internal(
                         Ok(None) => Event::Deadline(url, reservation),
                         Ok(Some(_)) => {
                             started(url.clone());
-                            let fetched =
-                                worker_fetcher.fetch_page_with_deadline(&url, timeout, deadline);
+                            let fetched = worker_fetcher.fetch_crawl_page(&url, timeout, deadline);
                             if deadline.is_some()
                                 && fetched
                                     .as_ref()

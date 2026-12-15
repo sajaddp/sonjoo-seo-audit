@@ -194,7 +194,7 @@ impl Serialize for Part<'_> {
             let mut map = serializer.serialize_map(None)?;
             self.0
                 .visit(self.1, |url, raw| {
-                    let value = crate::engine::parse_preserved_row(&mut raw.as_bytes().to_vec())?;
+                    let value = crate::engine::parse_preserved_row::<Value>(raw.as_bytes())?;
                     map.serialize_entry(url, &value)
                         .map_err(|e| anyhow!(e.to_string()))
                 })
@@ -204,7 +204,7 @@ impl Serialize for Part<'_> {
             let mut seq = serializer.serialize_seq(None)?;
             self.0
                 .visit(self.1, |_, raw| {
-                    let value = crate::engine::parse_preserved_row(&mut raw.as_bytes().to_vec())?;
+                    let value = crate::engine::parse_preserved_row::<Value>(raw.as_bytes())?;
                     seq.serialize_element(&value)
                         .map_err(|e| anyhow!(e.to_string()))
                 })

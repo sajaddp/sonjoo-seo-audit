@@ -2213,18 +2213,24 @@ fn insert_saved_audit(
 ) -> Result<()> {
     insert_audit_rows(c, id, &audit, source, project, config)?;
     let result = audit.header();
-    let mut payload = if result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES {
+    let payload = if result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES {
         NativePayload::Gzip(NativePayload::encoder()?)
     } else {
         NativePayload::Text(Vec::new())
     };
+    // Coalesce JSON tokens before compression, including when a small
+    // in-memory payload crosses the streaming threshold during serialization.
+    let mut payload = BufWriter::with_capacity(64 * 1024, payload);
     match audit {
         AuditSource::Memory(report) => serde_json::to_writer(&mut payload, report)?,
         AuditSource::Spooled(report) => {
             crate::reports::write_spooled_audit_raw(report, &mut payload)?
         }
     }
-    let (raw, compressed) = match payload {
+    let (raw, compressed) = match payload
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)?
+    {
         NativePayload::Text(text) => (String::from_utf8(text)?, None),
         NativePayload::Gzip(encoder) => {
             // Keep fields read by SQLite JSON queries in the native row.

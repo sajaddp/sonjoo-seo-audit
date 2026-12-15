@@ -1982,6 +1982,35 @@ fn crawl_snapshot_removes_cookie_secrets_and_resume_keeps_attribute_evidence() {
     assert_eq!(site.count("/"), 1);
 }
 #[test]
+fn identity_body_keeps_exact_limits_and_prefix_across_chunks() {
+    let payload = "0123456789".repeat(4096);
+    let body = payload.clone();
+    let site = Server::new(move |_| {
+        Response::new(200, body.clone()).header("Content-Encoding", "Identity")
+    });
+    let f = fetcher(&site);
+    let read = |limit, prefix| {
+        f.request(
+            &site.url("/body"),
+            RequestOptions {
+                max_bytes: limit,
+                prefix_bytes: prefix,
+                memoize: false,
+                ..Default::default()
+            },
+        )
+    };
+    let full = read(payload.len(), None).unwrap();
+    assert_eq!(full.bytes, payload.as_bytes());
+    assert_eq!(full.html, payload);
+    let prefix = read(payload.len(), Some(16_385)).unwrap();
+    assert_eq!(prefix.html, payload[..16_385]);
+    assert_eq!(prefix.content_length(), Some(payload.len() as u64));
+    let error = read(payload.len() - 1, None).unwrap_err();
+    assert!(error.to_string().contains("40959 byte safety limit"));
+}
+
+#[test]
 fn compressed_prefix_reads_decoded_bytes_and_range_total_evidence() {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
     encoder
