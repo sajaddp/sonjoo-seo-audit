@@ -191,7 +191,9 @@ fn rendered_discovery_adds_only_new_normalized_destinations_and_survives_render_
         "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked"),
         _ => Response::html("<title>Available fixture page</title>"),
     });
+    let workers = Mutex::new(std::collections::HashSet::new());
     let render = |url: &str, _: &Fetcher| {
+        workers.lock().unwrap().insert(std::thread::current().id());
         let html = if url == site.url("/") {
             r##"<a href="/static?lang=en&amp;utm_medium=render#copy">Retained static link</a>
                <a href="/changed-to-follow">Now followable</a>
@@ -237,6 +239,7 @@ fn rendered_discovery_adds_only_new_normalized_destinations_and_survives_render_
         |_| {},
     )
     .unwrap();
+    assert!(workers.into_inner().unwrap().len() <= crawl_options().concurrency);
     assert_eq!(outcome.pages.len(), 8);
     assert_eq!(outcome.discovery_sources[&site.url("/")], ["entry"]);
     assert_eq!(
@@ -1405,6 +1408,87 @@ fn deadline_coverage_and_resume_frontier_keep_the_page_budget() {
 }
 
 #[test]
+fn renderer_panic_stops_a_stalled_sibling_before_joining_workers() {
+    let (started, waiting) = std::sync::mpsc::channel();
+    let waiting = Mutex::new(waiting);
+    let (release, stalled) = std::sync::mpsc::channel();
+    let stalled = Mutex::new(stalled);
+    let site = Server::new(move |request| match request.path.as_str() {
+        "/" => Response::html("<a href='/panic'>panic</a><a href='/stall'>stall</a>"),
+        "/stall" => {
+            started.send(()).unwrap();
+            stalled
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap();
+            Response::html("too late")
+        }
+        _ => Response::html("ready"),
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let render = |url: &str, _: &Fetcher| {
+        if url == site.url("/panic") {
+            waiting
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(3))?;
+            panic!("injected renderer panic");
+        }
+        anyhow::bail!("use static links")
+    };
+    let result = crawler::crawl_with_renderer(
+        &site.url("/"),
+        &CrawlOptions {
+            timeout_ms: 10_000,
+            respect_robots: false,
+            ..crawl_options()
+        },
+        fetcher(&site),
+        cancel.clone(),
+        Some(&render),
+        |_| {},
+    );
+    release.send(()).unwrap();
+    assert!(matches!(result, Err(error) if error.to_string().contains("worker panicked")));
+    assert!(!cancel.load(Ordering::Relaxed));
+}
+
+#[test]
+fn crawl_cancellation_stops_in_flight_io_without_cancelling_the_callers_fetcher() {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (release, wait) = std::sync::mpsc::channel();
+    let wait = Mutex::new(wait);
+    let site = Server::new({
+        let cancel = cancel.clone();
+        move |_| {
+            cancel.store(true, Ordering::Relaxed);
+            // The crawl must finish before the server delivers any response.
+            wait.lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap();
+            Response::html("too late")
+        }
+    });
+    let transport = fetcher(&site);
+    let result = crawler::crawl(
+        &site.url("/"),
+        &CrawlOptions {
+            timeout_ms: 10_000,
+            respect_robots: false,
+            ..crawl_options()
+        },
+        transport.clone(),
+        cancel,
+        |_| {},
+    );
+    release.send(()).unwrap();
+    assert!(matches!(result, Err(error) if error.to_string().contains("aborted:")));
+    assert!(!transport.cancelled());
+}
+
+#[test]
 fn crawl_deadline_leaves_an_in_flight_html_page_uncollected_and_resumable() {
     let leaf_requests = AtomicUsize::new(0);
     let site = Server::new(move |request| {
@@ -1947,6 +2031,8 @@ fn stalled_connection(body_started: bool, cancel_request: bool) {
     });
     let cancel = Arc::new(AtomicBool::new(false));
     let f = Fetcher::new(&Url::parse(&url).unwrap(), 300000).with_cancel(cancel.clone());
+    // A canceled request must release its socket even if the driver stays alive.
+    let retained = f.clone();
     let worker = std::thread::spawn(move || {
         f.request(
             &url,
@@ -1970,6 +2056,7 @@ fn stalled_connection(body_started: bool, cancel_request: bool) {
     );
     assert!(start.elapsed() < Duration::from_millis(500));
     server.join().unwrap();
+    drop(retained);
 }
 #[test]
 fn active_header_and_body_cancellation_closes_socket_without_waiting_for_timeout() {

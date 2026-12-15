@@ -9,7 +9,7 @@ use crate::{
     sitemap::{self, SitemapResult},
     url_filter::{UrlFilter, UrlFilterOptions},
 };
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use regex::Regex;
 use serde_json::{Value, json};
 use std::{
@@ -589,21 +589,53 @@ enum Event {
     WorkerPanicked,
 }
 
-// The coordinator owns a sender too, so disconnect alone cannot signal a
-// lost worker. Always return one terminal event, even on an unwinding panic.
+// Signal only this crawl's workers on coordinator errors or unwinding.
+// The caller's cancellation flag may be shared with other work.
+#[derive(Default)]
+struct WorkerStop(Arc<AtomicBool>);
+
+impl Drop for WorkerStop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+type Job<'scope> = Box<dyn FnOnce(&dyn Fn(String)) -> Event + Send + 'scope>;
+
+struct Worker<'scope> {
+    jobs: mpsc::SyncSender<Job<'scope>>,
+    thread: std::thread::ScopedJoinHandle<'scope, ()>,
+}
+
 fn spawn_worker<'scope, 'env>(
     scope: &'scope std::thread::Scope<'scope, 'env>,
-    tx: mpsc::SyncSender<Event>,
-    work: impl FnOnce(&mpsc::SyncSender<Event>) -> Event + Send + 'scope,
-) -> Result<()> {
-    std::thread::Builder::new()
+    index: usize,
+    events: mpsc::SyncSender<(usize, Event)>,
+    stack: Reservation,
+) -> Result<Worker<'scope>> {
+    // Only an idle worker gets a job. No shared queue lock or speculative
+    // fetching beyond the coordinator's host, depth and memory limits.
+    let (jobs, inbox) = mpsc::sync_channel::<Job<'scope>>(1);
+    let thread = std::thread::Builder::new()
+        .stack_size(crate::resource::WORKER_STACK)
         .spawn_scoped(scope, move || {
-            let event = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&tx)))
-                .unwrap_or(Event::WorkerPanicked);
-            let _ = tx.send(event);
+            let _stack = stack;
+            let started = |url| {
+                let _ = events.send((index, Event::Started(url)));
+            };
+            for job in inbox {
+                // A missing terminal event would leave the coordinator waiting.
+                let event =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&started)))
+                        .unwrap_or(Event::WorkerPanicked);
+                let failed = matches!(event, Event::WorkerPanicked);
+                if events.send((index, event)).is_err() || failed {
+                    break;
+                }
+            }
         })
-        .map_err(|error| anyhow!("Could not start crawl worker: {error}"))?;
-    Ok(())
+        .context("Could not start crawl worker")?;
+    Ok(Worker { jobs, thread })
 }
 
 fn epoch_ms() -> u64 {
@@ -1794,11 +1826,17 @@ fn crawl_internal(
         // the receiver before the scope joins workers on an early exit.
         let slots = options.concurrency.min(admission.worker_capacity());
         let (tx, rx) = mpsc::sync_channel(2 * slots);
+        let mut workers = Vec::new();
+        let mut idle = Vec::new();
+        let worker_stop = WorkerStop::default();
         let mut active_depth = None;
         loop {
             let stopping = cancel.load(Ordering::Relaxed);
-            if stopping && (journal.is_none() || active == 0) {
-                stopped(&cancel)?;
+            if stopping {
+                worker_stop.0.store(true, Ordering::Relaxed);
+                if journal.is_none() || active == 0 {
+                    stopped(&cancel)?;
+                }
             }
             let deadline_hit = options.deadline.is_some_and(|d| Instant::now() >= d);
             if deadline_hit {
@@ -1819,9 +1857,18 @@ fn crawl_internal(
                 if active != 0 && next_depth != active_depth {
                     break;
                 }
-                let Some(reservation) = admission.reserve() else {
+                let Some(reservation) = admission.reserve_page() else {
                     out_of_memory = true;
                     break;
+                };
+                let stack = if idle.is_empty() {
+                    let Some(stack) = admission.reserve_stack() else {
+                        out_of_memory = true;
+                        break;
+                    };
+                    Some(stack)
+                } else {
+                    None
                 };
                 let Some((url, h)) = queue.pop_dispatchable(&hosts, host_limit)? else {
                     break;
@@ -1856,7 +1903,8 @@ fn crawl_internal(
                     next
                 };
                 let worker_budget = admission.clone();
-                let mut worker_fetcher = fetcher.clone();
+                let worker_cancel = worker_stop.0.clone();
+                let mut worker_fetcher = fetcher.clone().with_worker_stop(worker_cancel.clone());
                 let extra_navigation = index.is_extra(&url)?;
                 let navigation =
                     (extra_navigation || discover_javascript).then(|| CrawlNavigation {
@@ -1870,14 +1918,20 @@ fn crawl_internal(
                         worker_fetcher.with_crawl_navigation(move |url| policy.allows(url));
                 }
                 let is_entry = url == entry;
-                let worker_cancel = cancel.clone();
                 let worker_pacing = pacing.clone();
                 let timeout = options.timeout_ms;
                 let deadline = options.deadline;
                 let global_delay = options.delay_ms;
                 active_depth = next_depth;
                 active += 1;
-                spawn_worker(scope, tx.clone(), move |worker_tx| {
+                let worker = if let Some(stack) = stack {
+                    let index = workers.len();
+                    workers.push(spawn_worker(scope, index, tx.clone(), stack)?);
+                    index
+                } else {
+                    idle.pop().expect("an idle worker was reserved")
+                };
+                let job: Job<'_> = Box::new(move |started| {
                     match wait_turn(
                         until,
                         &worker_pacing,
@@ -1889,7 +1943,7 @@ fn crawl_internal(
                     ) {
                         Ok(None) => Event::Deadline(url, reservation),
                         Ok(Some(_)) => {
-                            let _ = worker_tx.send(Event::Started(url.clone()));
+                            started(url.clone());
                             let fetched =
                                 worker_fetcher.fetch_page_with_deadline(&url, timeout, deadline);
                             if deadline.is_some()
@@ -1969,19 +2023,40 @@ fn crawl_internal(
                         }
                         Err(error) => Event::Finished(url, Box::new(Err(error)), None, reservation),
                     }
-                })?;
+                });
+                workers[worker]
+                    .jobs
+                    .try_send(job)
+                    .map_err(|_| anyhow!("Crawl worker unavailable"))?;
             }
             if active == 0 {
                 if out_of_memory {
+                    // A reduced target may no longer fit all idle stacks. Return
+                    // them before deciding the next page cannot be admitted.
+                    if workers.len() > 1 {
+                        for worker in workers.drain(1..) {
+                            drop(worker.jobs);
+                            worker
+                                .thread
+                                .join()
+                                .map_err(|_| anyhow!("Crawl worker panicked"))?;
+                        }
+                        idle.clear();
+                        idle.push(0);
+                        continue;
+                    }
                     return Err(admission.exhausted());
                 }
                 break;
             }
-            match rx.recv_timeout(Duration::from_millis(25)) {
+            let (worker, event) = match rx.recv_timeout(Duration::from_millis(25)) {
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(_) => bail!("Crawler workers disconnected"),
-                Ok(Event::WorkerPanicked) => bail!("Crawl worker panicked before completion"),
-                Ok(Event::Started(url)) => progress(
+                Ok(message) => message,
+            };
+            match event {
+                Event::WorkerPanicked => bail!("Crawl worker panicked before completion"),
+                Event::Started(url) => progress(
                     &mut callback,
                     CrawlCounts {
                         pages: measured_pages,
@@ -1994,7 +2069,8 @@ fn crawl_internal(
                     &url,
                     false,
                 ),
-                Ok(Event::Deadline(url, _reservation)) => {
+                Event::Deadline(url, _reservation) => {
+                    idle.push(worker);
                     active -= 1;
                     let state = hosts.get_mut(&host(&url)).unwrap();
                     state.active = state.active.saturating_sub(1);
@@ -2007,7 +2083,8 @@ fn crawl_internal(
                             .push(json!(url));
                     }
                 }
-                Ok(Event::Finished(url, result, rendered, reservation)) => {
+                Event::Finished(url, result, rendered, reservation) => {
+                    idle.push(worker);
                     // Declare the lease first so the payload is dropped first, including
                     // when cancellation or a persistence error exits this match arm.
                     let _reservation = reservation;

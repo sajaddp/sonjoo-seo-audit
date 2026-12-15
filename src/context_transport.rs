@@ -24,7 +24,10 @@ use std::{
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, BufReader},
+    runtime::{Builder, Handle, Runtime},
+};
 use url::Url;
 
 #[path = "context_transport/memo.rs"]
@@ -278,6 +281,7 @@ struct DnsEntry {
 }
 #[derive(Default)]
 struct Shared {
+    runtime: Mutex<Option<Runtime>>,
     memo: Memo<MemoPage>,
     memo_bodies: MemoBodies,
     tls_memo: Memo<TlsObservation>,
@@ -289,6 +293,44 @@ struct Shared {
     dns: Mutex<HashMap<String, DnsEntry>>,
     entry_pin_decided: AtomicBool,
 }
+impl Shared {
+    // The calling threads poll the request futures. A single driver keeps
+    // sockets, timers and DNS tasks moving between calls and after cancellation.
+    fn io_handle(&self) -> Result<Handle> {
+        let mut slot = self
+            .runtime
+            .lock()
+            .map_err(|_| anyhow!("HTTP runtime poisoned"))?;
+        if let Some(runtime) = slot.as_ref() {
+            return Ok(runtime.handle().clone());
+        }
+        let runtime = Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("sonjoo-io")
+            .enable_all()
+            .build()?;
+        let handle = runtime.handle().clone();
+        *slot = Some(runtime);
+        Ok(handle)
+    }
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        // A library caller can release the last Fetcher in an async task,
+        // where Tokio forbids blocking to join another runtime.
+        if Handle::try_current().is_ok()
+            && let Some(runtime) = self
+                .runtime
+                .get_mut()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+        {
+            runtime.shutdown_background();
+        }
+    }
+}
+
 type NavigationPolicy = dyn Fn(&Url) -> bool + Send + Sync;
 
 #[derive(Clone)]
@@ -297,6 +339,7 @@ pub struct Fetcher {
     pub(crate) crawl_deadline: Option<Instant>,
     options: TransportOptions,
     cancel: Arc<AtomicBool>,
+    worker_stop: Option<Arc<AtomicBool>>,
     shared: Arc<Shared>,
     status_cache: Option<Arc<dyn StatusCache>>,
     strict: bool,
@@ -435,6 +478,7 @@ impl Fetcher {
             crawl_deadline: None,
             options: TransportOptions::default(),
             cancel: Arc::new(AtomicBool::new(false)),
+            worker_stop: None,
             shared,
             status_cache: None,
             strict: false,
@@ -459,6 +503,10 @@ impl Fetcher {
         self.crawl_navigation
             .as_ref()
             .is_none_or(|allowed| canonical(input).is_ok_and(|url| allowed(&url)))
+    }
+    pub(crate) fn with_worker_stop(mut self, stop: Arc<AtomicBool>) -> Self {
+        self.worker_stop = Some(stop);
+        self
     }
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = cancel;
@@ -568,6 +616,10 @@ impl Fetcher {
     }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
+            || self
+                .worker_stop
+                .as_ref()
+                .is_some_and(|stop| stop.load(Ordering::Relaxed))
     }
     pub fn request_count(&self) -> u64 {
         self.shared.request_count.load(Ordering::Relaxed)
@@ -844,6 +896,7 @@ impl Fetcher {
     }
     fn check(&self, deadline: Option<Instant>) -> Result<()> {
         check_cancellation(Some(&self.cancel))?;
+        check_cancellation(self.worker_stop.as_deref())?;
         if deadline.is_some_and(|d| Instant::now() >= d) {
             bail!("abandoned: Request abandoned by its caller")
         }
@@ -1199,10 +1252,31 @@ impl Fetcher {
         future: impl Future<Output = Result<T>>,
     ) -> Result<T> {
         self.check(deadline)?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        runtime.block_on(async{tokio::pin!(future);let timeout=tokio::time::sleep(budget);tokio::pin!(timeout);loop{self.check(deadline)?;let poll=deadline.map(|d|d.saturating_duration_since(Instant::now()).min(Duration::from_millis(20))).unwrap_or(Duration::from_millis(20));tokio::select!{biased;_= &mut timeout=>{self.check(deadline)?;bail!("timeout: Request exceeded {} ms",budget.as_millis());},result=&mut future=>{self.check(deadline)?;return result;},_=tokio::time::sleep(poll)=>{}}}})
+        let handle = self.shared.io_handle()?;
+        handle.block_on(async {
+            tokio::pin!(future);
+            let timeout = tokio::time::sleep(budget);
+            tokio::pin!(timeout);
+            loop {
+                self.check(deadline)?;
+                let poll = deadline
+                    .map(|d| d.saturating_duration_since(Instant::now()))
+                    .unwrap_or(Duration::MAX)
+                    .min(Duration::from_millis(20));
+                tokio::select! {
+                    biased;
+                    _ = &mut timeout => {
+                        self.check(deadline)?;
+                        bail!("timeout: Request exceeded {} ms", budget.as_millis());
+                    }
+                    result = &mut future => {
+                        self.check(deadline)?;
+                        return result;
+                    }
+                    _ = tokio::time::sleep(poll) => {}
+                }
+            }
+        })
     }
     fn send(&self, input: &Url, options: &RequestOptions) -> Result<FetchedPage> {
         self.send_with_navigation(input, options, None)
@@ -1912,6 +1986,25 @@ mod recovery_regressions {
         let config = ResolverConfig::from_name_servers(vec![nameserver]);
         TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
     }
+    #[test]
+    fn transport_clones_share_one_lazy_driver_and_can_drop_in_async_context() -> Result<()> {
+        let f = Fetcher::offline(&Url::parse("https://example.test/")?, 1000);
+        assert!(f.shared.runtime.lock().unwrap().is_none());
+        let id = || async { Ok(Handle::current().id()) };
+        let first = f.run_io(Duration::from_secs(1), None, id())?;
+        let other = f.clone();
+        let second = std::thread::spawn(move || other.run_io(Duration::from_secs(1), None, id()))
+            .join()
+            .unwrap()?;
+        assert_eq!(first, second);
+        let shared = Arc::downgrade(&f.shared);
+        Builder::new_current_thread()
+            .build()?
+            .block_on(async move { drop(f) });
+        assert!(shared.upgrade().is_none());
+        Ok(())
+    }
+
     #[test]
     fn pending_async_dns_is_cancelled_without_a_blocking_resolver_worker() {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
