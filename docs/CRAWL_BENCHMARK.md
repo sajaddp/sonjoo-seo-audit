@@ -99,8 +99,8 @@ workspace disk usage, throughput and verification outcome. Unnamed temporary
 files and kernel file-cache charges are outside the workspace size sample.
 The verifier runs separately from the measured command.
 
-Successful practical checks cover the sampled workloads. The [Phase 0 roadmap](todo.md#phase-0--large-audit-architecture)
-defines the architectural acceptance criteria.
+These results apply only to the sampled workloads. See the
+[architectural acceptance criteria](https://github.com/sajaddp/sonjoo-seo-audit/issues/96).
 
 ### Forced-stop recovery check
 

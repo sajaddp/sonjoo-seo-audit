@@ -44,7 +44,6 @@ const targets = new Map([
   ...pages.map(({ source, section = 'contribute', slug }) => [source, `${siteBase}/${section}/${slug}/`]),
   ['AGENT_SKILLS.md#verify-the-package-in-a-client', `${siteBase}/ai/agent-skills/#verify-the-package-in-a-client`],
   ['CI.md', `${repository}/blob/main/docs/CI.md`],
-  ['todo.md#phase-0--large-audit-architecture', `${repository}/blob/main/docs/todo.md#phase-0--large-audit-architecture`],
   ['SCORING_RULE_EVIDENCE.md', `${repository}/blob/main/docs/SCORING_RULE_EVIDENCE.md`],
   ['examples/README.md', `${repository}/blob/main/docs/examples/README.md`],
   ['../assets/audit/checks.tsv', `${repository}/blob/main/assets/audit/checks.tsv`],

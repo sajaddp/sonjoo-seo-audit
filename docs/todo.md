@@ -7,15 +7,16 @@ and sequencing in the [recommended implementation plan](#recommended-implementat
 
 ## Recommended implementation plan
 
-Log File Analyser is a separate module within Sonjoo. The large-audit
-architecture remains a separate effort with its own acceptance criteria.
+Keep only unfinished work in this plan. Remove completed items and their
+resolved dependencies, then update the counts.
+
+Log File Analyser is a separate module within Sonjoo.
 
 | Workstream | Open work items |
 | --- | ---: |
-| Large-audit architecture | 1 |
 | Website Audit | 45 |
 | Log File Analyser | 8 |
-| Shared platform | 2 |
+| Shared platform | 4 |
 | Release verification | 3 checklist items |
 
 Follow the phases and branch rows in order. Check each branch's prerequisites,
@@ -24,89 +25,39 @@ Issue numbers identify work items. The priority column records their priority
 in the backlog. Board statuses record progress through Backlog, Ready,
 In progress, In review, and Done.
 
-### Phase 0 — Large-audit architecture
-
-| # | Proposed branch | Work that fits in one branch | Priority | Issues |
-| ---: | --- | --- | --- | --- |
-| 0 | `perf/large-audit-foundation` | Use one adaptive audit pipeline for explicit page budgets, durable recovery and complete reports. Verify its reservation arithmetic with Lean 4. | P1 | [#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96) |
-
-#### Memory policy
-
-- **Automatic** is the default. Sonjoo shares available memory across audits
-  and readers, leaving at least 128 MiB of headroom. It can use more than
-  2 GiB. If measurement fails, the fallback target is 512 MiB.
-- **Custom** in Audit → Checks and collection → Advanced settings sets a
-  per-audit maximum starting at 2.5 GiB. Both the form and server enforce
-  the minimum. Automatic and explicit CLI budgets can operate below it.
-- **2 GiB** is the reference budget. Set
-  `SONJOO_PROCESS_MEMORY_BYTES=2147483648` to reproduce it. Page budgets
-  are independent of memory settings and have no fixed engine ceiling.
-
-The process and run ledgers account for a 256 MiB infrastructure allowance.
-Under pressure, reduce concurrency and caches, spill to disk and defer new
-work. A lower target becomes effective only once live reservations fit.
-Preserve durable progress and return a recoverable resource error when
-necessary. Keep all rules, evidence and default JavaScript rendering.
-Count Sonjoo's helpers, protocol buffers and captured documents. External
-browser processes are outside this boundary.
-
-#### Acceptance criteria
-
-**Architecture.** Keep working memory independent of page count across
-collection, analysis, scoring, persistence and report access. Use indexed
-storage for the frontier, observations, links and findings. Commit capture
-references only after durable writes. Verify restart in a fresh process,
-saved-audit access and complete, deterministic streaming JSON.GZ export.
-Provision disk for indexes, captures and all evidence. Dense relationships
-can require quadratic disk space. Callers retaining owned outputs must
-budget for those values separately.
-
-The [Lean suite](../proofs/README.md) verifies the ledger invariant
-`reserved ≤ effective ≤ limit` and generates the production Rust arithmetic.
-Verify the proof and generated code together. Independently check allocation
-lifetimes, native libraries, policy, pressure, recovery, rendering and SEO
-parity. The [benchmark guide](CRAWL_BENCHMARK.md) records the methods and
-results for both memory modes, the 2 GiB VM and the isolated cgroup runs,
-including 1,000 and 10,001 pages. Ledger verification alone cannot establish
-a process or cgroup peak.
-
-**Empirical capacity.** A live audit of five million distinct eligible pages
-remains unverified. It requires default rendering, durable persistence,
-complete export and an independently measured Sonjoo peak at or below 2 GiB
-without swap or OOM. This separate milestone does not gate architectural
-acceptance or Phase 1.
-
 ### Phase 1 — Accuracy, stability, and core capabilities
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 1 | `feat/evidence-validation` | Validate links in `llms.txt` and Schema.org `sameAs`, flag potentially self-serving review markup such as `AggregateRating`, corroborate duplicate URL variants, and preserve conflicting evidence, complete redirect chains, and staging-link observations. | P1 | [#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47), [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48) |
-| 2 | `fix/frame-provenance` | Compare original and rendered iframe content when the response evidence can be matched to the frame. | P1 | [#44](https://github.com/sajaddp/sonjoo-seo-audit/issues/44) |
-| 3 | `feat/unified-crawl-limits` | Apply one validated, configurable page-budget and default policy across all crawl and audit interfaces without a fixed page ceiling. | P1 | [#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42) |
-| 4 | `feat/crawl-reliability` | Add structured crawl diagnostics, monitor CPU and Sonjoo memory use, and adapt crawl pacing. | P1–P2 | [#46](https://github.com/sajaddp/sonjoo-seo-audit/issues/46), [#54](https://github.com/sajaddp/sonjoo-seo-audit/issues/54), [#51](https://github.com/sajaddp/sonjoo-seo-audit/issues/51) |
-| 5 | `feat/repair-workbench` | Group findings with a verified common cause. Add configurable Dashboard priorities once the shared-cause repair workflow is established. | P1–P2 | [#41](https://github.com/sajaddp/sonjoo-seo-audit/issues/41), [#50](https://github.com/sajaddp/sonjoo-seo-audit/issues/50) |
-| 6 | `feat/sitemap-workflows` | Add standalone sitemap audits and generate XML and image sitemaps from verified inventory. | P2 | [#62](https://github.com/sajaddp/sonjoo-seo-audit/issues/62), [#61](https://github.com/sajaddp/sonjoo-seo-audit/issues/61) |
-| 7 | `feat/rich-result-validation` | Extend Schema.org validation and explain eligibility for supported rich-result features. | P2 | [#66](https://github.com/sajaddp/sonjoo-seo-audit/issues/66) |
+| 1 | `chore/modernize-all-dependencies` | Upgrade direct and transitive Rust dependencies to the latest stable releases. Document any blockers and verify audit accuracy, recovery, memory use and performance. | P1 | [#99](https://github.com/sajaddp/sonjoo-seo-audit/issues/99) |
+| 2 | `fix/page-spool-metadata-accounting` | Check whether memory reservations cover `PageSpool` metadata before decoding and throughout its lifetime. Fix any confirmed gap and add regression tests. | P1 | [#101](https://github.com/sajaddp/sonjoo-seo-audit/issues/101) |
+| 3 | `feat/evidence-validation` | Validate links in `llms.txt` and Schema.org `sameAs`, flag potentially self-serving review markup such as `AggregateRating`, corroborate duplicate URL variants, and preserve conflicting evidence, complete redirect chains, and staging-link observations. | P1 | [#47](https://github.com/sajaddp/sonjoo-seo-audit/issues/47), [#48](https://github.com/sajaddp/sonjoo-seo-audit/issues/48) |
+| 4 | `fix/frame-provenance` | Compare original and rendered iframe content when the response evidence can be matched to the frame. | P1 | [#44](https://github.com/sajaddp/sonjoo-seo-audit/issues/44) |
+| 5 | `feat/unified-crawl-limits` | Apply one validated, configurable page-budget and default policy across all crawl and audit interfaces without a fixed page ceiling. | P1 | [#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42) |
+| 6 | `feat/crawl-reliability` | Add structured crawl diagnostics, monitor CPU and Sonjoo memory use, and adapt crawl pacing. | P1–P2 | [#46](https://github.com/sajaddp/sonjoo-seo-audit/issues/46), [#54](https://github.com/sajaddp/sonjoo-seo-audit/issues/54), [#51](https://github.com/sajaddp/sonjoo-seo-audit/issues/51) |
+| 7 | `feat/repair-workbench` | Group findings with a verified common cause. Add configurable Dashboard priorities once the shared-cause repair workflow is established. | P1–P2 | [#41](https://github.com/sajaddp/sonjoo-seo-audit/issues/41), [#50](https://github.com/sajaddp/sonjoo-seo-audit/issues/50) |
+| 8 | `feat/sitemap-workflows` | Add standalone sitemap audits and generate XML and image sitemaps from verified inventory. | P2 | [#62](https://github.com/sajaddp/sonjoo-seo-audit/issues/62), [#61](https://github.com/sajaddp/sonjoo-seo-audit/issues/61) |
+| 9 | `feat/rich-result-validation` | Extend Schema.org validation and explain eligibility for supported rich-result features. | P2 | [#66](https://github.com/sajaddp/sonjoo-seo-audit/issues/66) |
 
 ### Phase 2 — Completing Website Audit
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 8 | `feat/local-evidence` | Import local URL evidence and metrics into saved inventories and provide shared URL matching with provenance. | P1 | [#49](https://github.com/sajaddp/sonjoo-seo-audit/issues/49) |
-| 9 | `feat/advanced-extraction` | Support up to 100 CSS, XPath, and regex extractors with URL preview, bounded output, and streaming storage. | P1 | [#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43) |
-| 10 | `feat/extraction-extensions` | Add isolated JavaScript extraction and bounded browser interactions. Evaluate Shadow DOM and iframe extraction after the core work is reliable. | P2 | [#52](https://github.com/sajaddp/sonjoo-seo-audit/issues/52) |
-| 11 | `feat/crawl-network-config` | Support configured proxies, scoped headers and cookies, and authorized authenticated crawling. | P2 | [#56](https://github.com/sajaddp/sonjoo-seo-audit/issues/56), [#59](https://github.com/sajaddp/sonjoo-seo-audit/issues/59) |
-| 12 | `feat/robots-simulation` | Allow local inspection, editing, and testing of simulated `robots.txt` policies. | P2 | [#60](https://github.com/sajaddp/sonjoo-seo-audit/issues/60) |
-| 13 | `feat/mcp-configuration` | Expose full audit configuration and reusable site profiles through MCP using shared validation. | P1 | [#45](https://github.com/sajaddp/sonjoo-seo-audit/issues/45) |
-| 14 | `feat/inventory-segments` | Add reusable URL segments, anchor text inventory and aggregation, and optional Dashboard view preferences. | P2–P4 | [#67](https://github.com/sajaddp/sonjoo-seo-audit/issues/67), [#64](https://github.com/sajaddp/sonjoo-seo-audit/issues/64), [#77](https://github.com/sajaddp/sonjoo-seo-audit/issues/77) |
-| 15 | `feat/architecture-visualization` | Extend crawl trees and directory views, and add bounded link network views. | P2 | [#68](https://github.com/sajaddp/sonjoo-seo-audit/issues/68) |
-| 16 | `feat/ngram-analysis` | Measure phrase frequency in page content, titles, headings, and anchor text. | P2 | [#55](https://github.com/sajaddp/sonjoo-seo-audit/issues/55) |
-| 17 | `feat/semantic-content-analysis` | Add optional local embeddings, semantic similarity, topic clustering, and evidence of content relevance. | P2 | [#58](https://github.com/sajaddp/sonjoo-seo-audit/issues/58) |
-| 18 | `feat/browser-evidence-capture` | Capture original HTML, rendered DOM, and screenshots. Extend mobile usability checks to selected pages or bounded crawls. | P2 | [#63](https://github.com/sajaddp/sonjoo-seo-audit/issues/63), [#65](https://github.com/sajaddp/sonjoo-seo-audit/issues/65) |
-| 19 | `feat/warc-capture` | Stream observed HTTP responses and page resources into an optional WARC archive. | P2 | [#57](https://github.com/sajaddp/sonjoo-seo-audit/issues/57) |
-| 20 | `feat/regression-monitoring` | Compare saved audits and authorized staging and production inventories, then surface local regression alerts. | P2 | [#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53) |
-| 21 | `perf/pdf-rendering` | Measure Sonjoo's memory use when preparing, receiving and writing PDF exports. Optimize where justified by evidence. | P2 | [#69](https://github.com/sajaddp/sonjoo-seo-audit/issues/69) |
-| 22 | `docs/reproducible-evidence` | Publish sanitized benchmark evidence and the instructions and artifacts needed to reproduce the measurements. | P2 | [#70](https://github.com/sajaddp/sonjoo-seo-audit/issues/70) |
+| 10 | `feat/local-evidence` | Import local URL evidence and metrics into saved inventories and provide shared URL matching with provenance. | P1 | [#49](https://github.com/sajaddp/sonjoo-seo-audit/issues/49) |
+| 11 | `feat/advanced-extraction` | Support up to 100 CSS, XPath, and regex extractors with URL preview, bounded output, and streaming storage. | P1 | [#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43) |
+| 12 | `feat/extraction-extensions` | Add isolated JavaScript extraction and bounded browser interactions. Evaluate Shadow DOM and iframe extraction after the core work is reliable. | P2 | [#52](https://github.com/sajaddp/sonjoo-seo-audit/issues/52) |
+| 13 | `feat/crawl-network-config` | Support configured proxies, scoped headers and cookies, and authorized authenticated crawling. | P2 | [#56](https://github.com/sajaddp/sonjoo-seo-audit/issues/56), [#59](https://github.com/sajaddp/sonjoo-seo-audit/issues/59) |
+| 14 | `feat/robots-simulation` | Allow local inspection, editing, and testing of simulated `robots.txt` policies. | P2 | [#60](https://github.com/sajaddp/sonjoo-seo-audit/issues/60) |
+| 15 | `feat/mcp-configuration` | Expose full audit configuration and reusable site profiles through MCP using shared validation. | P1 | [#45](https://github.com/sajaddp/sonjoo-seo-audit/issues/45) |
+| 16 | `feat/inventory-segments` | Add reusable URL segments, anchor text inventory and aggregation, and optional Dashboard view preferences. | P2–P4 | [#67](https://github.com/sajaddp/sonjoo-seo-audit/issues/67), [#64](https://github.com/sajaddp/sonjoo-seo-audit/issues/64), [#77](https://github.com/sajaddp/sonjoo-seo-audit/issues/77) |
+| 17 | `feat/architecture-visualization` | Extend crawl trees and directory views, and add bounded link network views. | P2 | [#68](https://github.com/sajaddp/sonjoo-seo-audit/issues/68) |
+| 18 | `feat/ngram-analysis` | Measure phrase frequency in page content, titles, headings, and anchor text. | P2 | [#55](https://github.com/sajaddp/sonjoo-seo-audit/issues/55) |
+| 19 | `feat/semantic-content-analysis` | Add optional local embeddings, semantic similarity, topic clustering, and evidence of content relevance. | P2 | [#58](https://github.com/sajaddp/sonjoo-seo-audit/issues/58) |
+| 20 | `feat/browser-evidence-capture` | Capture original HTML, rendered DOM, and screenshots. Extend mobile usability checks to selected pages or bounded crawls. | P2 | [#63](https://github.com/sajaddp/sonjoo-seo-audit/issues/63), [#65](https://github.com/sajaddp/sonjoo-seo-audit/issues/65) |
+| 21 | `feat/warc-capture` | Stream observed HTTP responses and page resources into an optional WARC archive. | P2 | [#57](https://github.com/sajaddp/sonjoo-seo-audit/issues/57) |
+| 22 | `feat/regression-monitoring` | Compare saved audits and authorized staging and production inventories, then surface local regression alerts. | P2 | [#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53) |
+| 23 | `perf/pdf-rendering` | Measure Sonjoo's memory use when preparing, receiving and writing PDF exports. Optimize where justified by evidence. | P2 | [#69](https://github.com/sajaddp/sonjoo-seo-audit/issues/69) |
+| 24 | `docs/reproducible-evidence` | Publish sanitized benchmark evidence and the instructions and artifacts needed to reproduce the measurements. | P2 | [#70](https://github.com/sajaddp/sonjoo-seo-audit/issues/70) |
 
 Finish core extraction before extending it with custom JavaScript. Review the
 JavaScript execution boundaries independently. Treat browser evidence capture
@@ -128,11 +79,11 @@ and dependencies without committing to a release date.
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 23 | `feat/log-ingestion` | Ingest Apache and Nginx logs, including compressed inputs, using streaming storage, explicit resource budgets, and recovery. | P1 | [#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86) |
-| 24 | `feat/log-crawler-verification` | Verify crawler identity from provider IP ranges or DNS where applicable and report per-bot and per-IP activity. | P1 | [#87](https://github.com/sajaddp/sonjoo-seo-audit/issues/87) |
-| 25 | `feat/log-analytics` | Add overview and crawl frequency, HTTP outcomes, crawl-budget diagnostics, and response size and duration analysis. | P2 | [#88](https://github.com/sajaddp/sonjoo-seo-audit/issues/88), [#89](https://github.com/sajaddp/sonjoo-seo-audit/issues/89), [#90](https://github.com/sajaddp/sonjoo-seo-audit/issues/90), [#91](https://github.com/sajaddp/sonjoo-seo-audit/issues/91) |
-| 26 | `feat/log-evidence-correlation` | Join logs to audit inventories and external URL data to identify unobserved URLs and potential orphans. | P2 | [#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92) |
-| 27 | `feat/log-analyser-workspace` | Complete the dedicated Dashboard, CLI, HTTP API, MCP, filters, charts, and reports. Verify results against independent fixtures. | P2 | [#93](https://github.com/sajaddp/sonjoo-seo-audit/issues/93) |
+| 25 | `feat/log-ingestion` | Ingest Apache and Nginx logs, including compressed inputs, using streaming storage, explicit resource budgets, and recovery. | P1 | [#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86) |
+| 26 | `feat/log-crawler-verification` | Verify crawler identity from provider IP ranges or DNS where applicable and report per-bot and per-IP activity. | P1 | [#87](https://github.com/sajaddp/sonjoo-seo-audit/issues/87) |
+| 27 | `feat/log-analytics` | Add overview and crawl frequency, HTTP outcomes, crawl-budget diagnostics, and response size and duration analysis. | P2 | [#88](https://github.com/sajaddp/sonjoo-seo-audit/issues/88), [#89](https://github.com/sajaddp/sonjoo-seo-audit/issues/89), [#90](https://github.com/sajaddp/sonjoo-seo-audit/issues/90), [#91](https://github.com/sajaddp/sonjoo-seo-audit/issues/91) |
+| 28 | `feat/log-evidence-correlation` | Join logs to audit inventories and external URL data to identify unobserved URLs and potential orphans. | P2 | [#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92) |
+| 29 | `feat/log-analyser-workspace` | Complete the dedicated Dashboard, CLI, HTTP API, MCP, filters, charts, and reports. Verify results against independent fixtures. | P2 | [#93](https://github.com/sajaddp/sonjoo-seo-audit/issues/93) |
 
 Build this as a separate local-first module with its own Dashboard entry,
 import workflow, saved projects, results, exports, CLI commands, HTTP API
@@ -150,8 +101,8 @@ end-to-end verification.
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 28 | `feat/windows-arm64` | Build the native Windows ARM64 release and MSI and verify them on native Windows ARM64. | P2 | [#94](https://github.com/sajaddp/sonjoo-seo-audit/issues/94) |
-| 29 | `feat/linux-arm64` | Build native Linux ARM64 TAR.GZ and DEB packages and verify them on supported native distributions. | P2 | [#95](https://github.com/sajaddp/sonjoo-seo-audit/issues/95) |
+| 30 | `feat/windows-arm64` | Build the native Windows ARM64 release and MSI and verify them on native Windows ARM64. | P2 | [#94](https://github.com/sajaddp/sonjoo-seo-audit/issues/94) |
+| 31 | `feat/linux-arm64` | Build native Linux ARM64 TAR.GZ and DEB packages and verify them on supported native distributions. | P2 | [#95](https://github.com/sajaddp/sonjoo-seo-audit/issues/95) |
 
 Keep the two ARM64 changes in separate pull requests so each can be verified
 on its target platform.
@@ -160,16 +111,16 @@ on its target platform.
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 30 | `feat/search-console` | Add Search Console Search Analytics, then build URL Inspection on that connection. | P3 | [#71](https://github.com/sajaddp/sonjoo-seo-audit/issues/71), [#72](https://github.com/sajaddp/sonjoo-seo-audit/issues/72) |
-| 31 | `feat/performance-integrations` | Add Chrome UX Report field measurements and optional PageSpeed Insights lab measurements with clear provenance. | P3 | [#73](https://github.com/sajaddp/sonjoo-seo-audit/issues/73), [#74](https://github.com/sajaddp/sonjoo-seo-audit/issues/74) |
-| 32 | `feat/ga4-integration` | Join authorized GA4 organic landing-page evidence to crawled URLs. | P3 | [#75](https://github.com/sajaddp/sonjoo-seo-audit/issues/75) |
-| 33 | `feat/external-link-metrics` | Import optional backlinks and link metrics using a provider-neutral interface. | P3 | [#76](https://github.com/sajaddp/sonjoo-seo-audit/issues/76) |
-| 34 | `feat/report-notifications` | Add opt-in webhook and email delivery for alerts and scheduled reports. | P4 | [#78](https://github.com/sajaddp/sonjoo-seo-audit/issues/78), [#85](https://github.com/sajaddp/sonjoo-seo-audit/issues/85) |
-| 35 | `feat/external-reporting` | Improve CSV, Excel, and local API interoperability and add the scoped Looker Studio reporting workflow. | P4 | [#79](https://github.com/sajaddp/sonjoo-seo-audit/issues/79), [#80](https://github.com/sajaddp/sonjoo-seo-audit/issues/80) |
-| 36 | `feat/additional-browser-engines` | Evaluate optional Firefox and WebKit rendering while keeping existing audit contracts. | P4 | [#81](https://github.com/sajaddp/sonjoo-seo-audit/issues/81) |
-| 37 | `feat/multilingual-editorial` | Add optional multilingual spelling and grammar diagnostics. | P4 | [#82](https://github.com/sajaddp/sonjoo-seo-audit/issues/82) |
-| 38 | `feat/amp-validation` | Add official AMP validation for observed AMP pages. | P4 | [#83](https://github.com/sajaddp/sonjoo-seo-audit/issues/83) |
-| 39 | `feat/per-page-ai-prompts` | Support optional per-page prompts using local models or explicitly authorized external services. | P4 | [#84](https://github.com/sajaddp/sonjoo-seo-audit/issues/84) |
+| 32 | `feat/search-console` | Add Search Console Search Analytics, then build URL Inspection on that connection. | P3 | [#71](https://github.com/sajaddp/sonjoo-seo-audit/issues/71), [#72](https://github.com/sajaddp/sonjoo-seo-audit/issues/72) |
+| 33 | `feat/performance-integrations` | Add Chrome UX Report field measurements and optional PageSpeed Insights lab measurements with clear provenance. | P3 | [#73](https://github.com/sajaddp/sonjoo-seo-audit/issues/73), [#74](https://github.com/sajaddp/sonjoo-seo-audit/issues/74) |
+| 34 | `feat/ga4-integration` | Join authorized GA4 organic landing-page evidence to crawled URLs. | P3 | [#75](https://github.com/sajaddp/sonjoo-seo-audit/issues/75) |
+| 35 | `feat/external-link-metrics` | Import optional backlinks and link metrics using a provider-neutral interface. | P3 | [#76](https://github.com/sajaddp/sonjoo-seo-audit/issues/76) |
+| 36 | `feat/report-notifications` | Add opt-in webhook and email delivery for alerts and scheduled reports. | P4 | [#78](https://github.com/sajaddp/sonjoo-seo-audit/issues/78), [#85](https://github.com/sajaddp/sonjoo-seo-audit/issues/85) |
+| 37 | `feat/external-reporting` | Improve CSV, Excel, and local API interoperability and add the scoped Looker Studio reporting workflow. | P4 | [#79](https://github.com/sajaddp/sonjoo-seo-audit/issues/79), [#80](https://github.com/sajaddp/sonjoo-seo-audit/issues/80) |
+| 38 | `feat/additional-browser-engines` | Evaluate optional Firefox and WebKit rendering while keeping existing audit contracts. | P4 | [#81](https://github.com/sajaddp/sonjoo-seo-audit/issues/81) |
+| 39 | `feat/multilingual-editorial` | Add optional multilingual spelling and grammar diagnostics. | P4 | [#82](https://github.com/sajaddp/sonjoo-seo-audit/issues/82) |
+| 40 | `feat/amp-validation` | Add official AMP validation for observed AMP pages. | P4 | [#83](https://github.com/sajaddp/sonjoo-seo-audit/issues/83) |
+| 41 | `feat/per-page-ai-prompts` | Support optional per-page prompts using local models or explicitly authorized external services. | P4 | [#84](https://github.com/sajaddp/sonjoo-seo-audit/issues/84) |
 
 Keep external evidence integrations opt-in, read-only by default, and
 independent of core audits. Require explicit property and destination
@@ -186,7 +137,6 @@ Start optional P4 work when there is a concrete user need.
 
 | Finish first | Enables |
 | --- | --- |
-| Independent architectural acceptance ([#96](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)) | Start Phase 1 on the accepted audit pipeline. Empirical five-million-page validation is separate. |
 | Shared configurable page-budget policy ([#42](https://github.com/sajaddp/sonjoo-seo-audit/issues/42)) | Reuse the same validation and defaults in MCP configuration ([#45](https://github.com/sajaddp/sonjoo-seo-audit/issues/45)). |
 | Core custom extraction ([#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43)) | Add isolated JavaScript extraction and browser interactions ([#52](https://github.com/sajaddp/sonjoo-seo-audit/issues/52)). |
 | Local URL evidence import ([#49](https://github.com/sajaddp/sonjoo-seo-audit/issues/49)) and log ingestion ([#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86)) | Correlate saved inventories and log events ([#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92)). |
@@ -199,8 +149,8 @@ Start optional P4 work when there is a concrete user need.
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 56 |
-| Proposed branches | 40 |
+| Open development issues | 57 |
+| Proposed branches | 41 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification
