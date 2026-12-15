@@ -153,9 +153,6 @@ Start optional P4 work when there is a concrete user need.
 | Proposed branches | 41 |
 | Independent release checks | 3 |
 
-The live five-million-page capacity test ([#102](https://github.com/sajaddp/sonjoo-seo-audit/issues/102))
-is independent of Phase 1 and excluded from the counts above.
-
 ## Release and distribution verification
 
 - [ ] Verify the published Windows x64 MSI checksum, installation, launch

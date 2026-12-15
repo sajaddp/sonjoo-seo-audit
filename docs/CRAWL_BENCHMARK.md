@@ -100,8 +100,7 @@ files and kernel file-cache charges are outside the workspace size sample.
 The verifier runs separately from the measured command.
 
 These results apply only to the sampled workloads. See the
-[architectural acceptance criteria](https://github.com/sajaddp/sonjoo-seo-audit/issues/96)
-and the separate [five-million-page capacity test](https://github.com/sajaddp/sonjoo-seo-audit/issues/102).
+[architectural acceptance criteria](https://github.com/sajaddp/sonjoo-seo-audit/issues/96).
 
 ### Forced-stop recovery check
 
