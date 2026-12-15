@@ -15,7 +15,8 @@ The example needs the same Rust and platform build tools as [building the CLI fr
 [package]
 name = "sonjoo-embed-example"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
+rust-version = "1.100.1"
 
 [dependencies]
 sonjoo = { path = "../sonjoo-seo-audit" }
@@ -72,6 +73,28 @@ cargo run -- 'http://127.0.0.1:18765/healthy?remove-title=1'
 ```
 
 The finding contains `ruleId: "core-title-present"`, `status: "fail"`, and the affected URL and missing-title evidence in `details`. The example searches the fix-oriented finding list. To inspect passing and unmeasured rule results, read `categoryResults` on the report.
+
+## Query a parsed page
+
+Use `Context::elements` in place of direct access to `Context::document` or
+`Context::select`. Parse the selector once and reuse it across pages. Each match
+borrows the page, so you can read attributes and text without copying the DOM
+or adding a direct dependency on `scraper`.
+
+```rust
+use sonjoo::context::{Context, CssSelector};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let links = CssSelector::parse("a[href]")?;
+    let page = Context::from_html("https://example.org/", r#"<a href="/news">News</a>"#);
+    for link in page.elements(&links) {
+        if let Some(href) = link.attr("href") {
+            println!("{href} {}", link.text().collect::<String>());
+        }
+    }
+    Ok(())
+}
+```
 
 ## Choose the library entry point
 

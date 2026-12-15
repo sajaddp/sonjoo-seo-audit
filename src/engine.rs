@@ -178,12 +178,18 @@ pub fn now() -> String {
     format!("{:.3}", jiff::Timestamp::now())
 }
 
-/// Accept RFC 3339 instants, without the extended forms accepted by Temporal
-/// (calendar annotations, compact offsets or omitted seconds).
-pub fn parse_timestamp(raw: &str) -> Option<jiff::Timestamp> {
+/// Unix milliseconds containing this instant, including times before 1970.
+pub fn timestamp_millis(raw: &str) -> Option<i64> {
+    let ns = parse_timestamp(raw)?.as_nanosecond();
+    i64::try_from(ns.div_euclid(1_000_000)).ok()
+}
+
+/// Require an explicit offset. Reject leap seconds rather than silently
+/// interpreting :60 as :59 on Jiff's Unix timeline.
+pub(crate) fn parse_timestamp(raw: &str) -> Option<jiff::Timestamp> {
     static SYNTAX: LazyLock<regex::Regex> = LazyLock::new(|| {
         regex::Regex::new(concat!(
-            r"^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-9]{2}",
+            r"^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-5][0-9]",
             r"(?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"
         ))
         .unwrap()
@@ -694,6 +700,9 @@ mod tests {
         );
         assert_eq!(parse_timestamp("2026-01-01T00:00:00+24:00"), None);
         assert_eq!(parse_timestamp("2026-01-01T00:00:00"), None);
+        assert_eq!(parse_timestamp("2016-12-31T23:59:60Z"), None);
+        assert_eq!(timestamp_millis("1969-12-31T23:59:59.999999Z"), Some(-1));
+        assert_eq!(timestamp_millis("1970-01-01T03:30:00+03:30"), Some(0));
         let stamp = now();
         assert_eq!(stamp.len(), 24);
         assert_eq!(format!("{:.3}", parse_timestamp(&stamp).unwrap()), stamp);

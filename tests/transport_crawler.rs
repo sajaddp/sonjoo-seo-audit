@@ -530,9 +530,28 @@ fn retry_after_parses_seconds_dates_and_invalid_values() {
     );
     assert_eq!(parse_retry_after(Some("soon"), 0), None);
     assert_eq!(parse_retry_after(None, 0), None);
-    for invalid in ["-1", "+1", "1."] {
+    for invalid in [
+        "-1",
+        "+1",
+        "1.",
+        "Wed, 21 Oct 2015 07:28:00 XYZ",
+        "Wed, 21 Oct 2015 07:28:60 GMT",
+    ] {
         assert_eq!(parse_retry_after(Some(invalid), 1445412479000), None);
     }
+}
+#[test]
+fn retry_after_resolves_two_digit_years_against_the_supplied_clock() {
+    // At 2026-12-15 00:00:00 UTC, 2060 is inside the 50-year window.
+    let now = 1_797_292_800_000;
+    assert_eq!(
+        parse_retry_after(Some("Thursday, 01-Jan-60 00:00:00 GMT"), now),
+        Some(1_042_848_000_000)
+    );
+    assert_eq!(
+        parse_retry_after(Some("Sunday, 06-Nov-94 08:49:37 GMT"), now),
+        Some(0)
+    );
 }
 #[test]
 fn status_retries_head_get_four_times_and_does_not_call_refusal_broken() {

@@ -1149,6 +1149,64 @@ fn security_tls(c: &Context) -> Vec<Value> {
     });
     r
 }
+// RFC 6265 §5.1.1 uses unordered date tokens and UTC, not an email date.
+// Civil arithmetic also covers 31 Dec 9999, beyond Jiff's Timestamp range.
+fn cookie_expiry_ms(raw: &str) -> Option<i64> {
+    use jiff::civil::{DateTime, date};
+
+    fn digits(token: &str) -> &str {
+        &token[..token.bytes().take_while(u8::is_ascii_digit).count()]
+    }
+
+    fn clock(token: &str) -> Option<(i8, i8, i8)> {
+        let (h, rest) = token.split_once(':')?;
+        let (m, rest) = rest.split_once(':')?;
+        let s = digits(rest);
+        if [h, m, s].iter().any(|field| field.len() > 2) {
+            return None;
+        }
+        Some((h.parse().ok()?, m.parse().ok()?, s.parse().ok()?))
+    }
+
+    let (mut time, mut day, mut month, mut year) = (None, None, None, None);
+    for token in raw.split(|c| matches!(c, '\t' | ' '..='/' | ';'..='@' | '['..='`' | '{'..='~')) {
+        if time.is_none()
+            && let Some(hms) = clock(token)
+        {
+            time = Some(hms);
+            continue;
+        }
+        let number = digits(token);
+        if day.is_none() && (1..=2).contains(&number.len()) {
+            day = Some(number.parse().ok()?);
+            continue;
+        }
+        if month.is_none()
+            && let Some(index) = [
+                "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+            ]
+            .iter()
+            .position(|name| token.get(..3).is_some_and(|s| s.eq_ignore_ascii_case(name)))
+        {
+            month = Some(index as i8 + 1);
+            continue;
+        }
+        if year.is_none() && (2..=4).contains(&number.len()) {
+            year = Some(number.parse::<i16>().ok()?);
+        }
+    }
+    let year = match year? {
+        y @ 0..=69 => 2000 + y,
+        y @ 70..=99 => 1900 + y,
+        100..=1600 => return None,
+        y => y,
+    };
+    let (h, m, s) = time?;
+    let expires = DateTime::new(year, month?, day?, h, m, s, 0).ok()?;
+    let epoch = date(1970, 1, 1).at(0, 0, 0, 0);
+    i64::try_from(expires.duration_since(epoch).as_millis()).ok()
+}
+
 fn security_cookies(c: &Context) -> Vec<Value> {
     let Some(cookies) = c.cookies.as_ref() else {
         return ["security-cookie-flags","security-cookie-lifetime"].into_iter().map(|id|not_measured(id,"Response cookies not available - Set-Cookie headers are only captured on a live fetch",Value::Null,"could-not-verify")).collect();
@@ -1256,32 +1314,39 @@ fn security_cookies(c: &Context) -> Vec<Value> {
     };
     let mut session_count = 0;
     let mut excessive = vec![];
+    let mut invalid = vec![];
+    let now = c
+        .now
+        .unwrap_or_else(|| jiff::Timestamp::now().as_millisecond());
     for v in cookies {
-        let days = v["maxAge"].as_f64().map(|n| n / 86400.).or_else(|| {
-            v["expires"]
-                .as_str()
-                .and_then(|s| {
-                    jiff::fmt::rfc2822::DateTimeParser::new()
-                        .parse_timestamp(s)
-                        .ok()
-                })
-                .map(|d| {
-                    let now = c
-                        .now
-                        .unwrap_or_else(|| jiff::Timestamp::now().as_millisecond());
-                    d.as_millisecond().saturating_sub(now) as f64 / 86400000.
-                })
-        });
-        if let Some(days) = days {
-            if days > 400. {
-                excessive.push(json!({"name":v["name"],"days":days.round()}));
-            }
+        let days = if let Some(seconds) = v["maxAge"].as_f64() {
+            seconds / 86400.
+        } else if let Some(raw) = v["expires"].as_str() {
+            let Some(expiry) = cookie_expiry_ms(raw) else {
+                invalid.push(&v["name"]);
+                continue;
+            };
+            expiry.saturating_sub(now) as f64 / 86400000.
         } else {
             session_count += 1;
+            continue;
+        };
+        if days > 400. {
+            excessive.push(json!({"name":v["name"],"days":days.round()}));
         }
     }
     let mut d = json!({"cookieCount":cookies.len(),"sessionCookieCount":session_count,"excessiveLifetime":excessive,"capDays":400});
-    let lifetime = if excessive.is_empty() {
+    if !invalid.is_empty() {
+        d["invalidExpires"] = json!(invalid);
+    }
+    let lifetime = if excessive.is_empty() && !invalid.is_empty() {
+        not_measured(
+            "security-cookie-lifetime",
+            "Could not verify cookie lifetime from Expires",
+            d,
+            "could-not-verify",
+        )
+    } else if excessive.is_empty() {
         pass(
             "security-cookie-lifetime",
             format!("All {} cookie(s) use a reasonable lifetime", cookies.len()),
@@ -3969,6 +4034,50 @@ mod tests {
             flags["details"]["invalidSameSiteNone"],
             json!(["XSRF-TOKEN"])
         );
+    }
+
+    #[test]
+    fn cookie_dates_use_utc_and_the_full_cookie_year_range() {
+        assert_eq!(
+            cookie_expiry_ms("Fri, 31 Dec 9999 23:59:59 GMT"),
+            Some(253402300799000)
+        );
+        assert_eq!(cookie_expiry_ms("01-Jan-70 0:0:0 GMT"), Some(0));
+        assert_eq!(
+            cookie_expiry_ms("Jan 1 00:00:00 69"),
+            cookie_expiry_ms("01 Jan 2069 00:00:00 GMT")
+        );
+        for bad in [
+            "31 Feb 2024 00:00:00",
+            "01 Jan 1600 00:00:00",
+            "01 Jan 2026 23:59:60",
+            "unknown",
+        ] {
+            assert_eq!(cookie_expiry_ms(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn cookie_lifetime_separates_session_invalid_and_far_future_expiry() {
+        let mut c = ctx("<title>Guide</title>");
+        c.now = Some(1_704_067_200_000);
+        c.cookies = Some(vec![
+            json!({"name":"session"}),
+            json!({"name":"invalid","expires":"bad"}),
+            json!({"name":"overridden","expires":"Fri, 31 Dec 9999 23:59:59 GMT","maxAge":60}),
+        ]);
+        let row = result(&security_cookies(&c), "security-cookie-lifetime");
+        assert_eq!(row["status"], "not-measured");
+        assert_eq!(row["details"]["sessionCookieCount"], 1);
+        assert_eq!(row["details"]["invalidExpires"], json!(["invalid"]));
+        c.cookies
+            .as_mut()
+            .unwrap()
+            .push(json!({"name":"prefs","expires":"Fri, 31 Dec 9999 23:59:59 GMT"}));
+        let row = result(&security_cookies(&c), "security-cookie-lifetime");
+        assert_eq!(row["status"], "warn");
+        assert_eq!(row["details"]["excessiveLifetime"][0]["name"], "prefs");
+        assert_eq!(row["details"]["sessionCookieCount"], 1);
     }
 
     #[test]

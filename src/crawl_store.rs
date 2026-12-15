@@ -551,8 +551,7 @@ fn stored_context(
     c.coverage = p.get("coverage").cloned();
     c.now = v["timestamp"]
         .as_str()
-        .and_then(crate::engine::parse_timestamp)
-        .map(|t| t.as_millisecond());
+        .and_then(crate::engine::timestamp_millis);
     Ok(c)
 }
 

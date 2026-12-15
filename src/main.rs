@@ -1462,7 +1462,8 @@ fn table(headers: &[&str], widths: &[usize], rows: &[Vec<String>]) -> String {
     out.join("\n")
 }
 fn local_date(raw: &str, short: bool) -> String {
-    engine::parse_timestamp(raw)
+    engine::timestamp_millis(raw)
+        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
         .map(|date| {
             date.to_zoned_datetime(jiff::tz::TimeZone::system())
                 .strftime(if short {
@@ -1683,8 +1684,8 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     }
     let store = Store::open()?;
     if let Some(s) = &since {
-        engine::parse_timestamp(s)
-            .or_else(|| engine::parse_timestamp(&format!("{s}T00:00:00Z")))
+        engine::timestamp_millis(s)
+            .or_else(|| engine::timestamp_millis(&format!("{s}T00:00:00Z")))
             .ok_or_else(|| failure("usage", format!("Invalid date: {s}"), None))?;
     }
     if query.is_none() || list {
@@ -1737,7 +1738,7 @@ fn report_command(args: ReportArgs) -> Result<u8> {
                 "{}",
                 table(
                     &["ID", "URL", "Project", "Score", "Model", "Pages", "Date"],
-                    &[20, 40, 15, score_width, 8, 7, 22],
+                    &[20, 40, 15, score_width, 8, 7, 25],
                     &rows
                 )
             );

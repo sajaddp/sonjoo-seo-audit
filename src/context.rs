@@ -481,10 +481,35 @@ impl CrawlBodies {
     }
 }
 
+/// A CSS query that can be reused across pages.
+pub struct CssSelector(Selector);
+
+impl CssSelector {
+    pub fn parse(css: &str) -> Result<Self> {
+        Selector::parse(css)
+            .map(Self)
+            .map_err(|error| anyhow::anyhow!("Invalid CSS selector: {error}"))
+    }
+}
+
+/// A borrowed match in a page's DOM.
+#[derive(Clone, Copy)]
+pub struct Element<'a>(ElementRef<'a>);
+
+impl<'a> Element<'a> {
+    pub fn attr(self, name: &str) -> Option<&'a str> {
+        self.0.attr(name)
+    }
+
+    pub fn text(self) -> impl Iterator<Item = &'a str> {
+        self.0.text()
+    }
+}
+
 pub struct Context {
     pub url: Url,
     pub html: String,
-    pub document: Html,
+    pub(crate) document: Html,
     pub headers: HashMap<String, String>,
     pub status: u16,
     pub response_time_ms: f64,
@@ -912,7 +937,12 @@ impl Context {
                 .flatten()
         })
     }
-    pub fn select(&self, s: &str) -> Vec<ElementRef<'_>> {
+    /// Iterate over matches without collecting the DOM nodes.
+    pub fn elements<'a>(&'a self, selector: &CssSelector) -> impl Iterator<Item = Element<'a>> {
+        self.document.select(&selector.0).map(Element)
+    }
+
+    pub(crate) fn select(&self, s: &str) -> Vec<ElementRef<'_>> {
         Selector::parse(s)
             .map(|s| self.document.select(&s).collect())
             .unwrap_or_default()
@@ -1076,6 +1106,21 @@ impl Context {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn css_queries_borrow_attributes_and_text_across_pages() {
+        let links = CssSelector::parse("main a[href]").unwrap();
+        for href in ["/one", "/two"] {
+            let html = format!(r#"<main><a href="{href}">Read <b>more</b></a><a>Other</a></main>"#);
+            let page = Context::from_html("https://example.test/", &html);
+            let mut matches = page.elements(&links);
+            let link = matches.next().unwrap();
+            assert_eq!(link.attr("href"), Some(href));
+            assert_eq!(link.text().collect::<String>(), "Read more");
+            assert!(matches.next().is_none());
+        }
+        assert!(CssSelector::parse("[").is_err());
+    }
+
     #[test]
     fn content_excludes_chrome() {
         let c = Context::from_html(

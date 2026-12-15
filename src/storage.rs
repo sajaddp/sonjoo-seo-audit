@@ -875,11 +875,27 @@ impl Store {
     ) -> Result<Vec<Value>> {
         let c = self.connection()?;
         let (status, include_validation) = filters;
+        // Existing rows can contain SQLite UTC text or timestamps with different
+        // offsets. Compare instants before pagination, without rewriting history.
+        let started = if since.is_some() {
+            c.create_collation("audit_time", |a, b| stored_time(a).cmp(&stored_time(b)))?;
+            "started_at COLLATE audit_time"
+        } else {
+            "started_at"
+        };
+        let since = since
+            .map(|value| {
+                engine::parse_timestamp(value)
+                    .or_else(|| engine::parse_timestamp(&format!("{value}T00:00:00Z")))
+                    .map(|t| t.to_string())
+                    .ok_or_else(|| anyhow!("Invalid date: {value}"))
+            })
+            .transpose()?;
         let mut q = c.prepare(&format!(
             "{AUDIT_HISTORY_SELECT}, {AUDIT_HISTORY_BOUNDS} FROM audits
              WHERE (?1 IS NULL OR domain=?1) AND (?2 IS NULL OR project_name=?2)
-             AND (?3 IS NULL OR started_at>=?3) AND (?4 IS NULL OR status=?4)
-             AND (?7 OR source IS NOT 'validation') ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6"
+             AND (?3 IS NULL OR {started}>=?3) AND (?4 IS NULL OR status=?4)
+             AND (?7 OR source IS NOT 'validation') ORDER BY {started} DESC,id DESC LIMIT ?5 OFFSET ?6"
         ))?;
         let rows = q.query_map(
             params![
@@ -2016,12 +2032,14 @@ CREATE TRIGGER IF NOT EXISTS native_audit_source_delete
 AFTER DELETE ON audits BEGIN
     DELETE FROM native_audits WHERE audit_id=OLD.audit_id;
 END;"###;
+fn stored_time(raw: &str) -> Option<jiff::Timestamp> {
+    engine::parse_timestamp(raw).or_else(|| {
+        let time = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M:%S", raw).ok()?;
+        jiff::tz::Offset::UTC.to_timestamp(time).ok()
+    })
+}
 fn iso(raw: &str) -> String {
-    crate::engine::parse_timestamp(raw)
-        .or_else(|| {
-            let time = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M:%S", raw).ok()?;
-            jiff::tz::Offset::UTC.to_timestamp(time).ok()
-        })
+    stored_time(raw)
         .map(|t| format!("{t:.3}"))
         .unwrap_or_else(|| raw.to_owned())
 }
@@ -2307,7 +2325,7 @@ fn insert_audit_rows(
         .sum::<usize>();
     let timestamp = result["timestamp"]
         .as_str()
-        .map(str::to_owned)
+        .map(iso)
         .unwrap_or_else(engine::now);
     // The history list can advertise a crawl without opening the full raw report.
     let mut history = Map::new();
@@ -2912,6 +2930,39 @@ mod tests {
         for raw in ["2023-02-29T10:00:00Z", "2024-03-01T10:00:00", "not a date"] {
             assert_eq!(iso(raw), raw);
         }
+    }
+
+    #[test]
+    fn history_compares_instants_before_limiting_the_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("audits.db")).unwrap();
+        let db = store.connection().unwrap();
+        for (id, stamp) in [
+            ("before", "2026-03-21T03:29:59.999+03:30"),
+            ("at", "2026-03-21 00:00:00"),
+            ("after", "2026-03-20T19:00:00.001-05:00"),
+        ] {
+            db.execute(
+                "INSERT INTO audits(audit_id,domain,start_url,overall_score,started_at)
+                 VALUES(?1,'example.test','https://example.test/',100,?2)",
+                params![id, stamp],
+            )
+            .unwrap();
+        }
+        let list = |since| store.list_filtered(None, None, Some(since), 2, 0).unwrap();
+        for since in [
+            "2026-03-21",
+            "2026-03-21T03:30:00+03:30",
+            "2026-03-20T19:00:00-05:00",
+        ] {
+            let rows = list(since);
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0]["auditId"], "after");
+            assert_eq!(rows[1]["auditId"], "at");
+        }
+        assert_eq!(list("2026-03-21T00:00:00.000001Z").len(), 1);
+        assert!(list("2026-03-21T00:00:00.002Z").is_empty());
+        assert!(store.list_filtered(None, None, Some("bad"), 2, 0).is_err());
     }
 
     #[test]

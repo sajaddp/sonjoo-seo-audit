@@ -332,39 +332,76 @@ fn epoch_ms() -> u64 {
         .unwrap_or_default()
         .as_millis() as u64
 }
-pub fn parse_retry_after(value: Option<&str>, now_ms: u64) -> Option<u64> {
-    let value = value?.trim();
-    if value.is_empty() {
+// RFC 9110 §5.6.7. HTTP dates are UTC. An email date parser would also
+// accept arbitrary zone abbreviations and silently treat them as UTC.
+fn http_date(value: &str, now_ms: u64) -> Option<jiff::Timestamp> {
+    use jiff::{Timestamp, fmt::strtime, tz::Offset};
+
+    let format = match value.find(',') {
+        Some(3) => "%a, %d %b %Y %H:%M:%S GMT",
+        Some(_) => "%A, %d-%b-%y %H:%M:%S GMT",
+        None => "%a %b %e %H:%M:%S %Y",
+    };
+    let mut parts = strtime::parse(format, value).ok()?;
+    if format.contains("%y") {
+        // Resolve the century before checking the weekday. Use the latest
+        // occurrence no more than 50 years ahead of the supplied clock.
+        let now =
+            Offset::UTC.to_datetime(Timestamp::from_millisecond(now_ms.try_into().ok()?).ok()?);
+        let limit = now.year() + 50;
+        let mut year = limit - (limit - parts.year()?).rem_euclid(100);
+        if year == limit
+            && (
+                parts.month()?,
+                parts.day()?,
+                parts.hour()?,
+                parts.minute()?,
+                parts.second()?,
+            ) > (
+                now.month(),
+                now.day(),
+                now.hour(),
+                now.minute(),
+                now.second(),
+            )
+        {
+            year -= 100;
+        }
+        parts.set_year(Some(year)).ok()?;
+    }
+    let date = parts.to_datetime().ok()?;
+    // Enforce field widths and reject silently normalized leap seconds.
+    if date.strftime(format).to_string() != value {
         return None;
     }
-    if regex::Regex::new(r"^[0-9]+(?:\.[0-9]+)?$")
-        .unwrap()
-        .is_match(value)
+    Offset::UTC.to_timestamp(date).ok()
+}
+
+pub fn parse_retry_after(value: Option<&str>, now_ms: u64) -> Option<u64> {
+    let value = value?.trim();
+    // The crawler also accepts fractional seconds and ISO dates.
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if digits(value)
+        || value
+            .split_once('.')
+            .is_some_and(|(a, b)| digits(a) && digits(b))
     {
         return value
             .parse::<f64>()
             .ok()
             .filter(|n| n.is_finite())
-            .map(|n| (n * 1000.).round().max(0.) as u64);
+            .map(|n| (n * 1000.).round() as u64);
     }
-    let timestamp = jiff::fmt::rfc2822::DateTimeParser::new()
-        .parse_timestamp(value)
-        .ok()
-        .or_else(|| crate::engine::parse_timestamp(value))
-        .or_else(|| {
-            for format in ["%A, %d-%b-%y %H:%M:%S GMT", "%a %b %e %H:%M:%S %Y"] {
-                if let Ok(mut date) = jiff::civil::DateTime::strptime(format, value) {
-                    if format.contains("%y") && date.year() >= 2050 {
-                        date = date.with().year(date.year() - 100).build().ok()?;
-                    }
-                    return jiff::tz::Offset::UTC.to_timestamp(date).ok();
-                }
-            }
-            let date = jiff::civil::Date::strptime("%Y-%m-%d", value).ok()?;
-            jiff::tz::Offset::UTC.to_timestamp(date.at(0, 0, 0, 0)).ok()
-        })
-        .map(jiff::Timestamp::as_millisecond);
-    timestamp.map(|time| (time.max(0) as u64).saturating_sub(now_ms))
+    let date = if value.starts_with(|c: char| c.is_ascii_digit()) {
+        if value.len() == 10 {
+            crate::engine::parse_timestamp(&format!("{value}T00:00:00Z"))?
+        } else {
+            crate::engine::parse_timestamp(value)?
+        }
+    } else {
+        http_date(value, now_ms)?
+    };
+    Some((date.as_millisecond().max(0) as u64).saturating_sub(now_ms))
 }
 fn check_fetch_port(url: &Url) -> Result<()> {
     const BAD_PORTS: &[u16] = &[

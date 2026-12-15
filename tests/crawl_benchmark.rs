@@ -6,7 +6,7 @@ use anyhow::{Context as _, Result, bail, ensure};
 use network_support::{Response, Server};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sonjoo::{config, crawl_store, engine, reports};
+use sonjoo::{config, context::CssSelector, crawl_store, engine, reports};
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs;
@@ -106,12 +106,12 @@ fn path(url: &str) -> Result<String> {
 
 fn inventory(collected: &engine::Collected) -> Result<Value> {
     let mut documents = BTreeMap::new();
+    let anchors = CssSelector::parse("a[href]")?;
     for page in &collected.pages {
         let url = page.url.as_str();
         let links = page
-            .select("a[href]")
-            .iter()
-            .filter_map(|element| element.value().attr("href"))
+            .elements(&anchors)
+            .filter_map(|element| element.attr("href"))
             .filter_map(|href| page.resolve(href))
             .map(|url| url.path().to_owned())
             .collect::<BTreeSet<_>>();
