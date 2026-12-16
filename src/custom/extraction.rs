@@ -10,32 +10,28 @@ use rusty_xml_xpath::{
 use scraper::{ElementRef, Html, Node, Selector, selector::ToCss};
 use serde::Serialize;
 use serde_json::{Value, json};
+use std::sync::atomic::AtomicBool;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 
 pub(crate) const MAX_EXTRACTION_INPUT_BYTES: usize = 2 * 1024 * 1024;
-pub(crate) const MAX_EXTRACTION_RULES: usize = 16;
+pub(crate) const MAX_EXTRACTION_RULES: usize = 100;
 const MAX_NAME_CHARS: usize = 100;
 const MAX_EXPRESSION_BYTES: usize = 1024;
 const MAX_DOM_NODES: usize = 25_000;
 const MAX_DOM_DEPTH: usize = 128;
 const MAX_CSS_WALKS_PER_NODE: usize = 500_000;
-const MAX_MATCHES: usize = 20;
+const DEFAULT_MATCHES: usize = 20;
+const MAX_MATCHES: usize = 100;
 const MAX_VALUE_BYTES: usize = 2048;
 const MAX_RESULT_BYTES: usize = 4096;
 const MAX_AUDIT_BYTES: usize = 16 * 1024 * 1024;
 const MIN_VALUE_CHARGE: usize = 8;
 const RULE_TIME: Duration = Duration::from_millis(50);
 const PAGE_TIME: Duration = Duration::from_millis(150);
-
-pub(super) fn is_extended(value: &Value) -> bool {
-    ["method", "source", "output", "expression", "group"]
-        .iter()
-        .any(|field| value.get(field).is_some())
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -50,21 +46,23 @@ enum Output {
     Text,
     Attribute(String),
     Html,
+    Json,
 }
 
 #[derive(Clone, Debug)]
 enum Expression {
     Css(CompiledSelector, CssWork),
     XPath(String),
+    Json { linked: bool, path: Vec<String> },
     Regex { pattern: String, group: usize },
 }
 
 #[derive(Clone, Debug)]
 pub(super) struct ExtractionRule {
-    name: String,
+    pub(super) name: String,
     source: Source,
     output: Output,
-    multiple: bool,
+    max_matches: usize,
     expression: Expression,
 }
 
@@ -107,16 +105,39 @@ impl ExtractionRule {
                             .any(|c| c.is_whitespace() || c.is_control()),
                     "Enter an attribute name of up to 128 bytes."
                 );
-                Output::Attribute(attribute.to_owned())
+                Output::Attribute(attribute.to_ascii_lowercase())
             }
-            _ => bail!("Output must be text, attribute, or html."),
+            "json" if matches!(method, "json" | "json-ld") => Output::Json,
+            _ => bail!(
+                "Choose text, attribute or HTML for markup, or text or JSON for structured data."
+            ),
         };
+        ensure!(
+            matches!(output, Output::Attribute(_)) || attribute.is_empty(),
+            "An attribute name requires attribute output."
+        );
         let multiple = match fields.get("multiple") {
             Some(value) => value
                 .as_bool()
                 .ok_or_else(|| anyhow!("Multiple must be true or false."))?,
             None => false,
         };
+        let max_matches = match fields.get("max_matches") {
+            Some(value) => value
+                .as_u64()
+                .and_then(|v| usize::try_from(v).ok())
+                .filter(|n| multiple && (2..=MAX_MATCHES).contains(n))
+                .ok_or_else(|| {
+                    anyhow!("Use max_matches from 2 to {MAX_MATCHES} with multiple enabled.")
+                })?,
+            None if multiple => DEFAULT_MATCHES,
+            None => 1,
+        };
+        ensure!(
+            !fields.contains_key("selector")
+                || method == "css" && !fields.contains_key("expression"),
+            "Use selector only as a CSS expression."
+        );
         let expression = string(entry, "expression")?
             .or(string(entry, "selector")?)
             .unwrap_or_default();
@@ -133,7 +154,7 @@ impl ExtractionRule {
         let expression = match method {
             "css" => {
                 if let Some(message) = selector_syntax_problem(expression) {
-                    bail!("Invalid CSS selector: {message}");
+                    bail!("selector \"{expression}\" is not valid CSS: {message}");
                 }
                 ensure!(
                     expression
@@ -144,14 +165,9 @@ impl ExtractionRule {
                         <= 64,
                     "CSS selector is too complex."
                 );
-                let selector = match Selector::parse(expression) {
-                    Ok(base) => CompiledSelector {
-                        base,
-                        pseudos: Vec::new(),
-                    },
-                    Err(_) => compile_selector(expression)
-                        .map_err(|error| anyhow!("Invalid CSS selector: {error}"))?,
-                };
+                let selector = compile_selector(expression).map_err(|error| {
+                    anyhow!("selector \"{expression}\" is not valid CSS: {error}")
+                })?;
                 let work = CssWork::new(&selector.base);
                 Expression::Css(selector, work)
             }
@@ -199,13 +215,35 @@ impl ExtractionRule {
                     group,
                 }
             }
-            _ => bail!("Method must be css, xpath, or regex."),
+            "json" | "json-ld" => {
+                ensure!(
+                    matches!(output, Output::Text | Output::Json),
+                    "Structured data returns text or JSON."
+                );
+                let pointer = expression
+                    .strip_prefix('/')
+                    .ok_or_else(|| anyhow!("Start the JSON path with /."))?;
+                let mut path = Vec::new();
+                for token in pointer.split('/') {
+                    ensure!(path.len() < 32, "Use at most 32 JSON path segments.");
+                    ensure!(
+                        token.split('~').skip(1).all(|s| s.starts_with(['0', '1'])),
+                        "Escape ~ as ~0 and / as ~1 in JSON paths."
+                    );
+                    path.push(format!("/{token}"));
+                }
+                Expression::Json {
+                    linked: method == "json-ld",
+                    path,
+                }
+            }
+            _ => bail!("Method must be css, xpath, regex, json or json-ld."),
         };
         Ok(Self {
             name: name.to_owned(),
             source,
             output,
-            multiple,
+            max_matches,
             expression,
         })
     }
@@ -228,21 +266,21 @@ impl ExtractionRule {
         remaining: &mut usize,
         deadline: Instant,
     ) -> Value {
-        let mut values = Values::new(self.multiple, *remaining);
+        let mut values = Values::new(self.max_matches, *remaining);
         let Some(input) = input else {
             return self.observation(Status::Unavailable, None, &values);
         };
         if input.html.len() > MAX_EXTRACTION_INPUT_BYTES {
             return self.observation(
                 Status::Failed,
-                Some("The HTML exceeds the extraction input limit."),
+                Some("The HTML exceeds the 2 MiB extraction input limit."),
                 &values,
             );
         }
         if *remaining < MIN_VALUE_CHARGE {
             return self.observation(
                 Status::Failed,
-                Some("The audit reached its extraction storage limit."),
+                Some("The audit reached its 16 MiB extraction value limit."),
                 &values,
             );
         }
@@ -257,7 +295,11 @@ impl ExtractionRule {
         } else {
             Status::Matched
         };
-        self.observation(status, None, &values)
+        let limit = values.truncated.then(|| {
+            format!("Output limited to {} matches, {MAX_VALUE_BYTES} bytes per value and {} charged bytes per result.",
+                values.max_count, values.max_bytes)
+        });
+        self.observation(status, limit.as_deref(), &values)
     }
 
     fn execute_inner(
@@ -325,6 +367,14 @@ impl ExtractionRule {
                     _ => bail!("XPath must select nodes for attribute or HTML output."),
                 }
             }
+            Expression::Json { linked, path } => {
+                for root in input.scripts(*linked, deadline)? {
+                    self.read_path(root, path, values, deadline)?;
+                    if values.finished() {
+                        break;
+                    }
+                }
+            }
             Expression::Regex { pattern, group } => {
                 if regex.is_none() {
                     *regex = Some(RegexEngine::new(deadline)?);
@@ -338,11 +388,42 @@ impl ExtractionRule {
         Ok(())
     }
 
+    fn read_path(
+        &self,
+        node: &Value,
+        path: &[String],
+        values: &mut Values,
+        deadline: Instant,
+    ) -> Result<()> {
+        check_time(deadline)?;
+        let Some((segment, rest)) = path.split_first() else {
+            match (node, &self.output) {
+                (Value::String(s), Output::Text) => values.store(s.clone()),
+                _ => values.store(node.to_string()),
+            }
+            return Ok(());
+        };
+        if segment == "/*"
+            && let Some(items) = node.as_array()
+        {
+            for item in items {
+                self.read_path(item, rest, values, deadline)?;
+                if values.finished() {
+                    break;
+                }
+            }
+        } else if let Some(item) = node.pointer(segment) {
+            self.read_path(item, rest, values, deadline)?;
+        }
+        Ok(())
+    }
+
     fn store_element(&self, element: ElementRef<'_>, values: &mut Values) {
         let output = match &self.output {
             Output::Text => Some(clean_value(&element.text().collect::<String>())),
             Output::Attribute(name) => element.value().attr(name).map(str::to_owned),
             Output::Html => Some(element.html()),
+            Output::Json => unreachable!("JSON output requires a structured data path"),
         };
         if let Some(output) = output {
             values.store(output);
@@ -398,7 +479,7 @@ struct Observation<'a> {
 }
 
 #[derive(Default)]
-pub(super) struct Values {
+struct Values {
     items: Vec<String>,
     used: usize,
     max_count: usize,
@@ -408,15 +489,15 @@ pub(super) struct Values {
 }
 
 impl Values {
-    fn new(multiple: bool, remaining: usize) -> Self {
+    fn new(max_count: usize, remaining: usize) -> Self {
         Self {
-            max_count: if multiple { MAX_MATCHES } else { 1 },
+            max_count,
             max_bytes: remaining.min(MAX_RESULT_BYTES),
             ..Self::default()
         }
     }
 
-    pub(super) fn store(&mut self, mut value: String) {
+    fn store(&mut self, mut value: String) {
         let available = (self.max_bytes - self.used).min(MAX_VALUE_BYTES);
         let at_limit = self.items.len() >= self.max_count;
         self.truncated |= value.len() > available || at_limit;
@@ -430,7 +511,7 @@ impl Values {
         self.items.push(value);
     }
 
-    pub(super) fn finished(&self) -> bool {
+    fn finished(&self) -> bool {
         self.stopped || self.max_count == 1 && !self.items.is_empty()
     }
 }
@@ -440,6 +521,7 @@ struct PageInput<'a> {
     document: std::result::Result<Option<&'a Html>, &'static str>,
     dom_bounds: Option<DomBounds>,
     xpath: Option<XPathDom<'a>>,
+    scripts: [Option<Result<Vec<Value>>>; 2],
 }
 
 impl<'a> PageInput<'a> {
@@ -449,6 +531,7 @@ impl<'a> PageInput<'a> {
             document,
             dom_bounds: None,
             xpath: None,
+            scripts: [None, None],
         }
     }
 
@@ -462,7 +545,7 @@ impl<'a> PageInput<'a> {
             for (index, node) in document.tree.nodes().enumerate() {
                 ensure!(
                     index < MAX_DOM_NODES,
-                    "The HTML document exceeds the extraction node limit."
+                    "The HTML document exceeds the 25,000-node extraction limit."
                 );
                 if index.is_multiple_of(64) {
                     check_time(deadline)?;
@@ -470,7 +553,7 @@ impl<'a> PageInput<'a> {
                 let depth = node.ancestors().take(MAX_DOM_DEPTH + 1).count();
                 ensure!(
                     depth <= MAX_DOM_DEPTH,
-                    "The HTML document exceeds the extraction depth limit."
+                    "The HTML document exceeds the extraction depth limit of 128."
                 );
                 bounds.nodes = index + 1;
                 bounds.depth = bounds.depth.max(depth);
@@ -479,6 +562,49 @@ impl<'a> PageInput<'a> {
             self.dom_bounds = Some(bounds);
         }
         Ok(document)
+    }
+
+    // Cache both valid data and parse errors. Never normalize script text as visible HTML.
+    fn scripts(&mut self, linked: bool, deadline: Instant) -> Result<&[Value]> {
+        let doc = self.document(deadline)?;
+        let mime = if linked {
+            "application/ld+json"
+        } else {
+            "application/json"
+        };
+        let data = self.scripts[usize::from(linked)].get_or_insert_with(|| {
+            let mut parsed = Vec::new();
+            let mut bytes = 0;
+            for element in doc.tree.root().descendants().filter_map(ElementRef::wrap) {
+                check_time(deadline)?;
+                if element.value().name() != "script"
+                    || !element.value().attr("type").is_some_and(|s| {
+                        s.split(';')
+                            .next()
+                            .unwrap_or("")
+                            .trim()
+                            .eq_ignore_ascii_case(mime)
+                    })
+                {
+                    continue;
+                }
+                let raw = element.text().collect::<String>();
+                bytes += raw.len();
+                ensure!(
+                    bytes <= 256 * 1024 && parsed.len() < 128,
+                    "{mime} exceeds 128 blocks or 256 KiB."
+                );
+                parsed.push(serde_json::from_str(&raw).map_err(|error| {
+                    anyhow!(
+                        "Invalid {mime} at line {}, column {}.",
+                        error.line(),
+                        error.column()
+                    )
+                })?);
+            }
+            Ok(parsed)
+        });
+        data.as_deref().map_err(|error| anyhow!("{error}"))
     }
 
     fn xpath(&mut self, deadline: Instant) -> Result<&XPathDom<'a>> {
@@ -630,7 +756,7 @@ impl<'a> XPathDom<'a> {
                     for (name, value) in element.attrs() {
                         ensure!(
                             document.len() < MAX_DOM_NODES,
-                            "The HTML document exceeds the extraction node limit."
+                            "The HTML document exceeds the 25,000-node extraction limit."
                         );
                         document.add_attr(id, name, None, value);
                     }
@@ -653,7 +779,7 @@ impl<'a> XPathDom<'a> {
             };
             ensure!(
                 document.len() <= MAX_DOM_NODES,
-                "The HTML document exceeds the extraction node limit."
+                "The HTML document exceeds the 25,000-node extraction limit."
             );
             document.xml_add_child(parent, id);
             mapped.insert(node.id(), id);
@@ -773,7 +899,6 @@ impl RegexEngine {
 #[derive(Debug)]
 pub(super) struct Extractor {
     rules: Vec<ExtractionRule>,
-    legacy_names: HashMap<usize, String>,
     remaining: usize,
     regex: Option<RegexEngine>,
 }
@@ -782,7 +907,6 @@ impl Clone for Extractor {
     fn clone(&self) -> Self {
         Self {
             rules: self.rules.clone(),
-            legacy_names: self.legacy_names.clone(),
             remaining: self.remaining,
             regex: None,
         }
@@ -796,102 +920,27 @@ impl std::fmt::Debug for RegexEngine {
 }
 
 impl Extractor {
-    pub(super) fn new(input: &[Value], legacy: &[Value]) -> Result<Self> {
-        let rules = input
-            .iter()
-            .map(ExtractionRule::compile)
-            .collect::<Result<Vec<_>>>()?;
-        let mut names: HashSet<_> = rules.iter().map(|rule| rule.name.to_lowercase()).collect();
-        let legacy_names = legacy
-            .iter()
-            .enumerate()
-            .filter_map(|(index, entry)| {
-                let name = entry["name"].as_str().filter(|name| valid_name(name))?;
-                names
-                    .insert(name.trim().to_lowercase())
-                    .then(|| (index, name.to_owned()))
-            })
-            .take(MAX_EXTRACTION_RULES.saturating_sub(rules.len()))
-            .collect();
-        Ok(Self {
+    pub(super) fn new(rules: Vec<ExtractionRule>) -> Self {
+        Self {
             rules,
-            legacy_names,
             remaining: MAX_AUDIT_BYTES,
             regex: None,
-        })
+        }
     }
 
     pub(super) fn empty(&self) -> bool {
-        self.rules.is_empty() && self.legacy_names.is_empty()
+        self.rules.is_empty()
     }
 
     pub(super) fn unavailable(&self) -> Option<Value> {
-        if self.empty() {
-            return None;
-        }
-        let mut values: Vec<_> = self
-            .rules
-            .iter()
-            .map(|rule| rule.observation(Status::Unavailable, None, &Values::default()))
-            .collect();
-        let mut legacy: Vec<_> = self.legacy_names.iter().collect();
-        legacy.sort_unstable_by_key(|(index, _)| **index);
-        values.extend(legacy.into_iter().map(|(_, name)| {
-            json!(Observation {
-                name,
-                source: Source::Original,
-                status: Status::Unavailable,
-                values: &[],
-                message: None,
-                truncated: false,
-            })
-        }));
-        Some(Value::Array(values))
-    }
-
-    pub(super) fn legacy_values(&self, index: usize, multiple: bool) -> Option<Values> {
-        self.legacy_names
-            .contains_key(&index)
-            .then(|| Values::new(multiple, self.remaining))
-    }
-
-    pub(super) fn legacy_observation(
-        &mut self,
-        index: usize,
-        mut values: Values,
-        html_available: bool,
-        error: bool,
-    ) -> Option<Value> {
-        let name = self.legacy_names.get(&index)?;
-        let (status, message) = if !html_available {
-            (Status::Unavailable, None)
-        } else if error {
-            (
-                Status::Failed,
-                Some("The CSS selector could not be evaluated."),
+        (!self.empty()).then(|| {
+            Value::Array(
+                self.rules
+                    .iter()
+                    .map(|rule| rule.observation(Status::Unavailable, None, &Values::default()))
+                    .collect(),
             )
-        } else if self.remaining < MIN_VALUE_CHARGE {
-            (
-                Status::Failed,
-                Some("The audit reached its extraction storage limit."),
-            )
-        } else if values.items.is_empty() {
-            (Status::Missing, None)
-        } else {
-            (Status::Matched, None)
-        };
-        if !matches!(status, Status::Matched) {
-            values = Values::default();
-        }
-        self.remaining = self.remaining.saturating_sub(values.used);
-        Some(json!(Observation {
-            name,
-            source: Source::Original,
-            status,
-            message,
-            values: &values.items,
-            truncated: values.truncated
-        }))
+        })
     }
 
     pub(super) fn copy_observations(&mut self, observations: &Value) -> Value {
@@ -900,7 +949,7 @@ impl Extractor {
             if observation["status"] != "matched" {
                 continue;
             }
-            let mut retained = Values::new(true, self.remaining);
+            let mut retained = Values::new(MAX_MATCHES, self.remaining);
             for value in observation["values"]
                 .as_array()
                 .into_iter()
@@ -915,7 +964,8 @@ impl Extractor {
             self.remaining = self.remaining.saturating_sub(retained.used);
             if retained.items.is_empty() {
                 observation["status"] = json!("failed");
-                observation["message"] = json!("The audit reached its extraction storage limit.");
+                observation["message"] =
+                    json!("The audit reached its 16 MiB extraction value limit.");
                 observation
                     .as_object_mut()
                     .map(|fields| fields.remove("truncated"));
@@ -975,26 +1025,95 @@ impl Extractor {
     }
 }
 
-pub(crate) fn preview_extraction(rule: &Value, html: &str) -> Value {
-    let rule = match ExtractionRule::compile(rule) {
+fn preview_rule(rule: &Value) -> Result<ExtractionRule, Value> {
+    ExtractionRule::compile(rule).map_err(|error| {
+        let name = rule["name"]
+            .as_str()
+            .map(str::trim)
+            .filter(|name| valid_name(name))
+            .unwrap_or_default();
+        let source = if rule["source"] == "rendered" {
+            Source::Rendered
+        } else {
+            Source::Original
+        };
+        let status = match error.downcast_ref::<XPathError>() {
+            Some(XPathError::Interrupted) => "failed",
+            _ => "invalid",
+        };
+        json!({"name":name, "source":source, "status":status, "values":[], "message":error.to_string()})
+    })
+}
+
+pub(crate) fn preview_url(rule: &Value, url: &url::Url, cancel: Arc<AtomicBool>) -> Value {
+    use crate::{browser, context::Fetcher, crawler};
+    let rule = match preview_rule(rule) {
         Ok(rule) => rule,
-        Err(error) => {
-            let name = rule["name"]
-                .as_str()
-                .map(str::trim)
-                .filter(|name| valid_name(name))
-                .unwrap_or_default();
-            let source = if rule["source"] == "rendered" {
-                Source::Rendered
-            } else {
-                Source::Original
-            };
-            let status = match error.downcast_ref::<XPathError>() {
-                Some(XPathError::Interrupted) => "failed",
-                _ => "invalid",
-            };
-            return json!({"name":name, "source":source, "status":status, "values":[], "message":error.to_string()});
-        }
+        Err(result) => return result,
+    };
+    // A one-seed list uses normal robots, pacing and redirect policy without
+    // enqueuing links, discovering sitemaps or running any scoring checks.
+    let options = crawler::CrawlOptions {
+        max_pages: 1,
+        concurrency: 1,
+        seed_urls: vec![url.to_string()],
+        timeout_ms: 10_000,
+        deadline: Some(Instant::now() + Duration::from_secs(20)),
+        filter: crate::url_filter::UrlFilterOptions {
+            drop_query_prefixes: vec![],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut fetcher = Fetcher::new(url, options.timeout_ms)
+        .with_cancel(cancel.clone())
+        .restrict_origins(vec![url.origin()]);
+    fetcher.crawl_deadline = options.deadline;
+    let render = |url: &str, fetcher: &Fetcher| {
+        browser::render(
+            url,
+            fetcher,
+            &browser::BrowserOptions {
+                timeout_ms: options.timeout_ms,
+                ..Default::default()
+            },
+            cancel.clone(),
+        )
+    };
+    let renderer = (rule.source == Source::Rendered).then_some(&render as &crawler::PageRenderer);
+    let result = crawler::crawl_with_renderer(
+        url.as_str(),
+        &options,
+        fetcher,
+        cancel.clone(),
+        renderer,
+        |_| {},
+    );
+    let Ok(crawl) = result else {
+        return rule.observation(
+            Status::Failed,
+            Some("Unable to collect the preview within network policy and resource limits."),
+            &Values::default(),
+        );
+    };
+    let Some(page) = crawl
+        .pages
+        .first()
+        .filter(|page| (200..300).contains(&page.status))
+    else {
+        return rule.observation(
+            Status::Unavailable,
+            Some("No usable HTML was collected. Check robots.txt, redirects and the response status."),
+            &Values::default(),
+        );
+    };
+    Extractor::new(vec![rule]).run_page(page).remove(0)
+}
+
+pub(crate) fn preview_extraction(rule: &Value, html: &str) -> Value {
+    let rule = match preview_rule(rule) {
+        Ok(rule) => rule,
+        Err(result) => return result,
     };
     let deadline = Instant::now() + RULE_TIME;
     let html = Some(html).filter(|html| !html.is_empty());
@@ -1024,6 +1143,112 @@ mod tests {
 
     fn spec(method: &str, expression: &str) -> Value {
         json!({"name":method,"method":method,"expression":expression,"multiple":true})
+    }
+
+    #[test]
+    fn structured_paths_preserve_raw_strings_order_and_types() {
+        let html = r#"<script type="application/json; charset=utf-8">{"a/b":{"x~y":["A  B","A  B",null,0,true]}}</script>
+            <script type="application/ld+json">{"@graph":[{"name":"a\n b"},{"name":"&amp;"}]}</script>
+            <script type="APPLICATION/LD+JSON">{"@graph":[{"name":"<b>raw</b>"}]}</script>
+            <script>throw new Error('never execute');</script>"#;
+        let mut rule = spec("json", "/a~1b/x~0y/*");
+        assert_eq!(
+            preview_extraction(&rule, html)["values"],
+            json!(["A  B", "A  B", "null", "0", "true"])
+        );
+        rule["output"] = json!("json");
+        assert_eq!(preview_extraction(&rule, html)["values"][0], r#""A  B""#);
+        let linked = spec("json-ld", "/@graph/*/name");
+        assert_eq!(
+            preview_extraction(&linked, html)["values"],
+            json!(["a\n b", "&amp;", "<b>raw</b>"])
+        );
+        assert_eq!(
+            preview_extraction(&spec("json", "/missing"), html)["status"],
+            "missing"
+        );
+        for bad in ["$.name", "/a~b", "/x~"] {
+            assert_eq!(
+                preview_extraction(&spec("json", bad), html)["status"],
+                "invalid"
+            );
+        }
+        let mut page = Context::from_html("https://example.test/", html);
+        page.rendered_html = Some(
+            r#"<script type="application/ld+json">{"@graph":[{"name":"Rendered"}]}</script>"#
+                .into(),
+        );
+        let mut rendered = linked.clone();
+        rendered["source"] = json!("rendered");
+        assert_eq!(
+            Extractor::new(vec![ExtractionRule::compile(&rendered).unwrap()]).run_page(&page)[0]["values"],
+            json!(["Rendered"])
+        );
+    }
+
+    #[test]
+    fn malformed_or_oversized_data_cannot_disable_other_rules() {
+        for data in [
+            "{bad}".to_owned(),
+            " ".repeat(256 * 1024 + 1),
+            "[".repeat(200),
+        ] {
+            let input = format!(r#"<script type="application/json">{data}</script><p>Other</p>"#);
+            let mut runner = super::super::CustomRunner::new(
+                &json!({"extract":[spec("json","/a"),spec("css","p")]}),
+            )
+            .unwrap();
+            let rows = runner.observe_page(&Context::from_html("https://example.test/", &input));
+            assert_eq!(rows[0]["status"], "failed");
+            assert_eq!(rows[1]["values"], json!(["Other"]));
+        }
+    }
+
+    #[test]
+    fn short_and_full_forms_share_validation_and_explicit_value_limits() {
+        let input = "<a>absent</a><a href='  a  b '>link</a><a href=''>empty</a>";
+        let attr = json!({"name":"Links","selector":"a","attribute":"HREF","multiple":true});
+        assert_eq!(
+            preview_extraction(&attr, input)["values"],
+            json!(["  a  b ", ""])
+        );
+        assert!(
+            super::super::CustomRunner::new(
+                &json!({"extract":[attr,{"name":"links","method":"css","expression":"a"}]})
+            )
+            .is_err()
+        );
+        for method in ["css", "regex", "xpath"] {
+            let mut rule = spec(
+                method,
+                match method {
+                    "css" => "p",
+                    "regex" => "word",
+                    _ => "//p",
+                },
+            );
+            let input = "<p>word</p>".repeat(101);
+            for limit in [0, 1, 101] {
+                rule["max_matches"] = json!(limit);
+                assert_eq!(preview_extraction(&rule, &input)["status"], "invalid");
+            }
+            rule["max_matches"] = json!(100);
+            let output = preview_extraction(&rule, &input);
+            assert_eq!(output["values"].as_array().unwrap().len(), 100);
+            assert_eq!(output["truncated"], true);
+            assert!(output["message"].as_str().unwrap().contains("100"));
+        }
+    }
+
+    #[test]
+    fn cancelled_url_preview_stops_before_transport() {
+        let result = preview_url(
+            &spec("css", "p"),
+            &url::Url::parse("https://example.invalid/").unwrap(),
+            Arc::new(AtomicBool::new(true)),
+        );
+        assert_eq!(result["status"], "failed");
+        assert_eq!(result["values"], json!([]));
     }
 
     #[test]
@@ -1125,7 +1350,7 @@ mod tests {
     fn rendered_rules_require_the_actual_collected_source() {
         let mut rule = spec("xpath", "//p");
         rule["source"] = json!("rendered");
-        let mut extractor = Extractor::new(&[rule], &[]).unwrap();
+        let mut extractor = Extractor::new(vec![ExtractionRule::compile(&rule).unwrap()]);
         let mut page = Context::from_html("https://example.test/", "<p>Original</p>");
         assert_eq!(extractor.run_page(&page)[0]["status"], "unavailable");
         page.rendered_html = Some("<p>Rendered</p>".to_owned());
@@ -1138,7 +1363,7 @@ mod tests {
     fn value_limits_keep_unicode_and_charge_duplicate_and_empty_results() {
         let html = "<b>ی</b>".repeat(37);
         let preview = preview_extraction(&spec("css", "b"), &html);
-        assert_eq!(preview["values"].as_array().unwrap().len(), MAX_MATCHES);
+        assert_eq!(preview["values"].as_array().unwrap().len(), DEFAULT_MATCHES);
         assert_eq!(preview["truncated"], true);
         let long = format!("<p>{}</p>", "🫖".repeat(1_000));
         let preview = preview_extraction(&spec("css", "p"), &long);
@@ -1147,7 +1372,8 @@ mod tests {
             MAX_VALUE_BYTES
         );
         assert_eq!(preview["truncated"], true);
-        let mut extractor = Extractor::new(&[spec("css", "p")], &[]).unwrap();
+        let mut extractor =
+            Extractor::new(vec![ExtractionRule::compile(&spec("css", "p")).unwrap()]);
         extractor.remaining = MIN_VALUE_CHARGE * 2;
         let page = Context::from_html("https://example.test/", "<p></p><p></p><p></p>");
         let observed = extractor.run_page(&page);
@@ -1201,22 +1427,29 @@ mod tests {
     }
 
     #[test]
-    fn legacy_inventory_projection_keeps_the_existing_full_report_values() {
+    fn selector_and_expression_share_limits_and_profile_order() {
         let mut custom = super::super::CustomRunner::new(
-            &json!({"extract":[{"name":"Legacy","selector":"b","multiple":true}]}),
+            &json!({"extract":[{"name":"First","selector":"b","multiple":true},
+                {"name":"All","method":"css","expression":"b","multiple":true,"max_matches":25}]}),
         )
         .unwrap();
         let page = Context::from_html("https://example.test/", &"<b>value</b>".repeat(25));
-        let result = custom.run_page_with_extractions(&page).unwrap();
-        assert_eq!(result[0]["values"].as_array().unwrap().len(), MAX_MATCHES);
-        assert_eq!(result[0]["truncated"], true);
+        let result = custom.observe_page(&page);
+        custom.run_page(&page);
         assert_eq!(
-            custom.results()["extractions"][0]["pages"][0]["values"]
-                .as_array()
-                .unwrap()
-                .len(),
-            25
+            result[0]["values"].as_array().unwrap().len(),
+            DEFAULT_MATCHES
         );
+        assert_eq!(result[0]["truncated"], true);
+        assert_eq!(result[1]["values"].as_array().unwrap().len(), 25);
+        assert!(result[1].get("truncated").is_none());
+        let results = custom.results();
+        assert_eq!(result.len(), 2);
+        for (i, observation) in result.iter().enumerate() {
+            let item = &results["extractions"][i]["pages"][0];
+            assert_eq!(item["values"], observation["values"]);
+            assert_eq!(item["truncated"], observation["truncated"]);
+        }
     }
 
     #[test]
@@ -1226,7 +1459,12 @@ mod tests {
             spec("xpath", "//i/@data-price"),
             spec("regex", r"[0-9]+\.[0-9]+"),
         ];
-        let mut extractor = Extractor::new(&rules, &[]).unwrap();
+        let mut extractor = Extractor::new(
+            rules
+                .iter()
+                .map(|rule| ExtractionRule::compile(rule).unwrap())
+                .collect(),
+        );
         let page = Context::from_html("https://example.test/", HTML);
         // A page can lose its entire budget while waiting for CPU. No
         // rule may treat that as a missing value or consume output quota.

@@ -48,12 +48,20 @@ Open **Sites**, choose a website under **Crawl profiles**, and create or edit a 
 | CSS selector | `main h1` | Text, a named attribute, or an HTML fragment from each matching element. |
 | XPath | `//main//time/@datetime` | The selected XPath value. Choose text, a named attribute, or an HTML fragment for element matches. |
 | Regular expression | `SKU: ([A-Z0-9-]+)` | A match in the source HTML. Set capture group to `1` for the SKU or `0` for the entire match. |
+| JSON path | `/products/*/sku` | Each SKU in an `application/json` script. |
+| JSON-LD path | `/@graph/*/name` | Each name in the graph array of an `application/ld+json` script. |
 
 Use **Advanced options** to choose original or rendered HTML, change the output, or keep multiple matches. Rendered rules need a successful Chromium capture. Open **Test rule**, paste a sample of the chosen HTML source, and select **Run test**. Sonjoo evaluates the sample locally and shows the values as text. It makes no website request and does not save the sample.
 
+To test a live page you are authorized to access, enter its **Page URL** and select **Preview URL**. This contacts the site, respects robots.txt and limits requests to the profile’s scheme, host and port. The preview uses Chromium for rendered rules. It does not save an audit or follow links. A page that depends on third-party scripts may render differently during preview.
+
+Structured rules read script data without running it. Use [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) segments such as `/offers/0/price`. Use `~1` for a slash and `~0` for a tilde inside a key. The `*` extension visits array items in order. **Text** preserves whitespace inside strings. **JSON value** keeps JSON quoting and types in each returned string. Missing paths produce no match. A malformed block fails the rules for that script type on the selected source.
+
 Save the profile and select it for an audit. Site defaults and schedules use the same profile settings. Saved reports keep the rules and results from their original audit. In a crawl report, enable **Custom extraction** under **Crawl** → **Columns**, or open a URL’s extraction details. CSV and Excel inventory downloads include recorded values for the current selection. The JSON report includes extraction results. A missing value means the rule ran without a match. Unavailable source data, invalid rules, execution failures, and output limits are reported separately.
 
-A profile supports up to 16 extraction rules. The sample and each HTML source are limited to 2 MiB for advanced extraction. The inventory, URL details and their exports retain up to 20 matches per rule and URL. Each value is limited to 2 KiB, each rule and URL to 4 KiB, and the audit to 16 MiB of extraction values in those views. XPath uses [XPath 1.0](https://www.w3.org/TR/1999/REC-xpath-19991116/). Regular expressions use ECMAScript syntax.
+A profile accepts 100 uniquely named rules. Each HTML source can contain up to 2 MiB, with up to 128 structured blocks totaling 256 KiB per script type. Paths allow 32 segments. Multiple matches default to 20 and can be set from 2 to 100. Values stay separate in source order, including duplicates. An absent attribute is skipped and an explicitly empty attribute produces an empty value.
+
+Each value has a 2 KiB limit. The budget is 4 KiB per rule and URL and 16 MiB per audit, charging at least 8 bytes per value. Check the truncation indicator before using partial values, particularly JSON or HTML fragments. The audit stops with an error if temporary extraction records exceed 256 MiB. XPath uses [XPath 1.0](https://www.w3.org/TR/1999/REC-xpath-19991116/). Regular expressions use ECMAScript syntax.
 
 ### Configure extraction and search in the CLI
 
@@ -70,7 +78,16 @@ scope = "/docs/"
 
 [[custom.extract]]
 name = "Documentation headings"
-selector = "main h2"
+method = "css"
+expression = "main h2"
+multiple = true
+max_matches = 50
+
+[[custom.extract]]
+name = "Offer prices"
+method = "json-ld"
+expression = "/offers/*/price"
+output = "json"
 multiple = true
 
 [[custom.extract]]
@@ -88,7 +105,7 @@ sonjoo audit 'https://example.com/docs/' --config ./sonjoo.toml \
 ~~~
 
 - **Search** text, raw HTML, head HTML, body HTML, or text inside matching CSS elements. Use a literal or ECMAScript regular expression and require presence or absence. A selector-only search checks for an element. Scope searches by a path prefix, or by a regular expression when using regex matching. Set `severity` to `warn` or `fail` and `fail_ci = true` if failures should affect a [CI gate](../../guides/ci-gates/).
-- **Extract** with `method`, `expression` and optional `source`. For CSS or XPath element matches, `output` accepts `text`, `attribute` or `html`. Set `attribute` for a named attribute. The original `selector` and `attribute` configuration still works. The first matching value is returned by default. Use `multiple = true` to retain more matches within the result limits.
+- **Extract** with `method`, `expression` and optional `source`. For CSS or XPath element matches, `output` accepts `text`, `attribute` or `html`. Set `attribute` for a named attribute. For CSS, `selector` is shorthand for `expression`. The first matching value is returned by default. Use `multiple = true` to retain more matches within the result limits.
 - **Read results** in the JSON report and in the dashboard. Search results in `extras.custom` include checked, failing, and stopped counts, with up to 50 sample URLs in each failing or stopped list. Custom checks do not change built-in rule scores or add crawl targets.
 
-CSS accepts selected legacy extensions, including `:contains()`, `:icontains()`, positional filters such as `:eq()` and `:first`, and `[attr!=value]`. For content inserted after JavaScript runs, use rendered HTML with [Chromium rendering](../accessibility-performance-rendering/). Review extracted data before sharing an export.
+CSS supports additional selectors, including `:contains()`, `:icontains()`, positional filters such as `:eq()` and `:first`, and `[attr!=value]`. For content inserted after JavaScript runs, use rendered HTML with [Chromium rendering](../accessibility-performance-rendering/). Review extracted data before sharing an export.

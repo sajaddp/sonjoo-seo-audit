@@ -750,6 +750,17 @@ pub fn analyze_spooled_contexts(
     analyze_contexts_with_rows(opts, config, collected.into(), cancel, progress, false)
 }
 
+// Count the serialized inventory and field records, including repeated URLs
+// and empty outcomes. The value quota alone cannot bound these two spools.
+const EXTRACTION_SPOOL_BYTES: usize = 256 * 1024 * 1024;
+fn extraction_record(value: &Value, remaining: &mut usize) -> Result<String> {
+    let data = serde_json::to_string(value)?;
+    *remaining = remaining.checked_sub(data.len()).context(
+        "Extraction records exceed the 256 MiB temporary data limit. Reduce the number of rules or URLs.",
+    )?;
+    Ok(data)
+}
+
 fn analyze_contexts_with_rows(
     opts: &AuditOptions,
     config: &Value,
@@ -999,6 +1010,7 @@ fn analyze_contexts_with_rows(
     let regex_memory = crate::custom::reserve_regex(&config["custom"], &budget)?;
     let mut custom = crate::custom::CustomRunner::new(&config["custom"])?;
     let mut extracted = None;
+    let mut extraction_space = EXTRACTION_SPOOL_BYTES;
     let mut last_category_update = None;
     let page_count = pages.len();
     let check_security_txt = active_ids.contains(rules::security_txt::ID);
@@ -1091,10 +1103,22 @@ fn analyze_contexts_with_rows(
                 scoring.record(rule, row, page_applicable);
             }
             scoring.end_page()?;
-            if let Some(fields) = custom.run_page_with_extractions(page) {
-                if opts.crawl {page_records.set("extraction",page.url.as_str(),&fields)?;}else{extracted=Some(fields);}
+            let fields = custom.observe_page(page);
+            if !fields.is_empty() {
+                aborted(&cancel)?;
+                let url = page.url.as_str();
+                for (id, record) in crate::custom::CustomRunner::matched_pages(url, &fields) {
+                    let data = extraction_record(&record, &mut extraction_space)?;
+                    disk.lists.append_encoded(&format!("extract:{id}"), &data, false)?;
+                }
+                let fields = Value::Array(fields);
+                if opts.crawl {
+                    let data = extraction_record(&fields, &mut extraction_space)?;
+                    page_records.set_encoded("extraction", url, &data)?;
+                } else {
+                    extracted = Some(fields);
+                }
             }
-            custom.drain_pages(|id,record|disk.lists.append(&format!("extract:{id}"),record,false))?;
             active_ids = page.active_rule_ids.take();
             page.check_parser_memory()?;
             if let Some(peers) = &page.peers { peers.check()?; }
@@ -1462,6 +1486,24 @@ fn analyze_contexts_with_rows(
 #[cfg(test)]
 mod result_sink_tests {
     use super::*;
+
+    #[test]
+    fn extraction_spool_refuses_overflow_without_partial_records() -> Result<()> {
+        let record = json!({"url":"https://example.test/","values":["a\nb","آ"]});
+        let mut space = serde_json::to_string(&record)?.len();
+        let data = extraction_record(&record, &mut space)?;
+        assert_eq!(space, 0);
+        let mut lists = crate::engine::Lists::default();
+        lists.append_encoded("extract:0", &data, false)?;
+        assert!(extraction_record(&record, &mut space).is_err());
+        let mut seen = Vec::new();
+        lists.visit("extract:0", usize::MAX, |v| {
+            seen.push(v);
+            Ok(())
+        })?;
+        assert_eq!(seen, vec![record]);
+        Ok(())
+    }
 
     #[test]
     fn indexed_evidence_round_trips_across_batches() -> Result<()> {

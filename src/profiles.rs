@@ -26,7 +26,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS crawl_profiles_default_origin
 ";
 
 const COLUMNS: &str = "id, origin, url, name, is_default, options, config, updated_at";
-const MAX_CONFIG_BYTES: usize = 64 * 1024;
+const MAX_CONFIG_BYTES: usize = 256 * 1024;
 const MAX_LIST_BYTES: usize = 2 * 1024 * 1024 - 4096;
 
 #[derive(Debug, Deserialize)]
@@ -217,7 +217,7 @@ pub(crate) fn apply_options(base: &AuditOptions, patch: &Value) -> Result<AuditO
 fn validate_patch(patch: &Value) -> Result<()> {
     ensure!(
         serde_json::to_vec(patch)?.len() <= MAX_CONFIG_BYTES,
-        "Profile configuration must be at most 64 KiB."
+        "Profile configuration must be at most 256 KiB."
     );
     let fields = patch
         .as_object()
@@ -309,8 +309,7 @@ pub(crate) fn merge_config(
         .and_then(Value::as_array_mut)
         .filter(|_| configured)
     {
-        // Profile rules use the same bounded evaluator as preview, including
-        // saved rules written with the original selector field.
+        // Freeze the effective method in the saved run configuration.
         for rule in rules.iter_mut().filter_map(Value::as_object_mut) {
             rule.entry("method").or_insert_with(|| json!("css"));
         }

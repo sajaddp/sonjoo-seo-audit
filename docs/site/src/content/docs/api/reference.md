@@ -45,7 +45,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/profiles/:id` | Read a saved crawl profile. |
 | `PATCH` | `/api/profiles/:id` | Update a saved crawl profile. |
 | `DELETE` | `/api/profiles/:id` | Remove a saved crawl profile. |
-| `POST` | `/api/extraction/preview` | Test one extraction rule against supplied sample HTML. |
+| `POST` | `/api/extraction/preview` | Test one rule on sample HTML or an authorized same-origin URL. |
 | `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |
 | `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |
 | `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours` or the crawl profile binding. |
@@ -137,7 +137,7 @@ Create a profile with `url` and `name`. Set `isDefault: true` to use it automati
 
 Use `config.ci.fail_under` and `config.ci.min_coverage` for thresholds from 0 to 100. Set `config.rules.override.<rule-id>.fail_ci` to a boolean to require or release a rule. The same fields work in a run request. A rule required in CI cannot be excluded. The evidence-only security.txt rule cannot be required. Read `result.gate.exitCode` separately from run completion.
 
-Store extraction definitions in `config.custom.extract`. Definitions use the same fields as [project configuration](../../features/ai-search-extraction/#configure-extraction-and-search-in-the-cli). Profiles evaluate the original `selector` format as a bounded CSS rule, using the same evaluator as preview. An explicit empty array clears inherited extraction rules.
+Store extraction definitions in `config.custom.extract`. Definitions use the same fields as [project configuration](../../features/ai-search-extraction/#configure-extraction-and-search-in-the-cli). A profile supports 100 uniquely named rules and up to 256 KiB of configuration. An explicit empty array clears inherited extraction rules.
 
 Use `config.crawler.rendering` for [bounded Chromium capture controls](../../cli/configuration/#look-up-crawler-link-and-output-settings). The same object is accepted on a run request.
 
@@ -160,6 +160,22 @@ Send a JSON body with `rule` and `html`. The latter contains a sample of the rul
     "source": "original"
   },
   "html": "<main><h1>Sample product</h1></main>"
+}
+```
+
+For an explicit network preview, send `site` and `url` in place of `html`. Use absolute HTTP(S) URLs without credentials. Both URLs must have the same origin. The preview checks robots.txt, restricts redirects and browser requests to that origin, and skips link and sitemap discovery. Set `source` to `rendered` to request Chromium. Nothing is added to saved reports.
+
+```json
+{
+  "site": "https://example.com",
+  "url": "https://example.com/products",
+  "rule": {
+    "name": "SKU",
+    "method": "json",
+    "expression": "/products/*/sku",
+    "multiple": true,
+    "max_matches": 30
+  }
 }
 ```
 

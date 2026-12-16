@@ -393,3 +393,89 @@ fn user_configuration_cannot_grant_internal_runtime_capabilities() {
     assert!(loaded.config.get("_runtime").is_none());
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn every_reference_recipe_runs_together_in_documented_order() {
+    let mut rules = Vec::new();
+    for line in include_str!("../docs/CUSTOM_EXTRACTION.md").lines() {
+        let mut columns = line
+            .split('|')
+            .skip(1)
+            .map(|s| s.trim().trim_matches('\x60'));
+        let Some(id) = columns.next().and_then(|s| s.parse::<usize>().ok()) else {
+            continue;
+        };
+        assert_eq!(id, rules.len() + 1);
+        let name = columns.next().unwrap();
+        let method = columns.next().unwrap().to_lowercase();
+        let expression = columns.next().unwrap();
+        let output = columns.next().unwrap();
+        let mut rule = json!({"name":name,"method":method,"expression":expression,"multiple":columns.next()==Some("all")});
+        if let Some(attribute) = output.strip_prefix('@') {
+            rule["attribute"] = json!(attribute);
+        } else if output == "group 1" {
+            rule["group"] = json!(1);
+        } else {
+            rule["output"] = json!(output);
+        }
+        rules.push(rule);
+    }
+    assert_eq!(rules.len(), 100);
+    let mut runner = CustomRunner::new(&json!({"extract":rules})).unwrap();
+    let page = Context::from_html(
+        "https://example.test/",
+        r#"
+    <html lang="en" dir="ltr"><head><title>Catalog</title><base href="/">
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width">
+    <meta name="description" content="Catalog"><meta name="robots" content="index"><meta name="googlebot" content="index">
+    <link rel="canonical" href="/"><link rel="icon" href="/icon"><link rel="alternate" hreflang="x-default" href="/">
+    <link rel="amphtml" href="/amp"><link rel="stylesheet" media="print" href="/print">
+    <meta http-equiv="content-language" content="en">
+    <link type="application/rss+xml" href="/rss"><link type="application/atom+xml" href="/atom">
+    <meta property="article:published_time" content="2026"><meta property="article:modified_time" content="2026">
+    <meta property="og:title" content="Blog"><meta property="og:description" content="News">
+    <meta property="og:image" content="/cover"><meta property="og:url" content="/"><meta property="og:type" content="article">
+    <meta property="og:site_name" content="A"><meta property="og:locale" content="en">
+    <meta name="twitter:card" content="summary"><meta name="twitter:title" content="Blog"><meta name="twitter:image" content="/cover">
+    <script type="application/ld+json">{"@type":"Article"}</script></head>
+    <body data-template="blog" data-content-id="123" data-migration-source="cms">
+    <header><nav aria-label="Breadcrumb" itemtype="https://schema.org/BreadcrumbList"><a href="/">Home</a></nav></header>
+    <nav aria-label="Language"><a href="/en">English</a></nav>
+    <main role="main"><article><h1>Catalog</h1><h2>A</h2><h3>B</h3><p itemprop="articleBody">Text</p>
+    <time datetime="2026">Today</time><span itemprop="author"><b itemprop="name">Name</b></span>
+    <a rel="nofollow sponsored tag" href="/a">A</a><a href="/b">B</a>
+    <figure><picture><source srcset="/a"><img src="/a" alt="A" srcset="/a" sizes="50vw" width="50" loading="lazy"></picture>
+    <figcaption>Image</figcaption></figure><video poster="/a"><track src="/b" kind="captions"></video></article>
+    <div itemscope itemid="a" itemtype="https://schema.org/Product" data-sku="001" data-variant-id="2">
+    <span itemprop="name">Name</span><meta itemprop="productID" content="1"><span itemprop="price">4</span>
+    <meta itemprop="price" content="4"><meta itemprop="priceCurrency" content="EUR">
+    <link itemprop="availability" href="/available"><meta itemprop="ratingValue" content="5">
+    <span itemprop="brand"><b itemprop="name">Brand</b></span></div>
+    <div typeof="Organization" resource="/org" itemtype="https://schema.org/Organization">
+    <span itemprop="name">Company</span><img itemprop="logo" src="/logo"><link itemprop="sameAs" href="/org">
+    <span itemprop="addressLocality">City</span></div>
+    <form action="/" method="post"><input autocomplete="name"><button>Go</button></form>
+    <table><caption>T</caption><tr><th>H</th></tr></table><iframe title="Test"></iframe>
+    <p class="version-notice">Version: 1.2.3 SKU: A-1 SKU: B-2</p></main>
+    <footer><a href="/">Home</a></footer></body></html>"#,
+    );
+    let rows = runner.observe_page(&page);
+    assert_eq!(rows.len(), 100);
+    for (row, rule) in rows.iter().zip(&rules) {
+        assert_eq!(row["name"], rule["name"]);
+        assert_eq!(row["status"], "matched", "{row}");
+    }
+    assert_eq!(rows[12]["values"], json!(["/a", "/b"]));
+    assert_eq!(rows[19]["values"], json!(["2"]));
+    assert_eq!(rows[96]["values"], json!(["1.2.3"]));
+    assert_eq!(rows[97]["values"], json!(["A-1", "B-2"]));
+    assert!(
+        runner.results()["extractions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|field| field["pages"] == json!([]))
+    );
+    rules.push(json!({"name":"One too many","selector":"title"}));
+    assert!(CustomRunner::new(&json!({"extract":rules})).is_err());
+}

@@ -14,7 +14,7 @@ Log File Analyser is a separate module within Sonjoo.
 
 | Workstream | Open work items |
 | --- | ---: |
-| Website Audit | 32 |
+| Website Audit | 31 |
 | Log File Analyser | 8 |
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
@@ -29,7 +29,6 @@ In progress, In review, and Done.
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 2 | `feat/advanced-extraction` | Support up to 100 CSS, XPath, and regex extractors with URL preview, bounded output, and streaming storage. | P1 | [#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43) |
 | 3 | `feat/extraction-extensions` | Add isolated JavaScript extraction and bounded browser interactions. Evaluate Shadow DOM and iframe extraction after the core work is reliable. | P2 | [#52](https://github.com/sajaddp/sonjoo-seo-audit/issues/52) |
 | 4 | `feat/crawl-network-config` | Support configured proxies, scoped headers and cookies, and authorized authenticated crawling. | P2 | [#56](https://github.com/sajaddp/sonjoo-seo-audit/issues/56), [#59](https://github.com/sajaddp/sonjoo-seo-audit/issues/59) |
 | 5 | `feat/robots-simulation` | Allow local inspection, editing, and testing of simulated `robots.txt` policies. | P2 | [#60](https://github.com/sajaddp/sonjoo-seo-audit/issues/60) |
@@ -44,8 +43,7 @@ In progress, In review, and Done.
 | 14 | `perf/pdf-rendering` | Measure Sonjoo's memory use when preparing, receiving and writing PDF exports. Optimize where justified by evidence. | P2 | [#69](https://github.com/sajaddp/sonjoo-seo-audit/issues/69) |
 | 15 | `docs/reproducible-evidence` | Publish sanitized benchmark evidence and the instructions and artifacts needed to reproduce the measurements. | P2 | [#70](https://github.com/sajaddp/sonjoo-seo-audit/issues/70) |
 
-Finish core extraction before extending it with custom JavaScript. Review the
-JavaScript execution boundaries independently. Treat browser evidence capture
+Review the JavaScript execution boundaries independently. Treat browser evidence capture
 and WARC as separate changes with their own storage and validation needs.
 
 Keep website audits accurate, local-first, lightweight, secure, and easy to
@@ -122,7 +120,6 @@ Start optional P4 work when there is a concrete user need.
 
 | Finish first | Enables |
 | --- | --- |
-| Core custom extraction ([#43](https://github.com/sajaddp/sonjoo-seo-audit/issues/43)) | Add isolated JavaScript extraction and browser interactions ([#52](https://github.com/sajaddp/sonjoo-seo-audit/issues/52)). |
 | Log ingestion ([#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86)) | Correlate saved inventories and log events ([#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92)). |
 | URL segments ([#67](https://github.com/sajaddp/sonjoo-seo-audit/issues/67)) | Filter architecture views by segment where supported ([#68](https://github.com/sajaddp/sonjoo-seo-audit/issues/68)). |
 | Browser evidence provenance ([#63](https://github.com/sajaddp/sonjoo-seo-audit/issues/63)) | Reuse the provenance model when implementing WARC capture ([#57](https://github.com/sajaddp/sonjoo-seo-audit/issues/57)). |
@@ -132,8 +129,8 @@ Start optional P4 work when there is a concrete user need.
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 42 |
-| Proposed branches | 31 |
+| Open development issues | 41 |
+| Proposed branches | 30 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification

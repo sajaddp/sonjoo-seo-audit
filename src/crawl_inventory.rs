@@ -197,9 +197,13 @@ impl Inventory {
     }
 
     pub(crate) fn set(&self, section: &str, url: &str, value: &Value) -> Result<()> {
+        self.set_encoded(section, url, &serde_json::to_string(value)?)
+    }
+
+    pub(crate) fn set_encoded(&self, section: &str, url: &str, data: &str) -> Result<()> {
         self.db
             .prepare_cached("INSERT OR REPLACE INTO fields VALUES (?1,?2,?3)")?
-            .execute(params![section, url, serde_json::to_string(value)?])?;
+            .execute(params![section, url, data])?;
         Ok(())
     }
 

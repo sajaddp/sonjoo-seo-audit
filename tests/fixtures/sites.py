@@ -317,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
         if discovery is not None:
             content_type, body = discovery
         elif path == '/robots.txt':
-            content_type='text/plain'; body=f'User-agent: *\nAllow: /\nSitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n'
+            content_type='text/plain'; body=f'User-agent: *\nAllow: /\nDisallow: /custom-extraction/private\nSitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n'
             body += 'User-agent: OAI-SearchBot\nDisallow: /answers\nUser-agent: OAI-SearchBot\nAllow: /%61nswers$\n'
             body += 'User-agent: GPTBot\nDisallow: /answers$\n'
             body += 'User-agent: Googlebot\nDisallow: /answers/plan\n'

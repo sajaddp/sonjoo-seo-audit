@@ -1,73 +1,59 @@
 # Advanced custom extraction — requirements and reference recipes
 
-Status: planned roadmap work. See the [roadmap](todo.md).
+A profile can collect up to **100 named observations** per authorized page.
+They leave built-in checks, scores and crawl targets unchanged. See the
+[extraction guide](site/src/content/docs/features/ai-search-extraction.md#custom-search-and-extraction)
+for profile settings, preview and examples.
 
-## Purpose
+## Execution and storage
 
-Extract user-defined observations from authorized pages during an audit.
-These are custom extraction configurations, not built-in SEO rules, default
-checks, ranking factors or a new score category. The target is **up to 100
-independently configurable extractors per profile**, not a requirement to
-enable 100 extractors on every crawl.
+CSS, XPath, ECMAScript regex, JSON and JSON-LD rules share each collected
+source. Each page reuses its parsed HTML and builds the XPath tree and
+structured data caches on demand. A rendered rule requires a successful
+Chromium capture. Direct URL preview uses the one-seed crawler with robots
+checks, same-origin transport and no link or sitemap discovery. Pasted
+samples stay local. Custom JavaScript execution remains a separate
+[roadmap item](todo.md).
 
-The following 100 original reference recipes cover typical technical,
-editorial, commerce and migration use cases. They are illustrative
-configurations for implementation and verification, not a claim that all
-100 can already run together in the current release.
+| Resource | Bound |
+| --- | --- |
+| HTML | 2 MiB per source, 25,000 DOM nodes, depth 128 |
+| Structured data | 128 scripts and 256 KiB combined per MIME type per source, 32 path segments |
+| Execution | Cooperative deadlines of 50 ms per rule and 150 ms per page |
+| Output | First value by default, 20 for multiple matches, configurable up to 100 |
+| Values | 2 KiB each, 4 KiB per rule per URL, 16 MiB per audit, minimum charge 8 bytes per value |
+| Temporary records | 256 MiB of serialized page observations and per-field records per analysis |
 
-## Current foundation
+The staging limit counts encoded payloads separately from SQLite overhead,
+the crawl database and the final report. A write failure or staging overflow
+stops analysis with an error. Reaching a value limit marks partial matches
+as truncated. A rule with no remaining audit budget reports failure.
+`CustomRunner::observe_page` returns the ordered observations to the caller
+without retaining their page history. Audit processing writes the matching
+records into the existing SQLite report lists as each page finishes.
 
-The existing implementation supports CSS selectors, XPath 1.0, ECMAScript
-regular expressions, text/attribute/HTML output, multiple matches, original
-or rendered HTML, local sample preview, saved profiles, inventory columns and
-CSV/Excel/JSON results. The current documented advanced extraction limits
-are 16 rules per profile, 2 MiB per HTML source, 20 matches per rule and URL,
-2 KiB per value, 4 KiB per rule/URL and 16 MiB per audit in recorded
-extraction views. See the
-[current extraction guide](site/src/content/docs/features/ai-search-extraction.md#custom-search-and-extraction).
+## Verification
 
-## Planned improvements and acceptance
+Run `cargo test --locked --test config_custom every_reference_recipe` to
+compile the table below as one profile and evaluate it against the local
+HTML fixture. Run `cargo test --locked --lib extraction` for JSON paths,
+ordering, malformed and oversized inputs, cancellation and storage errors.
+The browser workflow in `tests/browser/extraction.mjs` also covers a live
+local site, robots exclusions, rendering and exports.
 
-- Support up to 100 configured rules consistently in the Dashboard, CLI,
-  HTTP API, MCP and Rust library wherever their extraction contracts apply.
-  Keep configuration validation, saved profiles, schedules, imports and
-  exports consistent. Preserve existing behavior for smaller profiles.
-- Reuse the same collected page and parsed document across rules whenever
-  possible. Keep bounded memory, CPU, execution time, DOM size and scratch
-  budgets; avoid repeated browser navigation, whole-report materialization
-  and duplicate extraction engines. Select limits using measured results,
-  not by disabling safeguards.
-- Preserve deterministic multi-value order and correct column/URL
-  association. Keep values separate until presentation; offer explicit
-  formatting or transformations without lossy implicit flattening.
-  Do not silently truncate or discard values; report the actual limits and
-  distinguish missing, unavailable, invalid, failed and truncated results.
-- Improve structured JSON and JSON-LD extraction using bounded parsing and
-  explicit paths. Do not execute data or treat a raw script as trusted code.
-  Do not assume that DOM text normalization preserves JSON string values.
-- Provide direct URL preview as an opt-in fetch through existing network and
-  robots/scope protections. Show the selected original/rendered source and
-  the resulting values; preserve existing local sample preview.
-- Consider a later opt-in custom JavaScript stage with strict isolation,
-  bounded CPU/memory/output and no unintended host or network access.
-  Evaluate demand for chained transformations, visual selection, iframe and
-  Shadow DOM support only after core reliability is established.
-- Keep extraction observational: it must not change built-in SEO scores,
-  silently broaden crawl scope, bypass authorization or persist credentials.
-  Display and export extracted content safely; guard spreadsheet formulas
-  and HTML rendering against untrusted page values.
-- Validate representative combinations, including 100 configured rules on
-  supported crawl workloads, malformed expressions, missing inputs, large
-  pages, multi-value results, rendered-only content, cancellation, storage
-  failures and output consistency. Reuse existing fixtures and focused tests.
-  Record resource costs and limits; do not promise unlimited output.
+In a local Linux x86-64 check with Rust 1.100.1 (unoptimized test profile),
+a saved 100-rule profile processed 1,000 loopback URLs in 35.49 seconds.
+Each served the reference test HTML with a URL-specific second SKU. Only
+`core-title-present` was enabled, with two fetch workers, no rendering,
+external checks or crawl delays. All 100,000 observations matched. The
+server's process high-water RSS through audit completion was 69,556 KiB
+before downloading the report. Sampling open unlinked files every 250 ms
+observed up to 39,626,304 bytes. That sample includes other server scratch
+files and can miss peaks. These results describe this fixture only.
 
 ## 100 reference recipes
 
-Use these as a compact reference for sample fixtures, configurable profiles
-and future documentation examples. Adapt selectors to the actual website
-markup. Most examples use the current CSS/XPath/regex methods; specialized
-JSON parsing and arbitrary JavaScript are separate planned extensions.
+Adapt these examples to the site and preview the result before crawling.
 
 `@name` means attribute output with that attribute name; `text` and
 `html` mean the corresponding output mode. `group 1` means regex capture

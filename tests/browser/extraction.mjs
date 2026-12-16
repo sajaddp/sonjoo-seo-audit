@@ -63,7 +63,7 @@ try {
       if (group != null) await editor.getByLabel('Capture group (0 for the full match)', { exact: true }).fill(String(group));
       if (multiple) await editor.getByLabel('Keep multiple matches', { exact: true }).check();
     }
-    return editor;
+    return rule(label);
   }
 
   async function testRule(editor, sample, status, message) {
@@ -194,6 +194,27 @@ try {
   assert.deepEqual(await testRule(html, fragment, 'matched', /1 match/i), [fragment]);
   assert.equal(await html.locator('.profile-extraction-values .product-markup').count(), 0, 'Preview renders markup as literal text');
   assert.equal(await requests(), previous, 'Testing sample HTML does not contact the audited site');
+  const preview = { rule: { name: 'Title', method: 'css', expression: 'h1' }, site: catalog };
+  for (const url of ['https://unrelated.test/', new URL('http://name:password@' + new URL(catalog).host).href]) {
+    const rejected = await page.request.post(base + '/api/extraction/preview', { data: { ...preview, url } });
+    assert.equal(rejected.status(), 400);
+  }
+  for (const [editor, expected] of [[title, 'Extraction catalog'], [rendered, 'Available after rendering']]) {
+    await editor.getByLabel('Page URL', { exact: true }).fill(catalog);
+    await editor.getByRole('button', { name: 'Preview URL', exact: true }).click();
+    await editor.locator('.profile-extraction-values').getByText(expected, { exact: true }).waitFor();
+  }
+  const fetched = await requests();
+  assert(fetched > previous);
+  const blocked = await page.request.post(base + '/api/extraction/preview', {
+    data: { ...preview, url: catalog + '/private' },
+  });
+  assert.equal((await blocked.json()).status, 'unavailable');
+  assert.equal(await requests(), fetched, 'Preview checks robots.txt before requesting disallowed paths');
+  const data = await addRule('Data', 'json-ld', '/@graph/*/name', { multiple: true });
+  assert.deepEqual(await testRule(data, '<script type="application/ld+json">{"@graph":[{"name":"A  B"},{"name":"C"}]}</script>',
+    'matched', /2 matches/), ['A  B', 'C']);
+  await data.getByRole('button', { name: 'Remove rule Data' }).click();
   await addRule('Sheet text', 'css', '.sheet-text');
   await saveProfile().press('Enter');
   await editProfile().waitFor();

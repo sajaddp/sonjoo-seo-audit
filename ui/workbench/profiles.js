@@ -274,7 +274,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const pause = numeric(0, 60000, crawler.per_host_delay_ms);
   const agent = el('input', { type: 'text', value: crawler.user_agent ?? '' });
   const ruleFields = auditConfigurationFields(config, current.categories, { ciDefaults: defaults.ci });
-  const extraction = extractionProfile(config.custom?.extract);
+  const extraction = extractionProfile(site, config.custom?.extract);
   const status = el('p', { class: 'profile-error', role: 'alert', tabindex: '-1' });
   const submit = el('button', { type: 'submit', class: 'button primary' }, 'Save profile');
   const title = el('h3', { tabindex: '-1' }, profile ? 'Edit crawl profile' : 'New crawl profile');

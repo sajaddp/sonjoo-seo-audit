@@ -437,7 +437,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
-     {"method":"POST","path":"/api/extraction/preview","purpose":"Test one extraction rule against a supplied HTML sample"},
+     {"method":"POST","path":"/api/extraction/preview","purpose":"Test an extraction rule on sample HTML or a same-origin URL"},
      {"method":"GET","path":"/api/profiles","purpose":"List saved crawl profiles, optionally for an exact site URL"},
      {"method":"POST","path":"/api/profiles","purpose":"Save a named crawl profile for a website"},
      {"method":"GET","path":"/api/profiles/:id","purpose":"Read a saved crawl profile"},
@@ -2380,10 +2380,24 @@ async fn dispatch_profiles(
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ExtractionPreview {
-    rule: Value,
-    html: String,
+#[serde(untagged, deny_unknown_fields)]
+enum ExtractionPreview {
+    Sample {
+        rule: Value,
+        html: String,
+    },
+    Url {
+        rule: Value,
+        url: String,
+        site: String,
+    },
+}
+
+struct PreviewCancel(Arc<AtomicBool>);
+impl Drop for PreviewCancel {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
 async fn extraction_preview(app: &App, req: Request) -> Response {
@@ -2433,23 +2447,46 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
             );
         }
     };
-    let Ok(ExtractionPreview { rule, html }) = serde_json::from_slice(&bytes) else {
-        return option_error("Send a JSON object with one extraction rule and an HTML sample.");
+    let Ok(input) = serde_json::from_slice::<ExtractionPreview>(&bytes) else {
+        return option_error("Send a rule with either sample HTML or a URL and its site.");
     };
-    if html.len() > MAX_EXTRACTION_INPUT_BYTES {
-        return fail(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "payload-too-large",
-            "The HTML sample must be at most 2 MiB.",
-        );
-    }
+    let guard = PreviewCancel(Arc::new(AtomicBool::new(false)));
+    let cancel = guard.0.clone();
     match tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        preview_extraction(&rule, &html)
+        match input {
+            ExtractionPreview::Sample { rule, html } => {
+                if html.len() > MAX_EXTRACTION_INPUT_BYTES {
+                    return Err(fail(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "payload-too-large",
+                        "The HTML sample must be at most 2 MiB.",
+                    ));
+                }
+                Ok(preview_extraction(&rule, &html))
+            }
+            ExtractionPreview::Url { rule, url, site } => {
+                let Ok(mut target) = crate::context::validate_url(&url) else {
+                    return Err(option_error(
+                        "Enter an absolute HTTP(S) URL without credentials.",
+                    ));
+                };
+                if url.contains(char::is_control)
+                    || profiles::origin(&site).ok() != Some(target.origin().ascii_serialization())
+                {
+                    return Err(option_error(
+                        "Use the profile site's scheme, host and port.",
+                    ));
+                }
+                target.set_fragment(None);
+                Ok(crate::custom::preview_url(&rule, &target, cancel))
+            }
+        }
     })
     .await
     {
-        Ok(values) => {
+        Ok(Err(response)) => response,
+        Ok(Ok(values)) => {
             let mut response = good(values);
             response.headers_mut().insert(
                 header::CACHE_CONTROL,
@@ -4012,12 +4049,12 @@ mod tests {
             let run = resolve_dashboard_run(&store, &request).unwrap();
             assert_eq!(run.config["custom"]["extract"], json!([]));
         }
-        let legacy = json!([{"name":"Heading","selector":"h1","multiple":true}]);
+        let shorthand = json!([{"name":"Heading","selector":"h1","multiple":true}]);
         let other = profiles::create(
             &store,
             serde_json::from_value(json!({
-                "url":"https://example.test/","name":"Legacy CSS",
-                "config":{"custom":{"extract":legacy}}
+                "url":"https://example.test/","name":"CSS shorthand",
+                "config":{"custom":{"extract":shorthand}}
             }))
             .unwrap(),
         )
@@ -4027,7 +4064,7 @@ mod tests {
             &json!({"url":"https://example.test/catalog","profileId":other.id}),
         )
         .unwrap();
-        assert_eq!(other.config["custom"]["extract"], legacy);
+        assert_eq!(other.config["custom"]["extract"], shorthand);
         assert_eq!(bounded.config["custom"]["extract"][0]["method"], "css");
         assert_eq!(bounded.config["custom"]["extract"][0]["selector"], "h1");
         let audit_id = store
