@@ -1,4 +1,4 @@
-import { api, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, savedSegments, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
 
 const indexabilityNames = {
@@ -509,13 +509,8 @@ export function renderInventory(host, context) {
   const bind = el('input', { type: 'checkbox' });
   const site = safeAddress(context.result.url ?? context.audit?.startUrl);
   const key = site && 'sonjoo.inventory.segments.' + new URL(site).origin;
+  const segments = () => savedSegments(key);
   const allowed = new Set(['q', 'sort', 'order', orphan.name, ...advanced.map(([, control]) => control.name)]);
-  function segments() {
-    try {
-      const entries = JSON.parse(localStorage.getItem(key));
-      return Array.isArray(entries) ? entries.filter((entry) => typeof entry?.name === 'string' && typeof entry.query === 'string').slice(0, 50) : [];
-    } catch { return []; }
-  }
   function refreshSegments(selected = '') {
     const choices = segments().filter((entry) => !entry.profile || entry.profile === profile?.id);
     segmentList.replaceChildren(...options([['', 'Choose a segment'], ...choices.map((entry) =>

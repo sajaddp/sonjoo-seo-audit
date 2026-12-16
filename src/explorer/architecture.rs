@@ -27,6 +27,7 @@ const DEEP_PAGE: u64 = 4;
 
 pub(crate) struct Query<'a> {
     inventory: InventoryQuery<'a>,
+    segment: InventoryQuery<'a>,
     issue: Option<&'a str>,
     group: Option<&'a str>,
     depth: Option<Option<u64>>,
@@ -70,6 +71,7 @@ impl<'a> Query<'a> {
         let offset = parse_bound(get("offset"), "Offset", 0, 0, 1_000_000)?;
         Ok(Self {
             inventory,
+            segment: InventoryQuery::parse(|key| param(&format!("segment.{key}")))?,
             issue,
             group,
             depth: parse_depth("depth")?,
@@ -82,6 +84,7 @@ impl<'a> Query<'a> {
 
     fn matches(&self, node: &Node) -> bool {
         self.inventory.matches(&node.row)
+            && self.segment.matches(&node.row)
             && self.group.is_none_or(|group| group == node.group)
             && self.depth.is_none_or(|depth| depth == node.depth())
             && self
@@ -947,6 +950,7 @@ impl Architecture {
             && query.depth.is_none()
             && query.link_distance.is_none()
             && !query.inventory.has_filters()
+            && !query.segment.has_filters()
         {
             matches = total;
             if focus.is_none() {

@@ -216,3 +216,10 @@ export function collectionDetails(evidence) {
     ...(evidence.nextAction ? [el('p', {}, evidence.nextAction)] : []),
     ...samples.map(([kind, sample]) => el('p', {}, [kind, sample.url, describe(sample.observed), sample.nextAction].filter(Boolean).join(' · '))));
 }
+
+export function savedSegments(key) {
+  try {
+    const entries = JSON.parse(localStorage.getItem(key));
+    return Array.isArray(entries) ? entries.filter((entry) => typeof entry?.name === 'string' && typeof entry.query === 'string').slice(0, 50) : [];
+  } catch { return []; }
+}
