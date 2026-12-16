@@ -108,11 +108,8 @@ fn system_available() -> Option<u64> {
 fn system_available() -> Option<u64> {
     // SAFETY: this parameterless Mach call returns a send right. Keep one
     // for the process lifetime, shared by all samples.
-    #[allow(
-        deprecated,
-        reason = "libc prefers a separate Mach crate for this binding"
-    )]
-    static HOST: LazyLock<libc::host_t> = LazyLock::new(|| unsafe { libc::mach_host_self() });
+    static HOST: LazyLock<libc::host_t> =
+        LazyLock::new(|| unsafe { mach2::mach_init::mach_host_self() });
     let mut count = libc::HOST_VM_INFO64_COUNT;
     // SAFETY: HOST_VM_INFO64_COUNT is the buffer size in Mach integer units.
     // Read the zero-initialized counters only after a successful complete call.
@@ -121,7 +118,7 @@ fn system_available() -> Option<u64> {
         if libc::host_statistics64(
             *HOST,
             libc::HOST_VM_INFO64,
-            std::ptr::addr_of_mut!(stats).cast(),
+            (&raw mut stats).cast(),
             &mut count,
         ) != libc::KERN_SUCCESS
             || count != libc::HOST_VM_INFO64_COUNT

@@ -395,10 +395,10 @@ fn read_frames(service: &Service, input: &mut impl BufRead, output: &Output) -> 
 
 fn cancel_and_wait(service: &Service) {
     service.shutdown.store(true, Ordering::SeqCst);
-    for run in service.runs.lock().unwrap().values() {
+    if let Some(run) = service.runs.lock().unwrap().active() {
         run.cancel.store(true, Ordering::SeqCst);
     }
-    while service.active.load(Ordering::SeqCst) {
+    while service.runs.lock().unwrap().active().is_some() {
         thread::sleep(Duration::from_millis(20));
     }
 }

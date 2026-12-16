@@ -7,8 +7,10 @@ use crate::{
     storage::{self, Store},
 };
 use anyhow::{Result, anyhow, bail};
+use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{
+    borrow::Cow,
     collections::HashMap,
     io::Write,
     path::PathBuf,
@@ -26,20 +28,86 @@ pub struct Options {
     pub allow_hosts: Vec<String>,
     pub config: Option<PathBuf>,
 }
+#[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 struct Run {
+    id: String,
     state: Value,
     summary: Option<Value>,
     agent_summaries: Option<(Value, Value)>,
     failure: Option<Value>,
+    #[serde(skip)]
     retained_result: Option<Arc<AuditReport>>,
     config_path: Option<PathBuf>,
+    #[serde(skip)]
     cancel: Arc<AtomicBool>,
+}
+
+// Only the latest run can be active or own an unsaved report. Older status
+// records stay queryable until shutdown without accumulating in the heap.
+struct Runs {
+    latest: Option<Run>,
+    history: rusqlite::Connection,
+}
+
+impl Runs {
+    fn new() -> Result<Self> {
+        let history = crate::resource::temporary_database()?;
+        history.execute(
+            "CREATE TABLE runs(id TEXT PRIMARY KEY, data BLOB NOT NULL)",
+            [],
+        )?;
+        Ok(Self {
+            latest: None,
+            history,
+        })
+    }
+
+    fn active(&self) -> Option<&Run> {
+        self.latest
+            .as_ref()
+            .filter(|r| r.summary.is_none() && r.failure.is_none())
+    }
+
+    fn busy(&self) -> Option<Value> {
+        let id = &self.active()?.id;
+        Some(failure(
+            json!({"code":"busy","message":format!("An audit is already running (runId {id})."),"hint":"Poll audit_status with that runId, or cancel_run it, then start again.","runId":id}),
+        ))
+    }
+
+    fn start(&mut self, run: Run) -> Result<()> {
+        anyhow::ensure!(self.active().is_none(), "An audit is already running");
+        if let Some(previous) = &self.latest {
+            self.history.execute(
+                "INSERT INTO runs VALUES (?1, ?2)",
+                rusqlite::params![previous.id, serde_json::to_vec(previous)?],
+            )?;
+        }
+        self.latest = Some(run);
+        Ok(())
+    }
+
+    fn get(&self, id: &str) -> Result<Option<Cow<'_, Run>>> {
+        if let Some(run) = &self.latest
+            && run.id == id
+        {
+            return Ok(Some(Cow::Borrowed(run)));
+        }
+        let bytes: Option<Vec<u8>> = self
+            .history
+            .query_row("SELECT data FROM runs WHERE id = ?1", [id], |row| {
+                row.get(0)
+            })
+            .optional()?;
+        Ok(bytes
+            .map(|data| serde_json::from_slice(&data).map(Cow::Owned))
+            .transpose()?)
+    }
 }
 #[derive(Clone)]
 struct Service {
     options: Options,
-    runs: Arc<Mutex<HashMap<String, Run>>>,
-    active: Arc<AtomicBool>,
+    runs: Arc<Mutex<Runs>>,
     shutdown: Arc<AtomicBool>,
     store: Store,
 }
@@ -457,13 +525,16 @@ impl Service {
     fn report_source(&self, args: &Value) -> Result<ReportSource, Value> {
         let id = if let Some(run_id) = args["runId"].as_str() {
             let runs = self.runs.lock().unwrap();
-            let run = runs.get(run_id).ok_or_else(|| {
-                fail(
-                    "run-not-found",
-                    format!("No run with id {run_id}."),
-                    Some("Call list_audits to recover a saved audit after a server restart."),
-                )
-            })?;
+            let run = runs
+                .get(run_id)
+                .map_err(|e| unexpected(&e))?
+                .ok_or_else(|| {
+                    fail(
+                        "run-not-found",
+                        format!("No run with id {run_id}."),
+                        Some("Call list_audits to recover a saved audit after a server restart."),
+                    )
+                })?;
             if let Some(report) = &run.retained_result {
                 return Ok(ReportSource::Retained(Arc::clone(report)));
             }
@@ -537,16 +608,20 @@ impl Service {
 
     fn status(&self, id: &str, warnings: Vec<String>, version: Option<SummaryVersion>) -> Value {
         let runs = self.runs.lock().unwrap();
-        let Some(run) = runs.get(id) else {
-            return fail(
-                "run-not-found",
-                format!(
-                    "No run with id {id}. Runs are kept until the server exits; a restart forgets them."
-                ),
-                Some(
-                    "Call list_audits with the domain and match startedAt before starting a new run.",
-                ),
-            );
+        let run = match runs.get(id) {
+            Ok(Some(run)) => run,
+            Err(e) => return unexpected(&e),
+            Ok(None) => {
+                return fail(
+                    "run-not-found",
+                    format!(
+                        "No run with id {id}. Runs are kept until the server exits; a restart forgets them."
+                    ),
+                    Some(
+                        "Call list_audits with the domain and match startedAt before starting a new run.",
+                    ),
+                );
+            }
         };
         let s = &run.state;
         let status = if run.summary.is_some() {
@@ -595,24 +670,10 @@ impl Service {
         }
         ok(out)
     }
-    fn busy(&self) -> Option<Value> {
-        if !self.active.load(Ordering::SeqCst) {
-            return None;
-        }
-        let runs = self.runs.lock().unwrap();
-        let id = runs
-            .iter()
-            .find(|(_, r)| r.state["status"] == "running")
-            .map(|(id, _)| id.as_str())
-            .unwrap_or("");
-        Some(failure(
-            json!({"code":"busy","message":format!("An audit is already running (runId {id})."),"hint":"Poll audit_status with that runId, or cancel_run it, then start again.","runId":id}),
-        ))
-    }
     fn call(&self, name: &str, args: &Value) -> Result<Value> {
         match name {
             "audit_url" => {
-                if let Some(busy) = self.busy() {
+                if let Some(busy) = self.runs.lock().unwrap().busy() {
                     return Ok(busy);
                 }
                 let raw = string(args, "url");
@@ -772,21 +833,6 @@ impl Service {
                         }
                     }
                 }
-                if self.shutdown.load(Ordering::SeqCst) {
-                    return Ok(fail("cancelled", "The MCP server is shutting down.", None));
-                }
-                if let Some(busy) = self.busy() {
-                    return Ok(busy);
-                }
-                if self
-                    .active
-                    .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-                    .is_err()
-                {
-                    return Ok(self
-                        .busy()
-                        .unwrap_or_else(|| fail("busy", "An audit is already running.", None)));
-                }
                 let mut config = loaded.config;
                 if let Some(depth) = args["maxDepth"].as_f64() {
                     config["crawler"]["max_depth"] = json!(depth as u64);
@@ -811,36 +857,33 @@ impl Service {
                     save,
                     ..AuditOptions::from_config(url.to_string(), &config)?
                 };
-                let id = storage::id();
                 let cancel = Arc::new(AtomicBool::new(false));
-                let state = json!({"status":"running","phase":if opts.crawl{"crawling"}else{"auditing"},"url":url,"startedAt":engine::now(),"finishedAt":null,"pages":{"completed":0,"total":if opts.crawl{0}else{1}},"auditId":null});
-                {
+                let id = {
                     let mut runs = self.runs.lock().unwrap();
-                    for run in runs.values_mut() {
-                        run.retained_result = None;
+                    if self.shutdown.load(Ordering::SeqCst) {
+                        return Ok(fail("cancelled", "The MCP server is shutting down.", None));
                     }
-                    runs.insert(
-                        id.clone(),
-                        Run {
-                            state,
-                            summary: None,
-                            agent_summaries: None,
-                            failure: None,
-                            retained_result: None,
-                            config_path: loaded.config_path,
-                            cancel: cancel.clone(),
-                        },
-                    );
-                }
-                if self.shutdown.load(Ordering::SeqCst) {
-                    cancel.store(true, Ordering::SeqCst);
-                }
+                    if let Some(busy) = runs.busy() {
+                        return Ok(busy);
+                    }
+                    let mut id = storage::id();
+                    while runs.get(&id)?.is_some() {
+                        id = storage::id();
+                    }
+                    runs.start(Run {
+                        id: id.clone(),
+                        state: json!({"status":"running","phase":if opts.crawl{"crawling"}else{"auditing"},"url":url,"startedAt":engine::now(),"finishedAt":null,"pages":{"completed":0,"total":if opts.crawl{0}else{1}},"auditId":null}),
+                        config_path: loaded.config_path,
+                        cancel: cancel.clone(),
+                        ..Run::default()
+                    })?;
+                    id
+                };
                 let service = self.clone();
-                let thread_id = id.clone();
-                thread::spawn(move || {
+                let worker = thread::Builder::new().spawn(move || {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         let progress = |update: Value| {
-                            if let Some(run) = service.runs.lock().unwrap().get_mut(&thread_id)
+                            if let Some(run) = service.runs.lock().unwrap().latest.as_mut()
                                 && let Some(fields) = update.as_object()
                             {
                                 for (k, v) in fields {
@@ -866,7 +909,7 @@ impl Service {
                         Ok::<_, anyhow::Error>((report, summary, agent_summaries))
                     }));
                     let mut runs = service.runs.lock().unwrap();
-                    let run = runs.get_mut(&thread_id).unwrap();
+                    let run = runs.latest.as_mut().expect("active run");
                     run.state["finishedAt"] = json!(engine::now());
                     run.state["phase"] = json!("done");
                     if cancel.load(Ordering::SeqCst) {
@@ -914,16 +957,23 @@ impl Service {
                             }
                         }
                     }
-                    service.active.store(false, Ordering::SeqCst);
                 });
+                if let Err(error) = worker {
+                    let mut runs = self.runs.lock().unwrap();
+                    let run = runs.latest.as_mut().expect("active run");
+                    run.state["finishedAt"] = json!(engine::now());
+                    run.state["phase"] = json!("done");
+                    run.state["status"] = json!("error");
+                    run.failure = Some(crate::errors::classify_message(&error.to_string()));
+                }
                 let started = Instant::now();
                 while started.elapsed().as_secs_f64() < args["waitS"].as_f64().unwrap_or(0.) {
                     if self
                         .runs
                         .lock()
                         .unwrap()
-                        .get(&id)
-                        .is_some_and(|r| r.summary.is_some() || r.failure.is_some())
+                        .active()
+                        .is_none_or(|r| r.id != id)
                     {
                         break;
                     }
@@ -938,31 +988,27 @@ impl Service {
             )),
             "cancel_run" => {
                 let id = string(args, "runId");
-                let cancelled = {
-                    let runs = self.runs.lock().unwrap();
-                    let Some(run) = runs.get(id) else {
-                        drop(runs);
-                        return Ok(self.status(id, Vec::new(), None));
-                    };
-                    if run.state["status"] == "running" {
-                        run.cancel.store(true, Ordering::SeqCst);
-                        true
-                    } else {
-                        false
+                let cancelled = self.runs.lock().unwrap().active().is_some_and(|run| {
+                    if run.id != id {
+                        return false;
                     }
-                };
-                if cancelled {
-                    while self
+                    run.cancel.store(true, Ordering::SeqCst);
+                    true
+                });
+                while cancelled
+                    && self
                         .runs
                         .lock()
                         .unwrap()
-                        .get(id)
-                        .is_some_and(|run| run.state["status"] == "running")
-                    {
-                        thread::sleep(Duration::from_millis(20));
-                    }
+                        .active()
+                        .is_some_and(|run| run.id == id)
+                {
+                    thread::sleep(Duration::from_millis(20));
                 }
                 let status = self.status(id, Vec::new(), None);
+                if status["isError"] == true {
+                    return Ok(status);
+                }
                 Ok(ok(
                     json!({"runId":id,"cancelled":cancelled,"state":status["structuredContent"]["state"]}),
                 ))
@@ -1167,8 +1213,7 @@ mod protocol;
 pub fn serve(options: Options) -> Result<()> {
     protocol::serve(Service {
         options,
-        runs: Arc::new(Mutex::new(HashMap::new())),
-        active: Arc::new(AtomicBool::new(false)),
+        runs: Arc::new(Mutex::new(Runs::new()?)),
         shutdown: Arc::new(AtomicBool::new(false)),
         store: Store::open()?,
     })
@@ -1176,6 +1221,55 @@ pub fn serve(options: Options) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_history_keeps_completed_status_and_only_one_active_run() -> Result<()> {
+        let mut runs = Runs::new()?;
+        let saved = Run {
+            id: "saved".into(),
+            state: json!({"status":"complete","auditId":"a1"}),
+            summary: Some(json!({"auditId":"a1","score":95.75})),
+            agent_summaries: Some((json!({"view":"v2"}), json!({"view":"v3"}))),
+            config_path: Some("sonjoo.toml".into()),
+            ..Run::default()
+        };
+        let expected = serde_json::to_value(&saved)?;
+        runs.start(saved)?;
+        runs.start(Run {
+            id: "active".into(),
+            ..Run::default()
+        })?;
+        assert!(runs.start(Run::default()).is_err());
+        assert_eq!(runs.active().unwrap().id, "active");
+        let archived = runs.get("saved")?.unwrap();
+        assert!(matches!(archived, Cow::Owned(_)));
+        assert_eq!(serde_json::to_value(&*archived)?, expected);
+        assert!(runs.get("missing")?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn failed_history_write_preserves_the_previous_run_and_allows_retry() -> Result<()> {
+        let mut runs = Runs::new()?;
+        runs.start(Run {
+            id: "cancelled".into(),
+            state: json!({"status":"cancelled"}),
+            failure: Some(json!({"code":"aborted"})),
+            ..Run::default()
+        })?;
+        runs.history.execute_batch("PRAGMA query_only=ON")?;
+        assert!(runs.start(Run::default()).is_err());
+        assert!(runs.active().is_none());
+        assert!(matches!(runs.get("cancelled")?, Some(Cow::Borrowed(_))));
+        runs.history.execute_batch("PRAGMA query_only=OFF")?;
+        runs.start(Run::default())?;
+        assert_eq!(
+            runs.get("cancelled")?.unwrap().failure.as_ref().unwrap()["code"],
+            "aborted"
+        );
+        Ok(())
+    }
+
     #[test]
     fn descriptors_and_validation() {
         assert_eq!(tools().as_array().unwrap().len(), 10);
@@ -1417,8 +1511,7 @@ mod tests {
             .unwrap();
         let service = Service {
             options: Options::default(),
-            runs: Arc::new(Mutex::new(HashMap::new())),
-            active: Arc::new(AtomicBool::new(false)),
+            runs: Arc::new(Mutex::new(Runs::new().unwrap())),
             shutdown: Arc::new(AtomicBool::new(false)),
             store,
         };
@@ -1483,8 +1576,7 @@ mod tests {
             .unwrap();
         let service = Service {
             options: Options::default(),
-            runs: Arc::new(Mutex::new(HashMap::new())),
-            active: Arc::new(AtomicBool::new(false)),
+            runs: Arc::new(Mutex::new(Runs::new().unwrap())),
             shutdown: Arc::new(AtomicBool::new(false)),
             store,
         };

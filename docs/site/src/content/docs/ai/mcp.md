@@ -152,6 +152,8 @@ Set `save: false` on `audit_url` to override the project setting for this run. W
 {"runId": "<runId>", "ruleId": "core-title-present"}
 ```
 
+You can still check an earlier run with `audit_status` until the MCP server exits. When a new audit starts, the server moves the previous run's status and summaries to a private, temporary SQLite database. This includes runs with `save: false`. SQLite may write this data to a temporary file. The database closes with the session, and it contains no full reports.
+
 ## Bound a crawl
 
 Set `crawl: true` and choose limits that fit the site you are authorized to crawl.

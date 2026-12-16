@@ -1376,6 +1376,21 @@ mod transport_audit_tests {
         assert!(!private_ip("64:ff9b::808:808".parse().unwrap()));
     }
     #[test]
+    fn decoding_limits_compression_layers_before_reading_the_body() {
+        let mut bytes = b"hello".to_vec();
+        for _ in 0..5 {
+            let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            gzip.write_all(&bytes).unwrap();
+            bytes = gzip.finish().unwrap();
+        }
+        assert_eq!(
+            decode_body(bytes, "gzip, Identity, gzip, x-gzip, gzip, GZIP").unwrap(),
+            b"hello"
+        );
+        let error = decode_body(Vec::new(), "gzip, gzip, gzip, gzip, gzip, deflate").unwrap_err();
+        assert!(error.to_string().contains("limit of 5 compression layers"));
+    }
+    #[test]
     fn decoding_is_bounded_and_keeps_supported_codings() {
         let original = b"<p>compressed content</p>";
         let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());

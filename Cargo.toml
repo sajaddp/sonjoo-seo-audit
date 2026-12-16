@@ -58,6 +58,7 @@ zip = { version = "9.9.0", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2.191"
+mach2 = "0.8.1"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_System_SystemInformation"] }

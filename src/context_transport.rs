@@ -1900,6 +1900,13 @@ impl std::fmt::Display for BodyLimitExceeded {
 
 impl std::error::Error for BodyLimitExceeded {}
 
+fn content_codings(encoding: &str) -> impl DoubleEndedIterator<Item = &str> + Clone {
+    encoding
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("identity"))
+}
+
 async fn read_decoded_body(
     response: reqwest::Response,
     encoding: &str,
@@ -1907,10 +1914,7 @@ async fn read_decoded_body(
     prefix: Option<usize>,
 ) -> Result<Vec<u8>> {
     let mut wire_bytes = 0usize;
-    let identity = encoding
-        .split(',')
-        .map(str::trim)
-        .all(|coding| coding.is_empty() || coding.eq_ignore_ascii_case("identity"));
+    let identity = content_codings(encoding).next().is_none();
     let mut stream = response
         .bytes_stream()
         .map_err(std::io::Error::other)
@@ -1958,14 +1962,15 @@ pub(super) async fn decode_reader(
     max_bytes: usize,
     prefix: Option<usize>,
 ) -> Result<Vec<u8>> {
-    for coding in encoding
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .rev()
-    {
+    // Each nested decoder retains its own buffers. Bound the chain before
+    // constructing any decoder or reading a deflate header.
+    const MAX_CODINGS: usize = 5;
+    let codings = content_codings(encoding);
+    if codings.clone().nth(MAX_CODINGS).is_some() {
+        bail!("Content-Encoding exceeds the limit of {MAX_CODINGS} compression layers");
+    }
+    for coding in codings.rev() {
         reader = match coding.to_ascii_lowercase().as_str() {
-            "identity" => reader,
             "gzip" | "x-gzip" => {
                 let mut decoder =
                     async_compression::tokio::bufread::GzipDecoder::new(BufReader::new(reader));
