@@ -1,5 +1,5 @@
-use anyhow::{ensure, Result};
-use serde_json::{json, Value};
+use anyhow::{Result, ensure};
+use serde_json::{Value, json};
 use sonjoo::storage::Store;
 use std::{
     fs,
@@ -24,6 +24,36 @@ impl Drop for DesktopHome {
     fn drop(&mut self) {
         let _ = self.command().args(["desktop", "stop"]).output();
     }
+}
+
+#[test]
+fn history_uses_system_time_for_display_and_utc_for_json() -> Result<()> {
+    let home = DesktopHome(tempfile::tempdir()?);
+    let store = Store::at(home.0.path().join("audits.db"))?;
+    let stamp = "2026-12-31T23:45:00.000Z";
+    store.save(
+        &json!({"url":"https://example.com/","timestamp":stamp,"overallScore":95,"categoryResults":[]}),
+        "cli",
+    )?;
+
+    // Override TZ only in child processes. POSIX zone strings need no host tzdata.
+    for (tz, expected) in [
+        ("UTC0", "12/31/2026, 11:45:00 PM"),
+        ("IST-3:30", "1/1/2027, 3:15:00 AM"),
+    ] {
+        let mut command = home.command();
+        command
+            .env("TZ", tz)
+            .args(["report", "--list", "--since", stamp]);
+        let table = command.output()?;
+        ensure!(table.status.success(), "{table:?}");
+        assert!(String::from_utf8(table.stdout)?.contains(expected), "{tz}");
+        let output = command.args(["--format", "json"]).output()?;
+        ensure!(output.status.success(), "{output:?}");
+        let rows: Value = serde_json::from_slice(&output.stdout)?;
+        assert_eq!(rows[0]["startedAt"], stamp, "{tz}");
+    }
+    Ok(())
 }
 
 #[test]

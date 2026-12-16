@@ -2,8 +2,8 @@
 //! available for the full run, even after SQLite evicts the corresponding pages.
 use super::{MemoEntry, MemoError};
 use anyhow::Result;
-use rusqlite::{params, Connection};
-use serde::{de::DeserializeOwned, Serialize};
+use rusqlite::{Connection, params};
+use serde::{Serialize, de::DeserializeOwned};
 use std::{collections::HashMap, sync::Arc};
 
 type Cached<T> = std::result::Result<Arc<T>, MemoError>;
@@ -34,14 +34,14 @@ impl<T: Serialize + DeserializeOwned> MemoIndex<T> {
 
     fn resize(&mut self) -> Result<()> {
         let pages = self.budget.pages();
-        if self.pages != pages {
-            if let Some(db) = &self.db {
-                db.pragma_update(None, "cache_size", pages)?;
-                if pages < self.pages {
-                    db.execute_batch("PRAGMA shrink_memory")?;
-                }
-                self.pages = pages;
+        if self.pages != pages
+            && let Some(db) = &self.db
+        {
+            db.pragma_update(None, "cache_size", pages)?;
+            if pages < self.pages {
+                db.execute_batch("PRAGMA shrink_memory")?;
             }
+            self.pages = pages;
         }
         Ok(())
     }

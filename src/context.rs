@@ -1,17 +1,20 @@
 //! Parsed page and a per-audit, bounded HTTP cache. Requests pin DNS and validate every redirect.
-use anyhow::{bail, Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use scraper::{ElementRef, Html, Selector};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     net::IpAddr,
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
     },
 };
 use url::Url;
 
+static ANCHORS: std::sync::LazyLock<Selector> =
+    std::sync::LazyLock::new(|| Selector::parse("a[href]").unwrap());
 static PRIMARY_TEXT_EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
     Selector::parse(
         "script,style,noscript,template,nav,footer,header,aside,[hidden],[role=navigation],[role=banner],[role=contentinfo],[aria-hidden=true],.nav,.navigation,.footer,.header,.sidebar"
@@ -47,12 +50,24 @@ pub(crate) fn link_info(url: Url, element: ElementRef<'_>, is_internal: bool) ->
     }
 }
 
-pub(crate) fn anchor_text(link: ElementRef<'_>) -> String {
+pub(crate) fn trimmed_text(element: ElementRef<'_>) -> Cow<'_, str> {
+    let mut fragments = element.text().peekable();
+    let first = fragments.next().unwrap_or_default();
+    if fragments.peek().is_none() {
+        return Cow::Borrowed(first.trim());
+    }
+    // Whitespace between adjacent text nodes is significant.
+    let mut text = first.to_owned();
+    text.extend(fragments);
+    Cow::Owned(text.trim().to_owned())
+}
+
+pub(crate) fn anchor_text(link: ElementRef<'_>) -> Cow<'_, str> {
     static IMAGES: std::sync::LazyLock<Selector> =
         std::sync::LazyLock::new(|| Selector::parse("img[alt]").unwrap());
-    let label = link.text().collect::<String>();
-    if !label.trim().is_empty() {
-        return label.trim().to_owned();
+    let label = trimmed_text(link);
+    if !label.is_empty() {
+        return label;
     }
     let alternatives = link
         .select(&IMAGES)
@@ -62,9 +77,9 @@ pub(crate) fn anchor_text(link: ElementRef<'_>) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     if !alternatives.is_empty() {
-        return alternatives;
+        return Cow::Owned(alternatives);
     }
-    link.value().attr("title").unwrap_or("").to_owned()
+    Cow::Borrowed(link.attr("title").unwrap_or_default())
 }
 
 pub(crate) fn has_link_rel(link: ElementRef<'_>, token: &str) -> bool {
@@ -100,6 +115,11 @@ pub struct ImageInfo {
     pub height: Option<String>,
     pub is_lazy_loaded: bool,
 }
+// A zero timing denotes missing evidence. Keep positive sub-millisecond samples.
+pub(crate) fn response_millis(elapsed: std::time::Duration) -> f64 {
+    elapsed.as_nanos() as f64 / 1_000_000.
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct FetchedPage {
     pub url: Url,
@@ -134,10 +154,10 @@ impl FetchedPage {
 mod transport;
 
 pub(crate) use transport::BodyLimitExceeded;
-pub use transport::{
-    parse_retry_after, Fetcher, RequestOptions, StatusCache, TlsObservation, TransportOptions,
-};
 pub(crate) use transport::{CrawlRedirectDenied, RedirectLoop};
+pub use transport::{
+    Fetcher, RequestOptions, StatusCache, TlsObservation, TransportOptions, parse_retry_after,
+};
 pub fn is_blocked_address(ip: IpAddr) -> bool {
     private_ip(ip)
 }
@@ -327,12 +347,12 @@ fn html_title_elements(document: &Html) -> impl Iterator<Item = ElementRef<'_>> 
     static TITLES: std::sync::LazyLock<Selector> =
         std::sync::LazyLock::new(|| Selector::parse("title").unwrap());
     document.select(&TITLES).filter(|title| {
-        title.value().name.ns.as_ref() == HTML_NAMESPACE
+        title.value().name.ns.as_str() == HTML_NAMESPACE
             && !title
                 .ancestors()
                 .filter_map(ElementRef::wrap)
                 .any(|ancestor| {
-                    ancestor.value().name.ns.as_ref() == HTML_NAMESPACE
+                    ancestor.value().name.ns.as_str() == HTML_NAMESPACE
                         && ancestor.value().name() == "template"
                 })
     })
@@ -341,11 +361,10 @@ fn html_title_elements(document: &Html) -> impl Iterator<Item = ElementRef<'_>> 
 pub(crate) fn document_title(document: &Html) -> Option<String> {
     html_title_elements(document)
         .next()
-        .map(|title| title.text().collect::<String>().trim().to_owned())
+        .map(|title| trimmed_text(title).into_owned())
 }
 
-pub(crate) fn final_response_url<'a>(url: &'a Url, chain: &[Value]) -> std::borrow::Cow<'a, Url> {
-    use std::borrow::Cow;
+pub(crate) fn final_response_url<'a>(url: &'a Url, chain: &[Value]) -> Cow<'a, Url> {
     chain
         .last()
         .and_then(|hop| hop["url"].as_str())
@@ -359,7 +378,7 @@ pub(crate) fn discovery_base(document: &Html, url: &Url) -> Url {
         std::sync::LazyLock::new(|| Selector::parse("base[href]").unwrap());
     document
         .select(&BASE)
-        .find(|element| element.value().name.ns.as_ref() == "http://www.w3.org/1999/xhtml")
+        .find(|element| element.value().name.ns.as_str() == "http://www.w3.org/1999/xhtml")
         .and_then(|element| element.value().attr("href"))
         .and_then(|href| url.join(href).ok())
         .filter(|base| !matches!(base.scheme(), "data" | "javascript"))
@@ -370,8 +389,6 @@ pub(crate) fn discovery_links(
     document: &Html,
     base: Url,
 ) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
-    static ANCHORS: std::sync::LazyLock<Selector> =
-        std::sync::LazyLock::new(|| Selector::parse("a[href]").unwrap());
     document.select(&ANCHORS).filter_map(move |link| {
         let href = link.value().attr("href")?;
         if href.is_empty() || href == "#" {
@@ -384,7 +401,7 @@ pub(crate) fn discovery_links(
 
 #[derive(Default)]
 pub(crate) struct PeerHtml<'a> {
-    pub(crate) text: std::borrow::Cow<'a, str>,
+    pub(crate) text: Cow<'a, str>,
     pub(crate) _lease: Option<crate::resource::Reservation>,
 }
 // A parsed peer may outlive its temporary source string. Transfer the
@@ -481,10 +498,35 @@ impl CrawlBodies {
     }
 }
 
+/// A CSS query that can be reused across pages.
+pub struct CssSelector(Selector);
+
+impl CssSelector {
+    pub fn parse(css: &str) -> Result<Self> {
+        Selector::parse(css)
+            .map(Self)
+            .map_err(|error| anyhow::anyhow!("Invalid CSS selector: {error}"))
+    }
+}
+
+/// A borrowed match in a page's DOM.
+#[derive(Clone, Copy)]
+pub struct Element<'a>(ElementRef<'a>);
+
+impl<'a> Element<'a> {
+    pub fn attr(self, name: &str) -> Option<&'a str> {
+        self.0.attr(name)
+    }
+
+    pub fn text(self) -> impl Iterator<Item = &'a str> {
+        self.0.text()
+    }
+}
+
 pub struct Context {
     pub url: Url,
     pub html: String,
-    pub document: Html,
+    pub(crate) document: Html,
     pub headers: HashMap<String, String>,
     pub status: u16,
     pub response_time_ms: f64,
@@ -660,7 +702,7 @@ impl Context {
             FetchedPage {
                 url,
                 html: html.into(),
-                bytes: html.as_bytes().into(),
+                bytes: Vec::new(),
                 headers: HashMap::new(),
                 status: 200,
                 response_time_ms: 0.,
@@ -670,6 +712,10 @@ impl Context {
         )
     }
     pub fn from_page(p: FetchedPage, fetcher: Fetcher) -> Self {
+        static IMAGES: std::sync::LazyLock<Selector> =
+            std::sync::LazyLock::new(|| Selector::parse("img").unwrap());
+        // Only decoded HTML is needed while building the DOM.
+        drop(p.bytes);
         let mut ctx = Self {
             url: p.url,
             document: Html::parse_document(&p.html),
@@ -725,10 +771,10 @@ impl Context {
                 .map(|s| s.lines().filter_map(parse_cookie).collect())
                 .unwrap_or_default(),
         );
-        let document_url = ctx.document_url().into_owned();
+        let document_url = ctx.document_url();
         ctx.images = ctx
-            .select("img")
-            .into_iter()
+            .document
+            .select(&IMAGES)
             .filter_map(|e| {
                 Some(ImageInfo {
                     src: image_source(e, &document_url)?,
@@ -743,11 +789,14 @@ impl Context {
             .collect();
         ctx
     }
+    pub(crate) fn anchors(&self) -> impl Iterator<Item = ElementRef<'_>> {
+        self.document.select(&ANCHORS)
+    }
     pub(crate) fn links_with_elements(
         &self,
     ) -> impl Iterator<Item = (LinkInfo, ElementRef<'_>)> + '_ {
         let document_url = self.document_url();
-        self.select("a[href]").into_iter().filter_map(move |link| {
+        self.anchors().filter_map(move |link| {
             let href = link.value().attr("href")?;
             if href.is_empty() || href == "#" {
                 return None;
@@ -761,7 +810,7 @@ impl Context {
             Some((info, link))
         })
     }
-    pub fn document_url(&self) -> std::borrow::Cow<'_, Url> {
+    pub fn document_url(&self) -> Cow<'_, Url> {
         final_response_url(&self.url, &self.redirect_chain)
     }
 
@@ -782,7 +831,7 @@ impl Context {
     }
 
     fn raw_discovery_elements(&self) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
-        let url = self.document_url().into_owned();
+        let url = self.document_url();
         let base = discovery_base(&self.document, &url);
         discovery_links(&self.document, base)
             .filter(move |(target, _)| target.host_str() == url.host_str())
@@ -810,7 +859,7 @@ impl Context {
         discovery_base(&self.document, &self.document_url())
     }
 
-    pub(crate) fn rendered_document_url(&self) -> Option<std::borrow::Cow<'_, Url>> {
+    pub(crate) fn rendered_document_url(&self) -> Option<Cow<'_, Url>> {
         self.rendered_html.as_ref()?;
         let diagnostics = self.render_diagnostics.as_ref();
         let status = diagnostics
@@ -820,7 +869,7 @@ impl Context {
             return None;
         }
         if let Some(value) = diagnostics.and_then(|value| value.get("documentUrl")) {
-            Some(std::borrow::Cow::Owned(validate_url(value.as_str()?).ok()?))
+            Some(Cow::Owned(validate_url(value.as_str()?).ok()?))
         } else {
             Some(self.document_url())
         }
@@ -912,15 +961,26 @@ impl Context {
                 .flatten()
         })
     }
-    pub fn select(&self, s: &str) -> Vec<ElementRef<'_>> {
+    /// Iterate over matches without collecting the DOM nodes.
+    pub fn elements<'a>(&'a self, selector: &CssSelector) -> impl Iterator<Item = Element<'a>> {
+        self.document.select(&selector.0).map(Element)
+    }
+
+    pub(crate) fn select(&self, s: &str) -> Vec<ElementRef<'_>> {
         Selector::parse(s)
             .map(|s| self.document.select(&s).collect())
             .unwrap_or_default()
     }
+    pub(crate) fn first(&self, css: &str) -> Option<ElementRef<'_>> {
+        let selector = Selector::parse(css).ok()?;
+        self.document.select(&selector).next()
+    }
+    pub(crate) fn has(&self, css: &str) -> bool {
+        self.first(css).is_some()
+    }
     pub fn text(&self, s: &str) -> String {
-        self.select(s)
-            .first()
-            .map(|e| e.text().collect::<String>().trim().into())
+        self.first(s)
+            .map(|e| trimmed_text(e).into_owned())
             .unwrap_or_default()
     }
     pub(crate) fn html_title_elements(&self) -> impl Iterator<Item = ElementRef<'_>> {
@@ -930,13 +990,10 @@ impl Context {
         document_title(&self.document)
     }
     pub fn attr(&self, s: &str, n: &str) -> Option<String> {
-        self.select(s)
-            .first()
-            .and_then(|e| e.value().attr(n))
-            .map(str::to_owned)
+        self.first(s)?.attr(n).map(str::to_owned)
     }
     pub fn count(&self, s: &str) -> usize {
-        self.select(s).len()
+        Selector::parse(s).map_or(0, |selector| self.document.select(&selector).count())
     }
     pub fn header(&self, n: &str) -> Option<&str> {
         self.headers
@@ -947,9 +1004,10 @@ impl Context {
         self.url.join(h).ok()
     }
     pub fn body_text(&self) -> String {
-        let selector =
-            Selector::parse("script,style,noscript,template:not([shadowrootmode])").unwrap();
-        normalize_whitespace(&self.visible_text(&selector, false))
+        static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
+            Selector::parse("script,style,noscript,template:not([shadowrootmode])").unwrap()
+        });
+        normalize_whitespace(&self.visible_text(&EXCLUDED, false))
     }
     pub fn main_text(&self) -> String {
         static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
@@ -1051,10 +1109,10 @@ impl Context {
             if (line_break || block != previous) && !visit(None) {
                 return false;
             }
-            if let Some(text) = text {
-                if !visit(Some(text)) {
-                    return false;
-                }
+            if let Some(text) = text
+                && !visit(Some(text))
+            {
+                return false;
             }
             previous = block;
         }
@@ -1076,10 +1134,108 @@ impl Context {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn response_timing_preserves_fast_samples_and_thresholds() {
+        use std::time::Duration;
+
+        assert_eq!(response_millis(Duration::ZERO), 0.);
+        assert_eq!(response_millis(Duration::from_nanos(1)), 0.000001);
+        assert_eq!(response_millis(Duration::from_micros(125)), 0.125);
+        assert_eq!(response_millis(Duration::from_micros(500_001)), 500.001);
+    }
+
+    #[test]
+    fn css_queries_borrow_attributes_and_text_across_pages() {
+        let links = CssSelector::parse("main a[href]").unwrap();
+        for href in ["/one", "/two"] {
+            let html = format!(r#"<main><a href="{href}">Read <b>more</b></a><a>Other</a></main>"#);
+            let page = Context::from_html("https://example.test/", &html);
+            let mut matches = page.elements(&links);
+            let link = matches.next().unwrap();
+            assert_eq!(link.attr("href"), Some(href));
+            assert_eq!(link.text().collect::<String>(), "Read more");
+            assert!(matches.next().is_none());
+        }
+        assert!(CssSelector::parse("[").is_err());
+    }
+
+    #[test]
+    fn first_match_does_not_skip_missing_attributes_or_empty_text() {
+        let page = Context::from_html(
+            "https://example.test/",
+            r#"<a> </a><a href="/two">  یک <b>دو</b> سه  </a>"#,
+        );
+        assert!(page.has("a"));
+        assert_eq!(page.count("a"), 2);
+        assert_eq!(page.attr("a", "href"), None);
+        assert_eq!(page.text("a"), "");
+        assert_eq!(page.text("a[href]"), "یک دو سه");
+        for css in ["video", "["] {
+            assert!(!page.has(css));
+            assert_eq!(page.count(css), 0);
+            assert_eq!(page.attr(css, "href"), None);
+            assert_eq!(page.text(css), "");
+        }
+    }
+
+    #[test]
+    fn link_labels_preserve_fallback_order_and_unicode_limit() {
+        let prefix = "ب".repeat(199);
+        let html = format!(
+            r#"<a href="one" title="unused">  {prefix}🌱x  </a>
+               <a href="two" title="unused"> <img src="a" alt=" A ">
+                 <img data-src="b" alt=" "><img alt=" B "></a>
+               <a href="three" title=" Title "><img alt=""></a>"#,
+        );
+        let page = Context::from_html("https://example.test/path/", &html);
+        assert_eq!(page.links.len(), 3);
+        assert_eq!(page.links[0].text, format!("{prefix}🌱"));
+        assert_eq!(page.links[1].text, "A B");
+        assert_eq!(page.links[2].text, " Title ");
+        assert_eq!(page.images.len(), 2);
+        assert_eq!(page.images[0].src, "https://example.test/path/a");
+        assert_eq!(page.images[1].src, "https://example.test/path/b");
+        assert!(page.images[1].is_lazy_loaded);
+    }
+
     #[test]
     fn content_excludes_chrome() {
-        let c=Context::from_html("https://example.com","<body><header>Ignored</header><main>Hello <b>world</b></main><script>ignored</script></body>");
+        let c = Context::from_html(
+            "https://example.com",
+            "<body><header>Ignored</header><main>Hello <b>world</b></main><script>ignored</script></body>",
+        );
         assert_eq!(c.main_text(), "Hello world");
+    }
+
+    #[test]
+    fn malformed_table_keeps_metadata_and_separates_raw_and_rendered_links() {
+        let mut page = Context::from_html(
+            "https://example.test/",
+            r#"<title>One &amp; Two</title><base href="/raw/">
+               <link rel="canonical" href="/preferred">
+               <table><tr><td>First<td><a href="next" rel="NOFOLLOW">Next</a></tr>
+               <div id="outside">Moved out of the table</div></table>"#,
+        );
+        page.rendered_html = Some(r#"<base href="/dom/"><a href="next">Next</a>"#.into());
+        assert_eq!(page.document_title().as_deref(), Some("One & Two"));
+        assert_eq!(
+            page.attr("link[rel=canonical]", "href").as_deref(),
+            Some("/preferred")
+        );
+        assert_eq!(
+            page.text("table > tbody > tr > td:nth-child(2) > a"),
+            "Next"
+        );
+        assert_eq!(page.count("body > #outside"), 1);
+        assert_eq!(
+            page.raw_discovery_links().collect::<Vec<_>>(),
+            [(Url::parse("https://example.test/raw/next").unwrap(), true)]
+        );
+        assert_eq!(
+            page.rendered_discovery_links().unwrap(),
+            [(Url::parse("https://example.test/dom/next").unwrap(), false)]
+        );
     }
 
     #[test]
@@ -1236,6 +1392,21 @@ mod transport_audit_tests {
         assert!(!private_ip("64:ff9b::808:808".parse().unwrap()));
     }
     #[test]
+    fn decoding_limits_compression_layers_before_reading_the_body() {
+        let mut bytes = b"hello".to_vec();
+        for _ in 0..5 {
+            let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+            gzip.write_all(&bytes).unwrap();
+            bytes = gzip.finish().unwrap();
+        }
+        assert_eq!(
+            decode_body(bytes, "gzip, Identity, gzip, x-gzip, gzip, GZIP").unwrap(),
+            b"hello"
+        );
+        let error = decode_body(Vec::new(), "gzip, gzip, gzip, gzip, gzip, deflate").unwrap_err();
+        assert!(error.to_string().contains("limit of 5 compression layers"));
+    }
+    #[test]
     fn decoding_is_bounded_and_keeps_supported_codings() {
         let original = b"<p>compressed content</p>";
         let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -1265,10 +1436,12 @@ mod transport_audit_tests {
         assert_eq!(decode_body(br, "br").unwrap(), original);
         let mut bomb = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
         bomb.write_all(&vec![b'a'; MAX_BODY_BYTES + 1]).unwrap();
-        assert!(decode_body(bomb.finish().unwrap(), "gzip")
-            .unwrap_err()
-            .to_string()
-            .contains("10485760 byte"));
+        assert!(
+            decode_body(bomb.finish().unwrap(), "gzip")
+                .unwrap_err()
+                .to_string()
+                .contains("10485760 byte")
+        );
         assert!(decode_body(b"bad stream".to_vec(), "gzip").is_err());
     }
     #[test]
@@ -1309,9 +1482,11 @@ mod transport_audit_tests {
         assert_eq!(cookies.len(), 2);
         assert_eq!(cookies[0]["name"], "sid");
         assert_eq!(cookies[1]["expires"], "Wed, 09 Jun 2027 10:18:14 GMT");
-        assert!(!serde_json::to_string(cookies)
-            .unwrap()
-            .contains("PRIVATE_VALUE"));
+        assert!(
+            !serde_json::to_string(cookies)
+                .unwrap()
+                .contains("PRIVATE_VALUE")
+        );
     }
     #[test]
     fn redirect_hops_reject_credentials_and_non_http_targets() {
@@ -1328,15 +1503,20 @@ mod transport_audit_tests {
                 assert!(stream.read(&mut request).unwrap() > 0);
                 write!(stream,"HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
             });
-            assert!(Fetcher::new(&Url::parse(&target).unwrap(), 1000)
-                .fetch(&target)
-                .is_err());
+            assert!(
+                Fetcher::new(&Url::parse(&target).unwrap(), 1000)
+                    .fetch(&target)
+                    .is_err()
+            );
             worker.join().unwrap();
         }
     }
     #[test]
     fn parsed_links_preserve_schemes_and_match_nofollow_tokens() {
-        let c=Context::from_html("https://example.com/","<body class='nav'><div role='navigation'><a href='ftp://files.example.com/pub' rel='nofollowed'>Download</a><a href='/guide' rel='ugc NOFOLLOW'>Guide</a></div><a href='mailto:person@example.com'>Email</a><a href='javascript:alert(1)'>Action</a><main>Article</main></body>");
+        let c = Context::from_html(
+            "https://example.com/",
+            "<body class='nav'><div role='navigation'><a href='ftp://files.example.com/pub' rel='nofollowed'>Download</a><a href='/guide' rel='ugc NOFOLLOW'>Guide</a></div><a href='mailto:person@example.com'>Email</a><a href='javascript:alert(1)'>Action</a><main>Article</main></body>",
+        );
         assert_eq!(c.links.len(), 2);
         assert_eq!(c.links[0].href, "ftp://files.example.com/pub");
         assert!(!c.links[0].is_no_follow);
@@ -1389,11 +1569,12 @@ mod status_probe_tests {
         let cancel = Arc::new(AtomicBool::new(true));
         let f = Fetcher::new(&Url::parse("http://127.0.0.1:1/").unwrap(), 1000)
             .with_cancel(cancel.clone());
-        assert!(f
-            .fetch("http://127.0.0.1:1/")
-            .unwrap_err()
-            .to_string()
-            .contains("aborted"));
+        assert!(
+            f.fetch("http://127.0.0.1:1/")
+                .unwrap_err()
+                .to_string()
+                .contains("aborted")
+        );
     }
 }
 

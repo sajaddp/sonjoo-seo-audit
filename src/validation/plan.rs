@@ -1,8 +1,8 @@
 //! Select the evidence-bearing pages and the smallest audit scope that can reproduce a finding.
 use crate::{config, context::validate_url, engine, engine::AuditOptions};
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 const MAX_EXPLICIT_URLS: usize = 1_000;
@@ -42,7 +42,9 @@ impl Plan {
         let coverage_note = if self.baseline_comparable {
             self.coverage_note
         } else {
-            Some("The original measurement settings or engine could not be fully reproduced. The result will be inconclusive.")
+            Some(
+                "The original measurement settings or engine could not be fully reproduced. The result will be inconclusive.",
+            )
         };
         if let Some(note) = coverage_note {
             preview["coverageNote"] = json!(note);
@@ -133,16 +135,20 @@ pub(super) fn measured(row: &Value) -> bool {
         && matches!(crate::reports::status(row), "fail" | "warn" | "pass")
 }
 
-fn settings(profile: &Value, entry: String, source_mode: Option<&str>) -> AuditOptions {
+fn settings(profile: &Value, entry: String, source_mode: Option<&str>) -> Result<AuditOptions> {
     let crawl = profile["crawl"]
         .as_bool()
         .unwrap_or(matches!(source_mode, Some("list" | "linked")));
-    AuditOptions {
+    Ok(AuditOptions {
         url: entry,
         crawl,
         discover_sitemaps: crawl.then(|| profile["discoverSitemaps"] == true),
         max_pages: if crawl {
-            profile["maxPages"].as_f64().unwrap_or(10.).ceil() as usize
+            profile
+                .get("maxPages")
+                .map(config::page_budget)
+                .transpose()?
+                .unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES)
         } else {
             1
         },
@@ -156,7 +162,7 @@ fn settings(profile: &Value, entry: String, source_mode: Option<&str>) -> AuditO
         ignore_crawl_delay: profile["ignoreCrawlDelay"] == true,
         max_duration: profile["maxDuration"].as_u64(),
         ..AuditOptions::default()
-    }
+    })
 }
 
 fn string_list(field: &Value) -> Vec<String> {
@@ -246,11 +252,13 @@ pub(super) fn build_indexed(
     if rule_id.is_none() && page_url.is_none() {
         bail!("Choose a rule or an affected URL to validate.");
     }
-    if rule_id.is_some_and(|id| !definitions.iter().any(|rule| rule.id == id)) {
+    if rule_id.is_some_and(|id| engine::rule_definition(id).is_none()) {
         bail!("This rule is unavailable for validation in this version of Sonjoo.");
     }
     if baseline["coverage"]["detail"] == "aggregated" {
-        bail!("This report only retains summary findings. Run a fresh audit to collect per-URL evidence before validation.");
+        bail!(
+            "This report only retains summary findings. Run a fresh audit to collect per-URL evidence before validation."
+        );
     }
     let entry = baseline["url"]
         .as_str()
@@ -258,7 +266,7 @@ pub(super) fn build_indexed(
     let entry = validate_url(entry)?.to_string();
     let profile = &baseline["run"];
     let source_mode = baseline["extras"]["crawlIndex"]["scope"]["mode"].as_str();
-    let mut options = settings(profile, entry, source_mode);
+    let mut options = settings(profile, entry, source_mode)?;
     let linked = profile["crawl"] == true && source_mode == Some("linked");
 
     let mut affected_ids = BTreeSet::new();
@@ -277,7 +285,7 @@ pub(super) fn build_indexed(
         else {
             return Ok(());
         };
-        let Some(definition) = definitions.iter().find(|rule| rule.id == id) else {
+        let Some(definition) = engine::rule_definition(id) else {
             return Ok(());
         };
         if !measured(row)
@@ -309,9 +317,13 @@ pub(super) fn build_indexed(
         .query_row("SELECT count(*) FROM targets", [], |r| r.get(0))?;
     if target_count == 0 {
         if rule_id.is_none() {
-            bail!("This URL has no scored warning or failure to recheck. Choose an advisory rule to validate its observation.");
+            bail!(
+                "This URL has no scored warning or failure to recheck. Choose an advisory rule to validate its observation."
+            );
         }
-        bail!("This selection has no measured warning or failure with an exact URL in the original audit.");
+        bail!(
+            "This selection has no measured warning or failure with an exact URL in the original audit."
+        );
     }
     if !options.crawl
         && index.0.query_row(
@@ -335,7 +347,9 @@ pub(super) fn build_indexed(
         Scope::AffectedUrls
     };
     if scope == Scope::AffectedUrls && exceeds_explicit_limit {
-        bail!("Choose a URL to validate. This report has more affected URLs than one URL-list audit can check.");
+        bail!(
+            "Choose a URL to validate. This report has more affected URLs than one URL-list audit can check."
+        );
     }
     if scope == Scope::AffectedUrls {
         affected_ids.extend(passing);

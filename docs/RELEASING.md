@@ -10,6 +10,12 @@ The [release workflow](../.github/workflows/release.yml) builds with a pinned Ru
 
 The workflow checks `SHA256SUMS` against the final files. The portable checks exercise the embedded version, dashboard HTML and JavaScript, and authenticated API on a system-only `PATH`. The installer checks also exercise the installed binaries and launcher integration.
 
+## MCP bundle
+
+The package workflow uses Python 3.13 to build `sonjoo-vX.Y.Z.mcpb` once from the two portable CLI archives and the Windows CLI and notices staged for the MSI. It reads the version from `Cargo.toml` and the tools from `assets/mcp/tools.json`. Both the bundle and its `.mcpb.sha256` file appear in `SHA256SUMS`.
+
+The workflow validates the manifest and icon with the MCPB CLI. Native runners on macOS, Linux and Windows check the hash, run the packaged server over stdio and compare its version and tool catalog with the manifest. Manual runs leave the verified files in `sonjoo-release-bundle`. The existing tag workflow attaches them to the GitHub Release. MCP Registry submission remains separate.
+
 ## Prepare a release
 
 1. Update the package version in `Cargo.toml`, run `cargo check` to refresh the workspace entry in `Cargo.lock`, and review both files.

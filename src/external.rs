@@ -4,14 +4,14 @@ use crate::{
     engine, rules,
 };
 use anyhow::Result;
-use rusqlite::{params, Connection};
-use serde_json::{json, Map, Value};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Map, Value, json};
 use std::{
     collections::HashSet,
     path::PathBuf,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -51,10 +51,9 @@ impl StatusCache for LinkCache {
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .ok()?;
-        let checked = chrono::DateTime::parse_from_rfc3339(&checked).ok()?;
-        let age = chrono::Utc::now().signed_duration_since(checked);
-        (status > 0 && (age.num_milliseconds() as f64) < self.ttl.as_secs_f64() * 1000.)
-            .then_some(status)
+        let checked = crate::engine::parse_timestamp(&checked)?;
+        let age = jiff::Timestamp::now().duration_since(checked);
+        (status > 0 && (age.as_millis() as f64) < self.ttl.as_secs_f64() * 1000.).then_some(status)
     }
     fn set(&self, url: &str, status: u16) {
         if let Ok(db) = self.connection() {
@@ -62,6 +61,20 @@ impl StatusCache for LinkCache {
         }
     }
 }
+pub(crate) fn reference(source: &Url, property: &str, position: usize, raw: &str) -> Value {
+    let target = (!raw.trim().is_empty() && raw.len() <= 2048)
+        .then(|| source.join(raw.trim()).ok())
+        .flatten()
+        .and_then(|u| crate::context::validate_url(u.as_str()).ok())
+        .and_then(|url| target(url.as_str()));
+    json!({"source":source,"property":property,"position":position,"declared":target.as_ref().map(|_|raw),"target":target,
+        "state":if target.is_some(){"unmeasured"}else{"invalid-url"}})
+}
+
+pub(crate) fn broken_reference(row: &Value) -> bool {
+    row["state"] == "invalid-url" || row["response"]["verdict"] == "broken"
+}
+
 pub fn target(href: &str) -> Option<String> {
     let mut url = Url::parse(href).ok()?;
     if !matches!(url.scheme(), "http" | "https") {
@@ -140,11 +153,35 @@ pub fn prepare(
 ) -> Result<Value> {
     let budget =
         crate::resource::MemoryBudget::new(false, crate::config::crawl_memory_budget(config)?)?;
-    prepare_from_source(pages, config, crawl, cancel, cache, progress, &budget)?.owned(budget)
+    prepare_from_source(
+        pages,
+        config,
+        (crawl, Selection::anchors()),
+        cancel,
+        cache,
+        progress,
+        &budget,
+    )?
+    .owned(budget)
 }
 
 /// One disk record per target, plus ordered referring-page occurrences.
-pub(crate) struct Checks(Option<Connection>);
+pub(crate) struct Checks(Option<Connection>, Selection);
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Selection {
+    pub anchors: bool,
+    pub same_as: bool,
+    pub llms: bool,
+}
+impl Selection {
+    fn anchors() -> Self {
+        Self {
+            anchors: true,
+            ..Default::default()
+        }
+    }
+}
 
 impl Checks {
     fn owned(&self, budget: crate::resource::MemoryBudget) -> Result<Value> {
@@ -184,12 +221,13 @@ impl Checks {
 
     pub(crate) fn page(&self, page: &Context) -> Result<Value> {
         let mut results = Map::new();
+        let mut check = json!({"enabled":self.0.is_some()});
         if let Some(db) = &self.0 {
             let mut select = db.prepare_cached("SELECT info FROM targets WHERE url=?1")?;
             for url in page
                 .links
                 .iter()
-                .filter(|l| !l.is_internal)
+                .filter(|l| self.1.anchors && !l.is_internal)
                 .filter_map(|l| target(&l.href))
             {
                 if results.contains_key(&url) {
@@ -200,8 +238,30 @@ impl Checks {
                     results.insert(url, serde_json::from_str(&data)?);
                 }
             }
+            if (self.1.llms || self.1.same_as)
+                && let Some(data) = db
+                    .prepare_cached("SELECT data FROM declarations WHERE src=?1")?
+                    .query_row([page.url.as_str()], |r| r.get::<_, String>(0))
+                    .optional()?
+            {
+                let mut declared: Value = serde_json::from_str(&data)?;
+                for key in ["sameAs", "markdown"] {
+                    for row in declared[key].as_array_mut().into_iter().flatten() {
+                        if let Some(url) = row["target"].as_str()
+                            && let Some(info) =
+                                select.query_row([url], |r| r.get::<_, Option<String>>(0))?
+                        {
+                            row["response"] = serde_json::from_str(&info)?;
+                            row["state"] = row["response"]["verdict"].clone();
+                        }
+                    }
+                    check[key] = declared[key].take();
+                }
+                if self.1.llms {
+                    check["llms"] = declared["llms"].take();
+                }
+            }
         }
-        let mut check = json!({"enabled":self.0.is_some()});
         check["results"] = Value::Object(results);
         Ok(check)
     }
@@ -248,19 +308,20 @@ impl Checks {
 pub(crate) fn prepare_from_source(
     pages: &(impl crate::context::ContextAccess + ?Sized),
     config: &Value,
-    crawl: bool,
+    (crawl, selection): (bool, Selection),
     cancel: Arc<AtomicBool>,
     cache: Option<Arc<LinkCache>>,
     mut progress: impl FnMut(Value),
     budget: &crate::resource::MemoryBudget,
 ) -> Result<Checks> {
     if config["external_links"]["enabled"] == false {
-        return Ok(Checks(None));
+        return Ok(Checks(None, selection));
     }
     let db = crate::resource::scratch()?;
     db.create_collation("priority", crate::collation::compare)?;
     db.execute_batch("CREATE TABLE targets(id INTEGER PRIMARY KEY,url TEXT UNIQUE,n INTEGER,last TEXT,info TEXT);
         CREATE TABLE refs(target INTEGER,src TEXT);CREATE INDEX by_target ON refs(target);
+        CREATE TABLE declarations(src TEXT PRIMARY KEY,data TEXT NOT NULL);
         CREATE TABLE queue(id INTEGER PRIMARY KEY,target INTEGER);")?;
     let mut fetcher = None;
     {
@@ -273,16 +334,40 @@ pub(crate) fn prepare_from_source(
             }
             pages.with_context(i, |page| -> Result<()> {
                 fetcher.get_or_insert_with(|| page.fetcher.clone());
-                for url in page
+                let mut declared = json!({});
+                let mut markdown = Vec::new();
+                if selection.llms {
+                    declared["llms"] = rules::group2::inspect_llms(page, &mut markdown);
+                }
+                let same_as = if selection.same_as {
+                    rules::group2::same_as(page)
+                } else {
+                    Vec::new()
+                };
+                page.check_parser_memory()?;
+                let anchors = page
                     .links
                     .iter()
-                    .filter(|l| !l.is_internal)
-                    .filter_map(|l| target(&l.href))
-                {
+                    .filter(|l| selection.anchors && !l.is_internal)
+                    .filter_map(|l| target(&l.href));
+                let machine = markdown
+                    .iter()
+                    .chain(&same_as)
+                    .filter_map(|r| r["target"].as_str().map(str::to_owned));
+                for url in anchors.chain(machine) {
                     let mut result = insert.query([&url, page.url.as_str()])?;
                     if let Some(r) = result.next()? {
                         refer.execute(params![r.get::<_, i64>(0)?, page.url.as_str()])?;
                     }
+                }
+                if selection.llms || !same_as.is_empty() {
+                    declared["markdown"] = Value::Array(markdown);
+                    declared["sameAs"] = Value::Array(same_as);
+                    db.prepare_cached("INSERT OR REPLACE INTO declarations VALUES(?1,?2)")?
+                        .execute(params![
+                            page.url.as_str(),
+                            serde_json::to_string(&declared)?
+                        ])?;
                 }
                 Ok(())
             })??;
@@ -333,6 +418,9 @@ pub(crate) fn prepare_from_source(
                 let info = match fetcher.fetch_status_with_deadline(&url, Some(deadline)) {
                     Ok(page) => {
                         let mut v = json!({"url":url,"status":page.status,"finalUrl":page.url.as_str(),"verdict":verdict(page.status,None)});
+                        if page.redirect_chain.len() > 1 {
+                            v["redirectChain"] = json!(page.redirect_chain);
+                        }
                         if matches!(page.status, 429 | 503) {
                             v["rateLimited"] = json!(true);
                         }
@@ -396,7 +484,7 @@ pub(crate) fn prepare_from_source(
         anyhow::bail!("aborted: Audit cancelled")
     }
     progress(json!({"activity":null}));
-    Ok(Checks(Some(db.into_inner().unwrap())))
+    Ok(Checks(Some(db.into_inner().unwrap()), selection))
 }
 pub fn extras(check: &Value) -> Option<Value> {
     let linked = check["linkedFrom"].as_object()?;
@@ -462,7 +550,7 @@ pub fn rule_result(context: &Context) -> Value {
     let result = prepare_from_source(
         std::slice::from_ref(context),
         &config,
-        false,
+        (false, Selection::anchors()),
         Arc::new(AtomicBool::new(false)),
         None,
         |_| {},
@@ -579,7 +667,7 @@ mod tests {
         db.execute_batch("CREATE TABLE targets(url TEXT PRIMARY KEY,info TEXT)")?;
         let evidence = json!({"status":200,"verdict":"ok","evidence":"e".repeat(65536)});
         db.execute("INSERT INTO targets VALUES('https://external.example/',?1),('https://other.example/',?1)",[evidence.to_string()])?;
-        let checks = Checks(Some(db));
+        let checks = Checks(Some(db), Selection::anchors());
         let mut page = Context::from_html(
             "https://example.com/",
             "<a href='https://external.example/'>External</a>",
@@ -606,7 +694,7 @@ mod tests {
              INSERT INTO refs SELECT id,'https://source.test/' FROM targets;
              INSERT INTO queue SELECT 1002-id,id FROM targets;"#,
         )?;
-        let checks = Checks(Some(db));
+        let checks = Checks(Some(db), Selection::anchors());
         let owned = checks.owned(crate::resource::MemoryBudget::reader())?;
         let summary = extras(&owned).unwrap();
         assert_eq!(summary["broken"], 1001);

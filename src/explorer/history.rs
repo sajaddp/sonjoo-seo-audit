@@ -1,15 +1,15 @@
 //! Stream exact historical crawl differences using indexed, private scratch.
 
-use super::{text, COMPARED_PAGE_FIELDS};
+use super::{COMPARED_PAGE_FIELDS, text};
 use crate::{
     crawl_store::DiscardJson,
-    storage::{compare_run_profiles, Store},
+    storage::{Store, compare_run_profiles},
 };
 use anyhow::Result;
-use rusqlite::{params, Connection, Statement};
+use rusqlite::{Connection, Statement, params};
 use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::{Deserializer, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::fmt;
 use std::fs::File;
 use std::io::{BufWriter, Seek, Write};
@@ -190,8 +190,7 @@ impl Index {
 }
 
 fn staged_fields(raw: &str) -> Result<[Value; 5]> {
-    let value = crate::engine::parse_preserved_row(&mut raw.as_bytes().to_vec())?;
-    Ok(serde_json::from_value(value)?)
+    crate::engine::parse_preserved_row(raw.as_bytes())
 }
 
 fn write_links(

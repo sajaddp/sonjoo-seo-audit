@@ -36,6 +36,17 @@ The [external link rule](../rules/links/#links-external-valid) checks distinct o
 
 ## Structured data
 
+Open **Structured data presence** for the diagnostic evidence in `details.structuredData`. These diagnostics do not change scores. They distinguish JSON parsing, [Schema.org 30.1](https://schema.org/version/30.1/) type and property names, and a subset of Google Search Central requirements reviewed against the September 2026 documentation.
+
+| Feature | Required checks | Recommendations shown when absent |
+| --- | --- | --- |
+| [Article](https://developers.google.com/search/docs/appearance/structured-data/article), NewsArticle, BlogPosting | No required fields in this guide | Headline, author, image, publication and modification dates |
+| [Product snippet](https://developers.google.com/search/docs/appearance/structured-data/product-snippet) | Name and an offer with price, aggregate offer with low price and currency, aggregate rating with count, or named review with rating | Offers, offer currency, aggregate rating, review |
+| [Breadcrumbs](https://developers.google.com/search/docs/appearance/structured-data/breadcrumb) | At least two ListItem nodes with name and positive position. All except the final item need a URL. | None checked |
+| [Video](https://developers.google.com/search/docs/appearance/structured-data/video) | Name, thumbnail URL, ISO upload date | Description, duration, content and embed URLs |
+
+The check reads inline JSON-LD with a Schema.org context, scoped Microdata and RDFa with a Schema.org vocabulary. It reports up to 32 typed items and 64 property names per item. Complex contexts, external references, `itemref`, unsupported types and extraction limits can leave gaps. It does not validate HTML syntax, all domain and range constraints, or search policy compliance. Meeting the checked requirements cannot establish that a feature appeared in search.
+
 - **Identify markup formats.** [Structured data presence](../rules/schema/#schema-present) detects JSON-LD, Microdata, and RDFa. Checks of JSON-LD syntax, type, and fields require JSON-LD markup.
 - **Check supported entities and properties.** Review fields and identifiers for supported types including articles, breadcrumbs, FAQs, local businesses, organizations, products, reviews, videos, and website search markup. Sonjoo can also flag some rating-scope and entity-ID issues. See [JSON-LD validity](../rules/schema/#schema-valid) and [required fields](../rules/schema/#schema-required-fields).
 - **Find contradictions across pages.** Crawl-backed checks look for incompatible representations, dangling references, diverging entity types, or a logical entity split across identifiers. See [entity conflict](../rules/schema/#schema-entity-conflict) and [entity split](../rules/schema/#schema-entity-split).

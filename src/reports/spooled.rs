@@ -2,7 +2,7 @@ use crate::engine::SpooledAudit;
 use anyhow::Result;
 use serde::ser::{Error, SerializeMap, SerializeSeq};
 use serde::{Serialize, Serializer};
-use serde_json::{value::RawValue, Map, Value};
+use serde_json::{Map, Value, value::RawValue};
 use std::io::Write;
 
 pub fn write_spooled_audit(report: &SpooledAudit, writer: impl Write) -> Result<()> {

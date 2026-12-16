@@ -2,14 +2,14 @@
 use super::graph_store::GraphStore;
 use crate::context::Context;
 use crate::engine::robots_header_values;
-use crate::rules::{fail, not_measured, pass, warn};
+use crate::rules::{compiled_regex as re, fail, not_measured, pass, warn};
 use regex::Regex;
-use rusqlite::{params, OptionalExtension};
-use serde_json::{json, Value};
+use rusqlite::{OptionalExtension, params};
+use serde_json::{Value, json};
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex, OnceLock, Weak},
+    sync::{Arc, LazyLock, Mutex, OnceLock, Weak},
 };
 use unicode_segmentation::UnicodeSegmentation;
 use url::Url;
@@ -19,9 +19,6 @@ const HTML_CANONICAL_SELECTOR: &str = "head link[rel~=canonical i]";
 #[cfg(test)]
 mod cross_page_tests;
 
-fn re(pattern: &str) -> Regex {
-    crate::rules::compiled_regex(pattern)
-}
 fn norm(s: &str) -> String {
     s.trim_end_matches('/').to_lowercase()
 }
@@ -142,11 +139,11 @@ fn header_canonical(c: &Context) -> Option<&str> {
 }
 
 fn html_canonical_base<'a>(document: &scraper::Html, fallback: Cow<'a, Url>) -> Cow<'a, Url> {
-    static BASE: OnceLock<scraper::Selector> = OnceLock::new();
-    let selector = BASE.get_or_init(|| scraper::Selector::parse("base[href]").unwrap());
+    static BASE: LazyLock<scraper::Selector> =
+        LazyLock::new(|| scraper::Selector::parse("base[href]").unwrap());
     document
-        .select(selector)
-        .find(|base| base.value().name.ns.as_ref() == "http://www.w3.org/1999/xhtml")
+        .select(&BASE)
+        .find(|base| base.value().name.ns.as_str() == "http://www.w3.org/1999/xhtml")
         .and_then(|base| base.value().attr("href"))
         .and_then(|href| fallback.join(href).ok())
         .filter(|url| !matches!(url.scheme(), "data" | "javascript"))
@@ -344,7 +341,7 @@ fn core(c: &Context, o: &mut Vec<Value>) {
     let options = crate::config::read_rule_options(c, "core-description-length");
     let min = options["min_length"].as_f64().unwrap_or(120.);
     let max = options["max_length"].as_f64().unwrap_or(160.);
-    o.push(if c.count("meta[name=description]")==0 {warn("core-description-length","No <meta name=\"description\"> tag found in the document",json!({"found":false}))}else if description.is_empty(){warn("core-description-length","Meta description tag exists but has no content",json!({"found":true,"length":0}))}else if min == 120. && max == 160. && crate::context::needs_word_dictionary(&description) {
+    o.push(if !c.has("meta[name=description]") {warn("core-description-length","No <meta name=\"description\"> tag found in the document",json!({"found":false}))}else if description.is_empty(){warn("core-description-length","Meta description tag exists but has no content",json!({"found":true,"length":0}))}else if min == 120. && max == 160. && crate::context::needs_word_dictionary(&description) {
         not_measured("core-description-length",
             "Recorded the description length; the built-in character range is not calibrated for this text",
             json!({"length":dl,"description":description}), "could-not-verify")
@@ -392,7 +389,7 @@ fn core(c: &Context, o: &mut Vec<Value>) {
             json!({"count":1,"text":h1}),
         )
     });
-    let favicon = if c.count("link[rel=icon]") > 0 {
+    let favicon = if c.has("link[rel=icon]") {
         "link[rel=icon]"
     } else {
         "link[rel='shortcut icon']"
@@ -513,11 +510,27 @@ fn core(c: &Context, o: &mut Vec<Value>) {
                     };
                     pass(id, message, details)
                 } else if header_check {
-                    details["recommendation"] = json!("Use HTML canonical tag exclusively; reserve Link header for non-HTML resources like PDFs");
-                    warn(id, format!("Canonical mismatch: HTML tag \"{html}\" differs from Link header \"{header}\""), details)
+                    details["recommendation"] = json!(
+                        "Use HTML canonical tag exclusively; reserve Link header for non-HTML resources like PDFs"
+                    );
+                    warn(
+                        id,
+                        format!(
+                            "Canonical mismatch: HTML tag \"{html}\" differs from Link header \"{header}\""
+                        ),
+                        details,
+                    )
                 } else {
-                    details["recommendation"] = json!("Remove one canonical source to avoid conflicting signals; prefer the HTML <link rel=\"canonical\"> tag");
-                    fail(id, format!("Conflicting canonical URLs: HTML tag specifies \"{html}\" but Link header specifies \"{header}\""), details)
+                    details["recommendation"] = json!(
+                        "Remove one canonical source to avoid conflicting signals; prefer the HTML <link rel=\"canonical\"> tag"
+                    );
+                    fail(
+                        id,
+                        format!(
+                            "Conflicting canonical URLs: HTML tag specifies \"{html}\" but Link header specifies \"{header}\""
+                        ),
+                        details,
+                    )
                 }
             }
             (None, None) if header_check => pass(
@@ -648,7 +661,9 @@ fn core(c: &Context, o: &mut Vec<Value>) {
                     } else {
                         d["pageUrl"] = json!(url);
                         d["isDowngrade"] = json!(true);
-                        d["recommendation"] = json!("Update canonical to use HTTPS to match the page protocol and avoid indexing the insecure version");
+                        d["recommendation"] = json!(
+                            "Update canonical to use HTTPS to match the page protocol and avoid indexing the insecure version"
+                        );
                         fail(
                             id,
                             format!(
@@ -667,8 +682,16 @@ fn core(c: &Context, o: &mut Vec<Value>) {
                     if same {
                         pass(id, "Canonical is self-referencing (best practice)", d)
                     } else {
-                        d["recommendation"]=json!("Ensure the canonical target page does not point back to this page, which would create a loop that confuses search engines");
-                        warn(id,format!("Canonical points to a different URL (\"{u}\"); verify the target does not canonicalize back to this page"),d)
+                        d["recommendation"] = json!(
+                            "Ensure the canonical target page does not point back to this page, which would create a loop that confuses search engines"
+                        );
+                        warn(
+                            id,
+                            format!(
+                                "Canonical points to a different URL (\"{u}\"); verify the target does not canonicalize back to this page"
+                            ),
+                            d,
+                        )
                     }
                 }
                 "core-canonical-to-homepage" => {
@@ -684,7 +707,15 @@ fn core(c: &Context, o: &mut Vec<Value>) {
                             json!({"pageUrl":url,"pagePath":pp}),
                         )
                     } else if points_home {
-                        fail(id,format!("Non-homepage page canonicalizes to homepage: canonical is \"{}\" but page path is \"{}\"",can.as_deref().unwrap_or(""),page_url.path()),json!({"canonicalUrl":u.as_str(),"canonicalPath":cp,"pageUrl":url,"pagePath":page_url.path(),"recommendation":"Set the canonical URL to the current page URL (self-referencing canonical) unless this is an intentional redirect"}))
+                        fail(
+                            id,
+                            format!(
+                                "Non-homepage page canonicalizes to homepage: canonical is \"{}\" but page path is \"{}\"",
+                                can.as_deref().unwrap_or(""),
+                                page_url.path()
+                            ),
+                            json!({"canonicalUrl":u.as_str(),"canonicalPath":cp,"pageUrl":url,"pagePath":page_url.path(),"recommendation":"Set the canonical URL to the current page URL (self-referencing canonical) unless this is an intentional redirect"}),
+                        )
                     } else {
                         pass(
                             id,
@@ -704,11 +735,23 @@ fn core(c: &Context, o: &mut Vec<Value>) {
                             d,
                         )
                     } else if same {
-                        pass(id,"Page has noindex with self-referencing canonical; no conflicting signals",d)
+                        pass(
+                            id,
+                            "Page has noindex with self-referencing canonical; no conflicting signals",
+                            d,
+                        )
                     } else {
                         d["pageUrl"] = json!(url);
-                        d["recommendation"]=json!("Remove the noindex directive to let the canonical signal work, or remove the canonical and keep noindex if the page should not be indexed");
-                        warn(id,format!("Page has both noindex and a canonical pointing to \"{u}\" (conflicting signals)"),d)
+                        d["recommendation"] = json!(
+                            "Remove the noindex directive to let the canonical signal work, or remove the canonical and keep noindex if the page should not be indexed"
+                        );
+                        warn(
+                            id,
+                            format!(
+                                "Page has both noindex and a canonical pointing to \"{u}\" (conflicting signals)"
+                            ),
+                            d,
+                        )
                     }
                 }
                 _ => {
@@ -835,23 +878,66 @@ fn robots(c: &Context, o: &mut Vec<Value>) {
                 .join(","),
         )
     };
-    let hf = |k: &str| hd.iter().any(|d| d[k] == true);
-    let mut mismatches = Vec::new();
-    let mut duplicates = Vec::new();
-    for (negative, positive) in [("noindex", "index"), ("nofollow", "follow")] {
-        if !hh.is_null()
-            && ((hf(negative) && hh[positive] == true && hh[negative] != true)
-                || (hh[negative] == true && hf(positive) && !hf(negative)))
-        {
-            mismatches.push(negative.to_string());
-        }
-        let count =
-            hd.iter().filter(|d| d[negative] == true).count() + usize::from(hh[negative] == true);
-        if count > 1 {
-            duplicates.push(format!("{negative} declared in {count} locations"));
+    // A named crawler can intentionally have a different policy. Only compare
+    // directives within the same scope, restarting scope on each HTTP field.
+    let mut declarations = Vec::new();
+    for (n, e) in c.select("meta[name][content]").into_iter().enumerate() {
+        let name = e.value().attr("name").unwrap_or("").to_ascii_lowercase();
+        if matches!(
+            name.as_str(),
+            "robots" | "googlebot" | "bingbot" | "slurp" | "msnbot"
+        ) {
+            let value = e.value().attr("content").unwrap_or("");
+            declarations.push(json!({"source":"meta","index":n+1,"name":name,"scope":if name=="robots" {"*"}else{&name},"value":value,"flags":flags(value)}));
         }
     }
-    o.push(if hd.is_empty()&&hh.is_null(){pass("core-robots-directive-mismatch","No robots directives declared in HTML or HTTP header",json!({"htmlDeclarations":0,"header":null}))}else if !mismatches.is_empty(){fail("core-robots-directive-mismatch",format!("Conflicting robots directives between HTML and X-Robots-Tag header: {}",mismatches.join(", ")),json!({"mismatches":mismatches,"htmlDeclarations":hd,"header":hh,"impact":"Conflicting directives resolve to the most restrictive option, so the page may stay noindexed or nofollowed despite the permissive declaration","recommendation":"Declare robots directives in one location only and make them agree"}))}else if !duplicates.is_empty(){warn("core-robots-directive-mismatch",format!("Robots directives declared multiple times: {}",duplicates.join("; ")),json!({"duplicates":duplicates,"htmlDeclarations":hd,"header":hh,"impact":"Duplicated directives agree today but make future configuration errors likely","recommendation":"Declare each robots directive once, in either the HTML or the HTTP header"}))}else{pass("core-robots-directive-mismatch","Robots directives are consistent between HTML and HTTP header",json!({"htmlDeclarations":hd,"header":hh}))});
+    for (n, line) in header.lines().enumerate() {
+        for (agent, value) in robots_header_values(line) {
+            declarations.push(json!({"source":"X-Robots-Tag","index":n+1,"scope":agent.unwrap_or("*").to_ascii_lowercase(),"value":value,"flags":flags(value)}));
+        }
+    }
+    let mut scopes = std::collections::BTreeMap::new();
+    for d in &declarations {
+        let counts = scopes
+            .entry(d["scope"].as_str().unwrap_or("*"))
+            .or_insert([0usize; 4]);
+        for (i, key) in ["noindex", "index", "nofollow", "follow"]
+            .iter()
+            .enumerate()
+        {
+            counts[i] += usize::from(d["flags"][*key] == true);
+        }
+    }
+    let mut mismatches = Vec::new();
+    let mut duplicates = Vec::new();
+    for (scope, counts) in scopes {
+        for (key, i) in [("noindex", 0), ("nofollow", 2)] {
+            if counts[i] > 0 && counts[i + 1] > 0 {
+                mismatches.push(if scope == "*" {
+                    key.to_string()
+                } else {
+                    format!("{scope}: {key}")
+                });
+            } else if counts[i] > 1 {
+                duplicates.push(format!("{key} declared in {} locations", counts[i]));
+            }
+        }
+    }
+    let id = "core-robots-directive-mismatch";
+    let mut details = json!({"htmlDeclarations":hd,"header":hh,"sources":declarations});
+    o.push(if declarations.is_empty(){
+        pass(id,"No robots directives declared in HTML or HTTP header",json!({"htmlDeclarations":0,"header":null}))
+    }else if !mismatches.is_empty(){
+        details["mismatches"]=json!(mismatches);
+        details["recommendation"]=json!("Align conflicting values for each crawler. A restrictive directive may prevent indexing or following.");
+        fail(id,format!("Conflicting robots directives for the same crawler scope: {}",mismatches.join(", ")),details)
+    }else if !duplicates.is_empty(){
+        details["duplicates"]=json!(duplicates);
+        details["recommendation"]=json!("Declare each robots directive once per scope.");
+        warn(id,format!("Robots directives declared multiple times: {}",duplicates.join("; ")),details)
+    }else{
+        pass(id,"Robots directives are consistent within each crawler scope",details)
+    });
     let mut sources = Vec::new();
     for e in c.select("meta[name]") {
         let name = e.value().attr("name").unwrap_or("").to_lowercase();
@@ -950,7 +1036,7 @@ pub(crate) fn observed_robots_arguments(c: &Context) -> Vec<String> {
         observed.extend(unavailable_values(&content).into_iter().map(|value| {
             parse_unavailable(&value).map_or_else(
                 || "unavailable_after (invalid value)".into(),
-                |date| format!("unavailable_after:{}", date.to_rfc3339()),
+                |date| format!("unavailable_after:{}", unavailable_stamp(date)),
             )
         }));
     }
@@ -978,21 +1064,26 @@ fn unavailable_values(text: &str) -> Vec<String> {
     }
     result
 }
-fn parse_unavailable(value: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+fn unavailable_stamp(date: jiff::Timestamp) -> String {
+    jiff::fmt::temporal::DateTimePrinter::new()
+        .timestamp_with_offset_to_string(&date, jiff::tz::Offset::UTC)
+}
+
+fn parse_unavailable(value: &str) -> Option<jiff::Timestamp> {
     if let Some(d) = date_parse(value) {
         return Some(d);
     }
-    if let Ok(d) = chrono::DateTime::parse_from_rfc2822(value) {
-        return Some(d.with_timezone(&chrono::Utc));
+    if let Ok(d) = jiff::fmt::rfc2822::DateTimeParser::new().parse_timestamp(value) {
+        return Some(d);
     }
     let m=re(r"(?i)^(?:[a-z]+,\s*)?(\d{1,2})[\s-]([a-z]{3})[a-z]*[\s-](\d{2}|\d{4})\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([a-z]{1,4}|[+-]\d{4})?$").captures(value)?;
     let month = [
         "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
     ]
     .iter()
-    .position(|s| *s == m[2].to_lowercase())? as u32
+    .position(|s| *s == m[2].to_lowercase())? as i8
         + 1;
-    let mut year = m[3].parse::<i32>().ok()?;
+    let mut year = m[3].parse::<i16>().ok()?;
     if m[3].len() == 2 {
         year += if year < 70 { 2000 } else { 1900 };
     }
@@ -1017,14 +1108,21 @@ fn parse_unavailable(value: &str) -> Option<chrono::DateTime<chrono::Utc>> {
             sign * (d[2].parse::<i64>().ok()? * 60 + d[3].parse::<i64>().ok()?)
         }
     };
-    let d = chrono::NaiveDate::from_ymd_opt(year, month, m[1].parse().ok()?)?
-        .and_hms_opt(
-            m[4].parse().ok()?,
-            m[5].parse().ok()?,
-            m.get(6).map(|m| m.as_str()).unwrap_or("0").parse().ok()?,
-        )?
-        .and_utc();
-    Some(d - chrono::Duration::minutes(offset))
+    let date = jiff::civil::DateTime::new(
+        year,
+        month,
+        m[1].parse().ok()?,
+        m[4].parse().ok()?,
+        m[5].parse().ok()?,
+        m.get(6).map_or("0", |m| m.as_str()).parse().ok()?,
+        0,
+    )
+    .ok()?;
+    jiff::tz::Offset::UTC
+        .to_timestamp(date)
+        .ok()?
+        .checked_sub(jiff::SignedDuration::from_mins(offset))
+        .ok()
 }
 fn unavailable(c: &Context, o: &mut Vec<Value>) {
     let id = "core-unavailable-after";
@@ -1056,14 +1154,16 @@ fn unavailable(c: &Context, o: &mut Vec<Value>) {
         d["unparseable"] = json!(bad);
     }
     if let Some((date, value)) = dates.first() {
-        d["earliest"] = json!(date.to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+        d["earliest"] = json!(format!("{date:.3}"));
         let now = c
             .now
-            .and_then(chrono::DateTime::from_timestamp_millis)
-            .unwrap_or_else(chrono::Utc::now);
-        let delta = *date - now;
-        if delta.num_milliseconds() <= 0 {
-            d["recommendation"]=json!("Remove the unavailable_after directive if the page should still appear in search results.");
+            .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+            .unwrap_or_else(jiff::Timestamp::now);
+        let delta = date.duration_since(now);
+        if delta.as_millis() <= 0 {
+            d["recommendation"] = json!(
+                "Remove the unavailable_after directive if the page should still appear in search results."
+            );
             o.push(fail(
                 id,
                 format!("The Google unavailable_after deadline has passed ({value})"),
@@ -1071,8 +1171,8 @@ fn unavailable(c: &Context, o: &mut Vec<Value>) {
             ));
             return;
         }
-        if delta.num_milliseconds() <= 30 * 86400000 {
-            let days = (delta.num_milliseconds() as f64 / 86400000.).ceil() as u64;
+        if delta.as_millis() <= 30 * 86400000 {
+            let days = (delta.as_millis() as f64 / 86400000.).ceil() as u64;
             o.push(warn(
                 id,
                 format!("The Google unavailable_after deadline is {days} day(s) away ({value})"),
@@ -1082,7 +1182,9 @@ fn unavailable(c: &Context, o: &mut Vec<Value>) {
         }
     }
     if !bad.is_empty() {
-        d["recommendation"]=json!("Write the date in RFC 822, RFC 850 or ISO 8601 form, for example 2026-12-31T23:59:59Z.");
+        d["recommendation"] = json!(
+            "Write the date in RFC 822, RFC 850 or ISO 8601 form, for example 2026-12-31T23:59:59Z."
+        );
         o.push(warn(
             id,
             format!("unavailable_after date not understood: {}", bad.join("; ")),
@@ -1272,7 +1374,7 @@ fn url_rules(c: &Context, o: &mut Vec<Value>) {
     let marks = url.matches('?').count();
     o.push(if marks>1||!repeats.is_empty(){let mut issues:Vec<String>=Vec::new();if marks>1{issues.push(format!("query string contains {marks} '?' characters"));}
 if !repeats.is_empty(){issues.push(format!("repetitive parameter(s): {}",repeats.join(", ")));}d["questionMarkCount"]=json!(marks);d["repetitiveParameters"]=json!(repeats);d["uniqueParameterCount"]=json!(unique(names.clone()).len());d["fix"]=json!("Fix the query string: join values of repeated parameters and ensure only one '?' separates the path from the query");warn("url-parameters",format!("URL query string is malformed: {}",issues.join("; ")),d)}else if n<=2{pass("url-parameters",if n==0{"URL has no query parameters".into()}else{format!("URL has {n} query parameter(s) (acceptable)")},d)}else if n<=5{d["fix"]=json!("Reduce query parameters or use canonical tags to consolidate variations");warn("url-parameters",format!("URL has {n} query parameters: {}",names.join(", ")),d)}else{d["fix"]=json!("Remove unnecessary query parameters and use canonical tags for equivalent URLs");fail("url-parameters",format!("URL has {n} query parameters (exceeds 5): {}",names.join(", ")),d)});
-    let tracking="utm_source utm_medium utm_campaign utm_term utm_content utm_id gclid gclsrc dclid wbraid gbraid fbclid fb_action_ids fb_action_types fb_source msclkid mc_cid mc_eid _hsenc _hsmi __hstc __hsfp hsCtaTracking ref affiliate_id zanpid spm";
+    let tracking = "utm_source utm_medium utm_campaign utm_term utm_content utm_id gclid gclsrc dclid wbraid gbraid fbclid fb_action_ids fb_action_types fb_source msclkid mc_cid mc_eid _hsenc _hsmi __hstc __hsfp hsCtaTracking ref affiliate_id zanpid spm";
     let trackers: Vec<_> = names
         .iter()
         .filter(|k| tracking.split(' ').any(|t| t.eq_ignore_ascii_case(k)))
@@ -1325,7 +1427,7 @@ fn protocol_duplicate(c: &Context) -> Value {
                 id,
                 "Canonical URL is relative (no protocol mismatch possible)",
                 json!({"url":url,"canonical":canonical}),
-            )
+            );
         }
         _ => return pass(id, "Could not parse URL or canonical", json!({"url":url})),
     };
@@ -1351,7 +1453,9 @@ fn protocol_duplicate(c: &Context) -> Value {
         details["fix"] = json!(format!("Update canonical to use {page_protocol}//: {page}"));
         warn(
             id,
-            format!("Canonical protocol ({canonical_protocol}//) differs from page protocol ({page_protocol}//)"),
+            format!(
+                "Canonical protocol ({canonical_protocol}//) differs from page protocol ({page_protocol}//)"
+            ),
             details,
         )
     } else {
@@ -1455,7 +1559,7 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
         ));
         return;
     }
-    let stop="a an the about above after at before below between by for from in into of on to under with without and but or nor so yet i me my you your he she it its we our they their this that these those which who whom is are was were be been being have has had do does did can could will would should just only also very really now then here there when where why how all each every both few more most other some any no not";
+    let stop = "a an the about above after at before below between by for from in into of on to under with without and but or nor so yet i me my you your he she it its we our they their this that these those which who whom is are was were be been being have has had do does did can could will would should just only also very really now then here there when where why how all each every both few more most other some any no not";
     let mut words = Vec::new();
     for segment in path.split('/').filter(|s| !s.is_empty()) {
         let clean = re(r"\.[^.]+$").replace(segment, "").to_string();
@@ -1597,7 +1701,70 @@ fn technical(c: &Context, o: &mut Vec<Value>) {
         })
         .collect();
     o.push(if actions.is_empty(){pass("technical-form-get-method","No forms using the GET method found",Value::Null)}else{warn("technical-form-get-method",format!("Page contains {} form(s) using the GET method; submitted data will be appended to the URL",actions.len()),json!({"formCount":actions.len(),"actions":actions,"fix":"Switch the form method to POST, or block the form action URL from crawlers via robots.txt if GET URLs are intentional"}))});
-    for (id,pattern,kind,key,fix) in [("technical-duplicate-ga",r"\bUA-\d+(?:-\d+)?\b|\bG-[A-Z0-9]+\b","Google Analytics property","propertyIds","Verify all properties are intentional; remove duplicate or legacy tracking codes where possible"),("technical-duplicate-gtm",r"\bGTM-[A-Z0-9]+\b","Google Tag Manager container","containerIds","Verify all containers are intentional; consolidate into a single container where possible")]{let mut ids=Vec::new();for e in c.select("script"){for source in [e.value().attr("src").unwrap_or(""),&e.inner_html()]{for m in re(pattern).find_iter(source){ids.push(m.as_str().to_string());}}}ids=unique(ids);ids.sort();let mut d=json!({});d[key]=json!(ids);o.push(if ids.len()>1{d["fix"]=json!(fix);warn(id,format!("Page contains {} distinct {}{}: {}",ids.len(),if id.ends_with("ga"){"Google Analytics propert"}else{"Google Tag Manager container"},if id.ends_with("ga"){"ies"}else{"s"},ids.join(", ")),d)}else{pass(id,if ids.len()==1{format!("Page contains a single {kind}: {}",ids[0])}else{format!("No {} found",if id.ends_with("ga"){"Google Analytics properties"}else{"Google Tag Manager containers"})},d)});}
+    for (id, pattern, kind, key, fix) in [
+        (
+            "technical-duplicate-ga",
+            r"\bUA-\d+(?:-\d+)?\b|\bG-[A-Z0-9]+\b",
+            "Google Analytics property",
+            "propertyIds",
+            "Verify all properties are intentional; remove duplicate or legacy tracking codes where possible",
+        ),
+        (
+            "technical-duplicate-gtm",
+            r"\bGTM-[A-Z0-9]+\b",
+            "Google Tag Manager container",
+            "containerIds",
+            "Verify all containers are intentional; consolidate into a single container where possible",
+        ),
+    ] {
+        let mut ids = Vec::new();
+        for e in c.select("script") {
+            for source in [e.value().attr("src").unwrap_or(""), &e.inner_html()] {
+                for m in re(pattern).find_iter(source) {
+                    ids.push(m.as_str().to_string());
+                }
+            }
+        }
+        ids = unique(ids);
+        ids.sort();
+        let mut d = json!({});
+        d[key] = json!(ids);
+        o.push(if ids.len() > 1 {
+            d["fix"] = json!(fix);
+            warn(
+                id,
+                format!(
+                    "Page contains {} distinct {}{}: {}",
+                    ids.len(),
+                    if id.ends_with("ga") {
+                        "Google Analytics propert"
+                    } else {
+                        "Google Tag Manager container"
+                    },
+                    if id.ends_with("ga") { "ies" } else { "s" },
+                    ids.join(", ")
+                ),
+                d,
+            )
+        } else {
+            pass(
+                id,
+                if ids.len() == 1 {
+                    format!("Page contains a single {kind}: {}", ids[0])
+                } else {
+                    format!(
+                        "No {} found",
+                        if id.ends_with("ga") {
+                            "Google Analytics properties"
+                        } else {
+                            "Google Tag Manager containers"
+                        }
+                    )
+                },
+                d,
+            )
+        });
+    }
     let google = re(
         r"googletagmanager\.com|google-analytics\.com|gtag\s*\(|\bG-[A-Z0-9]{4,}\b|\bUA-\d+-\d+\b",
     )
@@ -2052,14 +2219,13 @@ fn soft404_primary_content(document: &scraper::Html) -> (String, String, bool, O
             continue;
         }
         if let Some((id, is_h1)) = heading {
-            if let Some(text) = text.filter(|_| is_h1) {
-                if primary_heading == Some(id)
-                    || primary_heading.is_none() && !text.trim().is_empty()
-                {
-                    primary_heading = Some(id);
-                    heading_offset.get_or_insert(body.len());
-                    h1.push_str(text);
-                }
+            if let Some(text) = text.filter(|_| is_h1)
+                && (primary_heading == Some(id)
+                    || primary_heading.is_none() && !text.trim().is_empty())
+            {
+                primary_heading = Some(id);
+                heading_offset.get_or_insert(body.len());
+                h1.push_str(text);
             }
             // Never count a heading a second time as primary prose.
             continue;
@@ -2081,7 +2247,54 @@ fn soft404_primary_content(document: &scraper::Html) -> (String, String, bool, O
     )
 }
 
+/// Compare collected identities, never probe an invented alternate URL.
+fn slash_variant(c: &Context) -> Option<Value> {
+    let mut other = c.url.clone();
+    other.set_fragment(None);
+    let path = other.path();
+    if path == "/" || path.ends_with("//") {
+        return None;
+    }
+    let alternate = path
+        .strip_suffix('/')
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{path}/"));
+    other.set_path(&alternate);
+    let peer = c.lookup_peer(crate::peers::Identity::Document, other.as_str())?;
+    if c.status != 200 || peer["statusCode"] != 200 || !page_is_observed(c, &peer) {
+        return None;
+    }
+    let current = c.lookup_peer(
+        crate::peers::Identity::Document,
+        &crate::peers::document(c.url.as_str()),
+    )?;
+    let canonical = page_can(c, &current);
+    let second = page_can(c, &peer);
+    let common = canonical.is_some() && canonical == second;
+    let redirected = original_response_status(&current) != Some(200)
+        || original_response_status(&peer) != Some(200);
+    let text = |doc: &scraper::Html| {
+        Context::main_text_from_document(doc)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let body = text(&c.document);
+    let identical = !body.is_empty() && body == text(&page_doc(c, &peer));
+    let duplicate = !redirected && identical && (common || body.chars().count() >= 80);
+    Some(
+        json!({"urls":[c.url,other],"canonicalTargets":[canonical,second],
+        "redirectChains":[current["redirectChain"],peer["redirectChain"]],
+        "discoverySources":[current["discoverySources"],peer["discoverySources"]],
+        "samePrimaryText":identical,"sharedCanonical":common,"potentialDuplicate":duplicate,
+        "relationship":if redirected {"redirected"} else if duplicate {"potential-duplicate"}else{"inconclusive"}}),
+    )
+}
+
 fn technical_slashes(c: &Context, o: &mut Vec<Value>) {
+    if !c.rule_enabled("technical-trailing-slash") {
+        return;
+    }
     let mut forms: Vec<(String, bool, bool)> = Vec::new();
     for l in c.links.iter().filter(|l| l.is_internal) {
         if let Ok(u) = Url::parse(&l.href) {
@@ -2113,6 +2326,19 @@ fn technical_slashes(c: &Context, o: &mut Vec<Value>) {
         .map(|v| v.0.clone())
         .collect();
     let mut d = json!({"url":c.url.as_str(),"currentHasTrailingSlash":c.url.path().len()>1&&c.url.path().ends_with('/'),"withSlashCount":with.len(),"withoutSlashCount":without.len(),"dominantStyle":if with.is_empty()&&!without.is_empty(){"without-slash"}else if without.is_empty()&&!with.is_empty(){"with-slash"}else{"mixed"},"sampleWithSlash":with.iter().take(3).collect::<Vec<_>>(),"sampleWithoutSlash":without.iter().take(3).collect::<Vec<_>>()});
+    if let Some(evidence) = slash_variant(c) {
+        d["variant"] = evidence;
+        if d["variant"]["potentialDuplicate"] == true {
+            let mut row = warn(
+                "technical-trailing-slash",
+                "Potential duplicate slash variants share primary content. Review canonical targets and internal links.",
+                d,
+            );
+            row["advisory"] = json!(true);
+            o.push(row);
+            return;
+        }
+    }
     o.push(if conflict.is_empty(){pass("technical-trailing-slash",if with.len()+without.len()==0{"Trailing slash usage is consistent (no internal paths to analyze)".into()}else{format!("Each internal path is linked in one form ({} with a trailing slash, {} without)",with.len(),without.len())},d)}else{d["conflictingPaths"]=json!(conflict.iter().take(10).collect::<Vec<_>>());d["recommendation"]=json!("Link each page in the form the server serves, and redirect the other form to it");warn("technical-trailing-slash",format!("{} path(s) linked both with and without a trailing slash: {}",conflict.len(),conflict.iter().take(3).cloned().collect::<Vec<_>>().join(", ")),d)});
 }
 fn robots_file_valid(url: &str, content: &str) -> Value {
@@ -2400,11 +2626,13 @@ fn technical_sitemap(
         .unwrap_or(sitemap_url);
     let mut details = json!({"url":url,"isSitemapIndex":index,"urlCount":count});
     if !confirmed.is_empty() {
-        details["issues"] = json!(confirmed
-            .iter()
-            .take(10)
-            .map(|issue| message(issue))
-            .collect::<Vec<_>>());
+        details["issues"] = json!(
+            confirmed
+                .iter()
+                .take(10)
+                .map(|issue| message(issue))
+                .collect::<Vec<_>>()
+        );
         details["issueExamples"] = json!(confirmed.iter().take(10).collect::<Vec<_>>());
         details["issueCount"] = json!(confirmed.len());
     }
@@ -2505,7 +2733,7 @@ fn amp_pairing(c: &Context) -> Value {
                 format!("The AMP page could not be checked: {error}"),
                 json!({"ampUrl":url.as_str()}),
                 "could-not-verify",
-            )
+            );
         }
     };
     if probe_unavailable(fetched.status) {
@@ -2866,7 +3094,7 @@ pub(crate) fn redirect_loop_result(chain: &[Value]) -> Value {
 fn case_normalization(c: &Context, current: &str) -> Value {
     const ID: &str = "redirect-case-normalization";
     let Some(href) = canonical(c) else {
-        let message = if c.count("link[rel=canonical]") == 0 {
+        let message = if !c.has("link[rel=canonical]") {
             "No canonical URL to compare"
         } else {
             "Canonical tag has no href value"
@@ -2906,7 +3134,11 @@ fn case_normalization(c: &Context, current: &str) -> Value {
             details["recommendation"] = json!(
                 "Configure the server to redirect non-canonical URL casings to the canonical form"
             );
-            return warn(ID,"Canonical URL differs from current URL only by letter casing; add a case-normalization redirect",details);
+            return warn(
+                ID,
+                "Canonical URL differs from current URL only by letter casing; add a case-normalization redirect",
+                details,
+            );
         }
     }
     pass(
@@ -3000,7 +3232,18 @@ fn redirects(c: &Context, o: &mut Vec<Value>) {
                         json!({"statusCodes":codes,"type":"permanent"}),
                     )
                 } else {
-                    warn(id,format!("Temporary redirect ({}) detected; use 301 or 308 for permanent moves to preserve link equity",temporary.iter().map(|v|v["statusCode"].to_string()).collect::<Vec<_>>().join(", ")),json!({"statusCodes":codes,"type":"temporary","temporaryHops":temporary,"recommendation":"Change to 301 (Moved Permanently) or 308 (Permanent Redirect) if the move is permanent"}))
+                    warn(
+                        id,
+                        format!(
+                            "Temporary redirect ({}) detected; use 301 or 308 for permanent moves to preserve link equity",
+                            temporary
+                                .iter()
+                                .map(|v| v["statusCode"].to_string())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                        json!({"statusCodes":codes,"type":"temporary","temporaryHops":temporary,"recommendation":"Change to 301 (Moved Permanently) or 308 (Permanent Redirect) if the move is permanent"}),
+                    )
                 }
             }
             "redirect-loop" => redirect_loop_result(&c.redirect_chain),
@@ -3034,6 +3277,10 @@ fn redirects(c: &Context, o: &mut Vec<Value>) {
                 }
             }
         };
+        let mut r = r;
+        if n > 1 && id == "redirect-type" {
+            r["details"]["chain"] = json!(c.redirect_chain);
+        }
         o.push(r);
     }
     let current = c
@@ -3049,7 +3296,7 @@ fn redirects(c: &Context, o: &mut Vec<Value>) {
             c.header("refresh").map(str::to_string)
         };
         let exists = if id.ends_with("meta-refresh") {
-            c.count("meta[http-equiv=refresh i]") > 0
+            c.has("meta[http-equiv=refresh i]")
         } else {
             content.as_ref().is_some_and(|c| !c.is_empty())
         };
@@ -3212,10 +3459,12 @@ fn redirects(c: &Context, o: &mut Vec<Value>) {
             d["redirectedCount"] = json!(assets.iter().filter(|a| chain_len(a) > 0).count());
         }
         if id.ends_with("chain") {
-            d["singleHopRedirects"] = json!(assets
-                .iter()
-                .filter(|a| terminal_success(a) && chain_len(a) == 1)
-                .count());
+            d["singleHopRedirects"] = json!(
+                assets
+                    .iter()
+                    .filter(|a| terminal_success(a) && chain_len(a) == 1)
+                    .count()
+            );
         }
         if bad.is_empty() {
             if let Some(count) = c
@@ -3255,21 +3504,27 @@ fn redirects(c: &Context, o: &mut Vec<Value>) {
             d.as_object_mut().unwrap().remove("redirectedCount");
         }
         d["resources"]=json!(bad.iter().take(20).map(|a|{let mut r=json!({"url":a["url"],"resourceType":a["resourceType"],"chainLength":chain_len(a)});if !id.ends_with("loop"){r["finalStatusCode"]=a["statusCode"].clone();}r}).collect::<Vec<_>>());
-        d["recommendation"]=json!(match id{"redirect-resource-broken"=>"Update the resource URLs to point directly at a working destination","redirect-resource-chain"=>"Update the resource URLs to point directly at the final destination",_=>"Fix the redirect target so the chain resolves to a final resource instead of looping"});
+        d["recommendation"] = json!(match id {
+            "redirect-resource-broken" =>
+                "Update the resource URLs to point directly at a working destination",
+            "redirect-resource-chain" =>
+                "Update the resource URLs to point directly at the final destination",
+            _ =>
+                "Fix the redirect target so the chain resolves to a final resource instead of looping",
+        });
         let n = bad.len();
         o.push(if id.ends_with("chain"){warn(id,format!("{n} page resource(s) resolve through redirect chains of 2 or more hops"),d)}else{fail(id,if id.ends_with("broken"){format!("{n} redirected resource(s) resolve to a 4xx/5xx status; the redirect destination is broken")}else{format!("{n} page resource(s) are caught in a redirect loop and never resolve")},d)});
     }
 }
 fn pagination_info(u: &Url) -> Option<(u64, String)> {
     for p in ["page", "p", "pg", "offset", "start", "paged"] {
-        if let Some((_, v)) = u.query_pairs().find(|(k, _)| k == p) {
-            if let Some(n) = re(r"^\d+")
+        if let Some((_, v)) = u.query_pairs().find(|(k, _)| k == p)
+            && let Some(n) = re(r"^\d+")
                 .find(&v)
                 .and_then(|m| m.as_str().parse::<u64>().ok())
                 .filter(|n| *n > 0)
-            {
-                return Some((n, p.into()));
-            }
+        {
+            return Some((n, p.into()));
         }
     }
     re(r"/page/(\d+)/?$|/(\d+)/?$")
@@ -3408,10 +3663,20 @@ fn pagination_sequence(c: &Context, next: &Option<String>, prev: &Option<String>
                     if same_resource(n.as_str(), p.as_str()) {
                         d["impact"] =
                             json!("Search engines cannot determine the correct page ordering");
-                        d["recommendation"]=json!("Ensure rel=\"next\" and rel=\"prev\" point to different pages in the series");
-                        fail(id,"Pagination next and prev links point to the same URL (broken sequence)",d)
+                        d["recommendation"] = json!(
+                            "Ensure rel=\"next\" and rel=\"prev\" point to different pages in the series"
+                        );
+                        fail(
+                            id,
+                            "Pagination next and prev links point to the same URL (broken sequence)",
+                            d,
+                        )
                     } else {
-                        pass(id,"Pagination next and prev links point to different pages (correct sequence)",d)
+                        pass(
+                            id,
+                            "Pagination next and prev links point to different pages (correct sequence)",
+                            d,
+                        )
                     }
                 }
                 (None, _) => pass(
@@ -3471,12 +3736,12 @@ fn crawl_robots(c: &Context, o: &mut Vec<Value>) {
             if key == "disallow" && !value.is_empty() {
                 disallows.push(value.to_owned());
             }
-            if key == "crawl-delay" {
-                if let Ok(seconds) = value.parse::<f64>() {
-                    if seconds.is_finite() && seconds >= 0. {
-                        delay = Some((seconds, (*agent).to_owned()));
-                    }
-                }
+            if key == "crawl-delay"
+                && let Ok(seconds) = value.parse::<f64>()
+                && seconds.is_finite()
+                && seconds >= 0.
+            {
+                delay = Some((seconds, (*agent).to_owned()));
             }
         }
     }
@@ -3636,16 +3901,11 @@ fn commas(n: u64) -> String {
     }
     out
 }
-fn date_parse(s: &str) -> Option<chrono::DateTime<chrono::Utc>> {
-    chrono::DateTime::parse_from_rfc3339(s)
-        .ok()
-        .map(|d| d.with_timezone(&chrono::Utc))
-        .or_else(|| {
-            chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d")
-                .ok()
-                .and_then(|d| d.and_hms_opt(0, 0, 0))
-                .map(|d| d.and_utc())
-        })
+fn date_parse(s: &str) -> Option<jiff::Timestamp> {
+    crate::engine::parse_timestamp(s).or_else(|| {
+        let date = jiff::civil::Date::strptime("%Y-%m-%d", s).ok()?;
+        jiff::tz::Offset::UTC.to_timestamp(date.at(0, 0, 0, 0)).ok()
+    })
 }
 fn page_doc(c: &Context, p: &Value) -> crate::context::PeerDocument {
     c.peer_html(p).unwrap_or_default().into_document()
@@ -3940,15 +4200,13 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         let inventory_complete = !incomplete;
         for id in ["crawl-sitemap-size-limit", "crawl-sitemap-url-limit"] {
             let size = id.ends_with("size-limit");
-            if size {
-                if let Some(large) = gaps.iter().find(|gap| gap["kind"] == "too-large") {
-                    o.push(fail(id, "The sitemap response exceeds the 50 MiB uncompressed limit", json!({
+            if size && let Some(large) = gaps.iter().find(|gap| gap["kind"] == "too-large") {
+                o.push(fail(id, "The sitemap response exceeds the 50 MiB uncompressed limit", json!({
                     "largestSitemap":large["url"],"sizeBytesAtLeast":large["bytesAtLeast"],"maxSizeBytes":crate::sitemap::MAX_SITEMAP_BYTES,
                     "sitemapsChecked":c.sitemap_documents.len(),"skippedSitemaps":skipped,
                     "recommendation":"Split the sitemap into multiple smaller files using a sitemap index."
                 })));
-                    continue;
-                }
+                continue;
             }
             let count = |document: &Value| {
                 if size {
@@ -4086,17 +4344,17 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
             if let Some(s) = e["lastmod"].as_str() {
                 dated += 1;
                 if let Some(d) = crate::sitemap::parse_lastmod(s) {
-                    if d > c
-                        .now
-                        .and_then(chrono::DateTime::from_timestamp_millis)
-                        .unwrap_or_else(chrono::Utc::now)
-                        + chrono::Duration::days(1)
+                    if d.duration_since(
+                        c.now
+                            .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
+                            .unwrap_or_else(jiff::Timestamp::now),
+                    ) > jiff::SignedDuration::from_hours(24)
                         && future.len() < 5
                     {
                         future.push(format!("{} ({s})", e["loc"].as_str().unwrap_or("")));
                     }
                     if c.entry_rows().is_none() {
-                        let day = d.format("%Y-%m-%d").to_string();
+                        let day = d.strftime("%Y-%m-%d").to_string();
                         let ordinal = days.len();
                         days.entry(day).or_insert((0, ordinal)).0 += 1;
                     }
@@ -4176,10 +4434,10 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         .filter_map(|e| serde_json::from_str::<Value>(&e.inner_html()).ok())
         .find_map(|v| {
             fn find(v: &Value) -> Option<String> {
-                if let Some(s) = v["dateModified"].as_str() {
-                    if let Some(m) = re(r"\d{4}-\d{2}-\d{2}").find(s) {
-                        return Some(m.as_str().into());
-                    }
+                if let Some(s) = v["dateModified"].as_str()
+                    && let Some(m) = re(r"\d{4}-\d{2}-\d{2}").find(s)
+                {
+                    return Some(m.as_str().into());
                 }
                 if let Some(a) = v.as_array() {
                     for e in a {
@@ -4256,17 +4514,14 @@ fn visit_crawled_anchors(
     }
     if page["crawlLinks"].is_array() || page["_sonjooAnchorPage"].is_u64() {
         return crate::peers::Peers::visit_anchors(c, page, |link| {
-            if link["isNoFollow"] != true {
-                if let Some(url) = link["href"]
+            if link["isNoFollow"] != true
+                && let Some(url) = link["href"]
                     .as_str()
                     .and_then(|href| crate::context::validate_url(href).ok())
-                {
-                    if url.host_str() == base.host_str()
-                        && !same_resource(url.as_str(), base.as_str())
-                    {
-                        emit(url)?;
-                    }
-                }
+                && url.host_str() == base.host_str()
+                && !same_resource(url.as_str(), base.as_str())
+            {
+                emit(url)?;
             }
             Ok(())
         });
@@ -4448,10 +4703,10 @@ struct CrawlLinks {
 
 fn crawl_links(c: &Context) -> Arc<CrawlLinks> {
     let build = || Arc::new(CrawlLinks::from_source(c.peer_rows(), Some(c)));
-    if let Some(cache) = &c.crawl_links {
-        if cache.matches(c) {
-            return Arc::clone(cache.links.get_or_init(build));
-        }
+    if let Some(cache) = &c.crawl_links
+        && cache.matches(c)
+    {
+        return Arc::clone(cache.links.get_or_init(build));
     }
     build()
 }
@@ -4496,10 +4751,10 @@ impl CrawlLinks {
                     }
                     Ok(())
                 })?;
-                if let Some(sources) = page["discoverySources"].as_array() {
-                    if !has_source(sources, "entry") {
-                        Self::candidate(db, &source, !has_link_source(sources))?;
-                    }
+                if let Some(sources) = page["discoverySources"].as_array()
+                    && !has_source(sources, "entry")
+                {
+                    Self::candidate(db, &source, !has_link_source(sources))?;
                 }
             }
             targets = db.query_row(
@@ -4663,10 +4918,10 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
         }
         if !page_is_observed(c, &p) || status.is_some_and(|status| !(200..300).contains(&status)) {
             canonicals_unavailable.push(u.to_owned());
-        } else if let Some(can) = page_can(c, &p) {
-            if !same_resource(&can, u) {
-                canonicals.push(json!({"url":u,"canonical":can}));
-            }
+        } else if let Some(can) = page_can(c, &p)
+            && !same_resource(&can, u)
+        {
+            canonicals.push(json!({"url":u,"canonical":can}));
         }
     };
     let distinct = if let Some(rows) = &c.sitemap_rows {
@@ -4915,11 +5170,11 @@ fn sitemap_cross_duplicates(
         }
         if recorded.is_none() && sources.is_empty() {
             return not_measured(
-            id,
-            "Which sitemap documents declared each URL was not recorded, so cross-sitemap duplication cannot be checked",
-            Value::Null,
-            "could-not-verify",
-        );
+                id,
+                "Which sitemap documents declared each URL was not recorded, so cross-sitemap duplication cannot be checked",
+                Value::Null,
+                "could-not-verify",
+            );
         }
         let mut duplicates = sources.iter().filter(|(_, s)| s.len() > 1);
         let examples = duplicates
@@ -4933,7 +5188,9 @@ fn sitemap_cross_duplicates(
     let mut d = json!({"sitemapUrlCount":c.sitemap_count(),"trackedUrlCount":tracked,
         "duplicateCount":count,"duplicateUrls":examples});
     if count > 0 {
-        d["impact"] = json!("Overlapping sitemap declarations are harmless to crawlers but usually signal unclear sitemap ownership.");
+        d["impact"] = json!(
+            "Overlapping sitemap declarations are harmless to crawlers but usually signal unclear sitemap ownership."
+        );
         d["recommendation"] =
             json!("Assign each URL to a single sitemap so coverage reporting stays meaningful.");
         warn(
@@ -5060,36 +5317,36 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
     let mut unknown = false;
     let mut looped = false;
     let mut chained = false;
-    if let Some(first) = &can {
-        if !same_resource(first, url) {
-            path.push(first.clone());
-            let mut current = first.clone();
-            for _ in 0..1000 {
-                if let Some(p) = find_page(c, &current)
-                    .filter(|page| page_is_observed(c, page) || page["canonical"].is_string())
-                {
-                    if let Some(n) = page_can(c, &p) {
-                        if same_resource(&n, &current) {
-                            break;
-                        }
-                        if target_can.is_none() {
-                            target_can = Some(n.clone());
-                        }
-                        chained = true;
-                        if path.iter().any(|s| same_resource(s, &n)) {
-                            path.push(n);
-                            looped = true;
-                            break;
-                        }
-                        path.push(n.clone());
-                        current = n;
-                    } else {
+    if let Some(first) = &can
+        && !same_resource(first, url)
+    {
+        path.push(first.clone());
+        let mut current = first.clone();
+        for _ in 0..1000 {
+            if let Some(p) = find_page(c, &current)
+                .filter(|page| page_is_observed(c, page) || page["canonical"].is_string())
+            {
+                if let Some(n) = page_can(c, &p) {
+                    if same_resource(&n, &current) {
                         break;
                     }
+                    if target_can.is_none() {
+                        target_can = Some(n.clone());
+                    }
+                    chained = true;
+                    if path.iter().any(|s| same_resource(s, &n)) {
+                        path.push(n);
+                        looped = true;
+                        break;
+                    }
+                    path.push(n.clone());
+                    current = n;
                 } else {
-                    unknown = true;
                     break;
                 }
+            } else {
+                unknown = true;
+                break;
             }
         }
     }
@@ -5729,7 +5986,9 @@ fn canonical_redirect(c: &Context) -> Value {
         "Canonical URL redirects to another URL".into()
     };
     if count > 2 {
-        details["impact"] = json!("A canonical that redirects sends crawlers through extra hops before the URL you want indexed");
+        details["impact"] = json!(
+            "A canonical that redirects sends crawlers through extra hops before the URL you want indexed"
+        );
         fail(ID, message, details)
     } else {
         warn(ID, message, details)
@@ -5848,10 +6107,12 @@ mod tests {
         let probe = get(&rows, "technical-404-page");
         assert_eq!(probe["status"], "not-measured");
         assert_eq!(probe["reason"], "could-not-verify");
-        assert!(probe["details"]["testUrl"]
-            .as_str()
-            .unwrap()
-            .starts_with("https://example.test/seo-audit-test-nonexistent-page-"));
+        assert!(
+            probe["details"]["testUrl"]
+                .as_str()
+                .unwrap()
+                .starts_with("https://example.test/seo-audit-test-nonexistent-page-")
+        );
         assert!(!probe["details"]["error"].as_str().unwrap().is_empty());
     }
 
@@ -5878,7 +6139,10 @@ mod tests {
 
     #[test]
     fn presence_and_lengths() {
-        let c=Context::from_html("https://example.com/page","<html><head><title>Short</title><meta name=description content='Hello'><link rel=canonical href='https://example.com/page'></head><body><h1>Hello</h1></body></html>");
+        let c = Context::from_html(
+            "https://example.com/page",
+            "<html><head><title>Short</title><meta name=description content='Hello'><link rel=canonical href='https://example.com/page'></head><body><h1>Hello</h1></body></html>",
+        );
         let mut o = vec![];
         core(&c, &mut o);
         assert_eq!(get(&o, "core-title-present")["status"], "pass");
@@ -5889,7 +6153,10 @@ mod tests {
     }
     #[test]
     fn canonical_conflicts_and_attributes() {
-        let mut c=Context::from_html("https://example.com/page","<head><link rel=canonical href='https://example.com/page' type='text/html'><link rel=canonical href='https://example.com/other'></head>");
+        let mut c = Context::from_html(
+            "https://example.com/page",
+            "<head><link rel=canonical href='https://example.com/page' type='text/html'><link rel=canonical href='https://example.com/other'></head>",
+        );
         c.headers.insert(
             "link".into(),
             "<https://example.com/different>; rel=\"canonical\"".into(),
@@ -5933,14 +6200,18 @@ mod tests {
                 if expected { "pass" } else { "fail" }
             );
             if !expected {
-                assert!(header["message"]
-                    .as_str()
-                    .unwrap()
-                    .contains("/manual/record"));
-                assert!(header["message"]
-                    .as_str()
-                    .unwrap()
-                    .contains("/catalog/record"));
+                assert!(
+                    header["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("/manual/record")
+                );
+                assert!(
+                    header["message"]
+                        .as_str()
+                        .unwrap()
+                        .contains("/catalog/record")
+                );
             }
         }
     }
@@ -6009,6 +6280,28 @@ mod tests {
             crate::context::fold_text("café")
         );
     }
+    #[test]
+    fn robots_preserves_conflicting_sources_and_agent_scopes() {
+        let mut c = Context::from_html(
+            "https://example.com/",
+            "<meta name=robots content=index><meta name=robots content=noindex><meta name=googlebot content=follow>",
+        );
+        c.headers.insert(
+            "x-robots-tag".into(),
+            "bingbot: follow\ngooglebot: nofollow".into(),
+        );
+        let mut rows = vec![];
+        robots(&c, &mut rows);
+        let details = &get(&rows, "core-robots-directive-mismatch")["details"];
+        assert_eq!(details["sources"].as_array().unwrap().len(), 5);
+        assert_eq!(details["sources"][1]["value"], "noindex");
+        assert_eq!(details["sources"][4]["source"], "X-Robots-Tag");
+        assert_eq!(
+            details["mismatches"],
+            json!(["noindex", "googlebot: nofollow"])
+        );
+    }
+
     #[test]
     fn robots_conflict_and_bot_scope() {
         let mut c = Context::from_html(
@@ -6177,7 +6470,9 @@ mod tests {
             ),
         ];
         for (lang, heading, body) in cases {
-            let html = format!("<html lang='{lang}'><title>404 | Store</title><main><h1>{heading}</h1><p>{body}</p></main>");
+            let html = format!(
+                "<html lang='{lang}'><title>404 | Store</title><main><h1>{heading}</h1><p>{body}</p></main>"
+            );
             let mut context = Context::from_html("https://example.com/", &html);
             let mut out = vec![];
             soft404(&context, &mut out);
@@ -6299,7 +6594,7 @@ mod tests {
             "Thursday, 25-Jun-26 15:00:00 PST",
         ] {
             assert_eq!(
-                parse_unavailable(value).unwrap().to_rfc3339(),
+                unavailable_stamp(parse_unavailable(value).unwrap()),
                 "2026-06-25T23:00:00+00:00"
             );
         }

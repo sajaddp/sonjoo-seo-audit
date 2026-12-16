@@ -1,7 +1,7 @@
 //! Applicability and verified observation scoring for the expanded catalog.
-use super::{count, measured_status, nonempty_array, Kind, Observation, Scope};
-use serde_json::Value;
+use super::{Kind, Observation, Scope, count, measured_status, nonempty_array};
 use Observation::{Diagnostic, Measured, NotApplicable, UnknownApplicability, Unmeasured};
+use serde_json::Value;
 
 const PASS: Observation = Measured(10_000);
 const MINOR: Observation = Measured(9_000);
@@ -187,18 +187,16 @@ pub(super) fn assess(kind: Kind, row: &Value, scope: Scope) -> Observation {
                             return false;
                         };
                         let absolute = raw.strip_prefix("//").map(|host| format!("http://{host}"));
-                        url::Url::parse(absolute.as_deref().unwrap_or(raw))
-                            .ok()
-                            .is_some_and(|url| {
-                                url.host_str().is_some_and(|host| {
-                                    let host = host.trim_matches(['[', ']']).trim_end_matches('.');
-                                    host.eq_ignore_ascii_case("localhost")
-                                        || host.ends_with(".localhost")
-                                        || host
-                                            .parse::<std::net::IpAddr>()
-                                            .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
-                                })
+                        url::Url::parse(absolute.as_deref().unwrap_or(raw)).is_ok_and(|url| {
+                            url.host_str().is_some_and(|host| {
+                                let host = host.trim_matches(['[', ']']).trim_end_matches('.');
+                                host.eq_ignore_ascii_case("localhost")
+                                    || host.ends_with(".localhost")
+                                    || host
+                                        .parse::<std::net::IpAddr>()
+                                        .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
                             })
+                        })
                     })
                 })
             }) =>

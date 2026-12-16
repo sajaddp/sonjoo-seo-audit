@@ -1,7 +1,7 @@
 //! Standalone HTML renders the same ordered evidence for archive and in-memory sources.
 use super::{
     array, category_name, category_score_label, coverage, display, displayed_score, fix,
-    is_evidence_only_category, n, role_label, rule_metadata, s, score_heading, scoring_version,
+    is_evidence_only_category, n, role_label, rule_name, s, score_heading, scoring_version,
     severity, summary, xml,
 };
 use anyhow::Result;
@@ -258,8 +258,12 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
             .or_else(|| crawl["rows"].as_array().map(Vec::len))
     };
     if let Some(count) = count {
-        write!(out, "<section><details><summary>Crawl Explorer · {} URLs</summary><p>{} pages checked</p><div class=\"crawl-table\" tabindex=\"0\" role=\"region\" aria-label=\"Crawl URLs\"><table><thead><tr><th>URL</th><th>HTTP</th><th>Final URL</th><th>Final HTTP</th><th>Canonical</th><th>Indexability</th><th>Discovery</th><th>Depth</th><th>Inlinks</th><th>Orphan candidate</th></tr></thead><tbody>",
-            count, n(&crawl["coverage"], "measured"))?;
+        write!(
+            out,
+            "<section><details><summary>Crawl Explorer · {} URLs</summary><p>{} pages checked</p><div class=\"crawl-table\" tabindex=\"0\" role=\"region\" aria-label=\"Crawl URLs\"><table><thead><tr><th>URL</th><th>HTTP</th><th>Final URL</th><th>Final HTTP</th><th>Canonical</th><th>Indexability</th><th>Discovery</th><th>Depth</th><th>Inlinks</th><th>Orphan candidate</th></tr></thead><tbody>",
+            count,
+            n(&crawl["coverage"], "measured")
+        )?;
         let mut write_page = |page: &Value| -> Result<()> {
             out.write_all(b"<tr>")?;
             for key in [
@@ -317,7 +321,15 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
                 xml(s(row, "ruleName")),
                 xml(&summary::brief_head(row))
             )?;
-            source.write_brief(s(row, "ruleId"), url, out)?;
+            let related = array(row, "affectedRuleIds");
+            if related.len() > 1 {
+                for id in related.iter().filter_map(Value::as_str) {
+                    write!(out, "\n{}", xml(id))?;
+                    source.write_brief(id, url, out)?;
+                }
+            } else {
+                source.write_brief(s(row, "ruleId"), url, out)?;
+            }
             out.write_all(b"</pre></details>")?;
         }
         out.write_all(b"</details></section>")?;
@@ -386,9 +398,7 @@ fn write_row(
     technical: Option<&mut super::Deferred>,
 ) -> Result<()> {
     let id = s(row, "ruleId");
-    let name = row["ruleName"]
-        .as_str()
-        .unwrap_or_else(|| rule_metadata(id, "name"));
+    let name = row["ruleName"].as_str().unwrap_or_else(|| rule_name(id));
     let name = if name.is_empty() { id } else { name };
     let (class, label) = match s(row, "status") {
         _ if row["scoringRole"] == "not-applicable" => ("unmeasured", "Outside scoring scope"),
@@ -404,7 +414,8 @@ fn write_row(
         "pass" => ("pass", "Passed"),
         _ => ("unmeasured", "Not measured"),
     };
-    write!(out,
+    write!(
+        out,
         "<li data-rule-id=\"{}\" data-page-url=\"{}\"><details><summary><strong class=\"tag {class}\">{label}</strong> {}</summary><p>",
         xml(id),
         xml(s(&row["details"], "pageUrl")),
@@ -417,10 +428,10 @@ fn write_row(
         out.write_all(xml(s(row, "message")).as_bytes())?;
     }
     out.write_all(b"</p>")?;
-    if matches!(s(row, "scoringRole"), "measured" | "diagnostic") {
-        if let Some(role) = role_label(row) {
-            write!(out, "<p>{role}</p>")?;
-        }
+    if matches!(s(row, "scoringRole"), "measured" | "diagnostic")
+        && let Some(role) = role_label(row)
+    {
+        write!(out, "<p>{role}</p>")?;
     }
     if let Some(reason) = row["reason"].as_str() {
         write!(out, "<p>{}</p>", xml(reason))?;

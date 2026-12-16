@@ -1,9 +1,9 @@
 //! Ordered page lists for CI gates and custom extraction fields.
-use anyhow::{anyhow, Result};
-use rusqlite::{params, Connection};
+use anyhow::{Result, anyhow};
+use rusqlite::{Connection, params};
 use serde::{
-    ser::{Error as _, SerializeMap, SerializeSeq},
     Serialize, Serializer,
+    ser::{Error as _, SerializeMap, SerializeSeq},
 };
 use serde_json::Value;
 use std::{collections::HashMap, sync::Mutex};

@@ -1,9 +1,13 @@
 //! Audit settings, validation and configuration loading.
-use crate::{context::Context, engine::rule_definitions, rules::compiled_regex};
-use anyhow::{bail, Result};
+use crate::{
+    context::Context,
+    engine::{rule_definition, rule_definitions},
+    rules::compiled_regex,
+};
+use anyhow::{Result, bail};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
     fs,
@@ -11,7 +15,7 @@ use std::{
 };
 pub const PRESETS: &[&str] = &["default", "blog", "ecommerce", "ci"];
 pub const CONFIG_FILE: &str = "sonjoo.toml";
-pub const RULE_FILTER_NOTICE:&str="a rule filter is in force, so this score is not comparable to an unfiltered audit. `compare` reports the difference rather than calling it a regression.";
+pub const RULE_FILTER_NOTICE: &str = "a rule filter is in force, so this score is not comparable to an unfiltered audit. `compare` reports the difference rather than calling it a regression.";
 pub const INIT_EXAMPLES: &str = "# Limit crawling to a section:\n# [crawler]\n# include = [\"/docs/*\"]\n#\n# Require individual checks in CI:\n# [rules.override]\n# core-title-present = { fail_ci = true }";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -361,24 +365,23 @@ pub(crate) fn audit_page_budget(config: &Value) -> Result<usize> {
     let Some(value) = get_value(config, "crawler.max_pages") else {
         return Ok(DEFAULT_AUDIT_MAX_PAGES);
     };
-    let invalid_range =
-        || anyhow::anyhow!("crawler.max_pages must be at least 1 and fit in a page count");
-    if let Some(number) = value.as_u64() {
-        return usize::try_from(number)
-            .ok()
-            .filter(|&number| number != 0)
-            .ok_or_else(invalid_range);
-    }
-    let number = value
-        .as_f64()
-        .ok_or_else(|| anyhow::anyhow!("crawler.max_pages must be a number"))?;
-    // Fractional capacities have historically rounded up. Check against the
-    // exclusive integer boundary before converting to avoid a saturating cast.
-    let rounded = number.ceil();
-    if number < 1. || rounded >= 2_f64.powi(usize::BITS as i32) {
-        return Err(invalid_range());
-    }
-    Ok(rounded as usize)
+    page_budget(value)
+}
+
+/// JSON numbers can arrive as integers or integral floats. Never round a request.
+pub(crate) fn page_budget(value: &Value) -> Result<usize> {
+    let count = if let Some(n) = value.as_u64() {
+        usize::try_from(n).ok()
+    } else {
+        let n = value
+            .as_f64()
+            .ok_or_else(|| anyhow::anyhow!("crawler.max_pages must be a number"))?;
+        anyhow::ensure!(n.fract() == 0., "crawler.max_pages must be an integer");
+        (n >= 1. && n < 2_f64.powi(usize::BITS as i32)).then_some(n as usize)
+    };
+    count.filter(|&n| n > 0).ok_or_else(|| {
+        anyhow::anyhow!("crawler.max_pages must be at least 1 and fit in a page count")
+    })
 }
 
 pub(crate) fn crawl_memory_budget(config: &Value) -> Result<u64> {
@@ -460,14 +463,14 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
                         format!("{path} must be between {min} and {max}"),
                         Some(value.clone()),
                     ));
-                } else if let Some(above) = warn_above {
-                    if number > above {
-                        warnings.push(issue(
-                            path,
-                            format!("{path} is high (>{above}), may cause performance issues"),
-                            Some(value.clone()),
-                        ));
-                    }
+                } else if let Some(above) = warn_above
+                    && number > above
+                {
+                    warnings.push(issue(
+                        path,
+                        format!("{path} is high (>{above}), may cause performance issues"),
+                        Some(value.clone()),
+                    ));
                 }
             } else {
                 errors.push(issue(
@@ -555,14 +558,14 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
             ));
         }
     }
-    if let Some(value) = config.get("rule_options") {
-        if !value.is_object() {
-            errors.push(issue(
-                "rule_options",
-                "rule_options must be an object",
-                Some(value.clone()),
-            ));
-        }
+    if let Some(value) = config.get("rule_options")
+        && !value.is_object()
+    {
+        errors.push(issue(
+            "rule_options",
+            "rule_options must be an object",
+            Some(value.clone()),
+        ));
     }
     if selects_rule_subset(&config["rules"]) {
         warnings.push(issue(
@@ -571,13 +574,17 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
             config.get("rules").cloned(),
         ));
     }
-    let registry = rule_definitions();
-    let ids: Vec<_> = registry.iter().map(|rule| rule.id.to_owned()).collect();
+    let ids = std::cell::LazyCell::new(|| {
+        rule_definitions()
+            .iter()
+            .map(|rule| rule.id.to_owned())
+            .collect::<Vec<_>>()
+    });
     if let Some(value) = get_value(config, "rules.override") {
         if let Some(overrides) = value.as_object() {
             for (id, entry) in overrides {
                 let path = format!("rules.override.\"{id}\"");
-                if !ids.contains(id) {
+                if rule_definition(id).is_none() {
                     errors.push(issue(
                         path,
                         format!(
@@ -658,9 +665,11 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
     if let Some(options) = config["rule_options"].as_object() {
         for (id, entry) in options {
             let path = format!("rule_options.\"{id}\"");
-            let Some(rule) = registry.iter().find(|rule| rule.id == id) else {
+            let Some(rule) = rule_definition(id) else {
                 let message = if id == "meta-tags/description-length" {
-                    format!("\"{id}\" is now \"core-description-length\"; this entry is ignored until it uses the new id.")
+                    format!(
+                        "\"{id}\" is now \"core-description-length\"; this entry is ignored until it uses the new id."
+                    )
                 } else {
                     format!(
                         "unknown rule id \"{id}\"; this entry is ignored.{}",
@@ -734,15 +743,15 @@ pub fn check_rule_option_value(spec: &Value, value: &Value) -> Option<String> {
             let Some(number) = value.as_f64().filter(|number| number.is_finite()) else {
                 return Some("must be a number".into());
             };
-            if let Some(min) = spec["min"].as_f64() {
-                if number < min {
-                    return Some(format!("must be at least {min}"));
-                }
+            if let Some(min) = spec["min"].as_f64()
+                && number < min
+            {
+                return Some(format!("must be at least {min}"));
             }
-            if let Some(max) = spec["max"].as_f64() {
-                if number > max {
-                    return Some(format!("must be at most {max}"));
-                }
+            if let Some(max) = spec["max"].as_f64()
+                && number > max
+            {
+                return Some(format!("must be at most {max}"));
             }
             None
         }
@@ -831,7 +840,7 @@ pub fn check_run_config(config: &Value, categories: &[String]) -> ValidationResu
     let enable = strings(&config["rules"]["enable"]);
     let disable = strings(&config["rules"]["disable"]);
     for id in gated_rule_ids(&config["rules"]["override"]) {
-        let Some(rule) = rule_definitions().iter().find(|rule| rule.id == id) else {
+        let Some(rule) = rule_definition(&id) else {
             continue;
         };
         if !is_rule_enabled(&id, &enable, &disable) {
@@ -885,7 +894,7 @@ pub fn read_rule_options(context: &Context, id: &str) -> Value {
     effective_rule_options(&context.rule_options, id)
 }
 pub fn effective_rule_options(options: &Value, id: &str) -> Value {
-    let Some(rule) = rule_definitions().iter().find(|rule| rule.id == id) else {
+    let Some(rule) = rule_definition(id) else {
         return json!({});
     };
     let mut result = json!({});
@@ -1006,7 +1015,8 @@ pub fn page_eligibility(context: &Context, page: &Value, rule_id: &str) -> Optio
             })
             .or_else(|| {
                 let expression = compiled_regex(r#"(?i)<([^>]*)>\s*;\s*rel\s*=\s*"?([^";]+)"?"#);
-                let found = expression
+
+                expression
                     .captures_iter(document.header("link").unwrap_or(""))
                     .find(|captures| {
                         captures[2]
@@ -1015,13 +1025,12 @@ pub fn page_eligibility(context: &Context, page: &Value, rule_id: &str) -> Optio
                             .any(|rel| rel == "canonical")
                     })
                     .and_then(|captures| document.resolve(&captures[1]))
-                    .map(|url| url.to_string());
-                found
+                    .map(|url| url.to_string())
             });
-        if let Some(canonical) = canonical {
-            if context.normalize_site_url(&canonical) != context.normalize_site_url(url) {
-                return Some(format!("canonicalised to {canonical}"));
-            }
+        if let Some(canonical) = canonical
+            && context.normalize_site_url(&canonical) != context.normalize_site_url(url)
+        {
+            return Some(format!("canonicalised to {canonical}"));
         }
     }
     if options["include_paginated"] != true
@@ -1221,13 +1230,14 @@ fn finish_result_gate(
         min_coverage.unwrap_or_else(|| config["ci"]["min_coverage"].as_f64().unwrap_or(0.));
     let mut coverage_gate = None;
     let attempted = result["coverage"]["attempted"].as_u64().unwrap_or(0);
-    if min_coverage > 0. && attempted > 0 {
-        if let Some(measured) = result["coverage"]["measured"].as_u64() {
-            let percent = (measured as f64 / attempted as f64 * 100.).floor();
-            coverage_gate = Some(
-                json!({"minCoverage":js_number(min_coverage),"measured":measured,"attempted":attempted,"percent":js_number(percent),"passed":percent>=min_coverage}),
-            );
-        }
+    if min_coverage > 0.
+        && attempted > 0
+        && let Some(measured) = result["coverage"]["measured"].as_u64()
+    {
+        let percent = (measured as f64 / attempted as f64 * 100.).floor();
+        coverage_gate = Some(
+            json!({"minCoverage":js_number(min_coverage),"measured":measured,"attempted":attempted,"percent":js_number(percent),"passed":percent>=min_coverage}),
+        );
     }
     let failed_custom:Vec<_>=result["extras"]["custom"]["searches"].as_array().into_iter().flatten().filter(|search|crate::custom::js_truthy(&search["failCi"])&&(search["failing"].as_u64().unwrap_or(0)>0||search["checked"].as_u64().unwrap_or(0)==0||search["stopped"].as_u64().unwrap_or(0)>0)).map(|search|json!({"name":search["name"],"failing":search["failing"],"checked":search["checked"],"stopped":search["stopped"]})).collect();
     let exit = usize::from(
@@ -1434,7 +1444,7 @@ mod tests {
 
     #[test]
     fn score_gate_requires_measurement_when_scoring_rules_are_selected() {
-        use crate::engine::{analyze_contexts_configured, AuditOptions, Collected};
+        use crate::engine::{AuditOptions, Collected, analyze_contexts_configured};
 
         let run = |rules: &[&str], categories: &[&str]| {
             let mut config = default_config();
@@ -1484,10 +1494,12 @@ mod tests {
                 assert_eq!(gate["failUnder"], effective_threshold);
                 assert_eq!(gate["scoreGateApplied"], false);
                 assert!(gate["score"].is_null());
-                assert!(gate["reason"]
-                    .as_str()
-                    .unwrap()
-                    .contains("no selected scoring rule was measured"));
+                assert!(
+                    gate["reason"]
+                        .as_str()
+                        .unwrap()
+                        .contains("no selected scoring rule was measured")
+                );
             }
             config["ci"]["fail_under"] = json!(85);
             assert_eq!(result_gate(&report, &config, None, None)["exitCode"], 1);
@@ -1515,9 +1527,11 @@ mod tests {
         assert!(gate["score"].is_null());
         assert_eq!(gate["scoreGateApplied"], false);
         assert_eq!(gate["exitCode"], 1);
-        assert!(gate["reason"]
-            .as_str()
-            .unwrap()
-            .contains("incomplete evidence leaves the score provisional"));
+        assert!(
+            gate["reason"]
+                .as_str()
+                .unwrap()
+                .contains("incomplete evidence leaves the score provisional")
+        );
     }
 }

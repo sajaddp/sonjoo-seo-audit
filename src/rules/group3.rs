@@ -1,10 +1,10 @@
 //! Native ports of the upstream image, link, performance and security rules.
 use super::graph_store::GraphStore;
-use crate::context::{anchor_text, has_link_rel, image_source, Context};
-use crate::rules::{compiled_regex, fail, not_measured, pass, warn};
-use rusqlite::{params, OptionalExtension};
+use crate::context::{Context, anchor_text, has_link_rel, image_source};
+use crate::rules::{compiled_regex, fail, not_measured, pass, text, warn};
+use rusqlite::{OptionalExtension, params};
 use scraper::{ElementRef, Selector};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use unicode_segmentation::UnicodeSegmentation;
@@ -23,9 +23,6 @@ fn select<'a>(e: ElementRef<'a>, s: &str) -> Vec<ElementRef<'a>> {
     Selector::parse(s)
         .map(|s| e.select(&s).collect())
         .unwrap_or_default()
-}
-fn text(e: ElementRef<'_>) -> String {
-    e.text().collect::<String>().trim().to_string()
 }
 fn has_inline_code_marker(code: &str, marker: &str) -> bool {
     let pattern = format!(
@@ -90,13 +87,17 @@ pub fn run(c: &Context) -> Vec<Value> {
 }
 /// Execute only requested categories, so unrelated categories make no network probes.
 pub fn run_filtered(c: &Context, categories: &[String]) -> Vec<Value> {
+    run_for_site(c, categories, false)
+}
+
+pub(crate) fn run_for_site(c: &Context, categories: &[String], staging: bool) -> Vec<Value> {
     let enabled = |id: &str| categories.is_empty() || categories.iter().any(|v| v == id);
     let mut r = Vec::new();
     if enabled("images") {
         r.extend(images(c));
     }
     if enabled("links") {
-        r.extend(links(c));
+        r.extend(links(c, staging));
     }
     if enabled("perf") {
         r.extend(perf(c));
@@ -123,10 +124,12 @@ fn normalize_numbers(value: &mut Value) {
             }
         }
         Value::Number(n) if n.is_f64() => {
-            if let Some(x) = n.as_f64() {
-                if x.fract() == 0.0 && x >= i64::MIN as f64 && x < i64::MAX as f64 {
-                    *value = json!(x as i64);
-                }
+            if let Some(x) = n.as_f64()
+                && x.fract() == 0.0
+                && x >= i64::MIN as f64
+                && x < i64::MAX as f64
+            {
+                *value = json!(x as i64);
             }
         }
         _ => {}
@@ -287,17 +290,33 @@ fn images(c: &Context) -> Vec<Value> {
             let mut broken = Vec::new();
             let mut unchecked = Vec::new();
             let mut checked = 0;
+            let mut verified = Vec::new();
             for image in imgs.iter().take(20) {
                 match c.fetch_status(&image.src) {
                     Ok(response) if matches!(response.status, 404 | 410) => {
                         checked += 1;
                         broken.push(json!({"src":image.src,"status":response.status}));
                     }
-                    Ok(response) if (200..300).contains(&response.status) => checked += 1,
+                    Ok(response) if (200..300).contains(&response.status) => {
+                        checked += 1;
+                        if response.status == 200
+                            && response.url.origin() == c.url.origin()
+                            && response
+                                .headers
+                                .get("content-type")
+                                .is_some_and(|t| t.to_ascii_lowercase().starts_with("image/"))
+                            && response.url.as_str().len() < 2048
+                        {
+                            verified.push(response.url.to_string());
+                        }
+                    }
                     Ok(_) | Err(_) => unchecked.push(&image.src),
                 }
             }
             let mut details = json!({"checkedCount":checked,"totalImages":total});
+            if !verified.is_empty() {
+                details["verifiedImages"] = json!(verified);
+            }
             if total > 20 {
                 details["note"] = json!("Only the first 20 images were sampled");
             }
@@ -776,15 +795,14 @@ fn security(c: &Context) -> Vec<Value> {
             .unwrap_or_default();
         source = "meta";
     }
-    if source == "header" {
-        if let Some(value) = policy
+    if source == "header"
+        && let Some(value) = policy
             .split(',')
             .map(str::trim)
             .rev()
             .find(|value| valid.iter().any(|token| value.eq_ignore_ascii_case(token)))
-        {
-            policy = value.to_owned();
-        }
+    {
+        policy = value.to_owned();
     }
     let norm = policy.to_lowercase();
     r.push(if policy.is_empty(){warn("security-referrer-policy","Referrer-Policy is not set. Consider adding to control referrer information.",json!({"url":url}))}else if !valid.contains(&norm.trim()){warn("security-referrer-policy",format!("Invalid Referrer-Policy value: \"{policy}\""),json!({"url":url,"policy":policy,"source":source,"validPolicies":valid}))}else if norm.trim()=="unsafe-url"{warn("security-referrer-policy","Referrer-Policy \"unsafe-url\" leaks full URL to all origins. Consider a stricter policy.",json!({"url":url,"policy":policy,"source":source,"recommendation":"strict-origin-when-cross-origin"}))}else{let recommended=["no-referrer","strict-origin","strict-origin-when-cross-origin","same-origin"].contains(&norm.trim());pass("security-referrer-policy",format!("Referrer-Policy is set to \"{policy}\"{}",if recommended{" (recommended)"}else{""}),json!({"url":url,"policy":policy,"source":source,"isRecommended":recommended}))});
@@ -931,13 +949,12 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
             {
                 continue;
             }
-            if let Some(u) = c.resolve(raw) {
-                if ["http", "https"].contains(&u.scheme())
-                    && u.origin() != c.url.origin()
-                    && assets.len() < 8
-                {
-                    assets.push(json!({"url":u.as_str(),"kind":kind}));
-                }
+            if let Some(u) = c.resolve(raw)
+                && ["http", "https"].contains(&u.scheme())
+                && u.origin() != c.url.origin()
+                && assets.len() < 8
+            {
+                assets.push(json!({"url":u.as_str(),"kind":kind}));
             }
         }
     }
@@ -1001,21 +1018,19 @@ if !ds.contains_key("base-uri"){adv.push("no base-uri directive (a <base> inject
             .attr("href")
             .or_else(|| e.value().attr("action"))
             .unwrap_or("");
-        if let Some(u) = c.resolve(href) {
-            if let Some(host) = u.host_str() {
-                if u.origin() != document_url.origin()
-                    && !brand
-                        .iter()
-                        .any(|h| host == *h || host.ends_with(&format!(".{h}")))
-                    && found.len() < 5
-                {
-                    let mut observation = json!({"text":cut(&t,80),"host":host});
-                    if u.host_str() == document_url.host_str() {
-                        observation["destinationOrigin"] = json!(u.origin().ascii_serialization());
-                    }
-                    found.push(observation);
-                }
+        if let Some(u) = c.resolve(href)
+            && let Some(host) = u.host_str()
+            && u.origin() != document_url.origin()
+            && !brand
+                .iter()
+                .any(|h| host == *h || host.ends_with(&format!(".{h}")))
+            && found.len() < 5
+        {
+            let mut observation = json!({"text":cut(&t,80),"host":host});
+            if u.host_str() == document_url.host_str() {
+                observation["destinationOrigin"] = json!(u.origin().ascii_serialization());
             }
+            found.push(observation);
         }
     }
     r.push(if found.is_empty(){pass("security-brand-impersonation","Brand sign-in links point at the brand or this host",json!({"found":[]}))}else{let destination=if found.iter().any(|row| row.get("destinationOrigin").is_some()){"origin"}else{"host"};warn("security-brand-impersonation",format!("{} brand sign-in control(s) point at an unexpected {destination}",found.len()),json!({"found":found,"recommendation":"Point \"Sign in with …\" controls at the brand host, or at a URL on your own host that starts the real flow."}))});
@@ -1055,7 +1070,7 @@ fn security_tls(c: &Context) -> Vec<Value> {
             if let Some(expiry) = peer.not_after {
                 let now = c
                     .now
-                    .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
+                    .unwrap_or_else(|| jiff::Timestamp::now().as_millisecond());
                 let remaining = expiry.saturating_sub(now);
                 const DAY_MS: i64 = 86_400_000;
                 let evidence = json!({"isHttps": true, "expiresAtMs": expiry, "remainingMs": remaining, "warningDays": 30, "source": "verified-tls-handshake"});
@@ -1151,6 +1166,64 @@ fn security_tls(c: &Context) -> Vec<Value> {
     });
     r
 }
+// RFC 6265 §5.1.1 uses unordered date tokens and UTC, not an email date.
+// Civil arithmetic also covers 31 Dec 9999, beyond Jiff's Timestamp range.
+fn cookie_expiry_ms(raw: &str) -> Option<i64> {
+    use jiff::civil::{DateTime, date};
+
+    fn digits(token: &str) -> &str {
+        &token[..token.bytes().take_while(u8::is_ascii_digit).count()]
+    }
+
+    fn clock(token: &str) -> Option<(i8, i8, i8)> {
+        let (h, rest) = token.split_once(':')?;
+        let (m, rest) = rest.split_once(':')?;
+        let s = digits(rest);
+        if [h, m, s].iter().any(|field| field.len() > 2) {
+            return None;
+        }
+        Some((h.parse().ok()?, m.parse().ok()?, s.parse().ok()?))
+    }
+
+    let (mut time, mut day, mut month, mut year) = (None, None, None, None);
+    for token in raw.split(|c| matches!(c, '\t' | ' '..='/' | ';'..='@' | '['..='`' | '{'..='~')) {
+        if time.is_none()
+            && let Some(hms) = clock(token)
+        {
+            time = Some(hms);
+            continue;
+        }
+        let number = digits(token);
+        if day.is_none() && (1..=2).contains(&number.len()) {
+            day = Some(number.parse().ok()?);
+            continue;
+        }
+        if month.is_none()
+            && let Some(index) = [
+                "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+            ]
+            .iter()
+            .position(|name| token.get(..3).is_some_and(|s| s.eq_ignore_ascii_case(name)))
+        {
+            month = Some(index as i8 + 1);
+            continue;
+        }
+        if year.is_none() && (2..=4).contains(&number.len()) {
+            year = Some(number.parse::<i16>().ok()?);
+        }
+    }
+    let year = match year? {
+        y @ 0..=69 => 2000 + y,
+        y @ 70..=99 => 1900 + y,
+        100..=1600 => return None,
+        y => y,
+    };
+    let (h, m, s) = time?;
+    let expires = DateTime::new(year, month?, day?, h, m, s, 0).ok()?;
+    let epoch = date(1970, 1, 1).at(0, 0, 0, 0);
+    i64::try_from(expires.duration_since(epoch).as_millis()).ok()
+}
+
 fn security_cookies(c: &Context) -> Vec<Value> {
     let Some(cookies) = c.cookies.as_ref() else {
         return ["security-cookie-flags","security-cookie-lifetime"].into_iter().map(|id|not_measured(id,"Response cookies not available - Set-Cookie headers are only captured on a live fetch",Value::Null,"could-not-verify")).collect();
@@ -1202,10 +1275,20 @@ fn security_cookies(c: &Context) -> Vec<Value> {
     let mut d = json!({"cookieCount":cookies.len(),"sessionCookieCount":sessions.len(),"cookieNames":cookies.iter().map(|v|&v["name"]).collect::<Vec<_>>(),"missingSecure":names(&missing_secure),"missingHttpOnly":names(&missing_http),"missingSameSite":names(&missing_same),"invalidSameSiteNone":names(&invalid)});
     d["sessionCookieIdentification"] = json!("name-heuristic");
     if !missing_http.is_empty() {
-        d["httpOnlyNote"] = json!("Cookie names cannot establish authentication purpose. Check whether each cookie carries a session identifier or supports a client-readable token.");
+        d["httpOnlyNote"] = json!(
+            "Cookie names cannot establish authentication purpose. Check whether each cookie carries a session identifier or supports a client-readable token."
+        );
     }
     let flags = if !invalid.is_empty() {
-        fail("security-cookie-flags",format!("{} cookie(s) use SameSite=None without Secure and will be rejected by browsers: {}",invalid.len(),names(&invalid).join(", ")),d)
+        fail(
+            "security-cookie-flags",
+            format!(
+                "{} cookie(s) use SameSite=None without Secure and will be rejected by browsers: {}",
+                invalid.len(),
+                names(&invalid).join(", ")
+            ),
+            d,
+        )
     } else if !missing_secure.is_empty() {
         warn(
             "security-cookie-flags",
@@ -1217,7 +1300,9 @@ fn security_cookies(c: &Context) -> Vec<Value> {
             d,
         )
     } else if !missing_same.is_empty() {
-        d["note"]=json!("Browsers default these to Lax, but setting it explicitly documents the intent and avoids relying on a default that has changed before.");
+        d["note"] = json!(
+            "Browsers default these to Lax, but setting it explicitly documents the intent and avoids relying on a default that has changed before."
+        );
         warn(
             "security-cookie-flags",
             format!(
@@ -1246,28 +1331,39 @@ fn security_cookies(c: &Context) -> Vec<Value> {
     };
     let mut session_count = 0;
     let mut excessive = vec![];
+    let mut invalid = vec![];
+    let now = c
+        .now
+        .unwrap_or_else(|| jiff::Timestamp::now().as_millisecond());
     for v in cookies {
-        let days = v["maxAge"].as_f64().map(|n| n / 86400.).or_else(|| {
-            v["expires"]
-                .as_str()
-                .and_then(|s| chrono::DateTime::parse_from_rfc2822(s).ok())
-                .map(|d| {
-                    let now = c
-                        .now
-                        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis());
-                    d.timestamp_millis().saturating_sub(now) as f64 / 86400000.
-                })
-        });
-        if let Some(days) = days {
-            if days > 400. {
-                excessive.push(json!({"name":v["name"],"days":days.round()}));
-            }
+        let days = if let Some(seconds) = v["maxAge"].as_f64() {
+            seconds / 86400.
+        } else if let Some(raw) = v["expires"].as_str() {
+            let Some(expiry) = cookie_expiry_ms(raw) else {
+                invalid.push(&v["name"]);
+                continue;
+            };
+            expiry.saturating_sub(now) as f64 / 86400000.
         } else {
             session_count += 1;
+            continue;
+        };
+        if days > 400. {
+            excessive.push(json!({"name":v["name"],"days":days.round()}));
         }
     }
     let mut d = json!({"cookieCount":cookies.len(),"sessionCookieCount":session_count,"excessiveLifetime":excessive,"capDays":400});
-    let lifetime = if excessive.is_empty() {
+    if !invalid.is_empty() {
+        d["invalidExpires"] = json!(invalid);
+    }
+    let lifetime = if excessive.is_empty() && !invalid.is_empty() {
+        not_measured(
+            "security-cookie-lifetime",
+            "Could not verify cookie lifetime from Expires",
+            d,
+            "could-not-verify",
+        )
+    } else if excessive.is_empty() {
         pass(
             "security-cookie-lifetime",
             format!("All {} cookie(s) use a reasonable lifetime", cookies.len()),
@@ -1278,8 +1374,19 @@ fn security_cookies(c: &Context) -> Vec<Value> {
             .iter()
             .max_by(|a, b| a["days"].as_f64().partial_cmp(&b["days"].as_f64()).unwrap())
             .unwrap();
-        d["note"]=json!("Chrome trims stored lifetimes to 400 days, so the excess has no effect while still signalling long-term tracking intent to auditors.");
-        warn("security-cookie-lifetime",format!("{} cookie(s) set a lifetime beyond the 400-day browser cap (longest: {} at {} days)",excessive.len(),worst["name"].as_str().unwrap_or(""),worst["days"].as_f64().unwrap_or(0.)),d)
+        d["note"] = json!(
+            "Chrome trims stored lifetimes to 400 days, so the excess has no effect while still signalling long-term tracking intent to auditors."
+        );
+        warn(
+            "security-cookie-lifetime",
+            format!(
+                "{} cookie(s) set a lifetime beyond the 400-day browser cap (longest: {} at {} days)",
+                excessive.len(),
+                worst["name"].as_str().unwrap_or(""),
+                worst["days"].as_f64().unwrap_or(0.)
+            ),
+            d,
+        )
     };
     vec![flags, lifetime]
 }
@@ -1443,7 +1550,7 @@ pub(crate) fn is_broken_internal_status(status: u16) -> bool {
     matches!(status, 404 | 410) || status >= 500 && status != 503
 }
 
-fn links(c: &Context) -> Vec<Value> {
+fn links(c: &Context, staging: bool) -> Vec<Value> {
     let mut r = vec![];
     let ls = &c.links;
     let total = ls.len();
@@ -1600,7 +1707,39 @@ fn links(c: &Context) -> Vec<Value> {
             .unwrap_or_else(|| "unknown".into())
     }));
     let mut d = json!({"externalLinkCount":external.len(),"uniqueDomains":domains.len(),"topDomains":domains.iter().take(10).collect::<Vec<_>>()});
-    r.push(if external.len() > 100 {
+    let development = |u: &Url| {
+        u.host_str().and_then(|host| {
+            if host == "localhost" || host.ends_with(".localhost") {
+                return Some("localhost".to_owned());
+            }
+            host.trim_end_matches('.')
+                .rsplit_once('.')?
+                .0
+                .split('.')
+                .find(|label| {
+                    matches!(
+                        *label,
+                        "staging" | "stage" | "dev" | "development" | "preprod" | "qa"
+                    )
+                })
+                .map(str::to_owned)
+        })
+    };
+    if !staging
+        && c.rule_enabled("links-external-count")
+        && development(&c.document_url()).is_none()
+    {
+        let suspects:Vec<_>=ls.iter().filter_map(|link|{
+            let url=crate::context::validate_url(&link.href).ok()?;
+            let label=development(&url)?;
+            Some(json!({"source":c.document_url(),"target":url,"hostLabel":label,"anchor":link.text,"confidence":"possible"}))
+        }).take(10).collect();
+        if !suspects.is_empty() {
+            d["possibleStagingLinks"] = json!(suspects);
+        }
+    }
+    let has_staging = d.get("possibleStagingLinks").is_some();
+    let mut count = if external.len() > 100 {
         d["threshold"] = json!(100);
         d["recommendation"] =
             json!("Reduce external links to essential, high-quality resources only");
@@ -1610,6 +1749,12 @@ fn links(c: &Context) -> Vec<Value> {
                 "Page has {} external links (exceeds 100 threshold)",
                 external.len()
             ),
+            d,
+        )
+    } else if has_staging {
+        warn(
+            "links-external-count",
+            "Possible development or staging links. Verify the intended destination before publishing.",
             d,
         )
     } else {
@@ -1622,7 +1767,11 @@ fn links(c: &Context) -> Vec<Value> {
             ),
             d,
         )
-    });
+    };
+    if has_staging {
+        count["advisory"] = json!(true);
+    }
+    r.push(count);
     let mut invalid = vec![];
     let mut special = vec![];
     let phone_separators = compiled_regex(r"[\s\-()+.]");
@@ -1898,13 +2047,12 @@ fn links(c: &Context) -> Vec<Value> {
         {
             continue;
         }
-        if let Some(u) = c.resolve(href.trim()) {
-            if ["http", "https"].contains(&u.scheme())
-                && u.host_str() == c.url.host_str()
-                && found.len() < 8
-            {
-                found.push(json!({"href":href,"text":cut(&text(e).split_whitespace().collect::<Vec<_>>().join(" "),80)}));
-            }
+        if let Some(u) = c.resolve(href.trim())
+            && ["http", "https"].contains(&u.scheme())
+            && u.host_str() == c.url.host_str()
+            && found.len() < 8
+        {
+            found.push(json!({"href":href,"text":cut(&text(e).split_whitespace().collect::<Vec<_>>().join(" "),80)}));
         }
     }
     r.push(if found.is_empty(){pass("links-nofollow-internal","No internal links carry rel=nofollow",json!({"links":[]}))}else{warn("links-nofollow-internal",format!("{} internal link(s) carry rel=nofollow",found.len()),json!({"links":found,"recommendation":"Remove nofollow from links to your own pages. Keep it for untrusted, sponsored, or user-generated external links."}))});
@@ -1922,6 +2070,7 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
     for u in targets.iter().take(20) {
         let mut current = u.clone();
         let mut chain = vec![u.clone()];
+        let mut hops = Vec::new();
         let mut count = 0;
         let mut reached_destination = false;
         for _ in 0..5 {
@@ -1932,6 +2081,7 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
                     break;
                 }
             };
+            hops.push(json!({"url":current,"statusCode":p.status,"location":p.header("location")}));
             if !(300..400).contains(&p.status) {
                 reached_destination = true;
                 break;
@@ -1950,7 +2100,7 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
             count += 1;
         }
         if count > 0 {
-            let mut details = json!({"url":u,"redirectCount":count,"chain":chain});
+            let mut details = json!({"url":u,"redirectCount":count,"chain":chain,"hops":hops});
             if reached_destination {
                 details["finalUrl"] = json!(current);
             } else {
@@ -1967,11 +2117,6 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
     let short: Vec<_> = redirects
         .iter()
         .filter(|v| v["redirectCount"].as_u64().unwrap_or(0) < 3)
-        .map(|v| {
-            let mut v = v.clone();
-            v.as_object_mut().unwrap().remove("chain");
-            v
-        })
         .collect();
     let checked = targets.len().min(20) - unchecked_redirects.len();
     let mut details = json!({"totalChecked":checked,"totalInternalLinks":targets.len()});
@@ -2010,6 +2155,7 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
     } else {
         details["longChainCount"] = json!(long.len());
         details["shortChainCount"] = json!(short.len());
+        details["redirectingLinks"] = json!(short.iter().take(10).collect::<Vec<_>>());
         details["longChains"] = json!(long.iter().take(5).collect::<Vec<_>>());
         fail(
             id,
@@ -2021,6 +2167,7 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
 
 pub(crate) struct InboundGraph {
     entry: String,
+    sitemap_only: bool,
     pub(super) db: GraphStore,
 }
 
@@ -2219,7 +2366,11 @@ impl InboundGraph {
             }
             Ok(())
         });
-        Self { entry, db }
+        Self {
+            entry,
+            sitemap_only: first["sitemapOnly"] == true,
+            db,
+        }
     }
 
     fn stats(&self, url: &str) -> InboundStats {
@@ -2299,10 +2450,14 @@ fn link_depth_finding(graph: &InboundGraph, url: &str, page_count: usize) -> Val
             details,
         ),
         _ => {
-            details["impact"] = json!("The observed link path requires more steps from the entry page. A relevant link from a closer page can make this URL easier to reach.");
+            details["impact"] = json!(
+                "The observed link path requires more steps from the entry page. A relevant link from a closer page can make this URL easier to reach."
+            );
             fail(
                 rule,
-                format!("Page is {depth} clicks from the entry point, well beyond the 3-click guideline"),
+                format!(
+                    "Page is {depth} clicks from the entry point, well beyond the 3-click guideline"
+                ),
                 details,
             )
         }
@@ -2334,6 +2489,8 @@ fn inbound(c: &Context) -> Vec<Value> {
     let mut details = json!({"inboundLinkCount":from,"outboundInternalLinkCount":outbound,"pagesCrawled":count,"linkedFrom":stats.examples});
     r.push(if let Some((message, reason)) = crate::rules::group1::orphan_url_ineligibility(c) {
         not_measured(rule, message, details, reason)
+    } else if graph.sitemap_only {
+        not_measured(rule,"Orphan status requires a linked crawl from a known entry page",details,"needs-crawl")
     } else if current == entry {
         pass(rule, "Crawl entry point - pages inside the crawl are not expected to link back to where it started", details)
     } else if count < 2 {
@@ -2425,15 +2582,15 @@ fn comma(n: usize) -> String {
 }
 fn short_selector(e: ElementRef<'_>) -> String {
     let tag = e.value().name();
-    if let Some(id) = e.value().attr("id") {
-        if !id.is_empty() {
-            return format!("{tag}#{id}");
-        }
+    if let Some(id) = e.value().attr("id")
+        && !id.is_empty()
+    {
+        return format!("{tag}#{id}");
     }
-    if let Some(class) = e.value().attr("class").and_then(|s| s.split(' ').next()) {
-        if !class.is_empty() {
-            return format!("{tag}.{class}");
-        }
+    if let Some(class) = e.value().attr("class").and_then(|s| s.split(' ').next())
+        && !class.is_empty()
+    {
+        return format!("{tag}.{class}");
     }
     tag.into()
 }
@@ -2582,7 +2739,29 @@ fn perf(c: &Context) -> Vec<Value> {
         .map(str::trim)
         .find(|s| ["gzip", "br", "deflate", "zstd"].contains(s));
     let d = json!({"contentEncoding":if encoding.is_empty(){"none"}else{&encoding},"supportedEncodings":["gzip","br","deflate","zstd"]});
-    r.push(if encoding.is_empty(){warn("perf-text-compression","No text compression detected — page may load slowly without gzip or Brotli",d)}else if let Some(m)=matched{let mut d=d;d["detectedEncoding"]=json!(m);pass("perf-text-compression",format!("Text compression enabled ({m})"),d)}else{warn("perf-text-compression",format!("Unrecognized content-encoding \"{encoding}\" — expected gzip, br, deflate, or zstd"),d)});
+    r.push(if encoding.is_empty() {
+        warn(
+            "perf-text-compression",
+            "No text compression detected — page may load slowly without gzip or Brotli",
+            d,
+        )
+    } else if let Some(m) = matched {
+        let mut d = d;
+        d["detectedEncoding"] = json!(m);
+        pass(
+            "perf-text-compression",
+            format!("Text compression enabled ({m})"),
+            d,
+        )
+    } else {
+        warn(
+            "perf-text-compression",
+            format!(
+                "Unrecognized content-encoding \"{encoding}\" — expected gzip, br, deflate, or zstd"
+            ),
+            d,
+        )
+    });
     let mut d = json!({"contentEncoding":if encoding.is_empty(){"none"}else{&encoding}});
     r.push(if encoding.is_empty() {
         warn(
@@ -2828,7 +3007,9 @@ fn vitals(c: &Context) -> Vec<Value> {
         let mut d = json!({"metric":metric,"value":value,"valueFormatted":formatted,"threshold":{"good":good,"poor":poor}});
         if key == "inp" && c.cwv.as_ref().is_some_and(|v| v["inpSynthetic"] == true) {
             d["synthetic"] = json!(true);
-            d["reason"]=json!("Measured from a crawler-generated interaction, which reflects one arbitrary element rather than real usage");
+            d["reason"] = json!(
+                "Measured from a crawler-generated interaction, which reflects one arbitrary element rather than real usage"
+            );
             r.push(not_measured(id,format!("INP is {value}ms from a synthetic interaction (indicative only - not real user data)"),d,"synthetic-only"));
             continue;
         }
@@ -2988,14 +3169,14 @@ fn preconnect(c: &Context) -> Value {
         ("iframe[src]", "src"),
     ] {
         for e in c.select(sel) {
-            if let Some(raw) = e.value().attr(attr) {
-                if let Ok(u) = Url::parse("https://example.com").unwrap().join(raw) {
-                    if u.host_str() != Some("example.com") && u.origin() != c.url.origin() {
-                        let origin = u.origin().ascii_serialization();
-                        if !third.contains(&origin) {
-                            third.push(origin);
-                        }
-                    }
+            if let Some(raw) = e.value().attr(attr)
+                && let Ok(u) = Url::parse("https://example.com").unwrap().join(raw)
+                && u.host_str() != Some("example.com")
+                && u.origin() != c.url.origin()
+            {
+                let origin = u.origin().ascii_serialization();
+                if !third.contains(&origin) {
+                    third.push(origin);
                 }
             }
         }
@@ -3216,31 +3397,31 @@ fn lcp_hints(c: &Context) -> Value {
         "main > figure:first-child img",
         "main > section:first-child img",
     ] {
-        if let Some(e) = c.select(sel).first() {
-            found = Some(candidate(*e, sel, "image"));
+        if let Some(e) = c.first(sel) {
+            found = Some(candidate(e, sel, "image"));
             break;
         }
     }
-    if found.is_none() {
-        if let Some(e) = c.select("img").first() {
-            let w = n(e.value().attr("width").map(str::to_string).as_ref());
-            let h = n(e.value().attr("height").map(str::to_string).as_ref());
-            if w > 400
-                || h > 300
-                || w == 0
-                || re(
-                    "(?i)hero|banner|featured|cover|main",
-                    e.value().attr("class").unwrap_or(""),
-                )
-            {
-                found = Some(candidate(*e, "img:first", "image"));
-            }
+    if found.is_none()
+        && let Some(e) = c.first("img")
+    {
+        let w = n(e.value().attr("width").map(str::to_string).as_ref());
+        let h = n(e.value().attr("height").map(str::to_string).as_ref());
+        if w > 400
+            || h > 300
+            || w == 0
+            || re(
+                "(?i)hero|banner|featured|cover|main",
+                e.value().attr("class").unwrap_or(""),
+            )
+        {
+            found = Some(candidate(e, "img:first", "image"));
         }
     }
-    if found.is_none() {
-        if let Some(e) = c.select("video[poster]").first() {
-            found = Some(candidate(*e, "video[poster]", "video-poster"));
-        }
+    if found.is_none()
+        && let Some(e) = c.first("video[poster]")
+    {
+        found = Some(candidate(e, "video[poster]", "video-poster"));
     }
     let details = json!({
         "source":"html-estimate","candidate":found,
@@ -3287,7 +3468,9 @@ fn evaluate_lcp_hints(candidate: &Value, details: Value) -> Value {
     )
 }
 fn unsized_reason(n: usize, noun: &str) -> String {
-    format!("{n} {noun}(s) were served without a content-length header (chunked or HTTP/2 framing), so their size could not be read")
+    format!(
+        "{n} {noun}(s) were served without a content-length header (chunked or HTTP/2 framing), so their size could not be read"
+    )
 }
 fn asset_size(a: &Value) -> Option<usize> {
     a["headers"]["content-length"]
@@ -3387,7 +3570,10 @@ fn minify(c: &Context, js: bool) -> Value {
             }
             let savings = waste - comment_whitespace + comments;
             d["estimatedSavingsBytes"] = json!(savings);
-            message=format!("Inline {label} appears unminified ({size} bytes, {}) — minification could save ~{savings} bytes",reasons.join(", "));
+            message = format!(
+                "Inline {label} appears unminified ({size} bytes, {}) — minification could save ~{savings} bytes",
+                reasons.join(", ")
+            );
         } else {
             message = format!(
                 "Inline {label} is minified ({size} bytes, {}% whitespace)",
@@ -3454,7 +3640,10 @@ fn minify(c: &Context, js: bool) -> Value {
             } else {
                 format!("; additionally, {}", unsized_reason(unknown.len(), noun))
             };
-            let m=format!("{} external {noun}(s) appear unminified (heuristic: >2048 bytes and URL lacks \".min.\" — asset bodies are not inspected): {list}{additional}",suspects.len());
+            let m = format!(
+                "{} external {noun}(s) appear unminified (heuristic: >2048 bytes and URL lacks \".min.\" — asset bodies are not inspected): {list}{additional}",
+                suspects.len()
+            );
             message = if status == "pass" {
                 m
             } else {
@@ -3512,10 +3701,11 @@ fn perf_media(c: &Context) -> Vec<Value> {
         .map(|i| i.src.clone())
         .collect();
     for e in c.select("source[type=\"image/gif\"]") {
-        if let Some(s) = e.value().attr("srcset").or_else(|| e.value().attr("src")) {
-            if !s.is_empty() && !gifs.iter().any(|g| g == s) {
-                gifs.push(s.into());
-            }
+        if let Some(s) = e.value().attr("srcset").or_else(|| e.value().attr("src"))
+            && !s.is_empty()
+            && !gifs.iter().any(|g| g == s)
+        {
+            gifs.push(s.into());
         }
     }
     let gif_pattern = compiled_regex(r#"(?i)url\s*\(\s*['"]?([^'")]+\.gif[^'")]*)"#);
@@ -3576,17 +3766,17 @@ fn perf_media(c: &Context) -> Vec<Value> {
         .join(", ");
     r.push(if duplicates.is_empty(){pass("perf-duplicate-js","No known library is loaded more than once",json!({"libraries":libraries.iter().map(|(k,_)|k).collect::<Vec<_>>()}))}else{let map=duplicates.iter().map(|(k,v)|(k.to_string(),json!(v))).collect::<serde_json::Map<_,_>>();warn("perf-duplicate-js",format!("Library loaded more than once: {summary}"),json!({"duplicates":map,"recommendation":"Keep one script URL per library, and one version of it."}))});
     let mut found = vec![];
-    if let Some(header) = c.header("sourcemap").or_else(|| c.header("x-sourcemap")) {
-        if !header.is_empty() {
-            found.push(format!("header {header}"));
-        }
+    if let Some(header) = c.header("sourcemap").or_else(|| c.header("x-sourcemap"))
+        && !header.is_empty()
+    {
+        found.push(format!("header {header}"));
     }
     let mapping = compiled_regex(r"sourceMappingURL\s*=\s*(\S+)");
     for e in c.select("script") {
-        if let Some(m) = mapping.captures(&e.text().collect::<String>()) {
-            if found.len() < 5 {
-                found.push(m[1].to_string());
-            }
+        if let Some(m) = mapping.captures(&e.text().collect::<String>())
+            && found.len() < 5
+        {
+            found.push(m[1].to_string());
         }
     }
     r.push(if found.is_empty(){pass("perf-source-maps","No source map reference in the page or response headers",json!({"found":[]}))}else{warn("perf-source-maps",format!("Source map reference exposed: {}",found.iter().take(3).cloned().collect::<Vec<_>>().join(", ")),json!({"found":found,"recommendation":"Stop publishing sourceMappingURL and the SourceMap header on production responses, or restrict the map files."}))});
@@ -3632,11 +3822,7 @@ fn asset_rules(c: &Context) -> Vec<Value> {
         .iter()
         .filter_map(|a| {
             let age = max_age(a["headers"]["cache-control"].as_str().unwrap_or(""));
-            if age < 3600 {
-                Some((a, age))
-            } else {
-                None
-            }
+            if age < 3600 { Some((a, age)) } else { None }
         })
         .collect();
     offenders.sort_by_key(|(_, age)| *age);
@@ -3915,6 +4101,50 @@ mod tests {
     }
 
     #[test]
+    fn cookie_dates_use_utc_and_the_full_cookie_year_range() {
+        assert_eq!(
+            cookie_expiry_ms("Fri, 31 Dec 9999 23:59:59 GMT"),
+            Some(253402300799000)
+        );
+        assert_eq!(cookie_expiry_ms("01-Jan-70 0:0:0 GMT"), Some(0));
+        assert_eq!(
+            cookie_expiry_ms("Jan 1 00:00:00 69"),
+            cookie_expiry_ms("01 Jan 2069 00:00:00 GMT")
+        );
+        for bad in [
+            "31 Feb 2024 00:00:00",
+            "01 Jan 1600 00:00:00",
+            "01 Jan 2026 23:59:60",
+            "unknown",
+        ] {
+            assert_eq!(cookie_expiry_ms(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn cookie_lifetime_separates_session_invalid_and_far_future_expiry() {
+        let mut c = ctx("<title>Guide</title>");
+        c.now = Some(1_704_067_200_000);
+        c.cookies = Some(vec![
+            json!({"name":"session"}),
+            json!({"name":"invalid","expires":"bad"}),
+            json!({"name":"overridden","expires":"Fri, 31 Dec 9999 23:59:59 GMT","maxAge":60}),
+        ]);
+        let row = result(&security_cookies(&c), "security-cookie-lifetime");
+        assert_eq!(row["status"], "not-measured");
+        assert_eq!(row["details"]["sessionCookieCount"], 1);
+        assert_eq!(row["details"]["invalidExpires"], json!(["invalid"]));
+        c.cookies
+            .as_mut()
+            .unwrap()
+            .push(json!({"name":"prefs","expires":"Fri, 31 Dec 9999 23:59:59 GMT"}));
+        let row = result(&security_cookies(&c), "security-cookie-lifetime");
+        assert_eq!(row["status"], "warn");
+        assert_eq!(row["details"]["excessiveLifetime"][0]["name"], "prefs");
+        assert_eq!(row["details"]["sessionCookieCount"], 1);
+    }
+
+    #[test]
     fn cookie_expiry_uses_the_captured_audit_time() {
         let mut context = ctx("<title>Guide</title>");
         context.now = Some(1_704_067_200_000);
@@ -3971,7 +4201,10 @@ mod tests {
     }
     #[test]
     fn alt_missing_empty_generic_and_excessive_stay_distinct() {
-        let c=ctx(&format!("<html lang=en><img src='photo.jpg'><img src='decorative.svg' alt=''><img src='hero.jpg' alt='photo'><img src='long.webp' alt='{}'>","a".repeat(251)));
+        let c = ctx(&format!(
+            "<html lang=en><img src='photo.jpg'><img src='decorative.svg' alt=''><img src='hero.jpg' alt='photo'><img src='long.webp' alt='{}'>",
+            "a".repeat(251)
+        ));
         let rows = images(&c);
         assert_eq!(
             result(&rows, "images-alt-present")["details"]["missingCount"],
@@ -4086,10 +4319,12 @@ mod tests {
         let r = result(&security(&c), "security-paste-blocking");
         assert_eq!(r["status"], "fail");
         assert_eq!(r["details"]["blocked"].as_array().unwrap().len(), 1);
-        assert!(r["message"]
-            .as_str()
-            .unwrap()
-            .contains("including 1 password field"));
+        assert!(
+            r["message"]
+                .as_str()
+                .unwrap()
+                .contains("including 1 password field")
+        );
     }
     #[test]
     fn missing_cookies_differ_from_no_cookies() {
@@ -4248,6 +4483,26 @@ mod tests {
     }
 
     #[test]
+    fn staging_labels_are_advisory_only_on_production_pages() {
+        let c = Context::from_html(
+            "https://example.org/",
+            "<a href='https://example.dev/'>Docs</a><a href='https://stage.example.org/path'>Preview</a>",
+        );
+        let check = |staging| {
+            links(&c, staging)
+                .into_iter()
+                .find(|r| r["ruleId"] == "links-external-count")
+                .unwrap()
+        };
+        let row = check(false);
+        assert_eq!(row["advisory"], true);
+        let suspects = &row["details"]["possibleStagingLinks"];
+        assert_eq!(suspects.as_array().unwrap().len(), 1);
+        assert_eq!(suspects[0]["anchor"], "Preview");
+        assert!(check(true)["details"]["possibleStagingLinks"].is_null());
+    }
+
+    #[test]
     fn exposed_credentials_are_matched_once_with_masked_match() {
         let c = ctx("<script>var key='AKIA0123456789ABCDEF';</script>");
         let r = secrets(&c);
@@ -4345,7 +4600,9 @@ fn oversized_delivery(c: &Context) -> Value {
             d,
         )
     } else {
-        d["recommendation"]=json!("Serve each image at most twice its displayed size, with srcset for the sizes the layout uses.");
+        d["recommendation"] = json!(
+            "Serve each image at most twice its displayed size, with srcset for the sizes the layout uses."
+        );
         emit(
             id,
             if total > 204800 { "fail" } else { "warn" },

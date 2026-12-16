@@ -1,22 +1,23 @@
 //! Queue crawler matching the pinned reference's discovery, retry, robots and coverage behavior.
-use crate::crawl_inventory::{Inventory, Section, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
+use crate::crawl_inventory::{DEPTH, Inventory, MEASUREMENT, OBSERVATION, SOURCES, Section};
 use crate::{
     browser::{BrowserResult, CaptureMemory},
-    context::{parse_retry_after, Context, FetchedPage, Fetcher, LinkInfo},
+    context::{Context, FetchedPage, Fetcher, LinkInfo, parse_retry_after},
     crawl_store::CrawlJournal,
     engine::pipeline::PageSpool,
     resource::{MemoryBudget, Reservation},
     sitemap::{self, SitemapResult},
     url_filter::{UrlFilter, UrlFilterOptions},
 };
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Context as _, Result, anyhow, bail};
 use regex::Regex;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     sync::{
+        Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc, Mutex,
+        mpsc,
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
@@ -28,7 +29,7 @@ mod frontier;
 use frontier::CrawlQueue;
 #[path = "crawl_robots.rs"]
 pub(crate) mod robots_store;
-use robots_store::{load_robots, Matcher, Policies, RobotsResource};
+use robots_store::{Matcher, Policies, RobotsResource, load_robots};
 pub const MAX_RATE_LIMIT_RETRIES: usize = 3;
 const MAX_BACKOFF_MS: u64 = 60_000;
 pub const HOST_FAILURE_LIMIT: usize = 10;
@@ -52,13 +53,14 @@ pub struct CrawlOptions {
     pub user_agent: String,
     pub collect_sitemap: bool,
     pub discover_sitemaps: bool,
+    pub sitemap_only: bool,
     pub resume: Option<Value>,
     pub seed_urls: Vec<String>,
 }
 impl Default for CrawlOptions {
     fn default() -> Self {
         Self {
-            max_pages: 10,
+            max_pages: crate::config::DEFAULT_AUDIT_MAX_PAGES,
             memory_budget_bytes: crate::resource::AUTOMATIC,
             concurrency: 3,
             timeout_ms: 30000,
@@ -74,6 +76,7 @@ impl Default for CrawlOptions {
             user_agent: crate::AUDIT_USER_AGENT.into(),
             collect_sitemap: false,
             discover_sitemaps: false,
+            sitemap_only: false,
             resume: None,
             seed_urls: vec![],
         }
@@ -85,6 +88,8 @@ pub struct CrawlOutcome {
     pub errors: Vec<Value>,
     pub records: Vec<Value>,
     pub report: Value,
+    /// Effective budget, stop reason, coverage and bounded observations.
+    pub diagnostics: Value,
     pub snapshot: Value,
     pub robots_txt: Option<String>,
     pub sitemap: SitemapResult,
@@ -356,62 +361,62 @@ impl RobotsMatcher {
                     group.delay_line = Some(index + 1);
                     group.delay = Some(seconds);
                 }
-            } else if field == "allow" || field == "disallow" {
-                if let Some(group) = groups.last_mut() {
-                    if value.is_empty() {
+            } else if (field == "allow" || field == "disallow")
+                && let Some(group) = groups.last_mut()
+            {
+                if value.is_empty() {
+                    accepting = false;
+                    group.has_access_directive = true;
+                } else if value.starts_with('/')
+                    && !value
+                        .bytes()
+                        .any(|byte| byte.is_ascii_control() || byte == b' ')
+                {
+                    let anchored = value.ends_with('$');
+                    let body = if anchored {
+                        &value[..value.len() - 1]
+                    } else {
+                        value.trim_end_matches('*')
+                    };
+                    let mut collapsed;
+                    let body = if body.contains("**") {
+                        collapsed = String::with_capacity(body.len());
+                        for character in body.chars() {
+                            if character != '*' || !collapsed.ends_with('*') {
+                                collapsed.push(character);
+                            }
+                        }
+                        collapsed.as_str()
+                    } else {
+                        body
+                    };
+                    let normalized;
+                    let (body, specificity) = if exact {
+                        normalized = robots_path(body);
+                        let size = normalized.len() - 2 * normalized.matches('%').count();
+                        (normalized.as_str(), size + usize::from(anchored))
+                    } else {
+                        (body, body.encode_utf16().count() + usize::from(anchored))
+                    };
+                    let pattern = format!(
+                        "^{}{}",
+                        body.split('*')
+                            .map(regex::escape)
+                            .collect::<Vec<_>>()
+                            .join(".*"),
+                        if anchored { "$" } else { "" }
+                    );
+                    if let Ok(regex) = Regex::new(&pattern) {
                         accepting = false;
                         group.has_access_directive = true;
-                    } else if value.starts_with('/')
-                        && !value
-                            .bytes()
-                            .any(|byte| byte.is_ascii_control() || byte == b' ')
-                    {
-                        let anchored = value.ends_with('$');
-                        let body = if anchored {
-                            &value[..value.len() - 1]
-                        } else {
-                            value.trim_end_matches('*')
-                        };
-                        let mut collapsed;
-                        let body = if body.contains("**") {
-                            collapsed = String::with_capacity(body.len());
-                            for character in body.chars() {
-                                if character != '*' || !collapsed.ends_with('*') {
-                                    collapsed.push(character);
-                                }
-                            }
-                            collapsed.as_str()
-                        } else {
-                            body
-                        };
-                        let normalized;
-                        let (body, specificity) = if exact {
-                            normalized = robots_path(body);
-                            let size = normalized.len() - 2 * normalized.matches('%').count();
-                            (normalized.as_str(), size + usize::from(anchored))
-                        } else {
-                            (body, body.encode_utf16().count() + usize::from(anchored))
-                        };
-                        let pattern = format!(
-                            "^{}{}",
-                            body.split('*')
-                                .map(regex::escape)
-                                .collect::<Vec<_>>()
-                                .join(".*"),
-                            if anchored { "$" } else { "" }
-                        );
-                        if let Ok(regex) = Regex::new(&pattern) {
-                            accepting = false;
-                            group.has_access_directive = true;
-                            group.rules.push(RobotsRule {
-                                allow: field == "allow",
-                                site_wide: body == "/" && !anchored,
-                                pattern: value.into(),
-                                line: index + 1,
-                                specificity,
-                                regex,
-                            });
-                        }
+                        group.rules.push(RobotsRule {
+                            allow: field == "allow",
+                            site_wide: body == "/" && !anchored,
+                            pattern: value.into(),
+                            line: index + 1,
+                            specificity,
+                            regex,
+                        });
                     }
                 }
             }
@@ -532,12 +537,58 @@ struct HostState {
     active: usize,
     consecutive_failures: usize,
     consecutive_backoffs: usize,
+    latency_ms: Option<f64>,
+    pressure: u8,
+    healthy: u8,
+    slowed: bool,
     extra_delay_ms: u64,
     abandoned: bool,
     rate_limited_pages: usize,
     last_retry_after_s: Option<u64>,
 }
 impl HostState {
+    fn concurrency(&self, ceiling: usize) -> usize {
+        if self.slowed { 1 } else { ceiling }
+    }
+
+    // Only completed transport observations influence new dispatches. A single
+    // slow request is noisy. Do not train the baseline on overload responses.
+    fn adapt(&mut self, status: u16, ms: f64) -> Option<&'static str> {
+        let limited = matches!(status, 429 | 503);
+        let slow = ms >= self.latency_ms.map_or(3000., |base| (base * 4.).max(1000.));
+        if limited || status >= 500 || status == 408 || slow {
+            self.healthy = 0;
+            self.pressure = self.pressure.saturating_add(1);
+            if !self.slowed && (limited || self.pressure >= 2) {
+                self.slowed = true;
+                return Some(if limited {
+                    "rate-limit"
+                } else if status >= 500 || status == 408 {
+                    "server-overload"
+                } else {
+                    "sustained-latency"
+                });
+            }
+        } else {
+            self.pressure = 0;
+            if !(200..400).contains(&status) {
+                self.healthy = 0;
+                return None;
+            }
+            self.latency_ms = Some(self.latency_ms.map_or(ms, |base| (7. * base + ms) / 8.));
+            if self.slowed || self.extra_delay_ms > 0 {
+                self.healthy += 1;
+                if self.healthy >= 3 {
+                    self.slowed = false;
+                    self.healthy = 0;
+                    self.extra_delay_ms = 0;
+                    return Some("healthy-responses");
+                }
+            }
+        }
+        None
+    }
+
     fn delay_ms(&self, options: &CrawlOptions, h: &str, start: &Url, crawl_delay: u64) -> u64 {
         let robots = if h == host(start.as_str()) {
             crawl_delay
@@ -588,21 +639,53 @@ enum Event {
     WorkerPanicked,
 }
 
-// The coordinator owns a sender too, so disconnect alone cannot signal a
-// lost worker. Always return one terminal event, even on an unwinding panic.
+// Signal only this crawl's workers on coordinator errors or unwinding.
+// The caller's cancellation flag may be shared with other work.
+#[derive(Default)]
+struct WorkerStop(Arc<AtomicBool>);
+
+impl Drop for WorkerStop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
+type Job<'scope> = Box<dyn FnOnce(&dyn Fn(String)) -> Event + Send + 'scope>;
+
+struct Worker<'scope> {
+    jobs: mpsc::SyncSender<Job<'scope>>,
+    thread: std::thread::ScopedJoinHandle<'scope, ()>,
+}
+
 fn spawn_worker<'scope, 'env>(
     scope: &'scope std::thread::Scope<'scope, 'env>,
-    tx: mpsc::SyncSender<Event>,
-    work: impl FnOnce(&mpsc::SyncSender<Event>) -> Event + Send + 'scope,
-) -> Result<()> {
-    std::thread::Builder::new()
+    index: usize,
+    events: mpsc::SyncSender<(usize, Event)>,
+    stack: Reservation,
+) -> Result<Worker<'scope>> {
+    // Only an idle worker gets a job. No shared queue lock or speculative
+    // fetching beyond the coordinator's host, depth and memory limits.
+    let (jobs, inbox) = mpsc::sync_channel::<Job<'scope>>(1);
+    let thread = std::thread::Builder::new()
+        .stack_size(crate::resource::WORKER_STACK)
         .spawn_scoped(scope, move || {
-            let event = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&tx)))
-                .unwrap_or(Event::WorkerPanicked);
-            let _ = tx.send(event);
+            let _stack = stack;
+            let started = |url| {
+                let _ = events.send((index, Event::Started(url)));
+            };
+            for job in inbox {
+                // A missing terminal event would leave the coordinator waiting.
+                let event =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job(&started)))
+                        .unwrap_or(Event::WorkerPanicked);
+                let failed = matches!(event, Event::WorkerPanicked);
+                if events.send((index, event)).is_err() || failed {
+                    break;
+                }
+            }
         })
-        .map_err(|error| anyhow!("Could not start crawl worker: {error}"))?;
-    Ok(())
+        .context("Could not start crawl worker")?;
+    Ok(Worker { jobs, thread })
 }
 
 fn epoch_ms() -> u64 {
@@ -648,8 +731,17 @@ struct Discovery<'a, 'queue> {
     index: &'a Inventory,
     max_depth: Option<usize>,
     use_html_base: bool,
+    blocked_sample: &'a std::cell::OnceCell<String>,
 }
 impl Discovery<'_, '_> {
+    fn permitted(&self, url: &str) -> bool {
+        if self.robots.is_some_and(|policy| !policy.is_allowed(url)) {
+            self.blocked_sample.get_or_init(|| url.to_owned());
+            return false;
+        }
+        true
+    }
+
     fn enqueue(&mut self, normalized: String, depth: usize) -> Result<()> {
         if self.max_depth.is_some_and(|limit| depth > limit) {
             if !self.queue.was_visited(&normalized)? {
@@ -671,21 +763,18 @@ impl Discovery<'_, '_> {
         kind: &str,
         depth: usize,
         nofollow: bool,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let normalized = self.filter.normalize_url(raw);
         if !eligible_resource(&normalized, self.hostname)
             || !crate::context::validate_url(&normalized)
                 .is_ok_and(|url| &url.origin() == self.origin)
         {
-            return Ok(());
+            return Ok(false);
         }
         self.index.source(&normalized, kind)?;
         let skipped = if !self.filter.should_crawl(&normalized) {
             Some("filtered")
-        } else if self
-            .robots
-            .is_some_and(|robots| !robots.is_allowed(&normalized))
-        {
+        } else if !self.permitted(&normalized) {
             Some("robots-blocked")
         } else if nofollow && !self.queue.was_visited(&normalized)? {
             Some("nofollow")
@@ -696,7 +785,7 @@ impl Discovery<'_, '_> {
         if skipped.is_none() {
             self.enqueue(normalized, depth)?;
         }
-        Ok(())
+        Ok(true)
     }
 
     fn discover(&mut self, context: &Context) -> Result<()> {
@@ -712,29 +801,25 @@ impl Discovery<'_, '_> {
                 self.discover_link(&link.href, parent + 1, link.is_no_follow)?;
             }
         }
-        if let Some(href) = context.attr("link[rel=\"canonical\"]", "href") {
-            if let Ok(url) = context.document_url().join(&href) {
-                let normalized = self.filter.normalize_url(url.as_str());
-                if eligible_resource(&normalized, self.hostname) {
-                    self.index.source(&normalized, "canonical")?;
-                    if self.filter.should_crawl(&normalized)
-                        && self.robots.is_none_or(|r| r.is_allowed(&normalized))
-                    {
-                        self.enqueue(normalized, parent + usize::from(self.max_depth.is_some()))?;
-                    }
+        if let Some(href) = context.attr("link[rel=\"canonical\"]", "href")
+            && let Ok(url) = context.document_url().join(&href)
+        {
+            let normalized = self.filter.normalize_url(url.as_str());
+            if eligible_resource(&normalized, self.hostname) {
+                self.index.source(&normalized, "canonical")?;
+                if self.filter.should_crawl(&normalized) && self.permitted(&normalized) {
+                    self.enqueue(normalized, parent + usize::from(self.max_depth.is_some()))?;
                 }
             }
         }
         for hop in context.redirect_chain.iter().skip(1) {
-            if let Some(raw) = hop["url"].as_str() {
-                if let Ok(url) = Url::parse(raw) {
-                    if matches!(url.scheme(), "http" | "https")
-                        && url.host_str() == Some(self.hostname)
-                    {
-                        self.index
-                            .source(&self.filter.normalize_url(raw), "redirect")?;
-                    }
-                }
+            if let Some(raw) = hop["url"].as_str()
+                && let Ok(url) = Url::parse(raw)
+                && matches!(url.scheme(), "http" | "https")
+                && url.host_str() == Some(self.hostname)
+            {
+                self.index
+                    .source(&self.filter.normalize_url(raw), "redirect")?;
             }
         }
         for link in context.crawl_rendered_links.iter().flatten() {
@@ -749,26 +834,27 @@ impl Discovery<'_, '_> {
             && (!self.use_html_base || crate::context::validate_url(&normalized).is_ok())
         {
             self.index.source(&normalized, "link")?;
-            if !nofollow
-                && self.filter.should_crawl(&normalized)
-                && self
-                    .robots
-                    .is_none_or(|policy| policy.is_allowed(&normalized))
-            {
+            if !nofollow && self.filter.should_crawl(&normalized) && self.permitted(&normalized) {
                 self.enqueue(normalized, depth)?;
             }
         }
         Ok(())
     }
 
-    fn sitemap(&mut self, inventory: &SitemapResult) -> Result<()> {
+    fn sitemap(&mut self, inventory: &SitemapResult) -> Result<usize> {
+        let mut outside = 0;
         if let Some(rows) = &inventory.rows {
-            rows.visit(|raw| self.discover_extra(raw, "sitemap", 0, false))?;
+            rows.visit(|raw| {
+                if !self.discover_extra(raw, "sitemap", 0, false)? {
+                    outside += 1;
+                }
+                Ok(())
+            })?;
         }
-        Ok(())
+        Ok(outside)
     }
     fn sitemap_urls(&mut self, urls: &sitemap::Rows) -> Result<()> {
-        urls.history(|raw| self.discover_extra(raw, "sitemap", 0, false))
+        urls.history(|raw| self.discover_extra(raw, "sitemap", 0, false).map(|_| ()))
     }
 }
 
@@ -1115,9 +1201,13 @@ pub fn rate_limited_message(host: &str, status: u16, last: Option<u64>) -> Strin
         .map(|s| format!("; it last asked to wait {s} s"))
         .unwrap_or_default();
     if status == 503 {
-        format!("{host} answered 503 Service Unavailable to all 4 requests{wait}. The site may be down or shedding load. Nothing was saved.")
+        format!(
+            "{host} answered 503 Service Unavailable to all 4 requests{wait}. The site may be down or shedding load. Nothing was saved."
+        )
     } else {
-        format!("{host} is limiting how fast the auditor can request pages (HTTP {status} to all 4 requests{wait}). Nothing was saved.")
+        format!(
+            "{host} is limiting how fast the auditor can request pages (HTTP {status} to all 4 requests{wait}). Nothing was saved."
+        )
     }
 }
 pub fn crawl(
@@ -1265,6 +1355,7 @@ fn crawl_internal(
     }
     stopped(&cancel)?;
     let admission = MemoryBudget::new(renderer.is_some(), options.memory_budget_bytes)?;
+    crate::resource::telemetry::bind(&admission);
     let materialize = matches!(persistence, CrawlPersistence::Materialized(_));
     let (journal, mut journal_pages, mut spool) = match persistence {
         CrawlPersistence::Materialized(journal) => (journal, None, None),
@@ -1282,6 +1373,12 @@ fn crawl_internal(
     let filter = UrlFilter::new(options.filter.clone())?;
     let entry = filter.normalize_url(start_url);
     let list = !options.seed_urls.is_empty();
+    let sitemap_only = options.sitemap_only;
+    anyhow::ensure!(
+        !sitemap_only || (!list && sitemap::sitemap_location(start_url).is_some()),
+        "Invalid sitemap scope"
+    );
+    let linked = !list && !sitemap_only;
     let max_depth = match options.resume.as_ref().filter(|_| !list) {
         Some(snapshot) => {
             let saved = snapshot["maxDepth"].as_u64().map(|n| n as usize);
@@ -1298,8 +1395,8 @@ fn crawl_internal(
             "Maximum crawl depth must be between 0 and {MAX_CRAWL_DEPTH}"
         ));
     }
-    let discover_sitemaps = !list && options.discover_sitemaps;
-    let discover_javascript = !list && renderer.is_some();
+    let discover_sitemaps = sitemap_only || (!list && options.discover_sitemaps);
+    let discover_javascript = linked && renderer.is_some();
     let checkpoint = journal.is_none().then_some(options.resume.as_ref()).flatten().map(|snapshot| {
             let records = snapshot["pages"]
                 .as_array()
@@ -1354,7 +1451,7 @@ fn crawl_internal(
                 .map(Vec::as_slice)
                 .unwrap_or_default();
             fetcher.restore_entry_redirects(start_url, chain)?;
-        } else if !list {
+        } else if linked {
             fetcher.pin_entry_redirects(start_url)?;
         }
     }
@@ -1396,6 +1493,7 @@ fn crawl_internal(
         &admission,
         policy_checkpoint,
     )?;
+    let mut observations = json!({"maxPages":options.max_pages,"renderRequested":renderer.is_some(),"robotsEnforced":options.respect_robots,"samples":{}});
     let mut report = json!({"rateLimitedPages":[],"rateLimitedHosts":[],"notFetched":[],"abandonedHosts":[],"crawlDelay":null,"stoppedByDeadline":false});
     let mut crawl_delay = apply_crawl_delay(
         options,
@@ -1481,7 +1579,7 @@ fn crawl_internal(
         };
         let parsed = Url::parse(&url)?;
         let status = page["status"].as_u64().unwrap_or(200) as u16;
-        if !list && url == entry && (200..300).contains(&status) {
+        if linked && url == entry && (200..300).contains(&status) {
             let chain = page["redirectChain"]
                 .as_array()
                 .map(Vec::as_slice)
@@ -1520,7 +1618,7 @@ fn crawl_internal(
         }
         Ok(())
     })?;
-    if !list {
+    if linked {
         let mut restore_pending = |url: &str, depth: usize| {
             if (url == entry || eligible_resource(url, &hostname))
                 && (url == entry || robots.as_ref().is_none_or(|policy| policy.is_allowed(url)))
@@ -1560,8 +1658,9 @@ fn crawl_internal(
         }
         retained = retained.sibling();
     }
+    let blocked_sample = std::cell::OnceCell::new();
     let mut replay_discovery = |context: &Context| -> Result<usize> {
-        if list {
+        if !linked {
             return index.depth(context.url.as_str());
         }
         let mut discovery = Discovery {
@@ -1573,6 +1672,7 @@ fn crawl_internal(
             index: &index,
             max_depth,
             use_html_base: discover_javascript,
+            blocked_sample: &blocked_sample,
         };
         discovery.discover(context)?;
         // Recreate the same source order as the initial crawl, before later pages add links.
@@ -1670,6 +1770,13 @@ fn crawl_internal(
                 cached.as_ref().map(|(_, matcher)| &**matcher)
             };
             if policy.is_some_and(|policy| !policy.is_allowed(&url)) && queue.mark_visited(&url)? {
+                crate::run_diagnostics::observe(
+                    &mut observations,
+                    "robots",
+                    &url,
+                    json!("disallowed"),
+                    &mut callback,
+                );
                 index.append(&json!({"url":url,"blocked":true,"depth":0}))?;
             }
         }
@@ -1689,7 +1796,7 @@ fn crawl_internal(
                 queue.push_back(&url, 0)?;
             }
         }
-    } else if queue.mark_visited(&entry)? {
+    } else if linked && queue.mark_visited(&entry)? {
         index.set(DEPTH, &entry, &json!(0))?;
         queue.push_front(&entry, 0)?;
     }
@@ -1703,20 +1810,20 @@ fn crawl_internal(
         last_global: None,
         last_host: HashMap::new(),
     };
-    if journal.is_none() {
-        if let Some(snapshot) = &options.resume {
-            let local_limit = options
-                .per_host_delay_ms
-                .max(crawl_delay)
-                .saturating_add(MAX_BACKOFF_MS);
-            queue.restore_retries(
-                snapshot,
-                options
-                    .max_retry_after_ms
-                    .max(local_limit)
-                    .max(options.delay_ms),
-            )?;
-        }
+    if journal.is_none()
+        && let Some(snapshot) = &options.resume
+    {
+        let local_limit = options
+            .per_host_delay_ms
+            .max(crawl_delay)
+            .saturating_add(MAX_BACKOFF_MS);
+        queue.restore_retries(
+            snapshot,
+            options
+                .max_retry_after_ms
+                .max(local_limit)
+                .max(options.delay_ms),
+        )?;
     }
     queue.restore_backoff(&mut hosts, &mut host_order, &mut pacing)?;
     let pacing = Arc::new(Mutex::new(pacing));
@@ -1725,7 +1832,11 @@ fn crawl_internal(
             sitemap::fetch_sitemap_for_crawl(
                 &fetcher,
                 start.as_str(),
-                body,
+                if sitemap_only {
+                    sitemap::Roots::Explicit
+                } else {
+                    sitemap::Roots::Automatic(body)
+                },
                 options.deadline,
                 &mut retained,
                 |url| {
@@ -1751,7 +1862,8 @@ fn crawl_internal(
                 },
             )
         };
-    if discover_sitemaps && saved_success {
+    let mut outside_sitemap_scope = 0;
+    if discover_sitemaps && (saved_success || sitemap_only) {
         if early_sitemap.is_none() {
             callback(json!({"activity":"Discovering sitemap URLs…"}));
             let inventory = load_discovery_sitemap(
@@ -1774,10 +1886,18 @@ fn crawl_internal(
             index: &index,
             max_depth,
             use_html_base: discover_javascript,
+            blocked_sample: &blocked_sample,
         };
         discovery.sitemap_urls(&previous_sitemap_urls)?;
         if let Some(inventory) = &early_sitemap {
-            discovery.sitemap(inventory)?;
+            outside_sitemap_scope = discovery.sitemap(inventory)?;
+        }
+        if sitemap_only && queue.len() == 0 && index.is_empty() {
+            let gaps = &early_sitemap.as_ref().unwrap().gaps;
+            anyhow::bail!(
+                "no-pages: No eligible URLs in the supplied sitemap. {}",
+                sitemap::describe_sitemap_gaps(gaps)
+            );
         }
         if let Some(journal) = journal {
             queue.enqueue_in_journal(journal)?;
@@ -1785,17 +1905,23 @@ fn crawl_internal(
     }
     let mut active = 0usize;
     let mut fatal = None;
-    let host_limit = options.per_host_concurrency.unwrap_or(usize::MAX);
+    let slots = options.concurrency.min(admission.worker_capacity());
+    let host_limit = options.per_host_concurrency.unwrap_or(slots).min(slots);
     std::thread::scope(|scope| -> Result<()> {
         // At most a start and a terminal event per active worker. Drop
         // the receiver before the scope joins workers on an early exit.
-        let slots = options.concurrency.min(admission.worker_capacity());
         let (tx, rx) = mpsc::sync_channel(2 * slots);
+        let mut workers = Vec::new();
+        let mut idle = Vec::new();
+        let worker_stop = WorkerStop::default();
         let mut active_depth = None;
         loop {
             let stopping = cancel.load(Ordering::Relaxed);
-            if stopping && (journal.is_none() || active == 0) {
-                stopped(&cancel)?;
+            if stopping {
+                worker_stop.0.store(true, Ordering::Relaxed);
+                if journal.is_none() || active == 0 {
+                    stopped(&cancel)?;
+                }
             }
             let deadline_hit = options.deadline.is_some_and(|d| Instant::now() >= d);
             if deadline_hit {
@@ -1816,9 +1942,18 @@ fn crawl_internal(
                 if active != 0 && next_depth != active_depth {
                     break;
                 }
-                let Some(reservation) = admission.reserve() else {
+                let Some(reservation) = admission.reserve_page() else {
                     out_of_memory = true;
                     break;
+                };
+                let stack = if idle.is_empty() {
+                    let Some(stack) = admission.reserve_stack() else {
+                        out_of_memory = true;
+                        break;
+                    };
+                    Some(stack)
+                } else {
+                    None
                 };
                 let Some((url, h)) = queue.pop_dispatchable(&hosts, host_limit)? else {
                     break;
@@ -1853,7 +1988,8 @@ fn crawl_internal(
                     next
                 };
                 let worker_budget = admission.clone();
-                let mut worker_fetcher = fetcher.clone();
+                let worker_cancel = worker_stop.0.clone();
+                let mut worker_fetcher = fetcher.clone().with_worker_stop(worker_cancel.clone());
                 let extra_navigation = index.is_extra(&url)?;
                 let navigation =
                     (extra_navigation || discover_javascript).then(|| CrawlNavigation {
@@ -1867,14 +2003,20 @@ fn crawl_internal(
                         worker_fetcher.with_crawl_navigation(move |url| policy.allows(url));
                 }
                 let is_entry = url == entry;
-                let worker_cancel = cancel.clone();
                 let worker_pacing = pacing.clone();
                 let timeout = options.timeout_ms;
                 let deadline = options.deadline;
                 let global_delay = options.delay_ms;
                 active_depth = next_depth;
                 active += 1;
-                spawn_worker(scope, tx.clone(), move |worker_tx| {
+                let worker = if let Some(stack) = stack {
+                    let index = workers.len();
+                    workers.push(spawn_worker(scope, index, tx.clone(), stack)?);
+                    index
+                } else {
+                    idle.pop().expect("an idle worker was reserved")
+                };
+                let job: Job<'_> = Box::new(move |started| {
                     match wait_turn(
                         until,
                         &worker_pacing,
@@ -1886,9 +2028,8 @@ fn crawl_internal(
                     ) {
                         Ok(None) => Event::Deadline(url, reservation),
                         Ok(Some(_)) => {
-                            let _ = worker_tx.send(Event::Started(url.clone()));
-                            let fetched =
-                                worker_fetcher.fetch_page_with_deadline(&url, timeout, deadline);
+                            started(url.clone());
+                            let fetched = worker_fetcher.fetch_crawl_page(&url, timeout, deadline);
                             if deadline.is_some()
                                 && fetched
                                     .as_ref()
@@ -1966,19 +2107,40 @@ fn crawl_internal(
                         }
                         Err(error) => Event::Finished(url, Box::new(Err(error)), None, reservation),
                     }
-                })?;
+                });
+                workers[worker]
+                    .jobs
+                    .try_send(job)
+                    .map_err(|_| anyhow!("Crawl worker unavailable"))?;
             }
             if active == 0 {
                 if out_of_memory {
+                    // A reduced target may no longer fit all idle stacks. Return
+                    // them before deciding the next page cannot be admitted.
+                    if workers.len() > 1 {
+                        for worker in workers.drain(1..) {
+                            drop(worker.jobs);
+                            worker
+                                .thread
+                                .join()
+                                .map_err(|_| anyhow!("Crawl worker panicked"))?;
+                        }
+                        idle.clear();
+                        idle.push(0);
+                        continue;
+                    }
                     return Err(admission.exhausted());
                 }
                 break;
             }
-            match rx.recv_timeout(Duration::from_millis(25)) {
+            let (worker, event) = match rx.recv_timeout(Duration::from_millis(25)) {
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(_) => bail!("Crawler workers disconnected"),
-                Ok(Event::WorkerPanicked) => bail!("Crawl worker panicked before completion"),
-                Ok(Event::Started(url)) => progress(
+                Ok(message) => message,
+            };
+            match event {
+                Event::WorkerPanicked => bail!("Crawl worker panicked before completion"),
+                Event::Started(url) => progress(
                     &mut callback,
                     CrawlCounts {
                         pages: measured_pages,
@@ -1991,7 +2153,8 @@ fn crawl_internal(
                     &url,
                     false,
                 ),
-                Ok(Event::Deadline(url, _reservation)) => {
+                Event::Deadline(url, _reservation) => {
+                    idle.push(worker);
                     active -= 1;
                     let state = hosts.get_mut(&host(&url)).unwrap();
                     state.active = state.active.saturating_sub(1);
@@ -2004,7 +2167,8 @@ fn crawl_internal(
                             .push(json!(url));
                     }
                 }
-                Ok(Event::Finished(url, result, rendered, reservation)) => {
+                Event::Finished(url, result, rendered, reservation) => {
+                    idle.push(worker);
                     // Declare the lease first so the payload is dropped first, including
                     // when cancellation or a persistence error exits this match arm.
                     let _reservation = reservation;
@@ -2033,6 +2197,22 @@ fn crawl_internal(
                     match *result {
                         Err(_) if cancel.load(Ordering::Relaxed) => continue,
                         Err(error) => {
+                            state.healthy = 0;
+                            let error_kind = crate::errors::classify_message(&error.to_string());
+                            let code = if error.is::<crate::context::CrawlRedirectDenied>()
+                                || error.is::<crate::context::RedirectLoop>()
+                            {
+                                "redirect"
+                            } else {
+                                error_kind["code"].as_str().unwrap_or("unknown")
+                            };
+                            crate::run_diagnostics::observe(
+                                &mut observations,
+                                code,
+                                &url,
+                                json!("request failed"),
+                                &mut callback,
+                            );
                             if url == entry && !list {
                                 fatal = Some(error);
                                 break;
@@ -2058,6 +2238,39 @@ fn crawl_internal(
                             index.append(&record)?;
                         }
                         Ok(mut page) => {
+                            let old_delay = state.extra_delay_ms;
+                            if let Some(reason) = state.adapt(page.status, page.response_time_ms) {
+                                observations["pacing"] = json!({"host":h,"state":if state.slowed{"slowed"}else{"resumed"},
+                                  "reason":reason,"hostConcurrency":state.concurrency(host_limit),"status":page.status,
+                                  "latencyMs":page.response_time_ms.round()});
+                                callback(json!({"diagnostics":observations}));
+                            }
+                            if page.redirect_chain.len() > 1
+                                && observations["samples"]["redirect"].is_null()
+                            {
+                                let statuses: Vec<_> = page
+                                    .redirect_chain
+                                    .iter()
+                                    .take(12)
+                                    .map(|hop| hop["statusCode"].clone())
+                                    .collect();
+                                crate::run_diagnostics::observe(
+                                    &mut observations,
+                                    "redirect",
+                                    &url,
+                                    json!({"statuses":statuses}),
+                                    &mut callback,
+                                );
+                            }
+                            if page.status >= 400 && !matches!(page.status, 429 | 503) {
+                                crate::run_diagnostics::observe(
+                                    &mut observations,
+                                    "http",
+                                    &url,
+                                    json!({"status":page.status}),
+                                    &mut callback,
+                                );
+                            }
                             if matches!(page.status, 429 | 503) {
                                 if cancel.load(Ordering::Relaxed) {
                                     continue;
@@ -2118,11 +2331,25 @@ fn crawl_internal(
                                         wait.max(host_wait).max(global_wait),
                                         state,
                                     )?;
+                                    crate::run_diagnostics::observe(
+                                        &mut observations,
+                                        "rate-limited",
+                                        &url,
+                                        json!({"status":page.status,"waitMs":wait}),
+                                        &mut callback,
+                                    );
                                     callback(
                                         json!({"event":"waiting","host":h,"waitMs":wait,"reason":"rate-limited","status":page.status}),
                                     );
                                     continue;
                                 }
+                                crate::run_diagnostics::observe(
+                                    &mut observations,
+                                    "rate-limited",
+                                    &url,
+                                    json!({"status":page.status,"retriesExhausted":true}),
+                                    &mut callback,
+                                );
                                 if materialize {
                                     report["rateLimitedPages"]
                                         .as_array_mut()
@@ -2157,7 +2384,7 @@ fn crawl_internal(
                                 index.append(&error)?;
                                 continue;
                             }
-                            if !list && url == entry && (200..300).contains(&page.status) {
+                            if linked && url == entry && (200..300).contains(&page.status) {
                                 if page.url.origin() != effective_start.origin() {
                                     effective_start = page.url.clone();
                                     hostname = effective_start.host_str().unwrap().to_owned();
@@ -2215,9 +2442,20 @@ fn crawl_internal(
                                     Err(error)
                                         if error.to_string().starts_with("resource-exhausted:") =>
                                     {
-                                        return Err(error)
+                                        return Err(error);
                                     }
                                     Err(error) => {
+                                        crate::run_diagnostics::observe(
+                                            &mut observations,
+                                            "browser",
+                                            &url,
+                                            json!(if error.to_string().starts_with("timeout:") {
+                                                "timeout"
+                                            } else {
+                                                "incomplete"
+                                            }),
+                                            &mut callback,
+                                        );
                                         context.render_diagnostics =
                                             Some(crate::browser::failure_diagnostics(error));
                                     }
@@ -2228,10 +2466,11 @@ fn crawl_internal(
                                 json!({"url":url,"statusCode":context.status,"depth":depth});
                             let backoffs = state.consecutive_backoffs;
                             state.observe(&record);
-                            let pacing_update = (backoffs != state.consecutive_backoffs)
+                            let pacing_update = (backoffs != state.consecutive_backoffs
+                                || old_delay != state.extra_delay_ms)
                                 .then_some((h.as_str(), &*state));
                             let previously_queued = queue.mark_tail();
-                            if !list && !cancel.load(Ordering::Relaxed) {
+                            if linked && !cancel.load(Ordering::Relaxed) {
                                 let mut discovery = Discovery {
                                     hostname: &hostname,
                                     origin: &effective_start.origin(),
@@ -2241,6 +2480,7 @@ fn crawl_internal(
                                     index: &index,
                                     max_depth,
                                     use_html_base: discover_javascript,
+                                    blocked_sample: &blocked_sample,
                                 };
                                 discovery.discover(&context)?;
                                 if discover_sitemaps
@@ -2281,7 +2521,7 @@ fn crawl_internal(
                             if let Some(spool) = spool.as_deref_mut() {
                                 let ordinal = spool.append(context)?;
                                 if let Some(journal) = journal {
-                                    let saved = spool.checkpoint(ordinal, depth)?;
+                                    let (_lease, saved) = spool.checkpoint(ordinal, depth)?;
                                     queue.finish_in_journal(
                                         journal,
                                         &url,
@@ -2442,8 +2682,9 @@ fn crawl_internal(
             sitemap_origin: list.then_some(origin),
         });
         for ordinal in 0..spool.len() {
-            let page = spool.entry(ordinal)?;
-            index.set(OBSERVATION, page.url.as_str(), &page.snapshot_observation())?;
+            let (_lease, page) = spool.entry(ordinal)?;
+            let (url, observation) = page.snapshot_observation();
+            index.set(OBSERVATION, url.as_str(), &observation)?;
         }
     }
     let id = journal
@@ -2571,6 +2812,13 @@ fn crawl_internal(
             "documentsAttempted":inventory.documents_attempted.unwrap_or(0),
             "gaps":if discover_sitemaps { inventory.gaps.as_slice() } else { &[] },
         });
+        if sitemap_only {
+            coverage["sitemap"]["outOfScopeEntries"] = json!(outside_sitemap_scope);
+            coverage["sitemap"]["root"] = json!(start_url);
+            coverage["sitemap"]["isIndex"] = json!(inventory.is_index);
+            coverage["sitemap"]["issues"] = json!(inventory.issues);
+            coverage["sitemap"]["documents"] = json!(inventory.documents);
+        }
         coverage["javascript"] = json!({"enabled":discover_javascript,
             "pagesEligible":if discover_javascript { measured.render_eligible } else { 0 },
             "pagesRendered":measured.rendered,
@@ -2584,6 +2832,43 @@ fn crawl_internal(
             Value::Null
         };
     }
+    if let Some(url) = blocked_sample.get() {
+        crate::run_diagnostics::observe(
+            &mut observations,
+            "robots",
+            url,
+            json!("disallowed"),
+            &mut callback,
+        );
+    }
+    let reason = if report["stoppedByDeadline"] == true {
+        "deadline"
+    } else if index.len() >= options.max_pages && index.has_pending()? {
+        "page-limit"
+    } else if index.rate_limited > 0 {
+        "rate-limited"
+    } else if report["discovery"]["depthLimited"].as_u64().unwrap_or(0) > 0 {
+        "depth-limit"
+    } else if index.errors > 0
+        || index.blocked > 0
+        || index.not_fetched > 0
+        || observations["samples"]["http"].is_object()
+        || report["discovery"]["sitemap"]["complete"] == false
+        || report["discovery"]["javascript"]["pagesUnmeasured"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+    {
+        "coverage-gap"
+    } else {
+        "frontier-exhausted"
+    };
+    observations["stopReason"] = json!(reason);
+    observations["coverage"] = json!({"attempted":index.len(),"measured":measured_pages,"errors":index.errors,"blocked":index.blocked,"notFetched":index.not_fetched,"rateLimited":index.rate_limited});
+    if reason != "frontier-exhausted" {
+        observations["nextAction"] = json!(crate::run_diagnostics::action(reason));
+    }
+    callback(json!({"diagnostics":observations}));
     let retained = Arc::new(retained);
     for page in &mut pages {
         page.inventory_lease = Some(retained.clone());
@@ -2600,6 +2885,7 @@ fn crawl_internal(
             errors,
             records,
             report,
+            diagnostics: observations,
             snapshot,
             robots_txt: robots_resource.body,
             sitemap: inventory,
@@ -2656,11 +2942,11 @@ fn snapshot_page_with_html(context: &Context, depth: usize, html: Value) -> Valu
     if let Some(cwv) = &context.cwv {
         page["cwv"] = cwv.clone();
     }
-    if let Some(diagnostics) = &context.render_diagnostics {
-        if diagnostics.get("renderingProfile").is_some() || diagnostics.get("renderError").is_some()
-        {
-            page["renderDiagnostics"] = diagnostics.clone();
-        }
+    if let Some(diagnostics) = &context.render_diagnostics
+        && (diagnostics.get("renderingProfile").is_some()
+            || diagnostics.get("renderError").is_some())
+    {
+        page["renderDiagnostics"] = diagnostics.clone();
     }
     if let Some(links) = &context.crawl_rendered_links {
         page["crawlRenderedLinks"] = json!(links);
@@ -2864,5 +3150,35 @@ mod journal_render_tests {
             })
             .unwrap();
         assert_eq!(pending, [(url.to_string(), 0)]);
+    }
+
+    #[test]
+    fn pacing_recovers_only_after_healthy_responses_and_keeps_user_floors() {
+        let mut host = HostState::default();
+        for ms in [50., 80., 1300., 50.] {
+            assert_eq!(host.adapt(200, ms), None);
+        }
+        assert_eq!(host.concurrency(3), 3);
+        assert_eq!(host.adapt(200, 1200.), None);
+        assert_eq!(host.adapt(200, 1100.), Some("sustained-latency"));
+        assert_eq!(host.concurrency(3), 1);
+        host.extra_delay_ms = 35;
+        for status in [200, 200, 429, 200, 200] {
+            assert_eq!(host.adapt(status, 50.), None);
+        }
+        assert_eq!(host.adapt(200, 50.), Some("healthy-responses"));
+        assert_eq!(host.extra_delay_ms, 0);
+        assert_eq!(host.concurrency(1), 1);
+        assert_eq!(host.concurrency(3), 3);
+        let url = Url::parse("https://example.test/").unwrap();
+        let opts = CrawlOptions {
+            per_host_delay_ms: 500,
+            ..Default::default()
+        };
+        assert_eq!(host.delay_ms(&opts, "example.test", &url, 800), 800);
+        assert_eq!(host.delay_ms(&opts, "example.test", &url, 100), 500);
+        assert_eq!(host.adapt(500, 20.), None);
+        assert_eq!(host.adapt(502, 20.), Some("server-overload"));
+        assert_eq!(HostState::default().adapt(429, 20.), Some("rate-limit"));
     }
 }

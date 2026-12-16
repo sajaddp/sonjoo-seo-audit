@@ -1,6 +1,6 @@
 //! Peer metadata from the same certificate verification policy as the HTTP client.
-use anyhow::{bail, Context as _, Result};
-use rustls::{pki_types::CertificateDer, ClientConfig, RootCertStore};
+use anyhow::{Context as _, Result, bail};
+use rustls::{ClientConfig, RootCertStore, pki_types::CertificateDer};
 use serde::{Deserialize, Serialize};
 use std::{net::SocketAddr, sync::Arc};
 use tokio::net::TcpStream;
@@ -16,21 +16,26 @@ pub struct TlsObservation {
     pub not_after: Option<i64>,
 }
 
-pub(super) async fn observe(
-    url: &Url,
-    addresses: &[SocketAddr],
-    fixture_root: Option<&[u8]>,
-) -> Result<TlsObservation> {
-    // reqwest's rustls-tls feature uses the same built-in WebPKI roots and ring provider.
+// Keep HTTP and peer observations on the same trust policy, independent of OS roots.
+pub(super) fn client_config(fixture_root: Option<&[u8]>) -> Result<ClientConfig> {
     let mut roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     if let Some(root) = fixture_root {
         roots.add(CertificateDer::from(root))?;
     }
-    let mut config =
-        ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-            .with_safe_default_protocol_versions()?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+    let config = ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    Ok(config)
+}
+
+pub(super) async fn observe(
+    url: &Url,
+    addresses: &[SocketAddr],
+    mut config: ClientConfig,
+) -> Result<TlsObservation> {
     config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
     let server_name = rustls::pki_types::ServerName::try_from(
         url.host_str()
@@ -124,7 +129,8 @@ fn certificate_expiry(mut bytes: &[u8]) -> Option<i64> {
         0x18 if value.len() == 15 => value.to_owned(),
         _ => return None,
     };
-    chrono::NaiveDateTime::parse_from_str(&canonical, "%Y%m%d%H%M%SZ")
+    jiff::civil::DateTime::strptime("%Y%m%d%H%M%SZ", &canonical)
         .ok()
-        .map(|value| value.and_utc().timestamp_millis())
+        .and_then(|value| jiff::tz::Offset::UTC.to_timestamp(value).ok())
+        .map(jiff::Timestamp::as_millisecond)
 }

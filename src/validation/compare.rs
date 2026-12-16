@@ -1,7 +1,7 @@
 //! Compare original and re-audited observations without replacing either report.
-use super::plan::{measured, requires_site, Plan, Scope};
-use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use super::plan::{Plan, Scope, measured, requires_site};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 const MAX_ITEMS: usize = 100;
 const NO_ORIGINAL: &str = "The original audit has no exact observation for this URL and rule.";
@@ -205,10 +205,16 @@ fn missing_pass_evidence(
         return Some("A required field was missing, so the audit skipped this check.");
     }
     match rule {
-        "mobile-viewport-width" if details["widthValue"].as_str().is_none_or(|value| value.trim().is_empty()) => {
+        "mobile-viewport-width"
+            if details["widthValue"]
+                .as_str()
+                .is_none_or(|value| value.trim().is_empty()) =>
+        {
             Some("The audit did not find a viewport width to measure.")
         }
-        "core-canonical-http-mismatch" | "core-canonical-to-homepage" if details["canonicalFound"] == false => {
+        "core-canonical-http-mismatch" | "core-canonical-to-homepage"
+            if details["canonicalFound"] == false =>
+        {
             Some("The audit did not find a canonical URL for this check.")
         }
         "crawl-canonical-chain" if nonempty_evidence(&details["path"]) => {
@@ -237,7 +243,9 @@ fn missing_pass_evidence(
         | "crawl-sitemap-disallowed"
             if !sitemap_complete(before) || !sitemap_complete(after) =>
         {
-            Some("The original or validation audit did not confirm that the sitemap inventory was collected in full.")
+            Some(
+                "The original or validation audit did not confirm that the sitemap inventory was collected in full.",
+            )
         }
         _ => None,
     }
@@ -282,12 +290,12 @@ struct Change<'a> {
 }
 
 impl Change<'_> {
-    fn value(&self, rule_names: &HashMap<&str, &str>) -> Value {
+    fn value(&self) -> Value {
         let name = self
             .after
             .and_then(|row| row["ruleName"].as_str())
             .or_else(|| self.before.and_then(|row| row["ruleName"].as_str()))
-            .or_else(|| rule_names.get(self.rule).copied())
+            .or_else(|| crate::engine::rule_definition(self.rule).map(|rule| rule.name.as_str()))
             .unwrap_or(self.rule);
         json!({"ruleId":self.rule,"ruleName":name,"url":self.url,"status":self.outcome.status(),
             "before":self.before.map(observation),"after":self.after.map(observation),"reason":self.reason})
@@ -391,7 +399,9 @@ pub(super) fn indexed(
     let coverage_gap = if !site {
         None
     } else if before.missing_site_coverage() {
-        Some("The original linked crawl did not establish complete coverage within its configured scope.")
+        Some(
+            "The original linked crawl did not establish complete coverage within its configured scope.",
+        )
     } else if after.missing_site_coverage() {
         Some("The validation crawl did not complete coverage within its configured scope.")
     } else if entry(baseline)
@@ -410,11 +420,6 @@ pub(super) fn indexed(
     };
     let mut changes = BTreeMap::new();
     let mut counts = [0usize; 6];
-    let names = crate::engine::registry();
-    let names = names
-        .iter()
-        .filter_map(|rule| Some((rule["id"].as_str()?, rule["name"].as_str()?)))
-        .collect();
     let mut left = budget.acquire("validation original", 0)?;
     let mut right = budget.acquire("validation current", 0)?;
     // The UNION deduplicates on disk. A matching NULL observation means
@@ -504,12 +509,12 @@ pub(super) fn indexed(
                         Some(_) => {
                             return Some(
                                 "The validation URL did not return a successful HTTP response.",
-                            )
+                            );
                         }
                         None => {
                             return Some(
                                 "The validation audit did not record the URL's HTTP response.",
-                            )
+                            );
                         }
                     }
                 }
@@ -539,7 +544,7 @@ pub(super) fn indexed(
                     outcome,
                     reason,
                 }
-                .value(&names),
+                .value(),
             );
             if changes.len() > MAX_ITEMS {
                 changes.pop_last();
@@ -990,9 +995,11 @@ mod tests {
             let result = compare(&baseline, &current, &planned);
             assert_eq!(result["status"], "inconclusive", "{rule}: {result}");
             assert_eq!(result["items"][0]["after"]["status"], "pass");
-            assert!(result["items"][0]["reason"]
-                .as_str()
-                .is_some_and(|s| !s.is_empty()));
+            assert!(
+                result["items"][0]["reason"]
+                    .as_str()
+                    .is_some_and(|s| !s.is_empty())
+            );
         }
     }
 

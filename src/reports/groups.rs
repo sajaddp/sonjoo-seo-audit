@@ -1,8 +1,8 @@
 //! Private on-disk groups for text, terminal and MCP. The rank index only
 //! contains keys. Read the representative and its samples after selection.
 use super::*;
-use crate::resource::{scratch, MemoryBudget};
-use rusqlite::{params, Connection, OptionalExtension};
+use crate::resource::{MemoryBudget, scratch};
+use rusqlite::{Connection, OptionalExtension, params};
 
 #[derive(Default)]
 struct Window<'a> {
@@ -175,16 +175,15 @@ impl Groups {
             .filter(|p| !p.is_empty())
         {
             self.sample(group, None, page, true)?;
-        } else if let Some(details) = row["details"].as_object() {
-            if self
+        } else if let Some(details) = row["details"].as_object()
+            && self
                 .db
                 .prepare_cached("SELECT total=0 FROM reps WHERE id=?")?
                 .query_row([group], |r| r.get::<_, bool>(0))?
-            {
-                for (field, val) in details {
-                    if field != "pageUrl" && field != "url" {
-                        self.sample(group, Some(field), &display(val), false)?;
-                    }
+        {
+            for (field, val) in details {
+                if field != "pageUrl" && field != "url" {
+                    self.sample(group, Some(field), &display(val), false)?;
                 }
             }
         }
@@ -212,7 +211,7 @@ impl Groups {
             };
             let raw = row.get_ref(2)?.as_blob()?;
             lease.cover_json(raw)?;
-            let rule = crate::engine::parse_preserved_row(&mut raw.to_vec())?;
+            let rule = crate::engine::parse_preserved_row::<Value>(raw)?;
             update.execute((
                 finding_priority(&rule, scoring_impacts(result)),
                 !is_current_focus_observation(result, category),
@@ -306,7 +305,7 @@ impl Groups {
             let id = row.get::<_, i64>(0)?;
             let raw = row.get_ref(3)?.as_blob()?;
             lease.cover_json(raw)?;
-            let mut rule = crate::engine::parse_preserved_row(&mut raw.to_vec())?;
+            let mut rule = crate::engine::parse_preserved_row::<Value>(raw)?;
             let measured_pages = rule["measuredPages"].as_u64().unwrap_or(row.get(8)?);
             if self.samples == usize::MAX {
                 decorate(&mut rule);
@@ -370,10 +369,16 @@ impl Groups {
 }
 
 fn decorate(rule: &mut Value) {
-    for (field, meta) in [("ruleName", "name"), ("ruleDescription", "description")] {
-        if rule.get(field).is_none() {
-            rule[field] = Value::String(rule_metadata(s(rule, "ruleId"), meta).to_owned());
-        }
+    let definition = crate::engine::rule_definition(s(rule, "ruleId"));
+    if rule.get("ruleName").is_none() {
+        rule["ruleName"] = Value::String(definition.map(|r| r.name.clone()).unwrap_or_default());
+    }
+    if rule.get("ruleDescription").is_none() {
+        rule["ruleDescription"] = Value::String(
+            definition
+                .map(|r| r.description.clone())
+                .unwrap_or_default(),
+        );
     }
 }
 

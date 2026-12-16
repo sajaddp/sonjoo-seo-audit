@@ -1,20 +1,20 @@
 //! Per-run custom checks. Native ECMAScript expressions have time and memory limits.
 use crate::{
-    config::{did_you_mean, ValidationIssue},
+    config::{ValidationIssue, did_you_mean},
     context::Context,
 };
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use rquickjs::{Context as JsContext, Runtime};
 use scraper::{ElementRef, Html, Selector};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     borrow::Cow,
     sync::LazyLock,
     time::{Duration, Instant},
 };
 mod extraction;
-pub(crate) use extraction::{preview_extraction, MAX_EXTRACTION_INPUT_BYTES, MAX_EXTRACTION_RULES};
 use extraction::{ExtractionRule, Extractor};
+pub(crate) use extraction::{MAX_EXTRACTION_INPUT_BYTES, MAX_EXTRACTION_RULES, preview_extraction};
 pub const REGEX_TIME_LIMIT_MS: u64 = 50;
 const LISTED_PAGES: usize = 50;
 const SEARCH_KEYS: &[&str] = &[
@@ -325,13 +325,12 @@ pub fn custom_config_problems(custom: &Value) -> Vec<ValidationIssue> {
                     for field in ["text", "scope"] {
                         if let Some(pattern) =
                             entry[field].as_str().filter(|pattern| !pattern.is_empty())
+                            && let Some(message) = regex_problem(pattern)
                         {
-                            if let Some(message) = regex_problem(pattern) {
-                                problems.push(problem(
-                                    &path,
-                                    format!("{field} is not a valid regular expression: {message}"),
-                                ));
-                            }
+                            problems.push(problem(
+                                &path,
+                                format!("{field} is not a valid regular expression: {message}"),
+                            ));
                         }
                     }
                 }
@@ -347,10 +346,9 @@ pub fn custom_config_problems(custom: &Value) -> Vec<ValidationIssue> {
                     .as_str()
                     .map(str::trim)
                     .filter(|name| !name.is_empty())
+                    && !named.insert(name.to_lowercase())
                 {
-                    if !named.insert(name.to_lowercase()) {
-                        problems.push(problem(&path, "extraction rule names must be unique"));
-                    }
+                    problems.push(problem(&path, "extraction rule names must be unique"));
                 }
             } else if !entry["selector"]
                 .as_str()
@@ -689,8 +687,8 @@ fn compile_selector(selector: &str) -> Result<CompiledSelector> {
             "reset" => Filter::Reset,
             "visited" => Filter::Never,
             "disabled" | "enabled" | "checked" | "required" | "optional" | "any-link" | "link" => {
-                let disabled=":is(:is(button,input,select,textarea,optgroup,option)[disabled],optgroup[disabled]>option,fieldset[disabled]:not(fieldset[disabled] legend:first-of-type *))";
-                let selected="option:is([selected],select:not([multiple]):not(:has(>option[selected]))>:first-of-type)";
+                let disabled = ":is(:is(button,input,select,textarea,optgroup,option)[disabled],optgroup[disabled]>option,fieldset[disabled]:not(fieldset[disabled] legend:first-of-type *))";
+                let selected = "option:is([selected],select:not([multiple]):not(:has(>option[selected]))>:first-of-type)";
                 let alias = match name {
                     "disabled" => disabled.into(),
                     "enabled" => format!(":not({disabled})"),
@@ -886,17 +884,17 @@ fn select_compiled<'a>(
             }
         }
         for id in selected {
-            if let Some(mut node) = document.tree.get_mut(id) {
-                if let scraper::Node::Element(element) = node.value() {
-                    let mut name = element.name.clone();
-                    name.local = pseudo.marker.as_str().into();
-                    name.ns = "".into();
-                    name.prefix = None;
-                    element.attrs.extend(std::iter::once((name, "".into())));
-                    element
-                        .attrs
-                        .sort_unstable_by(|left, right| left.0.cmp(&right.0));
-                }
+            if let Some(mut node) = document.tree.get_mut(id)
+                && let scraper::Node::Element(element) = node.value()
+            {
+                let mut name = element.name.clone();
+                name.local = pseudo.marker.as_str().into();
+                name.ns = "".into();
+                name.prefix = None;
+                element.attrs.extend(std::iter::once((name, "".into())));
+                element
+                    .attrs
+                    .sort_unstable_by(|left, right| left.0.cmp(&right.0));
             }
         }
     }
@@ -1160,21 +1158,15 @@ fn found(search: &Value, context: &Context) -> Option<bool> {
         Some(false)
     } else {
         let subject = match search["where"].as_str().unwrap_or("text") {
-            "html" => context.html.clone(),
-            "head" => context
-                .select("head")
-                .first()
-                .map(ElementRef::inner_html)
-                .unwrap_or_default(),
-            "body" => context
-                .select("body")
-                .first()
-                .map(ElementRef::inner_html)
+            "html" => return check(&context.html),
+            tag @ ("head" | "body") => context
+                .first(tag)
+                .map(|element| element.inner_html())
                 .unwrap_or_default(),
             _ => context
                 .select("body")
-                .iter()
-                .map(|element| element.text().collect::<String>())
+                .into_iter()
+                .flat_map(|element| element.text())
                 .collect(),
         };
         check(&subject)

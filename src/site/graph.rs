@@ -1,7 +1,7 @@
 //! Stable external scatter. A target belongs to one tile. Within each tile
 //! contributions are visited in source order, including repeated edges.
-use anyhow::{ensure, Context as _, Result};
-use rusqlite::{params, Connection};
+use anyhow::{Context as _, Result, ensure};
+use rusqlite::{Connection, params};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 

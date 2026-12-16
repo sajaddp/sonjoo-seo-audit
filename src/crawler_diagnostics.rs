@@ -1,13 +1,13 @@
-use super::{robots_lines, valid_robots_product_token, RobotsMatcher};
+use super::{RobotsMatcher, robots_lines, valid_robots_product_token};
 use crate::{
     context::{Context, RequestOptions},
     rules::{
         group2::{constants, near_duplicates},
-        group4::{changed_blocks, PrimaryText},
+        group4::{PrimaryText, changed_blocks},
     },
     url_filter::UrlFilter,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::time::Instant;
 use url::Url;
@@ -20,7 +20,7 @@ const MAX_ALLOW_CHECKS: usize = 24;
 const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_REDIRECTS: usize = 2;
 
-fn crawler_agents() -> Value {
+fn crawler_agents() -> &'static Value {
     constants("geo/ai-bot-access.ts", "HTTP_USER_AGENTS")
 }
 
@@ -87,7 +87,9 @@ fn site_wide_restriction(matcher: &RobotsMatcher) -> (bool, Option<&'static str>
             Some(winner) if winner.allow => {
                 return (
                     false,
-                    Some("A catch-all Disallow is present with an effective Allow exception. Check whether other important URLs are blocked."),
+                    Some(
+                        "A catch-all Disallow is present with an effective Allow exception. Check whether other important URLs are blocked.",
+                    ),
                 );
             }
             // An unanchored winner also matches every extension of the tested path.
@@ -99,12 +101,16 @@ fn site_wide_restriction(matcher: &RobotsMatcher) -> (bool, Option<&'static str>
     if possible_exception {
         (
             false,
-            Some("A catch-all Disallow is present. Some Allow exceptions could not be verified. Check which URLs this crawler can access."),
+            Some(
+                "A catch-all Disallow is present. Some Allow exceptions could not be verified. Check which URLs this crawler can access.",
+            ),
         )
     } else {
         (
             true,
-            Some("Confirm that blocking this crawler across the site is intentional. Narrow the disallow rule if access is needed."),
+            Some(
+                "Confirm that blocking this crawler across the site is intentional. Narrow the disallow rule if access is needed.",
+            ),
         )
     }
 }
@@ -193,7 +199,10 @@ pub(crate) fn robots_report(context: &Context) -> Value {
             "user-agent" | "allow" | "disallow" | "sitemap" => {}
             _ => {
                 let (interpretation, recommendation) = if key == "noindex" {
-                    ("Google does not use Noindex directives in robots.txt.", "Use an appropriate robots meta tag or X-Robots-Tag on crawlable responses to communicate noindex.")
+                    (
+                        "Google does not use Noindex directives in robots.txt.",
+                        "Use an appropriate robots meta tag or X-Robots-Tag on crawlable responses to communicate noindex.",
+                    )
                 } else {
                     (
                         "This is outside the RFC 9309 access rules. Provider behavior can differ.",
@@ -361,13 +370,14 @@ fn probe(
             "bodyState":if body_read {"observed"} else if state == "rate-limited" {"skipped-rate-limit"} else {"unavailable"}});
         if body_read {
             evidence["bodyBytes"] = json!(response.bytes.len());
-            evidence["bodySha256"] = json!(format!("{:x}", Sha256::digest(&response.bytes)));
+            evidence["bodySha256"] = json!(hex::encode(Sha256::digest(&response.bytes)));
         }
         if let Some(text) = &text {
-            evidence["primaryTextSample"] = json!(text
-                .blocks
-                .first()
-                .map(|block| block.chars().take(160).collect::<String>()));
+            evidence["primaryTextSample"] = json!(
+                text.blocks
+                    .first()
+                    .map(|block| block.chars().take(160).collect::<String>())
+            );
             evidence["primaryTextSampleComplete"] = json!(text.complete);
         }
         evidence["primaryTextState"] = json!(match &text {
@@ -441,11 +451,13 @@ fn compare_evidence(
     row: &mut Value,
 ) {
     // Compare complete destinations while their query and fragment are still available.
-    row["differentHttpPath"] = json!(baseline
-        .path
-        .as_ref()
-        .zip(observed.path.as_ref())
-        .map(|(a, b)| a != b));
+    row["differentHttpPath"] = json!(
+        baseline
+            .path
+            .as_ref()
+            .zip(observed.path.as_ref())
+            .map(|(a, b)| a != b)
+    );
     let pair = baseline
         .text
         .as_ref()
@@ -462,9 +474,10 @@ fn compare_evidence(
     row["primaryTextChanges"] = json!({"addedBlocks":added,"removedBlocks":removed,
         "addedExamples":added_examples,"removedExamples":removed_examples,"interpretation":"observed-advisory"});
     let after_shingles = near_duplicates::shingle_text(&after.blocks.join(" "));
-    row["primaryTextSimilarity"] = json!((baseline_shingles.len() >= 5
-        && after_shingles.len() >= 5)
-        .then(|| near_duplicates::jaccard_sorted(baseline_shingles, &after_shingles)));
+    row["primaryTextSimilarity"] = json!(
+        (baseline_shingles.len() >= 5 && after_shingles.len() >= 5)
+            .then(|| near_duplicates::jaccard_sorted(baseline_shingles, &after_shingles))
+    );
 }
 
 pub(crate) fn compare(
@@ -626,10 +639,12 @@ mod tests {
             assert_eq!(row["siteWideRestriction"], restricted);
             assert_eq!(row["root"]["directive"]["value"], "/**");
             assert_eq!(row["page"]["state"], page_state);
-            assert!(row["recommendation"]
-                .as_str()
-                .unwrap()
-                .contains(recommendation));
+            assert!(
+                row["recommendation"]
+                    .as_str()
+                    .unwrap()
+                    .contains(recommendation)
+            );
         }
     }
 
@@ -677,13 +692,15 @@ mod tests {
         assert_eq!(report["browser"]["state"], "robots-disallowed");
         assert_eq!(report["crawlers"].as_array().unwrap().len(), 7);
         let access = robots_report(&page);
-        assert!(access["crawlerAccess"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|row| {
-                row["root"]["matchedGroup"] == "*" && row["siteWideRestriction"] == true
-            }));
+        assert!(
+            access["crawlerAccess"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| {
+                    row["root"]["matchedGroup"] == "*" && row["siteWideRestriction"] == true
+                })
+        );
         assert_eq!(report["crawlers"][0]["robots"]["state"], "disallowed");
         assert_eq!(
             report["crawlers"][0]["observed"]["state"],

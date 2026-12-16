@@ -1,7 +1,7 @@
 //! Local dashboard launcher using the same audit database as the CLI.
 use crate::storage::{self, Store};
-use anyhow::{bail, Context, Result};
-use reqwest::{blocking::Client, StatusCode};
+use anyhow::{Context, Result, bail};
+use reqwest::{StatusCode, blocking::Client};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -69,10 +69,10 @@ fn wait_for_start(child: &mut Child, client: &Client, file: &Path) -> Result<Con
         if let Some(status) = child.try_wait()? {
             bail!("The dashboard exited during startup ({status}).");
         }
-        if let Some(connection) = live_connection(client, file) {
-            if connection.pid == child.id() {
-                return Ok(connection);
-            }
+        if let Some(connection) = live_connection(client, file)
+            && connection.pid == child.id()
+        {
+            return Ok(connection);
         }
         thread::sleep(POLL_INTERVAL);
     }
@@ -181,7 +181,9 @@ pub fn stop() -> Result<()> {
         thread::sleep(POLL_INTERVAL);
     }
     if file.exists() {
-        bail!("The desktop dashboard did not confirm shutdown. Use sonjoo desktop status to check it.");
+        bail!(
+            "The desktop dashboard did not confirm shutdown. Use sonjoo desktop status to check it."
+        );
     }
     println!("Sonjoo desktop stopped.");
     Ok(())

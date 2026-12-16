@@ -1,3 +1,4 @@
+pub(crate) mod appearance;
 use super::*;
 const PRODUCT_TYPES: &[&str] = &["Product", "ProductGroup"];
 const COMMON: &[&str] = &[
@@ -137,10 +138,10 @@ fn evidence_bytes(raw: &[FieldItem]) -> anyhow::Result<usize> {
         let count = |kind: &str| group.iter().filter(|i| i.kind == kind).count() as u128;
         // Allow independent issue lists, validation slots and message copies.
         total += 4096 * group.len() as u128;
-        if let Some(id) = data["@id"].as_str().map(str::trim) {
-            if !re("(?i)^https?://").is_match(id) {
-                total += 6 * id.len() as u128 * group.len() as u128;
-            }
+        if let Some(id) = data["@id"].as_str().map(str::trim)
+            && !re("(?i)^https?://").is_match(id)
+        {
+            total += 6 * id.len() as u128 * group.len() as u128;
         }
         let fields = data
             .as_object()
@@ -223,7 +224,14 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         d["formats"] = json!(formats);
         if scripts.is_empty() {
             d["recommendation"] = json!("JSON-LD is recommended over microdata and RDFa");
-            warn("schema-present",format!("Structured data found ({}), but consider using JSON-LD for better compatibility",formats.join(", ")),d)
+            warn(
+                "schema-present",
+                format!(
+                    "Structured data found ({}), but consider using JSON-LD for better compatibility",
+                    formats.join(", ")
+                ),
+                d,
+            )
         } else {
             pass(
                 "schema-present",
@@ -247,11 +255,16 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         let invalid = scripts.len() - valid;
         let mut d = json!({"totalScripts":scripts.len(),"validCount":valid,"invalidCount":invalid});
         if invalid > 0 {
-            d["invalidScripts"] = json!(scripts
-                .iter()
-                .enumerate()
-                .filter_map(|(i, v)| v.as_ref().err().map(|e| json!({"scriptIndex":i,"error":e})))
-                .collect::<Vec<_>>())
+            d["invalidScripts"] = json!(
+                scripts
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, v)| v
+                        .as_ref()
+                        .err()
+                        .map(|e| json!({"scriptIndex":i,"error":e})))
+                    .collect::<Vec<_>>()
+            )
         }
         out.push(if invalid == 0 {
             pass(
@@ -377,8 +390,44 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     out.push(review(&all));
     out.push(video(&all));
     out.push(website(ctx, &all));
-    out.push(entity_id(ctx, raw));
-    out.push(rating_scope(ctx, &all));
+    let mut identity = entity_id(ctx, raw);
+    if ctx.rule_enabled("schema-entity-id") {
+        let declarations = ctx.external_link_check["sameAs"]
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| same_as(ctx));
+        let comparisons = evidence_comparisons(ctx, &all);
+        let broken = declarations.iter().any(crate::external::broken_reference);
+        let difference = comparisons
+            .iter()
+            .any(|pair| pair["relationship"] == "possible-difference");
+        if !declarations.is_empty() {
+            identity["details"]["sameAs"] = Value::Array(declarations);
+        }
+        if !comparisons.is_empty() {
+            identity["details"]["comparisons"] = Value::Array(comparisons);
+            identity["details"]["qualification"] = json!(
+                "Visible candidates may describe a different office or entity. Confirm the relationship before editing."
+            );
+        }
+        if broken || difference {
+            identity["advisory"] = json!(true);
+            identity["status"] = json!("warn");
+            identity["message"] = json!(match (broken, difference) {
+                (true, true) =>
+                    "Review broken sameAs references and possible differences in visible business details.",
+                (true, false) => "Review invalid or broken sameAs references.",
+                _ =>
+                    "Check whether the differing visible and structured details describe the same entity.",
+            });
+        }
+    }
+    out.push(identity);
+    let mut rating = rating_scope(ctx, &all);
+    if ctx.rule_enabled("schema-rating-scope") {
+        review_policy(ctx, &all, &mut rating);
+    }
+    out.push(rating);
     out.extend(entity_crawl(ctx));
     if let Some(diagnostic) = scripts
         .iter()
@@ -518,10 +567,12 @@ fn required_fields(all: &[FieldItem]) -> Value {
     if req > 0 || rec > 0 {
         d["validations"]=json!(validations.iter().map(|v|json!({"type":v["type"],"missingRequired":v["missingRequired"],"missingRecommended":v["missingRecommended"]})).collect::<Vec<_>>());
     } else {
-        d["validations"] = json!(validations
-            .iter()
-            .map(|v| json!({"type":v["type"],"presentFields":v["presentFields"]}))
-            .collect::<Vec<_>>());
+        d["validations"] = json!(
+            validations
+                .iter()
+                .map(|v| json!({"type":v["type"],"presentFields":v["presentFields"]}))
+                .collect::<Vec<_>>()
+        );
     }
     if req > 0 {
         let issues: Vec<_> = validations
@@ -545,15 +596,17 @@ fn required_fields(all: &[FieldItem]) -> Value {
             d,
         )
     } else if rec > 0 {
-        d["recommendations"] = json!(validations
-            .iter()
-            .filter(|v| !v["missingRecommended"].as_array().unwrap().is_empty())
-            .map(|v| format!(
-                "{}: consider adding {}",
-                schema_string(&v["type"]),
-                strings(&v["missingRecommended"]).join(", ")
-            ))
-            .collect::<Vec<_>>());
+        d["recommendations"] = json!(
+            validations
+                .iter()
+                .filter(|v| !v["missingRecommended"].as_array().unwrap().is_empty())
+                .map(|v| format!(
+                    "{}: consider adding {}",
+                    schema_string(&v["type"]),
+                    strings(&v["missingRecommended"]).join(", ")
+                ))
+                .collect::<Vec<_>>()
+        );
         warn(
             "schema-required-fields",
             format!("All required fields present, but {rec} recommended field(s) missing"),
@@ -1001,15 +1054,14 @@ fn product(all: &[Item]) -> Value {
                         issues.push(format!("Offer missing {f}"))
                     }
                 }
-                if let Some(av) = o["availability"].as_str() {
-                    if !["InStock", "OutOfStock", "PreOrder", "BackOrder"]
+                if let Some(av) = o["availability"].as_str()
+                    && !["InStock", "OutOfStock", "PreOrder", "BackOrder"]
                         .iter()
                         .any(|v| av.contains(v))
-                    {
-                        warnings.push(
-                            "availability should use schema.org ItemAvailability values".to_owned(),
-                        )
-                    }
+                {
+                    warnings.push(
+                        "availability should use schema.org ItemAvailability values".to_owned(),
+                    )
                 }
             }
         } else {
@@ -1341,6 +1393,164 @@ fn entity_id(ctx: &Context, raw: Vec<FieldItem>) -> Value {
         )
     }
 }
+fn organization_type(kind: &str) -> bool {
+    matches!(
+        kind.rsplit(['/', ':']).next().unwrap_or(kind),
+        "Organization"
+            | "Corporation"
+            | "LocalBusiness"
+            | "Restaurant"
+            | "Store"
+            | "Hotel"
+            | "MedicalBusiness"
+            | "Dentist"
+            | "ProfessionalService"
+    )
+}
+
+fn evidence_comparisons(ctx: &Context, all: &[Item]) -> Vec<Value> {
+    let mut rows = Vec::new();
+    if !all.iter().any(|i| organization_type(&i.kind)) {
+        return rows;
+    }
+    let hidden =
+        Selector::parse("script,style,noscript,template,[hidden],[aria-hidden=true i]").unwrap();
+    for (field, selector) in [
+        (
+            "telephone",
+            "a[href^='tel:' i],[itemprop~=telephone],.tel,.p-tel",
+        ),
+        (
+            "name",
+            "[itemtype$='/Organization'] [itemprop~=name],[itemtype$='/LocalBusiness'] [itemprop~=name],header .brand,header .site-name,header [itemprop~=name],.org,.p-org",
+        ),
+    ] {
+        let visible: Vec<_> = ctx
+            .select(selector)
+            .into_iter()
+            .enumerate()
+            .filter(|(_, e)| !hidden.matches(e) && !inside(*e, &hidden))
+            .filter_map(|(index, e)| {
+                let value = text(e);
+                if value.is_empty() || value.chars().count() > 180 {
+                    return None;
+                }
+                Some((index + 1, value))
+            })
+            .take(8)
+            .collect();
+        if visible.is_empty() {
+            continue;
+        }
+        let normalize = |s: &str| {
+            if field == "telephone" {
+                s.chars().filter(char::is_ascii_digit).collect::<String>()
+            } else {
+                crate::context::fold_text(s.split_whitespace().collect::<Vec<_>>().join(" ").trim())
+            }
+        };
+        for (index, entity) in all
+            .iter()
+            .enumerate()
+            .filter(|(_, i)| organization_type(&i.kind))
+            .take(8)
+        {
+            for raw in one_or_many(&entity.data[field])
+                .iter()
+                .filter_map(Value::as_str)
+                .take(4)
+            {
+                if raw.is_empty() || raw.len() > 512 {
+                    continue;
+                }
+                let value = normalize(raw);
+                let matched = visible
+                    .iter()
+                    .any(|(_, observed)| normalize(observed) == value);
+                for (ordinal, observed) in &visible {
+                    let other = normalize(observed);
+                    if matched && other != value {
+                        continue;
+                    }
+                    if field == "telephone" && (other.len() < 6 || value.len() < 6) {
+                        continue;
+                    }
+                    rows.push(json!({"field":field,"schemaValue":raw,"schemaLocation":{"format":"JSON-LD","entity":index+1,"type":entity.kind,"property":field},
+                        "visibleValue":observed,"visibleLocation":{"selector":selector,"match":ordinal},
+                        "relationship":if value==other{"match"}else{"possible-difference"}}));
+                    if rows.len() == 16 {
+                        return rows;
+                    }
+                }
+            }
+        }
+    }
+    rows
+}
+
+fn review_policy(ctx: &Context, all: &[Item], row: &mut Value) {
+    let origin = ctx.document_url().origin();
+    let mut evidence = Vec::new();
+    for (index, entity) in all
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| organization_type(&i.kind))
+        .take(32)
+    {
+        let Some(address) = entity.data["url"]
+            .as_str()
+            .or_else(|| entity.data["@id"].as_str())
+            .filter(|s| !s.trim().is_empty())
+            .and_then(|s| ctx.document_url().join(s).ok())
+            .filter(|u| u.origin() == origin)
+        else {
+            continue;
+        };
+        let property = if entity.data["aggregateRating"].is_object()
+            || entity.data["aggregateRating"].is_array()
+        {
+            "aggregateRating"
+        } else if entity.data["review"].is_object() || entity.data["review"].is_array() {
+            "review"
+        } else if all
+            .iter()
+            .filter(|i| matches!(i.kind.as_str(), "Review" | "AggregateRating"))
+            .take(32)
+            .any(|i| {
+                let item = &i.data["itemReviewed"];
+                std::ptr::eq(item, entity.data)
+                    || entity.data["@id"]
+                        .as_str()
+                        .is_some_and(|id| !id.is_empty() && (item == id || item["@id"] == id))
+            })
+        {
+            "itemReviewed"
+        } else {
+            continue;
+        };
+        evidence.push(
+            json!({"entity":index+1,"type":entity.kind,"address":address,"property":property}),
+        );
+        if evidence.len() == 8 {
+            break;
+        }
+    }
+    if !evidence.is_empty() {
+        row["details"]["possibleSelfServing"] = Value::Array(evidence);
+        row["details"]["policy"] = json!(
+            "https://developers.google.com/search/docs/appearance/structured-data/review-snippet"
+        );
+        row["details"]["qualification"] = json!(
+            "Google may exclude reviews about the site owner from review snippets. Same-origin identity suggests a relationship but does not prove editorial control."
+        );
+        row["message"] = json!(
+            "Potential self-serving review markup. Check ownership and eligibility for review snippets."
+        );
+        row["status"] = json!("warn");
+        row["advisory"] = json!(true);
+    }
+}
+
 fn rating_scope(ctx: &Context, all: &[Item]) -> Value {
     let a = by_type(all, &["AggregateRating"]);
     if a.is_empty() {
@@ -1403,10 +1613,10 @@ fn collect_defined_ids(value: &Value, defined: &mut HashSet<String>) {
         Value::Object(object) => {
             // A bare node reference contains only @id. A node with an
             // ordinary property can define an identity without an @type.
-            if let Some(id) = value["@id"].as_str().filter(|id| absolute_identity(id)) {
-                if present(&value["@type"]) || object.keys().any(|key| !key.starts_with('@')) {
-                    defined.insert(id.to_owned());
-                }
+            if let Some(id) = value["@id"].as_str().filter(|id| absolute_identity(id))
+                && (present(&value["@type"]) || object.keys().any(|key| !key.starts_with('@')))
+            {
+                defined.insert(id.to_owned());
             }
             for (key, value) in object {
                 if key != "@context" {
@@ -1507,18 +1717,17 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
                 if let Some(phone) = item.data["telephone"].as_str() {
                     fact.execute(["phone", id, phone.trim()])?;
                 }
-                if item.kind == "Person"
+                if (item.kind == "Person"
                     || item.kind.ends_with("Organization")
-                    || item.kind.ends_with("Business")
+                    || item.kind.ends_with("Business"))
+                    && let Some(name) = item.data["name"].as_str()
                 {
-                    if let Some(name) = item.data["name"].as_str() {
-                        let name = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
-                            .replace_all(&name.to_lowercase(), " ")
-                            .trim()
-                            .to_owned();
-                        if !name.is_empty() {
-                            fact.execute(["name", &name, id])?;
-                        }
+                    let name = re(r"[^\p{L}\p{N}\p{M}\u{200c}\u{200d}]+")
+                        .replace_all(&name.to_lowercase(), " ")
+                        .trim()
+                        .to_owned();
+                    if !name.is_empty() {
+                        fact.execute(["name", &name, id])?;
                     }
                 }
             }
@@ -1660,4 +1869,34 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
         )
     };
     vec![conflict, dangling, drift, split]
+}
+
+#[cfg(test)]
+mod evidence_tests {
+    use super::*;
+    #[test]
+    fn business_evidence_qualifies_differences_and_review_ownership() {
+        let ctx = Context::from_html(
+            "https://example.org/",
+            r#"<header><span class="brand">Acme Ltd</span></header>
+          <a href="tel:1234567">123-4567</a><a href="tel:9876543">9876543</a>
+          <script type="application/ld+json">[
+            {"@type":"Organization","name":"Acme","url":"/","telephone":"1234567","aggregateRating":{"@type":"AggregateRating","ratingValue":5}},
+            {"@type":"Product","url":"/p","review":{"@type":"Review"}},
+            {"@type":"LocalBusiness","url":"https://other.example/","review":{"@type":"Review"}}
+          ]</script>"#,
+        );
+        let rows = run(&ctx);
+        let find = |id: &str| rows.iter().find(|r| r["ruleId"] == id).unwrap();
+        let comparisons = &find("schema-entity-id")["details"]["comparisons"];
+        assert_eq!(comparisons.as_array().unwrap().len(), 2);
+        assert_eq!(comparisons[0]["relationship"], "match");
+        assert_eq!(comparisons[1]["relationship"], "possible-difference");
+        assert_eq!(comparisons[1]["visibleValue"], "Acme Ltd");
+        let rating = find("schema-rating-scope");
+        assert_eq!(rating["advisory"], true);
+        let reviews = &rating["details"]["possibleSelfServing"];
+        assert_eq!(reviews.as_array().unwrap().len(), 1);
+        assert_eq!(reviews[0]["type"], "Organization");
+    }
 }

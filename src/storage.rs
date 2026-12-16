@@ -1,14 +1,14 @@
 //! Persistence for audit measurements, history and comparisons.
-use crate::engine::{self, registry};
+use crate::engine;
 use crate::explorer::architecture::Architecture;
+use crate::reports::Deferred;
 use crate::reports::professional::{ExportInventory, ExportReport};
 use crate::reports::url_detail::{self, Findings, Inventory, Request, Section};
-use crate::reports::Deferred;
-use anyhow::{anyhow, ensure, Result};
-use flate2::{read::GzDecoder, write::GzEncoder, Compression};
-use rusqlite::{params, Connection, OptionalExtension, MAIN_DB};
-use serde::{ser::SerializeMap, Serialize, Serializer};
-use serde_json::{json, Map, Value};
+use anyhow::{Result, anyhow, ensure};
+use flate2::{Compression, read::GzDecoder, write::GzEncoder};
+use rusqlite::{Connection, MAIN_DB, OptionalExtension, params};
+use serde::{Serialize, Serializer, ser::SerializeMap};
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -130,6 +130,49 @@ fn enable_indexed_score_roles(connection: &mut Connection) -> rusqlite::Result<(
     Ok(())
 }
 
+fn index_audit_history(connection: &mut Connection) -> rusqlite::Result<()> {
+    let indexed = |db: &Connection| {
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo('audits') WHERE name='started_utc')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    if indexed(connection)? {
+        return Ok(());
+    }
+    let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if !indexed(&tx)? {
+        // Keep the original timestamp. Only the indexes store the fixed-width UTC key.
+        // Shift whole seconds by the inverse offset and pad fractions separately:
+        // SQLite date functions would round sub-millisecond timestamps.
+        tx.execute_batch(
+            "ALTER TABLE audits ADD COLUMN started_utc TEXT GENERATED ALWAYS AS (
+                coalesce(CASE WHEN
+                    (started_at GLOB '????-??-?? ??:??:??' OR substr(started_at,-1) IN ('Z','z')
+                        OR started_at GLOB '*[+-]??:??')
+                    AND date(substr(started_at,1,10),'+0 days')=substr(started_at,1,10)
+                    AND substr(started_at,12,2)<'24'
+                THEN strftime('%Y-%m-%dT%H:%M:%S', replace(substr(started_at,1,19),'t','T'),
+                    CASE substr(started_at,-6,1)
+                        WHEN '+' THEN '-' || substr(started_at,-5)
+                        WHEN '-' THEN '+' || substr(started_at,-5)
+                        ELSE '+00:00' END)
+                || '.' || substr((CASE WHEN substr(started_at,20,1)='.'
+                    THEN substr(started_at,21,length(started_at)-20-
+                        CASE WHEN substr(started_at,-1) IN ('Z','z') THEN 1 ELSE 6 END)
+                    ELSE '' END) || '000000000',1,9) || 'Z' END, '')
+            ) VIRTUAL;
+            DROP INDEX IF EXISTS idx_audits_started;
+            DROP INDEX IF EXISTS idx_completed_domains;
+            CREATE INDEX idx_audits_started ON audits(started_utc DESC,id DESC);
+            CREATE INDEX idx_completed_domains ON audits(domain,started_utc DESC,id DESC)
+                WHERE status='completed' AND source IS NOT 'validation';",
+        )?;
+    }
+    tx.commit()
+}
+
 #[derive(Clone)]
 pub struct Store {
     pub path: PathBuf,
@@ -155,7 +198,7 @@ pub fn home() -> PathBuf {
 pub fn id() -> String {
     format!(
         "{}-{}",
-        chrono::Utc::now().format("%Y-%m-%d"),
+        jiff::Timestamp::now().strftime("%Y-%m-%d"),
         hex::encode(rand::random::<[u8; 3]>())
     )
 }
@@ -185,11 +228,13 @@ impl Store {
     pub(crate) fn connection(&self) -> Result<Connection> {
         let mut c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_millis(500))?;
+        c.create_collation("audit_time", |a, b| stored_time(a).cmp(&stored_time(b)))?;
         crate::resource::configure_database(&c)?;
         c.execute_batch(AUDIT_SCHEMA)?;
         c.execute_batch(archive::SCHEMA)?;
         c.execute_batch(graph::SCHEMA)?;
         enable_indexed_score_roles(&mut c)?;
+        index_audit_history(&mut c)?;
         c.execute_batch(crate::profiles::SCHEMA)?;
         crate::schedule::initialize(&mut c)?;
         Ok(c)
@@ -238,10 +283,11 @@ impl Store {
         Ok(())
     }
     pub fn raw(&self, id: &str) -> Result<Value> {
-        let budget = crate::resource::MemoryBudget::reader();
-        self.read_agent_report(id, |reader| {
-            crate::resource::OwnedDocument::new(budget).decode(reader)
-        })
+        self.read_agent_report(id, Self::decode_report)
+    }
+
+    fn decode_report(reader: &mut dyn Read) -> Result<Value> {
+        crate::resource::OwnedDocument::default().decode(reader)
     }
 
     pub(crate) fn audit_run_snapshot(&self, id: &str) -> Result<Option<(String, Value)>> {
@@ -454,7 +500,7 @@ impl Store {
         let mut statement = connection.prepare(
             "SELECT audit_id,completed_at,json_extract(extras_json,'$.fixValidation.status') FROM audits
              WHERE source='validation' AND json_extract(extras_json,'$.fixValidation.baselineAuditId')=?1
-             ORDER BY completed_at DESC,id DESC LIMIT 10",
+             ORDER BY completed_at COLLATE audit_time DESC,id DESC LIMIT 10",
         )?;
         let rows = statement.query_map([id], |row| Ok(json!({"auditId":row.get::<_,String>(0)?,
             "completedAt":row.get::<_, Option<String>>(1)?.map(|date| iso(&date)), "status":row.get::<_,Option<String>>(2)?})))?;
@@ -497,10 +543,20 @@ impl Store {
     ) -> Result<T> {
         let connection = self.connection()?;
         let snapshot = connection.unchecked_transaction()?;
-        if let Some(archive) = archive::Reader::open(&snapshot, id)? {
+        Self::read_snapshot(&snapshot, id, read)
+    }
+
+    // Metadata, report bytes and any normalization retry must see the same
+    // committed version even if another connection deletes the audit.
+    fn read_snapshot<T>(
+        snapshot: &rusqlite::Transaction<'_>,
+        id: &str,
+        read: impl FnOnce(&mut dyn Read) -> Result<T>,
+    ) -> Result<T> {
+        if let Some(archive) = archive::Reader::open(snapshot, id)? {
             return read(&mut BufReader::new(GzDecoder::new(archive)));
         }
-        Self::read_native(&connection, id, read)
+        Self::read_native(snapshot, id, read)
     }
 
     fn read_native<T>(
@@ -701,10 +757,10 @@ impl Store {
             if let Some(role) = role {
                 page["scoringRole"] = json!(role);
             }
-            if role.is_some() || matches!(rule_id.split_once('-'), Some(("eeat" | "geo", _))) {
-                if let Some(reason) = row.get_ref(6)?.as_str_or_null()? {
-                    page["reason"] = json!(reason);
-                }
+            if (role.is_some() || matches!(rule_id.split_once('-'), Some(("eeat" | "geo", _))))
+                && let Some(reason) = row.get_ref(6)?.as_str_or_null()?
+            {
+                page["reason"] = json!(reason);
             }
             visit(crate::peers::Finding(
                 &page,
@@ -754,7 +810,9 @@ impl Store {
     }
 
     pub(crate) fn crawl_architecture(&self, id: &str) -> Result<Option<Architecture>> {
-        let connection = self.connection()?;
+        // Keep the graph, indexed findings and archive chunks on one version.
+        let mut db = self.connection()?;
+        let connection = db.transaction()?;
         if graph::counts(&connection, id)?.is_some() {
             let archive = archive::Reader::open(&connection, id)?
                 .ok_or_else(|| anyhow!("Missing crawl archive"))?;
@@ -799,13 +857,13 @@ impl Store {
         }
         // Large reports retain the inventory in queryable JSON. Earlier
         // versions did not include scores there, but kept them in the payload.
-        if !graph.scores_recorded() || indexed.is_none() {
-            if let Some(archive) = archive::Reader::open(&connection, id)? {
-                graph.apply_archived_metadata(
-                    BufReader::new(GzDecoder::new(archive)),
-                    indexed.is_none(),
-                )?;
-            }
+        if (!graph.scores_recorded() || indexed.is_none())
+            && let Some(archive) = archive::Reader::open(&connection, id)?
+        {
+            graph.apply_archived_metadata(
+                BufReader::new(GzDecoder::new(archive)),
+                indexed.is_none(),
+            )?;
         }
         Ok(Some(graph))
     }
@@ -815,24 +873,36 @@ impl Store {
         id: &str,
         request: Request<'_>,
     ) -> Result<(Inventory, Findings)> {
-        let connection = self.connection()?;
-        let inventory = crawl_url_inventory(&connection, id, request)?;
+        let mut connection = self.connection()?;
+        let snapshot = connection.transaction()?;
+        let inventory = crawl_url_inventory(&snapshot, id, request)?;
         let findings = if inventory.row.is_none() || !request.wants(Section::Findings) {
             Findings::default()
-        } else if let Some(findings) = indexed_url_findings(&connection, id, request)? {
-            findings
         } else {
-            self.read_agent_report(id, |reader| {
-                Ok(url_detail::read(reader, request, false)?.findings)
-            })
-            .and_then(|findings| match findings.next_page(request) {
-                Some(window) => self
-                    .read_agent_report(id, |reader| url_detail::read_page(reader, request, window)),
-                None => Ok(findings),
-            })?
+            Self::url_findings(&snapshot, id, request)?
         };
         Ok((inventory, findings))
     }
+
+    fn url_findings(
+        snapshot: &rusqlite::Transaction<'_>,
+        id: &str,
+        request: Request<'_>,
+    ) -> Result<Findings> {
+        if let Some(findings) = indexed_url_findings(snapshot, id, request)? {
+            return Ok(findings);
+        }
+        let findings = Self::read_snapshot(snapshot, id, |reader| {
+            Ok(url_detail::read(reader, request, false)?.findings)
+        })?;
+        match findings.next_page(request) {
+            Some(window) => Self::read_snapshot(snapshot, id, |reader| {
+                url_detail::read_page(reader, request, window)
+            }),
+            None => Ok(findings),
+        }
+    }
+
     pub fn list(&self, domain: Option<&str>, limit: usize, offset: usize) -> Result<Vec<Value>> {
         self.list_filtered(domain, None, None, limit, offset)
     }
@@ -875,11 +945,20 @@ impl Store {
     ) -> Result<Vec<Value>> {
         let c = self.connection()?;
         let (status, include_validation) = filters;
+        let since = since
+            .map(|value| {
+                engine::parse_timestamp(value)
+                    .or_else(|| engine::parse_timestamp(&format!("{value}T00:00:00Z")))
+                    .map(|t| format!("{t:.9}"))
+                    .ok_or_else(|| anyhow!("Invalid date: {value}"))
+            })
+            .transpose()?;
         let mut q = c.prepare(&format!(
             "{AUDIT_HISTORY_SELECT}, {AUDIT_HISTORY_BOUNDS} FROM audits
              WHERE (?1 IS NULL OR domain=?1) AND (?2 IS NULL OR project_name=?2)
-             AND (?3 IS NULL OR started_at>=?3) AND (?4 IS NULL OR status=?4)
-             AND (?7 OR source IS NOT 'validation') ORDER BY started_at DESC,id DESC LIMIT ?5 OFFSET ?6"
+             AND started_utc>=coalesce(?3,'') AND (?4 IS NULL OR status=?4)
+             AND (?7 OR source IS NOT 'validation')
+             ORDER BY started_utc DESC,id DESC LIMIT ?5 OFFSET ?6"
         ))?;
         let rows = q.query_map(
             params![
@@ -917,7 +996,8 @@ impl Store {
         Ok(())
     }
     pub fn stats(&self) -> Result<Value> {
-        let c = self.connection()?;
+        let mut connection = self.connection()?;
+        let c = connection.transaction()?;
         let mut out = json!({"path":self.path});
         for table in [
             "audits",
@@ -999,13 +1079,7 @@ impl Store {
             crate::reports::download::write(reader, writer, |header, count, selected| {
                 meta["totalRules"] = json!(count);
                 meta["run"] = header["run"].clone();
-                let metadata = registry();
-                let rule_metadata = selected_rule_metadata(
-                    metadata
-                        .iter()
-                        .map(|rule| (rule["id"].as_str().unwrap(), rule)),
-                    |id| selected.contains(id),
-                );
+                let rule_metadata = selected_rule_metadata(|id| selected.contains(id));
                 Map::from_iter([
                     ("audit".into(), meta),
                     ("ruleMetadata".into(), Value::Object(rule_metadata)),
@@ -1035,22 +1109,23 @@ impl Store {
         aggregate: bool,
         mut fields: Option<&mut Deferred>,
     ) -> Result<Value> {
-        let mut meta = audit_history_row(&self.connection()?, id)?;
-        let metadata = audit_rule_metadata();
+        let mut connection = self.connection()?;
+        let snapshot = connection.transaction()?;
+        let mut meta = audit_history_row(&snapshot, id)?;
         let projection = if aggregate {
             let mut read = |reader: &mut dyn Read| {
                 detail::read_with_fields(
                     reader,
                     detail::Projection::Dashboard,
-                    &metadata,
                     None,
                     fields.as_deref_mut(),
                 )
             };
-            let mut projection = self.read_agent_report(id, &mut read)?;
+            let mut projection = Self::read_snapshot(&snapshot, id, &mut read)?;
             if projection.is_none() {
-                let mut normalized = self
-                    .read_agent_report(id, |reader| crate::reports::normalize::archive(reader))?;
+                let mut normalized = Self::read_snapshot(&snapshot, id, |reader| {
+                    crate::reports::normalize::archive(reader)
+                })?;
                 projection = read(&mut normalized)?;
             }
             Some(projection.ok_or_else(|| anyhow!("Ambiguous stored audit"))?)
@@ -1061,10 +1136,10 @@ impl Store {
             meta["totalRules"] = json!(projected.finding_count);
             meta["run"] = projected.raw["run"].clone();
             let weights = category_weights(&projected.raw);
-            wrap_audit(projected.raw, meta, weights, &metadata)
+            wrap_audit(projected.raw, meta, weights)
         } else {
             ensure!(fields.is_none(), "Ambiguous stored audit");
-            let raw = self.raw(id)?;
+            let raw = Self::read_snapshot(&snapshot, id, Self::decode_report)?;
             meta["totalRules"] = json!(finding_count(&raw));
             meta["run"] = raw["run"].clone();
             audit_data(raw, meta, aggregate)
@@ -1091,7 +1166,7 @@ impl Store {
             .get("run")
             .and_then(|run| run.get("scoringRulesSelected"))
             .cloned();
-        for key in ["schemaVersion", "run", "gate", "warnings"] {
+        for key in ["schemaVersion", "run", "warnings"] {
             result.remove(key);
         }
         if let Some(version) = scoring_version {
@@ -1163,31 +1238,31 @@ impl Store {
         against: Option<&str>,
         profiles: bool,
     ) -> Result<(Value, Vec<Value>)> {
-        let connection = self.connection()?;
-        let current_meta = audit_history_row_optional(&connection, current, true)?
+        let mut connection = self.connection()?;
+        let snapshot = connection.transaction()?;
+        let current_meta = audit_history_row_optional(&snapshot, current, true)?
             .ok_or_else(|| anyhow!("not-found"))?;
         let baseline = match against {
-            Some(id) => audit_history_row_optional(&connection, id, true)?,
+            Some(id) => audit_history_row_optional(&snapshot, id, true)?,
             None => {
-                let previous = connection.query_row(
+                let previous = snapshot.query_row(
                     "SELECT a.audit_id FROM audits a JOIN audits b ON b.audit_id=?1
                      WHERE a.domain=b.domain AND a.status='completed' AND a.source IS NOT 'validation'
-                       AND (a.started_at<b.started_at OR (a.started_at=b.started_at AND a.id<b.id))
-                     ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
+                       AND (a.started_utc,a.id)<(b.started_utc,b.id)
+                     ORDER BY a.started_utc DESC,a.id DESC LIMIT 1",
                     [current], |row| row.get::<_, String>(0),
                 ).optional()?;
-                previous.as_deref().map(|id| audit_history_row_optional(&connection, id, true))
+                previous.as_deref().map(|id| audit_history_row_optional(&snapshot, id, true))
                     .transpose()?.flatten()
             }
         }.ok_or_else(|| anyhow!("No earlier audit of this domain"))?;
         let add_profiles = profiles
             || current_meta["scoringVersion"] != baseline["scoringVersion"]
             || current_meta["scoringVersion"].as_u64().unwrap_or(0) >= 9;
-        let metadata = audit_rule_metadata();
         let previous = baseline["auditId"].as_str().unwrap();
         if !add_profiles {
-            let a = self.comparison_detail(current, &metadata, None)?;
-            let b = self.comparison_detail(previous, &metadata, None)?;
+            let a = Self::comparison_detail(&snapshot, current, None)?;
+            let b = Self::comparison_detail(&snapshot, previous, None)?;
             let settings = compare_run_profiles(&b["audit"]["run"], &a["audit"]["run"]);
             return Ok((compare_details(&a, &b, current_meta, baseline), settings));
         }
@@ -1195,8 +1270,8 @@ impl Store {
         let transaction = scratch.transaction()?;
         let mut current_pages = detail::CoveragePages::new(&transaction, 0)?;
         let mut previous_pages = detail::CoveragePages::new(&transaction, 1)?;
-        let a = self.comparison_detail(current, &metadata, Some(&mut current_pages))?;
-        let b = self.comparison_detail(previous, &metadata, Some(&mut previous_pages))?;
+        let a = Self::comparison_detail(&snapshot, current, Some(&mut current_pages))?;
+        let b = Self::comparison_detail(&snapshot, previous, Some(&mut previous_pages))?;
         let different_count = measured_page_counts_differ(&a, &b);
         let different_set = !different_count
             && detail::page_sets_differ(
@@ -1217,23 +1292,18 @@ impl Store {
     }
 
     fn comparison_detail(
-        &self,
+        snapshot: &rusqlite::Transaction<'_>,
         id: &str,
-        metadata: &HashMap<String, Value>,
         mut pages: Option<&mut detail::CoveragePages<'_>>,
     ) -> Result<Value> {
         let mut read = |reader: &mut dyn Read| {
-            detail::read(
-                reader,
-                detail::Projection::Comparison,
-                metadata,
-                pages.as_deref_mut(),
-            )
+            detail::read(reader, detail::Projection::Comparison, pages.as_deref_mut())
         };
-        let mut projection = self.read_agent_report(id, &mut read)?;
+        let mut projection = Self::read_snapshot(snapshot, id, &mut read)?;
         if projection.is_none() {
-            let mut normalized =
-                self.read_agent_report(id, |reader| crate::reports::normalize::archive(reader))?;
+            let mut normalized = Self::read_snapshot(snapshot, id, |reader| {
+                crate::reports::normalize::archive(reader)
+            })?;
             projection = read(&mut normalized)?;
         }
         let projected = projection.ok_or_else(|| anyhow!("Ambiguous comparison report"))?;
@@ -1261,10 +1331,10 @@ fn crawl_url_inventory(
     let mut inventory = Store::read_native(connection, id, |reader| {
         url_detail::read_inventory(reader, request)
     })?;
-    if request.section == Section::Overview {
-        if let Some(value) = graph::url_evidence(connection, id, request.url)? {
-            inventory.evidence = value;
-        }
+    if request.section == Section::Overview
+        && let Some(value) = graph::url_evidence(connection, id, request.url)?
+    {
+        inventory.evidence = value;
     }
     Ok(inventory)
 }
@@ -1457,7 +1527,6 @@ pub fn detail(raw: Value, meta: Value) -> Value {
     audit_data(raw, meta, true)
 }
 fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
-    let metadata = audit_rule_metadata();
     let cat_weights = category_weights(&raw);
     if aggregate {
         if let Err(error) = crate::reports::summary::prepare(&mut raw) {
@@ -1466,9 +1535,9 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
         if let Some(index) = raw.pointer_mut("/extras/crawlIndex") {
             *index = json!({"available":true,"coverage":index["coverage"],"scope":{"mode":index["scope"]["mode"]}});
         }
-        detail::aggregate(&mut raw, &metadata);
+        detail::aggregate(&mut raw);
     }
-    wrap_audit(raw, meta, cat_weights, &metadata)
+    wrap_audit(raw, meta, cat_weights)
 }
 
 fn finding_count(report: &Value) -> usize {
@@ -1480,19 +1549,7 @@ fn finding_count(report: &Value) -> usize {
         .sum()
 }
 
-fn audit_rule_metadata() -> HashMap<String, Value> {
-    registry()
-        .into_iter()
-        .map(|rule| (rule["id"].as_str().unwrap().to_owned(), rule))
-        .collect()
-}
-
-fn wrap_audit(
-    raw: Value,
-    meta: Value,
-    cat_weights: BTreeMap<String, f64>,
-    metadata: &HashMap<String, Value>,
-) -> Value {
+fn wrap_audit(raw: Value, meta: Value, cat_weights: BTreeMap<String, f64>) -> Value {
     let selected = raw["categoryResults"]
         .as_array()
         .unwrap()
@@ -1505,10 +1562,7 @@ fn wrap_audit(
                 .filter_map(|r| r["ruleId"].as_str())
         })
         .collect::<std::collections::HashSet<_>>();
-    let rule_metadata = selected_rule_metadata(
-        metadata.iter().map(|(id, rule)| (id.as_str(), rule)),
-        |id| selected.contains(id),
-    );
+    let rule_metadata = selected_rule_metadata(|id| selected.contains(id));
     let mut detail = json!({"audit":meta,"result":null,"ruleMetadata":rule_metadata,"categoryWeights":cat_weights});
     detail["result"] = raw;
     detail
@@ -1526,14 +1580,12 @@ fn category_weights(report: &Value) -> BTreeMap<String, f64> {
         .collect()
 }
 
-fn selected_rule_metadata<'a>(
-    metadata: impl Iterator<Item = (&'a str, &'a Value)>,
-    selected: impl Fn(&str) -> bool,
-) -> Map<String, Value> {
-    let mut selected: Map<_, _> = metadata
-        .filter(|(id, _)| selected(id))
-        .map(|(id, rule)| {
-            (id.to_owned(), json!({"name":rule["name"],"description":rule["description"],"fix":crate::reports::fix(id)}))
+fn selected_rule_metadata(selected: impl Fn(&str) -> bool) -> Map<String, Value> {
+    let mut selected: Map<_, _> = engine::rule_definitions()
+        .iter()
+        .filter(|rule| selected(rule.id))
+        .map(|rule| {
+            (rule.id.to_owned(), json!({"name":rule.name,"description":rule.description,"fix":crate::reports::fix(rule.id)}))
         })
         .collect();
     selected.sort_keys();
@@ -1852,15 +1904,15 @@ fn category_measurement(category: Option<&Value>, run: &Value) -> (Option<i64>, 
         return (None, "not-applicable");
     }
     let scored_rows = engine::category_has_scored_results(category);
-    if let Some(score) = category["score"].as_i64() {
-        if scored_rows || scoring_version >= 10 {
-            let state = if category["scoreState"] == "incomplete" {
-                "incomplete"
-            } else {
-                "measured"
-            };
-            return (Some(score), state);
-        }
+    if let Some(score) = category["score"].as_i64()
+        && (scored_rows || scoring_version >= 10)
+    {
+        let state = if category["scoreState"] == "incomplete" {
+            "incomplete"
+        } else {
+            "measured"
+        };
+        return (Some(score), state);
     }
     if scored_rows {
         return (None, "not-measured");
@@ -1906,6 +1958,7 @@ fn sort_category_deltas(deltas: &mut [Value], report: &Value) {
 
 const AUDIT_SCHEMA: &str = r###"
 PRAGMA journal_mode=WAL;
+PRAGMA synchronous=FULL;
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS native_audits (
       id INTEGER PRIMARY KEY,
@@ -2000,9 +2053,6 @@ CREATE TABLE IF NOT EXISTS audit_comparisons (
       compared_at TEXT DEFAULT (datetime('now'))
     );
 CREATE INDEX IF NOT EXISTS idx_audits_domain ON audits(domain);
-CREATE INDEX IF NOT EXISTS idx_completed_domains ON audits(domain, started_at DESC, id DESC)
-    WHERE status='completed' AND source IS NOT 'validation';
-CREATE INDEX IF NOT EXISTS idx_audits_started ON audits(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audits_score ON audits(overall_score);
 CREATE INDEX IF NOT EXISTS idx_audits_status ON audits(status);
 CREATE INDEX IF NOT EXISTS idx_categories_audit ON audit_categories(audit_id);
@@ -2016,19 +2066,16 @@ CREATE TRIGGER IF NOT EXISTS native_audit_source_delete
 AFTER DELETE ON audits BEGIN
     DELETE FROM native_audits WHERE audit_id=OLD.audit_id;
 END;"###;
+fn stored_time(raw: &str) -> Option<jiff::Timestamp> {
+    engine::parse_timestamp(raw).or_else(|| {
+        let time = jiff::civil::DateTime::strptime("%Y-%m-%d %H:%M:%S", raw).ok()?;
+        jiff::tz::Offset::UTC.to_timestamp(time).ok()
+    })
+}
 fn iso(raw: &str) -> String {
-    chrono::DateTime::parse_from_rfc3339(raw)
-        .map(|t| {
-            t.with_timezone(&chrono::Utc)
-                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-        })
-        .or_else(|_| {
-            chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S").map(|t| {
-                t.and_utc()
-                    .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-            })
-        })
-        .unwrap_or_else(|_| raw.to_owned())
+    stored_time(raw)
+        .map(|t| format!("{t:.3}"))
+        .unwrap_or_else(|| raw.to_owned())
 }
 pub(crate) fn domain_for_url(raw: &str) -> Result<String> {
     let url = url::Url::parse(raw)?;
@@ -2200,18 +2247,28 @@ fn insert_saved_audit(
 ) -> Result<()> {
     insert_audit_rows(c, id, &audit, source, project, config)?;
     let result = audit.header();
-    let mut payload = if result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES {
+    // Skip the text buffer when the compact findings alone exceed its limit.
+    // Smaller spools can still cross it as indexed evidence expands.
+    let payload = if result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES
+        || matches!(&audit, AuditSource::Spooled(report) if report.finding_bytes > NATIVE_TEXT_LIMIT)
+    {
         NativePayload::Gzip(NativePayload::encoder()?)
     } else {
         NativePayload::Text(Vec::new())
     };
+    // Coalesce JSON tokens before compression, including when a small
+    // in-memory payload crosses the streaming threshold during serialization.
+    let mut payload = BufWriter::with_capacity(64 * 1024, payload);
     match audit {
         AuditSource::Memory(report) => serde_json::to_writer(&mut payload, report)?,
         AuditSource::Spooled(report) => {
             crate::reports::write_spooled_audit_raw(report, &mut payload)?
         }
     }
-    let (raw, compressed) = match payload {
+    let (raw, compressed) = match payload
+        .into_inner()
+        .map_err(io::IntoInnerError::into_error)?
+    {
         NativePayload::Text(text) => (String::from_utf8(text)?, None),
         NativePayload::Gzip(encoder) => {
             // Keep fields read by SQLite JSON queries in the native row.
@@ -2272,12 +2329,12 @@ fn insert_saved_audit(
     Ok(())
 }
 pub(crate) fn scrub_url(raw: &str) -> String {
-    if let Ok(mut url) = url::Url::parse(raw) {
-        if !url.username().is_empty() || url.password().is_some() {
-            let _ = url.set_username("");
-            let _ = url.set_password(None);
-            return url.to_string();
-        }
+    if let Ok(mut url) = url::Url::parse(raw)
+        && (!url.username().is_empty() || url.password().is_some())
+    {
+        let _ = url.set_username("");
+        let _ = url.set_password(None);
+        return url.to_string();
     }
     raw.into()
 }
@@ -2350,11 +2407,6 @@ fn insert_audit_rows(
     c.execute("INSERT INTO audits(audit_id,domain,project_name,start_url,overall_score,total_rules,passed_count,warning_count,failed_count,pages_audited,config_json,started_at,completed_at,status,source,engine_version,run_json,extras_json)VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,'completed',?13,?14,?15,?16)",params![id,domain,project,url,result["overallScore"].as_i64().unwrap_or(UNAVAILABLE_SCORE),count as i64,total("passCount"),total("warnCount"),total("failCount"),result["crawledPages"].as_i64().unwrap_or(1),public.as_ref().map(serde_json::to_string).transpose()?,timestamp,source,format!("rust-{}",env!("CARGO_PKG_VERSION")),result.get("run").map(serde_json::to_string).transpose()?,inventory_marker])?;
     let row = c.last_insert_rowid();
     let defs = engine::categories();
-    let rules = engine::registry();
-    let rule_names: HashMap<_, _> = rules
-        .iter()
-        .filter_map(|rule| Some((rule["id"].as_str()?, rule["name"].as_str()?)))
-        .collect();
     let mut insert_result = c.prepare(
         "INSERT INTO audit_results(audit_id,category_id,rule_id,rule_name,page_url,page_url_hash,status,score,message,details_json,weight,reason,advisory,scoring_role)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
@@ -2390,10 +2442,10 @@ fn insert_audit_rows(
                 && (r.get("scoringRole").is_none() || role.is_some())
                 && (r["score"].as_i64().is_some() || r.get("score") == Some(&Value::Null))
                 && r["message"].is_string();
-            if let AuditSource::Spooled(report) = audit {
-                if let Some(peers) = &report.peers {
-                    peers.save_lists(c, row, &r["details"])?;
-                }
+            if let AuditSource::Spooled(report) = audit
+                && let Some(peers) = &report.peers
+            {
+                peers.save_lists(c, row, &r["details"])?;
             }
             let details = r
                 .get("details")
@@ -2410,7 +2462,7 @@ fn insert_audit_rows(
                 row,
                 cid,
                 rid,
-                rule_names.get(rid).copied().unwrap_or(rid),
+                engine::rule_definition(rid).map_or(rid, |rule| rule.name.as_str()),
                 page,
                 &hash[..16],
                 r["status"].as_str().unwrap_or("not-measured"),
@@ -2441,8 +2493,9 @@ fn insert_audit_rows(
     if source == "validation" {
         return Ok(());
     }
-    if let Some((previous, before, previous_model, previous_scope_known, previous_weighted)) = c.query_row(
-        "SELECT a.id,a.overall_score,a.run_json ->> '$.scoringVersion',
+    if let Some((previous, before, previous_model, previous_scope_known, previous_weighted)) = c
+        .query_row(
+            "SELECT a.id,a.overall_score,a.run_json ->> '$.scoringVersion',
             CASE WHEN (a.run_json ->> '$.scoringVersion') >= 10 THEN COALESCE((
                 SELECT json_extract(n.result,'$.scoreReliability.state')='measured'
                     AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0
@@ -2450,27 +2503,55 @@ fn insert_audit_rows(
                 FROM native_audits n WHERE n.audit_id=a.audit_id
             ),0) ELSE 1 END,
             (a.extras_json ->> '$.scoringMethod') IS 'weighted'
-         FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
-        params![domain, row],
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, bool>(3)?, r.get::<_, bool>(4)?)),
-    ).optional()? {
+         FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed'
+           AND a.source IS NOT 'validation'
+           AND (a.started_utc,a.id)<(b.started_utc,b.id)
+         ORDER BY a.started_utc DESC,a.id DESC LIMIT 1",
+            params![domain, row],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<u64>>(2)?,
+                    r.get::<_, bool>(3)?,
+                    r.get::<_, bool>(4)?,
+                ))
+            },
+        )
+        .optional()?
+    {
         let current_model = result["run"]["scoringVersion"].as_u64();
-        let same_model = current_model == previous_model
-            && weighted_scoring == previous_weighted;
+        let same_model = current_model == previous_model && weighted_scoring == previous_weighted;
         let scores_comparable = previous_scope_known && has_comparable_history_score_scope(result);
         let compare_rule_outcomes = same_model
-            || ![current_model, previous_model].into_iter().flatten().any(|version| version >= 10);
+            || ![current_model, previous_model]
+                .into_iter()
+                .flatten()
+                .any(|version| version >= 10);
         let compare_focus = same_model && current_model.unwrap_or(0) < 9;
         let mut deltas = Vec::new();
         for category in categories {
             let cid = category["categoryId"].as_str().unwrap_or("");
-            let old = c.query_row("SELECT score FROM audit_categories WHERE audit_id=?1 AND category_id=?2", params![previous,cid], |r| r.get::<_, i64>(0)).optional()?;
+            let old = c
+                .query_row(
+                    "SELECT score FROM audit_categories WHERE audit_id=?1 AND category_id=?2",
+                    params![previous, cid],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()?;
             let old = if same_model && current_model.unwrap_or(0) < 9 {
                 stored_score(old.unwrap_or(0))
             } else {
                 old.and_then(stored_score)
             };
-            let delta = if same_model && scores_comparable { category["score"].as_i64().zip(old).map(|(after, before)| after - before) } else { None };
+            let delta = if same_model && scores_comparable {
+                category["score"]
+                    .as_i64()
+                    .zip(old)
+                    .map(|(after, before)| after - before)
+            } else {
+                None
+            };
             deltas.push(json!({"categoryId":cid,"categoryName":defs.iter().find(|d|d["id"]==cid).and_then(|d|d["name"].as_str()).unwrap_or(cid),"previousScore":old,"currentScore":category["score"],"delta":delta}));
         }
         sort_category_deltas(&mut deltas, result);
@@ -2522,18 +2603,16 @@ pub(crate) fn write_transient_archive(
     state: &Value,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let metadata = audit_rule_metadata();
     let mut fields = Deferred::new()?;
     let projected = detail::read_with_fields(
         reader,
         detail::Projection::Dashboard,
-        &metadata,
         None,
         Some(&mut fields),
     )?
     .ok_or_else(|| anyhow!("Ambiguous stored audit"))?;
     let weights = category_weights(&projected.raw);
-    let detail = transient_projected_detail(projected.raw, id, state, weights, &metadata);
+    let detail = transient_projected_detail(projected.raw, id, state, weights);
     fields.write(&detail, out)
 }
 
@@ -2543,11 +2622,10 @@ pub(crate) fn write_transient_spool(
     state: &Value,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let metadata = audit_rule_metadata();
     let mut fields = Deferred::new()?;
     let weights = category_weights(&result.header);
-    let raw = detail::spooled(result, &metadata, &mut fields)?;
-    let detail = transient_projected_detail(raw, id, state, weights, &metadata);
+    let raw = detail::spooled(result, &mut fields)?;
+    let detail = transient_projected_detail(raw, id, state, weights);
     fields.write(&detail, out)
 }
 
@@ -2556,10 +2634,9 @@ fn transient_projected_detail(
     id: &str,
     state: &Value,
     weights: BTreeMap<String, f64>,
-    metadata: &HashMap<String, Value>,
 ) -> Value {
     let meta = transient_metadata(&raw, id, 0);
-    add_transient_state(wrap_audit(raw, meta, weights, metadata), state)
+    add_transient_state(wrap_audit(raw, meta, weights), state)
 }
 
 fn add_transient_state(mut detail: Value, state: &Value) -> Value {
@@ -2653,6 +2730,7 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
         ("measureCwv", "Core Web Vitals", true),
         ("renderingProfile", "Chromium rendering profile", true),
         ("crawl", "crawl mode", false),
+        ("sitemapOnly", "sitemap-only scope", true),
         ("discoverSitemaps", "sitemap discovery", true),
         ("discoverJavascript", "JavaScript URL discovery", true),
         ("mobile", "mobile parity", true),
@@ -2674,7 +2752,8 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     .into_iter()
     .filter_map(|(key, label, material)| {
         let default = match key {
-            "staging" | "discoverSitemaps" | "discoverJavascript" | "ignoreCrawlDelay" => {
+            "staging" | "sitemapOnly" | "discoverSitemaps" | "discoverJavascript"
+            | "ignoreCrawlDelay" => {
                 json!(false)
             }
             "ruleOptions" | "renderingProfile" => json!({}),
@@ -2758,10 +2837,10 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     changes
 }
 pub fn list_rule_ids(category: Option<&str>) -> Vec<Value> {
-    let mut out = registry()
-        .into_iter()
-        .filter(|r| category.is_none_or(|c| r["category"] == c))
-        .map(|r| json!({"id":r["id"],"name":r["name"],"category":r["category"]}))
+    let mut out = engine::rule_definitions()
+        .iter()
+        .filter(|r| category.is_none_or(|c| r.category == c))
+        .map(|r| json!({"id":r.id,"name":r.name,"category":r.category}))
         .collect::<Vec<_>>();
     out.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     out
@@ -2785,9 +2864,9 @@ pub fn unknown_rule(id: &str) -> String {
     }
     let needle = id.to_ascii_lowercase();
     let budget = needle.len().div_ceil(6).max(2) as f64;
-    let mut scored = list_rule_ids(None)
+    let mut scored = engine::rule_definitions()
         .iter()
-        .map(|r| r["id"].as_str().unwrap().to_owned())
+        .map(|rule| rule.id)
         .map(|candidate| {
             let lower = candidate.to_ascii_lowercase();
             let d = if lower.contains(&needle) || needle.contains(&lower) {
@@ -2799,7 +2878,7 @@ pub fn unknown_rule(id: &str) -> String {
         })
         .filter(|(_, d)| *d <= budget)
         .collect::<Vec<_>>();
-    scored.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    scored.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(b.0)));
     let best = scored.first().map(|s| s.1).unwrap_or(0.);
     let close = scored
         .into_iter()
@@ -2817,10 +2896,9 @@ pub fn unknown_rule(id: &str) -> String {
     )
 }
 pub fn explain_rule(id: &str) -> Result<Value> {
-    let rule = registry()
-        .into_iter()
-        .find(|r| r["id"] == id)
-        .ok_or_else(|| anyhow!(unknown_rule(id)))?;
+    let rule = engine::rule_definition(id)
+        .ok_or_else(|| anyhow!(unknown_rule(id)))?
+        .registry_entry();
     let category = engine::categories()
         .into_iter()
         .find(|c| c["id"] == rule["category"]);
@@ -2908,6 +2986,130 @@ mod tests {
     use super::*;
 
     #[test]
+    fn stored_dates_keep_utc_milliseconds_and_sqlite_compatibility() {
+        assert_eq!(
+            iso("2024-03-01T00:15:00.123987+01:00"),
+            "2024-02-29T23:15:00.123Z"
+        );
+        assert_eq!(iso("2024-03-01 05:06:07"), "2024-03-01T05:06:07.000Z");
+        for raw in ["2023-02-29T10:00:00Z", "2024-03-01T10:00:00", "not a date"] {
+            assert_eq!(iso(raw), raw);
+        }
+    }
+
+    #[test]
+    fn history_migration_preserves_timestamps_and_orders_equal_instants_by_id() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("audits.db");
+        let db = Connection::open(&path)?;
+        db.execute_batch(AUDIT_SCHEMA)?;
+        db.execute_batch(
+            "CREATE INDEX idx_audits_started ON audits(started_at DESC);
+             CREATE INDEX idx_completed_domains ON audits(domain,started_at DESC,id DESC)
+                WHERE status='completed' AND source IS NOT 'validation';",
+        )?;
+        let stamps = [
+            "2024-03-01T00:15:00.123456789+01:00",
+            "2024-02-29t23:15:00.1234567891z",
+            "2024-02-29T18:15:00.123456788-05:00",
+            "2024-02-29 23:15:00",
+            "2025-02-29T23:15:00Z",
+            "2025-03-01T00:00:00",
+        ];
+        for stamp in stamps {
+            db.execute(
+                "INSERT INTO audits(audit_id,domain,start_url,overall_score,started_at)
+                 VALUES(?1,'example.test','https://example.test/',100,?1)",
+                [stamp],
+            )?;
+        }
+        let store = Store::at(path)?;
+        for stamp in stamps {
+            let key: String = db.query_row(
+                "SELECT started_utc FROM audits WHERE audit_id=?1 AND started_at=?1",
+                [stamp],
+                |r| r.get(0),
+            )?;
+            assert_eq!(
+                key,
+                stored_time(stamp)
+                    .map(|t| format!("{t:.9}"))
+                    .unwrap_or_default()
+            );
+        }
+        let rows = store.list_filtered(None, None, Some(stamps[0]), 10, 0)?;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["auditId"], stamps[1]);
+        assert_eq!(rows[1]["auditId"], stamps[0]);
+        Ok(())
+    }
+
+    #[test]
+    fn history_compares_instants_before_limiting_the_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("audits.db")).unwrap();
+        let db = store.connection().unwrap();
+        for (id, stamp) in [
+            ("before", "2026-03-21T03:29:59.999+03:30"),
+            ("at", "2026-03-21 00:00:00"),
+            ("after", "2026-03-20T19:00:00.001-05:00"),
+        ] {
+            db.execute(
+                "INSERT INTO audits(audit_id,domain,start_url,overall_score,started_at)
+                 VALUES(?1,'example.test','https://example.test/',100,?2)",
+                params![id, stamp],
+            )
+            .unwrap();
+        }
+        let list = |since| store.list_filtered(None, None, Some(since), 2, 0).unwrap();
+        assert_eq!(store.list(None, 1, 0).unwrap()[0]["auditId"], "after");
+        assert_eq!(store.list(None, 1, 1).unwrap()[0]["auditId"], "at");
+        for since in [
+            "2026-03-21",
+            "2026-03-21T03:30:00+03:30",
+            "2026-03-20T19:00:00-05:00",
+        ] {
+            let rows = list(since);
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0]["auditId"], "after");
+            assert_eq!(rows[1]["auditId"], "at");
+        }
+        assert_eq!(list("2026-03-21T00:00:00.000001Z").len(), 1);
+        assert!(list("2026-03-21T00:00:00.002Z").is_empty());
+        assert!(store.list_filtered(None, None, Some("bad"), 2, 0).is_err());
+    }
+
+    #[test]
+    fn comparisons_and_domains_use_the_previous_instant_across_offsets() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::at(directory.path().join("audits.db"))?;
+        let mut report = audit_for(vec![result_for("pass", "Title", "https://example.com/")]);
+        let older = store.save(&report, "cli")?;
+        let db = store.connection()?;
+        // Existing databases can store local offsets. This instant is 23:59 UTC.
+        db.execute(
+            "UPDATE audits SET started_at='2026-03-21T03:29:00+03:30' WHERE audit_id=?1",
+            [&older],
+        )?;
+        report["timestamp"] = json!("2026-03-21T00:00:00Z");
+        let newer = store.save(&report, "cli")?;
+        let domain = &store.domains()?[0];
+        assert_eq!(domain["latest"]["auditId"], newer);
+        assert_eq!(domain["scoreDelta"], 0);
+        assert_eq!(store.compare(&newer, None)?["previous"]["auditId"], older);
+        report["timestamp"] = json!("2026-03-21T00:00:00.000000002Z");
+        let latest = store.save(&report, "cli")?;
+        report["timestamp"] = json!("2026-03-21T00:00:00.000000001Z");
+        let previous = store.save(&report, "cli")?;
+        assert_eq!(store.domains()?[0]["latest"]["auditId"], latest);
+        assert_eq!(
+            store.compare(&latest, None)?["previous"]["auditId"],
+            previous
+        );
+        Ok(())
+    }
+
+    #[test]
     fn recent_run_detail_matches_full_report_from_spool_and_archive() {
         let url = "https://www.example.com/";
         let mut pages = engine::pipeline::PageSpool::new().unwrap();
@@ -2982,6 +3184,18 @@ mod tests {
             serde_json::from_slice::<Value>(&bytes).unwrap(),
             store.detail(&audit_id).unwrap()
         );
+        // Simulate a large spool without allocating a multi-megabyte fixture.
+        let original_bytes = report.finding_bytes;
+        report.finding_bytes = NATIVE_TEXT_LIMIT + 1;
+        let large = store
+            .save_spooled_with(&report, "dashboard", None, None)
+            .unwrap();
+        let db = store.connection().unwrap();
+        assert!(archive::Reader::open(&db, &audit_id).unwrap().is_none());
+        assert!(archive::Reader::open(&db, &large).unwrap().is_some());
+        assert_eq!(store.raw(&large).unwrap(), store.raw(&audit_id).unwrap());
+        report.finding_bytes = original_bytes;
+
         // The compressed path keeps ordered coverage available for validation.
         report.header["crawledPages"] = json!(LARGE_CRAWL_PAGES + 1);
         let archived = store
@@ -3735,6 +3949,71 @@ mod tests {
         }
     }
     #[test]
+    fn url_findings_survive_deletion_after_inventory_read() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::at(directory.path().join("audits.db"))?;
+        let url = "https://example.com/";
+        let request = Request {
+            url,
+            section: Section::Findings,
+            offset: 1,
+            limit: 1,
+        };
+        let mut report = audit_for(vec![
+            result_for("fail", "First", url),
+            result_for("warn", "Second", url),
+        ]);
+        report["extras"]["crawlIndex"] = json!({"rows":[{"url":url}]});
+        let mut db = store.connection()?;
+        for indexed in [true, false] {
+            if !indexed {
+                report["crawledPages"] = json!(LARGE_CRAWL_PAGES + 1);
+            }
+            let id = store.save(&report, "test")?;
+            if !indexed {
+                db.execute(
+                    "UPDATE audits SET extras_json=json_remove(extras_json, '$._rulePageRows') WHERE audit_id=?1",
+                    [&id],
+                )?;
+            }
+            let snapshot = db.transaction()?;
+            assert!(crawl_url_inventory(&snapshot, &id, request)?.row.is_some());
+            assert!(store.delete(&id)?);
+            assert_eq!(
+                indexed_url_findings(&snapshot, &id, request)?.is_some(),
+                indexed
+            );
+            let findings = Store::url_findings(&snapshot, &id, request)?;
+            assert_eq!(findings.total, 2);
+            assert_eq!(findings.items.len(), 1);
+            assert_eq!(findings.items[0]["message"], "Second");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn report_snapshot_survives_deletion_by_another_connection() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::at(directory.path().join("audits.db"))?;
+        let report = audit_for(vec![result_for("pass", "Title", "https://example.com/")]);
+        let id = store.save(&report, "test")?;
+        let mut connection = store.connection()?;
+        let snapshot = connection.transaction()?;
+        assert_eq!(audit_history_row(&snapshot, &id)?["auditId"], id);
+
+        assert!(store.delete(&id)?);
+        assert!(store.raw(&id).is_err());
+        assert_eq!(
+            Store::read_snapshot(&snapshot, &id, Store::decode_report)?,
+            report
+        );
+        assert!(Store::comparison_detail(&snapshot, &id, None)?.is_object());
+        snapshot.commit()?;
+        assert!(!connection.prepare("PRAGMA foreign_key_check")?.exists([])?);
+        Ok(())
+    }
+
+    #[test]
     fn storage_round_trip_and_delete() {
         let path = std::env::temp_dir().join(format!("seo-rust-{}.db", id()));
         let s = Store::at(path.clone()).unwrap();
@@ -4052,11 +4331,13 @@ mod tests {
         current["result"]["coverage"]["pages"][0] = json!("https://example.com/b");
         add_dashboard_comparison(&mut comparison, &current, &previous);
         assert_eq!(comparison["comparisonCoverage"]["scopeDiffers"], true);
-        assert!(comparison["categoryDeltas"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|row| row["delta"].is_null()));
+        assert!(
+            comparison["categoryDeltas"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|row| row["delta"].is_null())
+        );
     }
 
     #[test]

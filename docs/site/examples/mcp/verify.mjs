@@ -118,6 +118,12 @@ for (const { name, client, Transport } of modes) {
 
       const overridden = await audit(call, { ...crawl, maxPages: 2 });
       assert.equal(overridden.summary.pages, 2);
+      assert.equal(overridden.diagnostics.maxPages, 2);
+      assert.equal(overridden.diagnostics.stopReason, 'page-limit');
+      const large = await audit(call, { ...crawl, maxPages: 5_000_000, discoverSitemaps: false });
+      assert.equal(large.diagnostics.maxPages, 5_000_000);
+      assert.equal(large.summary.pages, 3);
+      assert.equal(large.diagnostics.stopReason, 'frontier-exhausted');
     }
     console.log(`${name}: connection, tool discovery and audit results passed`);
   } finally {

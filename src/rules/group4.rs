@@ -1,18 +1,11 @@
 //! Native port of accessibility, mobile, internationalization, source validation and JS rules.
 use crate::context::Context;
-use crate::rules::{fail, not_measured, pass, warn};
-use regex::Regex;
+use crate::rules::{compiled_regex as re, fail, not_measured, pass, text, warn};
 use scraper::{ElementRef, Html, Selector};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use unicode_segmentation::UnicodeSegmentation;
 
-fn re(pattern: &str) -> Regex {
-    crate::rules::compiled_regex(pattern)
-}
-fn text(el: ElementRef<'_>) -> String {
-    el.text().collect::<String>().trim().to_owned()
-}
 fn short(s: &str, n: usize) -> String {
     String::from_utf16_lossy(&s.encode_utf16().take(n).collect::<Vec<_>>())
 }
@@ -360,11 +353,29 @@ fn html_validation(c: &Context, out: &mut Vec<Value>) {
     };
     let id = "htmlval-size-limit";
     let (status, msg, threshold) = if n > 2 * 1024 * 1024 {
-        ("fail",format!("HTML document is {formatted}, which exceeds the ~2 MB Googlebot crawl cutoff. Googlebot may only crawl and index the first part of the HTML, so content and links near the end of the document may be missed entirely"),Some("~2 MB"))
+        (
+            "fail",
+            format!(
+                "HTML document is {formatted}, which exceeds the ~2 MB Googlebot crawl cutoff. Googlebot may only crawl and index the first part of the HTML, so content and links near the end of the document may be missed entirely"
+            ),
+            Some("~2 MB"),
+        )
     } else if n > 500 * 1024 {
-        ("fail",format!("HTML document is {formatted}, which exceeds the 500 KB limit. Consider reducing inline styles, scripts, or splitting content"),Some("500 KB"))
+        (
+            "fail",
+            format!(
+                "HTML document is {formatted}, which exceeds the 500 KB limit. Consider reducing inline styles, scripts, or splitting content"
+            ),
+            Some("500 KB"),
+        )
     } else if n > 250 * 1024 {
-        ("warn",format!("HTML document is {formatted}. Consider keeping it under 250 KB for optimal performance"),Some("250 KB"))
+        (
+            "warn",
+            format!(
+                "HTML document is {formatted}. Consider keeping it under 250 KB for optimal performance"
+            ),
+            Some("250 KB"),
+        )
     } else {
         ("pass", format!("HTML document size is {formatted}"), None)
     };
@@ -443,17 +454,17 @@ fn html_validation(c: &Context, out: &mut Vec<Value>) {
     if bodies.len() > 1 {
         problems.push(json!({"case":"multiple-body","offset":len(&c.html[..bodies[1].start]),"message":format!("{} <body> start tags",bodies.len())}))
     }
-    if let (Some(h), Some(b)) = (html, bodies.first()) {
-        if b.start < h.start {
-            problems.push(json!({"case":"body-before-html","offset":len(&c.html[..b.start]),"message":"<body> comes before <html>"}))
-        }
+    if let (Some(h), Some(b)) = (html, bodies.first())
+        && b.start < h.start
+    {
+        problems.push(json!({"case":"body-before-html","offset":len(&c.html[..b.start]),"message":"<body> comes before <html>"}))
     }
-    if let (Some(h), Some(head)) = (html, head) {
-        if head.start > h.end {
-            let between = &masked[h.end..head.start];
-            if let Some((first, ch)) = between.char_indices().find(|(_, v)| !v.is_whitespace()) {
-                problems.push(json!({"case":"content-before-head","offset":len(&c.html[..h.end+first]),"message":format!("{} between <html> and <head>",if ch=='<'{"an element"}else{"text"})}))
-            }
+    if let (Some(h), Some(head)) = (html, head)
+        && head.start > h.end
+    {
+        let between = &masked[h.end..head.start];
+        if let Some((first, ch)) = between.char_indices().find(|(_, v)| !v.is_whitespace()) {
+            problems.push(json!({"case":"content-before-head","offset":len(&c.html[..h.end+first]),"message":format!("{} between <html> and <head>",if ch=='<'{"an element"}else{"text"})}))
         }
     }
     out.push(if problems.is_empty(){pass("htmlval-body-structure","The document has one <body> and nothing before <head>",Value::Null)}else{fail("htmlval-body-structure",problems.iter().map(|p|format!("{} (at character {})",p["message"].as_str().unwrap(),p["offset"])).collect::<Vec<_>>().join("; "),json!({"problems":problems,"recommendation":"Keep one <head> and one <body> inside <html>, with nothing but whitespace or comments before <head>. Content before <head> makes browsers and search engines ignore the head."}))});
@@ -502,10 +513,11 @@ pub(super) fn language_tag(s: &str, hreflang: bool) -> bool {
             "rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ",
             "ua ug um us uy uz va vc ve vg vi vn vu wf ws ye yt za zm zw"
         );
-        if let Some((_, region)) = s.rsplit_once('-') {
-            if region.len() == 2 && !REGIONS.split_ascii_whitespace().any(|code| code == region) {
-                return false;
-            }
+        if let Some((_, region)) = s.rsplit_once('-')
+            && region.len() == 2
+            && !REGIONS.split_ascii_whitespace().any(|code| code == region)
+        {
+            return false;
         }
         const SCRIPTS: &str = concat!(
             "adlm afak aghb ahom arab aran armi armn avst bali bamu bass batk beng berf bhks blis bopo brah brai bugi buhd cakm ",
@@ -519,10 +531,10 @@ pub(super) fn language_tag(s: &str, hreflang: bool) -> bool {
             "tagb takr tale talu taml tang tavt tayo telu teng tfng tglg thaa thai tibt tirh tnsa todr tols toto tutg ugar vaii ",
             "visp vith wara wcho wole xpeo xsux yezi yiii zanb zinh zmth zsye zsym zxxx zyyy zzzz"
         );
-        if let Some(script) = s.split('-').skip(1).find(|subtag| subtag.len() == 4) {
-            if !SCRIPTS.split_ascii_whitespace().any(|code| code == script) {
-                return false;
-            }
+        if let Some(script) = s.split('-').skip(1).find(|subtag| subtag.len() == 4)
+            && !SCRIPTS.split_ascii_whitespace().any(|code| code == script)
+        {
+            return false;
         }
     }
     let p = s.split('-').next().unwrap_or("");
@@ -582,7 +594,7 @@ fn source_link_base(c: &Context) -> url::Url {
     let document = c.document_url();
     c.select("base[href]")
         .into_iter()
-        .find(|base| base.value().name.ns.as_ref() == "http://www.w3.org/1999/xhtml")
+        .find(|base| base.value().name.ns.as_str() == "http://www.w3.org/1999/xhtml")
         .and_then(|base| base.value().attr("href"))
         .and_then(|href| document.join(href).ok())
         .filter(|base| !matches!(base.scheme(), "data" | "javascript"))
@@ -636,7 +648,9 @@ fn return_links(
         json!({"count":tags.len(),"hreflangUrls":list,"hasSelfReference":has_self_reference});
     if !has_self_reference {
         details["currentUrl"] = json!(c.url);
-        details["recommendation"] = json!("Add a <link rel=\"alternate\" hreflang=\"xx\" href=\"...\"> pointing to the current page URL");
+        details["recommendation"] = json!(
+            "Add a <link rel=\"alternate\" hreflang=\"xx\" href=\"...\"> pointing to the current page URL"
+        );
         return warn(
             ID,
             "Hreflang set does not include a self-referencing link for the current page",
@@ -792,7 +806,7 @@ fn hreflang_canonical(c: &Context, tags: &[(String, String)], header_hreflang: b
 fn internationalization(c: &Context, out: &mut Vec<Value>) {
     let id = "i18n-lang-attribute";
     let lang = c.attr("html", "lang");
-    out.push(if c.count("html")==0{fail(id,"No <html> element found in the document",json!({"found":false}))}else if lang.as_deref().unwrap_or("").is_empty(){fail(id,"Missing lang attribute on <html> element",json!({"found":true,"hasLang":false,"recommendation":"Add lang attribute: <html lang=\"en\">"}))}else {let lang=lang.unwrap();let lang=lang.trim();if lang.is_empty(){fail(id,"The lang attribute on <html> is empty",json!({"found":true,"hasLang":true,"empty":true}))}else if !language_tag(lang,false){warn(id,format!("Lang attribute \"{lang}\" may not be valid BCP 47 format"),json!({"found":true,"lang":lang,"validFormat":false,"examples":["en","en-US","zh-Hans","pt-BR"]}))}else{pass(id,format!("HTML lang attribute set to \"{lang}\""),json!({"found":true,"lang":lang,"validFormat":true}))}});
+    out.push(if !c.has("html"){fail(id,"No <html> element found in the document",json!({"found":false}))}else if lang.as_deref().unwrap_or("").is_empty(){fail(id,"Missing lang attribute on <html> element",json!({"found":true,"hasLang":false,"recommendation":"Add lang attribute: <html lang=\"en\">"}))}else {let lang=lang.unwrap();let lang=lang.trim();if lang.is_empty(){fail(id,"The lang attribute on <html> is empty",json!({"found":true,"hasLang":true,"empty":true}))}else if !language_tag(lang,false){warn(id,format!("Lang attribute \"{lang}\" may not be valid BCP 47 format"),json!({"found":true,"lang":lang,"validFormat":false,"examples":["en","en-US","zh-Hans","pt-BR"]}))}else{pass(id,format!("HTML lang attribute set to \"{lang}\""),json!({"found":true,"lang":lang,"validFormat":true}))}});
     let tags = annotations(c);
     let count = tags.len();
     let list: Vec<_> = tags
@@ -1255,17 +1269,16 @@ fn internationalization(c: &Context, out: &mut Vec<Value>) {
                     {
                         let code = attr(e, "hreflang");
                         let href = attr(e, "href");
-                        if !href.trim().is_empty() {
-                            if let Ok(target) = document_url.join(&href) {
-                                if !same_document(&document_url, &target) {
-                                    insert.execute(rusqlite::params![
-                                        crate::peers::document(target.as_str()),
-                                        source,
-                                        code,
-                                        language_tag(code.trim(), true)
-                                    ])?;
-                                }
-                            }
+                        if !href.trim().is_empty()
+                            && let Ok(target) = document_url.join(&href)
+                            && !same_document(&document_url, &target)
+                        {
+                            insert.execute(rusqlite::params![
+                                crate::peers::document(target.as_str()),
+                                source,
+                                code,
+                                language_tag(code.trim(), true)
+                            ])?;
                         }
                     }
                 }
@@ -1667,18 +1680,63 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
             ))
         }
     }
-    for (key,sel,a,field,label,missing,impact,recommendation) in [
- ("canonical-mismatch","link[rel=\"canonical\"]","href","Canonical","Canonical URL","Canonical tag not present in either raw or rendered DOM (no mismatch)","Search engines may see different canonical URLs depending on JS execution","Ensure the canonical URL is consistent in both raw HTML and after JS rendering"),
- ("title-modified","title","","Title","Title","Title is not present in either raw or rendered DOM (no modification detected)","Search engines primarily use the raw HTML title; the JS-modified title may not be indexed","Set the correct title in server-side HTML rather than modifying it with JavaScript"),
- ("description-modified","meta[name=\"description\"]","content","Description","Meta description","Meta description is not present in either raw or rendered DOM (no modification detected)","Search engines may use the raw HTML description for search result snippets","Set the correct meta description in server-side HTML rather than modifying it with JavaScript"),
- ("h1-modified","h1","","H1","H1 heading","H1 is not present in either raw or rendered DOM (no modification detected)","Search engines may index the raw HTML H1; the JS-modified heading may not be used","Set the correct H1 heading in server-side HTML rather than modifying it with JavaScript")]{
+    for (key, sel, a, field, label, missing, impact, recommendation) in [
+        (
+            "canonical-mismatch",
+            "link[rel=\"canonical\"]",
+            "href",
+            "Canonical",
+            "Canonical URL",
+            "Canonical tag not present in either raw or rendered DOM (no mismatch)",
+            "Search engines may see different canonical URLs depending on JS execution",
+            "Ensure the canonical URL is consistent in both raw HTML and after JS rendering",
+        ),
+        (
+            "title-modified",
+            "title",
+            "",
+            "Title",
+            "Title",
+            "Title is not present in either raw or rendered DOM (no modification detected)",
+            "Search engines primarily use the raw HTML title; the JS-modified title may not be indexed",
+            "Set the correct title in server-side HTML rather than modifying it with JavaScript",
+        ),
+        (
+            "description-modified",
+            "meta[name=\"description\"]",
+            "content",
+            "Description",
+            "Meta description",
+            "Meta description is not present in either raw or rendered DOM (no modification detected)",
+            "Search engines may use the raw HTML description for search result snippets",
+            "Set the correct meta description in server-side HTML rather than modifying it with JavaScript",
+        ),
+        (
+            "h1-modified",
+            "h1",
+            "",
+            "H1",
+            "H1 heading",
+            "H1 is not present in either raw or rendered DOM (no modification detected)",
+            "Search engines may index the raw HTML H1; the JS-modified heading may not be used",
+            "Set the correct H1 heading in server-side HTML rather than modifying it with JavaScript",
+        ),
+    ] {
         let id = format!("js-{key}");
         if let Some(r) = rendered {
             let raw = js_field(&c.document, sel, a);
             let after = js_field(r, sel, a);
             let mut details = json!({});
-            details[format!("raw{field}")] = if raw.is_empty() { Value::Null } else { json!(raw) };
-            details[format!("rendered{field}")] = if after.is_empty() { Value::Null } else { json!(after) };
+            details[format!("raw{field}")] = if raw.is_empty() {
+                Value::Null
+            } else {
+                json!(raw)
+            };
+            details[format!("rendered{field}")] = if after.is_empty() {
+                Value::Null
+            } else {
+                json!(after)
+            };
             let canonical = key == "canonical-mismatch";
             out.push(if raw.is_empty() && after.is_empty() {
                 pass(&id, missing, details)
@@ -1686,9 +1744,17 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
                 details["impact"] = json!(impact);
                 details["recommendation"] = json!(recommendation);
                 if canonical {
-                    fail(&id, "Canonical URL changed after JavaScript execution", details)
+                    fail(
+                        &id,
+                        "Canonical URL changed after JavaScript execution",
+                        details,
+                    )
                 } else {
-                    warn(&id, format!("{label} was modified by JavaScript execution"), details)
+                    warn(
+                        &id,
+                        format!("{label} was modified by JavaScript execution"),
+                        details,
+                    )
                 }
             } else {
                 let message = if canonical {
@@ -1699,9 +1765,14 @@ fn javascript(c: &Context, out: &mut Vec<Value>) {
                 pass(&id, message, details)
             });
         } else {
-            out.push(nm(&id, "Rendered DOM not available - run with --cwv to enable JavaScript rendering checks", Value::Null, ""));
+            out.push(nm(
+                &id,
+                "Rendered DOM not available - run with --cwv to enable JavaScript rendering checks",
+                Value::Null,
+                "",
+            ));
         }
- }
+    }
     let id = "js-noindex-mismatch";
     if let Some(r) = rendered {
         let raw = dom_robots_directives(&c.document);
@@ -1982,13 +2053,12 @@ fn has_name(c: &Context, e: ElementRef<'_>, form: bool) -> bool {
     if has(e, "title") || explicit_aria_name(c, e).is_some() {
         return true;
     }
-    if let Some(id) = e.value().attr("id") {
-        if c.select("label[for]")
+    if let Some(id) = e.value().attr("id")
+        && c.select("label[for]")
             .iter()
             .any(|l| l.value().attr("for") == Some(id) && !text(*l).is_empty())
-        {
-            return true;
-        }
+    {
+        return true;
     }
     if let Some(label) = closest(e, "label") {
         let label_text: String = label
@@ -2064,7 +2134,7 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
                 || (kind == "svg"
                     && children(e).into_iter().any(|child| {
                         child.value().name() == "title"
-                            && child.value().name.ns.as_ref() == "http://www.w3.org/2000/svg"
+                            && child.value().name.ns.as_str() == "http://www.w3.org/2000/svg"
                             && !text(child).is_empty()
                     }));
             if named {
@@ -2374,7 +2444,7 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
     ));
     let id = "a11y-aria-hidden-focusable";
     let mut issues = Vec::new();
-    if c.count("body[aria-hidden=true i]") > 0 {
+    if c.has("body[aria-hidden=true i]") {
         issues.push(json!({"problem":"aria-hidden-body","detail":"aria-hidden=\"true\" on <body>"}))
     }
     for e in c.select("[aria-hidden=true i]") {
@@ -2844,22 +2914,20 @@ fn aria_structure(c: &Context, out: &mut Vec<Value>) {
     let mut issues = Vec::new();
     for e in c.select("[role]") {
         let role = attr(e, "role").trim().to_lowercase();
-        if let Some((_, roles)) = parents.iter().find(|(r, _)| *r == role) {
-            if !e
+        if let Some((_, roles)) = parents.iter().find(|(r, _)| *r == role)
+            && !e
                 .ancestors()
                 .filter_map(ElementRef::wrap)
                 .any(|a| roles.contains(&role_of(a).as_str()))
-            {
-                issues.push(format!("{role} is outside {}", roles.join(" or ")))
-            }
+        {
+            issues.push(format!("{role} is outside {}", roles.join(" or ")))
         }
-        if let Some((_, expected)) = children.iter().find(|(r, _)| *r == role) {
-            if !find(e, "[role],li,option")
+        if let Some((_, expected)) = children.iter().find(|(r, _)| *r == role)
+            && !find(e, "[role],li,option")
                 .into_iter()
                 .any(|child| expected.contains(&role_of(child).as_str()))
-            {
-                issues.push(format!("{role} contains no {}", expected[0]))
-            }
+        {
+            issues.push(format!("{role} contains no {}", expected[0]))
         }
     }
     out.push(if issues.is_empty(){pass("a11y-aria-required","Explicit ARIA widgets have their required roles",json!({"issues":[]}))}else{warn("a11y-aria-required",issues.iter().take(5).cloned().collect::<Vec<_>>().join("; "),json!({"issues":issues.iter().take(10).collect::<Vec<_>>(),"total":issues.len(),"recommendation":"Put tab inside tablist, menuitem inside menu, option inside listbox, and give each of those widgets at least one child of the required role."}))});
@@ -3217,7 +3285,25 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
     let id = "a11y-form-labels";
     let mut unlabeled = Vec::new();
     let mut total = 0;
-    for sel in ["input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image])","select","textarea"]{for e in c.select(sel){total+=1;if !has_name(c,e,true){let tag=e.value().name();let mut d=json!({"type":if tag=="input"{e.value().attr("type").unwrap_or("text")}else{tag}});optional(&mut d,"name",e.value().attr("name"));optional(&mut d,"id",e.value().attr("id"));if tag!="select"{optional(&mut d,"placeholder",e.value().attr("placeholder"));}unlabeled.push(d)}}}
+    for sel in [
+        "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]):not([type=image])",
+        "select",
+        "textarea",
+    ] {
+        for e in c.select(sel) {
+            total += 1;
+            if !has_name(c, e, true) {
+                let tag = e.value().name();
+                let mut d = json!({"type":if tag=="input"{e.value().attr("type").unwrap_or("text")}else{tag}});
+                optional(&mut d, "name", e.value().attr("name"));
+                optional(&mut d, "id", e.value().attr("id"));
+                if tag != "select" {
+                    optional(&mut d, "placeholder", e.value().attr("placeholder"));
+                }
+                unlabeled.push(d)
+            }
+        }
+    }
     out.push(if total==0{pass(id,"No form inputs found on page",json!({"totalInputs":0}))}else if unlabeled.is_empty(){pass(id,"All form inputs have associated labels",json!({"totalInputs":total}))}else{let failed=((unlabeled.len()as f64/total as f64)*100.0).round()>30.0||unlabeled.len()>3;let mut d=json!({"unlabeledInputs":if failed{unlabeled.iter().take(10).collect::<Vec<_>>()}else{unlabeled.iter().collect::<Vec<_>>()},"totalInputs":total,"note":"Placeholder text is not a substitute for labels"});if failed{d["totalUnlabeled"]=json!(unlabeled.len())}emit(id,if failed{"fail"}else{"warn"},format!("{} of {total} form inputs lack proper labels",unlabeled.len()),d)});
     let id = "a11y-heading-order";
     let headings: Vec<_> = c
@@ -3526,7 +3612,7 @@ fn accessibility_complex(c: &Context, out: &mut Vec<Value>) {
             }
         }
     }
-    let has_main = c.count("main,[role=main]") > 0;
+    let has_main = c.has("main,[role=main]");
     let nav = c.count("nav,[role=navigation]");
     let header_size: usize = c
         .select("header")
@@ -3619,7 +3705,7 @@ fn contrast(c: &Context, out: &mut Vec<Value>) {
         out.push(v);
         return;
     }
-    if c.count("[style*=color],[style*=background-image]") == 0 {
+    if !c.has("[style*=color],[style*=background-image]") {
         out.push(nm(
             id,
             "No inline colours to check; contrast set in stylesheets needs a rendered check",
@@ -3766,12 +3852,11 @@ fn touch_targets(c: &Context, out: &mut Vec<Value>) {
         }
     }
     for e in c.select("a img,button img") {
-        if let (Some(w), Some(h)) = (e.value().attr("width"), e.value().attr("height")) {
-            if let (Ok(w), Ok(h)) = (w.parse::<i64>(), h.parse::<i64>()) {
-                if (w > 0 && w < 44) || (h > 0 && h < 44) {
-                    issues.push(json!({"element":format!("img: {}",e.value().attr("alt").filter(|s|!s.is_empty()).unwrap_or("image")),"issue":format!("Image link/button is {w}x{h}px (min 44x44)")}))
-                }
-            }
+        if let (Some(w), Some(h)) = (e.value().attr("width"), e.value().attr("height"))
+            && let (Ok(w), Ok(h)) = (w.parse::<i64>(), h.parse::<i64>())
+            && ((w > 0 && w < 44) || (h > 0 && h < 44))
+        {
+            issues.push(json!({"element":format!("img: {}",e.value().attr("alt").filter(|s|!s.is_empty()).unwrap_or("image")),"issue":format!("Image link/button is {w}x{h}px (min 44x44)")}))
         }
     }
     out.push(if issues.is_empty(){pass(id,"No obvious touch target size issues detected",json!({"note":"Full touch target analysis requires visual rendering"}))}else{warn(id,format!("Found {} potential touch target sizing issue(s)",issues.len()),json!({"issues":issues.iter().take(10).collect::<Vec<_>>(),"totalIssues":issues.len(),"recommendation":"Ensure interactive elements are at least 44x44 CSS pixels","wcagReference":"WCAG 2.2 SC 2.5.5 Target Size (Enhanced, Level AAA): 44x44; SC 2.5.8 (Level AA): 24x24"}))});
@@ -4032,22 +4117,20 @@ fn media_captions(c: &Context, out: &mut Vec<Value>) {
         .probes
         .as_ref()
         .and_then(|probes| probes.get("captionAudio"))
+        && local_render_observation(c)
     {
-        if local_render_observation(c) {
-            let checked = probe["checked"].as_u64();
-            let missing = probe["missing"].as_u64();
-            let unknown = probe["unknown"].as_u64();
-            result["details"]["observedCaptionAvailability"] =
-                json!(match (checked, missing, unknown) {
-                    (Some(checked), Some(missing), Some(_))
-                        if missing > 0 && missing <= checked =>
-                        "fail",
-                    (Some(1..), Some(0), Some(0)) => "pass",
-                    (Some(0), Some(0), Some(0)) if total == 0 => "not-applicable",
-                    _ => "unmeasured",
-                });
-            result["details"]["observedCaptionAudio"] = probe.clone();
-        }
+        let checked = probe["checked"].as_u64();
+        let missing = probe["missing"].as_u64();
+        let unknown = probe["unknown"].as_u64();
+        result["details"]["observedCaptionAvailability"] =
+            json!(match (checked, missing, unknown) {
+                (Some(checked), Some(missing), Some(_)) if missing > 0 && missing <= checked =>
+                    "fail",
+                (Some(1..), Some(0), Some(0)) => "pass",
+                (Some(0), Some(0), Some(0)) if total == 0 => "not-applicable",
+                _ => "unmeasured",
+            });
+        result["details"]["observedCaptionAudio"] = probe.clone();
     }
     out.push(result);
 }
@@ -4068,7 +4151,7 @@ fn viewport_directives(content: &str, semicolon: bool) -> HashMap<String, String
 }
 fn zoom(c: &Context, out: &mut Vec<Value>) {
     let id = "a11y-zoom-disabled";
-    if c.count("meta[name=viewport]") == 0 {
+    if !c.has("meta[name=viewport]") {
         out.push(pass(
             id,
             "No viewport meta tag found",
@@ -4089,10 +4172,9 @@ fn zoom(c: &Context, out: &mut Vec<Value>) {
         dirs.get("maximum-scale")
             .map(String::as_str)
             .unwrap_or("10"),
-    ) {
-        if max < 2.0 {
-            issues.push(format!("maximum-scale={max} prevents zoom to 200%"))
-        }
+    ) && max < 2.0
+    {
+        issues.push(format!("maximum-scale={max} prevents zoom to 200%"))
     }
     out.push(if issues.is_empty(){pass(id,"Viewport allows user zoom",json!({"viewport":content,"userScalable":dirs.get("user-scalable").filter(|s|!s.is_empty()).map(String::as_str).unwrap_or("yes (default)"),"maximumScale":dirs.get("maximum-scale").filter(|s|!s.is_empty()).map(String::as_str).unwrap_or("not set")}))}else{fail(id,"Viewport meta tag prevents user zoom",json!({"viewport":content,"issues":issues,"wcagReference":"WCAG 2.1 SC 1.4.4 Resize Text (Level AA)","recommendation":"Remove user-scalable=no and ensure maximum-scale is at least 2 (or remove it entirely)","fixedViewport":"width=device-width, initial-scale=1"}))});
 }
@@ -4184,9 +4266,8 @@ fn mobile(c: &Context, out: &mut Vec<Value>) {
                                 for part in re(r",\s*<").split(header) {
                                     let part = if part.trim_start().starts_with('<') {part.to_owned()}else{format!("<{part}")};
                                     let pattern = re(r#"(?i)^\s*<([^>]*)>\s*.*(?:^|;)\s*rel\s*=\s*"?([^";]+)"?"#);
-                                    if let Some(m) = pattern.captures(&part) {
-                                        if m[2].to_lowercase().split_whitespace().any(|rel|rel=="canonical") { return page.url.join(&m[1]).ok(); }
-                                    }
+                                    if let Some(m) = pattern.captures(&part)
+                                        && m[2].to_lowercase().split_whitespace().any(|rel|rel=="canonical") { return page.url.join(&m[1]).ok(); }
                                 }
                                 None
                             })
@@ -4266,10 +4347,10 @@ fn font_size(c: &Context, out: &mut Vec<Value>) {
         c.attr("body", "style").unwrap_or_default(),
         c.attr("html", "style").unwrap_or_default()
     );
-    if let Some(m) = re(r"(?i)font-size\s*:\s*(\d+(?:\.\d+)?)(px|pt)").captures(&base) {
-        if px(m[1].parse().unwrap_or(0.0), &m[2]) < 14.0 {
-            issues.push(json!({"location":"Base font size (body/html)","issue":"Base font size below 14px affects all text","value":m[0].to_owned()}))
-        }
+    if let Some(m) = re(r"(?i)font-size\s*:\s*(\d+(?:\.\d+)?)(px|pt)").captures(&base)
+        && px(m[1].parse().unwrap_or(0.0), &m[2]) < 14.0
+    {
+        issues.push(json!({"location":"Base font size (body/html)","issue":"Base font size below 14px affects all text","value":m[0].to_owned()}))
     }
     let critical = issues
         .iter()
@@ -4356,10 +4437,11 @@ fn horizontal_scroll(c: &Context, out: &mut Vec<Value>) {
                     .split_whitespace()
                     .any(|v| v == "table-responsive")
             });
-        if let Some(m) = re(r"(?i)width\s*:\s*(\d+)px").captures(&s) {
-            if m[1].parse::<u64>().is_ok_and(|n| n > 400) && !overflow {
-                issues.push(json!({"element":"table","issue":"Wide table without overflow handling","cause":format!("width: {}px, no overflow-x: auto on container",&m[1])}))
-            }
+        if let Some(m) = re(r"(?i)width\s*:\s*(\d+)px").captures(&s)
+            && m[1].parse::<u64>().is_ok_and(|n| n > 400)
+            && !overflow
+        {
+            issues.push(json!({"element":"table","issue":"Wide table without overflow handling","cause":format!("width: {}px, no overflow-x: auto on container",&m[1])}))
         }
     }
     for e in c.select("pre,code") {
@@ -4392,10 +4474,10 @@ fn horizontal_scroll(c: &Context, out: &mut Vec<Value>) {
                     .unwrap_or_default();
                 issues.push(json!({"element":format!("iframe: {host}"),"issue":"Iframe with fixed width exceeds mobile viewport","cause":format!("width=\"{w}\"")}))
             }
-        } else if let Some(m) = m {
-            if m[1].parse::<u64>().is_ok_and(|n| n > 400) {
-                issues.push(json!({"element":"iframe","issue":"Iframe with fixed width exceeds mobile viewport","cause":m[0].to_owned()}))
-            }
+        } else if let Some(m) = m
+            && m[1].parse::<u64>().is_ok_and(|n| n > 400)
+        {
+            issues.push(json!({"element":"iframe","issue":"Iframe with fixed width exceeds mobile viewport","cause":m[0].to_owned()}))
         }
     }
     for e in c.select("[style*=\"100vw\"]") {
@@ -4436,29 +4518,32 @@ fn horizontal_scroll(c: &Context, out: &mut Vec<Value>) {
             json!({"issues":issues.iter().take(10).collect::<Vec<_>>(),"totalIssues":issues.len(),"recommendation":if failed{"Use max-width: 100% on images, overflow-x: auto on tables, responsive iframes"}else{"Add max-width: 100% to images, wrap tables in overflow containers"}}),
         )
     };
-    if let Some(layout) = c.trusted_mobile_layout() {
-        if let (Some(viewport), Some(document), Some(clipped)) = (
+    if let Some(layout) = c.trusted_mobile_layout()
+        && let (Some(viewport), Some(document), Some(clipped)) = (
             layout["viewportWidth"].as_u64(),
             layout["documentWidth"].as_u64(),
             layout["clipped"].as_bool(),
-        ) {
-            let overflow = document > viewport;
-            if viewport > 0 && (!overflow || !clipped) {
-                let mut details = std::mem::take(&mut result["details"]);
-                details["staticStatus"] = std::mem::take(&mut result["status"]);
-                details["renderedOverflow"] = json!(overflow);
-                details["mobileLayout"] =
-                    json!({"viewportWidth":viewport,"documentWidth":document});
-                result = if overflow {
-                    fail(id, "The rendered document scrolls horizontally in the measured mobile viewport", details)
-                } else {
-                    pass(
-                        id,
-                        "No horizontal document overflow in the measured mobile viewport",
-                        details,
-                    )
-                };
-            }
+        )
+    {
+        let overflow = document > viewport;
+        if viewport > 0 && (!overflow || !clipped) {
+            let mut details = std::mem::take(&mut result["details"]);
+            details["staticStatus"] = std::mem::take(&mut result["status"]);
+            details["renderedOverflow"] = json!(overflow);
+            details["mobileLayout"] = json!({"viewportWidth":viewport,"documentWidth":document});
+            result = if overflow {
+                fail(
+                    id,
+                    "The rendered document scrolls horizontally in the measured mobile viewport",
+                    details,
+                )
+            } else {
+                pass(
+                    id,
+                    "No horizontal document overflow in the measured mobile viewport",
+                    details,
+                )
+            };
         }
     }
     out.push(result);

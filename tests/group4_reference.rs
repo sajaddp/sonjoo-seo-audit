@@ -1,6 +1,6 @@
 //! Regression cases for static and rendered page rules.
 //! These cases exercise source repair, accessibility, responsive CSS, languages and JS shells.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{context::Context, rules::group4};
 use std::collections::HashMap;
 #[test]

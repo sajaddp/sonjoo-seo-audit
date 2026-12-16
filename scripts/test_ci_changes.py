@@ -39,7 +39,7 @@ class PathRoutingTests(unittest.TestCase):
         self.assertEqual(classify({"Cargo.lock"})[0], RUNTIME | {"package"})
 
     def test_mcp_only_and_dashboard_only_changes(self):
-        for path in ("src/mcp.rs", "src/mcp/protocol.rs", "assets/mcp/tools.json"):
+        for path in ("src/mcp.rs", "src/mcp/protocol.rs"):
             with self.subTest(path=path):
                 self.assertEqual(classify({path})[0], {"rust", "examples", "mcp"})
         self.assertEqual(classify({"ui/workbench/app.js"})[0], {"rust", "browser"})
@@ -54,6 +54,10 @@ class PathRoutingTests(unittest.TestCase):
             "scripts/verify_workflows.py": {"markdown", "rust", "browser"},
             "scripts/packaging/windows/Sonjoo.wxs": {"package"},
             "scripts/package_macos.py": {"rust", "package"},
+            "scripts/package_mcpb.py": {"rust", "package"},
+            "scripts/smoke_mcpb.py": {"rust", "package"},
+            "scripts/packaging/mcpb/manifest.json": {"package"},
+            "assets/mcp/tools.json": {"rust", "examples", "mcp", "package"},
             "assets/browser/axe.source.js": {"markdown", "package"},
             "assets/browser/WEB_VITALS_LICENSE": {"markdown", "package"},
         }

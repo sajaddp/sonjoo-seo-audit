@@ -1,4 +1,4 @@
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{
     config,
     context::Context,
@@ -362,14 +362,16 @@ fn discovery_explicit_path_and_cli_override_precedence() {
     assert_eq!(loaded.config["project"]["name"], "local");
     assert_eq!(loaded.config["crawler"]["max_pages"], 42);
     assert_eq!(loaded.config_path, Some(dir.join("explicit.toml")));
-    assert!(config::load_config(
-        &deep,
-        &json!({}),
-        Some(std::path::Path::new("missing.toml"))
-    )
-    .unwrap_err()
-    .to_string()
-    .contains("Config file not found: missing.toml"));
+    assert!(
+        config::load_config(
+            &deep,
+            &json!({}),
+            Some(std::path::Path::new("missing.toml"))
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("Config file not found: missing.toml")
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 #[test]

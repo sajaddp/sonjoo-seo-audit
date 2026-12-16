@@ -32,10 +32,12 @@ fn disk_tiles_preserve_rank_bits_under_neighbor_permutation() {
             let actual: Vec<_> = (0..n)
                 .map(|_| f64::from_bits(number(&mut stream).unwrap()))
                 .collect();
-            assert!(actual
-                .iter()
-                .zip(&expected)
-                .all(|(a, b)| a.to_bits() == b.to_bits()));
+            assert!(
+                actual
+                    .iter()
+                    .zip(&expected)
+                    .all(|(a, b)| a.to_bits() == b.to_bits())
+            );
             assert_eq!(actual.len(), expected.len());
         }
     }

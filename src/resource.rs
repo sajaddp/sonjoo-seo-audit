@@ -2,6 +2,7 @@
 
 mod arithmetic;
 pub(crate) mod json;
+pub(crate) mod telemetry;
 
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 pub(crate) const AUTOMATIC: u64 = usize::MAX as u64;
 
 const MIB: u64 = 1024 * 1024;
+pub(crate) const WORKER_STACK: usize = 2 * 1024 * 1024;
 // These are capacity planning allowances. They do not measure allocations by
 // the allocator, runtime, browser bridge, or parser.
 use arithmetic::FIXED_BYTES;
@@ -107,11 +109,8 @@ fn system_available() -> Option<u64> {
 fn system_available() -> Option<u64> {
     // SAFETY: this parameterless Mach call returns a send right. Keep one
     // for the process lifetime, shared by all samples.
-    #[allow(
-        deprecated,
-        reason = "libc prefers a separate Mach crate for this binding"
-    )]
-    static HOST: LazyLock<libc::host_t> = LazyLock::new(|| unsafe { libc::mach_host_self() });
+    static HOST: LazyLock<libc::host_t> =
+        LazyLock::new(|| unsafe { mach2::mach_init::mach_host_self() });
     let mut count = libc::HOST_VM_INFO64_COUNT;
     // SAFETY: HOST_VM_INFO64_COUNT is the buffer size in Mach integer units.
     // Read the zero-initialized counters only after a successful complete call.
@@ -120,7 +119,7 @@ fn system_available() -> Option<u64> {
         if libc::host_statistics64(
             *HOST,
             libc::HOST_VM_INFO64,
-            std::ptr::addr_of_mut!(stats).cast(),
+            (&raw mut stats).cast(),
             &mut count,
         ) != libc::KERN_SUCCESS
             || count != libc::HOST_VM_INFO64_COUNT
@@ -478,7 +477,7 @@ impl MemoryBudget {
         // A lossy UTF-8 conversion can coexist with the raw body and expand it
         // by three bytes per input byte. Add an allowance for the worker stack.
         let mut worker_bytes =
-            4 * crate::context::RequestOptions::default().max_bytes as u64 + 2 * MIB;
+            4 * crate::context::RequestOptions::default().max_bytes as u64 + WORKER_STACK as u64;
         if rendered {
             let body = crate::browser::MAX_BROWSER_RESPONSE_BYTES as u64;
             let base64 = body.div_ceil(3) * 4;
@@ -523,6 +522,16 @@ impl MemoryBudget {
 
     pub(crate) fn reserve(&self) -> Option<Reservation> {
         self.try_reserve(self.worker_bytes)
+    }
+
+    // A reusable thread keeps its stack charge while idle. Only its payload
+    // reservation travels back to the coordinator with each completed page.
+    pub(crate) fn reserve_page(&self) -> Option<Reservation> {
+        self.try_reserve(self.worker_bytes - WORKER_STACK as u64)
+    }
+
+    pub(crate) fn reserve_stack(&self) -> Option<Reservation> {
+        self.try_reserve(WORKER_STACK as u64)
     }
 
     fn admit(&self, bytes: u64) -> Option<()> {
@@ -780,6 +789,31 @@ mod tests {
         }
         assert_eq!(cost.bytes, JsonCost::estimate(input).unwrap());
         assert_eq!(cost.bytes, 6 * input.len() + 5 * 192);
+    }
+
+    #[test]
+    fn idle_stack_stays_charged_until_worker_exit() {
+        let budget = MemoryBudget::new(false, MIN_BYTES).unwrap();
+        let used = || budget.ledger.lock().unwrap().used;
+        let stack = budget.reserve_stack().unwrap();
+        let page = budget.reserve_page().unwrap();
+        assert_eq!(used(), FIXED_BYTES + budget.worker_bytes);
+        drop(page);
+        assert_eq!(used(), FIXED_BYTES + WORKER_STACK as u64);
+        budget.ledger.lock().unwrap().retarget(
+            MIN_BYTES,
+            FIXED_BYTES + budget.worker_bytes + HEADROOM_MARGIN,
+        );
+        assert!(budget.reserve().is_none());
+        let next = budget.reserve_page().unwrap();
+        assert_eq!(used(), FIXED_BYTES + budget.worker_bytes);
+        drop(stack);
+        assert_eq!(
+            used(),
+            FIXED_BYTES + budget.worker_bytes - WORKER_STACK as u64
+        );
+        drop(next);
+        assert_eq!(used(), FIXED_BYTES);
     }
 
     #[test]

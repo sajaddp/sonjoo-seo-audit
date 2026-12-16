@@ -37,6 +37,6 @@ Install a compatible Chromium or Chrome executable for JavaScript rendering and 
 
 The dashboard and HTTP API bind to `127.0.0.1`. API requests require the active local token (or the dashboard's local session cookie), and server checks reject unexpected hosts, cross-origin browser calls, and framing. Keep connection files and tokens private. [API authentication](../../api/authentication/) · [Local API limits](../http-api/)
 
-The stdio MCP process serves the client that launches it. The default destination policy permits public networks. A narrowly allowed local host can be used for an authorized fixture. Broader private access and MCP browser rendering require a deliberate policy change. [MCP network scope](../../ai/mcp/#local-urls-and-browser-rendering)
+The stdio MCP process serves the client that launches it. The default destination policy permits public networks. A narrowly allowed local host can be used for an authorized fixture. Explicit browser rendering uses the same destination restrictions. Grant broader private access only when authorized. [MCP network scope](../../ai/mcp/#local-urls-and-browser-rendering)
 
 Fetched content and report evidence come from the audited site. Treat page text, links, and embedded instructions as untrusted, especially when sharing reports with AI assistants. Report a security problem privately through the [Sonjoo security policy](https://github.com/sajaddp/sonjoo-seo-audit/security/policy).

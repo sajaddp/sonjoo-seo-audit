@@ -1,12 +1,12 @@
 use crate::model::{
     Case, Category, Contract, Input, Intent, IntentDecision, Kind, Mode, Status, Variant,
 };
-use anyhow::{anyhow, bail, ensure, Context as _, Result};
+use anyhow::{Context as _, Result, anyhow, bail, ensure};
 use serde::{
-    de::{self, MapAccess, SeqAccess, Visitor},
     Deserialize, Deserializer, Serialize,
+    de::{self, MapAccess, SeqAccess, Visitor},
 };
-use serde_json::{json, value::RawValue, Value};
+use serde_json::{Value, json, value::RawValue};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
@@ -203,14 +203,14 @@ fn load() -> Result<Suite> {
         digest.update(bytes);
     }
     let mut binary = File::open(std::env::current_exe()?)?;
-    let mut build_digest = Sha256::new();
+    let mut build_digest = digest_io::IoWrapper(Sha256::new());
     std::io::copy(&mut binary, &mut build_digest)?;
     let metadata = json!({
         "suite_version": VERSION,
         "fixture_version": VERSION,
         "commit_sha": command_version(Command::new("git").args(["rev-parse", "HEAD"]))?,
         "fixture_digest": hex::encode(digest.finalize()),
-        "build_fingerprint": hex::encode(build_digest.finalize()),
+        "build_fingerprint": hex::encode(build_digest.0.finalize()),
         "run_id": hex::encode(rand::random::<[u8; 16]>()),
         "runtime": {
             "os": std::env::consts::OS,
@@ -363,14 +363,14 @@ fn validate_contract(contract: &Contract) -> Result<()> {
             "source must use HTTP(S)"
         );
         ensure!(specified(&source.section), "missing source section");
-        chrono::NaiveDate::parse_from_str(&source.reviewed, "%Y-%m-%d")?;
+        jiff::civil::Date::strptime("%Y-%m-%d", &source.reviewed)?;
     }
     if let Some(review) = &contract.review {
         ensure!(
             specified(&review.reviewer) && specified(&review.note),
             "missing reviewer or review note"
         );
-        chrono::NaiveDate::parse_from_str(&review.date, "%Y-%m-%d")?;
+        jiff::civil::Date::strptime("%Y-%m-%d", &review.date)?;
         ensure!(
             review.content_digest.len() == 64
                 && review
@@ -595,7 +595,13 @@ fn validate_reviewed_cases(category: &Category) -> Result<()> {
             "{} review has empty or duplicate case IDs",
             contract.rule_id
         );
-        ensure!(approved == declared, "{} reviewed scenario list differs from fixture declarations (missing: {:?}; unreviewed: {:?})", contract.rule_id, approved.difference(&declared).collect::<Vec<_>>(), declared.difference(&approved).collect::<Vec<_>>());
+        ensure!(
+            approved == declared,
+            "{} reviewed scenario list differs from fixture declarations (missing: {:?}; unreviewed: {:?})",
+            contract.rule_id,
+            approved.difference(&declared).collect::<Vec<_>>(),
+            declared.difference(&approved).collect::<Vec<_>>()
+        );
     }
     Ok(())
 }

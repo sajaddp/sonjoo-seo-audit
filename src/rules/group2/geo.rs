@@ -51,11 +51,10 @@ fn agent_manifest(f: &crate::context::FetchedPage) -> bool {
     f.status == 200
         && !html(f)
         && serde_json::from_str::<Value>(&f.html)
-            .ok()
-            .is_some_and(|value| value.as_object().is_some_and(|object| !object.is_empty()))
+            .is_ok_and(|value| value.as_object().is_some_and(|object| !object.is_empty()))
 }
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
-    let elements = strings(&constants("geo/semantic-html.ts", "SEMANTIC_ELEMENTS"));
+    let elements = strings(constants("geo/semantic-html.ts", "SEMANTIC_ELEMENTS"));
     let mut found = Vec::new();
     let mut counts = json!({});
     for tag in &elements {
@@ -333,8 +332,8 @@ fn structure(ctx: &Context) -> Value {
     });
     let main_count = ctx.count("main,[role=main]");
     let article_count = ctx.count("article");
-    let lists = ctx.count("ul,ol,dl") > 0;
-    let tables = ctx.count("table") > 0;
+    let lists = ctx.has("ul,ol,dl");
+    let tables = ctx.has("table");
     pass(
         "geo-content-structure",
         "Recorded page headings, content landmarks, paragraphs, lists, and tables",
@@ -453,6 +452,30 @@ fn bots(ctx: &Context) -> Value {
 }
 
 fn llms(ctx: &Context) -> Value {
+    if !ctx.rule_enabled("geo-llms-txt") {
+        return Value::Null;
+    }
+    let mut links = Vec::new();
+    let mut row = if let Some(row) = ctx.external_link_check.get("llms") {
+        links = ctx.external_link_check["markdown"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        row.clone()
+    } else {
+        inspect_llms(ctx, &mut links)
+    };
+    if !links.is_empty() {
+        if links.iter().any(crate::external::broken_reference) {
+            row["status"] = json!("warn");
+            row["message"] = json!("Review invalid or broken Markdown links declared in llms.txt");
+        }
+        row["details"]["declaredLinks"] = Value::Array(links);
+    }
+    row
+}
+
+pub(crate) fn inspect_llms(ctx: &Context, declared: &mut Vec<Value>) -> Value {
     const ID: &str = "geo-llms-txt";
     if !ctx.rule_enabled(ID) {
         return not_measured(ID, "Rule is disabled", Value::Null, "not-applicable");
@@ -492,11 +515,14 @@ fn llms(ctx: &Context) -> Value {
             links.push((value.to_owned(), link));
         }
     }
-    let inspect = |address: &str| {
+    let mut inspect = |address: &str| {
         let mut evidence = json!({"url":address,"state":"unavailable"});
         if let Ok(f) = ctx.fetch_url(address) {
             evidence["httpStatus"] = json!(f.status);
             evidence["finalUrl"] = json!(f.url.as_str());
+            if f.redirect_chain.len() > 1 {
+                evidence["redirectChain"] = json!(f.redirect_chain);
+            }
             evidence["state"] = json!(match f.status {
                 404 | 410 => "missing",
                 200 if html(&f)
@@ -518,6 +544,32 @@ fn llms(ctx: &Context) -> Value {
                 200 => "invalid-format",
                 _ => "unavailable",
             });
+            if matches!(
+                evidence["state"].as_str(),
+                Some("title-detected" | "invalid-format")
+            ) {
+                let pattern =
+                    re(r#"^\s*[-*+]\s+\[[^\]\n]+\]\(<?([^\s>]+?)>?(?:\s+"[^"]*")?\)\s*(?::|$)"#);
+                let mut fenced = false;
+                for (i, line) in f.html.lines().enumerate() {
+                    if declared.len() >= 16 {
+                        break;
+                    }
+                    if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~")
+                    {
+                        fenced = !fenced;
+                        continue;
+                    }
+                    if !fenced && let Some(cap) = pattern.captures(line) {
+                        declared.push(crate::external::reference(
+                            &f.url,
+                            "markdown",
+                            i + 1,
+                            &cap[1],
+                        ));
+                    }
+                }
+            }
         }
         evidence
     };
@@ -840,23 +892,29 @@ fn schema_drift(ctx: &Context) -> Value {
             };
             contains_visible_phrase(words, value)
         });
-    details["consistentFields"] = json!(consistent
-        .iter()
-        .map(|(field, _)| field)
-        .collect::<Vec<_>>());
+    details["consistentFields"] = json!(
+        consistent
+            .iter()
+            .map(|(field, _)| field)
+            .collect::<Vec<_>>()
+    );
     let (unverified, drift): (Vec<_>, Vec<_>) = drift.into_iter().partition(|(_, value)| {
         segmentation_limited || crate::context::needs_word_dictionary(value)
     });
     if !unverified.is_empty() {
-        details["unverifiedFields"] = json!(unverified
-            .iter()
-            .map(|(field, _)| field)
-            .collect::<Vec<_>>());
+        details["unverifiedFields"] = json!(
+            unverified
+                .iter()
+                .map(|(field, _)| field)
+                .collect::<Vec<_>>()
+        );
     }
-    details["driftFields"] = json!(drift
-        .iter()
-        .map(|(field, value)| json!({"field":field,"schemaValue":short(value,100)}))
-        .collect::<Vec<_>>());
+    details["driftFields"] = json!(
+        drift
+            .iter()
+            .map(|(field, value)| json!({"field":field,"schemaValue":short(value,100)}))
+            .collect::<Vec<_>>()
+    );
     if drift.is_empty() && !unverified.is_empty() {
         not_measured(
             ID,
@@ -955,12 +1013,12 @@ fn signals(ctx: &Context) -> Value {
                             "conflicting values for {key} on line {line_number}"
                         ));
                         line_conflicts.insert(key.clone());
-                    } else if let Some((old, previous_line)) = scoped_pairs.get(&key) {
-                        if old != &value {
-                            errors.push(format!(
+                    } else if let Some((old, previous_line)) = scoped_pairs.get(&key)
+                        && old != &value
+                    {
+                        errors.push(format!(
                                 "conflicting values for {key} on lines {previous_line} and {line_number}"
                             ));
-                        }
                     }
                     scoped_pairs
                         .entry(key.clone())

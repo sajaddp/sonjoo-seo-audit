@@ -1,7 +1,7 @@
 //! Spreadsheet output for recorded SEO report evidence.
 
-use super::{inventory_columns, ExportIssue, ExportReport};
-use anyhow::{bail, Context, Result};
+use super::{ExportIssue, ExportReport, inventory_columns};
+use anyhow::{Context, Result, bail};
 use rust_xlsxwriter::{Color, Format, FormatAlign, Workbook, Worksheet};
 use serde_json::Value;
 use std::borrow::Cow;
@@ -511,11 +511,11 @@ fn pages(workbook: &mut Workbook, source: &crate::explorer::Selected) -> Result<
         source.visit(|_, row| {
             table.write(keys.iter().map(|key| {
                 let cell = page_cell(row, key);
-                if let Cell::Text(text) = &cell {
-                    if utf16_boundary(text, EXCEL_TEXT_LIMIT) < text.len() {
-                        has_long_values = true;
-                        return shortened(text, " … [See Long values]").into();
-                    }
+                if let Cell::Text(text) = &cell
+                    && utf16_boundary(text, EXCEL_TEXT_LIMIT) < text.len()
+                {
+                    has_long_values = true;
+                    return shortened(text, " … [See Long values]").into();
                 }
                 cell
             }))?;
@@ -537,16 +537,16 @@ fn pages(workbook: &mut Workbook, source: &crate::explorer::Selected) -> Result<
         )?;
         source.visit(|index, row| {
             for key in &keys {
-                if let Cell::Text(text) = page_cell(row, key) {
-                    if utf16_boundary(&text, EXCEL_TEXT_LIMIT) < text.len() {
-                        for (part, section) in utf16_chunks(&text).enumerate() {
-                            table.write([
-                                (index + 2).into(),
-                                page_column(key).0.into(),
-                                (part + 1).into(),
-                                section.into(),
-                            ])?;
-                        }
+                if let Cell::Text(text) = page_cell(row, key)
+                    && utf16_boundary(&text, EXCEL_TEXT_LIMIT) < text.len()
+                {
+                    for (part, section) in utf16_chunks(&text).enumerate() {
+                        table.write([
+                            (index + 2).into(),
+                            page_column(key).0.into(),
+                            (part + 1).into(),
+                            section.into(),
+                        ])?;
                     }
                 }
             }
@@ -1002,9 +1002,11 @@ mod tests {
         assert_eq!(extraction.matches("<row r=").count(), 10_001);
         assert_eq!(cell(&extraction, "H10001").as_deref(), Some("item-10000"));
         assert!(extraction.contains(r#"<autoFilter ref="A1:I10001""#));
-        assert!(archive
-            .file_names()
-            .all(|name| !name.unwrap().starts_with("xl/externalLinks/")));
+        assert!(
+            archive
+                .file_names()
+                .all(|name| !name.unwrap().starts_with("xl/externalLinks/"))
+        );
     }
 
     #[test]
@@ -1092,9 +1094,11 @@ mod tests {
         let workbook = entry(&mut archive, "xl/workbook.xml");
         assert!(workbook.contains(r#"name="Long values""#));
         let inventory = entry(&mut archive, "xl/worksheets/sheet2.xml");
-        assert!(cell(&inventory, "A2")
-            .unwrap()
-            .ends_with("[See Long values]"));
+        assert!(
+            cell(&inventory, "A2")
+                .unwrap()
+                .ends_with("[See Long values]")
+        );
         let continuation = entry(&mut archive, "xl/worksheets/sheet3.xml");
         assert_eq!(cell(&continuation, "B2").as_deref(), Some("URL"));
         assert_eq!(
@@ -1160,7 +1164,7 @@ mod tests {
 
     #[test]
     fn advisory_workbook_has_all_recorded_rows_and_no_issue_score() {
-        use super::super::tests::{advisory_fixture, ADVISORY_RULE};
+        use super::super::tests::{ADVISORY_RULE, advisory_fixture};
         let report = ExportReport::from_value(
             &advisory_fixture(),
             Some(ADVISORY_RULE),
@@ -1207,9 +1211,11 @@ mod tests {
         assert_eq!(chunks.len(), 3);
         assert_eq!(chunks[0].len(), EXCEL_TEXT_LIMIT - 1);
         assert!(chunks[1].starts_with('😀'));
-        assert!(chunks
-            .iter()
-            .all(|part| part.encode_utf16().count() <= EXCEL_TEXT_LIMIT));
+        assert!(
+            chunks
+                .iter()
+                .all(|part| part.encode_utf16().count() <= EXCEL_TEXT_LIMIT)
+        );
         assert_eq!(chunks.concat(), text);
         let shortened = display_text(&text);
         assert!(shortened.ends_with("[Excel cell limit]"));

@@ -184,11 +184,11 @@ try {
   await setup.getByLabel('Exclude URL patterns').fill('/inventory/a');
   await section(setup, 'Fetch and crawl settings');
   await depth.fill('');
-  await limit.fill('5');
+  await limit.fill('10001');
   await setup.getByRole('checkbox', { name: 'Save report to history', exact: true }).uncheck();
   const oneOff = await audit();
   assert(oneOff.path.startsWith('/runs/'), 'The override can be retained as a temporary audit');
-  assert.equal(settings(oneOff.report).effectiveOptions.maxPages, 5);
+  assert.equal(settings(oneOff.report).effectiveOptions.maxPages, 10001);
   assert.equal(oneOff.submitted.maxDepth, null, 'Clearing the inherited limit explicitly removes it for this audit');
   assert.equal(settings(oneOff.report).maxDepth ?? null, null);
   assert.equal(settings(oneOff.report).effectiveConfig.crawler.max_depth ?? null, null);
@@ -207,13 +207,13 @@ try {
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await checkAccessibility('#crawl-profiles', 'the profile editor on mobile');
   await capture('edit-mobile');
-  await form.getByRole('spinbutton', { name: 'Page limit', exact: true }).fill('6');
+  await form.getByRole('spinbutton', { name: 'Page limit', exact: true }).fill('5000000');
   await section(form, 'URL filters');
   await form.getByLabel('Exclude URL patterns').fill('/inventory/a');
   await form.getByRole('button', { name: 'Save profile', exact: true }).press('Enter');
   await profilePanel.getByRole('button', { name: `Edit ${primary}`, exact: true }).waitFor();
   const edited = (await profilesFor(site)).find(({ id }) => id === defaultId);
-  assert.equal(edited.options.maxPages, 6);
+  assert.equal(edited.options.maxPages, 5000000);
   assert.deepEqual(edited.config.crawler.exclude, ['/inventory/a']);
   assert.deepEqual(await profilesFor(other), savedB);
   assert.deepEqual(settings(await json('/api' + baseline.path)), settings(baseline.report),
@@ -244,7 +244,7 @@ try {
   observed(repeat.report, entry('/inventory/a'), entry('/inventory/b'));
 
   await showAudit(site, defaultId);
-  assert.equal(await limit.inputValue(), '6');
+  assert.equal(await limit.inputValue(), '5000000');
   await selectedProfile.selectOption(String(namedId));
   assert.equal(await limit.inputValue(), '4');
   const selected = await audit();
@@ -307,7 +307,7 @@ try {
   await scheduleCard.getByText(`Site default · ${primary}`, { exact: true }).waitFor();
   const defaultRun = await runSchedule(namedRun.run.auditId);
   assert.equal(settings(defaultRun.report).siteProfile.id, defaultId);
-  assert.equal(settings(defaultRun.report).effectiveOptions.maxPages, 6);
+  assert.equal(settings(defaultRun.report).effectiveOptions.maxPages, 5000000);
   assert.equal(settings(defaultRun.report).maxDepth, 2);
   assert.equal(settings(defaultRun.report).effectiveConfig.crawler.max_depth, 2);
   assert.equal(settings(defaultRun.report).siteProfile.updatedAt, edited.updatedAt);

@@ -3,8 +3,8 @@ use crate::{
     context::{Context, ContextAccess},
     engine::AuditOptions,
 };
-use anyhow::{bail, Result};
-use serde_json::{json, Map, Value};
+use anyhow::{Result, bail};
+use serde_json::{Map, Value, json};
 use std::borrow::Cow;
 #[cfg(test)]
 use std::collections::BTreeMap;
@@ -64,8 +64,12 @@ impl<'a> Source<'a> {
     ) -> Result<()> {
         let sql = match field {
             "url" => "SELECT data FROM native_crawl_rows WHERE audit_id=?1 AND url=?2",
-            "sourceUrl" => "SELECT data FROM native_crawl_edges WHERE audit_id=?1 AND source=?2 ORDER BY ordinal",
-            "targetUrl" => "SELECT data FROM native_crawl_edges WHERE audit_id=?1 AND target=?2 ORDER BY ordinal",
+            "sourceUrl" => {
+                "SELECT data FROM native_crawl_edges WHERE audit_id=?1 AND source=?2 ORDER BY ordinal"
+            }
+            "targetUrl" => {
+                "SELECT data FROM native_crawl_edges WHERE audit_id=?1 AND target=?2 ORDER BY ordinal"
+            }
             _ => bail!("Invalid inventory identity"),
         };
         let guard;
@@ -81,7 +85,7 @@ impl<'a> Source<'a> {
                         visit(row)?;
                     }
                     Ok(())
-                })
+                });
             }
         };
         let mut lease = self.budget().acquire("inventory relationship", 0)?;
@@ -169,14 +173,13 @@ pub(crate) fn parse_seeds(input: &str, csv: bool) -> Result<(Vec<String>, Vec<Va
         let mut column = 0;
         for (index, record) in reader.records().enumerate() {
             let record = record?;
-            if index == 0 {
-                if let Some(url_column) = record
+            if index == 0
+                && let Some(url_column) = record
                     .iter()
                     .position(|name| name.trim().eq_ignore_ascii_case("url"))
-                {
-                    column = url_column;
-                    continue;
-                }
+            {
+                column = url_column;
+                continue;
             }
             entries.push((index + 1, record.get(column).unwrap_or("").to_owned()));
         }
@@ -211,7 +214,7 @@ pub(crate) fn parse_seeds(input: &str, csv: bool) -> Result<(Vec<String>, Vec<Va
     Ok((valid, invalid))
 }
 
-use crate::crawl_inventory::{Inventory, DEPTH, MEASUREMENT, OBSERVATION, SOURCES};
+use crate::crawl_inventory::{DEPTH, Inventory, MEASUREMENT, OBSERVATION, SOURCES};
 #[cfg(test)]
 pub(crate) fn capture(
     opts: &AuditOptions,
@@ -258,7 +261,7 @@ pub(crate) fn capture_from_source(
     let mut last_inventory = crate::sitemap::LastInventory::default();
     let discover_sitemaps = coverage["discovery"]["sitemap"]["enabled"] == true;
     let discover_javascript = coverage["discovery"]["javascript"]["enabled"] == true;
-    let graph = if opts.seed_urls.is_empty() && !pages.is_empty() {
+    let graph = if !opts.sitemap_only && opts.seed_urls.is_empty() && !pages.is_empty() {
         pages.with_context(0, crate::rules::group3::InboundGraph::shared)?
     } else {
         None
@@ -327,7 +330,8 @@ pub(crate) fn capture_from_source(
                 })
                 .or(final_status);
             let robots_directives = page.map(crate::engine::google_directives);
-            let noindex = robots_directives.as_deref().is_some_and(|directives| {
+            let rendered_block=records.get("renderedBlock",url)?==true;
+            let noindex = rendered_block || robots_directives.as_deref().is_some_and(|directives| {
                 directives
                     .iter()
                     .any(|directive| matches!(directive.as_str(), "noindex" | "none"))
@@ -379,8 +383,8 @@ pub(crate) fn capture_from_source(
                             has_links,
                         )
                     }).transpose()?;
-            if let Some(final_url) = final_url.as_ref().map(|url|normalize(url.as_str())).filter(|dest|dest!=url) {
-                if records.get(MEASUREMENT,&final_url)?=="measured" {
+            if let Some(final_url) = final_url.as_ref().map(|url|normalize(url.as_str())).filter(|dest|dest!=url)
+                && records.get(MEASUREMENT,&final_url)?=="measured" {
                 let indexability = page_indexability(
                     final_status,
                     page,
@@ -417,7 +421,6 @@ pub(crate) fn capture_from_source(
                 }
                 set(&db,"alias",&final_url,&json!([alias,url]))?;
                 }
-            }
             let html = observations
                 .as_ref()
                 .is_some_and(|fields| fields.contains_key("title"));
@@ -446,6 +449,22 @@ pub(crate) fn capture_from_source(
                 "canonical":canonical, "indexability":reason, "sources":sources, "depth":record["depth"],
                 "error":record["error"]
             });
+            if html && reason=="indexable" && status==Some(200) && page.is_some_and(|p| p.redirect_chain.len()<=1)
+                && !opts.staging {
+                let mut evidence=json!({});
+                if let Some(page)=page {
+                    if let Some(time)=page.header("last-modified").and_then(|v|jiff::fmt::rfc2822::parse(v).ok())
+                        .map(|date|date.timestamp()).filter(|date| *date<=jiff::Timestamp::now()){
+                        evidence["lastmod"]=json!(time.to_string());
+                    }
+                    if !page.images.is_empty(){
+                        let images=records.get("images",url)?;
+                        evidence["imagesIncomplete"]=json!(images.as_array().is_none_or(|v|v.len()!=page.images.len()));
+                        evidence["images"]=images;
+                    }
+                }
+                row["sitemapEvidence"]=evidence;
+            }
             if let Some(observations) = observations {
                 row.as_object_mut()
                     .expect("inventory rows are objects")
@@ -532,6 +551,8 @@ pub(crate) fn capture_from_source(
             }
         }
     }
+    let mut membership = json!({"missing":0,"redirected":0,"nonIndexable":0,"indexable":0,"unknown":0,
+        "linkReachability":"not-assessed"});
     staged::for_items(&db, "base", |key, mut row| {
         let url = normalize(text(&row, "url"));
         let parents: usize = db
@@ -550,7 +571,19 @@ pub(crate) fn capture_from_source(
         let has_seed = rows(&row["sources"])
             .iter()
             .any(|source| matches!(source.as_str(), Some("sitemap" | "import")));
-        let orphan = indexability == "indexable"
+        if opts.sitemap_only && has_seed {
+            let state = match indexability {
+                "redirect" => "redirected",
+                "http-status" if matches!(row["status"].as_u64(), Some(404 | 410)) => "missing",
+                "noindex" | "canonical-elsewhere" | "non-html" => "nonIndexable",
+                "indexable" => "indexable",
+                _ => "unknown",
+            };
+            membership[state] = json!(membership[state].as_u64().unwrap() + 1);
+            row["sitemapStatus"] = json!(state);
+        }
+        let orphan = !opts.sitemap_only
+            && row["indexability"] == "indexable"
             && has_seed
             && (url != entry || !opts.seed_urls.is_empty())
             && link_distance.is_none()
@@ -585,9 +618,13 @@ pub(crate) fn capture_from_source(
     }
     let mut result = json!({
         "rows":null, "links":null, "invalidRows":opts.invalid_seeds,
-        "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.seed_urls.is_empty(){"linked"}else{"list"}},
+        "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.sitemap_only{"sitemap"}else if opts.seed_urls.is_empty(){"linked"}else{"list"}},
         "coverage":{"attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
     });
+    if opts.sitemap_only {
+        result["coverage"]["unclassifiedMembers"] = membership["unknown"].clone();
+        result["sitemapAudit"] = membership;
+    }
     if let Some(discovery) = coverage.get("discovery") {
         result["coverage"]["discovery"] = discovery.clone();
     }
@@ -676,10 +713,11 @@ fn page_observations(
         fields.insert("h1Count".into(), json!(headings.len()));
         fields.insert(
             "wordCount".into(),
-            json!(page
-                .main_text_with_block_boundaries()
-                .unicode_words()
-                .count()),
+            json!(
+                page.main_text_with_block_boundaries()
+                    .unicode_words()
+                    .count()
+            ),
         );
         if has_links {
             let (internal, external) = outbound_counts(db, page, discover_javascript)?;
@@ -777,13 +815,13 @@ fn outbound_counts(
     let current = page.normalize_site_url(page.document_url().as_str());
     let requested = page.normalize_site_url(page.url.as_str());
     let mut add = |href: &str, internal: bool| -> Result<()> {
-        if href.len() <= crate::context::MAX_URL_BYTES {
-            if let Ok(url) = crate::context::validate_url(href) {
-                let url = page.normalize_site_url(url.as_str());
-                if url != current && url != requested {
-                    counts[usize::from(internal)] +=
-                        insert.execute(rusqlite::params![internal, url])?;
-                }
+        if href.len() <= crate::context::MAX_URL_BYTES
+            && let Ok(url) = crate::context::validate_url(href)
+        {
+            let url = page.normalize_site_url(url.as_str());
+            if url != current && url != requested {
+                counts[usize::from(internal)] +=
+                    insert.execute(rusqlite::params![internal, url])?;
             }
         }
         Ok(())
@@ -1046,7 +1084,7 @@ impl<'a> InventoryQuery<'a> {
             while let Some(row) = rows.next()? {
                 let bytes = row.get_ref(0)?.as_str()?.as_bytes();
                 std::io::Write::write_all(retained, bytes)?;
-                selected.push(crate::engine::parse_preserved_row(&mut bytes.to_vec())?);
+                selected.push(crate::engine::parse_preserved_row(bytes)?);
             }
         }
         let mut listing = json!({"total":total,"sources":sources,"scope":header["scope"],
@@ -1162,8 +1200,8 @@ impl SortKey {
 
     #[cfg(test)]
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        use std::cmp::Ordering::{Greater, Less};
         use SortKey::{Bool, Number, Text};
+        use std::cmp::Ordering::{Greater, Less};
         match (self, other) {
             (Number(a), Number(b)) => a.total_cmp(b),
             (Text(a), Text(b)) => a.cmp(b),
@@ -1236,13 +1274,17 @@ pub(crate) fn inventory_row(row: &Value) -> Value {
 
 pub(crate) fn inventory_listing_row(row: &Value) -> Value {
     let Some(entries) = row["customExtraction"].as_array() else {
-        return inventory_row(row);
+        let mut item = inventory_row(row);
+        if let Some(fields) = item.as_object_mut() {
+            fields.remove("sitemapEvidence");
+        }
+        return item;
     };
     let mut fields: Map<_, _> = row
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(key, _)| key.as_str() != "customExtraction")
+        .filter(|(key, _)| !matches!(key.as_str(), "customExtraction" | "sitemapEvidence"))
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     let entries = entries
@@ -1884,16 +1926,18 @@ mod tests {
             .unwrap(),
             bytes.split_inclusive(|&byte| byte == b'\n').next().unwrap(),
         );
-        assert!(!String::from_utf8(
-            csv(
-                &inventory,
-                &InventoryQuery::parse(|_| None).unwrap(),
-                InventoryExport::Urls
+        assert!(
+            !String::from_utf8(
+                csv(
+                    &inventory,
+                    &InventoryQuery::parse(|_| None).unwrap(),
+                    InventoryExport::Urls
+                )
+                .unwrap()
             )
             .unwrap()
-        )
-        .unwrap()
-        .contains("Extraction"));
+            .contains("Extraction")
+        );
     }
 
     #[test]

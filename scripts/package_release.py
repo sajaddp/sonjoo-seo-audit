@@ -79,13 +79,15 @@ def write_tarball(path, entries):
                         archive.addfile(info, file)
 
 
-def write_zip(path, entries):
+def write_zip(path, entries, *, compress_level=None):
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, source, mode in entries:
             info = zipfile.ZipInfo(name)
             info.create_system = 3  # Store Unix file types and modes on all build hosts.
             info.external_attr = (stat.S_IFREG | mode) << 16
             info.compress_type = zipfile.ZIP_DEFLATED
+            if compress_level is not None:
+                info.compress_level = compress_level
             with source.open("rb") as file, archive.open(info, "w") as member:
                 shutil.copyfileobj(file, member)
 
@@ -175,9 +177,11 @@ def package(version, target, binary, output, metadata):
 
 
 def checksums(version, directory):
+    bundle = f"sonjoo-v{version}.mcpb"
     names = sorted([
         *(archive_name(version, target) for target in TARGETS),
         *(f"sonjoo-v{version}-{target}.{suffix}" for target, suffix in INSTALLERS.items()),
+        bundle, f"{bundle}.sha256",
     ])
     allowed = {*names, "SHA256SUMS"}
     extra = sorted(path.name for path in directory.iterdir() if path.name not in allowed)
@@ -191,6 +195,9 @@ def checksums(version, directory):
         with path.open("rb") as archive:
             digest = hashlib.file_digest(archive, "sha256").hexdigest()
         entries.append(f"{digest}  {path.name}\n")
+        if name == bundle:
+            with atomic_output(directory / f"{bundle}.sha256") as temporary:
+                temporary.write_text(entries[-1], encoding="ascii", newline="\n")
     output = directory / "SHA256SUMS"
     with atomic_output(output) as temporary:
         temporary.write_text("".join(entries), encoding="ascii", newline="\n")

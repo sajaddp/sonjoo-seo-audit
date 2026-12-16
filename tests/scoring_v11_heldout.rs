@@ -3,14 +3,14 @@
 mod network_support;
 
 use network_support::{Response, Server};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{
     config::{default_config, result_gate},
     context::Context,
-    engine::{analyze_contexts_configured, audit_configured, AuditOptions, Collected},
+    engine::{AuditOptions, Collected, analyze_contexts_configured, audit_configured},
     reports::{
         self,
-        agent::{read_summary_version, SummaryVersion},
+        agent::{SummaryVersion, read_summary_version},
     },
     storage::Store,
 };
@@ -183,9 +183,10 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
     assert_eq!(reliability["state"], "incomplete");
     assert_ne!(report["scoreHeadlineAvailable"], false);
     let score = report["overallScoreExact"].as_f64().unwrap();
-    assert!((reliability["lowerBound"].as_f64().unwrap()
-        ..=reliability["upperBound"].as_f64().unwrap())
-        .contains(&score));
+    assert!(
+        (reliability["lowerBound"].as_f64().unwrap()..=reliability["upperBound"].as_f64().unwrap())
+            .contains(&score)
+    );
     assert_eq!(result_gate(&report, &config, Some(1.), None)["exitCode"], 1);
     for format in ["console", "markdown", "html"] {
         assert!(
@@ -421,15 +422,19 @@ fn requested_entry_without_sitemap_can_be_blocked_and_other_intent_can_be_unknow
         false,
     );
     assert_eq!(blocked["scoreReliability"]["blockedBy"]["noindex"], 1);
-    assert!(blocked["overallScoreExact"]
-        .as_f64()
-        .is_some_and(|score| score <= 49.0));
+    assert!(
+        blocked["overallScoreExact"]
+            .as_f64()
+            .is_some_and(|score| score <= 49.0)
+    );
     let guard = &blocked["scoreCap"]["caps"][0];
     assert_eq!(guard["ceiling"], 49);
     assert!(guard["id"].as_str().is_some_and(|id| !id.is_empty()));
-    assert!(reports::render(&blocked, "llm")
-        .unwrap()
-        .contains("ceiling=\"49\""));
+    assert!(
+        reports::render(&blocked, "llm")
+            .unwrap()
+            .contains("ceiling=\"49\"")
+    );
 
     let (selected_without_access_rule, _) = audit(
         vec![page(ENTRY, true, noindex, "<h1>Timetable</h1>")],
@@ -656,9 +661,11 @@ fn historical_v10_values_and_findings_survive_the_model_boundary() {
     assert_eq!(comparison["current"]["scoringVersion"], 11);
     assert_eq!(comparison["scoringModelChanged"], true);
     assert!(comparison["scoreDelta"].is_null());
-    assert!(comparison["categoryDeltas"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .all(|row| row["delta"].is_null()));
+    assert!(
+        comparison["categoryDeltas"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["delta"].is_null())
+    );
 }

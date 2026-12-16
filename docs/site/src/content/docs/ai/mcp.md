@@ -3,7 +3,11 @@ title: Connect Sonjoo with MCP
 description: Register Sonjoo as a local stdio MCP server, verify the connection, and read SEO audit evidence with or without saving the report.
 ---
 
-Install Sonjoo and register `sonjoo mcp` in a client that can launch local processes. The client starts Sonjoo when it connects and exchanges JSON-RPC messages over standard input and output (stdio). `sonjoo serve` starts the separate [dashboard and local HTTP API](../../api/quickstart/). The [agent skill](../agent-skills/) is optional for MCP. Configure the local executable directly. Sonjoo currently has no hosted MCP endpoint or package in the official MCP Registry.
+Install Sonjoo and register `sonjoo mcp` in a client that can launch local processes. The client starts Sonjoo when it connects and exchanges JSON-RPC messages over standard input and output (stdio). `sonjoo serve` starts the separate [dashboard and local HTTP API](../../api/quickstart/). The [agent skill](../agent-skills/) is optional for MCP. Sonjoo runs locally and has no hosted MCP endpoint.
+
+## Install the MCP bundle
+
+For a client that supports native MCP bundles, download `sonjoo-vX.Y.Z.mcpb` and its matching `.mcpb.sha256` file from the same [GitHub Release](https://github.com/sajaddp/sonjoo-seo-audit/releases). Verify the SHA-256 digest before importing the bundle. It includes the CLI for Apple silicon, Linux x64 with glibc and Windows x64, and starts `sonjoo mcp` over stdio.
 
 ## Register the local executable
 
@@ -102,6 +106,8 @@ Copy the returned `runId` and call `audit_status`.
 
 Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`. If a completed run could not be saved, check `summary.saveError` in the standard response and read the retained report using `runId`.
 
+Default status responses can include the latest local `resources` sample and `diagnostics.pacing`. See [run status fields](../../api/runs-and-findings/#follow-a-run-to-completion). Compact `summary-v3` findings can include `affectedRuleIds` and a `relationship` value of `broken-link-target`, `broken-resource`, `redirect-target` or `hypothesis`. Use the full evidence to inspect URLs.
+
 For a compact structured result, request `"view": "summary-v3"` on `audit_url`, `audit_status`, or `get_findings`. When available, `structuredContent.summary` includes outcome counts and `findings` in repair priority order. A completed compact run response also has `auditId` (string or null) and `saveFailed` (boolean) beside `summary`.
 
 If requested persistence fails, the run returns state `failed` and error code `save-failed`.
@@ -148,6 +154,8 @@ Set `save: false` on `audit_url` to override the project setting for this run. W
 {"runId": "<runId>", "ruleId": "core-title-present"}
 ```
 
+You can still check an earlier run with `audit_status` until the MCP server exits. When a new audit starts, the server moves the previous run's status and summaries to a private, temporary SQLite database. This includes runs with `save: false`. SQLite may write this data to a temporary file. The database closes with the session, and it contains no full reports.
+
 ## Bound a crawl
 
 Set `crawl: true` and choose limits that fit the site you are authorized to crawl.
@@ -162,9 +170,11 @@ Set `crawl: true` and choose limits that fit the site you are authorized to craw
 }
 ```
 
-For page count, Sonjoo uses `maxPages` when supplied and otherwise reads `[crawler].max_pages`. The default configuration uses 50 pages. MCP limits the effective count to 1–1,000 pages and reports a warning when it adjusts the requested or configured count.
+Sonjoo uses a positive whole number for `maxPages`, falling back to `[crawler].max_pages` (50 by default). For example, `maxPages: 5000000` sets the requested budget. Available URLs, resources and the collection deadline determine actual coverage.
 
 Use `maxDepth` (0–10,000) during a linked crawl to cap link following from the entry page or a sitemap seed. With `maxDepth` omitted, Sonjoo uses `[crawler].max_depth` if set. The link-following limit does not raise the page budget.
+
+To audit a specific sitemap or sitemap index, pass its absolute URL with `crawl: true` and `sitemapOnly: true`. Set `maxPages` for the page budget and omit `maxDepth` and `discoverSitemaps`. Only listed pages enter the queue.
 
 Linked crawls queue eligible sitemap URLs by default. Set `discoverSitemaps: false` to skip sitemap-driven expansion. With rendering enabled, a linked crawl also looks for anchors added by JavaScript. Read `summary.coverage.discovery` for eligible, measured, and unmeasured URL counts when either source is active.
 
@@ -174,7 +184,9 @@ For time, Sonjoo uses `maxDurationS` when supplied, then a positive `[crawler].m
 
 The default server policy permits public destinations. For a trusted local test site, use an exact `--allow-host host:port` entry as shown in the fixture example. A narrowly allowed host still uses the normal HTTP fetch path.
 
-For browser rendering, use the [local CLI with Chromium](../../start/install/#enable-browser-measurements), then give the agent the [report export](../review-reports/). Under the default registration, omitted `render` uses HTTP responses and an explicit `render: true` returns `render-unavailable`. This also applies with an exact `--allow-host`. Where the server policy permits rendering, it follows `crawler.render` (enabled by default) unless explicitly overridden. Enabling `--allow-private` changes the policy for all private destinations as well as browser rendering.
+Under the default registration, omitting `render` uses HTTP responses. For an authorized site, request `render: true` with [Chromium installed](../../start/install/#enable-browser-measurements). Browser requests and redirects go through the same destination checks as HTTP collection. Private destinations still require separate permission. With `--allow-private`, omitting `render` uses the project's `crawler.render` setting.
+
+In the default view, inspect `diagnostics` on `audit_url` and `audit_status`. Collection reports the effective budget, coverage counts, stop reason and a suggested next step where applicable. Samples retain at most one observation per condition, with query strings and credentials omitted. A missing measurement or a temporary rate limit leaves uncertainty. Check the affected URLs before scheduling a retry.
 
 ## Diagnose common MCP errors
 
@@ -184,7 +196,7 @@ For browser rendering, use the [local CLI with Chromium](../../start/install/#en
 | Tools are unavailable after setup | Reconnect the client and run the `list_rules` check above. Confirm that the server entry uses stdio. |
 | `busy` | Poll the existing run or cancel it if you initiated it. Start the next audit after it finishes. |
 | `private-address` | For a trusted local fixture, allow its exact host and port with `--allow-host`. |
-| `render-unavailable` | Run without rendering or use the local CLI with Chromium. |
+| `render-unavailable` | Install supported Chromium or set `render: false` for HTTP-only collection. |
 | `run-not-found` | Check the run ID and whether the server restarted. Use `list_audits` to recover the ID of a saved audit. |
 | `run-not-completed` | Check `audit_status` and wait for a completed result before reading findings. |
 | `run-result-expired` | Read an unsaved report before starting the next audit. Run the audit again if you need fresh evidence. |

@@ -1,10 +1,10 @@
 //! Restricted report fields for agent workflows. Full exports retain the original evidence.
-use super::{array, registry, s, summary};
+use super::{array, s, summary};
 use crate::crawl_store::DiscardJson;
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{fmt, io::Read};
 
 const FINDING_LIMIT: usize = 20;
@@ -169,6 +169,10 @@ pub(crate) fn output_schema(version: SummaryVersion) -> Value {
             finding["properties"][field] = json!({"type":["integer","null"],"minimum":0});
         }
         finding["properties"]["estimatedPoints"] = score;
+        finding["properties"]["affectedRuleIds"] =
+            json!({"type":"array","items":{"type":"string"}});
+        finding["properties"]["relationship"] =
+            json!({"enum":["broken-link-target","broken-resource","redirect-target","hypothesis"]});
     }
     schema
 }
@@ -254,8 +258,7 @@ fn project(result: &Value, report_summary: &Value, version: SummaryVersion) -> V
     for row in queue {
         let rule = s(row, "ruleId");
         let status = s(row, "status");
-        if !matches!(status, "fail" | "warn") || !registry().iter().any(|known| known["id"] == rule)
-        {
+        if !matches!(status, "fail" | "warn") || crate::engine::rule_definition(rule).is_none() {
             omitted += 1;
             continue;
         }
@@ -265,13 +268,37 @@ fn project(result: &Value, report_summary: &Value, version: SummaryVersion) -> V
                 "mixed" => "mixed",
                 _ => "measured",
             };
-            findings.push(json!({
+            let mut finding = json!({
                 "ruleId":rule,"status":status,"scoringRole":role,
                 "affectedPages":row["affectedUrls"].as_u64(),
                 "failedPages":row["failedPages"].as_u64(),
                 "warningPages":row["warningPages"].as_u64(),
                 "estimatedPoints":row["estimatedPoints"].as_f64().filter(|n| (0.0..=100.0).contains(n)),
-            }));
+            });
+            // Restricted summaries expose only registry IDs and a fixed enum.
+            let relation = if row["hypothesis"].is_string() {
+                Some("hypothesis")
+            } else {
+                row["sharedCause"]["kind"].as_str().filter(|v| {
+                    matches!(
+                        *v,
+                        "broken-link-target" | "broken-resource" | "redirect-target"
+                    )
+                })
+            };
+            if let Some(relation) = relation {
+                finding["relationship"] = json!(relation);
+                let ids = array(row, "affectedRuleIds")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|id| crate::engine::rule_definition(id).is_some())
+                    .take(crate::engine::rule_count())
+                    .collect::<Vec<_>>();
+                if !ids.is_empty() {
+                    finding["affectedRuleIds"] = json!(ids);
+                }
+            }
+            findings.push(finding);
         } else if let (Some(failed), Some(warned)) =
             (row["failedPages"].as_u64(), row["warningPages"].as_u64())
         {
@@ -308,7 +335,7 @@ fn project(result: &Value, report_summary: &Value, version: SummaryVersion) -> V
     {
         coverage
     } else {
-        computed_coverage = summary::rule_coverage(result, registry().len(), None);
+        computed_coverage = summary::rule_coverage(result, crate::engine::rule_count(), None);
         &computed_coverage
     };
     let mut rule_coverage = number_fields(rules, RULE_COVERAGE);
@@ -469,9 +496,11 @@ pub(crate) fn limit_evidence(mut result: Value, bytes: usize, offset: usize) -> 
         pages.truncate(returned);
     }
     let returned = array(&result, "pages").len();
-    result["truncated"] = json!(result["total"]
-        .as_u64()
-        .is_some_and(|total| total > (offset + returned) as u64));
+    result["truncated"] = json!(
+        result["total"]
+            .as_u64()
+            .is_some_and(|total| total > (offset + returned) as u64)
+    );
     result
 }
 
@@ -796,7 +825,7 @@ fn read_report(
         },
         inventory: None,
         summary: summary::ReportSummary::default(),
-        coverage: summary::RuleCoverage::new(registry().len(), None),
+        coverage: summary::RuleCoverage::new(crate::engine::rule_count(), None),
         counts: Vec::new(),
         outcomes: Vec::new(),
         aggregated: false,
@@ -813,15 +842,16 @@ fn read_report(
     if !header["categoryResults"].is_array() {
         bail!("Expected a Sonjoo JSON audit report");
     }
-    if !scan.aggregated && header["coverage"]["detail"] != "aggregated" {
-        if let Some(categories) = header["categoryResults"].as_array_mut() {
-            for (category, outcomes) in categories
-                .iter_mut()
-                .zip(std::mem::take(&mut scan.outcomes))
-            {
-                if let Some(outcomes) = outcomes.filter(|_| !category["outcomes"].is_object()) {
-                    category["outcomes"] = outcomes;
-                }
+    if !scan.aggregated
+        && header["coverage"]["detail"] != "aggregated"
+        && let Some(categories) = header["categoryResults"].as_array_mut()
+    {
+        for (category, outcomes) in categories
+            .iter_mut()
+            .zip(std::mem::take(&mut scan.outcomes))
+        {
+            if let Some(outcomes) = outcomes.filter(|_| !category["outcomes"].is_object()) {
+                category["outcomes"] = outcomes;
             }
         }
     }
@@ -1213,6 +1243,7 @@ mod tests {
                     "failedPages":1,"warningPages":0}],
                 "repairQueue":[
                     {"ruleId":"links-orphan-pages","status":"warn","scoringRole":"diagnostic",
+                        "hypothesis":"PRIVATE EVIDENCE", "affectedRuleIds":["links-orphan-pages","PRIVATE EVIDENCE"],
                         "evidence":"PRIVATE EVIDENCE", "affectedUrls":1,"failedPages":0,"warningPages":1},
                     {"ruleId":"links-broken-internal","status":"fail","scoringRole":"mixed",
                         "affectedUrls":4,"failedPages":1,"warningPages":3,"estimatedPoints":2.25}
@@ -1227,6 +1258,11 @@ mod tests {
         assert_eq!(v3["scoreBounds"], json!({"lower":64.5,"upper":98.0}));
         assert_eq!(v3["outcomes"]["diagnostic"]["fail"], 1);
         assert_eq!(v3["findings"][0]["ruleId"], "links-orphan-pages");
+        assert_eq!(v3["findings"][0]["relationship"], "hypothesis");
+        assert_eq!(
+            v3["findings"][0]["affectedRuleIds"],
+            json!(["links-orphan-pages"])
+        );
         assert_eq!(v3["findings"][1]["failedPages"], 1);
         assert_eq!(v3["findings"][1]["warningPages"], 3);
         assert_eq!(v3["findings"][1]["estimatedPoints"], 2.25);
@@ -1274,9 +1310,11 @@ mod tests {
             summary["coverage"]["discovery"]["sitemap"]["complete"],
             false
         );
-        assert!(summary["coverage"]["discovery"]["sitemap"]
-            .get("gaps")
-            .is_none());
+        assert!(
+            summary["coverage"]["discovery"]["sitemap"]
+                .get("gaps")
+                .is_none()
+        );
         assert_eq!(
             summary["coverage"]["discovery"]["javascript"]["pagesUnmeasured"],
             1

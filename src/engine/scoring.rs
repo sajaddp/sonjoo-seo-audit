@@ -1,9 +1,9 @@
 //! Model 11 scores applicable, measured audit-health evidence by category.
 use super::scoring_policy::{Observation, Policy};
-use super::{google_directives, robots_allowed, AuditOptions, RuleDefinition};
+use super::{AuditOptions, RuleDefinition, google_directives, robots_allowed};
 use crate::context::Context;
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -293,10 +293,10 @@ fn nominal_criterion_weight(id: &str) -> u64 {
         let mut distinct = HashSet::new();
         let mut weights = BTreeMap::new();
         for rule in super::rule_definitions() {
-            if let Some(policy) = rule.scoring {
-                if distinct.insert((policy.category, policy.component)) {
-                    *weights.entry(policy.category).or_default() += policy.weight;
-                }
+            if let Some(policy) = rule.scoring
+                && distinct.insert((policy.category, policy.component))
+            {
+                *weights.entry(policy.category).or_default() += policy.weight;
             }
         }
         weights

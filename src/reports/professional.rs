@@ -1,10 +1,10 @@
 //! Projections of recorded reports for local, shareable downloads.
 
-use super::{agent, array, category_name, rule_metadata, s, severity, status, suggested_fix};
+use super::{agent, array, category_name, rule_name, s, severity, status, suggested_fix};
 use crate::explorer::{self, InventoryQuery};
 use anyhow::Result;
 use regex::Regex;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::{
     collections::HashMap,
     io::{BufRead, BufReader, BufWriter, Read, Write},
@@ -177,8 +177,7 @@ impl ExportReport {
         }
         if !matches!(inventory, ExportInventory::Filtered { .. }) {
             let mut summary = super::summary::ReportSummary::default();
-            let mut coverage =
-                super::summary::RuleCoverage::new(crate::engine::registry().len(), None);
+            let mut coverage = super::summary::RuleCoverage::new(crate::engine::rule_count(), None);
             let need_summary = !report["reportSummary"]["fixQueue"].is_array();
             let need_coverage = !report["ruleCoverage"].is_object();
             let mut aggregated = report["coverage"]["detail"] == "aggregated";
@@ -472,11 +471,11 @@ fn project_inventory(
                         entry,
                         &["name", "source", "status", "values", "truncated", "message"],
                     );
-                    if entry["name"].as_str().is_some_and(sensitive_key) {
-                        if let Some(values) = entry["values"].as_array_mut() {
-                            redactions.count += values.len();
-                            values.fill(json!("[redacted]"));
-                        }
+                    if entry["name"].as_str().is_some_and(sensitive_key)
+                        && let Some(values) = entry["values"].as_array_mut()
+                    {
+                        redactions.count += values.len();
+                        values.fill(json!("[redacted]"));
                     }
                     redactions.value(&entry)
                 })
@@ -547,12 +546,8 @@ impl<'a> IssueRows<'a> {
             .as_str()
             .filter(|name| !name.is_empty())
             .unwrap_or_else(|| {
-                let known = rule_metadata(self.id, "name");
-                if known.is_empty() {
-                    self.id
-                } else {
-                    known
-                }
+                let known = rule_name(self.id);
+                if known.is_empty() { self.id } else { known }
             });
         let outcome = status(row);
         let advisory = row["advisory"] == true;

@@ -52,6 +52,14 @@ class Site(http.server.BaseHTTPRequestHandler):
         elif self.path=='/style.css':content_type='text/css';body=b'body {font:16px sans-serif;background:white;color:#222;} .never-matched { color:red; padding:99px; }'
         elif self.path=='/pixel.png':content_type='image/png';body=IMAGE
         elif self.path=='/diagnostics':body=b'<!doctype html><html lang="en"><head><title>Rendered diagnostic fixture</title><link rel="stylesheet" href="/style.css"></head><body><main><h1>Diagnostic fixture</h1><img src="/missing.png" alt="Missing image"><script src="/resource-redirect.js"></script></main></body></html>'
+        elif self.path == '/frame-evidence':
+            body = b'<iframe src="/changing"></iframe><iframe srcdoc="<p>inline</p>"></iframe><iframe src="/large-frame"></iframe><iframe src="/unchanged"></iframe><iframe sandbox srcdoc="<p>private</p>"></iframe>'
+        elif self.path == '/unchanged':
+            body = b'<main>Stable</main>'
+        elif self.path == '/changing':
+            body = b'<main>Initial</main><script>document.querySelector("main").textContent="Updated"</script>'
+        elif self.path == '/large-frame':
+            body = b'<main>Large</main>' + b' ' * 65536
         elif self.path == '/render-controls':
             body = b'''<!doctype html><html lang="en"><head><title>Controlled capture</title></head>
               <body><main id="content">Starting</main>

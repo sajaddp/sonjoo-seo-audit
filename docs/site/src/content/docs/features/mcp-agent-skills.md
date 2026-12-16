@@ -9,7 +9,7 @@ Sonjoo supports two complementary integrations for AI assistants. The local MCP 
 
 Configure your client to launch `sonjoo mcp`. It exchanges JSON-RPC messages over stdio. Every desktop installer includes this command, and a portable executable works as well. Use the absolute executable path if the client has a different `PATH`. Pass `--config /path/to/sonjoo.toml` for project settings. A dashboard process is not required. [Setup for Codex, Claude Code, and Antigravity](../../ai/mcp/#register-the-local-executable)
 
-The local server supports the `2026-07-28` protocol and legacy handshakes for `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`. Client support determines how structured results are surfaced. Sonjoo has no hosted MCP endpoint or official MCP Registry package. [Protocol and client setup](../../ai/mcp/)
+The local server supports the `2026-07-28` protocol and legacy handshakes for `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`. Client support determines how structured results are surfaced. Compatible clients can install the local server from the MCP bundle included in GitHub Releases. Sonjoo has no hosted MCP endpoint. [Protocol and client setup](../../ai/mcp/)
 
 ## MCP tool capabilities
 
@@ -32,11 +32,11 @@ For one-off work pass `save: false` and use `runId` to read the most recent comp
 
 ## Bound requests and choose when to render
 
-MCP accepts at most one active audit per server process. The effective crawl page count is clipped to 1–1,000 pages. With `maxPages` omitted it uses the project configuration (50 by default). `maxDurationS` accepts 1–86,400 seconds and falls back to a positive configured duration or 3,600 seconds. Set both bounds explicitly for unattended tasks. The crawl collection deadline is separate from the client's polling deadline. The `audit_url` schema does not include a URL list or a local answer question. To use those modes, [choose another interface](../).
+MCP accepts at most one active audit per server process. Supply a positive integer page budget. With `maxPages` omitted it uses the project configuration (50 by default). `maxDurationS` accepts 1–86,400 seconds and falls back to a positive configured duration or 3,600 seconds. Set both bounds explicitly for unattended tasks. The crawl collection deadline is separate from the client's polling deadline. The `audit_url` schema does not include a URL list or a local answer question. To use those modes, [choose another interface](../).
 
-Linked crawls include eligible XML sitemap URLs by default. Set `discoverSitemaps: false` to skip expansion. Where the MCP policy permits Chromium, rendering is requested by default and adds eligible links found through Chromium. Set `render: false` for HTTP-only collection. The completed crawl summary reports measured and unmeasured discovery counts by source.
+Linked crawls include eligible XML sitemap URLs by default. Set `discoverSitemaps: false` to skip expansion. Under the default policy, set `render: true` to collect eligible links through Chromium. Inspect `diagnostics` in the default view for coverage, stop reasons and recommended actions.
 
-By default, MCP allows public network destinations and blocks browser rendering. For a trusted local fixture, `--allow-host` can allow the exact host and port for HTTP requests. It does not enable browser rendering. Prefer running Chromium checks in the local CLI and sharing the resulting export. Read the [MCP rendering and network policy](../../ai/mcp/#local-urls-and-browser-rendering) before granting broader access with `--allow-private`.
+MCP permits public destinations by default. For an authorized local fixture, allow the exact host and port with `--allow-host`. The same destination policy governs the browser. Review the [MCP network policy](../../ai/mcp/#local-urls-and-browser-rendering) before granting broader access.
 
 ## Install and use the Sonjoo agent skill
 

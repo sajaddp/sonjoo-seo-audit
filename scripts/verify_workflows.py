@@ -101,6 +101,8 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
         'analyze', '--latest', '--json', '--config', str(config), '--no-save', '--fail-under', '0',
     ]).stdout)
     assert 'run' not in replayed, 'Keep the stored analysis JSON shape'
+    assert replayed['extras']['crawl']['diagnostics']['maxPages'] == 1
+    assert replayed['extras']['crawl']['diagnostics']['stopReason'] == live['extras']['crawl']['diagnostics']['stopReason']
     assert replayed['scoringVersion'] == live['run']['scoringVersion']
     assert replayed['overallScore'] == live['overallScore'] == 0
     assert replayed['ruleCoverage'] == live['ruleCoverage']
@@ -379,6 +381,11 @@ def main():
                     env=dict(pw_env, VALIDATION_SCREENSHOTS=str(args.output.resolve())), check=True, timeout=180,
                 )
                 checks.append('Browser fix validation: exact URL re-audit, linked scope, coverage loss, original evidence, saved history, keyboard, mobile, and accessibility')
+                subprocess.run(
+                    ['node', 'tests/browser/actionable.mjs'], cwd=ROOT,
+                    env=dict(pw_env, ACTIONABLE_SCREENSHOTS=str(args.output.resolve())), check=True, timeout=180,
+                )
+                checks.append('Browser repair queue, shared evidence, profile priorities and CI policy')
                 workspace_home = pathlib.Path(tmp) / 'workspace'
                 workspace_home.mkdir()
                 workspace_port = port()

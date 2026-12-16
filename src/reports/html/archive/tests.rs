@@ -122,8 +122,10 @@ fn compressed_finding_store_releases_all_output_on_a_corrupt_source() {
     gzip.take(1024).read_to_end(&mut input).unwrap();
     let input = flate2::read::GzDecoder::new(input.as_slice());
     let mut output = Vec::new();
-    assert!(write(input, &mut output)
-        .unwrap_err()
-        .is::<ArchiveReadError>());
+    assert!(
+        write(input, &mut output)
+            .unwrap_err()
+            .is::<ArchiveReadError>()
+    );
     assert!(output.is_empty());
 }

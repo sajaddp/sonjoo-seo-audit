@@ -18,13 +18,18 @@
         "crawl": {
           "type": "boolean"
         },
+        "sitemapOnly": {
+          "type": "boolean",
+          "description": "Use the supplied URL as an XML sitemap or sitemap index. Requires crawl. Only listed pages are scheduled."
+        },
         "discoverSitemaps": {
           "type": "boolean",
           "description": "Discover additional crawl URLs from XML sitemaps. Requires crawl: true to enable. Defaults to crawler.discover_sitemaps (enabled unless configured otherwise). Set false to disable."
         },
         "maxPages": {
           "type": "integer",
-          "description": "Crawl page limit. Defaults to the configured crawler.max_pages (50 by default) and is clamped to 1\u20131,000."
+          "minimum": 1,
+          "description": "Positive crawl page budget. Defaults to crawler.max_pages. Time and resource limits still apply."
         },
         "maxDepth": {
           "type": "integer",
@@ -34,7 +39,7 @@
         },
         "render": {
           "type": "boolean",
-          "description": "Render with Chromium and discover JavaScript links during crawls. Defaults to crawler.render (enabled) where the server permits rendering. Set false for HTTP-only collection."
+          "description": "Render with Chromium and discover JavaScript links during crawls. Request true for authorized public sites under the default HTTP-only setting. Private destinations require separate permission. Set false for HTTP-only collection."
         },
         "categories": {
           "type": "array",
@@ -96,6 +101,14 @@
         },
         "progress": {
           "type": "object"
+        },
+        "resources": {
+          "type": "object",
+          "description": "Latest local sample in the default view. Memory is in bytes and excludes external browsers. CPU percent uses one logical core as 100%. Null indicates unavailable."
+        },
+        "diagnostics": {
+          "type": "object",
+          "description": "Default view only. Effective page budget, bounded observations, coverage, stop reason and suggested next action when available."
         },
         "summary": {
           "type": "object"
@@ -202,6 +215,14 @@
         },
         "progress": {
           "type": "object"
+        },
+        "resources": {
+          "type": "object",
+          "description": "Latest local sample in the default view. Memory is in bytes and excludes external browsers. CPU percent uses one logical core as 100%. Null indicates unavailable."
+        },
+        "diagnostics": {
+          "type": "object",
+          "description": "Default view only. Effective page budget, bounded observations, coverage, stop reason and suggested next action when available."
         },
         "summary": {
           "type": "object"

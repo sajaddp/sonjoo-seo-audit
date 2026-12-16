@@ -1,18 +1,72 @@
 //! Content, social, schema, E-E-A-T, GEO and legal checks.
 //! The upstream MIT notice is retained in LICENSES/upstream-mit.txt.
 use crate::context::Context;
-use crate::rules::{fail, not_measured, pass, site_query, warn};
+use crate::rules::{compiled_regex as re, fail, not_measured, pass, site_query, text, warn};
 use regex::Regex;
 use scraper::{ElementRef, Selector};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::collections::HashSet;
 use unicode_segmentation::UnicodeSegmentation;
 mod content;
 mod eeat;
 mod geo;
+pub(crate) use geo::inspect_llms;
+
+/// Bounded JSON-LD declarations, including nested entities and @graph nodes.
+pub(crate) fn same_as(ctx: &Context) -> Vec<Value> {
+    fn visit(node: &Value, script: usize, base: &url::Url, rows: &mut Vec<Value>) {
+        if rows.len() >= 16 {
+            return;
+        }
+        match node {
+            Value::Array(values) => {
+                for v in values {
+                    visit(v, script, base, rows);
+                    if rows.len() == 16 {
+                        break;
+                    }
+                }
+            }
+            Value::Object(object) => {
+                if let Some(value) = node.get("sameAs") {
+                    for v in value
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_else(|| std::slice::from_ref(value))
+                        .iter()
+                        .take(16 - rows.len())
+                    {
+                        let raw = v.as_str().or_else(|| v["@id"].as_str()).unwrap_or("");
+                        rows.push(crate::external::reference(base, "sameAs", script, raw));
+                    }
+                }
+                for (key, v) in object {
+                    if rows.len() == 16 {
+                        break;
+                    }
+                    if key != "@context" && (v.is_array() || v.is_object()) {
+                        visit(v, script, base, rows)
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut rows = Vec::new();
+    for (i, script) in json_scripts(ctx).iter().enumerate() {
+        if let Ok(value) = script {
+            visit(value, i + 1, &ctx.document_url(), &mut rows)
+        }
+        if rows.len() == 16 {
+            break;
+        }
+    }
+    rows
+}
 pub mod jsonld;
 pub mod near_duplicates;
 mod schema;
+pub(crate) use schema::appearance::inspect as structured_data;
 mod social;
 
 pub fn run(ctx: &Context) -> Vec<Value> {
@@ -55,12 +109,6 @@ pub fn run_filtered(ctx: &Context, categories: &[String]) -> Vec<Value> {
         }
     }
     results
-}
-fn re(pattern: &str) -> Regex {
-    crate::rules::compiled_regex(pattern)
-}
-fn text(el: ElementRef<'_>) -> String {
-    el.text().collect::<String>().trim().to_owned()
 }
 fn length(s: &str) -> usize {
     s.encode_utf16().count()
@@ -119,10 +167,7 @@ fn select_in<'a>(el: ElementRef<'a>, s: &str) -> Vec<ElementRef<'a>> {
         .map(|sel| el.select(&sel).collect())
         .unwrap_or_default()
 }
-fn inside(el: ElementRef<'_>, s: &str) -> bool {
-    let Ok(sel) = Selector::parse(s) else {
-        return false;
-    };
+fn inside(el: ElementRef<'_>, sel: &Selector) -> bool {
     el.ancestors()
         .filter_map(ElementRef::wrap)
         .any(|p| sel.matches(&p))
@@ -130,8 +175,7 @@ fn inside(el: ElementRef<'_>, s: &str) -> bool {
 fn visible(ctx: &Context, extra: &str) -> String {
     let exclude = format!("script,style,noscript{}", extra);
     let sel = Selector::parse(&exclude).unwrap();
-    ctx.select("body")
-        .first()
+    ctx.first("body")
         .map(|body| {
             body.descendants()
                 .filter_map(|n| n.value().as_text().map(|t| (n, t)))
@@ -140,7 +184,7 @@ fn visible(ctx: &Context, extra: &str) -> String {
                         .filter_map(ElementRef::wrap)
                         .any(|p| sel.matches(&p))
                 })
-                .map(|(_, t)| t.to_string())
+                .map(|(_, t)| -> &str { t })
                 .collect::<String>()
                 .trim()
                 .to_owned()
@@ -241,13 +285,13 @@ fn by_type<'a, 'doc>(all: &'a [Item<'doc>], types: &[&str]) -> Vec<&'a Item<'doc
         .filter(|i| types.contains(&i.kind.as_str()))
         .collect()
 }
-pub(crate) fn constants(file: &str, key: &str) -> Value {
+pub(crate) fn constants(file: &str, key: &str) -> &'static Value {
     static ALL: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
         serde_json::from_str(include_str!("group2/constants.json")).expect("pinned rule constants")
     });
-    ALL[file][key].clone()
+    &ALL[file][key]
 }
-fn rx(v: &Value) -> Regex {
+fn rx(v: &Value) -> std::sync::Arc<Regex> {
     let source = v["regex"].as_str().unwrap_or("$^").replace("\\/", "/");
     let prefix = if v["flags"].as_str().unwrap_or("").contains('i') {
         "(?i)"

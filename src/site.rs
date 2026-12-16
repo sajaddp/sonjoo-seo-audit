@@ -6,11 +6,11 @@ use crate::{
 };
 use anyhow::{Context as _, Result};
 use regex::Regex;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, params};
 use serde::ser::{Error as _, SerializeMap};
 #[cfg(test)]
 use serde_json::Map;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 #[cfg(test)]
 use std::sync::Arc;
 use std::{cmp::Ordering, sync::Mutex};
@@ -131,7 +131,7 @@ fn index_pages(
                 && !blocked
                 && canonical.as_ref().is_none_or(|url| normalize(url) == key)
                 && !pagination.is_match(requested)
-                && context.count("link[rel=prev]") == 0
+                && !context.has("link[rel=prev]")
                 && !recorded.is_some_and(|page| page["isPaginated"] == true);
             let redirect = if context.redirect_chain.len() > 1 {
                 context
@@ -301,13 +301,12 @@ pub(crate) fn link_scores(
             let Some(from) = node(&db, key)? else {
                 continue;
             };
-            if let Some(canonical) = r.get::<_, Option<String>>(5)? {
-                if let Some(target) =
+            if let Some(canonical) = r.get::<_, Option<String>>(5)?
+                && let Some(target) =
                     node(&db, &normalize(&canonical))?.filter(|&target| target != from)
-                {
-                    db.prepare_cached("UPDATE nodes SET canonical=?2 WHERE id=?1")?
-                        .execute(params![from, target])?;
-                }
+            {
+                db.prepare_cached("UPDATE nodes SET canonical=?2 WHERE id=?1")?
+                    .execute(params![from, target])?;
             }
             if r.get::<_, u16>(2)? != 0 && !r.get::<_, bool>(3)? {
                 db.prepare_cached("INSERT INTO sources VALUES(?1,?2,?3)")?
@@ -1800,9 +1799,11 @@ mod tests {
             .collect();
         let scores = weighted_scores(&followed, &vec![20; n]);
         assert_eq!(scores.len(), n);
-        assert!(scores
-            .iter()
-            .all(|score| score.is_finite() && (0.0..=100.0).contains(score)));
+        assert!(
+            scores
+                .iter()
+                .all(|score| score.is_finite() && (0.0..=100.0).contains(score))
+        );
         assert!(scores.contains(&100.0));
     }
 }
@@ -1834,19 +1835,19 @@ mod ranking_selection_tests {
             let mut ranked: Vec<_> = urls.iter().enumerate().zip(&scores).collect();
             let map: Map<String, Value> = ranked
                 .iter()
-                .map(|((_, &url), &score)| (url.to_owned(), score_json(score)))
+                .map(|&((_, &url), &score)| (url.to_owned(), score_json(score)))
                 .collect();
             ranked.sort_by(|((_, left), a), ((_, right), b)| {
                 b.total_cmp(a).then_with(|| compare_urls(left, right))
             });
             let entry = |((_, &url), &score): ((usize, &&str), &f64)| json!({"url":url,"score":score_json(score)});
             let top: Vec<_> = ranked.iter().take(10).copied().map(entry).collect();
-            let shown: HashSet<_> = ranked.iter().take(10).map(|((_, &url), _)| url).collect();
+            let shown: HashSet<_> = ranked.iter().take(10).map(|&((_, &url), _)| url).collect();
             let lowest: Vec<_> = ranked
                 .iter()
                 .rev()
-                .filter(|((ordinal, &url), score)| {
-                    *score < ranked[0].1 && !shown.contains(url) && eligible[*ordinal]
+                .filter(|&&((ordinal, &url), score)| {
+                    score < ranked[0].1 && !shown.contains(url) && eligible[ordinal]
                 })
                 .take(10)
                 .copied()

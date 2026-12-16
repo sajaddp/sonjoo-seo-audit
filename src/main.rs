@@ -1,6 +1,6 @@
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{
     config, crawl_store, desktop, donation,
     engine::{self, AuditOptions},
@@ -10,7 +10,7 @@ use sonjoo::{
 use std::{
     io::{self, IsTerminal, Write},
     path::{Path, PathBuf},
-    sync::{atomic::AtomicBool, Arc},
+    sync::{Arc, atomic::AtomicBool},
 };
 #[derive(Parser)]
 #[command(
@@ -77,6 +77,9 @@ struct AuditArgs {
     summary: bool,
     #[arg(long)]
     crawl: bool,
+    /// Audit only the URLs listed in the supplied XML sitemap or sitemap index.
+    #[arg(long, conflicts_with_all=["crawl","discover_sitemaps","no_discover_sitemaps","max_depth"])]
+    sitemap: bool,
     /// Discover additional crawl URLs from XML sitemaps.
     #[arg(long, requires = "crawl")]
     discover_sitemaps: bool,
@@ -213,6 +216,19 @@ enum Commands {
     },
     /// Run an SEO audit on a URL
     Audit(AuditArgs),
+    /// Export a saved audit's verified URLs as local sitemap XML in a new ZIP.
+    Sitemap {
+        /// Saved audit ID.
+        id: String,
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Include only pages with verified image responses, with image tags.
+        #[arg(long)]
+        images: bool,
+        /// Exclude matching page and image paths. Repeat for more patterns.
+        #[arg(long)]
+        exclude: Vec<String>,
+    },
     /// Show how to make an optional donation to Sonjoo
     Donate,
     /// Open and manage the Sonjoo desktop dashboard
@@ -636,9 +652,27 @@ fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
 }
 fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
     match command {
+        Commands::Sitemap {
+            id,
+            output,
+            images,
+            exclude,
+        } => {
+            let mut file = tempfile::NamedTempFile::new_in(
+                output
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new(".")),
+            )?;
+            let summary =
+                Store::open()?.write_sitemaps(&id, images, exclude, file.as_file_mut())?;
+            file.persist_noclobber(&output)?;
+            println!("{summary}");
+            Ok(0)
+        }
         Commands::Audit(a) => {
-            if a.min_coverage.is_some() && !a.crawl {
-                bail!("--min-coverage requires --crawl")
+            if a.min_coverage.is_some() && !a.crawl && !a.sitemap {
+                bail!("--min-coverage requires --crawl or --sitemap")
             }
             let cats = categories(a.categories)?;
             let mut overrides = json!({});
@@ -657,7 +691,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut config = loaded.config;
             let mut opts = AuditOptions::from_config(a.url, &config)?;
             opts.question = a.question.map(|q| q.trim().to_owned());
-            opts.crawl = a.crawl;
+            opts.crawl = a.crawl || a.sitemap;
+            opts.sitemap_only = a.sitemap;
             opts.discover_sitemaps = sitemap_override(a.discover_sitemaps, a.no_discover_sitemaps);
             opts.categories = cats;
             let (measure, mobile, simulate) = resolve_browser_render(
@@ -726,7 +761,11 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 eprintln!();
             }
             if opts.crawl && (format == "console" || a.verbose) {
-                let message=format!("\nCrawling and auditing up to {} pages...\n(Each page runs {} SEO checks across 20 categories)\n",opts.max_pages,engine::registry().len());
+                let message = format!(
+                    "\nCrawling and auditing up to {} pages...\n(Each page runs {} SEO checks across 20 categories)\n",
+                    opts.max_pages,
+                    engine::rule_count()
+                );
                 if format == "console" {
                     println!("{message}")
                 } else {
@@ -886,19 +925,26 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     eprintln!("{state}")
                 }
             };
-            let (page_count, failures, coverage) = {
+            let (page_count, failures, reason, coverage) = {
                 let run =
                     engine::collect_journal_snapshot(&opts, &config, cancel, &journal, progress)?;
                 let counts = (
                     run.page_count(),
                     run.collected.failures,
+                    run.collected.crawl_report["diagnostics"]["stopReason"].clone(),
                     reports::discovery_coverage_lines(&run.collected.crawl_report["discovery"])
                         .collect::<Vec<_>>(),
                 );
                 crawl_store::save_streamed_journal_snapshot(&journal, &opts, run, &config, output)?;
                 counts
             };
-            println!("\nCrawl complete!\n  Pages crawled: {page_count}\n  Errors: {failures}\n  Duration: {:.1}s\n  Crawl ID: {id}",started.elapsed().as_secs_f64());
+            println!(
+                "\nCrawl complete!\n  Pages crawled: {page_count}\n  Errors: {failures}\n  Duration: {:.1}s\n  Crawl ID: {id}",
+                started.elapsed().as_secs_f64()
+            );
+            if let Some(reason) = reason.as_str() {
+                println!("  Stop reason: {reason}");
+            }
             for line in coverage {
                 println!("  {line}");
             }
@@ -998,7 +1044,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 o.remove("completionState");
             }
             if let Some(e) = report.header["extras"].as_object_mut() {
-                for k in ["crawl", "linkScores", "linkScoreSummary", "completion"] {
+                for k in ["linkScores", "linkScoreSummary", "completion"] {
                     e.remove(k);
                 }
                 if e.is_empty() {
@@ -1105,7 +1151,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 )
             } else {
                 let name = prompt("Project name", default)?;
-                println!("\nSelect a preset:\n  1. default - Standard configuration\n  2. blog - Optimized for blog/content sites\n  3. ecommerce - Optimized for e-commerce sites\n  4. ci - Minimal config for CI/CD pipelines");
+                println!(
+                    "\nSelect a preset:\n  1. default - Standard configuration\n  2. blog - Optimized for blog/content sites\n  3. ecommerce - Optimized for e-commerce sites\n  4. ci - Minimal config for CI/CD pipelines"
+                );
                 let preset = match prompt("Enter choice", "1")?.as_str() {
                     "2" => "blog",
                     "3" => "ecommerce",
@@ -1118,7 +1166,10 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut config = config::preset_config(&preset)?;
             config["project"] = json!({"name":name,"domains":[]});
             config::write_config_file(&path, &config)?;
-            println!("\nCreated {file}\n\nNext steps:\n  1. Edit {file} to customize settings\n  2. Run: sonjoo audit <url>\n", file = config::CONFIG_FILE);
+            println!(
+                "\nCreated {file}\n\nNext steps:\n  1. Edit {file} to customize settings\n  2. Run: sonjoo audit <url>\n",
+                file = config::CONFIG_FILE
+            );
             Ok(0)
         }
         Commands::Config {
@@ -1450,17 +1501,18 @@ fn table(headers: &[&str], widths: &[usize], rows: &[Vec<String>]) -> String {
     out.join("\n")
 }
 fn local_date(raw: &str, short: bool) -> String {
-    chrono::DateTime::parse_from_rfc3339(raw)
+    engine::timestamp_millis(raw)
+        .and_then(|ms| jiff::Timestamp::from_millisecond(ms).ok())
         .map(|date| {
-            date.with_timezone(&chrono::Local)
-                .format(if short {
+            date.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime(if short {
                     "%Y-%m-%d %H:%M"
                 } else {
                     "%-m/%-d/%Y, %-I:%M:%S %p"
                 })
                 .to_string()
         })
-        .unwrap_or_else(|_| "Invalid Date".into())
+        .unwrap_or_else(|| "Invalid Date".into())
 }
 fn delta(v: i64) -> String {
     if v > 0 {
@@ -1516,7 +1568,11 @@ fn comparison_table(result: &Value) {
         println!("  Score change unavailable for these audits.");
     }
     if result["engineChanged"] == true {
-        println!("  Engine changed: {} → {}. Some differences may come from rule updates rather than the site.",text(&result["engineVersions"]["previous"]),text(&result["engineVersions"]["current"]));
+        println!(
+            "  Engine changed: {} → {}. Some differences may come from rule updates rather than the site.",
+            text(&result["engineVersions"]["previous"]),
+            text(&result["engineVersions"]["current"])
+        );
     }
     let differences = result["runDifferences"].as_array().unwrap();
     if !differences.is_empty() {
@@ -1667,9 +1723,9 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     }
     let store = Store::open()?;
     if let Some(s) = &since {
-        chrono::DateTime::parse_from_rfc3339(s)
-            .or_else(|_| chrono::DateTime::parse_from_rfc3339(&format!("{s}T00:00:00Z")))
-            .map_err(|_| failure("usage", format!("Invalid date: {s}"), None))?;
+        engine::timestamp_millis(s)
+            .or_else(|| engine::timestamp_millis(&format!("{s}T00:00:00Z")))
+            .ok_or_else(|| failure("usage", format!("Invalid date: {s}"), None))?;
     }
     if query.is_none() || list {
         let audits = store.list_filtered(None, project.as_deref(), since.as_deref(), 100, 0)?;
@@ -1721,7 +1777,7 @@ fn report_command(args: ReportArgs) -> Result<u8> {
                 "{}",
                 table(
                     &["ID", "URL", "Project", "Score", "Model", "Pages", "Date"],
-                    &[20, 40, 15, score_width, 8, 7, 22],
+                    &[20, 40, 15, score_width, 8, 7, 25],
                     &rows
                 )
             );
@@ -1924,7 +1980,7 @@ fn compare_command(
         comparison_table(&result);
     }
     if fail_on_regression && !comparable {
-        let note="  Not failing on regression: the two audits were measured differently, so any difference is not attributable to the site.";
+        let note = "  Not failing on regression: the two audits were measured differently, so any difference is not attributable to the site.";
         if json_mode {
             eprintln!("{note}")
         } else {
@@ -1953,7 +2009,7 @@ fn doctor(verbose: bool) -> Result<u8> {
     }
     println!(
         "  ✓ {} rules across {} categories",
-        engine::registry().len(),
+        engine::rule_count(),
         engine::categories().len()
     );
     if verbose {
@@ -2110,11 +2166,7 @@ fn main() {
                     eprintln!("  {h}");
                 }
             }
-            if serve {
-                1
-            } else {
-                2
-            }
+            if serve { 1 } else { 2 }
         }
     };
     let _ = io::stdout().flush();
@@ -2245,7 +2297,14 @@ mod interface_tests {
     }
     #[test]
     fn fractional_config_capacities() {
-        let config = json!({"crawler":{"max_pages":1.5,"concurrency":1.5,"timeout_ms":1000.5},"output":{"save":false}});
+        assert!(
+            AuditOptions::from_config(
+                "https://example.com/".into(),
+                &json!({"crawler":{"max_pages":1.5}})
+            )
+            .is_err()
+        );
+        let config = json!({"crawler":{"max_pages":2,"concurrency":1.5,"timeout_ms":1000.5},"output":{"save":false}});
         let opts = AuditOptions::from_config("https://example.com/".into(), &config).unwrap();
         assert_eq!(
             (opts.max_pages, opts.concurrency, opts.timeout),

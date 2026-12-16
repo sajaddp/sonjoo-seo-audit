@@ -113,9 +113,14 @@ synchronization and unwind behavior remain trusted.
 
 The crawler sizes its channel for a start and a terminal event per worker,
 using the smallest of configured concurrency, budgeted worker capacity and
-four I/O workers per available CPU.
-On normal completion the worker moves a non-cloneable lease into the terminal
-event. The coordinator holds the lease through synchronous processing.
+four I/O workers per available CPU. A reusable worker keeps its own 2 MiB
+stack lease from thread creation through exit, including idle time. The
+coordinator reserves the remaining page allowance before dispatch. A new
+worker needs both leases. If stack admission fails, dropping the pending
+page lease releases its charge. When no jobs are active and admission
+fails, the coordinator can retire extra idle workers and retry.
+On normal completion the worker moves the non-cloneable page lease into
+the terminal event. The coordinator holds it through synchronous processing.
 On unwind the worker drops its local state and signals failure so the
 coordinator can stop without committing the interrupted observation.
 The receiver drops before scoped threads join on early exit. This behavior
@@ -191,3 +196,27 @@ collection, global rule evaluation, scoring and reporting. The
 [isolated measurements](../docs/CRAWL_BENCHMARK.md#isolated-linux-measurements)
 cover Sonjoo and its helpers, including browser communication. External
 browser processes and their children run outside the measured group.
+
+## Capture metadata accounting
+
+The investigation for [#101](https://github.com/sajaddp/sonjoo-seo-audit/issues/101)
+confirmed a gap in the ledger. `PageSpool::entry` decoded an owned metadata
+row before `read` reserved space for the body and evidence. Those sizes
+did not account for variable-length sitemap data, robots text or redirects.
+This finding alone does not establish that the process exceeded a RAM limit.
+
+In [the page spool](../src/engine/pipeline.rs), `index_page` records a
+`JsonCost` estimate alongside each row in the temporary SQLite index.
+`entry` reserves that amount before selecting the BLOB. A read grows the
+same lease and transfers it to the restored context. The
+[crawler](../src/crawler.rs) holds the lease through checkpoint and
+observation writes. Replay tracks the last successfully indexed end offset
+so it can validate and truncate the file without decoding the last row again.
+
+Run the regression tests with
+`cargo test --locked --lib engine::pipeline::tests -- --test-threads=1`.
+With insufficient budget, a deliberately malformed row produces
+`resource-exhausted` before decoding. Releasing the pressure exposes the
+JSON error. The tests also check that dropping a restored context or
+rejecting lease growth returns the reservation, and that replay rejects
+inconsistent offsets and missing evidence.

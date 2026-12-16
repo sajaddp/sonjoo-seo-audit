@@ -1,9 +1,9 @@
 //! Bounded evidence from the audit's existing HTTP, HTML and Chromium captures.
 use super::{compact_text, observed_number, rows};
 use crate::browser::{MAX_CAPTURED_ASSETS, MAX_CAPTURED_FAILED_REQUESTS};
-use crate::context::{anchor_text, has_link_rel, validate_url, Context};
+use crate::context::{Context, anchor_text, has_link_rel, validate_url};
 use scraper::{ElementRef, Selector};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::{
     collections::{BTreeSet, HashSet},
     sync::LazyLock,
@@ -417,14 +417,13 @@ fn declared_resources(page: &Context) -> Value {
         if let Some((kind, href)) = declared_resource(node) {
             add(kind, href);
         }
-        if node.value().name() == "video" {
-            if let Some(poster) = node
+        if node.value().name() == "video"
+            && let Some(poster) = node
                 .value()
                 .attr("poster")
                 .filter(|src| !src.trim().is_empty())
-            {
-                add("image", poster);
-            }
+        {
+            add("image", poster);
         }
         if let Some(srcset) = node.value().attr("srcset") {
             // Data URLs contain commas and aren't relevant to HTTP resource rows.
@@ -491,10 +490,10 @@ fn observed_resources(page: &Context) -> Option<Value> {
                 {
                     item.insert("sizeBytes".into(), json!(bytes));
                 }
-                if let Some(value) = asset["headers"]["content-type"].as_str() {
-                    if let Some(media) = super::media_type(value) {
-                        item.insert("contentType".into(), json!(media.to_ascii_lowercase()));
-                    }
+                if let Some(value) = asset["headers"]["content-type"].as_str()
+                    && let Some(media) = super::media_type(value)
+                {
+                    item.insert("contentType".into(), json!(media.to_ascii_lowercase()));
                 }
                 Value::Object(item)
             });

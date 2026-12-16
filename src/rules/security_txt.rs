@@ -1,7 +1,7 @@
-use crate::context::{validate_url, BodyLimitExceeded, Context, RequestOptions};
+use crate::context::{BodyLimitExceeded, Context, RequestOptions, validate_url};
 use crate::engine::robots_allowed;
-use base64::{engine::general_purpose::STANDARD, Engine as _};
-use serde_json::{json, Value};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use serde_json::{Value, json};
 
 use std::time::{Duration, Instant};
 use url::Url;
@@ -95,7 +95,7 @@ fn fetch(
                     "The crawl scope could not be verified",
                     details,
                     "could-not-verify",
-                )
+                );
             }
         }
     } else {
@@ -184,7 +184,7 @@ fn fetch(
                     &response.bytes,
                     context
                         .now
-                        .unwrap_or_else(|| chrono::Utc::now().timestamp_millis()),
+                        .unwrap_or_else(|| jiff::Timestamp::now().as_millisecond()),
                 ),
                 _ => {
                     details["state"] = json!("inaccessible");
@@ -556,14 +556,13 @@ fn validate_body(
                 }
                 "expires" => {
                     expires += 1;
-                    let date = super::compiled_regex(
-                    r"^\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[Zz]|[+-]\d{2}:\d{2})$",
-                )
-                .is_match(value)
-                .then(|| chrono::DateTime::parse_from_rfc3339(value).ok())
-                .flatten();
+                    let date = value
+                        .as_bytes()
+                        .get(10)
+                        .filter(|separator| matches!(separator, b'T' | b't'))
+                        .and_then(|_| crate::engine::parse_timestamp(value));
                     if let Some(date) = date {
-                        expired |= date.timestamp_millis() <= now;
+                        expired |= date.as_millisecond() <= now;
                     }
                     Some(date.is_some())
                 }

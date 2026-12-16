@@ -1,16 +1,16 @@
 use crate::{
     config,
-    context::{validate_url, Context, Fetcher},
+    context::{Context, Fetcher, validate_url},
     rules,
 };
-use anyhow::{anyhow, bail, Result};
+use anyhow::{Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, LazyLock,
+        atomic::{AtomicBool, Ordering},
     },
 };
 
@@ -39,8 +39,8 @@ pub(crate) struct RuleDefinition {
     weight: u64,
     #[serde(skip)]
     scoring: Option<scoring_policy::Policy>,
-    name: String,
-    description: String,
+    pub(crate) name: String,
+    pub(crate) description: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     requires_render: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -50,6 +50,16 @@ pub(crate) struct RuleDefinition {
 }
 
 impl RuleDefinition {
+    pub(crate) fn registry_entry(&self) -> Value {
+        let mut row = json!(self);
+        if self.contributes_to_score() && self.advisory {
+            row.as_object_mut()
+                .expect("rule definition")
+                .remove("advisory");
+        }
+        row
+    }
+
     pub(crate) fn contributes_to_score(&self) -> bool {
         self.scoring.is_some_and(|policy| policy.weight > 0)
     }
@@ -117,22 +127,25 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
     &DEFINITIONS
 }
 
-pub fn registry() -> Vec<Value> {
-    static REGISTRY_JSON: LazyLock<Vec<Value>> = LazyLock::new(|| {
+pub(crate) fn rule_definition(id: &str) -> Option<&'static RuleDefinition> {
+    static BY_ID: LazyLock<HashMap<&str, &RuleDefinition>> = LazyLock::new(|| {
         rule_definitions()
             .iter()
-            .map(|rule| {
-                let mut row = json!(rule);
-                if rule.contributes_to_score() && rule.advisory {
-                    row.as_object_mut()
-                        .expect("rule definition")
-                        .remove("advisory");
-                }
-                row
-            })
+            .map(|rule| (rule.id, rule))
             .collect()
     });
-    REGISTRY_JSON.clone()
+    BY_ID.get(id).copied()
+}
+
+pub fn rule_count() -> usize {
+    rule_definitions().len()
+}
+
+pub fn registry() -> Vec<Value> {
+    rule_definitions()
+        .iter()
+        .map(RuleDefinition::registry_entry)
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -175,8 +188,40 @@ fn has_html_markup(html: &str) -> bool {
 }
 
 pub fn now() -> String {
-    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+    format!("{:.3}", jiff::Timestamp::now())
 }
+
+/// Unix milliseconds containing this instant, including times before 1970.
+pub fn timestamp_millis(raw: &str) -> Option<i64> {
+    let ns = parse_timestamp(raw)?.as_nanosecond();
+    i64::try_from(ns.div_euclid(1_000_000)).ok()
+}
+
+/// Require an explicit offset. Reject leap seconds rather than silently
+/// interpreting :60 as :59 on Jiff's Unix timeline.
+pub(crate) fn parse_timestamp(raw: &str) -> Option<jiff::Timestamp> {
+    static SYNTAX: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(concat!(
+            r"^[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}:[0-5][0-9]",
+            r"(?:\.[0-9]+)?(?:[Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])$"
+        ))
+        .unwrap()
+    });
+    if !SYNTAX.is_match(raw) {
+        return None;
+    }
+    // RFC 3339 permits arbitrary fractional precision. Keep the first nine digits.
+    if raw.len() > 29 && raw.as_bytes()[19] == b'.' {
+        let zone = if raw.ends_with(['Z', 'z']) { 1 } else { 6 };
+        if raw.len() > 29 + zone {
+            return format!("{}{}", &raw[..29], &raw[raw.len() - zone..])
+                .parse()
+                .ok();
+        }
+    }
+    raw.parse().ok()
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct AuditOptions {
@@ -188,6 +233,9 @@ pub struct AuditOptions {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub invalid_seeds: Vec<Value>,
     pub crawl: bool,
+    /// Treat the input URL as the only sitemap root. Do not follow page links.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sitemap_only: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discover_sitemaps: Option<bool>,
     pub max_pages: usize,
@@ -212,6 +260,7 @@ impl Default for AuditOptions {
             seed_urls: vec![],
             invalid_seeds: vec![],
             crawl: false,
+            sitemap_only: false,
             discover_sitemaps: None,
             max_pages: crate::config::DEFAULT_AUDIT_MAX_PAGES,
             concurrency: 3,
@@ -246,6 +295,16 @@ impl AuditOptions {
     }
     pub fn validate(&self) -> Result<()> {
         validate_url(&self.url)?;
+        if self.sitemap_only
+            && (!self.crawl
+                || !self.seed_urls.is_empty()
+                || self.discover_sitemaps == Some(false)
+                || crate::sitemap::sitemap_location(&self.url).is_none())
+        {
+            bail!(
+                "A sitemap audit requires a crawl with one absolute sitemap URL, without a fragment or URL list."
+            );
+        }
         if self.discover_sitemaps == Some(true) && (!self.crawl || !self.seed_urls.is_empty()) {
             bail!("Sitemap discovery requires a linked website crawl.");
         }
@@ -283,6 +342,9 @@ impl AuditOptions {
     }
     pub fn profile(&self) -> Value {
         let mut profile = json!({"crawl":self.crawl,"maxPages":if self.crawl{self.max_pages}else{1},"concurrency":if self.crawl{self.concurrency}else{1},"timeout":self.timeout,"measureCwv":self.measure_cwv,"mobile":self.mobile,"simulateInteraction":self.simulate_interaction,"categories":self.categories,"scoringVersion":SCORING_VERSION,"enableRules":["*"],"disableRules":[]});
+        if self.sitemap_only {
+            profile["sitemapOnly"] = json!(true);
+        }
         if self.staging {
             profile["staging"] = json!(true);
         }
@@ -299,7 +361,7 @@ impl AuditOptions {
     }
 
     pub(crate) fn crawl_depth_limit(&self, config: &Value) -> Option<usize> {
-        if self.crawl && self.seed_urls.is_empty() {
+        if self.crawl && self.seed_urls.is_empty() && !self.sitemap_only {
             config["crawler"]["max_depth"].as_u64().map(|n| n as usize)
         } else {
             None
@@ -307,6 +369,9 @@ impl AuditOptions {
     }
 
     pub(crate) fn sitemap_discovery_enabled(&self, config: &Value) -> bool {
+        if self.sitemap_only {
+            return true;
+        }
         self.crawl
             && self.seed_urls.is_empty()
             && self.discover_sitemaps.unwrap_or_else(|| {
@@ -392,7 +457,7 @@ fn run_rules(
         let all = rules::group1::run_filtered(ctx, &selected)
             .into_iter()
             .chain(rules::group2::run_filtered(ctx, &selected))
-            .chain(rules::group3::run_filtered(ctx, &selected))
+            .chain(rules::group3::run_for_site(ctx, &selected, opts.staging))
             .chain(rules::group4::run_filtered(ctx, &selected));
         ctx.check_parser_memory()?;
         let mut raw = HashMap::new();
@@ -411,10 +476,16 @@ fn run_rules(
                 );
             }
         }
-        if id == "security" {
-            if let Some(result) = security_txt.take() {
-                raw.insert(rules::security_txt::ID, result);
-            }
+        // Attach search diagnostics separately from the scored presence check.
+        if let Some(row) = raw.get_mut("schema-present")
+            && row["details"]["formats"].is_array()
+        {
+            row["details"]["structuredData"] = rules::group2::structured_data(ctx, &row["details"]);
+        }
+        if id == "security"
+            && let Some(result) = security_txt.take()
+        {
+            raw.insert(rules::security_txt::ID, result);
         }
         if let Some(rows) = &ctx.sitemap_rows {
             rows.check()?;
@@ -644,16 +715,38 @@ pub(crate) use sections::Lists;
 pub(crate) mod spooled;
 pub use pipeline::SpoolCollected;
 pub use runtime::{
-    analyze_contexts, analyze_contexts_configured, analyze_spooled_contexts, audit,
-    audit_configured, audit_for_store, audit_spooled, collect_journal_snapshot, collect_pages,
-    collect_pages_configured, collect_pages_with_journal, collect_spooled_audit, Collected,
-    JournalCollection,
+    Collected, JournalCollection, analyze_contexts, analyze_contexts_configured,
+    analyze_spooled_contexts, audit, audit_configured, audit_for_store, audit_spooled,
+    collect_journal_snapshot, collect_pages, collect_pages_configured, collect_pages_with_journal,
+    collect_spooled_audit,
 };
 pub(crate) use spooled::parse_row as parse_preserved_row;
 pub use spooled::{SpooledAudit, SpooledRows};
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timestamps_preserve_offsets_precision_and_explicit_zones() {
+        let expected = parse_timestamp("2026-01-01T00:00:00.123456789Z").unwrap();
+        assert_eq!(
+            parse_timestamp("2025-12-31t23:00:00.1234567899-01:00"),
+            Some(expected)
+        );
+        assert_eq!(
+            parse_timestamp("2026-01-01 00:00:00.1234567890z"),
+            Some(expected)
+        );
+        assert_eq!(parse_timestamp("2026-01-01T00:00:00+24:00"), None);
+        assert_eq!(parse_timestamp("2026-01-01T00:00:00"), None);
+        assert_eq!(parse_timestamp("2016-12-31T23:59:60Z"), None);
+        assert_eq!(timestamp_millis("1969-12-31T23:59:59.999999Z"), Some(-1));
+        assert_eq!(timestamp_millis("1970-01-01T03:30:00+03:30"), Some(0));
+        let stamp = now();
+        assert_eq!(stamp.len(), 24);
+        assert_eq!(format!("{:.3}", parse_timestamp(&stamp).unwrap()), stamp);
+    }
+
     #[test]
     fn adding_only_advisory_rules_never_adds_a_scored_category() {
         let html = format!(
@@ -714,6 +807,14 @@ mod tests {
     fn weights_and_registry_unique() {
         let rs = registry();
         assert_eq!(rs.len(), 399);
+        assert_eq!(rule_count(), rs.len());
+        assert!(rule_definition("unknown-rule").is_none());
+        for entry in &rs {
+            let rule = rule_definition(entry["id"].as_str().unwrap()).unwrap();
+            assert_eq!(rule.name, entry["name"]);
+            assert_eq!(rule.description, entry["description"]);
+            assert_eq!(rule.category, entry["category"]);
+        }
         assert_eq!(
             rs.iter()
                 .map(|r| r["id"].as_str().unwrap())

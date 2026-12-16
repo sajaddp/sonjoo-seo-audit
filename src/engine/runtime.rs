@@ -195,7 +195,7 @@ fn collect_pages_impl(
     opts.validate()?;
     crate::config::assert_runnable_config(config, None, &opts.categories)?;
     aborted(&cancel)?;
-    let started_at = chrono::Utc::now().timestamp_millis();
+    let started_at = jiff::Timestamp::now().as_millisecond();
     let url = validate_url(&opts.url)?;
     let mut fetcher = configure_fetcher(
         Fetcher::new(&url, opts.timeout),
@@ -203,7 +203,8 @@ fn collect_pages_impl(
         config,
         cancel.clone(),
     )?;
-    if opts.seed_urls.is_empty()
+    if !opts.sitemap_only
+        && opts.seed_urls.is_empty()
         && !matches!(
             mode,
             CollectionMode::Journal(_)
@@ -258,6 +259,7 @@ fn collect_pages_impl(
             collect_sitemap: true,
             discover_sitemaps: opts.sitemap_discovery_enabled(config),
             seed_urls: opts.seed_urls.clone(),
+            sitemap_only: opts.sitemap_only,
         };
         fetcher.crawl_deadline = options.deadline;
         let transport = fetcher.clone();
@@ -359,14 +361,15 @@ fn collect_pages_impl(
                 record["discoverySources"] = json!(sources);
             }
         }
-        if opts.measure_cwv {
-            if let Some(evidence) = profile.evidence(opts.timeout) {
-                outcome.snapshot["renderingProfile"] = evidence;
-            }
+        if opts.measure_cwv
+            && let Some(evidence) = profile.evidence(opts.timeout)
+        {
+            outcome.snapshot["renderingProfile"] = evidence;
         }
         let not_fetched = outcome.index.not_fetched;
         let blocked = outcome.index.blocked;
         let mut report = json!({"rateLimitedPages":outcome.index.rate_limited,"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
+        report["diagnostics"] = outcome.diagnostics;
         if let Some(discovery) = outcome.report.get("discovery") {
             report["discovery"] = discovery.clone();
         }
@@ -388,13 +391,19 @@ fn collect_pages_impl(
         opts.measure_cwv,
         crate::config::crawl_memory_budget(config)?,
     )?;
+    crate::resource::telemetry::bind(&budget);
     budget.refresh();
     let mut lease = budget.reserve().ok_or_else(|| budget.exhausted())?;
     let mut page = fetcher.fetch(url.as_str())?;
+    let mut diagnostics = json!({"maxPages":1,"renderRequested":opts.measure_cwv,"stopReason":"single-page","httpStatus":page.status,"redirects":page.redirect_chain.len().saturating_sub(1)});
+    if page.status >= 400 {
+        diagnostics["nextAction"] = json!(crate::run_diagnostics::action("http"));
+    }
+    progress(json!({"diagnostics":diagnostics}));
     if matches!(page.status, 429 | 503) {
         let requested = crate::context::parse_retry_after(
             page.header("retry-after"),
-            chrono::Utc::now().timestamp_millis().max(0) as u64,
+            jiff::Timestamp::now().as_millisecond().max(0) as u64,
         );
         let host = &url[url::Position::BeforeHost..url::Position::AfterPort];
         bail!(
@@ -406,7 +415,7 @@ fn collect_pages_impl(
             )
         );
     }
-    page.url = url.clone();
+    page.url = url;
     lease.grow("entry HTML", page.parser_cost()?)?;
     let mut context = Context::from_page(page, fetcher);
     context.capture_lease = Some(lease);
@@ -641,7 +650,7 @@ fn collect_spooled(
         CollectionMode::Spool(&mut pages, journal.as_ref()),
         progress,
     )?;
-    if opts.seed_urls.is_empty() {
+    if !opts.sitemap_only && opts.seed_urls.is_empty() {
         let target =
             crate::url_filter::UrlFilter::normalize_with_options(&opts.url, &pages.filters);
         for index in 0..pages.len() {
@@ -688,6 +697,21 @@ fn collect_audit(
         &mut *progress,
     )?;
     render_single(opts, config, &mut collected, cancel, progress)?;
+    if let Some(page) = collected.pages.first()
+        && page
+            .render_diagnostics
+            .as_ref()
+            .is_some_and(|d| d["renderError"].is_string())
+    {
+        let mut observed = json!({"maxPages":1,"renderRequested":opts.measure_cwv,"stopReason":"single-page","httpStatus":page.status,"redirects":page.redirect_chain.len().saturating_sub(1)});
+        crate::run_diagnostics::observe(
+            &mut observed,
+            "browser",
+            page.url.as_str(),
+            json!("incomplete"),
+            progress,
+        );
+    }
     collected.try_into()
 }
 pub fn analyze_contexts(
@@ -746,8 +770,9 @@ fn analyze_contexts_with_rows(
         crawl_snapshot,
     } = collected;
     pages.bind_budget(&mut budget)?;
+    crate::resource::telemetry::bind(&budget);
     let mut disk = DiskRows::with_budget(config, budget.clone())?;
-    let list_mode = !opts.seed_urls.is_empty();
+    let list_mode = opts.sitemap_only || !opts.seed_urls.is_empty();
     let mut excluded_pages = AnalysisPages::Memory(Vec::new());
     if list_mode {
         excluded_pages = pages.extract_if(|page| {
@@ -762,7 +787,7 @@ fn analyze_contexts_with_rows(
             }
             Ok(false)
         })?;
-        if pages.is_empty() {
+        if pages.is_empty() && !opts.sitemap_only {
             bail!(
                 "no-eligible-pages: None of the submitted URLs returned an auditable HTML page with a successful HTTP response."
             );
@@ -807,13 +832,19 @@ fn analyze_contexts_with_rows(
         configure_fetcher(fetcher, opts, config, cancel.clone())
     })?;
     let mut external = None;
-    if active_ids.contains("links-external-valid") {
+    let selected = crate::external::Selection {
+        anchors: active_ids.contains("links-external-valid"),
+        llms: active_ids.contains("geo-llms-txt") && config["_runtime"]["storedAnalysis"] != true,
+        same_as: active_ids.contains("schema-entity-id")
+            && config["_runtime"]["storedAnalysis"] != true,
+    };
+    if selected.anchors || selected.llms || selected.same_as {
         let mut external_config = config.clone();
         external_config["_runtime"]["refresh"] = json!(opts.refresh);
         let check = crate::external::prepare_from_source(
             &pages,
             &external_config,
-            opts.crawl,
+            (opts.crawl, selected),
             cancel.clone(),
             open_link_cache(config),
             &mut progress,
@@ -930,6 +961,9 @@ fn analyze_contexts_with_rows(
                                 .as_array()
                                 .is_some_and(|urls| !urls.is_empty()))
             );
+            if opts.sitemap_only {
+                first["sitemapOnly"] = Value::Bool(true);
+            }
             first["linkedGraphEntry"] = if list_mode {
                 Value::Null
             } else {
@@ -1045,8 +1079,15 @@ fn analyze_contexts_with_rows(
                 .unwrap_or_else(|| page.rendered_html.as_deref().is_some_and(|html| {
                     rules::group4::dom_robots_directives(&scraper::Html::parse_document(html))[0]
                 }));
+            if opts.crawl && rendered_block {page_records.set("renderedBlock",page.url.as_str(),&Value::Bool(true))?;}
             let page_applicable = scoring.page(page, opts, trusted_render, rendered_block);
             for (rule, row) in &mut rows {
+                if rule.id == "images-broken"
+                    && let Some(urls) = row["details"].as_object_mut().and_then(|d| d.remove("verifiedImages"))
+                    && opts.crawl
+                {
+                    page_records.set("images", page.url.as_str(), &urls)?;
+                }
                 scoring.record(rule, row, page_applicable);
             }
             scoring.end_page()?;
@@ -1227,9 +1268,11 @@ fn analyze_contexts_with_rows(
     };
     if opts.crawl {
         let discovery = crawl_report.get("discovery");
-        result["run"]["discoverSitemaps"] = json!(discovery
-            .and_then(|coverage| coverage["sitemap"]["enabled"].as_bool())
-            .unwrap_or(false));
+        result["run"]["discoverSitemaps"] = json!(
+            discovery
+                .and_then(|coverage| coverage["sitemap"]["enabled"].as_bool())
+                .unwrap_or(false)
+        );
         if let Some(discovery) = discovery {
             result["run"]["discoverJavascript"] = discovery["javascript"]["enabled"].clone();
             result["coverage"]["discovery"] = discovery.clone();
@@ -1268,6 +1311,19 @@ fn analyze_contexts_with_rows(
             )?;
             if let Some(depth) = depth {
                 inventory.header["scope"]["maxDepth"] = json!(depth);
+            }
+            if opts.sitemap_only {
+                result["extras"]["crawl"]["sitemapAudit"] =
+                    inventory.header["sitemapAudit"].clone();
+                if inventory.header["sitemapAudit"]["unknown"] != 0
+                    || result["coverage"]["discovery"]["sitemap"]["outOfScopeEntries"]
+                        .as_u64()
+                        .unwrap_or(0)
+                        > 0
+                    || result["coverage"]["discovery"]["sitemap"]["complete"] != true
+                {
+                    result["completionState"] = json!("completed-with-gaps");
+                }
             }
             result["extras"]["crawlIndex"] = inventory.header.clone();
             disk.inventory = Some(Box::new(inventory));
@@ -1362,7 +1418,6 @@ fn analyze_contexts_with_rows(
         };
     }
     for (key, setting, effective, ceil) in [
-        ("maxPages", "max_pages", opts.max_pages as f64, true),
         ("concurrency", "concurrency", opts.concurrency as f64, true),
         ("timeout", "timeout_ms", opts.timeout as f64, false),
     ] {
@@ -1374,6 +1429,8 @@ fn analyze_contexts_with_rows(
             result["run"][key] = config["crawler"][setting].clone();
         }
     }
+    result["run"]["ciPolicy"] = config["ci"].clone();
+    result["run"]["ruleOverrides"] = config["rules"]["override"].clone();
     result["run"]["enableRules"] = config["rules"]["enable"].clone();
     result["run"]["disableRules"] = config["rules"]["disable"].clone();
     let mut changed = json!({});
@@ -1654,9 +1711,11 @@ mod entry_response_tests {
     fn reference_empty_media_type_and_markup_refusals() {
         let u = "http://example.test/";
         for body in ["", " \t\n", "\u{feff}"] {
-            assert!(unauditable_reason(u, Some("text/html"), body)
-                .unwrap()
-                .contains("empty response body"));
+            assert!(
+                unauditable_reason(u, Some("text/html"), body)
+                    .unwrap()
+                    .contains("empty response body")
+            );
         }
         assert_eq!(
             unauditable_reason(u, Some(" Text/HTML; charset=utf-8"), "<p>ok"),
@@ -1664,12 +1723,16 @@ mod entry_response_tests {
         );
         assert_eq!(unauditable_reason(u, None, "<\u{feff}HTML>ok"), None);
         assert_eq!(unauditable_reason(u, None, "<htmlé>ok"), None);
-        assert!(unauditable_reason(u, None, "<\u{85}HTML>ok")
-            .unwrap()
-            .contains("no HTML markup"));
-        assert!(unauditable_reason(u, Some("application/json"), "{}")
-            .unwrap()
-            .contains("application/json, which is not an HTML page"));
+        assert!(
+            unauditable_reason(u, None, "<\u{85}HTML>ok")
+                .unwrap()
+                .contains("no HTML markup")
+        );
+        assert!(
+            unauditable_reason(u, Some("application/json"), "{}")
+                .unwrap()
+                .contains("application/json, which is not an HTML page")
+        );
         assert!(unauditable_reason(u, None, "plain text").is_some());
     }
 }

@@ -1,6 +1,6 @@
 //! Normalize historical wrappers and repeated result keys without decoding
 //! the population. As in serde_json::Value, the final occurrence wins.
-use super::{download::defer_field, Deferred};
+use super::{Deferred, download::defer_field};
 use anyhow::Result;
 use serde::de::{DeserializeSeed, Deserializer, Error as _, MapAccess, SeqAccess, Visitor};
 use std::fs::File;
@@ -52,13 +52,13 @@ impl<'de> Visitor<'de> for Object<'_> {
             fields.insert(key, range);
         }
         let out = self.0;
-        if self.1 {
-            if let Some(result) = fields.get("result") {
-                if fields.contains_key("categoryResults") {
-                    return Err(M::Error::custom("Ambiguous report envelope"));
-                }
-                return file.copy(result, out).map_err(M::Error::custom);
+        if self.1
+            && let Some(result) = fields.get("result")
+        {
+            if fields.contains_key("categoryResults") {
+                return Err(M::Error::custom("Ambiguous report envelope"));
             }
+            return file.copy(result, out).map_err(M::Error::custom);
         }
         out.write_all(b"{").map_err(M::Error::custom)?;
         for (i, (key, value)) in fields.iter().enumerate() {

@@ -57,7 +57,7 @@ def create_icon(output):
     output.write_bytes(header + icon)
 
 
-def build_installer(version, binary, launcher, metadata, directory):
+def build_installer(version, binary, launcher, metadata, directory, mcpb_dir=None):
     if not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", version):
         raise ValueError("Windows installer version must be X.Y.Z")
     if any(int(value) > maximum for value, maximum in zip(version.split("."), (255, 255, 65535))):
@@ -88,6 +88,10 @@ def build_installer(version, binary, launcher, metadata, directory):
             raise ValueError("The MSI upgrade must remove the old version inside the install transaction")
         with atomic_output(output) as temporary:
             shutil.copyfile(installer, temporary)
+        if mcpb_dir is not None:
+            mcpb_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(staging / "sonjoo.exe", mcpb_dir / "sonjoo.exe")
+            shutil.copyfile(staging / NOTICES, mcpb_dir / "win32.zip")
     return output
 
 
@@ -102,12 +106,14 @@ def main():
     package.add_argument("--launcher", type=Path, required=True)
     package.add_argument("--cargo-metadata", type=Path, required=True)
     package.add_argument("--output-dir", type=Path, required=True)
+    package.add_argument("--mcpb-dir", type=Path, help="Stage the CLI and MSI notices for MCPB assembly")
     args = parser.parse_args()
     try:
         if args.command == "launcher":
             result = build_launcher(args.output)
         else:
-            result = build_installer(args.version, args.binary, args.launcher, args.cargo_metadata, args.output_dir)
+            result = build_installer(args.version, args.binary, args.launcher, args.cargo_metadata,
+                                     args.output_dir, args.mcpb_dir)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))
     print(result)

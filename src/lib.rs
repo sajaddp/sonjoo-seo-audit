@@ -10,6 +10,7 @@ mod profiles;
 pub mod reports;
 mod resource;
 pub mod rules;
+mod run_diagnostics;
 mod schedule;
 pub mod server;
 pub mod storage;

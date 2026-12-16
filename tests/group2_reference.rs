@@ -1,6 +1,6 @@
 //! Regressions ported from upstream content/shipped-text, schema/entity-graph,
 //! social/share-image, eeat and geo tests at the pinned reference commit.
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use sonjoo::{context::Context, rules::group2};
 
 fn context_for(url: &str, html: &str, rule_id: &str) -> Context {
@@ -57,7 +57,10 @@ fn non_og_metadata_does_not_end_primary_image_properties() {
 }
 #[test]
 fn graph_requires_two_pages() {
-    let out=result("<script type='application/ld+json'>{\"@type\":\"Organization\",\"name\":\"Acme\"}</script>","schema-entity-dangling");
+    let out = result(
+        "<script type='application/ld+json'>{\"@type\":\"Organization\",\"name\":\"Acme\"}</script>",
+        "schema-entity-dangling",
+    );
     assert_eq!(out["status"], "not-measured");
     assert_eq!(out["reason"], "needs-crawl");
 }
@@ -80,7 +83,7 @@ fn rdfa_requires_type_not_og_property() {
 }
 #[test]
 fn structured_data_requires_fields_and_nested_author() {
-    let h="<script type='application/ld+json'>{\"@type\":\"Article\",\"headline\":\"Hello\",\"author\":{\"@type\":\"Person\",\"name\":\"Jane\"}}</script>";
+    let h = "<script type='application/ld+json'>{\"@type\":\"Article\",\"headline\":\"Hello\",\"author\":{\"@type\":\"Person\",\"name\":\"Jane\"}}</script>";
     let r = result(h, "schema-article");
     assert_eq!(r["status"], "fail");
     assert!(r["message"].as_str().unwrap().contains("datePublished"));
@@ -185,7 +188,10 @@ fn scoped_content_signals_and_crawler_permissions_are_independent() {
 fn semantic_html_counts_do_not_rate_simple_or_element_rich_pages() {
     for (html, count) in [
         ("<main><h1>One topic</h1><p>A short page.</p></main>", 1),
-        ("<header></header><main><article><section><aside></aside></section></article></main><footer></footer>", 6),
+        (
+            "<header></header><main><article><section><aside></aside></section></article></main><footer></footer>",
+            6,
+        ),
     ] {
         let markup = result(html, "geo-semantic-html");
         assert_eq!(markup["status"], "pass");
@@ -287,8 +293,9 @@ fn matches_pinned_reference_rule_goldens() {
 
 #[test]
 fn copyright_compares_with_the_current_calendar_year() {
-    use chrono::Datelike;
-    let year = chrono::Utc::now().year();
+    let year = jiff::tz::Offset::UTC
+        .to_datetime(jiff::Timestamp::now())
+        .year();
     let html = format!("<footer>Copyright {} Acme</footer>", year - 1);
     let r = result(&html, "content-stale-copyright");
     assert_eq!(r["status"], "warn");

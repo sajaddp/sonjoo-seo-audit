@@ -52,6 +52,7 @@ const iconPaths = {
   download: 'M12 3v12 m-5-5 5 5 5-5 M4 17v4h16v-4',
   clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M12 6v6l4 2',
   'scope-single': 'M5 21 4.5 3.5Q10 2 15 3l4 5-.5 13Q12 22 5 21Z M15 3l-.5 6 4.5-1 M8 13l7-.6M8 17l5.5-.3',
+  'scope-sitemap': 'M5 2h10l4 4v16H5Z M14 2v5h5 M10 10l-3 4 3 4 M14 10l3 4-3 4',
   'scope-crawl': 'M9 3l6.5-.5-.4 6-6 .2Z M12 9v4 M5 16v-2q7-2 14-1v2.5 M2 16l6-.3-.3 5.8-5.5-.1Z M16 16l6.3-.6-.3 6.1-5.9.4Z',
   'scope-list': 'M3.5 6h2m4 .2 11-.6 M3.5 12l2-.1m4 .3 10.5-.5 M3.5 18l2 .2m4-.2 11 .2',
 };
@@ -202,4 +203,16 @@ export function table(labels, rows, { label } = {}) {
   return el('div', { class: 'table-scroll', role: label ? 'region' : null, 'aria-label': label, tabindex: label ? 0 : null },
     el('table', {}, el('thead', {}, el('tr', {}, labels.map((name) => el('th', { scope: 'col' }, name)))),
       el('tbody', {}, rows.map((row) => el('tr', {}, row.map((field) => el('td', {}, field ?? '—')))))));
+}
+
+export function collectionDetails(evidence) {
+  const samples = Object.entries(evidence.samples ?? {});
+  const describe = value => typeof value === 'string' ? value : Object.entries(value ?? {})
+    .map(([key, item]) => key.replace(/([A-Z])/g, ' $1').toLowerCase() + ' ' + (Array.isArray(item) ? item.join(' → ') : item)).join(' · ');
+  return el('div', {},
+    el('p', {}, [evidence.maxPages && `Page budget ${evidence.maxPages}`, evidence.stopReason?.replaceAll('-', ' '), evidence.httpStatus && `HTTP ${evidence.httpStatus}`].filter(Boolean).join(' · ')),
+    ...(evidence.pacing ? [el('p', {}, `Latest pacing change · ${evidence.pacing.host} · ${evidence.pacing.state} · ${evidence.pacing.reason.replaceAll('-', ' ')} · Host concurrency ${evidence.pacing.hostConcurrency}`)] : []),
+    ...(evidence.coverage ? [el('p', {}, describe(evidence.coverage))] : []),
+    ...(evidence.nextAction ? [el('p', {}, evidence.nextAction)] : []),
+    ...samples.map(([kind, sample]) => el('p', {}, [kind, sample.url, describe(sample.observed), sample.nextAction].filter(Boolean).join(' · '))));
 }

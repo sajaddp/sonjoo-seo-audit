@@ -52,8 +52,10 @@ const grid = (...children) => el('div', { class: 'profile-grid' }, ...children);
 const priorityChoices = [['normal', 'Normal'], ['high', 'Higher'], ['low', 'Lower'], ['ignore', 'Hide from fix queue']];
 
 function repairPreferences(overrides = {}, title, change) {
-  const priorities = new Map(Object.entries(overrides).filter(([, value]) => value.priority)
-    .map(([id, value]) => [id, value.priority]));
+  const priorities = new Map(Object.entries(overrides).filter(([, value]) => value.priority || value.fail_ci)
+    .map(([id, value]) => [id, value.priority ?? 'normal']));
+  const required = checkbox('Require this rule in CI', false);
+  const gates = new Set([...priorities.keys()].filter((id) => overrides[id].fail_ci));
   const rules = new Map();
   const rows = el('ul', { class: 'profile-priorities' });
   const rule = choice([['', 'Choose a rule']], '');
@@ -62,6 +64,8 @@ function repairPreferences(overrides = {}, title, change) {
   const add = action('Set priority', () => {
     if (!rule.value) return;
     priorities.set(rule.value, priority.value);
+    if (required.input.checked) gates.add(rule.value);
+    else gates.delete(rule.value);
     status.textContent = `Priority set for ${rules.get(rule.value) ?? rule.value}.`;
     render();
     change();
@@ -70,10 +74,14 @@ function repairPreferences(overrides = {}, title, change) {
     el('p', { class: 'muted' }, 'Adjust the fix queue for your site. Text reports list hidden repairs separately. Findings and structured reports retain the full evidence. Rule selection, SEO scoring, and CI policies use their own settings.'),
     rows,
     grid(field('Rule to prioritize', rule), field('Repair priority', priority)),
+    required.label,
+    el('small', { class: 'muted' }, 'A required rule must be selected, measured and pass, even when hidden. The security.txt check is evidence only.'),
     el('div', { class: 'row profile-actions' }, add), status);
   const syncEditor = () => {
     add.disabled = !rule.value;
     priority.disabled = !rule.value;
+    required.input.disabled = !rule.value || rule.value === 'security-security-txt';
+    required.input.checked = gates.has(rule.value);
     priority.value = priorities.get(rule.value) ?? 'normal';
   };
   function render() {
@@ -83,7 +91,8 @@ function repairPreferences(overrides = {}, title, change) {
         const name = rules.get(id) ?? id;
         const edit = el('button', { type: 'button', class: 'button', disabled: !rules.has(id),
           'aria-label': `Edit priority for ${name}`, onClick: () => { rule.value = id; syncEditor(); priority.focus(); } }, 'Edit');
-        return el('li', {}, el('span', {}, name), el('span', { class: 'muted' }, priorityChoices.find(([key]) => key === value)?.[1]), edit);
+        return el('li', {}, el('span', {}, name), el('span', { class: 'muted' }, priorityChoices.find(([key]) => key === value)?.[1],
+          gates.has(id) && ' · Required in CI'), edit);
       }));
     rows.hidden = !priorities.size;
     syncEditor();
@@ -112,14 +121,27 @@ function repairPreferences(overrides = {}, title, change) {
   render();
   return {
     details,
+    reset() {
+      gates.clear();
+      for (const id of priorities.keys()) priorities.set(id, 'normal');
+      status.textContent = '';
+      render();
+    },
     changed() {
-      return Object.fromEntries([...priorities].filter(([id, priority]) => priority !== overrides[id]?.priority)
-        .map(([id, priority]) => [id, { ...overrides[id], priority }]));
+      const changes = {};
+      for (const [id, value] of priorities) {
+        const original = overrides[id] ?? {};
+        const entry = {};
+        if (value !== (original.priority ?? 'normal')) entry.priority = value;
+        if (gates.has(id) !== Boolean(original.fail_ci)) entry.fail_ci = gates.has(id);
+        if (Object.keys(entry).length) changes[id] = { ...original, ...entry };
+      }
+      return changes;
     },
   };
 }
 
-export function auditConfigurationFields(config = {}, selected = [], { temporary = false, change = () => {} } = {}) {
+export function auditConfigurationFields(config = {}, selected = [], { ciDefaults, temporary = false, change = () => {} } = {}) {
   const crawler = config.crawler ?? {};
   const rules = config.rules ?? {};
   const include = lineField(crawler.include);
@@ -154,17 +176,43 @@ export function auditConfigurationFields(config = {}, selected = [], { temporary
     }
   });
   const title = (label) => temporary ? `${label} for this audit` : label;
+  const thresholds = {};
+  for (const key of ['fail_under', 'min_coverage']) {
+    const input = el('input', { type: 'number', min: 0, max: 100, step: 'any', required: true });
+    input.value = config.ci?.[key] ?? ciDefaults?.[key] ?? '';
+    input.oninput = change;
+    thresholds[key] = input;
+  }
   const repairs = repairPreferences(rules.override, title('Repair priorities'), change);
   return {
+    setDefaults(ci) {
+      ciDefaults = ci;
+      for (const [key, input] of Object.entries(thresholds)) {
+        if (!input.value) input.value = ci[key];
+      }
+    },
     sections: [disclose(title('URL filters'),
       el('p', { class: 'muted' }, 'Enter one pattern or parameter name per line.'),
       grid(field('Include URL patterns', include, 'For example, /products/**.'),
         field('Exclude URL patterns', exclude, 'For example, /account/**.'),
         field('Allowed query parameters', allow), field('Dropped query prefixes', drop))),
     disclose(title('Rule selection'),
-      el('p', { class: 'muted' }, 'Leave categories unselected to run every category. Rule patterns accept asterisks.'),
+      el('p', { class: 'muted' }, 'By default all rules and categories run. Use one pattern per line, with * as a wildcard. Excluding checks can remove security findings and change scoring coverage.'),
       categories, grid(field('Include rule patterns', enable), field('Exclude rule patterns', disable))),
-    repairs.details],
+    repairs.details,
+    disclose(title('CI policy'),
+      el('p', { class: 'muted' }, 'Set required rules under Repair priorities. Thresholds affect CI results only.'),
+      grid(field('Minimum score', thresholds.fail_under), field('Minimum coverage (%)', thresholds.min_coverage)),
+      action('Restore rule and CI defaults', () => {
+        if (!ciDefaults || !confirm('Run all categories and rules, show all priorities as normal, and remove required rules and custom CI thresholds?')) return;
+        categorySet.clear();
+        for (const input of categoriesBody.querySelectorAll('input')) input.checked = false;
+        enable.value = '*';
+        disable.value = '';
+        for (const [key, input] of Object.entries(thresholds)) input.value = ciDefaults[key];
+        repairs.reset();
+        change();
+      }))],
     categories: () => [...categorySet],
     changed() {
       const patch = {};
@@ -177,6 +225,11 @@ export function auditConfigurationFields(config = {}, selected = [], { temporary
           if (JSON.stringify(value) !== JSON.stringify(config[section]?.[key] ?? [])) {
             (patch[section] ??= {})[key] = value;
           }
+        }
+      }
+      for (const [key, input] of Object.entries(thresholds)) {
+        if (ciDefaults && input.valueAsNumber !== (config.ci?.[key] ?? ciDefaults[key])) {
+          (patch.ci ??= {})[key] = input.valueAsNumber;
         }
       }
       const overrides = repairs.changed();
@@ -207,7 +260,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const external = checkbox('Check external links', config.external_links?.enabled !== false);
 
   const numeric = (min, max, value = '') => el('input', { type: 'number', min, max, step: 1, inputmode: 'numeric', value });
-  const maxPages = numeric(1, 1000, current.maxPages ?? defaults.maxPages);
+  const maxPages = numeric(1, Number.MAX_SAFE_INTEGER, current.maxPages ?? defaults.maxPages);
   const maxDepth = numeric(0, 10000, current.maxDepth ?? '');
   const depthField = field('Crawl depth limit', maxDepth,
     '0 collects only starting URLs. Sitemaps can supply more starting URLs. Leave blank to inherit the configured limit.');
@@ -220,7 +273,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const perHost = numeric(1, 5, crawler.per_host_concurrency);
   const pause = numeric(0, 60000, crawler.per_host_delay_ms);
   const agent = el('input', { type: 'text', value: crawler.user_agent ?? '' });
-  const ruleFields = auditConfigurationFields(config, current.categories);
+  const ruleFields = auditConfigurationFields(config, current.categories, { ciDefaults: defaults.ci });
   const extraction = extractionProfile(config.custom?.extract);
   const status = el('p', { class: 'profile-error', role: 'alert', tabindex: '-1' });
   const submit = el('button', { type: 'submit', class: 'button primary' }, 'Save profile');
@@ -296,6 +349,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
     const extractionRules = extraction.rules();
     const nextConfig = { ...config, crawler: nextCrawler, rules: nextRules,
       external_links: { ...config.external_links, enabled: external.input.checked } };
+    if (overrides.ci) nextConfig.ci = { ...config.ci, ...overrides.ci };
     if (extractionRules.length || Array.isArray(config.custom?.extract)) {
       nextConfig.custom = { ...config.custom, extract: extractionRules };
     }

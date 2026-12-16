@@ -1,7 +1,7 @@
 mod network_support;
 use network_support::{Response, Server};
 use sonjoo::{
-    context::{parse_retry_after, Fetcher, RequestOptions, StatusCache, TransportOptions},
+    context::{Fetcher, RequestOptions, StatusCache, TransportOptions, parse_retry_after},
     crawler::{self, CrawlOptions, RobotsMatcher},
     sitemap,
     url_filter::UrlFilterOptions,
@@ -10,8 +10,8 @@ use std::{
     collections::HashMap,
     io::Write,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::{Duration, Instant},
 };
@@ -191,7 +191,9 @@ fn rendered_discovery_adds_only_new_normalized_destinations_and_survives_render_
         "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked"),
         _ => Response::html("<title>Available fixture page</title>"),
     });
+    let workers = Mutex::new(std::collections::HashSet::new());
     let render = |url: &str, _: &Fetcher| {
+        workers.lock().unwrap().insert(std::thread::current().id());
         let html = if url == site.url("/") {
             r##"<a href="/static?lang=en&amp;utm_medium=render#copy">Retained static link</a>
                <a href="/changed-to-follow">Now followable</a>
@@ -237,6 +239,7 @@ fn rendered_discovery_adds_only_new_normalized_destinations_and_survives_render_
         |_| {},
     )
     .unwrap();
+    assert!(workers.into_inner().unwrap().len() <= crawl_options().concurrency);
     assert_eq!(outcome.pages.len(), 8);
     assert_eq!(outcome.discovery_sources[&site.url("/")], ["entry"]);
     assert_eq!(
@@ -500,26 +503,58 @@ fn normalize_oracle(value: &serde_json::Value, server: &Server) -> serde_json::V
     .unwrap()
 }
 fn request_sequence(server: &Server) -> serde_json::Value {
-    serde_json::json!(server
-        .requests
-        .lock()
-        .unwrap()
-        .iter()
-        .map(|(r, _)| format!("{} {}", r.method, r.path))
-        .collect::<Vec<_>>())
+    serde_json::json!(
+        server
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(r, _)| format!("{} {}", r.method, r.path))
+            .collect::<Vec<_>>()
+    )
 }
 #[test]
 fn retry_after_parses_seconds_dates_and_invalid_values() {
     assert_eq!(parse_retry_after(Some("1.5"), 0), Some(1500));
+    for date in [
+        "Sunday, 06-Nov-94 08:49:37 GMT",
+        "Sun Nov  6 08:49:37 1994",
+        "1994-11-06T09:49:37+01:00",
+    ] {
+        assert_eq!(
+            parse_retry_after(Some(date), 784111776000),
+            Some(1000),
+            "{date}"
+        );
+    }
     assert_eq!(
         parse_retry_after(Some("Wed, 21 Oct 2015 07:28:00 GMT"), 1445412479000),
         Some(1000)
     );
     assert_eq!(parse_retry_after(Some("soon"), 0), None);
     assert_eq!(parse_retry_after(None, 0), None);
-    for invalid in ["-1", "+1", "1."] {
+    for invalid in [
+        "-1",
+        "+1",
+        "1.",
+        "Wed, 21 Oct 2015 07:28:00 XYZ",
+        "Wed, 21 Oct 2015 07:28:60 GMT",
+    ] {
         assert_eq!(parse_retry_after(Some(invalid), 1445412479000), None);
     }
+}
+#[test]
+fn retry_after_resolves_two_digit_years_against_the_supplied_clock() {
+    // At 2026-12-15 00:00:00 UTC, 2060 is inside the 50-year window.
+    let now = 1_797_292_800_000;
+    assert_eq!(
+        parse_retry_after(Some("Thursday, 01-Jan-60 00:00:00 GMT"), now),
+        Some(1_042_848_000_000)
+    );
+    assert_eq!(
+        parse_retry_after(Some("Sunday, 06-Nov-94 08:49:37 GMT"), now),
+        Some(0)
+    );
 }
 #[test]
 fn status_retries_head_get_four_times_and_does_not_call_refusal_broken() {
@@ -681,7 +716,8 @@ fn failed_audit_transaction_does_not_publish_a_report() {
         )
         .unwrap();
     let report = directory.path().join("audit.json.gz");
-    let result = std::process::Command::new(env!("CARGO_BIN_EXE_sonjoo"))
+    let mut audit = std::process::Command::new(env!("CARGO_BIN_EXE_sonjoo"));
+    audit
         .current_dir(directory.path())
         .env("SONJOO_HOME", directory.path())
         .args([
@@ -698,9 +734,8 @@ fn failed_audit_transaction_does_not_publish_a_report() {
             "--save",
             "--output",
         ])
-        .arg(&report)
-        .output()
-        .unwrap();
+        .arg(&report);
+    let result = audit.output().unwrap();
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(!result.status.success(), "{stderr}");
     assert!(stderr.contains("fixture write failure"), "{stderr}");
@@ -709,6 +744,8 @@ fn failed_audit_transaction_does_not_publish_a_report() {
         "SELECT count(*) FROM audits",
         "SELECT count(*) FROM audit_results",
         "SELECT count(*) FROM native_audit_payloads",
+        "SELECT count(*) FROM native_audits",
+        "SELECT count(*) FROM audit_checkpoints",
     ] {
         assert_eq!(
             connection
@@ -717,6 +754,37 @@ fn failed_audit_transaction_does_not_publish_a_report() {
             0
         );
     }
+    // Retry the same request after removing the write failure. The captured
+    // page is durable, but neither a report nor a receipt has been published.
+    let requests = site.count("/");
+    assert!(requests > 0);
+    connection
+        .execute_batch("DROP TRIGGER reject_finding")
+        .unwrap();
+    let retry = audit.output().unwrap();
+    let stderr = String::from_utf8_lossy(&retry.stderr);
+    // Saving succeeds, but the one-page fixture still fails the score gate.
+    assert_eq!(retry.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("Resuming interrupted audit"), "{stderr}");
+    assert!(stderr.contains("score provisional"), "{stderr}");
+    assert!(report.is_file());
+    assert_eq!(site.count("/"), requests);
+    let published: (i64, i64) = connection
+        .query_row(
+            "SELECT count(*), count(c.token) FROM audits a
+             LEFT JOIN audit_checkpoints c USING (audit_id)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(published, (1, 1));
+    assert!(
+        !connection
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
 }
 
 #[test]
@@ -747,12 +815,14 @@ fn long_paused_host_does_not_hold_global_slot_and_cancel_is_responsive() {
         assert!(start.elapsed() < Duration::from_secs(1));
         cancel.store(true, Ordering::Relaxed);
         let start = Instant::now();
-        assert!(worker
-            .join()
-            .unwrap()
-            .unwrap_err()
-            .to_string()
-            .contains("aborted"));
+        assert!(
+            worker
+                .join()
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+                .contains("aborted")
+        );
         assert!(start.elapsed() < Duration::from_millis(250));
     });
 }
@@ -813,9 +883,10 @@ fn browser_private_origins_and_strict_mode_block_before_request() {
     let site = Server::new(|_| Response::html("site"));
     let sentinel = Server::new(|_| Response::html("sentinel"));
     let f = fetcher(&site);
-    assert!(f
-        .fetch_browser(&sentinel.url("/private"), "GET", &[])
-        .is_err());
+    assert!(
+        f.fetch_browser(&sentinel.url("/private"), "GET", &[])
+            .is_err()
+    );
     let alias = sentinel.url("/alias").replace("127.0.0.1", "localhost");
     assert!(f.fetch_browser(&alias, "GET", &[]).is_err());
     assert_eq!(sentinel.requests.lock().unwrap().len(), 0);
@@ -826,9 +897,11 @@ fn browser_private_origins_and_strict_mode_block_before_request() {
         200
     );
     let strict = f.clone().with_network_mode("strict", vec![]);
-    assert!(strict
-        .fetch_browser(&site.url("/blocked"), "GET", &[])
-        .is_err());
+    assert!(
+        strict
+            .fetch_browser(&site.url("/blocked"), "GET", &[])
+            .is_err()
+    );
     assert_eq!(site.count("/blocked"), 0);
     let allowed = Url::parse(&sentinel.base).unwrap().authority().to_owned();
     assert_eq!(
@@ -882,7 +955,10 @@ fn browser_post_body_stays_guarded_and_unmodified() {
 }
 #[test]
 fn robots_product_token_longest_path_and_delay_match_reference() {
-    let robots=RobotsMatcher::new("User-agent: *\nDisallow: /\nUser-agent: Sonjoo\nDisallow: /private\nAllow: /private/open$\nCrawl-delay: 0.25\nUser-agent: bot\nDisallow: /wrong\n","SonjooBot/3.0 (+https://example.com)");
+    let robots = RobotsMatcher::new(
+        "User-agent: *\nDisallow: /\nUser-agent: Sonjoo\nDisallow: /private\nAllow: /private/open$\nCrawl-delay: 0.25\nUser-agent: bot\nDisallow: /wrong\n",
+        "SonjooBot/3.0 (+https://example.com)",
+    );
     assert!(robots.is_allowed("https://example.com/"));
     assert!(!robots.is_allowed("https://example.com/private"));
     assert!(robots.is_allowed("https://example.com/private/open"));
@@ -895,8 +971,12 @@ fn robots_product_token_longest_path_and_delay_match_reference() {
 }
 #[test]
 fn crawl_normalizes_filters_nofollow_and_canonical_discovery() {
-    let site = Server::new(|r| {
-        match r.path.as_str(){"/robots.txt"=>Response::new(200,"User-agent: *\nDisallow: /blocked\n"),"/"=>Response::html("<link rel='canonical' href='/canonical'><a href='/a?z=2&utm_source=x&a=1'>A</a><a href='/blocked'>No</a><a href='/nofollow' rel='nofollow'>No</a><a href='/excluded/x'>No</a><a href='/file.pdf'>PDF</a>"),_=>Response::html("leaf")}
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked\n"),
+        "/" => Response::html(
+            "<link rel='canonical' href='/canonical'><a href='/a?z=2&utm_source=x&a=1'>A</a><a href='/blocked'>No</a><a href='/nofollow' rel='nofollow'>No</a><a href='/excluded/x'>No</a><a href='/file.pdf'>PDF</a>",
+        ),
+        _ => Response::html("leaf"),
     });
     let outcome = crawl(
         &site,
@@ -981,19 +1061,17 @@ fn canonical_checks_use_observed_http_evidence_without_an_html_body() {
     use serde_json::json;
     use sonjoo::{
         config,
-        engine::{audit_configured, AuditOptions},
+        engine::{AuditOptions, audit_configured},
     };
 
     for (robots_status, expected_status) in [(404, "pass"), (503, "not-measured")] {
-        let site = Server::new(move |request| {
-            match request.path.as_str() {
+        let site = Server::new(move |request| match request.path.as_str() {
             "/" => Response::html(
                 "<title>Entry</title><link rel='canonical' href='/target'><a href='/target'>Target</a>",
             ),
             "/target" => Response::html("").header("X-Robots-Tag", "noindex"),
             "/robots.txt" => Response::new(robots_status, ""),
             _ => Response::new(404, ""),
-        }
         });
         let entry = site.url("/");
         let target = site.url("/target");
@@ -1175,6 +1253,12 @@ fn audit_reports_live_crawl_counts_and_retry_events_separately() {
         .iter()
         .find(|update| update["crawlEvent"]["event"] == "waiting")
         .unwrap();
+    assert!(updates.iter().any(|update| {
+        let pacing = &update["diagnostics"]["pacing"];
+        pacing["state"] == "slowed"
+            && pacing["reason"] == "rate-limit"
+            && pacing["hostConcurrency"] == 1
+    }));
     assert_eq!(retry["crawlEvent"]["status"], 429);
     assert!(retry.get("status").is_none());
     assert!(updates.iter().any(|update| update["crawl"]["crawled"] == 2));
@@ -1243,26 +1327,32 @@ fn list_audits_measure_only_successful_html_and_keep_excluded_urls_in_the_invent
     assert_eq!(row("/redirect")["status"], 302);
     assert_eq!(row("/redirect")["finalUrl"], site.url("/file"));
     assert_eq!(row("/redirect")["finalStatus"], 200);
-    assert!(row("/redirect")["error"]
-        .as_str()
-        .unwrap()
-        .contains("text/plain"));
+    assert!(
+        row("/redirect")["error"]
+            .as_str()
+            .unwrap()
+            .contains("text/plain")
+    );
     assert_eq!(inventory["links"].as_array().unwrap().len(), 1);
     assert_eq!(inventory["links"][0]["sourceUrl"], site.url("/guide"));
     assert_eq!(inventory["links"][0]["targetUrl"], site.url("/missing"));
-    assert!(!report["categoryResults"][0]["results"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|rule| rule["details"]["pageUrl"] == site.url("/missing")));
+    assert!(
+        !report["categoryResults"][0]["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|rule| rule["details"]["pageUrl"] == site.url("/missing"))
+    );
 
     let error = audit(vec![site.url("/missing"), site.url("/file")]).unwrap_err();
     let error = sonjoo::errors::classify_message(&error.to_string());
     assert_eq!(error["code"], "no-eligible-pages");
-    assert!(error["hint"]
-        .as_str()
-        .unwrap()
-        .contains("reachable HTML page"));
+    assert!(
+        error["hint"]
+            .as_str()
+            .unwrap()
+            .contains("reachable HTML page")
+    );
 }
 
 #[test]
@@ -1340,6 +1430,8 @@ fn deadline_coverage_and_resume_frontier_keep_the_page_budget() {
     let first = crawl(&site, options.clone());
     assert!(!first.pages.is_empty() && first.pages.len() < 10);
     assert_eq!(first.report["stoppedByDeadline"], true);
+    assert_eq!(first.diagnostics["stopReason"], "deadline");
+    assert_eq!(first.diagnostics["maxPages"], 10);
     assert_eq!(
         first.report["notFetched"].as_array().unwrap().len(),
         10 - first.records.len()
@@ -1354,6 +1446,87 @@ fn deadline_coverage_and_resume_frontier_keep_the_page_budget() {
     );
     assert_eq!(resumed.pages.len(), 10);
     assert_eq!(site.count("/"), 1);
+}
+
+#[test]
+fn renderer_panic_stops_a_stalled_sibling_before_joining_workers() {
+    let (started, waiting) = std::sync::mpsc::channel();
+    let waiting = Mutex::new(waiting);
+    let (release, stalled) = std::sync::mpsc::channel();
+    let stalled = Mutex::new(stalled);
+    let site = Server::new(move |request| match request.path.as_str() {
+        "/" => Response::html("<a href='/panic'>panic</a><a href='/stall'>stall</a>"),
+        "/stall" => {
+            started.send(()).unwrap();
+            stalled
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap();
+            Response::html("too late")
+        }
+        _ => Response::html("ready"),
+    });
+    let cancel = Arc::new(AtomicBool::new(false));
+    let render = |url: &str, _: &Fetcher| {
+        if url == site.url("/panic") {
+            waiting
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(3))?;
+            panic!("injected renderer panic");
+        }
+        anyhow::bail!("use static links")
+    };
+    let result = crawler::crawl_with_renderer(
+        &site.url("/"),
+        &CrawlOptions {
+            timeout_ms: 10_000,
+            respect_robots: false,
+            ..crawl_options()
+        },
+        fetcher(&site),
+        cancel.clone(),
+        Some(&render),
+        |_| {},
+    );
+    release.send(()).unwrap();
+    assert!(matches!(result, Err(error) if error.to_string().contains("worker panicked")));
+    assert!(!cancel.load(Ordering::Relaxed));
+}
+
+#[test]
+fn crawl_cancellation_stops_in_flight_io_without_cancelling_the_callers_fetcher() {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let (release, wait) = std::sync::mpsc::channel();
+    let wait = Mutex::new(wait);
+    let site = Server::new({
+        let cancel = cancel.clone();
+        move |_| {
+            cancel.store(true, Ordering::Relaxed);
+            // The crawl must finish before the server delivers any response.
+            wait.lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(3))
+                .unwrap();
+            Response::html("too late")
+        }
+    });
+    let transport = fetcher(&site);
+    let result = crawler::crawl(
+        &site.url("/"),
+        &CrawlOptions {
+            timeout_ms: 10_000,
+            respect_robots: false,
+            ..crawl_options()
+        },
+        transport.clone(),
+        cancel,
+        |_| {},
+    );
+    release.send(()).unwrap();
+    assert!(matches!(result, Err(error) if error.to_string().contains("aborted:")));
+    assert!(!transport.cancelled());
 }
 
 #[test]
@@ -1489,29 +1662,58 @@ fn sitemap_validation_keeps_verified_children_and_does_not_expand_the_default_cr
             let origin = format!("http://{}", r.headers["host"]);
             let ns = "http://www.sitemaps.org/schemas/sitemap/0.9";
             match r.path.as_str() {
-                "/" | "/listed" => Response::html("<title>Healthy fixture</title><p>Useful information</p>"),
-                "/robots.txt" => Response::new(200, format!(
-                    "User-agent: *\nDisallow: /denied.xml\nSitemap: /index.xml # relative\nSitemap: {origin}/index.xml\n"
-                )),
+                "/" | "/listed" => {
+                    Response::html("<title>Healthy fixture</title><p>Useful information</p>")
+                }
+                "/robots.txt" => Response::new(
+                    200,
+                    format!(
+                        "User-agent: *\nDisallow: /denied.xml\nSitemap: /index.xml # relative\nSitemap: {origin}/index.xml\n"
+                    ),
+                ),
                 "/index.xml" => Response::new(301, "").header("Location", "/first-hop.xml"),
-                "/first-hop.xml" => Response::new(302, "").header("Location", "/index-terminal.xml"),
-                "/index-terminal.xml" => Response::new(200, format!(
-                    "<sitemapindex xmlns='{ns}'>{}</sitemapindex>",
-                    ["/index.xml", "/loop.xml", "/via-redirect.xml", "/healthy.xml", "/bad.xml", "/denied.xml", "/offline.xml", "/partial.xml"]
-                        .iter().map(|path| format!("<sitemap><loc>{origin}{path}</loc></sitemap>")).collect::<String>()
-                )),
+                "/first-hop.xml" => {
+                    Response::new(302, "").header("Location", "/index-terminal.xml")
+                }
+                "/index-terminal.xml" => Response::new(
+                    200,
+                    format!(
+                        "<sitemapindex xmlns='{ns}'>{}</sitemapindex>",
+                        [
+                            "/index.xml",
+                            "/loop.xml",
+                            "/via-redirect.xml",
+                            "/healthy.xml",
+                            "/bad.xml",
+                            "/denied.xml",
+                            "/offline.xml",
+                            "/partial.xml"
+                        ]
+                        .iter()
+                        .map(|path| format!("<sitemap><loc>{origin}{path}</loc></sitemap>"))
+                        .collect::<String>()
+                    ),
+                ),
                 "/loop.xml" => Response::new(301, "").header("Location", "/first-hop.xml"),
                 "/via-redirect.xml" => Response::new(302, "").header("Location", "/healthy.xml"),
-                "/healthy.xml" => Response::new(200, format!(
-                    "<urlset xmlns='{ns}'><url><loc>{origin}/listed</loc><lastmod>2025-01-02T03:04+00:00</lastmod></url></urlset>"
-                )),
-                "/bad.xml" => Response::new(200, format!(
-                    "<urlset xmlns='{ns}'><url><loc>{origin}/bogus</loc></url>"
-                )),
+                "/healthy.xml" => Response::new(
+                    200,
+                    format!(
+                        "<urlset xmlns='{ns}'><url><loc>{origin}/listed</loc><lastmod>2025-01-02T03:04+00:00</lastmod></url></urlset>"
+                    ),
+                ),
+                "/bad.xml" => Response::new(
+                    200,
+                    format!("<urlset xmlns='{ns}'><url><loc>{origin}/bogus</loc></url>"),
+                ),
                 "/offline.xml" => Response::new(503, ""),
-                "/partial.xml" => Response::new(206, format!(
-                    "<urlset xmlns='{ns}'><url><loc>{origin}/partial-url</loc></url></urlset>"
-                )).header("Content-Range", "bytes 0-127/256"),
+                "/partial.xml" => Response::new(
+                    206,
+                    format!(
+                        "<urlset xmlns='{ns}'><url><loc>{origin}/partial-url</loc></url></urlset>"
+                    ),
+                )
+                .header("Content-Range", "bytes 0-127/256"),
                 _ => Response::new(404, ""),
             }
         });
@@ -1526,11 +1728,13 @@ fn sitemap_validation_keeps_verified_children_and_does_not_expand_the_default_cr
         let sitemap = result.sitemap;
         assert_eq!(sitemap.urls, [site.url("/listed")]);
         assert!(!sitemap.complete);
-        assert!(sitemap
-            .issues
-            .iter()
-            .any(|issue| issue["kind"] == "invalid-declaration"
-                && issue["recoveredUrl"] == site.url("/index.xml")));
+        assert!(
+            sitemap
+                .issues
+                .iter()
+                .any(|issue| issue["kind"] == "invalid-declaration"
+                    && issue["recoveredUrl"] == site.url("/index.xml"))
+        );
         for (kind, path) in [
             ("circular-index", "/index.xml"),
             ("invalid", "/bad.xml"),
@@ -1547,12 +1751,14 @@ fn sitemap_validation_keeps_verified_children_and_does_not_expand_the_default_cr
                 sitemap.gaps
             );
         }
-        assert!(sitemap
-            .gaps
-            .iter()
-            .any(|gap| gap["kind"] == "circular-index"
-                && gap["url"] == site.url("/loop.xml")
-                && gap["redirectTarget"] == site.url("/index-terminal.xml")));
+        assert!(
+            sitemap
+                .gaps
+                .iter()
+                .any(|gap| gap["kind"] == "circular-index"
+                    && gap["url"] == site.url("/loop.xml")
+                    && gap["redirectTarget"] == site.url("/index-terminal.xml"))
+        );
         assert_eq!(site.count("/index.xml"), 1);
         assert_eq!(site.count("/first-hop.xml"), 1);
         assert_eq!(site.count("/index-terminal.xml"), 1);
@@ -1570,14 +1776,15 @@ fn sitemap_validation_keeps_verified_children_and_does_not_expand_the_default_cr
 
 #[test]
 fn fallback_sitemap_does_not_validate_a_missing_relative_declaration() {
-    let site = Server::new(|r| {
-        match r.path.as_str() {
-        "/sitemap.xml" => Response::new(200, format!(
-            "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://{}/</loc></url></urlset>",
-            r.headers["host"]
-        )),
+    let site = Server::new(|r| match r.path.as_str() {
+        "/sitemap.xml" => Response::new(
+            200,
+            format!(
+                "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://{}/</loc></url></urlset>",
+                r.headers["host"]
+            ),
+        ),
         _ => Response::new(404, ""),
-    }
     });
     let result = sitemap::fetch_sitemap(
         &fetcher(&site),
@@ -1595,14 +1802,15 @@ fn fallback_sitemap_does_not_validate_a_missing_relative_declaration() {
 
 #[test]
 fn unresolvable_sitemap_declaration_keeps_conventional_inventory_incomplete() {
-    let site = Server::new(|r| {
-        match r.path.as_str() {
-        "/sitemap.xml" => Response::new(200, format!(
-            "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://{}/</loc></url></urlset>",
-            r.headers["host"]
-        )),
+    let site = Server::new(|r| match r.path.as_str() {
+        "/sitemap.xml" => Response::new(
+            200,
+            format!(
+                "<urlset xmlns='http://www.sitemaps.org/schemas/sitemap/0.9'><url><loc>http://{}/</loc></url></urlset>",
+                r.headers["host"]
+            ),
+        ),
         _ => Response::new(404, ""),
-    }
     });
     let result = sitemap::fetch_sitemap(
         &fetcher(&site),
@@ -1716,11 +1924,13 @@ fn forbidden_fetch_ports_match_executed_reference_before_dns_policy() {
         );
     }
     let site = Server::new(|_| Response::new(302, "").header("Location", "http://127.0.0.1:25/"));
-    assert!(fetcher(&site)
-        .fetch_status(&site.url("/redirect"))
-        .unwrap_err()
-        .to_string()
-        .contains("bad port"));
+    assert!(
+        fetcher(&site)
+            .fetch_status(&site.url("/redirect"))
+            .unwrap_err()
+            .to_string()
+            .contains("bad port")
+    );
     assert_eq!(site.count("/redirect"), 2);
 }
 #[test]
@@ -1793,9 +2003,11 @@ fn crawl_snapshot_removes_cookie_secrets_and_resume_keeps_attribute_evidence() {
     let first = crawl(&site, options.clone());
     let expected = first.pages[0].cookies.clone();
     assert!(!first.snapshot.to_string().contains("do-not-persist-this"));
-    assert!(first.snapshot["pages"][0]["headers"]
-        .get("set-cookie")
-        .is_none());
+    assert!(
+        first.snapshot["pages"][0]["headers"]
+            .get("set-cookie")
+            .is_none()
+    );
     assert_eq!(
         first.snapshot["pages"][0]["cookies"],
         serde_json::json!(expected)
@@ -1810,6 +2022,35 @@ fn crawl_snapshot_removes_cookie_secrets_and_resume_keeps_attribute_evidence() {
     assert_eq!(resumed.pages[0].cookies, expected);
     assert_eq!(site.count("/"), 1);
 }
+#[test]
+fn identity_body_keeps_exact_limits_and_prefix_across_chunks() {
+    let payload = "0123456789".repeat(4096);
+    let body = payload.clone();
+    let site = Server::new(move |_| {
+        Response::new(200, body.clone()).header("Content-Encoding", "Identity")
+    });
+    let f = fetcher(&site);
+    let read = |limit, prefix| {
+        f.request(
+            &site.url("/body"),
+            RequestOptions {
+                max_bytes: limit,
+                prefix_bytes: prefix,
+                memoize: false,
+                ..Default::default()
+            },
+        )
+    };
+    let full = read(payload.len(), None).unwrap();
+    assert_eq!(full.bytes, payload.as_bytes());
+    assert_eq!(full.html, payload);
+    let prefix = read(payload.len(), Some(16_385)).unwrap();
+    assert_eq!(prefix.html, payload[..16_385]);
+    assert_eq!(prefix.content_length(), Some(payload.len() as u64));
+    let error = read(payload.len() - 1, None).unwrap_err();
+    assert!(error.to_string().contains("40959 byte safety limit"));
+}
+
 #[test]
 fn compressed_prefix_reads_decoded_bytes_and_range_total_evidence() {
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -1860,6 +2101,8 @@ fn stalled_connection(body_started: bool, cancel_request: bool) {
     });
     let cancel = Arc::new(AtomicBool::new(false));
     let f = Fetcher::new(&Url::parse(&url).unwrap(), 300000).with_cancel(cancel.clone());
+    // A canceled request must release its socket even if the driver stays alive.
+    let retained = f.clone();
     let worker = std::thread::spawn(move || {
         f.request(
             &url,
@@ -1883,6 +2126,7 @@ fn stalled_connection(body_started: bool, cancel_request: bool) {
     );
     assert!(start.elapsed() < Duration::from_millis(500));
     server.join().unwrap();
+    drop(retained);
 }
 #[test]
 fn active_header_and_body_cancellation_closes_socket_without_waiting_for_timeout() {
@@ -1955,10 +2199,12 @@ fn sitemap_url_limit_preserves_duplicates_and_reports_unread_roots() {
             .count(),
         1
     );
-    assert!(result
-        .gaps
-        .iter()
-        .any(|g| g["kind"] == "unread" && g["url"] == site.url("/unread.xml")));
+    assert!(
+        result
+            .gaps
+            .iter()
+            .any(|g| g["kind"] == "unread" && g["url"] == site.url("/unread.xml"))
+    );
     assert_eq!(site.count("/unread.xml"), 0);
     assert!(!result.complete);
 }
@@ -2069,7 +2315,7 @@ fn private_entry_preflight_stops_after_five_reference_hops() {
 fn selected_rules_do_not_issue_disabled_network_probes() {
     use sonjoo::{
         config,
-        engine::{audit_configured, AuditOptions},
+        engine::{AuditOptions, audit_configured},
     };
     for rule in [
         "core-title-present",
@@ -2078,8 +2324,13 @@ fn selected_rules_do_not_issue_disabled_network_probes() {
         "social-og-title",
         "geo-content-structure",
     ] {
-        let server = Server::new(|request| {
-            match request.path.as_str(){"/"=>Response::html("<html><head><title>Real useful page</title><link rel='canonical' href='/canonical-target'><link rel='amphtml' href='/amp-target'><meta property='og:title' content='Useful page'><meta property='og:image' content='/og-image'></head><body><h1>Useful page</h1><p>Useful informative content for visitors and search engines.</p><a href='/document.pdf'>PDF</a><a href='https://external.invalid.example/'>External reference</a></body></html>"),"/robots.txt"=>Response::new(200,"User-agent: *\nAllow: /\n"),"/sitemap.xml"=>Response::new(404,"Not found"),_=>Response::new(500,"Unexpected disabled probe")}
+        let server = Server::new(|request| match request.path.as_str() {
+            "/" => Response::html(
+                "<html><head><title>Real useful page</title><link rel='canonical' href='/canonical-target'><link rel='amphtml' href='/amp-target'><meta property='og:title' content='Useful page'><meta property='og:image' content='/og-image'></head><body><h1>Useful page</h1><p>Useful informative content for visitors and search engines.</p><a href='/document.pdf'>PDF</a><a href='https://external.invalid.example/'>External reference</a></body></html>",
+            ),
+            "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /\n"),
+            "/sitemap.xml" => Response::new(404, "Not found"),
+            _ => Response::new(500, "Unexpected disabled probe"),
         });
         let options = AuditOptions {
             url: server.url("/"),
@@ -2129,10 +2380,14 @@ fn selected_rules_do_not_issue_disabled_network_probes() {
 fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_requests() {
     use sonjoo::{
         config,
-        engine::{audit_configured, AuditOptions},
+        engine::{AuditOptions, audit_configured},
     };
-    let server = Server::new(|request| {
-        match request.path.as_str(){"/"=>Response::html("<html><head><title>Useful page</title></head><body><h1>Shop</h1><span class='sku'>A1</span></body></html>"),"/robots.txt"=>Response::new(200,"User-agent: *\nAllow: /\n"),_=>Response::new(404,"Not found")}
+    let server = Server::new(|request| match request.path.as_str() {
+        "/" => Response::html(
+            "<html><head><title>Useful page</title></head><body><h1>Shop</h1><span class='sku'>A1</span></body></html>",
+        ),
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /\n"),
+        _ => Response::new(404, "Not found"),
     });
     let options = AuditOptions {
         url: server.url("/"),
@@ -2193,14 +2448,19 @@ fn configured_custom_checks_preserve_score_and_filtered_gates_fail_before_reques
 fn fractional_timeout_keeps_robots_protection_and_capacity_rounding() {
     use sonjoo::{
         config,
-        engine::{audit_configured, AuditOptions},
+        engine::{AuditOptions, audit_configured},
     };
-    let server = Server::new(|request| {
-        match request.path.as_str(){"/"=>Response::html("<title>Root</title><a href='/blocked'>Blocked</a><a href='/allowed'>Allowed</a><a href='/third'>Third</a>"),"/robots.txt"=>Response::new(200,"User-agent: *\nDisallow: /blocked\n"),"/sitemap.xml"=>Response::new(404,"Not found"),_=>Response::html("<title>Allowed child</title>")}
+    let server = Server::new(|request| match request.path.as_str() {
+        "/" => Response::html(
+            "<title>Root</title><a href='/blocked'>Blocked</a><a href='/allowed'>Allowed</a><a href='/third'>Third</a>",
+        ),
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked\n"),
+        "/sitemap.xml" => Response::new(404, "Not found"),
+        _ => Response::html("<title>Allowed child</title>"),
     });
     let config = config::merge_configs(
         &config::default_config(),
-        &serde_json::json!({"crawler":{"max_pages":1.5,"concurrency":1.5,"per_host_concurrency":1.5,"timeout_ms":1000.5,"delay_ms":0,"per_host_delay_ms":0},"rules":{"enable":["core-title-present"]}}),
+        &serde_json::json!({"crawler":{"max_pages":2,"concurrency":1.5,"per_host_concurrency":1.5,"timeout_ms":1000.5,"delay_ms":0,"per_host_delay_ms":0},"rules":{"enable":["core-title-present"]}}),
     );
     let options = AuditOptions {
         url: server.url("/"),
@@ -2662,4 +2922,369 @@ fn list_policy_eviction_keeps_origin_decisions_and_spooled_evidence() {
     let third = captured.page_at(2).unwrap();
     assert!(third.robots_txt.is_none());
     assert_eq!(third.url.as_str(), missing.url("/"));
+}
+
+#[test]
+fn machine_references_share_the_status_budget_and_retain_sources() {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let site = Server::new(|r| match r.path.as_str() {
+        "/" => Response::html(
+            r#"<script type="application/ld+json">{"@type":"Organization","sameAs":["/first#profile","/gone","javascript:bad"]}</script>"#,
+        ),
+        "/llms.txt" => Response::new(200, "# Docs\n- [Guide](/first)\n- [FAQ](/missing)\n")
+            .header("Content-Type", "text/plain"),
+        "/first" => Response::new(301, "").header("Location", "/middle"),
+        "/middle" => Response::new(302, "").header("Location", "/end"),
+        "/end" => Response::html("Ready"),
+        "/gone" => Response::new(410, ""),
+        _ => Response::new(404, ""),
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"external_links":{"enabled":true,"cache_ttl_days":0},"rules":{"enable":["geo-llms-txt","schema-entity-id"]}}),
+    );
+    let opts = AuditOptions {
+        url: site.url("/"),
+        save: false,
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let result = engine::audit_configured(&opts, &config, Arc::default(), |_| {}).unwrap();
+    let row = |id: &str| {
+        result["categoryResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|cat| cat["results"].as_array().unwrap())
+            .find(|r| r["ruleId"] == id)
+            .unwrap()
+    };
+    let md = &row("geo-llms-txt")["details"]["declaredLinks"];
+    assert_eq!(md[0]["source"], site.url("/llms.txt"), "{md}");
+    assert_eq!(md[0]["position"], 2);
+    assert_eq!(md[0]["response"]["redirectChain"][1]["location"], "/end");
+    assert_eq!(md[1]["response"]["status"], 404);
+    let links = &row("schema-entity-id")["details"]["sameAs"];
+    assert_eq!(links[0]["property"], "sameAs");
+    assert_eq!(links[0]["response"]["finalUrl"], site.url("/end"));
+    assert_eq!(links[1]["response"]["status"], 410);
+    assert_eq!(links[2]["state"], "invalid-url");
+    assert_eq!(site.count("/first"), 1);
+    let mut disabled = config.clone();
+    disabled["external_links"]["enabled"] = false.into();
+    engine::audit_configured(&opts, &disabled, Arc::default(), |_| {}).unwrap();
+    assert_eq!(site.count("/first"), 1);
+}
+
+#[test]
+fn high_page_budget_is_exact_and_variants_need_corroboration() {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let site = Server::new(|r| match r.path.as_str() {
+        "/" => Response::html(
+            "<a href='/a'>A</a><a href='/a/'>A</a><a href='/b'>B</a><a href='/b/'>B</a><a href='/block'>blocked</a>",
+        ),
+        "/a" | "/a/" => Response::html("<link rel='canonical' href='/a'><main>Identical</main>"),
+        "/b" | "/b/" => Response::html(format!("<main>Different resource {}</main>", r.path)),
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /block"),
+        _ => Response::new(404, ""),
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"max_pages":5000000,"delay_ms":0,"per_host_delay_ms":0},"rules":{"enable":["technical-trailing-slash"]}}),
+    );
+    let mut opts = AuditOptions {
+        crawl: true,
+        measure_cwv: false,
+        save: false,
+        discover_sitemaps: Some(false),
+        ..AuditOptions::from_config(site.url("/"), &config).unwrap()
+    };
+    let mut events = vec![];
+    let result =
+        engine::audit_configured(&opts, &config, Arc::default(), |v| events.push(v)).unwrap();
+    assert_eq!(result["run"]["maxPages"], 5_000_000);
+    assert_eq!(result["crawledPages"], 5);
+    assert!(
+        events
+            .iter()
+            .any(|e| e["diagnostics"]["samples"]["robots"]["observed"] == "disallowed")
+    );
+    for (path, expected) in [("/a", true), ("/b", false)] {
+        let row = result["categoryResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|cat| cat["results"].as_array().unwrap())
+            .find(|row| row["details"]["pageUrl"] == site.url(path))
+            .unwrap();
+        assert_eq!(
+            row["details"]["variant"]["potentialDuplicate"], expected,
+            "{row}"
+        );
+    }
+    opts.max_pages = 1;
+    let capped = engine::audit_configured(&opts, &config, Arc::default(), |_| {}).unwrap();
+    assert_eq!(
+        capped["extras"]["crawl"]["diagnostics"]["stopReason"],
+        "page-limit"
+    );
+}
+
+#[test]
+fn explicit_sitemap_limits_collection_and_keeps_unmeasured_members_unknown() {
+    use sonjoo::{config, engine};
+    let site = Server::new(|r| {
+        let origin = format!("http://{}", r.headers["host"]);
+        match r.path.as_str() {
+            "/robots.txt" => Response::new(
+                200,
+                format!("User-agent: *\nDisallow: /blocked\nSitemap: {origin}/automatic.xml"),
+            ),
+            "/requested.xml" => Response::new(
+                200,
+                format!(
+                    "<sitemapindex><sitemap><loc>{origin}/pages.xml</loc></sitemap></sitemapindex>"
+                ),
+            ),
+            "/pages.xml" => {
+                let entries = [
+                    "/ok",
+                    "/missing",
+                    "/redirect",
+                    "/blocked",
+                    "/hidden",
+                    "/ok",
+                    "/asset.pdf",
+                ]
+                .map(|p| format!("<url><loc>{origin}{p}</loc></url>"))
+                .concat();
+                Response::new(200, format!("<urlset>{entries}</urlset>"))
+            }
+            "/redirect" => Response::new(301, "").header("Location", "/ok"),
+            "/missing" => Response::new(410, "gone"),
+            "/hidden" => Response::html("<meta name='robots' content='noindex'>"),
+            "/photo.png" => Response::new(200, "image").header("Content-Type", "image/png"),
+            _ => Response::html(
+                "<title>Page</title><a href='/off-list'>Skip</a><img src='/photo.png'>",
+            )
+            .header("Last-Modified", "Wed, 21 Oct 2015 07:28:00 GMT"),
+        }
+    });
+    // Exclude independent link probes so any off-list request signals crawl expansion.
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"delay_ms":0,"per_host_delay_ms":0},
+            "rules":{"enable":["core-title-present","images-broken","links-orphan-pages"]}}),
+    );
+    let audit = |max_pages| {
+        engine::audit_configured(
+            &engine::AuditOptions {
+                crawl: true,
+                sitemap_only: true,
+                url: site.url("/requested.xml"),
+                categories: vec!["core".into(), "images".into(), "links".into()],
+                max_pages,
+                measure_cwv: false,
+                ..Default::default()
+            },
+            &config,
+            Arc::default(),
+            |_| {},
+        )
+        .unwrap()
+    };
+    let report = audit(10);
+    assert!(
+        !report["coverage"]["pages"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!(site.url("/off-list")))
+    );
+    let orphan = report["categoryResults"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|group| group["results"].as_array().unwrap())
+        .find(|r| r["ruleId"] == "links-orphan-pages")
+        .unwrap();
+    assert_eq!(orphan["status"], "not-measured");
+    let summary = &report["extras"]["crawl"]["sitemapAudit"];
+    for state in [
+        "missing",
+        "redirected",
+        "nonIndexable",
+        "unknown",
+        "indexable",
+    ] {
+        assert_eq!(summary[state], 1, "{summary}");
+    }
+    assert_eq!(
+        report["coverage"]["discovery"]["sitemap"]["outOfScopeEntries"],
+        1
+    );
+    let index = &report["extras"]["crawlIndex"];
+    assert_eq!(index["scope"]["mode"], "sitemap");
+    let rows = index["rows"].as_array().unwrap();
+    assert!(rows.iter().all(|r| r["orphanCandidate"] != true));
+    let verified = rows
+        .iter()
+        .filter(|r| r["sitemapEvidence"].is_object())
+        .collect::<Vec<_>>();
+    assert_eq!(verified.len(), 1);
+    let evidence = &verified[0]["sitemapEvidence"];
+    assert_eq!(evidence["lastmod"], "2015-10-21T07:28:00Z");
+    assert_eq!(evidence["images"][0], site.url("/photo.png"));
+    let capped = audit(1);
+    assert_eq!(capped["coverage"]["discovery"]["unmeasured"], 3);
+    assert_eq!(capped["extras"]["crawl"]["sitemapAudit"]["unknown"], 4);
+    for path in [
+        "/off-list",
+        "/automatic.xml",
+        "/sitemap.xml",
+        "/blocked",
+        "/asset.pdf",
+    ] {
+        assert_eq!(site.count(path), 0, "{path}");
+    }
+}
+
+fn appearance(html: &str) -> serde_json::Value {
+    let markup = html.to_owned();
+    let site = Server::new(move |r| {
+        if r.path == "/" {
+            Response::html(markup.as_str())
+        } else {
+            Response::new(404, "")
+        }
+    });
+    let config = sonjoo::config::merge_configs(
+        &sonjoo::config::default_config(),
+        &serde_json::json!({"rules":{"enable":["schema-present"]}}),
+    );
+    let report = sonjoo::engine::audit_configured(
+        &sonjoo::engine::AuditOptions {
+            url: site.url("/"),
+            measure_cwv: false,
+            categories: vec!["schema".into()],
+            ..Default::default()
+        },
+        &config,
+        Arc::default(),
+        |_| {},
+    )
+    .unwrap();
+    report["categoryResults"][0]["results"][0].clone()
+}
+
+#[test]
+fn appearance_separates_json_syntax_terms_and_feature_requirements() {
+    let report = appearance(
+        r#"<script type="application/ld+json">{</script>
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+          {"@type":"Article","headlin":"Typo"},
+          {"@type":"Product","name":"Pen","offers":{"@type":"Offer","price":"0"}},
+          {"@type":"Product","name":"Book","offers":{}},
+          {"@type":"VideoObject","name":"Title","thumbnailUrl":"broken","uploadDate":"never"},
+          {"@type":"UnknownEntity"},
+          {"@context":"https://other.invalid","@type":"Article"}
+        ]}</script>"#,
+    );
+    assert_eq!(report["status"], "pass");
+    let d = &report["details"]["structuredData"];
+    assert_eq!(d["schemaOrg"], "30.1");
+    assert_eq!(d["syntax"]["jsonParsed"], 1);
+    assert_eq!(d["syntax"]["jsonErrors"], 1);
+    assert_eq!(d["searchAppearance"], "not-observed");
+    let rows = d["entities"].as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[0]["knownType"], true);
+    assert_eq!(rows[0]["unknownProperties"], serde_json::json!(["headlin"]));
+    assert_eq!(rows[0]["search"]["requiredIssues"], serde_json::json!([]));
+    assert_eq!(rows[0]["search"]["missingRecommended"][0], "headline");
+    assert_eq!(
+        rows[1]["search"]["eligibility"],
+        "meets-checked-requirements"
+    );
+    assert_eq!(rows[3]["search"]["eligibility"], "missing-or-invalid");
+    assert_eq!(
+        rows[4]["search"]["requiredIssues"],
+        serde_json::json!(["thumbnailUrl", "uploadDate"])
+    );
+    assert_eq!(rows[5]["knownType"], false);
+    assert_eq!(rows[5]["search"]["eligibility"], "unsupported");
+    assert!(!d["unsupported"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn appearance_respects_nested_markup_and_breadcrumb_last_item() {
+    let report = appearance(
+        r#"<div itemscope itemtype="https://schema.org/Product">
+        <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+          <span itemprop="name">Nested name</span><meta itemprop="price" content="4">
+        </div></div>
+        <div vocab="https://schema.org/" typeof="BreadcrumbList">
+          <span property="itemListElement" typeof="ListItem"><a property="item" href="https://example.com/"><b property="name">Home</b></a><meta property="position" content="1"></span>
+          <span property="itemListElement" typeof="ListItem"><span property="name">Here</span><meta property="position" content="2"></span>
+        </div>"#,
+    );
+    assert_eq!(report["status"], "warn");
+    let rows = &report["details"]["structuredData"]["entities"];
+    assert_eq!(rows[0]["format"], "Microdata");
+    assert_eq!(
+        rows[0]["search"]["requiredIssues"],
+        serde_json::json!(["name"])
+    );
+    assert_eq!(rows[2]["format"], "RDFa");
+    assert_eq!(
+        rows[2]["search"]["eligibility"],
+        "meets-checked-requirements"
+    );
+}
+
+#[test]
+fn product_alternatives_must_be_supported_and_cannot_borrow_a_foreign_offer() {
+    for (field, valid) in [
+        (
+            serde_json::json!({"offers":{"@type":"Offer","@context":"https://other.invalid","price":23}}),
+            false,
+        ),
+        (
+            serde_json::json!({"offers":{"@type":"AggregateOffer","lowPrice":42}}),
+            false,
+        ),
+        (
+            serde_json::json!({"offers":{"@type":"AggregateOffer","lowPrice":42,"priceCurrency":"USD"}}),
+            true,
+        ),
+        (
+            serde_json::json!({"aggregateRating":{"@type":"AggregateRating","ratingValue":4.3,"reviewCount":8}}),
+            true,
+        ),
+        (
+            serde_json::json!({"review":{"@type":"Review","author":{"name":"Sam"},"reviewRating":{"ratingValue":5}}}),
+            true,
+        ),
+    ] {
+        let mut product =
+            serde_json::json!({"@context":"https://schema.org","@type":"Product","name":"Pen"});
+        product
+            .as_object_mut()
+            .unwrap()
+            .extend(field.as_object().unwrap().clone());
+        let report = appearance(&format!(
+            "<script type='application/ld+json'>{product}</script>"
+        ));
+        let search = &report["details"]["structuredData"]["entities"][0]["search"];
+        assert_eq!(
+            search["eligibility"] == "meets-checked-requirements",
+            valid,
+            "{product}"
+        );
+    }
 }

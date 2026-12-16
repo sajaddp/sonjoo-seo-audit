@@ -9,34 +9,33 @@ use crate::{
 };
 use anyhow::Result;
 use axum::{
-    body::{to_bytes, Body},
+    Json, Router,
+    body::{Body, to_bytes},
     extract::{FromRequest, Request, State},
-    http::{header, HeaderMap, HeaderValue, StatusCode},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{
-        sse::{Event, Sse},
         IntoResponse, Response,
+        sse::{Event, Sse},
     },
     routing::any,
-    Json, Router,
 };
 use base64::Engine as _;
-use futures_util::StreamExt;
-use reports::professional::{self, pdf::Branding, ExportInventory, ExportReport};
+use futures_util::{Stream, StreamExt};
+use reports::professional::{self, ExportInventory, ExportReport, pdf::Branding};
 use reports::url_detail::{self, Findings, Inventory, Section};
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     convert::Infallible,
     fs::File,
     io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     sync::{
-        atomic::{AtomicBool, Ordering},
         Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
 };
-use tokio::sync::{mpsc, watch, Semaphore};
-use tokio_stream::{wrappers::ReceiverStream, Stream};
+use tokio::sync::{Semaphore, mpsc, watch};
 use tokio_util::io::ReaderStream;
 struct StreamLease {
     count: Arc<std::sync::atomic::AtomicUsize>,
@@ -50,7 +49,7 @@ impl StreamLease {
     }
 }
 struct EventStream {
-    receiver: ReceiverStream<Result<Event, Infallible>>,
+    receiver: mpsc::Receiver<Result<Event, Infallible>>,
     producer: tokio::task::JoinHandle<()>,
     lease: Arc<StreamLease>,
 }
@@ -60,7 +59,7 @@ impl Stream for EventStream {
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Self::Item>> {
-        std::pin::Pin::new(&mut self.receiver).poll_next(cx)
+        self.receiver.poll_recv(cx)
     }
 }
 impl Drop for EventStream {
@@ -78,22 +77,46 @@ fn event_stream(app: &App, heartbeat: Duration) -> EventStream {
         released: AtomicBool::new(false),
     });
     let producer_lease = lease.clone();
-    let initial = states.borrow_and_update().clone();
-    let _ = sender.try_send(Ok(Event::default()
+    let snapshot = Event::default()
         .event("snapshot")
-        .json_data(initial)
-        .unwrap()));
+        .json_data(&*states.borrow_and_update())
+        .unwrap();
+    let _ = sender.try_send(Ok(snapshot));
     let producer = tokio::spawn(async move {
         let mut interval =
             tokio::time::interval_at(tokio::time::Instant::now() + heartbeat, heartbeat);
         let mut missed = 0;
         loop {
-            tokio::select! {_=sender.closed()=>break,_=shutdown.changed()=>break,changed=states.changed()=>{if changed.is_err(){break}let state=states.borrow_and_update().clone();if sender.is_closed(){break}let _=sender.try_send(Ok(Event::default().event("state").json_data(state).unwrap()));},_=interval.tick()=>match sender.try_send(Ok(Event::default().event("heartbeat").data("{}"))){Ok(())=>missed=0,Err(mpsc::error::TrySendError::Closed(_))=>break,Err(mpsc::error::TrySendError::Full(_))=>{missed+=1;if missed>=3{break}}}}
+            tokio::select! {
+                _ = sender.closed() => break,
+                _ = shutdown.changed() => break,
+                changed = states.changed() => {
+                    if changed.is_err() || sender.is_closed() {
+                        break;
+                    }
+                    let event = Event::default().event("state")
+                        .json_data(&*states.borrow_and_update()).unwrap();
+                    let _ = sender.try_send(Ok(event));
+                }
+                _ = interval.tick() => {
+                    let heartbeat = Event::default().event("heartbeat").data("{}");
+                    match sender.try_send(Ok(heartbeat)) {
+                        Ok(()) => missed = 0,
+                        Err(mpsc::error::TrySendError::Closed(_)) => break,
+                        Err(mpsc::error::TrySendError::Full(_)) => {
+                            missed += 1;
+                            if missed >= 3 {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
         }
         producer_lease.release();
     });
     EventStream {
-        receiver: ReceiverStream::new(receiver),
+        receiver,
         producer,
         lease,
     }
@@ -234,7 +257,7 @@ impl RetainedReport {
             }
             #[cfg(test)]
             Self::InMemory(report) => {
-                return reports::write_html_report(&mut (**report).clone(), writer)
+                return reports::write_html_report(&mut (**report).clone(), writer);
             }
         };
         if !done {
@@ -662,11 +685,12 @@ fn bounded(
     }
     Ok(number as usize)
 }
-const RUN_OPTIONS: [&str; 18] = [
+const RUN_OPTIONS: [&str; 19] = [
     "urlList",
     "listFormat",
     "question",
     "crawl",
+    "sitemapOnly",
     "discoverSitemaps",
     "maxPages",
     "maxDepth",
@@ -697,6 +721,13 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
         .ok_or_else(|| Box::new(option_error("The request body must be a JSON object.")))?;
     let nested = object.get("options").and_then(Value::as_object);
     let raw = nested.unwrap_or(object);
+    if raw.get("sitemapOnly") == Some(&Value::Bool(true))
+        && raw.get("maxDepth").is_some_and(|v| !v.is_null())
+    {
+        return Err(Box::new(option_error(
+            "A sitemap-only audit does not use a linked crawl depth.",
+        )));
+    }
     let list = if let Some(input) = raw.get("urlList") {
         let input = input
             .as_str()
@@ -710,7 +741,7 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
                     "listFormat",
                     json!(["text", "csv"]),
                     format,
-                ))
+                ));
             }
         };
         let (valid, invalid) =
@@ -763,6 +794,7 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
     }
     for k in [
         "crawl",
+        "sitemapOnly",
         "discoverSitemaps",
         "measureCwv",
         "mobile",
@@ -772,15 +804,24 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
         "refresh",
         "ignoreCrawlDelay",
     ] {
-        if let Some(v) = raw.get(k) {
-            if !v.is_boolean() {
-                return Err(invalid_run_option(k, json!("true or false"), v));
-            }
+        if let Some(v) = raw.get(k)
+            && !v.is_boolean()
+        {
+            return Err(invalid_run_option(k, json!("true or false"), v));
         }
     }
     let mut merged = Value::Object(raw.clone());
+    if let Some(value) = raw.get("maxPages") {
+        merged["maxPages"] =
+            json!(
+                crate::config::page_budget(value).map_err(|_| invalid_run_option(
+                    "maxPages",
+                    json!("a positive integer that fits in a page count"),
+                    value
+                ))?
+            );
+    }
     for (k, min, max) in [
-        ("maxPages", 1, 1000),
         ("maxDepth", 0, crate::crawler::MAX_CRAWL_DEPTH),
         ("concurrency", 1, 20),
         ("timeout", 1000, 120000),
@@ -802,14 +843,14 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
             merged[k] = json!(v.as_f64().unwrap() as u64);
         }
     }
-    if let Some(v) = raw.get("categories") {
-        if !v.as_array().is_some_and(|a| a.iter().all(Value::is_string)) {
-            return Err(invalid_run_option(
-                "categories",
-                json!("an array of category ids"),
-                v,
-            ));
-        }
+    if let Some(v) = raw.get("categories")
+        && !v.as_array().is_some_and(|a| a.iter().all(Value::is_string))
+    {
+        return Err(invalid_run_option(
+            "categories",
+            json!("an array of category ids"),
+            v,
+        ));
     }
     merged.as_object_mut().unwrap().remove("urlList");
     merged.as_object_mut().unwrap().remove("listFormat");
@@ -914,7 +955,7 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
                 "useSiteProfile",
                 json!("true or false"),
                 value,
-            ))
+            ));
         }
     };
     let profile_id = object
@@ -1030,6 +1071,13 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
     }
 
     let merge_options = |mut settings: serde_json::Map<String, Value>| {
+        if overrides.contains_key("crawl") || overrides.contains_key("urlList") {
+            settings.remove("sitemapOnly");
+        }
+        if overrides.get("sitemapOnly") == Some(&Value::Bool(true)) {
+            settings.remove("discoverSitemaps");
+            settings.remove("maxDepth");
+        }
         if overrides.contains_key("crawl") && !overrides.contains_key("urlList") {
             settings.remove("urlList");
         }
@@ -1225,12 +1273,10 @@ async fn html_download(app: &App, id: &str, source: RetainedReport, retained: bo
     };
     let store = app.store.clone();
     match tokio::task::spawn_blocking(move || {
-        if !retained {
-            if let RetainedReport::Saved(id) = &source {
-                store
-                    .check_report_history(id)
-                    .map_err(|_| rusqlite::Error::QueryReturnedNoRows)?;
-            }
+        if !retained && let RetainedReport::Saved(id) = &source {
+            store
+                .check_report_history(id)
+                .map_err(|_| rusqlite::Error::QueryReturnedNoRows)?;
         }
         let mut file = tempfile::tempfile()?;
         {
@@ -1288,6 +1334,14 @@ async fn html_download(app: &App, id: &str, source: RetainedReport, retained: bo
     }
 }
 
+fn missing_export_source(error: &anyhow::Error) -> bool {
+    error.to_string() == "not-found"
+        || matches!(
+            error.downcast_ref::<rusqlite::Error>(),
+            Some(rusqlite::Error::QueryReturnedNoRows)
+        )
+}
+
 async fn text_download(
     app: &App,
     id: &str,
@@ -1322,23 +1376,15 @@ async fn text_download(
             if markdown { "md" } else { "txt" },
             id,
         ),
-        Ok(Err(e))
-            if e.to_string() == "not-found"
-                || matches!(
-                    e.downcast_ref::<rusqlite::Error>(),
-                    Some(rusqlite::Error::QueryReturnedNoRows)
-                ) =>
-        {
-            fail(
-                StatusCode::NOT_FOUND,
-                "not-found",
-                if retained {
-                    format!("The result of run {id} was not found.")
-                } else {
-                    format!("Audit {id} was not found.")
-                },
-            )
-        }
+        Ok(Err(error)) if missing_export_source(&error) => fail(
+            StatusCode::NOT_FOUND,
+            "not-found",
+            if retained {
+                format!("The result of run {id} was not found.")
+            } else {
+                format!("Audit {id} was not found.")
+            },
+        ),
         Ok(Err(error)) => option_error(error),
         Err(_) => option_error("The report export could not be prepared."),
     }
@@ -1375,18 +1421,11 @@ async fn gzip_download(
                 id,
             )
         }
-        Ok(Err(error))
-            if matches!(
-                error.downcast_ref::<rusqlite::Error>(),
-                Some(rusqlite::Error::QueryReturnedNoRows)
-            ) =>
-        {
-            fail(
-                StatusCode::NOT_FOUND,
-                "not-found",
-                format!("Audit {id} was not found."),
-            )
-        }
+        Ok(Err(error)) if missing_export_source(&error) => fail(
+            StatusCode::NOT_FOUND,
+            "not-found",
+            format!("Audit {id} was not found."),
+        ),
         _ => fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "export-error",
@@ -1401,7 +1440,9 @@ fn invalid_export(format: &str) -> Response {
         "invalid-option",
         format!("\"{format}\" is not an export format."),
         None,
-        Some(json!({"option":"format","allowed":["html","markdown","json","llm","xlsx","pdf"]})),
+        Some(
+            json!({"option":"format","allowed":["html","markdown","json","json.gz","llm","xlsx","pdf"]}),
+        ),
     )
 }
 
@@ -1541,7 +1582,11 @@ async fn professional_download(
         Branding::default()
     };
     if format == ProfessionalFormat::Pdf && !crate::browser::available() {
-        return fail(StatusCode::SERVICE_UNAVAILABLE, "browser-unavailable", "PDF export requires a supported local Chromium browser. Install it or choose Excel XLSX.");
+        return fail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "browser-unavailable",
+            "PDF export requires a supported local Chromium browser. Install it or choose Excel XLSX.",
+        );
     }
     let Ok(permit) = app.export_slots.clone().try_acquire_owned() else {
         return fail(
@@ -1675,7 +1720,7 @@ async fn professional_download(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "export-error",
                 "The export stopped before a file could be generated.",
-            )
+            );
         }
     };
     let stream =
@@ -1853,7 +1898,7 @@ fn crawl_url_detail_request(
         Some(_) => {
             return Err(Box::new(option_error(
                 "Choose findings, inlinks or outlinks.",
-            )))
+            )));
         }
     };
     Ok(url_detail::Request {
@@ -1925,11 +1970,11 @@ async fn crawl_architecture(
                 .lock()
                 .map_err(|_| anyhow::anyhow!("Architecture cache unavailable"))?;
             if let Some(view) = cached.as_ref().filter(|view| view.key == key) {
-                if let ArchitectureKey::Saved(id) = &key {
-                    if !app.store.has_native_audit(id)? {
-                        *cached = None;
-                        return Ok(None);
-                    }
+                if let ArchitectureKey::Saved(id) = &key
+                    && !app.store.has_native_audit(id)?
+                {
+                    *cached = None;
+                    return Ok(None);
                 }
                 return Ok(Some(view.graph.clone()));
             }
@@ -2080,6 +2125,40 @@ fn crawl_inventory(
             Ok(selection) => selection,
             Err(e) => return option_error(e),
         };
+        if matches!(kind, "sitemap" | "image-sitemap") {
+            let exclude = query
+                .iter()
+                .filter(|(key, _)| key == "exclude")
+                .map(|(_, value)| value.clone())
+                .collect();
+            let filter = match crate::sitemap::export::filter(exclude) {
+                Ok(value) => value,
+                Err(e) => return option_error(e),
+            };
+            return match report_file(|out| {
+                crate::sitemap::export::write(
+                    &source,
+                    &selection,
+                    &filter,
+                    kind == "image-sitemap",
+                    out,
+                )
+                .map(|_| ())
+            }) {
+                Ok(file) => (
+                    [
+                        (header::CONTENT_TYPE, "application/zip".to_owned()),
+                        (
+                            header::CONTENT_DISPOSITION,
+                            format!("attachment; filename=\"{kind}.zip\""),
+                        ),
+                    ],
+                    Body::from_stream(ReaderStream::new(tokio::fs::File::from_std(file))),
+                )
+                    .into_response(),
+                Err(e) => error(e),
+            };
+        }
         let export = match kind {
             "urls" => InventoryExport::Urls,
             "inventory" => InventoryExport::Inventory,
@@ -2231,7 +2310,7 @@ struct ExtractionPreview {
 }
 
 async fn extraction_preview(app: &App, req: Request) -> Response {
-    use crate::custom::{preview_extraction, MAX_EXTRACTION_INPUT_BYTES};
+    use crate::custom::{MAX_EXTRACTION_INPUT_BYTES, preview_extraction};
 
     if !req
         .headers()
@@ -2367,7 +2446,7 @@ async fn dispatch_validation(
                     StatusCode::UNPROCESSABLE_ENTITY,
                     "validation-unavailable",
                     message,
-                )
+                );
             }
             Err(PrepareError::Internal(error)) => {
                 eprintln!("Could not prepare fix validation: {error}");
@@ -2505,6 +2584,7 @@ fn launch_run(
     let mut s = idle();
     s["status"] = json!("running");
     s["runId"] = json!(run_id);
+    s["diagnostics"] = json!({"maxPages":if opts.crawl {opts.max_pages}else{1},"renderRequested":opts.measure_cwv});
     s["url"] = json!(opts.url);
     s["args"] = serde_json::to_value(&opts).unwrap();
     if let Some(bytes) = config["crawler"]["memory_budget_bytes"].as_u64() {
@@ -2569,26 +2649,30 @@ fn launch_run(
         );
         let destination = (opts.save || scheduled.is_some() || validation.is_some())
             .then_some((app.store.path.as_path(), checkpoint_scope.as_str()));
-        let outcome =
+        let outcome = crate::resource::telemetry::monitor(&progress, || {
             engine::audit_for_store(&opts, &config, cancel.clone(), progress, destination)
-                .and_then(|mut report| {
-                    if let Some(prepared) = validation
-                        .as_ref()
-                        .filter(|_| !cancel.load(Ordering::Relaxed))
-                    {
-                        prepared.finish(&mut report)?;
-                    }
-                    Ok(report)
-                });
+        })
+        .and_then(|mut report| {
+            if validation.is_none() {
+                report.apply_gate(&config, None, None);
+            }
+            if let Some(prepared) = validation
+                .as_ref()
+                .filter(|_| !cancel.load(Ordering::Relaxed))
+            {
+                prepared.finish(&mut report)?;
+            }
+            Ok(report)
+        });
         let mut session = app.inner.lock().unwrap();
         session.finished = Some(Instant::now());
         session.state["finishedAt"] = json!(engine::now());
         session.state["phase"] = json!("done");
         let record_failure = |status, message| {
-            if let Some(id) = scheduled {
-                if let Err(error) = schedule::fail_run(&app.store, id, status, message) {
-                    eprintln!("Could not record scheduled crawl {id}: {error}");
-                }
+            if let Some(id) = scheduled
+                && let Err(error) = schedule::fail_run(&app.store, id, status, message)
+            {
+                eprintln!("Could not record scheduled crawl {id}: {error}");
             }
         };
         if cancel.load(Ordering::Relaxed) {
@@ -2661,6 +2745,11 @@ fn launch_run(
                     );
                 }
             }
+        }
+        if session.state["status"] == "cancelled" {
+            crate::run_diagnostics::terminal(&mut session.state, "cancelled");
+        } else if let Some(error) = session.state["error"]["code"].as_str().map(str::to_owned) {
+            crate::run_diagnostics::terminal(&mut session.state, &error);
         }
         notify(&app, session.state.clone());
         drop(lock);
@@ -2776,7 +2865,15 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
     }
     if path == "/api" || path.starts_with("/api/") {
         if !authenticated(&app, req.headers()) {
-            return api_error(StatusCode::UNAUTHORIZED,"unauthorized","This request carried no valid dashboard token.",Some("Read the token from Sonjoo's serve.json and send it as the X-Sonjoo-Token header."),None);
+            return api_error(
+                StatusCode::UNAUTHORIZED,
+                "unauthorized",
+                "This request carried no valid dashboard token.",
+                Some(
+                    "Read the token from Sonjoo's serve.json and send it as the X-Sonjoo-Token header.",
+                ),
+                None,
+            );
         }
         let seg = path.trim_start_matches('/').split('/').collect::<Vec<_>>();
         let allowed = allowed_methods(&path);
@@ -2858,13 +2955,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         if method == "GET" && path == "/api/info" {
             return good(
-                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::registry().len(),"categoryCount":20,"auditDefaults":{"maxPages":crate::config::DEFAULT_AUDIT_MAX_PAGES,"measureCwv":crate::config::DEFAULT_AUDIT_RENDER,"discoverSitemaps":crate::config::DEFAULT_AUDIT_DISCOVER_SITEMAPS},"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
+                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::rule_count(),"categoryCount":20,"auditDefaults":{"ci":crate::config::default_config()["ci"],"maxPages":crate::config::DEFAULT_AUDIT_MAX_PAGES,"measureCwv":crate::config::DEFAULT_AUDIT_RENDER,"discoverSitemaps":crate::config::DEFAULT_AUDIT_DISCOVER_SITEMAPS},"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
             );
         }
         if method == "GET" && path == "/api/rules" {
-            let rules: Vec<_> = engine::registry()
+            let rules: Vec<_> = engine::rule_definitions()
                 .iter()
-                .map(|rule| json!({"id": rule["id"], "name": rule["name"], "category": rule["category"]}))
+                .map(|rule| json!({"id": rule.id, "name": rule.name, "category": rule.category}))
                 .collect();
             return good(json!(rules));
         }
@@ -2918,9 +3015,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(schedule::CreateOutcome::ListReport) => {
                     option_error("Open a saved website audit to schedule a linked-page crawl.")
                 }
-                Ok(schedule::CreateOutcome::ProfileUnavailable) => {
-                    option_error("Choose an available linked-page profile for this website or use recorded audit settings.")
-                }
+                Ok(schedule::CreateOutcome::ProfileUnavailable) => option_error(
+                    "Choose an available linked-page profile for this website or use recorded audit settings.",
+                ),
                 Err(error) => fail(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",
@@ -2956,9 +3053,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     "not-found",
                     "This schedule was not found.",
                 ),
-                Ok(schedule::UpdateOutcome::ProfileUnavailable) => {
-                    option_error("Choose an available linked-page profile for this website or use recorded audit settings.")
-                }
+                Ok(schedule::UpdateOutcome::ProfileUnavailable) => option_error(
+                    "Choose an available linked-page profile for this website or use recorded audit settings.",
+                ),
                 Err(error) => fail(
                     StatusCode::INTERNAL_SERVER_ERROR,
                     "internal",
@@ -3000,25 +3097,21 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     None,
                 );
             }
-            let bytes = match to_bytes(req.into_body(), 2 * 1024 * 1024).await {
-                Ok(b) => b,
-                Err(_) => {
-                    return api_error(
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        "payload-too-large",
-                        "The request body is larger than 2 MiB.",
-                        Some("Use a smaller URL list or CSV file."),
-                        None,
-                    )
-                }
+            let Ok(bytes) = to_bytes(req.into_body(), 2 * 1024 * 1024).await else {
+                return api_error(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "payload-too-large",
+                    "The request body is larger than 2 MiB.",
+                    Some("Use a smaller URL list or CSV file."),
+                    None,
+                );
             };
-            let mut value: Value = match if bytes.iter().all(u8::is_ascii_whitespace) {
-                Ok(json!({}))
+            let mut value: Value = if bytes.iter().all(u8::is_ascii_whitespace) {
+                json!({})
+            } else if let Ok(value) = serde_json::from_slice(&bytes) {
+                value
             } else {
-                serde_json::from_slice(&bytes)
-            } {
-                Ok(v) => v,
-                Err(_) => return option_error("The request body is not valid JSON."),
+                return option_error("The request body is not valid JSON.");
             };
             fn strip_keys(v: &mut Value) {
                 match v {
@@ -3323,21 +3416,21 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                             "application/json; charset=utf-8",
                             "json",
                             id,
-                        )
+                        );
                     }
                     Err(e) if e.to_string() == "not-found" => {
                         return fail(
                             StatusCode::NOT_FOUND,
                             "not-found",
                             format!("Audit {id} was not found."),
-                        )
+                        );
                     }
                     Ok(None) | Err(_) => {
                         return fail(
                             StatusCode::INTERNAL_SERVER_ERROR,
                             "export-error",
                             "The JSON export could not be prepared.",
-                        )
+                        );
                     }
                 }
             }
@@ -3394,7 +3487,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                                     StatusCode::INTERNAL_SERVER_ERROR,
                                     "internal",
                                     error.to_string(),
-                                )
+                                );
                             }
                         };
                         session.result =
@@ -3402,11 +3495,10 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     }
                     return match app.store.delete(id) {
                         Ok(_) => {
-                            if let Ok(mut cache) = app.architecture.lock() {
-                                if cache.as_ref().is_some_and(|view| matches!(&view.key, ArchitectureKey::Saved(key) if key == id)) {
+                            if let Ok(mut cache) = app.architecture.lock()
+                                && cache.as_ref().is_some_and(|view| matches!(&view.key, ArchitectureKey::Saved(key) if key == id)) {
                                     *cache = None;
                                 }
-                            }
                             StatusCode::NO_CONTENT.into_response()
                         }
                         Err(e) => {
@@ -3416,10 +3508,16 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 }
             }
             if comparing {
-                if let Some(against) = against {
-                    if !valid_id(against) {
-                        return api_error(StatusCode::BAD_REQUEST,"invalid-id",format!("\"{against}\" is not an audit id."),Some("Audit ids look like 2026-09-03-a1b2c3. GET /api/audits lists them."),None);
-                    }
+                if let Some(against) = against
+                    && !valid_id(against)
+                {
+                    return api_error(
+                        StatusCode::BAD_REQUEST,
+                        "invalid-id",
+                        format!("\"{against}\" is not an audit id."),
+                        Some("Audit ids look like 2026-09-03-a1b2c3. GET /api/audits lists them."),
+                        None,
+                    );
                 }
                 return fail(
                     StatusCode::NOT_FOUND,
@@ -4084,7 +4182,8 @@ mod interface_tests {
             "crawledPages":1001, "categoryResults":[]
         });
         let id = app.store.save(&report, "cli").unwrap();
-        let path = format!("/api/audits/{id}/export?format=json");
+        let paths =
+            ["json", "json.gz"].map(|format| format!("/api/audits/{id}/export?format={format}"));
         let deleted = app
             .store
             .connection()
@@ -4095,20 +4194,27 @@ mod interface_tests {
             )
             .unwrap();
         assert_eq!(deleted, 1);
-        let response = dispatch_inner(app.clone(), request(&path)).await;
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert!(!response.headers().contains_key(header::CONTENT_DISPOSITION));
-        let body = to_bytes(response.into_body(), 4096).await.unwrap();
-        assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
-            "export-error"
-        );
+        for path in &paths {
+            let response = dispatch_inner(app.clone(), request(path)).await;
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            assert!(!response.headers().contains_key(header::CONTENT_DISPOSITION));
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
+                "export-error"
+            );
+        }
 
         assert!(app.store.delete(&id).unwrap());
-        assert_eq!(
-            dispatch_inner(app, request(&path)).await.status(),
-            StatusCode::NOT_FOUND
-        );
+        for path in &paths {
+            let response = dispatch_inner(app.clone(), request(path)).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
+                "not-found"
+            );
+        }
     }
 
     #[tokio::test]
@@ -4499,17 +4605,20 @@ mod interface_tests {
                 "{endpoint}?export=inventory&q=/p/999&statusClass=2xx&sort=wordCount&order=desc&limit=1"
             ))).await;
             assert_eq!(response.status(), StatusCode::OK);
-            assert!(response.headers()[header::CONTENT_TYPE]
-                .to_str()
-                .unwrap()
-                .starts_with("text/csv"));
+            assert!(
+                response.headers()[header::CONTENT_TYPE]
+                    .to_str()
+                    .unwrap()
+                    .starts_with("text/csv")
+            );
             let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
             let mut csv = csv::Reader::from_reader(bytes.as_ref());
-            assert!(csv
-                .headers()
-                .unwrap()
-                .iter()
-                .any(|header| header == "wordCount"));
+            assert!(
+                csv.headers()
+                    .unwrap()
+                    .iter()
+                    .any(|header| header == "wordCount")
+            );
             let urls: Vec<_> = csv
                 .records()
                 .map(|row| row.unwrap()[0].to_owned())
@@ -4761,6 +4870,26 @@ mod interface_tests {
         assert!(legacy["evidence"].is_null());
         assert_eq!(legacy["findings"]["state"], "unavailable");
         assert_eq!(legacy["findings"]["total"], 0);
+    }
+
+    #[tokio::test]
+    async fn event_stream_delivers_snapshot_then_updates_and_closes() {
+        let app = app();
+        let response = dispatch_inner(app.clone(), request("/api/events")).await;
+        let mut events = response.into_body().into_data_stream();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            let first = events.next().await.unwrap().unwrap();
+            assert_eq!(first, format!("event: snapshot\ndata: {}\n\n", idle()));
+            let state = json!({"status":"running","activity":"Checking links"});
+            notify(&app, state.clone());
+            let next = events.next().await.unwrap().unwrap();
+            assert_eq!(next, format!("event: state\ndata: {state}\n\n"));
+            app.stream_shutdown.send_replace(true);
+            assert!(events.next().await.is_none());
+        })
+        .await
+        .unwrap();
+        assert_eq!(app.streams.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

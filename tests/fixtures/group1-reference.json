@@ -2271,6 +2271,85 @@
         }
       ],
       "model10Expected": {
+        "core-robots-directive-mismatch": {
+          "ruleId": "core-robots-directive-mismatch",
+          "status": "fail",
+          "message": "Conflicting robots directives for the same crawler scope: noindex, nofollow",
+          "score": 0,
+          "details": {
+            "htmlDeclarations": [
+              {
+                "noindex": true,
+                "index": false,
+                "nofollow": true,
+                "follow": false
+              }
+            ],
+            "header": {
+              "noindex": false,
+              "index": true,
+              "nofollow": false,
+              "follow": true
+            },
+            "sources": [
+              {
+                "source": "meta",
+                "index": 1,
+                "name": "robots",
+                "scope": "*",
+                "value": "noindex,nofollow,nosnippet,noodp,noydir",
+                "flags": {
+                  "noindex": true,
+                  "index": false,
+                  "nofollow": true,
+                  "follow": false
+                }
+              },
+              {
+                "source": "meta",
+                "index": 2,
+                "name": "googlebot",
+                "scope": "googlebot",
+                "value": "max-snippet:0",
+                "flags": {
+                  "noindex": false,
+                  "index": false,
+                  "nofollow": false,
+                  "follow": false
+                }
+              },
+              {
+                "source": "X-Robots-Tag",
+                "index": 1,
+                "scope": "*",
+                "value": "index",
+                "flags": {
+                  "noindex": false,
+                  "index": true,
+                  "nofollow": false,
+                  "follow": false
+                }
+              },
+              {
+                "source": "X-Robots-Tag",
+                "index": 1,
+                "scope": "*",
+                "value": "follow",
+                "flags": {
+                  "noindex": false,
+                  "index": false,
+                  "nofollow": false,
+                  "follow": true
+                }
+              }
+            ],
+            "mismatches": [
+              "noindex",
+              "nofollow"
+            ],
+            "recommendation": "Align conflicting values for each crawler. A restrictive directive may prevent indexing or following."
+          }
+        },
         "core-canonical-valid": {
           "ruleId": "core-canonical-valid",
           "status": "not-measured",
@@ -5707,6 +5786,91 @@
         }
       ],
       "model10Expected": {
+        "core-robots-directive-mismatch": {
+          "ruleId": "core-robots-directive-mismatch",
+          "status": "warn",
+          "message": "Robots directives declared multiple times: noindex declared in 2 locations",
+          "score": 50,
+          "details": {
+            "htmlDeclarations": [
+              {
+                "noindex": true,
+                "index": false,
+                "nofollow": true,
+                "follow": false
+              },
+              {
+                "noindex": true,
+                "index": false,
+                "nofollow": false,
+                "follow": false
+              }
+            ],
+            "header": {
+              "noindex": false,
+              "index": false,
+              "nofollow": false,
+              "follow": false
+            },
+            "sources": [
+              {
+                "source": "meta",
+                "index": 1,
+                "name": "robots",
+                "scope": "*",
+                "value": "noindex,nofollow",
+                "flags": {
+                  "noindex": true,
+                  "index": false,
+                  "nofollow": true,
+                  "follow": false
+                }
+              },
+              {
+                "source": "meta",
+                "index": 2,
+                "name": "robots",
+                "scope": "*",
+                "value": "noindex",
+                "flags": {
+                  "noindex": true,
+                  "index": false,
+                  "nofollow": false,
+                  "follow": false
+                }
+              },
+              {
+                "source": "meta",
+                "index": 3,
+                "name": "bingbot",
+                "scope": "bingbot",
+                "value": "noarchive",
+                "flags": {
+                  "noindex": false,
+                  "index": false,
+                  "nofollow": false,
+                  "follow": false
+                }
+              },
+              {
+                "source": "X-Robots-Tag",
+                "index": 1,
+                "scope": "googlebot",
+                "value": "noindex",
+                "flags": {
+                  "noindex": true,
+                  "index": false,
+                  "nofollow": false,
+                  "follow": false
+                }
+              }
+            ],
+            "duplicates": [
+              "noindex declared in 2 locations"
+            ],
+            "recommendation": "Declare each robots directive once per scope."
+          }
+        },
         "core-canonical-valid": {
           "ruleId": "core-canonical-valid",
           "status": "not-measured",
@@ -6830,6 +6994,38 @@
         }
       ],
       "model10Expected": {
+        "core-robots-directive-mismatch": {
+          "ruleId": "core-robots-directive-mismatch",
+          "status": "pass",
+          "message": "Robots directives are consistent within each crawler scope",
+          "score": 100,
+          "details": {
+            "htmlDeclarations": [
+              {
+                "noindex": false,
+                "index": true,
+                "nofollow": false,
+                "follow": true
+              }
+            ],
+            "header": null,
+            "sources": [
+              {
+                "source": "meta",
+                "index": 1,
+                "name": "robots",
+                "scope": "*",
+                "value": "index,follow",
+                "flags": {
+                  "noindex": false,
+                  "index": true,
+                  "nofollow": false,
+                  "follow": true
+                }
+              }
+            ]
+          }
+        },
         "core-canonical-valid": {
           "ruleId": "core-canonical-valid",
           "status": "fail",

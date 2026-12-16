@@ -1,16 +1,16 @@
 //! Per-run guarded HTTP requests, source-compatible memoization, scheduling and retries.
-use super::{check_cancellation, private_ip, validate_url, FetchedPage, MAX_BODY_BYTES};
-use anyhow::{anyhow, bail, Context as _, Result};
+use super::{FetchedPage, MAX_BODY_BYTES, check_cancellation, private_ip, validate_url};
+use anyhow::{Context as _, Result, anyhow, bail};
 use futures_util::{StreamExt, TryStreamExt};
 use hickory_resolver::{
-    config::LookupIpStrategy,
-    net::{runtime::TokioRuntimeProvider, DnsError, NetError},
-    proto::op::ResponseCode,
     ResolverBuilder, TokioResolver,
+    config::LookupIpStrategy,
+    net::{DnsError, NetError, runtime::TokioRuntimeProvider},
+    proto::op::ResponseCode,
 };
 use reqwest::{Client, Method};
-use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -19,12 +19,15 @@ use std::{
     io::{Seek, SeekFrom, Write},
     net::{IpAddr, SocketAddr},
     sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Condvar, Mutex,
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
-use tokio::io::{AsyncRead, AsyncReadExt, BufReader};
+use tokio::{
+    io::{AsyncRead, AsyncReadExt, BufReader},
+    runtime::{Builder, Handle, Runtime},
+};
 use url::Url;
 
 #[path = "context_transport/memo.rs"]
@@ -276,8 +279,19 @@ struct DnsEntry {
     result: std::result::Result<Vec<IpAddr>, String>,
     valid_until: Instant,
 }
+// Keep a single origin's pool per run, even when a crawl visits many hosts.
+struct HttpClient {
+    origin: url::Origin,
+    addresses: Vec<SocketAddr>,
+    authority: Option<[u8; 32]>,
+    user_agent: String,
+    client: Client,
+}
+
 #[derive(Default)]
 struct Shared {
+    http: Mutex<Option<HttpClient>>,
+    runtime: Mutex<Option<Runtime>>,
     memo: Memo<MemoPage>,
     memo_bodies: MemoBodies,
     tls_memo: Memo<TlsObservation>,
@@ -289,6 +303,44 @@ struct Shared {
     dns: Mutex<HashMap<String, DnsEntry>>,
     entry_pin_decided: AtomicBool,
 }
+impl Shared {
+    // The calling threads poll the request futures. A single driver keeps
+    // sockets, timers and DNS tasks moving between calls and after cancellation.
+    fn io_handle(&self) -> Result<Handle> {
+        let mut slot = self
+            .runtime
+            .lock()
+            .map_err(|_| anyhow!("HTTP runtime poisoned"))?;
+        if let Some(runtime) = slot.as_ref() {
+            return Ok(runtime.handle().clone());
+        }
+        let runtime = Builder::new_multi_thread()
+            .worker_threads(1)
+            .thread_name("sonjoo-io")
+            .enable_all()
+            .build()?;
+        let handle = runtime.handle().clone();
+        *slot = Some(runtime);
+        Ok(handle)
+    }
+}
+
+impl Drop for Shared {
+    fn drop(&mut self) {
+        // A library caller can release the last Fetcher in an async task,
+        // where Tokio forbids blocking to join another runtime.
+        if Handle::try_current().is_ok()
+            && let Some(runtime) = self
+                .runtime
+                .get_mut()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+        {
+            runtime.shutdown_background();
+        }
+    }
+}
+
 type NavigationPolicy = dyn Fn(&Url) -> bool + Send + Sync;
 
 #[derive(Clone)]
@@ -297,6 +349,7 @@ pub struct Fetcher {
     pub(crate) crawl_deadline: Option<Instant>,
     options: TransportOptions,
     cancel: Arc<AtomicBool>,
+    worker_stop: Option<Arc<AtomicBool>>,
     shared: Arc<Shared>,
     status_cache: Option<Arc<dyn StatusCache>>,
     strict: bool,
@@ -309,8 +362,7 @@ pub struct Fetcher {
     crawl_navigation: Option<Arc<NavigationPolicy>>,
 }
 struct FixtureAuthority {
-    der: Vec<u8>,
-    certificate: reqwest::Certificate,
+    config: rustls::ClientConfig,
     fingerprint: [u8; 32],
 }
 fn canonical(input: &str) -> Result<Url> {
@@ -333,45 +385,76 @@ fn epoch_ms() -> u64 {
         .unwrap_or_default()
         .as_millis() as u64
 }
-pub fn parse_retry_after(value: Option<&str>, now_ms: u64) -> Option<u64> {
-    let value = value?.trim();
-    if value.is_empty() {
+// RFC 9110 §5.6.7. HTTP dates are UTC. An email date parser would also
+// accept arbitrary zone abbreviations and silently treat them as UTC.
+fn http_date(value: &str, now_ms: u64) -> Option<jiff::Timestamp> {
+    use jiff::{Timestamp, fmt::strtime, tz::Offset};
+
+    let format = match value.find(',') {
+        Some(3) => "%a, %d %b %Y %H:%M:%S GMT",
+        Some(_) => "%A, %d-%b-%y %H:%M:%S GMT",
+        None => "%a %b %e %H:%M:%S %Y",
+    };
+    let mut parts = strtime::parse(format, value).ok()?;
+    if format.contains("%y") {
+        // Resolve the century before checking the weekday. Use the latest
+        // occurrence no more than 50 years ahead of the supplied clock.
+        let now =
+            Offset::UTC.to_datetime(Timestamp::from_millisecond(now_ms.try_into().ok()?).ok()?);
+        let limit = now.year() + 50;
+        let mut year = limit - (limit - parts.year()?).rem_euclid(100);
+        if year == limit
+            && (
+                parts.month()?,
+                parts.day()?,
+                parts.hour()?,
+                parts.minute()?,
+                parts.second()?,
+            ) > (
+                now.month(),
+                now.day(),
+                now.hour(),
+                now.minute(),
+                now.second(),
+            )
+        {
+            year -= 100;
+        }
+        parts.set_year(Some(year)).ok()?;
+    }
+    let date = parts.to_datetime().ok()?;
+    // Enforce field widths and reject silently normalized leap seconds.
+    if date.strftime(format).to_string() != value {
         return None;
     }
-    if regex::Regex::new(r"^[0-9]+(?:\.[0-9]+)?$")
-        .unwrap()
-        .is_match(value)
+    Offset::UTC.to_timestamp(date).ok()
+}
+
+pub fn parse_retry_after(value: Option<&str>, now_ms: u64) -> Option<u64> {
+    let value = value?.trim();
+    // The crawler also accepts fractional seconds and ISO dates.
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if digits(value)
+        || value
+            .split_once('.')
+            .is_some_and(|(a, b)| digits(a) && digits(b))
     {
         return value
             .parse::<f64>()
             .ok()
             .filter(|n| n.is_finite())
-            .map(|n| (n * 1000.).round().max(0.) as u64);
+            .map(|n| (n * 1000.).round() as u64);
     }
-    let timestamp = chrono::DateTime::parse_from_rfc2822(value)
-        .ok()
-        .map(|d| d.timestamp_millis())
-        .or_else(|| {
-            chrono::DateTime::parse_from_rfc3339(value)
-                .ok()
-                .map(|d| d.timestamp_millis())
-        })
-        .or_else(|| {
-            use chrono::Datelike;
-            for format in ["%A, %d-%b-%y %H:%M:%S GMT", "%a %b %e %H:%M:%S %Y"] {
-                if let Ok(mut date) = chrono::NaiveDateTime::parse_from_str(value, format) {
-                    if format.contains("%y") && date.year() >= 2050 {
-                        date = date.with_year(date.year() - 100)?
-                    }
-                    return Some(date.and_utc().timestamp_millis());
-                }
-            }
-            chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d")
-                .ok()?
-                .and_hms_opt(0, 0, 0)
-                .map(|d| d.and_utc().timestamp_millis())
-        });
-    timestamp.map(|time| (time.max(0) as u64).saturating_sub(now_ms))
+    let date = if value.starts_with(|c: char| c.is_ascii_digit()) {
+        if value.len() == 10 {
+            crate::engine::parse_timestamp(&format!("{value}T00:00:00Z"))?
+        } else {
+            crate::engine::parse_timestamp(value)?
+        }
+    } else {
+        http_date(value, now_ms)?
+    };
+    Some((date.as_millisecond().max(0) as u64).saturating_sub(now_ms))
 }
 fn check_fetch_port(url: &Url) -> Result<()> {
     const BAD_PORTS: &[u16] = &[
@@ -405,6 +488,7 @@ impl Fetcher {
             crawl_deadline: None,
             options: TransportOptions::default(),
             cancel: Arc::new(AtomicBool::new(false)),
+            worker_stop: None,
             shared,
             status_cache: None,
             strict: false,
@@ -429,6 +513,10 @@ impl Fetcher {
         self.crawl_navigation
             .as_ref()
             .is_none_or(|allowed| canonical(input).is_ok_and(|url| allowed(&url)))
+    }
+    pub(crate) fn with_worker_stop(mut self, stop: Arc<AtomicBool>) -> Self {
+        self.worker_stop = Some(stop);
+        self
     }
     pub fn with_cancel(mut self, cancel: Arc<AtomicBool>) -> Self {
         self.cancel = cancel;
@@ -462,24 +550,25 @@ impl Fetcher {
         let loopback_scope = self.allowed_origins.as_ref().is_some_and(|origins| {
             !origins.is_empty()
                 && origins.iter().all(|origin| {
-                    Url::parse(&origin.ascii_serialization())
-                    .ok()
-                    .is_some_and(|url| {
-                        url.scheme() == "https"
-                            && matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
-                    })
+                    matches!(origin, url::Origin::Tuple(scheme, url::Host::Ipv4(ip), _)
+                        if scheme == "https" && ip.is_loopback())
                 })
         });
         if !loopback_scope {
             bail!("TLS fixture trust requires an exclusive HTTPS loopback origin scope");
         }
-        let certificate = reqwest::Certificate::from_der(&root)?;
         self.fixture_root = Some(Arc::new(FixtureAuthority {
             fingerprint: Sha256::digest(&root).into(),
-            der: root,
-            certificate,
+            config: tls::client_config(Some(&root))?,
         }));
         Ok(self)
+    }
+
+    fn tls_config(&self) -> Result<rustls::ClientConfig> {
+        match &self.fixture_root {
+            Some(root) => Ok(root.config.clone()),
+            None => tls::client_config(None),
+        }
     }
 
     fn fixture_fingerprint(&self) -> Option<&[u8; 32]> {
@@ -502,12 +591,7 @@ impl Fetcher {
             let _slot = self.take_slot(&host(url), deadline)?;
             self.run_io(budget, deadline, async {
                 let addresses = self.socket_addresses(url, None).await?;
-                tls::observe(
-                    url,
-                    &addresses,
-                    self.fixture_root.as_ref().map(|root| root.der.as_slice()),
-                )
-                .await
+                tls::observe(url, &addresses, self.tls_config()?).await
             })
         })
     }
@@ -538,6 +622,10 @@ impl Fetcher {
     }
     pub fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
+            || self
+                .worker_stop
+                .as_ref()
+                .is_some_and(|stop| stop.load(Ordering::Relaxed))
     }
     pub fn request_count(&self) -> u64 {
         self.shared.request_count.load(Ordering::Relaxed)
@@ -598,9 +686,26 @@ impl Fetcher {
         )
     }
     pub fn fetch_page(&self, input: &str, timeout_ms: u64) -> Result<FetchedPage> {
-        self.fetch_page_with_deadline(input, timeout_ms, None)
+        let mut page = self.page_bytes(input, timeout_ms, None)?;
+        page.html = String::from_utf8_lossy(&page.bytes).into_owned();
+        Ok(page)
     }
-    pub(crate) fn fetch_page_with_deadline(
+
+    pub(crate) fn fetch_crawl_page(
+        &self,
+        input: &str,
+        timeout_ms: u64,
+        deadline: Option<Instant>,
+    ) -> Result<FetchedPage> {
+        // The coordinator only needs HTML. Reuse valid UTF-8 rather than
+        // retaining both representations until the page reaches the parser.
+        let mut page = self.page_bytes(input, timeout_ms, deadline)?;
+        page.html = String::from_utf8(std::mem::take(&mut page.bytes))
+            .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
+        Ok(page)
+    }
+
+    fn page_bytes(
         &self,
         input: &str,
         timeout_ms: u64,
@@ -610,6 +715,7 @@ impl Fetcher {
             headers: page_headers(),
             timeout_ms: Some(timeout_ms),
             abandon_deadline: deadline,
+            bytes_only: true,
             retry_rate_limits: false,
             scheduled: false,
             memoize: false,
@@ -683,23 +789,23 @@ impl Fetcher {
             let persists = self.fixture_root.is_none()
                 && self.status_cache.is_some()
                 && pin_key(&url) != self.entry_host;
-            if persists && !self.options.refresh {
-                if let Some(status) = self
+            if persists
+                && !self.options.refresh
+                && let Some(status) = self
                     .status_cache
                     .as_ref()
                     .and_then(|c| c.get(url.as_str()))
                     .filter(|s| *s < 400 || [404, 410].contains(s))
-                {
-                    return Ok(FetchedPage {
-                        url: url.clone(),
-                        html: String::new(),
-                        bytes: vec![],
-                        headers: HashMap::new(),
-                        status,
-                        response_time_ms: 0.,
-                        redirect_chain: vec![],
-                    });
-                }
+            {
+                return Ok(FetchedPage {
+                    url: url.clone(),
+                    html: String::new(),
+                    bytes: vec![],
+                    headers: HashMap::new(),
+                    status,
+                    response_time_ms: 0.,
+                    redirect_chain: vec![],
+                });
             }
             let options = RequestOptions {
                 read_body: false,
@@ -730,10 +836,11 @@ impl Fetcher {
                     }
                 }
             })?;
-            if persists && (page.status < 400 || [404, 410].contains(&page.status)) {
-                if let Some(cache) = &self.status_cache {
-                    cache.set(url.as_str(), page.status)
-                }
+            if persists
+                && (page.status < 400 || [404, 410].contains(&page.status))
+                && let Some(cache) = &self.status_cache
+            {
+                cache.set(url.as_str(), page.status)
             }
             Ok(page)
         })
@@ -813,6 +920,7 @@ impl Fetcher {
     }
     fn check(&self, deadline: Option<Instant>) -> Result<()> {
         check_cancellation(Some(&self.cancel))?;
+        check_cancellation(self.worker_stop.as_deref())?;
         if deadline.is_some_and(|d| Instant::now() >= d) {
             bail!("abandoned: Request abandoned by its caller")
         }
@@ -899,15 +1007,14 @@ impl Fetcher {
             // also wake all waiters and invalidate the audit evidence.
             {
                 let mut memo = memo.lock().map_err(|_| anyhow!("HTTP memo poisoned"))?;
-                if !result.as_ref().is_err_and(interrupted) {
-                    if let Err(error) = self
+                if !result.as_ref().is_err_and(interrupted)
+                    && let Err(error) = self
                         .shared
                         .memo_bodies
                         .record_error(memo.save(&key, &cached))
-                    {
-                        cached = Err(MemoError::from(&error));
-                        result = Err(error);
-                    }
+                {
+                    cached = Err(MemoError::from(&error));
+                    result = Err(error);
                 }
                 memo.pending.remove(&key);
                 *entry
@@ -1156,7 +1263,9 @@ impl Fetcher {
             return Ok(addresses);
         }
         if addresses.iter().any(|a| private_ip(a.ip())) {
-            bail!("private-address: destination resolves to a private, loopback or link-local address")
+            bail!(
+                "private-address: destination resolves to a private, loopback or link-local address"
+            )
         }
         Ok(addresses)
     }
@@ -1167,10 +1276,31 @@ impl Fetcher {
         future: impl Future<Output = Result<T>>,
     ) -> Result<T> {
         self.check(deadline)?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        runtime.block_on(async{tokio::pin!(future);let timeout=tokio::time::sleep(budget);tokio::pin!(timeout);loop{self.check(deadline)?;let poll=deadline.map(|d|d.saturating_duration_since(Instant::now()).min(Duration::from_millis(20))).unwrap_or(Duration::from_millis(20));tokio::select!{biased;_= &mut timeout=>{self.check(deadline)?;bail!("timeout: Request exceeded {} ms",budget.as_millis());},result=&mut future=>{self.check(deadline)?;return result;},_=tokio::time::sleep(poll)=>{}}}})
+        let handle = self.shared.io_handle()?;
+        handle.block_on(async {
+            tokio::pin!(future);
+            let timeout = tokio::time::sleep(budget);
+            tokio::pin!(timeout);
+            loop {
+                self.check(deadline)?;
+                let poll = deadline
+                    .map(|d| d.saturating_duration_since(Instant::now()))
+                    .unwrap_or(Duration::MAX)
+                    .min(Duration::from_millis(20));
+                tokio::select! {
+                    biased;
+                    _ = &mut timeout => {
+                        self.check(deadline)?;
+                        bail!("timeout: Request exceeded {} ms", budget.as_millis());
+                    }
+                    result = &mut future => {
+                        self.check(deadline)?;
+                        return result;
+                    }
+                    _ = tokio::time::sleep(poll) => {}
+                }
+            }
+        })
     }
     fn send(&self, input: &Url, options: &RequestOptions) -> Result<FetchedPage> {
         self.send_with_navigation(input, options, None)
@@ -1213,6 +1343,50 @@ impl Fetcher {
         }
     }
 
+    // Called only after checking this hop's origin, port and resolved addresses.
+    // A changed DNS answer or trust root must never reuse a previous socket.
+    fn http_client(&self, url: &Url, addresses: Vec<SocketAddr>) -> Result<Client> {
+        let origin = url.origin();
+        let authority = self.fixture_fingerprint().copied();
+        let mut slot = self
+            .shared
+            .http
+            .lock()
+            .map_err(|_| anyhow!("HTTP client poisoned"))?;
+        if let Some(cached) = slot.as_ref()
+            && cached.origin == origin
+            && cached.addresses == addresses
+            && cached.authority == authority
+            && cached.user_agent == self.options.user_agent
+        {
+            return Ok(cached.client.clone());
+        }
+        let mut tls = self.tls_config()?;
+        tls.alpn_protocols = vec![b"http/1.1".to_vec()];
+        let client = Client::builder()
+            .tls_backend_preconfigured(tls)
+            .no_proxy()
+            // Decode only in our bounded reader, preserving wire headers and sizes.
+            .no_gzip()
+            .no_brotli()
+            .no_deflate()
+            .no_zstd()
+            .pool_max_idle_per_host(2)
+            .pool_idle_timeout(Duration::from_secs(30))
+            .redirect(reqwest::redirect::Policy::none())
+            .resolve_to_addrs(url.host_str().unwrap(), &addresses)
+            .user_agent(&self.options.user_agent)
+            .build()?;
+        *slot = Some(HttpClient {
+            origin,
+            addresses,
+            authority,
+            user_agent: self.options.user_agent.clone(),
+            client: client.clone(),
+        });
+        Ok(client)
+    }
+
     async fn send_async(
         &self,
         input: &Url,
@@ -1244,19 +1418,7 @@ impl Fetcher {
             if remaining.is_zero() {
                 bail!("abandoned: Request abandoned by its caller")
             }
-            let mut client = Client::builder()
-                .no_proxy()
-                .gzip(false)
-                .brotli(false)
-                .deflate(false)
-                .timeout(remaining)
-                .redirect(reqwest::redirect::Policy::none())
-                .resolve_to_addrs(url.host_str().unwrap(), &addresses)
-                .user_agent(&self.options.user_agent);
-            if let Some(root) = &self.fixture_root {
-                client = client.add_root_certificate(root.certificate.clone());
-            }
-            let client = client.build()?;
+            let client = self.http_client(&url, addresses)?;
             let mut headers = reqwest::header::HeaderMap::new();
             headers.insert(
                 reqwest::header::ACCEPT,
@@ -1292,11 +1454,15 @@ impl Fetcher {
                     ))?,
                 );
             }
-            let mut request = client.request(method.clone(), url.clone()).headers(headers);
-            if let Some(body) = &options.body {
-                if method != Method::GET && method != Method::HEAD {
-                    request = request.body(body.clone());
-                }
+            let mut request = client
+                .request(method.clone(), url.clone())
+                .timeout(remaining)
+                .headers(headers);
+            if let Some(body) = &options.body
+                && method != Method::GET
+                && method != Method::HEAD
+            {
+                request = request.body(body.clone());
             }
             self.shared.request_count.fetch_add(1, Ordering::Relaxed);
             self.check(options.abandon_deadline)?;
@@ -1322,27 +1488,34 @@ impl Fetcher {
             };
             self.check(options.abandon_deadline)?;
             let status = response.status().as_u16();
-            chain.push(json!({"url":url.as_str(),"statusCode":status}));
-            if options.follow_redirects && (300..400).contains(&status) {
-                if let Some(location) = response.headers().get("location") {
-                    let next = canonical(url.join(location.to_str()?)?.as_str())?;
-                    if let Some(repeated) = chain.iter().find(|h| h["url"] == next.as_str()) {
-                        chain.push(repeated.clone());
-                        return Err(RedirectLoop(chain).into());
-                    }
-                    if navigation.is_some_and(|allowed| !allowed(&next)) {
-                        return Err(CrawlRedirectDenied.into());
-                    }
-                    if status == 303 && method != Method::HEAD
-                        || matches!(status, 301 | 302) && method == Method::POST
-                    {
-                        method = Method::GET;
-                    }
-                    url = next;
-                    continue;
-                }
+            let mut hop = json!({"url":url.as_str(),"statusCode":status});
+            if (300..400).contains(&status)
+                && let Some(location) = response.headers().get("location")
+            {
+                hop["location"] = json!(location.to_str()?);
             }
-            let mut headers = HashMap::new();
+            chain.push(hop);
+            if options.follow_redirects
+                && (300..400).contains(&status)
+                && let Some(location) = response.headers().get("location")
+            {
+                let next = canonical(url.join(location.to_str()?)?.as_str())?;
+                if let Some(repeated) = chain.iter().find(|h| h["url"] == next.as_str()) {
+                    chain.push(repeated.clone());
+                    return Err(RedirectLoop(chain).into());
+                }
+                if navigation.is_some_and(|allowed| !allowed(&next)) {
+                    return Err(CrawlRedirectDenied.into());
+                }
+                if status == 303 && method != Method::HEAD
+                    || matches!(status, 301 | 302) && method == Method::POST
+                {
+                    method = Method::GET;
+                }
+                url = next;
+                continue;
+            }
+            let mut headers = HashMap::with_capacity(response.headers().len());
             for (k, v) in response.headers() {
                 headers
                     .entry(k.as_str().to_owned())
@@ -1360,7 +1533,7 @@ impl Fetcher {
                     })
                     .or_insert_with(|| v.to_str().unwrap_or("").to_owned());
             }
-            let response_time_ms = (start.elapsed().as_secs_f64() * 1000.).round();
+            let response_time_ms = super::response_millis(start.elapsed());
             let mut page = FetchedPage {
                 url,
                 html: String::new(),
@@ -1416,7 +1589,7 @@ impl Fetcher {
         }
         for _ in 0..5 {
             self.check(None)?;
-            let response = match self.send(
+            let Ok(response) = self.send(
                 &current,
                 &RequestOptions {
                     follow_redirects: false,
@@ -1425,12 +1598,9 @@ impl Fetcher {
                     scheduled: false,
                     ..Default::default()
                 },
-            ) {
-                Ok(page) => page,
-                Err(_) => {
-                    self.check(None)?;
-                    break;
-                }
+            ) else {
+                self.check(None)?;
+                break;
             };
             if !(300..400).contains(&response.status) {
                 break;
@@ -1615,14 +1785,13 @@ fn cache_dns(cache: &mut HashMap<String, DnsEntry>, host: &str, entry: DnsEntry)
     if cache.len() >= MAX_ENTRIES {
         let now = Instant::now();
         cache.retain(|_, entry| entry.valid_until > now);
-        if cache.len() >= MAX_ENTRIES {
-            if let Some(key) = cache
+        if cache.len() >= MAX_ENTRIES
+            && let Some(key) = cache
                 .iter()
                 .min_by_key(|(_, entry)| entry.valid_until)
                 .map(|(key, _)| key.clone())
-            {
-                cache.remove(&key);
-            }
+        {
+            cache.remove(&key);
         }
     }
     cache.insert(host.to_owned(), entry);
@@ -1674,17 +1843,17 @@ async fn resolve_addresses(
                 ) =>
             {
                 let message = "dns: Domain does not resolve";
-                if let Some(ttl) = records.negative_ttl.filter(|ttl| *ttl > 0) {
-                    if let Ok(mut cache) = cache.lock() {
-                        cache_dns(
-                            &mut cache,
-                            hostname,
-                            DnsEntry {
-                                result: Err(message.into()),
-                                valid_until: Instant::now() + Duration::from_secs(u64::from(ttl)),
-                            },
-                        );
-                    }
+                if let Some(ttl) = records.negative_ttl.filter(|ttl| *ttl > 0)
+                    && let Ok(mut cache) = cache.lock()
+                {
+                    cache_dns(
+                        &mut cache,
+                        hostname,
+                        DnsEntry {
+                            result: Err(message.into()),
+                            valid_until: Instant::now() + Duration::from_secs(u64::from(ttl)),
+                        },
+                    );
                 }
                 anyhow!(message)
             }
@@ -1737,6 +1906,13 @@ impl std::fmt::Display for BodyLimitExceeded {
 
 impl std::error::Error for BodyLimitExceeded {}
 
+fn content_codings(encoding: &str) -> impl DoubleEndedIterator<Item = &str> + Clone {
+    encoding
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("identity"))
+}
+
 async fn read_decoded_body(
     response: reqwest::Response,
     encoding: &str,
@@ -1744,11 +1920,8 @@ async fn read_decoded_body(
     prefix: Option<usize>,
 ) -> Result<Vec<u8>> {
     let mut wire_bytes = 0usize;
-    let identity = encoding
-        .split(',')
-        .map(str::trim)
-        .all(|coding| coding.is_empty() || coding.eq_ignore_ascii_case("identity"));
-    let stream = response
+    let identity = content_codings(encoding).next().is_none();
+    let mut stream = response
         .bytes_stream()
         .map_err(std::io::Error::other)
         .map(move |chunk| {
@@ -1762,6 +1935,25 @@ async fn read_decoded_body(
             }
             Ok(chunk)
         });
+    if identity {
+        // Copy each wire chunk directly into the result. The stream still
+        // enforces the wire limit before any prefix truncation.
+        let limit = prefix.unwrap_or(max_bytes).min(max_bytes);
+        let mut bytes = Vec::new();
+        while prefix.is_none() || bytes.len() < limit {
+            let Some(chunk) = stream.next().await else {
+                break;
+            };
+            let chunk = chunk?;
+            let n = chunk.len().min(limit - bytes.len());
+            if bytes.len() + n > bytes.capacity() && bytes.capacity() > limit / 2 {
+                bytes.reserve_exact(limit - bytes.len());
+            }
+            bytes.extend_from_slice(&chunk[..n]);
+            tokio::task::yield_now().await;
+        }
+        return Ok(bytes);
+    }
     decode_reader(
         Box::new(tokio_util::io::StreamReader::new(stream)),
         encoding,
@@ -1776,14 +1968,15 @@ pub(super) async fn decode_reader(
     max_bytes: usize,
     prefix: Option<usize>,
 ) -> Result<Vec<u8>> {
-    for coding in encoding
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .rev()
-    {
+    // Each nested decoder retains its own buffers. Bound the chain before
+    // constructing any decoder or reading a deflate header.
+    const MAX_CODINGS: usize = 5;
+    let codings = content_codings(encoding);
+    if codings.clone().nth(MAX_CODINGS).is_some() {
+        bail!("Content-Encoding exceeds the limit of {MAX_CODINGS} compression layers");
+    }
+    for coding in codings.rev() {
         reader = match coding.to_ascii_lowercase().as_str() {
-            "identity" => reader,
             "gzip" | "x-gzip" => {
                 let mut decoder =
                     async_compression::tokio::bufread::GzipDecoder::new(BufReader::new(reader));
@@ -1877,6 +2070,69 @@ mod recovery_regressions {
         let config = ResolverConfig::from_name_servers(vec![nameserver]);
         TokioResolver::builder_with_config(config, TokioRuntimeProvider::default())
     }
+    #[tokio::test]
+    async fn pooled_requests_recheck_policy_and_preserve_wire_and_lossy_html() -> Result<()> {
+        use axum::{Router, extract::ConnectInfo, routing::get};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = Url::parse(&format!("http://{}/", listener.local_addr()?))?;
+        let connections = Arc::new(Mutex::new(HashSet::new()));
+        let seen = connections.clone();
+        let site = Router::new().route(
+            "/",
+            get(move |ConnectInfo(peer): ConnectInfo<SocketAddr>| {
+                seen.lock().unwrap().insert(peer);
+                async { b"a\xffb".as_slice() }
+            }),
+        );
+        let server = axum::serve(
+            listener,
+            site.into_make_service_with_connect_info::<SocketAddr>(),
+        );
+        let requests = tokio::task::spawn_blocking(move || -> Result<()> {
+            let f = Fetcher::new(&url, 5000);
+            let first = f.fetch_page(url.as_str(), 5000)?;
+            assert_eq!(first.bytes, b"a\xffb");
+            assert_eq!(first.html, "a\u{fffd}b");
+            let strict = f.clone().with_network_mode("strict", vec![]);
+            let denied = strict.fetch_page(url.as_str(), 5000).unwrap_err();
+            assert!(denied.to_string().contains("private-address"));
+            for _ in 1..8 {
+                let next = f.clone().fetch_crawl_page(url.as_str(), 5000, None)?;
+                assert_eq!(next.html, first.html);
+                assert!(next.bytes.is_empty());
+            }
+            assert_eq!(f.request_count(), 8);
+            Ok(())
+        });
+        tokio::select! {
+            result = server => bail!("Unexpected HTTP fixture exit: {result:?}"),
+            result = requests => result??,
+        }
+        // A just-completed socket may still be returning to the pool.
+        assert!((1..8).contains(&connections.lock().unwrap().len()));
+        Ok(())
+    }
+
+    #[test]
+    fn transport_clones_share_one_lazy_driver_and_can_drop_in_async_context() -> Result<()> {
+        let f = Fetcher::offline(&Url::parse("https://example.test/")?, 1000);
+        assert!(f.shared.runtime.lock().unwrap().is_none());
+        let id = || async { Ok(Handle::current().id()) };
+        let first = f.run_io(Duration::from_secs(1), None, id())?;
+        let other = f.clone();
+        let second = std::thread::spawn(move || other.run_io(Duration::from_secs(1), None, id()))
+            .join()
+            .unwrap()?;
+        assert_eq!(first, second);
+        let shared = Arc::downgrade(&f.shared);
+        Builder::new_current_thread()
+            .build()?
+            .block_on(async move { drop(f) });
+        assert!(shared.upgrade().is_none());
+        Ok(())
+    }
+
     #[test]
     fn pending_async_dns_is_cancelled_without_a_blocking_resolver_worker() {
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -1901,12 +2157,14 @@ mod recovery_regressions {
         assert!(socket.recv_from(&mut query).unwrap().0 > 0);
         let start = Instant::now();
         cancel.store(true, Ordering::Relaxed);
-        assert!(worker
-            .join()
-            .unwrap()
-            .unwrap_err()
-            .to_string()
-            .contains("aborted"));
+        assert!(
+            worker
+                .join()
+                .unwrap()
+                .unwrap_err()
+                .to_string()
+                .contains("aborted")
+        );
         assert!(start.elapsed() < Duration::from_millis(500));
     }
     #[test]
@@ -1922,15 +2180,17 @@ mod recovery_regressions {
         let target = Url::parse("http://cached.example:8765/").unwrap();
         for mode in ["auto", "strict"] {
             let guarded = f.clone().with_network_mode(mode, vec![]);
-            assert!(guarded
-                .run_io(
-                    Duration::from_secs(1),
-                    None,
-                    guarded.socket_addresses(&target, None)
-                )
-                .unwrap_err()
-                .to_string()
-                .contains("private-address"));
+            assert!(
+                guarded
+                    .run_io(
+                        Duration::from_secs(1),
+                        None,
+                        guarded.socket_addresses(&target, None)
+                    )
+                    .unwrap_err()
+                    .to_string()
+                    .contains("private-address")
+            );
         }
         let open = f.clone().with_network_mode("open", vec![]);
         assert_eq!(
@@ -1983,8 +2243,8 @@ mod recovery_regressions {
         use hickory_resolver::proto::{
             op::Message,
             rr::{
-                rdata::{A, AAAA},
                 RData, Record, RecordType,
+                rdata::{A, AAAA},
             },
         };
         let socket = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -2034,11 +2294,12 @@ mod recovery_regressions {
                 valid_until: Instant::now() + Duration::from_secs(60),
             },
         );
-        assert!(f
-            .run_io(Duration::from_secs(1), None, f.socket_addresses(&url, None))
-            .unwrap_err()
-            .to_string()
-            .contains("private-address"));
+        assert!(
+            f.run_io(Duration::from_secs(1), None, f.socket_addresses(&url, None))
+                .unwrap_err()
+                .to_string()
+                .contains("private-address")
+        );
         assert_eq!(f.request_count(), 0);
     }
 }
@@ -2129,9 +2390,11 @@ mod response_staging_tests {
         let mut file = staging.file.lock().unwrap();
         file.as_mut().unwrap().set_len(0).unwrap();
         drop(file);
-        assert!(fetcher
-            .memoized_page("key".into(), None, || unreachable!())
-            .is_err());
+        assert!(
+            fetcher
+                .memoized_page("key".into(), None, || unreachable!())
+                .is_err()
+        );
         assert!(fetcher.check_body_staging().is_err());
     }
 }

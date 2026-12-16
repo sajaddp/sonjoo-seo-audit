@@ -1,12 +1,12 @@
 //! Domain history uses a single read snapshot. Only the current summary is owned.
 use super::{
-    history_row, iso, observed_history_score, Store, AUDIT_HISTORY_BOUNDS, AUDIT_HISTORY_SELECT,
-    INCOMPARABLE_SCORE_DELTA,
+    AUDIT_HISTORY_BOUNDS, AUDIT_HISTORY_SELECT, INCOMPARABLE_SCORE_DELTA, Store, history_row,
+    observed_history_score,
 };
-use crate::resource::{json::Record, JsonCost, OwnedDocument};
+use crate::resource::{JsonCost, OwnedDocument, json::Record};
 use anyhow::{Context, Result};
-use rusqlite::{params, OptionalExtension};
-use serde_json::{json, Value};
+use rusqlite::{OptionalExtension, params};
+use serde_json::{Value, json};
 use std::io::Write;
 
 impl Store {
@@ -40,20 +40,18 @@ impl Store {
     fn visit_domains(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
         let mut connection = self.connection()?;
         let db = connection.transaction()?;
-        // History chooses the latest row by the stored timestamp. Portfolio order
-        // uses the normalized UTC timestamp, including legacy offset timestamps.
         db.execute_batch("CREATE TEMP TABLE domain_order(
             stamp TEXT NOT NULL, latest INTEGER NOT NULL, domain TEXT NOT NULL, total INTEGER NOT NULL,
             PRIMARY KEY(stamp, latest)) WITHOUT ROWID")?;
         let mut memory = Record::default();
         {
             let mut keys = db.prepare(
-                "SELECT d.domain, d.total, a.started_at, a.id FROM (
+                "SELECT d.domain, d.total, a.started_utc, a.id FROM (
                    SELECT domain, count(*) AS total FROM audits INDEXED BY idx_completed_domains
                    WHERE status='completed' AND source IS NOT 'validation' GROUP BY domain
                  ) d JOIN audits a ON a.id=(
                    SELECT id FROM audits WHERE domain=d.domain AND status='completed'
-                   AND source IS NOT 'validation' ORDER BY started_at DESC,id DESC LIMIT 1
+                   AND source IS NOT 'validation' ORDER BY started_utc DESC,id DESC LIMIT 1
                  )",
             )?;
             let mut insert = db.prepare("INSERT INTO domain_order VALUES(?1,?2,?3,?4)")?;
@@ -63,7 +61,7 @@ impl Store {
                 let stamp = row.get_ref(2)?.as_str()?;
                 memory.charge(stamp.len().saturating_mul(6))?;
                 insert.execute(params![
-                    iso(stamp),
+                    stamp,
                     row.get::<_, i64>(3)?,
                     row.get_ref(0)?.as_str()?,
                     row.get::<_, i64>(1)?
@@ -76,7 +74,7 @@ impl Store {
         let mut recent = db.prepare(&format!(
             "{AUDIT_HISTORY_SELECT}, CASE WHEN id=?2 THEN {AUDIT_HISTORY_BOUNDS} END
              FROM audits WHERE domain=?1 AND status='completed' AND source IS NOT 'validation'
-             ORDER BY started_at DESC,id DESC LIMIT 10"
+             ORDER BY started_utc DESC,id DESC LIMIT 10"
         ))?;
         let mut baseline = db.prepare(&format!(
             "{AUDIT_HISTORY_SELECT}, NULL FROM audits WHERE id=?1 AND domain=?2
@@ -133,12 +131,13 @@ impl Store {
                 })
                 .optional()?;
             let mut delta = None;
-            if let Some((Some(score), _, _, _, previous)) = comparison {
-                if score != INCOMPARABLE_SCORE_DELTA && observed_history_score(&latest).is_some() {
-                    let mut history = baseline.query(params![previous, domain])?;
-                    if let Some(row) = history.next()? {
-                        delta = observed_history_score(&summary(row, &mut memory)?).map(|_| score);
-                    }
+            if let Some((Some(score), _, _, _, previous)) = comparison
+                && score != INCOMPARABLE_SCORE_DELTA
+                && observed_history_score(&latest).is_some()
+            {
+                let mut history = baseline.query(params![previous, domain])?;
+                if let Some(row) = history.next()? {
+                    delta = observed_history_score(&summary(row, &mut memory)?).map(|_| score);
                 }
             }
             let mut item = json!({"domain":domain,"auditCount":total,"latest":null,

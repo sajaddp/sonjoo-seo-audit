@@ -2,9 +2,9 @@
 //! Node's measured default is en-US, variant sensitivity, punctuation retained,
 //! numeric ordering disabled, and caseFirst=false. URLSearchParams sorting is separate.
 use icu_collator::{
+    CollatorBorrowed, CollatorPreferences,
     options::{AlternateHandling, CaseLevel, CollatorOptions, Strength},
     preferences::{CollationCaseFirst, CollationNumericOrdering},
-    CollatorBorrowed, CollatorPreferences,
 };
 use icu_locale::locale;
 use std::{cmp::Ordering, sync::LazyLock};

@@ -6,7 +6,9 @@
 }
 
 .run-panel, .run-review, .activity-facts { min-width: 0; padding: 23px 24px; }
-.run-panel > h2, .run-review > h2, .activity-facts > h2, .activity-card h2 {
+.run-panel > h2, .run-review > h2, .activity-facts > h2, .activity-card details { color: var(--activity-text); margin-block-start: 12px; overflow-wrap: anywhere; }
+.activity-card summary { color: var(--activity-highlight); cursor: pointer; font-weight: 650; }
+.activity-card h2 {
   margin: 0 0 16px;
   font: 700 1.24rem/1.18 var(--display);
   letter-spacing: -.025em;
@@ -37,7 +39,7 @@
   padding: 0;
   border: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -221,7 +223,7 @@ details.run-options > summary { grid-template-columns: minmax(0, 1fr) 9px; min-h
   .run-setup, .activity-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .run-setup > *, .activity-grid > * { grid-column: 1; grid-row: auto; }
   .run-review { position: static; }
-  .run-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .run-modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 530px) {

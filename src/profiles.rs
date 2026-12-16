@@ -2,10 +2,10 @@
 use crate::{
     config, context::validate_url, engine, engine::AuditOptions, explorer, storage::Store,
 };
-use anyhow::{bail, ensure, Context, Result};
-use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use anyhow::{Context, Result, bail, ensure};
+use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use url::Url;
 
@@ -95,12 +95,12 @@ fn options_patch(raw: &Value, entry: &str) -> Result<Value> {
                 value.is_boolean(),
                 "The profile setting {key} must be true or false."
             ),
-            "maxPages" | "maxDepth" | "concurrency" | "timeout" | "maxDuration" => {
+            "maxPages" => *value = json!(config::page_budget(value)?),
+            "maxDepth" | "concurrency" | "timeout" | "maxDuration" => {
                 if matches!(key.as_str(), "maxDepth" | "maxDuration") && value.is_null() {
                     continue;
                 }
                 let (min, max) = match key.as_str() {
-                    "maxPages" => (1, 1000),
                     "maxDepth" => (0, crate::crawler::MAX_CRAWL_DEPTH as u32),
                     "concurrency" => (1, 20),
                     "timeout" => (1000, 120_000),
@@ -238,6 +238,7 @@ fn validate_patch(patch: &Value) -> Result<()> {
                 "rendering",
                 "compare_crawler_responses",
             ],
+            "ci" => &["fail_under", "min_coverage"],
             "rules" => &["enable", "disable", "override"],
             "external_links" => &["enabled", "cache_ttl_days", "timeout_ms", "concurrency"],
             "rule_options" => &[],
@@ -248,11 +249,10 @@ fn validate_patch(patch: &Value) -> Result<()> {
             format!("The configuration section {section} must be a JSON object.")
         })?;
         if section == "rule_options" {
-            if let Some(key) = value.keys().find(|key| {
-                !engine::rule_definitions()
-                    .iter()
-                    .any(|rule| rule.id == *key)
-            }) {
+            if let Some(key) = value
+                .keys()
+                .find(|key| engine::rule_definition(key).is_none())
+            {
                 bail!("Choose a known rule for rule_options.{key}.");
             }
             continue;
@@ -566,25 +566,31 @@ mod tests {
                 .len(),
             2
         );
-        assert!(select(
-            &store.connection().unwrap(),
-            "https://example.test:8443/",
-            Some(b.id)
-        )
-        .unwrap()
-        .is_none());
-        assert!(default_for(&store, "http://example.test")
+        assert!(
+            select(
+                &store.connection().unwrap(),
+                "https://example.test:8443/",
+                Some(b.id)
+            )
             .unwrap()
-            .is_none());
+            .is_none()
+        );
+        assert!(
+            default_for(&store, "http://example.test")
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(
             default_for(&store, &other.url).unwrap().unwrap().id,
             other.id
         );
-        assert!(create(
-            &store,
-            input(json!({"url":b.url,"name":"second","isDefault":true}))
-        )
-        .is_err());
+        assert!(
+            create(
+                &store,
+                input(json!({"url":b.url,"name":"second","isDefault":true}))
+            )
+            .is_err()
+        );
         assert_eq!(default_for(&store, &b.url).unwrap().unwrap().id, b.id);
         let edited = update(
             &store,
@@ -594,12 +600,14 @@ mod tests {
         .unwrap()
         .unwrap();
         assert_eq!(edited.options["maxPages"], 7);
-        assert!(update(
-            &store,
-            a.id,
-            input(json!({"url":"https://www.example.test/"}))
-        )
-        .is_err());
+        assert!(
+            update(
+                &store,
+                a.id,
+                input(json!({"url":"https://www.example.test/"}))
+            )
+            .is_err()
+        );
         assert!(create(&store, input(json!({"url":edited.url,"name":"renamed"}))).is_err());
         drop(store);
         let reopened = Store::at(path).unwrap();
@@ -611,15 +619,44 @@ mod tests {
             a.id
         );
         assert!(delete(&reopened, a.id).unwrap());
-        assert!(default_for(&reopened, "https://example.test/")
-            .unwrap()
-            .is_none());
+        assert!(
+            default_for(&reopened, "https://example.test/")
+                .unwrap()
+                .is_none()
+        );
         let c = create(
             &reopened,
             input(json!({"url":"https://example.test","name":"Third"})),
         )
         .unwrap();
         assert!(c.id > a.id.max(other.id));
+    }
+
+    #[test]
+    fn profile_gates_survive_reporting_preferences_and_reject_unreachable_rules() {
+        let base = config::default_config();
+        let profile = json!({"rules":{"override":{"core-title-present":{"priority":"high","fail_ci":true}}},"ci":{"min_coverage":95,"fail_under":80}});
+        let temporary = json!({"rules":{"override":{"core-title-present":{"priority":"ignore"}}},"ci":{"fail_under":90}});
+        let merged = merge_config(&base, &profile, &temporary, &[]).unwrap();
+        assert_eq!(
+            merged["rules"]["override"]["core-title-present"],
+            json!({"priority":"ignore","fail_ci":true})
+        );
+        assert_eq!(merged["ci"], json!({"min_coverage":95,"fail_under":90}));
+        assert_eq!(profile["ci"]["fail_under"], 80);
+        for patch in [
+            json!({"ci":{"min_coverage":101}}),
+            json!({"ci":{"fail_under":-1}}),
+            json!({"rules":{"disable":["core-*"]}}),
+            json!({"rules":{"override":{"core-title-present":{"priority":"bogus"}}}}),
+            json!({"rules":{"override":{"security-security-txt":{"fail_ci":true}}}}),
+        ] {
+            assert!(
+                merge_config(&base, &profile, &patch, &[]).is_err(),
+                "{patch}"
+            );
+        }
+        assert!(merge_config(&base, &profile, &json!({}), &["links".into()]).is_err());
     }
 
     #[test]
@@ -646,11 +683,13 @@ mod tests {
         assert_eq!(list.url, "https://example.test/a");
         assert_eq!(list.discover_sitemaps, Some(false));
         assert!(apply_options(&base, &json!({"urlList":"https://example.test:8443/a"})).is_err());
-        assert!(apply_options(
-            &base,
-            &json!({"urlList":"https://user:pass@example.test/a"})
-        )
-        .is_err());
+        assert!(
+            apply_options(
+                &base,
+                &json!({"urlList":"https://user:pass@example.test/a"})
+            )
+            .is_err()
+        );
         assert!(apply_options(&base, &json!({"timeout":1})).is_err());
         let profile = json!({"crawler":{"include":["/products/**"],"exclude":["/out"],
             "compare_crawler_responses":true,
@@ -686,40 +725,50 @@ mod tests {
             json!({"ready_selector":"main","settle_ms":0})
         );
         assert_eq!(merged["rules"]["enable"], json!(["*"]));
-        assert!(merge_config(
-            &merged,
-            &json!({"_runtime":{"network":{"mode":"open"}}}),
-            &json!({}),
-            &[]
-        )
-        .is_err());
-        assert!(merge_config(
-            &merged,
-            &json!({"output":{"path":"/tmp/output"}}),
-            &json!({}),
-            &[]
-        )
-        .is_err());
-        assert!(merge_config(
-            &merged,
-            &json!({"crawler":{"per_host_concurrency":20}}),
-            &json!({}),
-            &[]
-        )
-        .is_err());
-        assert!(merge_config(
-            &merged,
-            &json!({"crawler":{"user_agent":"unsafe\r\nX-Header: body"}}),
-            &json!({}),
-            &[]
-        )
-        .is_err());
-        assert!(merge_config(
-            &merged,
-            &json!({"rule_options":{"_runtime":{"network":"open"}}}),
-            &json!({}),
-            &[]
-        )
-        .is_err());
+        assert!(
+            merge_config(
+                &merged,
+                &json!({"_runtime":{"network":{"mode":"open"}}}),
+                &json!({}),
+                &[]
+            )
+            .is_err()
+        );
+        assert!(
+            merge_config(
+                &merged,
+                &json!({"output":{"path":"/tmp/output"}}),
+                &json!({}),
+                &[]
+            )
+            .is_err()
+        );
+        assert!(
+            merge_config(
+                &merged,
+                &json!({"crawler":{"per_host_concurrency":20}}),
+                &json!({}),
+                &[]
+            )
+            .is_err()
+        );
+        assert!(
+            merge_config(
+                &merged,
+                &json!({"crawler":{"user_agent":"unsafe\r\nX-Header: body"}}),
+                &json!({}),
+                &[]
+            )
+            .is_err()
+        );
+        assert!(
+            merge_config(
+                &merged,
+                &json!({"rule_options":{"_runtime":{"network":"open"}}}),
+                &json!({}),
+                &[]
+            )
+            .is_err()
+        );
     }
 }

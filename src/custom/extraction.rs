@@ -1,15 +1,15 @@
 //! Bounded extraction from audit HTML already collected by Sonjoo.
-use super::{clean_value, compile_selector, selector_syntax_problem, CompiledSelector};
+use super::{CompiledSelector, clean_value, compile_selector, selector_syntax_problem};
 use crate::context::Context;
-use anyhow::{anyhow, bail, ensure, Result};
+use anyhow::{Result, anyhow, bail, ensure};
 use rquickjs::{Context as JsContext, Function, Object, Runtime};
 use rusty_xml_tree::{NodeId, NodeKind, ParseSettings, XmlDoc};
 use rusty_xml_xpath::{
-    xml_xpath_cast_to_string, xml_xpath_eval_with, XPathError, XPathObject, XmlXPathContext,
+    XPathError, XPathObject, XmlXPathContext, xml_xpath_cast_to_string, xml_xpath_eval_with,
 };
-use scraper::{selector::ToCss, ElementRef, Html, Node, Selector};
+use scraper::{ElementRef, Html, Node, Selector, selector::ToCss};
 use serde::Serialize;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
@@ -1037,10 +1037,12 @@ mod tests {
         html["output"] = json!("html");
         let preview = preview_extraction(&html, HTML);
         assert_eq!(preview["status"], "matched");
-        assert!(preview["values"][0]
-            .as_str()
-            .unwrap()
-            .ends_with("Violet <b>teapot</b></p>"));
+        assert!(
+            preview["values"][0]
+                .as_str()
+                .unwrap()
+                .ends_with("Violet <b>teapot</b></p>")
+        );
         let mut attribute = spec("css", "button");
         attribute["output"] = json!("attribute");
         attribute["attribute"] = json!("disabled");

@@ -175,7 +175,14 @@ jobs:
         run: |
           $binary = Join-Path $env:BIN_DIR 'sonjoo.exe'
           $launcher = Join-Path $env:BIN_DIR 'sonjoo-launcher.exe'
-          python scripts/package_windows.py package --version "$env:VERSION" --binary $binary --launcher $launcher --cargo-metadata cargo-metadata.json --output-dir packages
+          python scripts/package_windows.py package --version "$env:VERSION" --binary $binary --launcher $launcher --cargo-metadata cargo-metadata.json --output-dir packages --mcpb-dir mcpb-windows
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sonjoo-mcpb-windows
+          path: mcpb-windows/*
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@v7
         with:
           name: sonjoo-build-x86_64-pc-windows-msvc
@@ -204,12 +211,21 @@ jobs:
           pattern: sonjoo-build-*
           merge-multiple: true
           path: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: sonjoo-mcpb-windows
+          path: mcpb-windows
       - id: version
         name: Record package version
         run: |
           version=$(python scripts/package_release.py version)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - run: python scripts/package_release.py checksums --directory release
+      - name: Test MCP bundle inputs and checksum handling
+        run: python -B scripts/test_package_mcpb.py
+      - name: Build the cross-platform MCP bundle and checksum the release
+        run: |
+          python scripts/package_mcpb.py --directory release --windows mcpb-windows
+          python scripts/package_release.py checksums --directory release
       - id: bundle
         uses: actions/upload-artifact@v7
         with:
@@ -242,17 +258,20 @@ jobs:
       matrix:
         include:
           - name: macOS arm64
+            mcpb: true
             runner: macos-15
             target: aarch64-apple-darwin
             extension: tar.gz
             installer: dmg
             image: ''
           - name: Windows x64
+            mcpb: true
             runner: windows-2022
             target: x86_64-pc-windows-msvc
             installer: msi
             image: ''
           - name: Ubuntu 22.04 x64
+            mcpb: true
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             extension: tar.gz
@@ -285,17 +304,37 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
+        if: matrix.mcpb
+        with:
+          artifact-ids: ${{ needs.assemble.outputs.bundle-id }}
+          path: release
+      - uses: actions/download-artifact@v8
+        if: ${{ !matrix.mcpb }}
         with:
           name: sonjoo-build-${{ matrix.target }}
           path: release
       - uses: actions/download-artifact@v8
+        if: ${{ !matrix.mcpb }}
         with:
           artifact-ids: ${{ needs.assemble.outputs.checksums-id }}
           path: release
       - uses: actions/setup-python@v7.1.0
-        if: matrix.image == ''
+        if: matrix.mcpb
         with:
           python-version: '3.13'
+      - name: Verify the packaged native MCP server over stdio
+        if: matrix.mcpb
+        run: python scripts/smoke_mcpb.py --directory release --version "${{ env.VERSION }}"
+      - uses: actions/setup-node@v7.1.0
+        if: matrix.mcpb && runner.os == 'Linux'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Validate the bundled manifest and icon with the MCPB CLI
+        if: matrix.mcpb && runner.os == 'Linux'
+        run: |
+          unzip "release/sonjoo-v$VERSION.mcpb" manifest.json icon.png -d mcpb-validation
+          npx --yes --ignore-scripts @anthropic-ai/mcpb@2.1.2 validate mcpb-validation/manifest.json
       - name: Run native package with an isolated home and PATH
         if: matrix.installer == 'dmg'
         shell: bash

@@ -1,0 +1,11 @@
+Schema.org vocabulary, version 30.1, by the Schema.org community
+https://schema.org/version/30.1/schemaorg-current-https.jsonld
+SHA-256 0a4b8c4c910fc831ec8695196510973390906a5ee34dc6b862dfec4d21a12f74
+
+The two derived lists in assets/audit/schema-{types,properties}.txt are
+distributed under Creative Commons Attribution-ShareAlike 3.0 Unported.
+https://creativecommons.org/licenses/by-sa/3.0/
+https://schema.org/docs/terms.html
+
+Changes: from @graph select schema: IDs whose @type includes rdfs:Class
+or rdf:Property respectively, strip the prefix, deduplicate and sort.

@@ -1,4 +1,6 @@
 use super::*;
+use crate::context::trimmed_text;
+use std::sync::LazyLock;
 fn location(e: ElementRef<'_>, about: bool) -> &'static str {
     for p in e.ancestors().filter_map(ElementRef::wrap) {
         let tag = p.value().name();
@@ -25,38 +27,61 @@ fn location(e: ElementRef<'_>, about: bool) -> &'static str {
     }
     "body"
 }
-fn links_matching(ctx: &Context, file: &str, key: &str, about: bool) -> Vec<Value> {
+// Resolve each set of pinned expressions once, outside the anchor loop.
+fn matches_any(patterns: &Value) -> impl Fn(&str) -> bool {
+    let expressions: Vec<_> = patterns.as_array().into_iter().flatten().map(rx).collect();
+    move |value| expressions.iter().any(|pattern| pattern.is_match(value))
+}
+
+#[derive(Default)]
+struct LinkMatches {
+    count: usize,
+    in_navigation: bool,
+    in_footer: bool,
+    samples: Vec<Value>,
+}
+
+fn links_matching(ctx: &Context, file: &str, key: &str, about: bool) -> LinkMatches {
     let pats = constants(file, key);
-    let mut found = vec![];
-    for e in ctx.select("a[href]") {
-        let href = e.value().attr("href").unwrap_or("");
-        let t = text(e);
+    let matches_text = matches_any(&pats["linkText"]);
+    let matches_path = matches_any(&pats["urlPaths"]);
+    let urls = strings(&pats["urls"]);
+    let rel = match key {
+        "PRIVACY_PATTERNS" => Some("privacy-policy"),
+        "TOS_PATTERNS" => Some("terms-of-service"),
+        _ => None,
+    };
+    let mut found = LinkMatches::default();
+    for e in ctx.anchors() {
+        let href = e.attr("href").unwrap_or_default();
         if about && !internal_about_destination(ctx, href) {
             continue;
         }
-        let combined = if about {
-            t.clone()
-        } else {
-            format!(
-                "{} {} {}",
-                t,
-                e.value().attr("aria-label").unwrap_or(""),
-                e.value().attr("title").unwrap_or("")
-            )
-        };
-        let rel = match key {
-            "PRIVACY_PATTERNS" => Some("privacy-policy"),
-            "TOS_PATTERNS" => Some("terms-of-service"),
-            _ => None,
-        };
-        if rel.is_some_and(|token| crate::context::has_link_rel(e, token))
-            || first_match(&pats["linkText"], &combined).is_some()
-            || first_match(&pats["urlPaths"], href).is_some()
-            || strings(&pats["urls"])
-                .iter()
-                .any(|p| href.to_lowercase().contains(p))
-        {
-            found.push(json!({"href":href,"text":if t.is_empty()&&about{"About".to_owned()}else{truncate(&t,50)},"location":location(e,about)}))
+        let t = trimmed_text(e);
+        let matched = rel.is_some_and(|token| crate::context::has_link_rel(e, token))
+            || matches_path(href)
+            || if about {
+                matches_text(&t)
+            } else {
+                matches_text(&format!(
+                    "{} {} {}",
+                    t,
+                    e.attr("aria-label").unwrap_or_default(),
+                    e.attr("title").unwrap_or_default()
+                ))
+            }
+            || (!urls.is_empty() && {
+                let lower = href.to_lowercase();
+                urls.iter().any(|p| lower.contains(p))
+            });
+        if matched {
+            let location = location(e, about);
+            found.count += 1;
+            found.in_navigation |= matches!(location, "navigation" | "header");
+            found.in_footer |= location == "footer";
+            if found.samples.len() < 3 {
+                found.samples.push(json!({"href":href,"text":if t.is_empty()&&about{"About".to_owned()}else{truncate(&t,50)},"location":location}));
+            }
         }
     }
     found
@@ -72,21 +97,26 @@ fn internal_about_destination(ctx: &Context, href: &str) -> bool {
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let english = crate::context::english_document(&ctx.document);
     let mut about = links_matching(ctx, "eeat/about-page.ts", "ABOUT_PATTERNS", true);
-    if about.is_empty() {
+    if about.count == 0 {
         for e in ctx.select("nav a,header a,[role=navigation] a") {
             let href = e.value().attr("href").unwrap_or("");
             let t = text(e);
             if internal_about_destination(ctx, href)
                 && (t.to_lowercase().contains("about") || href.to_lowercase().contains("/about"))
             {
-                about.push(json!({"href":href,"text":t,"location":"navigation"}))
+                about.in_navigation = true;
+                about.count += 1;
+                about
+                    .samples
+                    .push(json!({"href":href,"text":t,"location":"navigation"}));
+                if about.samples.len() == 3 {
+                    break;
+                }
             }
         }
     }
-    let nav = about
-        .iter()
-        .any(|v| v["location"] == "navigation" || v["location"] == "header");
-    let mut out = vec![if about.is_empty() {
+    let nav = about.in_navigation;
+    let mut out = vec![if about.count == 0 {
         warn(
             "eeat-about-page",
             "No About page link detected on this page",
@@ -99,12 +129,12 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
                 "About page link found{}",
                 if nav { " in navigation" } else { "" }
             ),
-            json!({"hasAboutPage":true,"inNavigation":nav,"links":about.into_iter().take(3).collect::<Vec<_>>()}),
+            json!({"hasAboutPage":true,"inNavigation":nav,"links":about.samples}),
         )
     }];
     let privacy = links_matching(ctx, "eeat/privacy-policy.ts", "PRIVACY_PATTERNS", false);
-    let footer = privacy.iter().any(|v| v["location"] == "footer");
-    out.push(if privacy.is_empty() {
+    let footer = privacy.in_footer;
+    out.push(if privacy.count == 0 {
         warn(
             "eeat-privacy-policy",
             "No privacy policy link detected on this page",
@@ -115,17 +145,22 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             .any(|element| re("(?i)privacyPolicy|privacy.?policy").is_match(&element.inner_html()));
         pass(
             "eeat-privacy-policy",
-            format!("Privacy policy link found{} ({} link{})", if footer { " in footer" } else { "" }, privacy.len(), if privacy.len() > 1 { "s" } else { "" }),
-            json!({"hasPrivacyPolicy":true,"inFooter":footer,"hasSchemaMarkup":schema,"links":privacy.into_iter().take(3).collect::<Vec<_>>()}),
+            format!("Privacy policy link found{} ({} link{})", if footer { " in footer" } else { "" }, privacy.count, if privacy.count > 1 { "s" } else { "" }),
+            json!({"hasPrivacyPolicy":true,"inFooter":footer,"hasSchemaMarkup":schema,"links":privacy.samples}),
         )
     });
     let tos = links_matching(ctx, "eeat/terms-of-service.ts", "TOS_PATTERNS", false);
-    let footer = tos.iter().any(|v| v["location"] == "footer");
-    out.push(if !tos.is_empty() {
+    let footer = tos.in_footer;
+    out.push(if tos.count != 0 {
         pass(
             "eeat-terms-of-service",
-            format!("Terms of service link found{} ({} link{})", if footer { " in footer" } else { "" }, tos.len(), if tos.len() > 1 { "s" } else { "" }),
-            json!({"hasTermsOfService":true,"inFooter":footer,"links":tos.into_iter().take(3).collect::<Vec<_>>()}),
+            format!(
+                "Terms of service link found{} ({} link{})",
+                if footer { " in footer" } else { "" },
+                tos.count,
+                if tos.count > 1 { "s" } else { "" }
+            ),
+            json!({"hasTermsOfService":true,"inFooter":footer,"links":tos.samples}),
         )
     } else if let Some(kind) = site_type(ctx) {
         warn(
@@ -141,8 +176,10 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             "not-applicable",
         )
     });
-    out.push(contact(ctx));
-    let kind = page_type(ctx);
+    let body = ctx.body_text();
+    out.push(contact(ctx, &body));
+    let entities = items(ctx);
+    let kind = page_type(ctx, &entities);
     for (id, check, relevant) in [
         (
             "eeat-author-byline",
@@ -179,12 +216,12 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         result["details"]["pageType"] = json!(kind);
         out.push(result);
     }
-    out.push(affiliate(ctx));
-    out.push(editorial(ctx));
-    out.push(physical(ctx));
-    out.push(trust(ctx));
+    out.push(affiliate(ctx, &body));
+    out.push(editorial(ctx, &body));
+    out.push(physical(ctx, &entities));
+    out.push(trust(ctx, &body));
     let ymyl = if english {
-        detect_ymyl(ctx)
+        detect_ymyl(ctx, &body)
     } else {
         Value::Null
     };
@@ -205,7 +242,8 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     ) } else {
         not_measured("eeat-ymyl-detection", "The available YMYL keyword screen requires English", Value::Null, "could-not-verify")
     });
-    let disclosure = disclaimers(ctx, &ymyl);
+    let disclosure = disclaimers(ctx, &body, &ymyl);
+    drop(body);
     out.push(if !english && disclosure["status"] == "not-measured" {
         not_measured(
             "eeat-disclaimers",
@@ -217,7 +255,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         disclosure
     });
     let local = !by_type(
-        &items(ctx),
+        &entities,
         &[
             "LocalBusiness",
             "Restaurant",
@@ -230,7 +268,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     .is_empty();
     let present: Vec<_> = ["geo.region", "geo.placename", "geo.position", "icbm"]
         .into_iter()
-        .filter(|tag| ctx.count(&format!("meta[name=\"{tag}\" i]")) > 0)
+        .filter(|tag| ctx.has(&format!("meta[name=\"{tag}\" i]")))
         .collect();
     let details = json!({"local":local,"present":present,"note":"Google Search ignores locational meta tags. Use relevant LocalBusiness structured data for a public business location."});
     out.push(if present.is_empty() {
@@ -281,10 +319,9 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     }
     out
 }
-fn page_type(ctx: &Context) -> &'static str {
-    let entities = items(ctx);
+fn page_type(ctx: &Context, entities: &[Item<'_>]) -> &'static str {
     if !by_type(
-        &entities,
+        entities,
         &[
             "Article",
             "BlogPosting",
@@ -296,16 +333,16 @@ fn page_type(ctx: &Context) -> &'static str {
         ],
     )
     .is_empty()
-        || ctx.count("meta[property='og:type'][content='article']") > 0
+        || ctx.has("meta[property='og:type'][content='article']")
     {
         "article"
-    } else if !by_type(&entities, &["Product"]).is_empty() {
+    } else if !by_type(entities, &["Product"]).is_empty() {
         "product"
-    } else if !by_type(&entities, &["HowTo"]).is_empty() {
+    } else if !by_type(entities, &["HowTo"]).is_empty() {
         "guide"
-    } else if !by_type(&entities, &["FAQPage", "QAPage"]).is_empty() {
+    } else if !by_type(entities, &["FAQPage", "QAPage"]).is_empty() {
         "faq"
-    } else if ctx.count("article, [rel=author], .byline, .author-bio, meta[name=author]") > 0 {
+    } else if ctx.has("article, [rel=author], .byline, .author-bio, meta[name=author]") {
         "article"
     } else if site_type(ctx) == Some("e-commerce") {
         "product"
@@ -316,12 +353,27 @@ fn page_type(ctx: &Context) -> &'static str {
     }
 }
 fn site_type(ctx: &Context) -> Option<&'static str> {
-    if ctx.count("[class*=cart],[class*=checkout],[class*=add-to-cart],[class*=buy-now],[class*=product-price],form[action*=checkout]")>0||ctx.select("button").iter().any(|e|text(*e).contains("Add to Cart")||text(*e).contains("Buy Now")){Some("e-commerce")}else if ctx.count("form[action*=login],form[action*=signup],form[action*=register],[class*=login],[class*=signup],[class*=register]")>0||ctx.select("button,a").iter().any(|e|["Sign Up","Log In","Create Account"].iter().any(|s|text(*e).contains(s))){Some("SaaS/membership")}else if ctx.count("[class*=comment],[class*=review],form[action*=comment],textarea[name*=comment],[class*=user-content]")>0{Some("user-generated content")}else{None}
+    if ctx.has("[class*=cart],[class*=checkout],[class*=add-to-cart],[class*=buy-now],[class*=product-price],form[action*=checkout]")
+        || ctx.select("button").into_iter().any(|e| {
+            let t = trimmed_text(e);
+            t.contains("Add to Cart") || t.contains("Buy Now")
+        }) {
+        Some("e-commerce")
+    } else if ctx.has("form[action*=login],form[action*=signup],form[action*=register],[class*=login],[class*=signup],[class*=register]")
+        || ctx.select("button,a").into_iter().any(|e| {
+            let t = trimmed_text(e);
+            ["Sign Up","Log In","Create Account"].iter().any(|s| t.contains(s))
+        }) {
+        Some("SaaS/membership")
+    } else if ctx.has("[class*=comment],[class*=review],form[action*=comment],textarea[name*=comment],[class*=user-content]") {
+        Some("user-generated content")
+    } else {
+        None
+    }
 }
-fn contact(ctx: &Context) -> Value {
+fn contact(ctx: &Context, body: &str) -> Value {
     let links = links_matching(ctx, "eeat/contact-page.ts", "CONTACT_PATTERNS", false);
     let mut methods = vec![];
-    let body = ctx.body_text();
     for (kind, selector, pattern) in [
         (
             "email",
@@ -334,13 +386,30 @@ fn contact(ctx: &Context) -> Value {
             r"(\+?1?[-.\s]?)?\(?\d{3}\)?[-.\s]?\d{3}[-.\s]?\d{4}",
         ),
     ] {
-        if ctx.count(selector) > 0 {
+        if ctx.has(selector) {
             methods.push(kind.to_owned())
-        } else if re(pattern).is_match(&body) {
+        } else if re(pattern).is_match(body) {
             methods.push(format!("{kind} (visible)"))
         }
     }
-    for(kind,s)in [("contact form","form[action*=contact],form[id*=contact],form[class*=contact],form:has(textarea)"),("address (structured)","[itemtype*=PostalAddress],[itemprop=address]"),("live chat","[class*=chat],[id*=chat],[class*=intercom],[class*=zendesk],[class*=crisp],[class*=drift]")]{if ctx.count(s)>0{methods.push(kind.to_owned())}}
+    for (kind, s) in [
+        (
+            "contact form",
+            "form[action*=contact],form[id*=contact],form[class*=contact],form:has(textarea)",
+        ),
+        (
+            "address (structured)",
+            "[itemtype*=PostalAddress],[itemprop=address]",
+        ),
+        (
+            "live chat",
+            "[class*=chat],[id*=chat],[class*=intercom],[class*=zendesk],[class*=crisp],[class*=drift]",
+        ),
+    ] {
+        if ctx.has(s) {
+            methods.push(kind.to_owned())
+        }
+    }
     if ctx
         .select("script[type='application/ld+json']")
         .iter()
@@ -348,8 +417,8 @@ fn contact(ctx: &Context) -> Value {
     {
         methods.push("Schema.org ContactPoint".to_owned())
     }
-    let has = !links.is_empty();
-    let details = json!({"hasContactPage":has,"contactMethods":methods,"links":links.into_iter().take(3).collect::<Vec<_>>()});
+    let has = links.count != 0;
+    let details = json!({"hasContactPage":has,"contactMethods":methods,"links":links.samples});
     if has {
         pass("eeat-contact-page", "Contact page link detected", details)
     } else if !methods.is_empty() {
@@ -393,7 +462,7 @@ fn author(ctx: &Context) -> Value {
     if let Some(s) = schema {
         signals.push(format!("Schema.org author: \"{s}\""))
     }
-    if ctx.count("a[rel=author]") > 0 {
+    if ctx.has("a[rel=author]") {
         let t = ctx.text("a[rel=author]");
         let t = if t.is_empty() {
             ctx.attr("a[rel=author]", "href").unwrap_or_default()
@@ -444,6 +513,8 @@ fn author(ctx: &Context) -> Value {
     }
 }
 fn expertise(ctx: &Context) -> Value {
+    static AUTHOR: LazyLock<Selector> =
+        LazyLock::new(|| Selector::parse("[class*=author],[class*=bio],.byline").unwrap());
     let selectors = [
         ".author-bio",
         ".author",
@@ -463,15 +534,15 @@ fn expertise(ctx: &Context) -> Value {
     let mut social = vec![];
     let pats = constants("eeat/author-expertise.ts", "SOCIAL_PATTERNS");
     for s in selectors {
-        if let Some(e) = ctx.select(s).first() {
-            let t = text(*e);
+        if let Some(e) = ctx.first(s) {
+            let t = text(e);
             if !t.is_empty() {
                 author_text = t.clone();
                 if s == ".author-bio" {
                     bio = t.clone();
                     signals.push(format!("Author bio found ({} chars)", length(&t)))
                 }
-                if !select_in(*e, "a[href*=author],a[href*=team],a[href*=about]").is_empty() {
+                if !select_in(e, "a[href*=author],a[href*=team],a[href*=about]").is_empty() {
                     has_link = true;
                     signals.push("Author page link found".to_owned())
                 }
@@ -539,13 +610,13 @@ fn expertise(ctx: &Context) -> Value {
             if credentials.len() > 3 { "..." } else { "" }
         ))
     }
-    for e in ctx.select("a[href]") {
-        if inside(e, "[class*=author],[class*=bio],.byline") {
-            if let Some(o) = pats.as_object() {
-                for (k, p) in o {
-                    if rx(p).is_match(e.value().attr("href").unwrap_or("")) && !social.contains(k) {
-                        social.push(k.clone())
-                    }
+    for e in ctx.anchors() {
+        if inside(e, &AUTHOR)
+            && let Some(o) = pats.as_object()
+        {
+            for (k, p) in o {
+                if rx(p).is_match(e.value().attr("href").unwrap_or("")) && !social.contains(k) {
+                    social.push(k.clone())
                 }
             }
         }
@@ -591,12 +662,19 @@ fn site_of(host: &str) -> String {
     labels[n.saturating_sub(count)..].join(".").to_lowercase()
 }
 fn citations(ctx: &Context) -> Value {
+    static CHROME: LazyLock<Selector> = LazyLock::new(|| {
+        Selector::parse(
+            "nav,header,footer,aside,[role=navigation],[role=banner],[role=contentinfo]",
+        )
+        .unwrap()
+    });
     let patterns = constants("eeat/citations.ts", "AUTHORITATIVE_DOMAINS");
     let mut found = vec![];
     let mut sources = vec![];
     let mut external = 0;
     let document_url = ctx.document_url();
-    for e in ctx.select("a[href]") {
+    let site = site_of(document_url.host_str().unwrap_or(""));
+    for e in ctx.anchors() {
         let href = e.value().attr("href").unwrap_or("");
         let Ok(u) = document_url.join(href) else {
             continue;
@@ -608,25 +686,21 @@ fn citations(ctx: &Context) -> Value {
         if Some(domain) != document_url.host_str() {
             external += 1
         }
-        if inside(
-            e,
-            "nav,header,footer,aside,[role=navigation],[role=banner],[role=contentinfo]",
-        ) || site_of(domain) == site_of(document_url.host_str().unwrap_or(""))
-        {
+        if inside(e, &CHROME) || site_of(domain) == site {
             continue;
         }
         if sources.len() < 8 {
             sources.push(json!({"url":u.as_str(),"label":truncate(&text(e),120)}));
         }
-        if let Some(obj) = patterns.as_object() {
-            if let Some((kind, _)) = obj.iter().find(|(_, p)| first_match(p, domain).is_some()) {
-                found.push(json!({"href":truncate(href,100),"domain":domain,"type":kind,"hasNofollow":e.value().attr("rel").unwrap_or("").contains("nofollow")}));
-            }
+        if let Some(obj) = patterns.as_object()
+            && let Some((kind, _)) = obj.iter().find(|(_, p)| first_match(p, domain).is_some())
+        {
+            found.push(json!({"href":truncate(href,100),"domain":domain,"type":kind,"hasNofollow":e.value().attr("rel").unwrap_or("").contains("nofollow")}));
         }
     }
-    let markup = strings(&constants("eeat/citations.ts", "CITATION_SELECTORS"))
+    let markup = strings(constants("eeat/citations.ts", "CITATION_SELECTORS"))
         .iter()
-        .any(|s| ctx.count(s) > 0);
+        .any(|s| ctx.has(s));
     let refs = ctx.select("h2,h3,h4").iter().any(|e| {
         re("(?i)references|sources|bibliography|works cited|further reading").is_match(&text(*e))
     });
@@ -658,6 +732,9 @@ fn citations(ctx: &Context) -> Value {
     }
 }
 fn content_dates(ctx: &Context) -> Value {
+    static CHROME: LazyLock<Selector> = LazyLock::new(|| {
+        Selector::parse("nav,footer,aside,[role=navigation],[role=contentinfo]").unwrap()
+    });
     let mut signals = vec![];
     for v in json_scripts(ctx).iter().flatten() {
         shallow_walk(v, &mut |v| {
@@ -669,7 +746,7 @@ fn content_dates(ctx: &Context) -> Value {
         })
     }
     for e in ctx.select("time[datetime]") {
-        if inside(e, "nav,footer,aside,[role=navigation],[role=contentinfo]") {
+        if inside(e, &CHROME) {
             continue;
         }
         if let Some(s) = e.value().attr("datetime").filter(|s| !s.is_empty()) {
@@ -728,16 +805,18 @@ fn content_dates(ctx: &Context) -> Value {
         )
     }
 }
-fn affiliate(ctx: &Context) -> Value {
+fn affiliate(ctx: &Context, body: &str) -> Value {
     let pats = constants("eeat/affiliate-disclosure.ts", "AFFILIATE_PATTERNS");
     let dp = constants("eeat/affiliate-disclosure.ts", "DISCLOSURE_PATTERNS");
-    let locations = strings(&constants(
+    let locations = strings(constants(
         "eeat/affiliate-disclosure.ts",
         "DISCLOSURE_LOCATIONS",
     ));
     let mut links = vec![];
     let mut sponsored_links = 0;
-    for e in ctx.select("a[href]") {
+    let matches_param = matches_any(&pats["urlParams"]);
+    let matches_network = matches_any(&pats["networks"]);
+    for e in ctx.anchors() {
         let href = e.value().attr("href").unwrap_or("");
         let sponsored = e.value().attr("rel").is_some_and(|rel| {
             rel.split_ascii_whitespace()
@@ -749,9 +828,9 @@ fn affiliate(ctx: &Context) -> Value {
                 .join(href)
                 .is_ok_and(|url| matches!(url.scheme(), "http" | "https"));
         sponsored_links += usize::from(sponsored);
-        let kind = if first_match(&pats["urlParams"], href).is_some() {
+        let kind = if matches_param(href) {
             Some("url-param")
-        } else if first_match(&pats["networks"], href).is_some() {
+        } else if matches_network(href) {
             Some("network")
         } else {
             sponsored.then_some("sponsored-markup")
@@ -776,13 +855,12 @@ fn affiliate(ctx: &Context) -> Value {
             }
         }
     }
-    let body = ctx.body_text();
-    if disclosures.is_empty() {
-        if let Some(m) = first_match(&dp["explicit"], &body) {
-            disclosures.push(json!({"location":"body","text":truncate(&m,80)}))
-        }
+    if disclosures.is_empty()
+        && let Some(m) = first_match(&dp["explicit"], body)
+    {
+        disclosures.push(json!({"location":"body","text":truncate(&m,80)}))
     }
-    let ftc = first_match(&dp["ftcCompliant"], &body).is_some();
+    let ftc = first_match(&dp["ftcCompliant"], body).is_some();
     let page = ctx
         .select("a[href*=disclosure],a[href*=affiliate],a[href*=sponsored]")
         .iter()
@@ -813,8 +891,9 @@ fn affiliate(ctx: &Context) -> Value {
             .any(|v| v["location"] != "body" && v["location"] != "aside");
         let mut d = json!({"hasAffiliateLinks":true,"affiliateLinkCount":n,"hasDisclosure":true,"hasCompensationWording":ftc,"hasDisclosurePage":page,"hasDisclosureInCandidateSection":prominent,"disclosures":disclosures.iter().take(3).collect::<Vec<_>>(),"affiliateLinks":links.iter().take(5).collect::<Vec<_>>()});
         if !prominent {
-            d["recommendation"] =
-                json!("Review whether visitors can see and understand the disclosure near the endorsement.")
+            d["recommendation"] = json!(
+                "Review whether visitors can see and understand the disclosure near the endorsement."
+            )
         }
         pass(
             "eeat-affiliate-disclosure",
@@ -834,23 +913,25 @@ fn affiliate(ctx: &Context) -> Value {
     result["details"]["explicitCommercialLinks"] = json!(sponsored_links);
     result
 }
-fn editorial(ctx: &Context) -> Value {
+fn editorial(ctx: &Context, body: &str) -> Value {
     let pats = constants("eeat/editorial-policy.ts", "EDITORIAL_PATTERNS");
+    let matches_text = matches_any(&pats["linkText"]);
+    let matches_path = matches_any(&pats["urlPaths"]);
     let mut links = vec![];
-    for e in ctx.select("a[href]") {
-        let t = text(e);
-        let href = e.value().attr("href").unwrap_or("");
-        if first_match(&pats["linkText"], &t).is_some()
-            || first_match(&pats["urlPaths"], href).is_some()
-        {
-            links.push(json!({"href":href,"text":if t.is_empty(){"Editorial Policy".to_owned()}else{truncate(&t,50)}}))
+    for e in ctx.anchors() {
+        let t = trimmed_text(e);
+        let href = e.attr("href").unwrap_or_default();
+        if matches_text(&t) || matches_path(href) {
+            links.push(json!({"href":href,"text":if t.is_empty(){"Editorial Policy".to_owned()}else{truncate(&t,50)}}));
+            if links.len() == 3 {
+                break;
+            }
         }
     }
     let mut signals = vec![];
-    let body = ctx.body_text();
     if let Some(p) = constants("eeat/editorial-policy.ts", "EDITORIAL_SIGNALS").as_object() {
         for (k, v) in p {
-            if first_match(v, &body).is_some() {
+            if first_match(v, body).is_some() {
                 signals.push(k.clone())
             }
         }
@@ -869,8 +950,7 @@ fn editorial(ctx: &Context) -> Value {
     if schema {
         signals.push("schema.org editorial markup".to_owned())
     }
-    let content =
-        ctx.count("article,.post,.blog-post,[class*=article],[class*=blog],[class*=news]") > 0;
+    let content = ctx.has("article,.post,.blog-post,[class*=article],[class*=blog],[class*=news]");
     let n = signals.len();
     if !links.is_empty() {
         pass(
@@ -883,7 +963,7 @@ fn editorial(ctx: &Context) -> Value {
                     String::new()
                 }
             ),
-            json!({"hasEditorialPolicy":true,"links":links.iter().take(3).collect::<Vec<_>>(),"signals":signals}),
+            json!({"hasEditorialPolicy":true,"links":links,"signals":signals}),
         )
     } else if n >= 2 {
         pass(
@@ -918,7 +998,7 @@ fn editorial(ctx: &Context) -> Value {
         )
     }
 }
-fn physical(ctx: &Context) -> Value {
+fn physical(ctx: &Context, entities: &[Item<'_>]) -> Value {
     let mut addresses = vec![];
     for v in json_scripts(ctx).iter().flatten() {
         shallow_walk(v, &mut |v| {
@@ -952,19 +1032,17 @@ fn physical(ctx: &Context) -> Value {
         })
     }
     let pats = constants("eeat/physical-address.ts", "ADDRESS_PATTERNS");
-    for s in strings(&constants("eeat/physical-address.ts", "ADDRESS_SELECTORS")) {
+    for s in strings(constants("eeat/physical-address.ts", "ADDRESS_SELECTORS")) {
         for e in ctx.select(&s) {
             let t = text(e);
-            if length(&t) > 10 && length(&t) < 200 {
-                if let Some(config) = pats.as_object() {
-                    if let Some(m) = config
-                        .values()
-                        .find_map(|p| rx(p).find(&t).map(|m| m.as_str().to_owned()))
-                    {
-                        addresses
-                            .push(json!({"source":format!("HTML ({s})"),"value":truncate(&m,100)}));
-                    }
-                }
+            if length(&t) > 10
+                && length(&t) < 200
+                && let Some(config) = pats.as_object()
+                && let Some(m) = config
+                    .values()
+                    .find_map(|p| rx(p).find(&t).map(|m| m.as_str().to_owned()))
+            {
+                addresses.push(json!({"source":format!("HTML ({s})"),"value":truncate(&m,100)}));
             }
         }
     }
@@ -973,17 +1051,15 @@ fn physical(ctx: &Context) -> Value {
         .iter()
         .map(|e| text(*e))
         .collect::<String>();
-    if addresses.is_empty() {
-        if let Some(pats) = pats.as_object() {
-            if let Some(m) = pats
-                .values()
-                .find_map(|p| rx(p).find(&footer).map(|m| m.as_str().to_owned()))
-            {
-                addresses.push(json!({"source":"Footer","value":truncate(&m,100)}))
-            }
-        }
+    if addresses.is_empty()
+        && let Some(pats) = pats.as_object()
+        && let Some(m) = pats
+            .values()
+            .find_map(|p| rx(p).find(&footer).map(|m| m.as_str().to_owned()))
+    {
+        addresses.push(json!({"source":"Footer","value":truncate(&m,100)}))
     }
-    let maps = ctx.count("iframe[src*='google.com/maps'],iframe[src*='maps.google']") > 0;
+    let maps = ctx.has("iframe[src*='google.com/maps'],iframe[src*='maps.google']");
     let street = ctx
         .select("[itemprop=streetAddress]")
         .iter()
@@ -1011,7 +1087,7 @@ fn physical(ctx: &Context) -> Value {
         )
     } else {
         let local = !by_type(
-            &items(ctx),
+            entities,
             &[
                 "LocalBusiness",
                 "Restaurant",
@@ -1023,7 +1099,9 @@ fn physical(ctx: &Context) -> Value {
         .is_empty();
         let mut details = json!({"hasAddress":false,"isBusinessSite":local,"hasGoogleMaps":maps});
         if local {
-            details["recommendation"] = json!("If this business has a location open to visitors, review how the site communicates its address.");
+            details["recommendation"] = json!(
+                "If this business has a location open to visitors, review how the site communicates its address."
+            );
             warn(
                 id,
                 "No address-like text detected for the declared local business",
@@ -1039,14 +1117,13 @@ fn physical(ctx: &Context) -> Value {
         }
     }
 }
-fn trust(ctx: &Context) -> Value {
+fn trust(ctx: &Context, body: &str) -> Value {
     let mut found: Vec<(String, String)> = vec![];
-    let body = ctx.body_text();
     if let Some(config) = constants("eeat/trust-signals.ts", "TRUST_BADGES").as_object() {
         for (kind, p) in config {
-            if let Some(m) = first_match(&p["patterns"], &body) {
+            if let Some(m) = first_match(&p["patterns"], body) {
                 found.push((kind.clone(), format!("Text: \"{}\"", truncate(&m, 50))));
-            } else if let Some(s) = strings(&p["selectors"]).iter().find(|s| ctx.count(s) > 0) {
+            } else if let Some(s) = strings(&p["selectors"]).iter().find(|s| ctx.has(s)) {
                 let t = truncate(&ctx.text(s), 50);
                 found.push((
                     kind.clone(),
@@ -1073,9 +1150,8 @@ fn trust(ctx: &Context) -> Value {
             "Schema.org Review/Rating markup".to_owned(),
         ))
     }
-    if !found.iter().any(|(k, _)| k == "media") {
-        if let Some(m)=re(r"(?i)(\d{1,3}(,\d{3})*|\d+[kKmM]?)\+?\s*(customers?|users?|clients?|subscribers?|downloads?|reviews?)").find(&body){found.push(("social-proof".to_owned(),format!("Text: \"{}\"",truncate(m.as_str(),50))))}
-    }
+    if !found.iter().any(|(k, _)| k == "media")
+        && let Some(m)=re(r"(?i)(\d{1,3}(,\d{3})*|\d+[kKmM]?)\+?\s*(customers?|users?|clients?|subscribers?|downloads?|reviews?)").find(body){found.push(("social-proof".to_owned(),format!("Text: \"{}\"",truncate(m.as_str(),50))))}
     let types: Vec<_> = found.iter().map(|(k, _)| k.clone()).collect();
     let mut signals = json!({});
     for (k, v) in &found {
@@ -1101,13 +1177,9 @@ fn trust(ctx: &Context) -> Value {
         )
     }
 }
-fn detect_ymyl(ctx: &Context) -> Value {
+fn detect_ymyl(ctx: &Context, body: &str) -> Value {
     let main = ctx.text("main,article,[role=main],.content,.post-content,.entry-content");
-    let body = if main.is_empty() {
-        ctx.body_text()
-    } else {
-        main
-    };
+    let body = if main.is_empty() { body } else { &main };
     let full = format!(
         "{} {} {}",
         ctx.text("title:not(svg title)"),
@@ -1137,16 +1209,15 @@ fn detect_ymyl(ctx: &Context) -> Value {
     }
     json!({"isYMYL":!cats.is_empty(),"categories":cats,"details":details})
 }
-fn disclaimers(ctx: &Context, ymyl: &Value) -> Value {
+fn disclaimers(ctx: &Context, body: &str, ymyl: &Value) -> Value {
     const ID: &str = "eeat-disclaimers";
     let patterns = constants("eeat/disclaimers.ts", "DISCLAIMER_PATTERNS");
-    let selectors = strings(&constants("eeat/disclaimers.ts", "DISCLAIMER_SELECTORS"));
-    let body = ctx.body_text();
+    let selectors = strings(constants("eeat/disclaimers.ts", "DISCLAIMER_SELECTORS"));
     let topics = strings(&ymyl["categories"]);
     let matches: Vec<_> = ["medical", "financial", "legal", "general"]
         .into_iter()
         .filter_map(|kind| {
-            first_match(&patterns[kind], &body)
+            first_match(&patterns[kind], body)
                 .map(|found| json!({"type":kind,"text":truncate(&found,100)}))
         })
         .collect();
@@ -1167,7 +1238,7 @@ fn disclaimers(ctx: &Context, ymyl: &Value) -> Value {
     }
     let details = json!({"isYMYL":ymyl["isYMYL"],"ymylCategories":topics,"disclaimers":matches,
         "matchedTopics":matched_topics,"unmatchedTopics":unmatched_topics,
-        "hasDisclaimerSection":selectors.iter().any(|selector| ctx.count(selector) > 0),
+        "hasDisclaimerSection":selectors.iter().any(|selector| ctx.has(selector)),
         "manualReview":"Review any disclosure needs in context. Detected wording alone cannot establish accuracy or compliance."});
     if !unmatched_topics.is_empty() {
         let message = if matches.is_empty() {
@@ -1370,7 +1441,7 @@ pub(super) fn cookie(ctx: &Context) -> Value {
     let mut seen = HashSet::new();
     detected.retain(|s| seen.insert(s.clone()));
     let n = detected.len();
-    let mut result = if n>0{pass("legal-cookie-consent",format!("Cookie consent mechanism detected ({n} indicator{})",if n>1{"s"}else{""}),json!({"detected":detected.iter().take(5).collect::<Vec<_>>(),"hasConsent":true}))}else if ctx.count("script[src*=googletagmanager],script[src*=google-analytics],script[src*=analytics],script[src*=facebook],script[src*=hotjar],script[src*=mixpanel]")>0{warn("legal-cookie-consent","No cookie consent mechanism detected (tracking scripts present)",json!({"hasConsent":false,"hasTracking":true,"issues":["Tracking scripts detected but no cookie consent mechanism found"]}))}else{pass("legal-cookie-consent","No cookie consent mechanism detected (may not be required if no tracking cookies used)",json!({"hasConsent":false,"hasTracking":false}))};
+    let mut result = if n>0{pass("legal-cookie-consent",format!("Cookie consent mechanism detected ({n} indicator{})",if n>1{"s"}else{""}),json!({"detected":detected.iter().take(5).collect::<Vec<_>>(),"hasConsent":true}))}else if ctx.has("script[src*=googletagmanager],script[src*=google-analytics],script[src*=analytics],script[src*=facebook],script[src*=hotjar],script[src*=mixpanel]"){warn("legal-cookie-consent","No cookie consent mechanism detected (tracking scripts present)",json!({"hasConsent":false,"hasTracking":true,"issues":["Tracking scripts detected but no cookie consent mechanism found"]}))}else{pass("legal-cookie-consent","No cookie consent mechanism detected (may not be required if no tracking cookies used)",json!({"hasConsent":false,"hasTracking":false}))};
     if result["status"] == "warn" && !crate::context::english_document(&ctx.document) {
         result = not_measured(
             "legal-cookie-consent",
@@ -1426,4 +1497,55 @@ pub(super) fn cookie(ctx: &Context) -> Value {
         result["details"]["choiceControlScope"] = json!("declared-native-dialog");
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_samples_keep_document_order_and_include_later_matches_in_totals() {
+        let page = Context::from_html(
+            "https://example.test/",
+            r#"<html lang="en"><body>
+                <a href="/one" rel="PRIVACY-POLICY">One</a>
+                <a href="/two" aria-label="Privacy policy">Two</a>
+                <a href="/three">Privacy <b>policy</b></a>
+                <footer><a href="/privacy">Four</a></footer>"#,
+        );
+        let rows = run(&page);
+        let row = rows
+            .iter()
+            .find(|r| r["ruleId"] == "eeat-privacy-policy")
+            .unwrap();
+        assert_eq!(
+            row["message"],
+            "Privacy policy link found in footer (4 links)"
+        );
+        assert_eq!(row["details"]["inFooter"], true);
+        let links = row["details"]["links"].as_array().unwrap();
+        assert_eq!(
+            links
+                .iter()
+                .map(|link| link["href"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["/one", "/two", "/three"]
+        );
+        assert_eq!(links[2]["text"], "Privacy policy");
+    }
+
+    #[test]
+    fn shared_entities_preserve_rule_specific_business_types() {
+        let page = Context::from_html(
+            "https://example.test/",
+            r#"<html lang=en><script type="application/ld+json">{"@type":"Dentist"}</script>"#,
+        );
+        let rows = run(&page);
+        let rule = |id: &str| rows.iter().find(|r| r["ruleId"] == id).unwrap();
+        assert_eq!(rule("eeat-geo-meta")["details"]["local"], true);
+        assert_eq!(
+            rule("eeat-physical-address")["details"]["isBusinessSite"],
+            false
+        );
+    }
 }

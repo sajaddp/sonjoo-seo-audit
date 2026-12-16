@@ -961,7 +961,7 @@ mod tests {
 
     #[test]
     fn sponsored_disclosure_scores_only_authored_commercial_scope() {
-        use super::super::{analyze_contexts_configured, AuditOptions, Collected};
+        use super::super::{AuditOptions, Collected, analyze_contexts_configured};
         use crate::{config::default_config, context::Context};
         use std::sync::Arc;
 
@@ -1030,9 +1030,11 @@ mod tests {
         for rule in rules {
             if let Some(policy) = rule.scoring {
                 assert!(matches!(policy.weight, 1 | 3 | 7 | 10 | 25));
-                assert!(categories
-                    .iter()
-                    .any(|cat| cat.id == policy.category && cat.weight > 0));
+                assert!(
+                    categories
+                        .iter()
+                        .any(|cat| cat.id == policy.category && cat.weight > 0)
+                );
                 let specification = (policy.category, policy.weight, policy.site_wide);
                 assert_eq!(
                     *groups.entry(policy.component).or_insert(specification),

@@ -1,4 +1,4 @@
-import { api, conservativeScoreBounds, el, emptyState, formatDate, getInfo, pageHeader, provisionalScore, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, pageHeader, provisionalScore, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
@@ -61,6 +61,8 @@ function severityBreakdown(row, fix) {
 }
 
 function repairName(fix) {
+  if (fix.sharedCause?.kind === 'broken-resource') return 'Restore or replace a missing resource';
+  if (fix.sharedCause?.kind === 'redirect-target') return 'Update references to a redirected URL';
   if (fix.sharedCause?.kind === 'broken-link-target') return 'Fix links to a broken page';
   if (fix.ruleId === 'core-title-unique' && fix.status === 'warn') return 'Give pages distinct titles';
   return fix.ruleName;
@@ -120,6 +122,7 @@ function rerunLink({ base, result, audit, retained }) {
   if (run.discoverJavascript === true || typeof run.measureCwv === 'boolean') {
     query.set('render', run.discoverJavascript === true || run.measureCwv);
   }
+  if (run.sitemapOnly) query.set('mode', 'sitemap');
   if (result.extras?.crawlIndex?.scope?.mode === 'list') query.set('fromList', base);
   return link('/run?' + query, 'Audit again', 'button');
 }
@@ -497,7 +500,7 @@ function reportSummary(host, context, entries, fixes) {
   const rendering = run.renderingProfile;
   const categories = (run.categories ?? []).map((id) => context.categoryNames.get(id) ?? id).join(', ');
   const setup = descriptionList([
-    ['Scope', scope === 'list' ? 'URL list' : typeof run.crawl === 'boolean' ? run.crawl ? 'Linked pages' : 'Single page' : null],
+    ['Scope', scope === 'sitemap' ? 'XML sitemap' : scope === 'list' ? 'URL list' : typeof run.crawl === 'boolean' ? run.crawl ? 'Linked pages' : 'Single page' : null],
     ['Crawl profile', run.siteProfile?.name],
     ['Page limit', run.crawl ? run.maxPages : null], ['Request timeout', run.timeout ? `${run.timeout} ms` : null],
     ['Crawl depth limit', run.crawl && Number.isInteger(run.maxDepth) ? run.maxDepth : null],
@@ -515,6 +518,36 @@ function reportSummary(host, context, entries, fixes) {
   ], 'report-small-facts');
   host.append(overview, body);
   if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
+  const policy = run.effectiveConfig;
+  if (policy?.ci) {
+    const rules = policy.rules ?? {};
+    const settings = descriptionList([
+      ['Include rules', rules.enable?.join(', ') || 'All'],
+      ['Exclude rules', rules.disable?.join(', ') || 'None'],
+      ['Minimum score', policy.ci.fail_under],
+      ['Minimum coverage', policy.ci.min_coverage + '%'],
+      ['CI result', result.gate ? (result.gate.exitCode ? 'Failed' : 'Passed') : 'Unavailable'],
+      ...Object.entries(rules.override ?? {}).map(([id, value]) => [id, [
+        value.priority === 'ignore' ? 'Hidden from fix queue' : value.priority ?? 'normal',
+        value.fail_ci && 'Required in CI',
+      ].filter(Boolean).join(' · ')]),
+    ], 'report-small-facts');
+    host.append(disclosure('Recorded rule and CI settings', settings));
+  }
+  const membership = result.extras?.crawl?.sitemapAudit;
+  if (membership) {
+    const sitemap = result.coverage?.discovery?.sitemap;
+    host.append(el('section', { class: 'report-example' }, el('h3', {}, 'Sitemap audit'),
+      el('p', {}, 'Only listed URLs were scheduled. Link reachability and orphan status were not assessed.'),
+      descriptionList([['Sitemap collection', sitemap?.complete ? 'Complete' : 'Incomplete'],
+        ['Indexable', membership.indexable], ['Missing (404 or 410)', membership.missing],
+        ['Redirects', membership.redirected], ['Non-indexable', membership.nonIndexable],
+        ['Unknown or unmeasured', membership.unknown], ['Out-of-scope entries', sitemap?.outOfScopeEntries]], 'report-small-facts'),
+      sitemap?.gaps?.length || sitemap?.issues?.length ? disclosure('Sitemap collection details',
+        el('pre', {}, JSON.stringify({ gaps: sitemap.gaps, issues: sitemap.issues }, null, 2))) : null));
+  }
+  const collection = result.extras?.crawl?.diagnostics;
+  if (collection) host.append(disclosure('Collection details', collectionDetails(collection)));
   const robots = result.extras?.robotsDiagnostics;
   const comparison = result.extras?.crawlerResponseComparison;
   if (robots || comparison) {
@@ -608,6 +641,21 @@ function structuredEvidence(details) {
     ['Google Search AI control', details.googleSearchAiControl], ['Direct /llms.txt', details.direct?.state],
   ], 'report-small-facts');
   if (facts.childElementCount) evidence.append(facts);
+  const structured = details.structuredData;
+  if (structured) {
+    const { jsonParsed, jsonErrors } = structured.syntax;
+    evidence.append(el('section', {}, el('h4', {}, 'Structured data'),
+      el('p', {}, 'Schema.org ' + structured.schemaOrg + ' · Google Search Central ' + structured.googleSearchCentral),
+      el('p', {}, 'JSON-LD scripts parsed ' + jsonParsed + ', errors ' + jsonErrors + '. HTML syntax unchecked. Actual search appearance is unknown.'),
+      ...structured.entities.map(({ format, type, knownType, unknownProperties, search }) =>
+        disclosure([format, type, search.eligibility.replaceAll('-', ' ')].join(' · '), descriptionList([
+          ['Known type', knownType ? 'Yes' : 'No'], ['Unknown properties', unknownProperties.join(', ')],
+          ['Missing or invalid requirements', search.requiredIssues?.join(', ')],
+          ['Missing recommendations', search.missingRecommended?.join(', ')],
+        ], 'report-small-facts'))),
+      structured.unsupported.length ? el('p', {}, structured.unsupported.join(', ')) : null,
+      structured.truncated ? el('p', {}, 'Evidence limit reached. Some items were omitted.') : null));
+  }
   const brokenTargets = Array.isArray(details.brokenLinks)
     ? details.brokenLinks.filter((target) => target?.href && Number.isInteger(target.statusCode)) : [];
   if (brokenTargets.length) {
@@ -752,28 +800,37 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
     feedback.textContent = 'Preparing developer brief…';
     try {
       const pages = new Map();
-      for (let offset = 0; ;) {
-        const query = new URLSearchParams({ status: 'issues', limit: '200', offset });
-        const data = await api(`${context.base}/rules/${encodeURIComponent(fix.ruleId)}/pages?${query}`);
-        for (const item of data.pages ?? []) if (item.pageUrl) pages.set(item.pageUrl, item);
-        const received = data.pages?.length ?? 0;
-        offset += received;
-        if (!received || offset >= data.total) break;
+      const rules = fix.affectedRuleIds ?? [fix.ruleId];
+      for (const id of rules) {
+        for (let offset = 0; ;) {
+          const query = new URLSearchParams({ status: 'issues', limit: '200', offset });
+          const data = await api(`${context.base}/rules/${encodeURIComponent(id)}/pages?${query}`);
+          for (const item of data.pages ?? []) {
+            if (item.pageUrl) pages.set(JSON.stringify([id, item.pageUrl]), { id, ...item });
+          }
+          const received = data.pages?.length ?? 0;
+          offset += received;
+          if (!received || offset >= data.total) break;
+        }
       }
-      const shared = fix.sharedCause?.kind === 'broken-link-target' ? fix.sharedCause : null;
+      const shared = fix.sharedCause;
       const lines = [
         repairName(fix) !== fix.ruleName && repairName(fix),
         `${fix.ruleName} (${fix.ruleId})`,
         `${distribution ?? statusLabels[fix.status]} · ${counted(fix.affectedUrls, 'observed affected URL')}`
           + (Number.isFinite(fix.estimatedPoints) ? ` · ${fix.estimatedPoints} estimated points` : ''),
         fix.whyItMatters && 'Why it matters · ' + fix.whyItMatters,
-        shared && `Verified shared destination · ${shared.url} (HTTP ${shared.statusCode})`,
+        shared && `Verified shared destination · ${shared.url} ${shared.finalUrl ? '→ ' + shared.finalUrl : '(HTTP ' + shared.statusCode + ')'}`,
+        fix.hypothesis && 'Hypothesis · ' + fix.hypothesis,
+        rules.length > 1 && 'Affected rules · ' + rules.join(', '),
         fix.evidence && (examplePage ? `Example from ${examplePage} · ` : 'Evidence · ') + fix.evidence,
         recommendation && 'Suggested fix · ' + recommendation,
-        'How to verify · Use Validate fix to rerun this rule against the recorded scope and compare the findings.',
+        rules.length > 1 ? 'How to verify · Rerun the audit and check every affected rule against its original evidence.'
+          : 'How to verify · Use Validate fix to rerun this rule against the recorded scope and compare the findings.',
         'Affected URLs and evidence',
       ].filter(Boolean);
-      for (const [url, page] of pages) {
+      for (const page of pages.values()) {
+        const url = rules.length > 1 ? page.id + ' · ' + page.pageUrl : page.pageUrl;
         lines.push(`${url} · ${statusLabels[page.status] ?? page.status}${page.message ? ' · ' + page.message : ''}`);
         const evidence = structuredEvidence(page.details);
         for (const node of evidence.querySelectorAll('li, dd')) {
@@ -823,7 +880,7 @@ function issueDetails(context, entry, fix, fixQueue) {
   const message = row.message ?? fix?.evidence ?? entry.metadata?.description;
   const brokenLinkFix = entry.id === 'links-broken-internal' && entry.status === 'fail'
     ? 'Update each source link to a working internal URL, or restore the missing target. Rerun the same audit to verify the fix.' : '';
-  const recommendation = row.details?.recommendation || row.details?.suggestion
+  const recommendation = (fix?.sharedCause && fix.recommendation) || row.details?.recommendation || row.details?.suggestion
     || brokenLinkFix || fix?.recommendation || (!evidenceOnly && entry.metadata?.fix);
   const scoreMetadata = [
     [fixQueue ? 'Observed affected URLs' : 'Affected pages', fix?.affectedUrls ?? row.affectedPages], ['Pages measured', row.measuredPages],
@@ -833,10 +890,17 @@ function issueDetails(context, entry, fix, fixQueue) {
   if (metadata.childElementCount) panel.append(metadata);
   if (fix?.whyItMatters) panel.append(el('section', { class: 'report-recommendation' },
     el('h4', {}, 'Why it matters'), el('p', {}, fix.whyItMatters)));
-  if (fix?.sharedCause?.kind === 'broken-link-target') {
+  if (fix?.sharedCause) {
     const cause = fix.sharedCause;
     panel.append(el('section', { class: 'report-example' }, el('h4', {}, 'Verified shared destination'),
-      el('p', {}, 'The observed links point to ', address(cause.url), `, which returned HTTP ${cause.statusCode}.`)));
+      el('p', {}, address(cause.url), cause.finalUrl ? ' redirects to ' : ` returned HTTP ${cause.statusCode}.`, cause.finalUrl && address(cause.finalUrl))));
+  }
+  if (fix?.hypothesis) panel.append(el('p', { class: 'report-example' }, 'Hypothesis · ' + fix.hypothesis));
+  if (fix?.affectedRuleIds?.length > 1) {
+    panel.append(el('section', { class: 'report-example' }, el('h4', {}, 'Affected rules and evidence'),
+      el('ul', {}, ...fix.affectedRuleIds.map((id) => el('li', {}, link(findingHash(id), id)))),
+      el('ul', {}, ...(fix.affectedUrlExamples ?? []).map(url => el('li', {}, address(url)))),
+      el('p', {}, 'These are sample source URLs. Check each affected rule after the repair. Estimated gains may overlap.')));
   }
   const observation = examplePage ? el('section', { class: 'report-example' },
     el('h4', {}, 'Evidence from one checked page'), el('div', { class: 'row' },
@@ -867,7 +931,9 @@ function issueDetails(context, entry, fix, fixQueue) {
     const validate = fixValidationAction(context, { ruleId: entry.id });
     if (validate) panel.append(el('section', { class: 'report-recommendation' },
       el('h4', {}, 'How to verify'),
-      el('p', {}, 'After making the change, run this check again and compare it with the original evidence.'),
+      el('p', {}, fix?.affectedRuleIds?.length > 1
+        ? 'Validate fix checks only ' + entry.id + '. Rerun the audit to verify the whole group.'
+        : 'After making the change, run this check again and compare it with the original evidence.'),
       validate));
   }
   if (observation !== panel && fixQueue) panel.append(observation);
@@ -1061,6 +1127,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
   });
 
   return (ruleId, focus) => {
+    if (fixQueue && ruleId) ruleId = fixes.find(fix => fix.affectedRuleIds?.includes(ruleId))?.ruleId ?? ruleId;
     const wanted = ruleId && source.find((entry) => entry.id === ruleId);
     const missing = Boolean(ruleId && !wanted);
     const wasMissing = workbench.hasAttribute('data-missing-issue');

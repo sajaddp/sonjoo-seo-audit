@@ -1,13 +1,13 @@
 //! Keep the archived finding lexemes in exact order with a bounded page cache.
 use super::{
-    brief_candidate, row_rank, write_brief_row, write_document, write_row, Overview, Source,
+    Overview, Source, brief_candidate, row_rank, write_brief_row, write_document, write_row,
 };
-use crate::reports::{registry, s, summary};
-use anyhow::{ensure, Result};
-use rusqlite::{params, Connection, Rows};
-use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
+use crate::reports::{s, summary};
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, Rows, params};
 use serde::Deserializer;
-use serde_json::{json, value::RawValue, Value};
+use serde::de::{DeserializeSeed, Error as _, MapAccess, SeqAccess, Visitor};
+use serde_json::{Value, json, value::RawValue};
 use std::{
     collections::{HashMap, HashSet},
     fmt,
@@ -34,7 +34,7 @@ pub(crate) fn write(reader: impl Read, out: &mut impl Write) -> Result<bool> {
         stage: &mut stage,
         overview: Overview::default(),
         counts: Vec::new(),
-        coverage: summary::RuleCoverage::new(registry().len(), None),
+        coverage: summary::RuleCoverage::new(crate::engine::rule_count(), None),
         summary: summary::ReportSummary::default(),
         url: None,
         fallback: false,

@@ -1,4 +1,4 @@
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{
@@ -242,6 +242,7 @@ pub struct SpooledAudit {
     /// inventory, covered URLs, gate lists, custom extractions and Link Score values.
     pub header: Value,
     pub report_summary: Value,
+    pub(crate) finding_bytes: usize,
     categories: Vec<SpooledCategory>,
     _metadata: Box<crate::resource::OwnedDocument>,
     gate: GateFindings,
@@ -267,15 +268,14 @@ impl SpooledAudit {
     }
 
     pub(crate) fn published(&self) -> Result<()> {
-        if let Some(work) = &self.checkpoint {
-            if let Some(job) = work
+        if let Some(work) = &self.checkpoint
+            && let Some(job) = work
                 .lock()
                 .map_err(|_| anyhow!("Audit checkpoint lock failed"))?
                 .take()
-            {
-                job.discard_work()
-                    .context("Report saved but audit checkpoint cleanup failed")?;
-            }
+        {
+            job.discard_work()
+                .context("Report saved but audit checkpoint cleanup failed")?;
         }
         Ok(())
     }
@@ -321,10 +321,10 @@ impl SpooledAudit {
         if let Some(index) = &self.inventory {
             header["extras"]["crawlIndex"] = serde_json::to_value(index)?;
         }
-        if let Some(scores) = &self.scores {
-            if header["extras"].get("linkScores").is_some() {
-                header["extras"]["linkScores"] = serde_json::to_value(scores)?;
-            }
+        if let Some(scores) = &self.scores
+            && header["extras"].get("linkScores").is_some()
+        {
+            header["extras"]["linkScores"] = serde_json::to_value(scores)?;
         }
         if self.staged_gate {
             header["gate"] =
@@ -346,13 +346,13 @@ impl SpooledAudit {
         row: &mut Value,
         admission: &mut crate::resource::OwnedDocument,
     ) -> Result<()> {
-        if let Some(peers) = &self.peers {
-            if crate::peers::has_list(&row["details"]) {
-                let finding = crate::peers::Finding(row, crate::peers::Lists::Live(peers));
-                serde_json::to_writer(admission, &finding)?;
-                *row = serde_json::to_value(&finding)?;
-                return Ok(());
-            }
+        if let Some(peers) = &self.peers
+            && crate::peers::has_list(&row["details"])
+        {
+            let finding = crate::peers::Finding(row, crate::peers::Lists::Live(peers));
+            serde_json::to_writer(admission, &finding)?;
+            *row = serde_json::to_value(&finding)?;
+            return Ok(());
         }
         serde_json::to_writer(admission, row)?;
         Ok(())
@@ -467,12 +467,8 @@ pub struct SpooledRows<R = SpoolFileReader> {
 }
 
 impl<R: Read> SpooledRows<R> {
-    pub(crate) fn compact_row(&mut self) -> Result<Option<&[u8]>> {
-        self.read_row().map(|row| row.map(|line| &*line))
-    }
-
     pub(crate) fn next_compact(&mut self) -> Result<Option<Value>> {
-        self.read_row()?.map(parse_row).transpose()
+        self.compact_row()?.map(parse_row).transpose()
     }
     pub(crate) fn next_text(&mut self) -> Result<Option<Value>> {
         let Some(mut row) = self.next_compact()? else {
@@ -489,7 +485,7 @@ impl<R: Read> SpooledRows<R> {
     }
 
     pub(crate) fn raw_row(&mut self) -> Result<Option<&[u8]>> {
-        if self.read_row()?.is_none() {
+        if self.compact_row()?.is_none() {
             return Ok(None);
         }
         if !indexed(&self.line) {
@@ -510,7 +506,7 @@ impl<R: Read> SpooledRows<R> {
         Ok(Some(&self.expanded))
     }
 
-    fn read_row(&mut self) -> Result<Option<&mut [u8]>> {
+    pub(crate) fn compact_row(&mut self) -> Result<Option<&[u8]>> {
         if self.remaining == 0 {
             return Ok(None);
         }
@@ -551,7 +547,7 @@ impl<R: Read> SpooledRows<R> {
                 .grow("finding structure", structural - self.structural)?;
             self.structural = structural;
         }
-        Ok(Some(&mut self.line))
+        Ok(Some(&self.line))
     }
 }
 
@@ -581,93 +577,20 @@ impl<R: Read> Iterator for SpooledRows<R> {
     type Item = Result<Value>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        match self.raw_row() {
-            Ok(Some(_)) => Some(if indexed(&self.line) {
-                parse_row(&mut self.expanded)
-            } else {
-                parse_row(&mut self.line)
-            }),
-            Ok(None) => None,
-            Err(err) => Some(Err(err)),
-        }
+        self.raw_row()
+            .transpose()
+            .map(|row| row.and_then(parse_row))
     }
 }
 
-pub(crate) fn parse_row(line: &mut [u8]) -> Result<Value> {
-    // Rows come from serde_json's own serializer. Decode their decimal tokens with
-    // Rust's round-trip float parser, keeping the regular serde_json parser for
-    // external input and previously saved audits.
-    let mut floats = Vec::new();
-    let mut pos = 0;
-    while pos < line.len() {
-        match line[pos] {
-            b'"' => {
-                pos += 1;
-                while pos < line.len() {
-                    match line[pos] {
-                        b'\\' => pos += 2,
-                        b'"' => {
-                            pos += 1;
-                            break;
-                        }
-                        _ => pos += 1,
-                    }
-                }
-            }
-            b'-' | b'0'..=b'9' => {
-                let start = pos;
-                pos += 1;
-                while pos < line.len()
-                    && matches!(line[pos], b'0'..=b'9' | b'.' | b'e' | b'E' | b'+' | b'-')
-                {
-                    pos += 1;
-                }
-                let token = &mut line[start..pos];
-                if token.iter().any(|byte| matches!(byte, b'.' | b'e' | b'E')) {
-                    let float = std::str::from_utf8(token)?.parse::<f64>()?;
-                    floats.push(float);
-                    // Keep positions stable so the rest of the row can be parsed in place.
-                    token.fill(b' ');
-                    token
-                        .get_mut(..3)
-                        .context("Invalid audit row float token")?
-                        .copy_from_slice(b"0.0");
-                }
-            }
-            _ => pos += 1,
-        }
-    }
+// Private spool data comes from our own serializer. The enabled float_roundtrip
+// feature preserves finite f64 values without rewriting tokens or walking a DOM.
+pub(crate) fn parse_row<'a, T: Deserialize<'a>>(line: &'a [u8]) -> Result<T> {
     let mut parser = serde_json::Deserializer::from_slice(line);
     parser.disable_recursion_limit();
-    let mut row = Value::deserialize(&mut parser)?;
+    let row = T::deserialize(&mut parser)?;
     parser.end()?;
-    if !floats.is_empty() {
-        let mut floats = floats.into_iter();
-        restore_floats(&mut row, &mut floats)?;
-        anyhow::ensure!(floats.next().is_none(), "Unexpected audit row float");
-    }
     Ok(row)
-}
-
-fn restore_floats(row: &mut Value, floats: &mut impl Iterator<Item = f64>) -> Result<()> {
-    match row {
-        Value::Number(number) if number.is_f64() => {
-            let value = floats.next().context("Missing audit row float")?;
-            *number = serde_json::Number::from_f64(value).context("Invalid audit row float")?;
-        }
-        Value::Array(values) => {
-            for value in values {
-                restore_floats(value, floats)?;
-            }
-        }
-        Value::Object(values) => {
-            for value in values.values_mut() {
-                restore_floats(value, floats)?;
-            }
-        }
-        _ => {}
-    }
-    Ok(())
 }
 
 #[derive(Default)]
@@ -687,6 +610,7 @@ pub(super) struct DiskRows {
     pub(super) scores: Option<crate::site::LinkScores>,
     indices: HashMap<&'static str, usize>,
     writers: Vec<CategoryWriter>,
+    finding_bytes: usize,
     encoder: FrameEncoder,
     summary: ReportSummary,
     gate: GateFindings,
@@ -719,6 +643,7 @@ impl DiskRows {
             inventory: None,
             indices: HashMap::new(),
             writers: Vec::new(),
+            finding_bytes: 0,
             encoder: FrameEncoder::default(),
             summary: ReportSummary::default(),
             gate: GateFindings::new(config),
@@ -770,6 +695,7 @@ impl DiskRows {
             .write_all(b"\n")
             .context("Could not write temporary audit results")?;
         category.largest_row = category.largest_row.max(writer.written);
+        self.finding_bytes = self.finding_bytes.saturating_add(writer.written);
         category.count += 1;
         Ok(())
     }
@@ -815,6 +741,7 @@ impl DiskRows {
             inventory: self.inventory,
             header,
             report_summary,
+            finding_bytes: self.finding_bytes,
             categories,
             gate: self.gate,
         })
@@ -840,6 +767,32 @@ mod tests {
         writer.flush().unwrap();
         assert_eq!(writer.written, raw.len());
         output
+    }
+
+    #[test]
+    fn spool_json_round_trips_float_bits_and_rejects_trailing_data() -> Result<()> {
+        let numbers = [
+            -0.0,
+            f64::from_bits(1),
+            f64::MIN_POSITIVE,
+            f64::MAX,
+            f64::from_bits(0x3ff3_a2e7_15db_2a99),
+            -1.2345678901234567e-127,
+        ];
+        let row =
+            serde_json::json!({"label": "escaped \"1.0e3\"", "values": numbers, "id": u64::MAX});
+        let mut bytes = serde_json::to_vec(&row)?;
+        let decoded: Value = parse_row(&bytes)?;
+        assert_eq!(decoded, row);
+        for (index, number) in numbers.iter().enumerate() {
+            assert_eq!(
+                decoded["values"][index].as_f64().unwrap().to_bits(),
+                number.to_bits()
+            );
+        }
+        bytes.extend_from_slice(b" true");
+        assert!(parse_row::<Value>(&bytes).is_err());
+        Ok(())
     }
 
     #[test]
@@ -981,6 +934,8 @@ mod tests {
         let audit = spool
             .finish(serde_json::json!({"categoryResults":[{"categoryId":"core"}]}))
             .unwrap();
+        let expected_bytes: usize = rows.iter().map(|row| row.to_string().len() + 1).sum();
+        assert_eq!(audit.finding_bytes, expected_bytes);
         let compressed_size = audit.categories[0]
             .file
             .as_ref()
