@@ -290,6 +290,20 @@ at zero. RSS cannot establish the reservation invariant.
 
 ## Isolated Linux measurements
 
+See the [Rust migration measurements](benchmark-results/issue-99.md) for
+the matched branch and baseline results, including the owned-report limit.
+
+The manual **Crawl Benchmark Lab** workflow also offers a `reference`
+profile. Select the branch to measure. On a single Ubuntu runner it builds
+the branch point with `origin/main` and the selected commit in sequence.
+When they coincide, it runs once. Each build uses its own lockfile.
+The profile runs the four commands below in separate delegated services,
+using the runner's sandboxed Chrome for the rendered cases. The artifact
+contains commit IDs, binary and lockfile hashes, placement samples, limits,
+kernel counters and verification receipts. The generated databases and
+reports stay on the ephemeral runner. These single runs test capacity.
+Use repeated local samples to compare performance.
+
 Use a unified cgroup v2 hierarchy with the memory controller delegated to
 an ordinary user. The [measurement wrapper](../tests/fixtures/crawl_benchmark/measure_cgroup.py)
 expects a dedicated service with `Delegate=memory` and

@@ -113,9 +113,14 @@ synchronization and unwind behavior remain trusted.
 
 The crawler sizes its channel for a start and a terminal event per worker,
 using the smallest of configured concurrency, budgeted worker capacity and
-four I/O workers per available CPU.
-On normal completion the worker moves a non-cloneable lease into the terminal
-event. The coordinator holds the lease through synchronous processing.
+four I/O workers per available CPU. A reusable worker keeps its own 2 MiB
+stack lease from thread creation through exit, including idle time. The
+coordinator reserves the remaining page allowance before dispatch. A new
+worker needs both leases. If stack admission fails, dropping the pending
+page lease releases its charge. When no jobs are active and admission
+fails, the coordinator can retire extra idle workers and retry.
+On normal completion the worker moves the non-cloneable page lease into
+the terminal event. The coordinator holds it through synchronous processing.
 On unwind the worker drops its local state and signals failure so the
 coordinator can stop without committing the interrupted observation.
 The receiver drops before scoped threads join on early exit. This behavior
