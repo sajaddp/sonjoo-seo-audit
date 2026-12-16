@@ -115,6 +115,11 @@ pub struct ImageInfo {
     pub height: Option<String>,
     pub is_lazy_loaded: bool,
 }
+// A zero timing denotes missing evidence. Keep positive sub-millisecond samples.
+pub(crate) fn response_millis(elapsed: std::time::Duration) -> f64 {
+    elapsed.as_nanos() as f64 / 1_000_000.
+}
+
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct FetchedPage {
     pub url: Url,
@@ -1129,6 +1134,17 @@ impl Context {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn response_timing_preserves_fast_samples_and_thresholds() {
+        use std::time::Duration;
+
+        assert_eq!(response_millis(Duration::ZERO), 0.);
+        assert_eq!(response_millis(Duration::from_nanos(1)), 0.000001);
+        assert_eq!(response_millis(Duration::from_micros(125)), 0.125);
+        assert_eq!(response_millis(Duration::from_micros(500_001)), 500.001);
+    }
+
     #[test]
     fn css_queries_borrow_attributes_and_text_across_pages() {
         let links = CssSelector::parse("main a[href]").unwrap();

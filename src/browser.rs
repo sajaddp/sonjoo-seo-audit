@@ -1700,7 +1700,7 @@ fn capture(
             c.pump()?;
         }
         c.deadline = capture_deadline;
-        let response_time_ms = navigation.elapsed().as_millis() as f64;
+        let response_time_ms = crate::context::response_millis(navigation.elapsed());
         if let Some(selector) = &profile.ready_selector {
             phase = "readiness";
             let selector = serde_json::to_string(selector)?;

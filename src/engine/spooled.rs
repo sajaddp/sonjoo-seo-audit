@@ -242,6 +242,7 @@ pub struct SpooledAudit {
     /// inventory, covered URLs, gate lists, custom extractions and Link Score values.
     pub header: Value,
     pub report_summary: Value,
+    pub(crate) finding_bytes: usize,
     categories: Vec<SpooledCategory>,
     _metadata: Box<crate::resource::OwnedDocument>,
     gate: GateFindings,
@@ -609,6 +610,7 @@ pub(super) struct DiskRows {
     pub(super) scores: Option<crate::site::LinkScores>,
     indices: HashMap<&'static str, usize>,
     writers: Vec<CategoryWriter>,
+    finding_bytes: usize,
     encoder: FrameEncoder,
     summary: ReportSummary,
     gate: GateFindings,
@@ -641,6 +643,7 @@ impl DiskRows {
             inventory: None,
             indices: HashMap::new(),
             writers: Vec::new(),
+            finding_bytes: 0,
             encoder: FrameEncoder::default(),
             summary: ReportSummary::default(),
             gate: GateFindings::new(config),
@@ -692,6 +695,7 @@ impl DiskRows {
             .write_all(b"\n")
             .context("Could not write temporary audit results")?;
         category.largest_row = category.largest_row.max(writer.written);
+        self.finding_bytes = self.finding_bytes.saturating_add(writer.written);
         category.count += 1;
         Ok(())
     }
@@ -737,6 +741,7 @@ impl DiskRows {
             inventory: self.inventory,
             header,
             report_summary,
+            finding_bytes: self.finding_bytes,
             categories,
             gate: self.gate,
         })
@@ -929,6 +934,8 @@ mod tests {
         let audit = spool
             .finish(serde_json::json!({"categoryResults":[{"categoryId":"core"}]}))
             .unwrap();
+        let expected_bytes: usize = rows.iter().map(|row| row.to_string().len() + 1).sum();
+        assert_eq!(audit.finding_bytes, expected_bytes);
         let compressed_size = audit.categories[0]
             .file
             .as_ref()

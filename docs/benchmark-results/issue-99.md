@@ -61,8 +61,9 @@ Times include crawling, analysis, persistence and gzip export.
 Tree RSS includes browser descendants and can double-count shared pages.
 The 100 ms tree sampler can miss short peaks recorded by the kernel for the
 audit PID. Workspace sizes exclude unnamed files and OS caches. The HTTP
-wall-time ranges were 7.04–8.46 s and 5.04–6.20 s respectively. The 4.9%
-increase in HTTP audit RSS deserves investigation. Render wall times
+wall-time ranges were 7.04–8.46 s and 5.04–6.20 s respectively. The
+[follow-up](#automatic-memory-follow-up) investigates the 4.9%
+increase in HTTP audit RSS. Render wall times
 overlapped (2.75–3.02 s and 2.84–2.95 s). These short runs do not establish
 a consistent rendering slowdown.
 
@@ -141,3 +142,39 @@ local measurements for timing trends.
 To repeat, select the [reference profile](../CRAWL_BENCHMARK.md#isolated-linux-measurements)
 on the branch. The measured artifact was `crawl-benchmark-reference`,
 SHA-256 `d9af5acda98feb28099246737ff3ca554cd97c34a6218f3043a6b77fe95f038f`.
+
+## Automatic memory follow-up
+
+The 250-page HTTP fixture reached its peak RSS while saving. The writer
+buffered up to 8 MiB of JSON before switching to gzip. It now counts bytes
+as it writes the temporary findings and starts gzip immediately when
+those findings alone exceed the buffer limit. Smaller reports can still
+switch to gzip during serialization. Automatic and Custom budgets are
+unchanged.
+
+The HTTP and browser timers now preserve fractional milliseconds. A
+positive sample below one millisecond can no longer become the zero
+sentinel for unavailable evidence. The scoring thresholds are unchanged.
+
+To repeat the local workloads above with Automatic, unset
+`SONJOO_PROCESS_MEMORY_BYTES` and use a fresh workspace for every run.
+Warm up each binary once per fixture, then alternate which binary runs
+first. The HTTP comparison uses the previous branch tip (`092d32b`) to
+isolate the latest changes. The rendered comparison uses the original
+base (`f9134a4`) to revisit the earlier timing difference.
+
+Across four measured HTTP pairs, median audit PID high-water RSS fell
+from 65.01 to 57.78 MiB (11.1%). Median wall time fell from 5.754 to
+5.299 seconds. Both were lower in every pair. The previous binary marked
+188–350 of the 500 timing observations per run as unmeasured. The new
+binary measured all 500 each time. All 99,750 page/rule statuses matched
+across builds. The new scores and scoring roles were stable across runs.
+
+Across ten measured five-page render pairs, median wall time went from
+3.070 to 3.086 seconds (+0.5%). The new build was slower in seven pairs.
+The ranges overlapped (2.663–3.452 and 2.856–4.044 seconds). Median CPU
+time including children rose from 2.145 to 2.296 seconds (+7.0%) and
+median audit PID high-water RSS from 47.23 to 48.42 MiB. These short
+runs do not establish a repeatable 3.8% wall-time regression. All 85
+rendered outcomes matched across runs. SQLite integrity and saved/exported
+report checks passed in both workloads, including warm-ups.

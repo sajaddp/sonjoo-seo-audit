@@ -1527,7 +1527,7 @@ impl Fetcher {
                     })
                     .or_insert_with(|| v.to_str().unwrap_or("").to_owned());
             }
-            let response_time_ms = (start.elapsed().as_secs_f64() * 1000.).round();
+            let response_time_ms = super::response_millis(start.elapsed());
             let mut page = FetchedPage {
                 url,
                 html: String::new(),

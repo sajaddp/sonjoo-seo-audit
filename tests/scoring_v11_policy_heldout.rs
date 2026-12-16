@@ -461,6 +461,13 @@ fn server_latency_is_measured_in_static_scope_without_double_counting_the_same_s
         audit(vec![context], rules, false).0
     };
     for rule in latency {
+        let absent = run(0., &[rule]);
+        assert_eq!(finding(&absent, rule, ENTRY)["scoringRole"], "unmeasured");
+        let fast = run(0.125, &[rule]);
+        let row = finding(&fast, rule, ENTRY);
+        assert_eq!(row["details"]["responseTimeMs"], 0.125);
+        assert_eq!(row["scoringRole"], "measured");
+        near(score(&fast), 100.);
         near(score(&run(200., &[rule])), 100.);
         near(score(&run(12_000., &[rule])), 0.);
     }

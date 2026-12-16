@@ -2198,7 +2198,11 @@ fn insert_saved_audit(
 ) -> Result<()> {
     insert_audit_rows(c, id, &audit, source, project, config)?;
     let result = audit.header();
-    let payload = if result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES {
+    // Skip the text buffer when the compact findings alone exceed its limit.
+    // Smaller spools can still cross it as indexed evidence expands.
+    let payload = if result["crawledPages"].as_u64().unwrap_or(0) > LARGE_CRAWL_PAGES
+        || matches!(&audit, AuditSource::Spooled(report) if report.finding_bytes > NATIVE_TEXT_LIMIT)
+    {
         NativePayload::Gzip(NativePayload::encoder()?)
     } else {
         NativePayload::Text(Vec::new())
@@ -3021,6 +3025,18 @@ mod tests {
             serde_json::from_slice::<Value>(&bytes).unwrap(),
             store.detail(&audit_id).unwrap()
         );
+        // Simulate a large spool without allocating a multi-megabyte fixture.
+        let original_bytes = report.finding_bytes;
+        report.finding_bytes = NATIVE_TEXT_LIMIT + 1;
+        let large = store
+            .save_spooled_with(&report, "dashboard", None, None)
+            .unwrap();
+        let db = store.connection().unwrap();
+        assert!(archive::Reader::open(&db, &audit_id).unwrap().is_none());
+        assert!(archive::Reader::open(&db, &large).unwrap().is_some());
+        assert_eq!(store.raw(&large).unwrap(), store.raw(&audit_id).unwrap());
+        report.finding_bytes = original_bytes;
+
         // The compressed path keeps ordered coverage available for validation.
         report.header["crawledPages"] = json!(LARGE_CRAWL_PAGES + 1);
         let archived = store
