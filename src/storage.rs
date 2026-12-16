@@ -238,10 +238,11 @@ impl Store {
         Ok(())
     }
     pub fn raw(&self, id: &str) -> Result<Value> {
-        let budget = crate::resource::MemoryBudget::reader();
-        self.read_agent_report(id, |reader| {
-            crate::resource::OwnedDocument::new(budget).decode(reader)
-        })
+        self.read_agent_report(id, Self::decode_report)
+    }
+
+    fn decode_report(reader: &mut dyn Read) -> Result<Value> {
+        crate::resource::OwnedDocument::default().decode(reader)
     }
 
     pub(crate) fn audit_run_snapshot(&self, id: &str) -> Result<Option<(String, Value)>> {
@@ -497,10 +498,20 @@ impl Store {
     ) -> Result<T> {
         let connection = self.connection()?;
         let snapshot = connection.unchecked_transaction()?;
-        if let Some(archive) = archive::Reader::open(&snapshot, id)? {
+        Self::read_snapshot(&snapshot, id, read)
+    }
+
+    // Metadata, report bytes and any normalization retry must see the same
+    // committed version even if another connection deletes the audit.
+    fn read_snapshot<T>(
+        snapshot: &rusqlite::Transaction<'_>,
+        id: &str,
+        read: impl FnOnce(&mut dyn Read) -> Result<T>,
+    ) -> Result<T> {
+        if let Some(archive) = archive::Reader::open(snapshot, id)? {
             return read(&mut BufReader::new(GzDecoder::new(archive)));
         }
-        Self::read_native(&connection, id, read)
+        Self::read_native(snapshot, id, read)
     }
 
     fn read_native<T>(
@@ -933,7 +944,8 @@ impl Store {
         Ok(())
     }
     pub fn stats(&self) -> Result<Value> {
-        let c = self.connection()?;
+        let mut connection = self.connection()?;
+        let c = connection.transaction()?;
         let mut out = json!({"path":self.path});
         for table in [
             "audits",
@@ -1045,7 +1057,9 @@ impl Store {
         aggregate: bool,
         mut fields: Option<&mut Deferred>,
     ) -> Result<Value> {
-        let mut meta = audit_history_row(&self.connection()?, id)?;
+        let mut connection = self.connection()?;
+        let snapshot = connection.transaction()?;
+        let mut meta = audit_history_row(&snapshot, id)?;
         let projection = if aggregate {
             let mut read = |reader: &mut dyn Read| {
                 detail::read_with_fields(
@@ -1055,10 +1069,11 @@ impl Store {
                     fields.as_deref_mut(),
                 )
             };
-            let mut projection = self.read_agent_report(id, &mut read)?;
+            let mut projection = Self::read_snapshot(&snapshot, id, &mut read)?;
             if projection.is_none() {
-                let mut normalized = self
-                    .read_agent_report(id, |reader| crate::reports::normalize::archive(reader))?;
+                let mut normalized = Self::read_snapshot(&snapshot, id, |reader| {
+                    crate::reports::normalize::archive(reader)
+                })?;
                 projection = read(&mut normalized)?;
             }
             Some(projection.ok_or_else(|| anyhow!("Ambiguous stored audit"))?)
@@ -1072,7 +1087,7 @@ impl Store {
             wrap_audit(projected.raw, meta, weights)
         } else {
             ensure!(fields.is_none(), "Ambiguous stored audit");
-            let raw = self.raw(id)?;
+            let raw = Self::read_snapshot(&snapshot, id, Self::decode_report)?;
             meta["totalRules"] = json!(finding_count(&raw));
             meta["run"] = raw["run"].clone();
             audit_data(raw, meta, aggregate)
@@ -1171,20 +1186,21 @@ impl Store {
         against: Option<&str>,
         profiles: bool,
     ) -> Result<(Value, Vec<Value>)> {
-        let connection = self.connection()?;
-        let current_meta = audit_history_row_optional(&connection, current, true)?
+        let mut connection = self.connection()?;
+        let snapshot = connection.transaction()?;
+        let current_meta = audit_history_row_optional(&snapshot, current, true)?
             .ok_or_else(|| anyhow!("not-found"))?;
         let baseline = match against {
-            Some(id) => audit_history_row_optional(&connection, id, true)?,
+            Some(id) => audit_history_row_optional(&snapshot, id, true)?,
             None => {
-                let previous = connection.query_row(
+                let previous = snapshot.query_row(
                     "SELECT a.audit_id FROM audits a JOIN audits b ON b.audit_id=?1
                      WHERE a.domain=b.domain AND a.status='completed' AND a.source IS NOT 'validation'
                        AND (a.started_at<b.started_at OR (a.started_at=b.started_at AND a.id<b.id))
                      ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
                     [current], |row| row.get::<_, String>(0),
                 ).optional()?;
-                previous.as_deref().map(|id| audit_history_row_optional(&connection, id, true))
+                previous.as_deref().map(|id| audit_history_row_optional(&snapshot, id, true))
                     .transpose()?.flatten()
             }
         }.ok_or_else(|| anyhow!("No earlier audit of this domain"))?;
@@ -1193,8 +1209,8 @@ impl Store {
             || current_meta["scoringVersion"].as_u64().unwrap_or(0) >= 9;
         let previous = baseline["auditId"].as_str().unwrap();
         if !add_profiles {
-            let a = self.comparison_detail(current, None)?;
-            let b = self.comparison_detail(previous, None)?;
+            let a = Self::comparison_detail(&snapshot, current, None)?;
+            let b = Self::comparison_detail(&snapshot, previous, None)?;
             let settings = compare_run_profiles(&b["audit"]["run"], &a["audit"]["run"]);
             return Ok((compare_details(&a, &b, current_meta, baseline), settings));
         }
@@ -1202,8 +1218,8 @@ impl Store {
         let transaction = scratch.transaction()?;
         let mut current_pages = detail::CoveragePages::new(&transaction, 0)?;
         let mut previous_pages = detail::CoveragePages::new(&transaction, 1)?;
-        let a = self.comparison_detail(current, Some(&mut current_pages))?;
-        let b = self.comparison_detail(previous, Some(&mut previous_pages))?;
+        let a = Self::comparison_detail(&snapshot, current, Some(&mut current_pages))?;
+        let b = Self::comparison_detail(&snapshot, previous, Some(&mut previous_pages))?;
         let different_count = measured_page_counts_differ(&a, &b);
         let different_set = !different_count
             && detail::page_sets_differ(
@@ -1224,17 +1240,18 @@ impl Store {
     }
 
     fn comparison_detail(
-        &self,
+        snapshot: &rusqlite::Transaction<'_>,
         id: &str,
         mut pages: Option<&mut detail::CoveragePages<'_>>,
     ) -> Result<Value> {
         let mut read = |reader: &mut dyn Read| {
             detail::read(reader, detail::Projection::Comparison, pages.as_deref_mut())
         };
-        let mut projection = self.read_agent_report(id, &mut read)?;
+        let mut projection = Self::read_snapshot(snapshot, id, &mut read)?;
         if projection.is_none() {
-            let mut normalized =
-                self.read_agent_report(id, |reader| crate::reports::normalize::archive(reader))?;
+            let mut normalized = Self::read_snapshot(snapshot, id, |reader| {
+                crate::reports::normalize::archive(reader)
+            })?;
             projection = read(&mut normalized)?;
         }
         let projected = projection.ok_or_else(|| anyhow!("Ambiguous comparison report"))?;
@@ -1889,6 +1906,7 @@ fn sort_category_deltas(deltas: &mut [Value], report: &Value) {
 
 const AUDIT_SCHEMA: &str = r###"
 PRAGMA journal_mode=WAL;
+PRAGMA synchronous=FULL;
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS native_audits (
       id INTEGER PRIMARY KEY,
@@ -3755,6 +3773,28 @@ mod tests {
             let _ = std::fs::remove_file(path);
         }
     }
+    #[test]
+    fn report_snapshot_survives_deletion_by_another_connection() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::at(directory.path().join("audits.db"))?;
+        let report = audit_for(vec![result_for("pass", "Title", "https://example.com/")]);
+        let id = store.save(&report, "test")?;
+        let mut connection = store.connection()?;
+        let snapshot = connection.transaction()?;
+        assert_eq!(audit_history_row(&snapshot, &id)?["auditId"], id);
+
+        assert!(store.delete(&id)?);
+        assert!(store.raw(&id).is_err());
+        assert_eq!(
+            Store::read_snapshot(&snapshot, &id, Store::decode_report)?,
+            report
+        );
+        assert!(Store::comparison_detail(&snapshot, &id, None)?.is_object());
+        snapshot.commit()?;
+        assert!(!connection.prepare("PRAGMA foreign_key_check")?.exists([])?);
+        Ok(())
+    }
+
     #[test]
     fn storage_round_trip_and_delete() {
         let path = std::env::temp_dir().join(format!("seo-rust-{}.db", id()));

@@ -716,7 +716,8 @@ fn failed_audit_transaction_does_not_publish_a_report() {
         )
         .unwrap();
     let report = directory.path().join("audit.json.gz");
-    let result = std::process::Command::new(env!("CARGO_BIN_EXE_sonjoo"))
+    let mut audit = std::process::Command::new(env!("CARGO_BIN_EXE_sonjoo"));
+    audit
         .current_dir(directory.path())
         .env("SONJOO_HOME", directory.path())
         .args([
@@ -733,9 +734,8 @@ fn failed_audit_transaction_does_not_publish_a_report() {
             "--save",
             "--output",
         ])
-        .arg(&report)
-        .output()
-        .unwrap();
+        .arg(&report);
+    let result = audit.output().unwrap();
     let stderr = String::from_utf8_lossy(&result.stderr);
     assert!(!result.status.success(), "{stderr}");
     assert!(stderr.contains("fixture write failure"), "{stderr}");
@@ -744,6 +744,8 @@ fn failed_audit_transaction_does_not_publish_a_report() {
         "SELECT count(*) FROM audits",
         "SELECT count(*) FROM audit_results",
         "SELECT count(*) FROM native_audit_payloads",
+        "SELECT count(*) FROM native_audits",
+        "SELECT count(*) FROM audit_checkpoints",
     ] {
         assert_eq!(
             connection
@@ -752,6 +754,37 @@ fn failed_audit_transaction_does_not_publish_a_report() {
             0
         );
     }
+    // Retry the same request after removing the write failure. The captured
+    // page is durable, but neither a report nor a receipt has been published.
+    let requests = site.count("/");
+    assert!(requests > 0);
+    connection
+        .execute_batch("DROP TRIGGER reject_finding")
+        .unwrap();
+    let retry = audit.output().unwrap();
+    let stderr = String::from_utf8_lossy(&retry.stderr);
+    // Saving succeeds, but the one-page fixture still fails the score gate.
+    assert_eq!(retry.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("Resuming interrupted audit"), "{stderr}");
+    assert!(stderr.contains("score provisional"), "{stderr}");
+    assert!(report.is_file());
+    assert_eq!(site.count("/"), requests);
+    let published: (i64, i64) = connection
+        .query_row(
+            "SELECT count(*), count(c.token) FROM audits a
+             LEFT JOIN audit_checkpoints c USING (audit_id)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(published, (1, 1));
+    assert!(
+        !connection
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
 }
 
 #[test]
