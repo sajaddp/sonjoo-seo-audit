@@ -427,7 +427,7 @@ pub(crate) fn capture_from_source(
                             discover_javascript,
                             has_links,
                         )?;
-                        if coverage["textAnalysis"]==true && has_links && fields.contains_key("title"){
+                        if coverage["textAnalysis"]==true && has_links && fields.contains_key("title") && !crate::captures::private_response(&page.headers){
                             fields.insert("analysisText".into(), analysis_text(page));
                         }
                         Ok::<_,anyhow::Error>(fields)

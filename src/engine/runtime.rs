@@ -671,7 +671,7 @@ pub fn audit_for_store(
     };
     let captures = config["_runtime"]["captureMiB"]
         .as_u64()
-        .map(crate::captures::Capture::new)
+        .map(|n| crate::captures::Capture::new(n, config["_runtime"]["warc"] == true))
         .transpose()?
         .map(Arc::new);
     let collected = collect_audit(

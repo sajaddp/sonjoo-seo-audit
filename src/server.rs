@@ -1034,6 +1034,15 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
     // A temporary dashboard choice belongs to the run configuration, never
     // to the site's saved crawl profile. Null explicitly clears a replay cap.
     let capture = overrides.remove("captureMiB");
+    let warc = match overrides.remove("warc") {
+        Some(Value::Bool(true)) if capture.is_some() => true,
+        None | Some(Value::Bool(false)) => false,
+        _ => {
+            return Err(Box::new(option_error(
+                "WARC capture requires an explicit captureMiB budget.",
+            )));
+        }
+    };
     let memory = match overrides.remove("memoryGiB") {
         None => None,
         Some(Value::Null) => Some(None),
@@ -1144,6 +1153,7 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
     let apply_limits = |config: &mut Value, depth: Option<Value>| {
         if let Some(value) = &capture {
             config["_runtime"]["captureMiB"] = value.clone();
+            config["_runtime"]["warc"] = json!(warc);
         }
         match memory {
             Some(Some(bytes)) => config["crawler"]["memory_budget_bytes"] = json!(bytes),
@@ -1443,6 +1453,16 @@ async fn gzip_download(
     id: &str,
     prepare: impl FnOnce() -> Result<(File, u64)> + Send + 'static,
 ) -> Response {
+    archive_download(app, id, "application/gzip", "json.gz", prepare).await
+}
+
+async fn archive_download(
+    app: &App,
+    id: &str,
+    mime: &'static str,
+    extension: &str,
+    prepare: impl FnOnce() -> Result<(File, u64)> + Send + 'static,
+) -> Response {
     let Ok(permit) = app.export_slots.clone().try_acquire_owned() else {
         return fail(
             StatusCode::TOO_MANY_REQUESTS,
@@ -1464,8 +1484,8 @@ async fn gzip_download(
                 });
             export_attachment(
                 (Body::from_stream(stream), Some(length)),
-                "application/gzip",
-                "json.gz",
+                mime,
+                extension,
                 id,
             )
         }
@@ -1477,7 +1497,7 @@ async fn gzip_download(
         _ => fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "export-error",
-            "The compressed audit export could not be prepared.",
+            "The archive could not be prepared. Check that the selected evidence is available.",
         ),
     }
 }
@@ -2248,7 +2268,8 @@ fn crawl_inventory(
         store,
         url.is_some()
             || kind == Some("broken-inlinks")
-            || matches!(view, Some("anchors" | "links" | "phrases")),
+            || matches!(view, Some("anchors" | "links"))
+            || (view == Some("phrases") && field(query, "textSource") == Some("anchors")),
     ) {
         Ok(Some(source)) => source,
         Ok(None) => return crawl_unavailable(),
@@ -3608,7 +3629,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return rule_pages(report, &app.store, seg[4], &query);
             }
             if seg.get(3) == Some(&"crawl") {
-                return crawl_inventory(report, &app.store, id, &query);
+                let report = report.clone();
+                drop(s);
+                return crawl_inventory(&report, &app.store, id, &query);
             }
             if seg.get(3) == Some(&"export") && method == "GET" {
                 return invalid_export(export_format);
@@ -3668,6 +3691,17 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             }
             if seg.len() == 4 && seg[3] == "captures" && matches!(method.as_str(), "GET" | "DELETE")
             {
+                if method == "GET" && field(&query, "export") == Some("warc") {
+                    let store = app.store.clone();
+                    let audit = id.to_owned();
+                    return archive_download(&app, id, "application/warc", "warc", move || {
+                        let db = store.connection()?;
+                        let file = report_file(|out| crate::captures::export(&db, &audit, out))?;
+                        let length = file.metadata()?.len();
+                        Ok((file, length))
+                    })
+                    .await;
+                }
                 return private_evidence(&app.store, id, &query, method == "DELETE")
                     .unwrap_or_else(option_error);
             }

@@ -85,8 +85,8 @@ pub(super) fn analyze(
                     .optional()?
                 {
                     ensure!(bytes.len() == dims * 4, "Invalid vector length");
-                    for (x, b) in part.iter_mut().zip(bytes.chunks_exact(4)) {
-                        *x += f32::from_le_bytes(b.try_into().unwrap()) as f64;
+                    for (x, b) in part.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                        *x += f32::from_le_bytes(*b) as f64;
                     }
                     matched += 1;
                 }

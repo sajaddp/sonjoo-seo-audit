@@ -737,6 +737,47 @@ impl Fetcher {
                 .as_ref()
                 .is_some_and(|allowed| allowed(url))
     }
+    pub(crate) fn archive_response(&self, page: &FetchedPage, source: &str, document: &Url) {
+        let Some(set) = self.capture.as_ref().filter(|s| s.warc) else {
+            return;
+        };
+        if !self.can_capture(&page.url)
+            || !self.can_capture(document)
+            || crate::captures::private_response(&page.headers)
+        {
+            set.omit();
+            return;
+        }
+        let mut headers = serde_json::Map::new();
+        for name in [
+            "content-type",
+            "content-language",
+            "last-modified",
+            "date",
+            "vary",
+            "cache-control",
+        ] {
+            if let Some(value) = page
+                .header(name)
+                .filter(|v| v.len() <= 512 && !v.chars().any(char::is_control))
+            {
+                headers.insert(name.into(), json!(value));
+            }
+        }
+        if let Some(location) = page
+            .header("location")
+            .and_then(|v| page.url.join(v).ok())
+            .filter(|u| self.can_capture(u))
+        {
+            headers.insert("location".into(), json!(location.as_str()));
+        }
+        set.record(
+            page.url.as_str(),
+            source,
+            Some(&page.bytes),
+            json!({"status":page.status,"headers":headers,"document":document.as_str()}),
+        );
+    }
     pub(crate) fn fetch_crawl_page(
         &self,
         input: &str,
@@ -745,14 +786,33 @@ impl Fetcher {
     ) -> Result<FetchedPage> {
         // The coordinator only needs HTML. Reuse valid UTF-8 rather than
         // retaining both representations until the page reaches the parser.
-        let mut page = self.page_bytes(input, timeout_ms, deadline)?;
+        let mut page = self
+            .page_bytes(input, timeout_ms, deadline)
+            .inspect_err(|_| {
+                if let Some(set) = self.capture.as_ref().filter(|s| s.warc)
+                    && canonical(input).is_ok_and(|url| self.can_capture(&url))
+                {
+                    set.record(input, "warc-http", None, json!({}));
+                }
+            })?;
+        if self.capture.as_ref().is_some_and(|s| s.warc) {
+            self.archive_response(&page, "warc-http", &canonical(input)?);
+        }
         if let Some(set) = &self.capture
             && self.can_capture(&page.url)
             && self.can_capture(&canonical(input)?)
-            && page
-                .headers
-                .get("content-type")
-                .is_some_and(|v| v.to_ascii_lowercase().contains("html"))
+            && !crate::captures::private_response(&page.headers)
+            && page.header("content-type").is_some_and(|v| {
+                matches!(
+                    v.split(';')
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "text/html" | "application/xhtml+xml"
+                )
+            })
         {
             set.record(
                 input,
@@ -1584,6 +1644,17 @@ impl Fetcher {
                 && let Some(location) = response.headers().get("location")
             {
                 let next = canonical(url.join(location.to_str()?)?.as_str())?;
+                if options.bytes_only
+                    && let Some(set) = self.capture.as_ref().filter(|s| s.warc)
+                {
+                    if self.can_capture(input) && self.can_capture(&url) && self.can_capture(&next)
+                    {
+                        // Transport follows the Location without reading the redirect body.
+                        set.record(url.as_str(),"warc-redirect",Some(&[]),json!({"status":status,"document":input.as_str(),"headers":{"location":next.as_str()}}));
+                    } else {
+                        set.omit();
+                    }
+                }
                 if let Some(repeated) = chain.iter().find(|h| h["url"] == next.as_str()) {
                     chain.push(repeated.clone());
                     return Err(RedirectLoop(chain).into());

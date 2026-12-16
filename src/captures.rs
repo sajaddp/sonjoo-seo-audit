@@ -1,14 +1,16 @@
 //! Private, per-run evidence. Only a successful audit transaction publishes it.
+mod warc;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::Mutex;
+pub(crate) use warc::export;
 
 pub(crate) const SCHEMA:&str="
 CREATE TABLE IF NOT EXISTS capture_sets(
  audit TEXT PRIMARY KEY REFERENCES audits(audit_id) ON DELETE CASCADE,
- budget INTEGER,used INTEGER,omitted INTEGER);
+ budget INTEGER,used INTEGER,omitted INTEGER,warc INTEGER);
 CREATE TABLE IF NOT EXISTS capture_bytes(
  audit TEXT REFERENCES capture_sets(audit) ON DELETE CASCADE,
  hash TEXT,body BLOB,PRIMARY KEY(audit,hash)) WITHOUT ROWID;
@@ -17,7 +19,21 @@ CREATE TABLE IF NOT EXISTS capture_entries(
  seq INTEGER,url TEXT,kind TEXT,state TEXT,hash TEXT,observed TEXT,meta TEXT,PRIMARY KEY(audit,seq)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS capture_urls ON capture_entries(audit,url,kind);";
 
-pub(crate) struct Capture(Mutex<Pending>);
+pub(crate) fn private_response(headers: &std::collections::HashMap<String, String>) -> bool {
+    headers.contains_key("set-cookie")
+        || headers.contains_key("www-authenticate")
+        || headers.get("cache-control").is_some_and(|value| {
+            value.split(',').any(|directive| {
+                let key = directive.split('=').next().unwrap_or_default().trim();
+                key.eq_ignore_ascii_case("private") || key.eq_ignore_ascii_case("no-store")
+            })
+        })
+}
+
+pub(crate) struct Capture {
+    pending: Mutex<Pending>,
+    pub(crate) warc: bool,
+}
 struct Pending {
     db: Connection,
     budget: usize,
@@ -28,7 +44,7 @@ struct Pending {
 const MAX_ITEM: usize = 2 * 1024 * 1024;
 
 impl Capture {
-    pub(crate) fn new(mib: u64) -> Result<Self> {
+    pub(crate) fn new(mib: u64, warc: bool) -> Result<Self> {
         ensure!(
             (1..=256).contains(&mib),
             "Capture budget must be 1–256 MiB."
@@ -38,25 +54,31 @@ impl Capture {
             "CREATE TABLE bodies(hash TEXT PRIMARY KEY,body BLOB) WITHOUT ROWID;
             CREATE TABLE entries(url TEXT,kind TEXT,state TEXT,hash TEXT,observed TEXT,meta TEXT);",
         )?;
-        Ok(Self(Mutex::new(Pending {
-            db,
-            budget: mib as usize * 1024 * 1024,
-            used: 0,
-            entries: 0,
-            omitted: 0,
-        })))
+        Ok(Self {
+            warc,
+            pending: Mutex::new(Pending {
+                db,
+                budget: mib as usize * 1024 * 1024,
+                used: 0,
+                entries: 0,
+                omitted: 0,
+            }),
+        })
+    }
+    pub(crate) fn omit(&self) {
+        self.pending.lock().unwrap().omitted += 1;
     }
     pub(crate) fn record(&self, url: &str, kind: &str, bytes: Option<&[u8]>, meta: Value) {
-        let mut data = self.0.lock().unwrap();
+        let mut data = self.pending.lock().unwrap();
         if data.insert(url, kind, bytes, &meta.to_string()).is_err() {
             data.omitted += 1;
         }
     }
     pub(crate) fn persist(&self, db: &Connection, id: &str) -> Result<()> {
-        let d = self.0.lock().unwrap();
+        let d = self.pending.lock().unwrap();
         db.execute(
-            "INSERT INTO capture_sets VALUES(?,?,?,?)",
-            params![id, d.budget, d.used, d.omitted],
+            "INSERT INTO capture_sets VALUES(?,?,?,?,?)",
+            params![id, d.budget, d.used, d.omitted, self.warc],
         )?;
         let mut blobs = d.db.prepare("SELECT hash,body FROM bodies")?;
         let mut rows = blobs.query([])?;
@@ -88,7 +110,10 @@ impl Capture {
 }
 impl Pending {
     fn insert(&mut self, url: &str, kind: &str, body: Option<&[u8]>, meta: &str) -> Result<()> {
-        let cost = url.len() + kind.len() + meta.len() + 128;
+        // Charge repeated response bytes and framing too, so a streamed WARC cannot
+        // amplify a small deduplicated capture into an unbounded temporary file.
+        let archive = kind.starts_with("warc-");
+        let cost = url.len() + kind.len() + meta.len() + if archive { 1024 } else { 128 };
         if self.entries >= 10000 || self.used + cost > self.budget {
             self.omitted += 1;
             return Ok(());
@@ -103,12 +128,14 @@ impl Pending {
                     .db
                     .prepare_cached("SELECT 1 FROM bodies WHERE hash=?")?
                     .exists([&key])?;
-                if !exists && self.used + cost + bytes.len() > self.budget {
+                if (!exists || archive) && self.used + cost + bytes.len() > self.budget {
                     "budget-limit"
                 } else {
                     if !exists {
                         self.db
                             .execute("INSERT INTO bodies VALUES(?,?)", params![key, bytes])?;
+                    }
+                    if !exists || archive {
                         self.used += bytes.len();
                     }
                     hash = Some(key);
@@ -135,17 +162,44 @@ impl Pending {
 
 pub(crate) fn list(db: &Connection, id: &str, url: &str) -> Result<Value> {
     use rusqlite::OptionalExtension;
-    let Some(mut status)=db.query_row("SELECT budget,used,omitted FROM capture_sets WHERE audit=?",[id],|r|Ok(json!({
-        "budget":r.get::<_,usize>(0)?,"used":r.get::<_,usize>(1)?,"omitted":r.get::<_,usize>(2)?
-    }))).optional()? else{return Ok(Value::Null)};
-    let mut query=db.prepare("SELECT seq,kind,state,observed FROM capture_entries WHERE audit=? AND url=? ORDER BY seq DESC LIMIT 50")?;
-    let items=query.query_map([id,url],|r|Ok(json!({"id":r.get::<_,usize>(0)?,"kind":r.get::<_,String>(1)?,"state":r.get::<_,String>(2)?,"observed":r.get::<_,String>(3)?})))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let status = db
+        .query_row(
+            "SELECT budget, used, omitted, warc FROM capture_sets WHERE audit=?",
+            [id],
+            |r| {
+                Ok(json!({
+                    "budget":r.get::<_,usize>(0)?, "used":r.get::<_,usize>(1)?,
+                    "omitted":r.get::<_,usize>(2)?, "warc":r.get::<_,bool>(3)?
+                }))
+            },
+        )
+        .optional()?;
+    let Some(mut status) = status else {
+        return Ok(Value::Null);
+    };
+    let mut query = db.prepare(
+        "SELECT seq,kind,state,observed FROM capture_entries
+         WHERE audit=? AND url=? AND kind NOT LIKE 'warc-%' ORDER BY seq DESC LIMIT 50",
+    )?;
+    let items = query
+        .query_map([id, url], |r| {
+            Ok(
+                json!({"id":r.get::<_,usize>(0)?, "kind":r.get::<_,String>(1)?,
+            "state":r.get::<_,String>(2)?, "observed":r.get::<_,String>(3)?}),
+            )
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
     status["items"] = json!(items);
     Ok(status)
 }
 
 pub(crate) fn read(db: &Connection, id: &str, item: u64) -> Result<(String, Vec<u8>)> {
-    let (kind,hash,bytes):(String,String,Vec<u8>)=db.query_row("SELECT kind,hash,body FROM capture_entries JOIN capture_bytes USING(audit,hash) WHERE audit=? AND seq=?",params![id,item],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    let (kind, hash, bytes): (String, String, Vec<u8>) = db.query_row(
+        "SELECT kind,hash,body FROM capture_entries JOIN capture_bytes USING(audit,hash)
+         WHERE audit=? AND seq=? AND kind NOT LIKE 'warc-%'",
+        params![id, item],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
     ensure!(
         hash == hex::encode(Sha256::digest(&bytes)),
         "Evidence integrity check failed"
@@ -157,11 +211,43 @@ pub(crate) fn read(db: &Connection, id: &str, item: u64) -> Result<(String, Vec<
 mod tests {
     use super::*;
     #[test]
+    fn private_headers_and_corrupt_archives_are_rejected() -> Result<()> {
+        for (name, value) in [
+            ("cache-control", "max-age=0, PRIVATE"),
+            ("cache-control", "no-store"),
+            ("set-cookie", "session=private"),
+        ] {
+            assert!(private_response(&[(name.into(), value.into())].into()));
+        }
+        let db = crate::resource::temporary_database()?;
+        db.execute_batch(
+            "CREATE TABLE audits(audit_id TEXT PRIMARY KEY);INSERT INTO audits VALUES('a');",
+        )?;
+        db.execute_batch(SCHEMA)?;
+        let capture = Capture::new(1, true)?;
+        capture.record(
+            "https://example.test/",
+            "warc-http",
+            Some(b"hello"),
+            json!({"status":200,"headers":{}}),
+        );
+        capture.record("https://example.test/missing", "warc-http", None, json!({}));
+        capture.persist(&db, "a")?;
+        let mut bytes = Vec::new();
+        export(&db, "a", &mut bytes)?;
+        let warc = String::from_utf8(bytes)?;
+        assert!(warc.contains("WARC-Type: metadata") && warc.contains("unavailable"));
+        db.execute("UPDATE capture_bytes SET body=x'00'", [])?;
+        assert!(export(&db, "a", std::io::sink()).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn private_evidence_deduplicates_verifies_and_expires_with_audit() -> Result<()> {
         let db = crate::resource::temporary_database()?;
         db.execute_batch("PRAGMA foreign_keys=ON; CREATE TABLE audits(audit_id TEXT PRIMARY KEY);INSERT INTO audits VALUES('a');")?;
         db.execute_batch(SCHEMA)?;
-        let capture = Capture::new(1)?;
+        let capture = Capture::new(1, false)?;
         let url = "https://example.test/";
         let data = vec![42u8; 700_000];
         for source in ["http-html", "desktop-dom"] {

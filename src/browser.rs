@@ -775,6 +775,8 @@ struct Cdp<'a> {
     main_frame: Option<String>,
     user_agent: String,
     private_origin: Option<url::Url>,
+    mobile_viewport: bool,
+    private_content: bool,
     blocked_resource_types: &'a [String],
     blocked_requests: HashSet<(String, String)>,
 }
@@ -848,6 +850,8 @@ impl<'a> Cdp<'a> {
             frames: HashMap::new(),
             user_agent: DEFAULT_UA.into(),
             private_origin: None,
+            mobile_viewport: false,
+            private_content: false,
             blocked_resource_types: &[],
             blocked_requests: HashSet::new(),
         })
@@ -1406,7 +1410,41 @@ impl<'a> Cdp<'a> {
             abandon_deadline: Some(self.deadline),
             ..RequestOptions::default()
         };
-        match fetcher.request(url, opts) {
+        let sensitive = fetcher.capture.is_some()
+            && (method != "GET"
+                || opts.body.is_some()
+                || opts.headers.iter().any(|(name, _)| {
+                    matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "cookie" | "authorization" | "proxy-authorization"
+                    )
+                }));
+        let response = fetcher.request(url, opts);
+        if let Some(set) = &fetcher.capture {
+            self.private_content |= sensitive
+                || response
+                    .as_ref()
+                    .is_ok_and(|page| crate::captures::private_response(&page.headers));
+            if set.warc {
+                if !sensitive
+                    && let Ok(page) = &response
+                    && let Some(document) = &self.private_origin
+                {
+                    fetcher.archive_response(
+                        page,
+                        if self.mobile_viewport {
+                            "warc-mobile"
+                        } else {
+                            "warc-desktop"
+                        },
+                        document,
+                    );
+                } else {
+                    set.omit();
+                }
+            }
+        }
+        match response {
             Ok(response) => {
                 let status = response.status;
                 if resource_type == "other"
@@ -1784,6 +1822,7 @@ fn capture(
     )
     .map_err(|error| capture_failure(error, json!({}), "connection"))?;
     c.private_origin = Some(validate_url(url)?);
+    c.mobile_viewport = mobile;
     c.blocked_resource_types = &profile.block_resources;
     let modified = if let Some(evidence) = profile.evidence(options.timeout_ms) {
         c.diagnostics["renderingProfile"] = evidence;
@@ -2126,6 +2165,7 @@ fn capture(
         };
         c.check()?;
         if let Some(set) = &fetcher.capture
+            && !c.private_content
             && fetcher.can_capture(&validate_url(url)?)
             && c.diagnostics["documentUrl"]
                 .as_str()
@@ -2148,7 +2188,11 @@ fn capture(
                 .ok()
                 .and_then(|r| STANDARD.decode(r["data"].as_str()?).ok());
             c.check()?;
-            set.record(url, &format!("{device}-png"), png.as_deref(), meta);
+            if !c.private_content {
+                set.record(url, &format!("{device}-png"), png.as_deref(), meta);
+            }
+        } else if let Some(set) = &fetcher.capture {
+            set.omit();
         }
         c.diagnostics["captureState"] = json!("complete");
         Ok(BrowserResult {
