@@ -5,6 +5,7 @@ use crate::{
         Context, ContextAccess, CrawlBodies, CrawlBodySource, FetchedPage, Fetcher, LinkInfo,
         TlsObservation,
     },
+    resource::{JsonCost, Reservation},
     rules::group1::CrawlLinksCache,
     sitemap::{SharedSitemapInventory, apply_inventory},
     url_filter::UrlFilterOptions,
@@ -40,7 +41,7 @@ pub(crate) struct SpoolPage {
     response_time_bits: u64,
     #[serde(rename = "redirectChain")]
     redirect_chain: Vec<Value>,
-    robots_txt: Option<Arc<str>>,
+    robots_txt: Option<String>,
     robots_response_status: Option<u16>,
     sitemap_content: Option<Arc<str>>,
     sitemap_urls: Option<Arc<Vec<String>>>,
@@ -58,14 +59,14 @@ pub(crate) struct CrawlMetadata {
 
 impl SpoolPage {
     /// The fields Explorer reads from the snapshot of a fresh crawl.
-    pub(crate) fn snapshot_observation(&self) -> Value {
+    pub(crate) fn snapshot_observation(self) -> (Url, Value) {
         let mut row = json!({
             "url": self.url, "loadTime": f64::from_bits(self.response_time_bits), "headers": {}
         });
         if self.redirect_chain.len() > 1 {
-            row["redirectChain"] = json!(self.redirect_chain);
+            row["redirectChain"] = Value::Array(self.redirect_chain);
         }
-        row
+        (self.url, row)
     }
 }
 
@@ -172,6 +173,7 @@ pub(crate) struct PageSpool {
     body_index: Arc<Mutex<File>>,
     index: Mutex<rusqlite::Connection>,
     len: usize,
+    capture_end: u64,
     fetcher: Option<Fetcher>,
     pub(crate) filters: UrlFilterOptions,
     pub(crate) started_at: Option<i64>,
@@ -194,7 +196,8 @@ impl PageSpool {
         // are committed separately by the crawl journal.
         let index = crate::resource::scratch()?;
         index.execute_batch(
-            "CREATE TABLE captures(id INTEGER PRIMARY KEY, url TEXT NOT NULL, data BLOB NOT NULL);",
+            "CREATE TABLE captures(id INTEGER PRIMARY KEY, cost INTEGER NOT NULL,
+                                   url TEXT NOT NULL, data BLOB NOT NULL);",
         )?;
         Ok(Self {
             budget: crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC)?,
@@ -202,6 +205,7 @@ impl PageSpool {
             body_index: Arc::new(Mutex::new(body_index)),
             index: Mutex::new(index),
             len: 0,
+            capture_end: 0,
             fetcher: None,
             filters: Default::default(),
             started_at: None,
@@ -223,15 +227,24 @@ impl PageSpool {
         self.len == 0
     }
 
-    pub(crate) fn entry(&self, ordinal: usize) -> Result<SpoolPage> {
+    pub(crate) fn entry(&self, ordinal: usize) -> Result<(Reservation, SpoolPage)> {
         let index = self
             .index
             .lock()
             .map_err(|_| anyhow!("Capture index lock failed"))?;
+        // A SELECT of the BLOB can materialize it in SQLite before we get a row.
+        // Admit the cost recorded by the sole writer before fetching any payload.
+        let mut costs = index.prepare_cached("SELECT cost FROM captures WHERE id=?1")?;
+        let cost = costs
+            .query([ordinal])?
+            .next()?
+            .context("Captured page is missing")?
+            .get(0)?;
+        let lease = self.budget.acquire("capture metadata", cost)?;
         let mut stmt = index.prepare_cached("SELECT data FROM captures WHERE id=?1")?;
         let mut rows = stmt.query([ordinal])?;
         let row = rows.next()?.context("Captured page is missing")?;
-        Ok(serde_json::from_slice(row.get_ref(0)?.as_blob()?)?)
+        Ok((lease, serde_json::from_slice(row.get_ref(0)?.as_blob()?)?))
     }
 
     pub(crate) fn url(&self, ordinal: usize) -> Result<String> {
@@ -306,7 +319,7 @@ impl PageSpool {
             evidence,
             response_time_bits: context.response_time_ms.to_bits(),
             redirect_chain: context.redirect_chain,
-            robots_txt: context.robots_txt.map(Arc::from),
+            robots_txt: context.robots_txt,
             robots_response_status: context.robots_response_status,
             sitemap_content: context.sitemap_content,
             sitemap_urls: (!Arc::ptr_eq(shared, &context.sitemap_urls)
@@ -322,6 +335,11 @@ impl PageSpool {
     }
 
     fn index_page(&mut self, page: &SpoolPage) -> Result<usize> {
+        let end = page
+            .evidence
+            .offset
+            .checked_add(page.evidence.stored_bytes)
+            .context("Capture offset overflow")?;
         let body = page.body;
         let ordinal = self.len;
         {
@@ -337,15 +355,14 @@ impl PageSpool {
             ];
             index.write_all(fields.as_flattened())?;
         }
+        let data = serde_json::to_vec(page)?;
+        let cost = JsonCost::estimate(&data)?;
         self.index
             .get_mut()
             .map_err(|_| anyhow!("Capture index lock failed"))?
-            .prepare_cached("INSERT INTO captures(id,url,data) VALUES (?1,?2,?3)")?
-            .execute(rusqlite::params![
-                ordinal,
-                page.url.as_str(),
-                serde_json::to_vec(page)?
-            ])?;
+            .prepare_cached("INSERT INTO captures(id,cost,url,data) VALUES (?1,?2,?3,?4)")?
+            .execute(rusqlite::params![ordinal, cost, page.url.as_str(), data])?;
+        self.capture_end = end;
         self.len += 1;
         Ok(ordinal)
     }
@@ -365,7 +382,7 @@ impl PageSpool {
     ) -> Result<()> {
         let page: SpoolPage = serde_json::from_value(saved)?;
         ensure!(
-            page.body.offset == self.capture_end()?
+            page.body.offset == self.capture_end
                 && page.body.offset.checked_add(page.body.stored_bytes)
                     == Some(page.evidence.offset),
             "Inconsistent audit capture offsets"
@@ -379,18 +396,8 @@ impl PageSpool {
         Ok(())
     }
 
-    fn capture_end(&self) -> Result<u64> {
-        if self.is_empty() {
-            return Ok(0);
-        }
-        let last = self.entry(self.len - 1)?.evidence;
-        last.offset
-            .checked_add(last.stored_bytes)
-            .context("Capture offset overflow")
-    }
-
     pub(crate) fn finish_replay(&self) -> Result<()> {
-        let end = self.capture_end()?;
+        let end = self.capture_end;
         let file = self
             .file
             .lock()
@@ -404,18 +411,19 @@ impl PageSpool {
         Ok(())
     }
 
-    pub(crate) fn checkpoint(&self, ordinal: usize, depth: usize) -> Result<Value> {
+    pub(crate) fn checkpoint(&self, ordinal: usize, depth: usize) -> Result<(Reservation, Value)> {
         self.file
             .lock()
             .map_err(|_| anyhow!("Capture lock failed"))?
             .sync_data()?;
-        let mut reference = serde_json::to_value(self.entry(ordinal)?)?;
+        let (lease, page) = self.entry(ordinal)?;
+        let mut reference = serde_json::to_value(page)?;
         reference["depth"] = json!(depth);
-        Ok(reference)
+        Ok((lease, reference))
     }
 
     pub(crate) fn read(&self, ordinal: usize) -> Result<Context> {
-        let page = self.entry(ordinal)?;
+        let (mut lease, page) = self.entry(ordinal)?;
         // Allow decoded buffers, JSON conversion, DOM and link construction to
         // coexist. Parser expansion is an estimate, not an allocator guarantee.
         let bytes = page
@@ -425,7 +433,7 @@ impl PageSpool {
             .and_then(|n| n.checked_mul(8))
             .and_then(|n| n.checked_add(4 * BLOCK_BYTES))
             .context("resource-exhausted: capture size overflow")?;
-        let mut lease = self.budget.acquire("capture decode", bytes)?;
+        lease.grow("capture decode", bytes)?;
         let mut handle = self
             .file
             .lock()
@@ -433,8 +441,7 @@ impl PageSpool {
         let html = String::from_utf8(read_record(&mut handle, page.body)?)?;
         let bytes = read_record(&mut handle, page.evidence)?;
         drop(handle);
-        let structural = crate::resource::JsonCost::estimate(&bytes)?
-            .saturating_sub(bytes.len().saturating_mul(8));
+        let structural = JsonCost::estimate(&bytes)?.saturating_sub(bytes.len().saturating_mul(8));
         let markup = crate::resource::html_cost(
             &html,
             crate::context::final_response_url(&page.url, &page.redirect_chain).as_str(),
@@ -460,11 +467,6 @@ impl PageSpool {
             },
             self.fetcher.clone().context("Missing capture transport")?,
         );
-        restored.capture_lease = Some(lease);
-        if let Some(html) = &evidence.rendered_html {
-            restored.admit_rendered_document(html)?;
-        }
-        restored.rendered_html = evidence.rendered_html;
         restored.crawl_rendered_links = evidence.crawl_rendered_links;
         restored.mobile_html = evidence.mobile_html;
         restored.cwv = evidence.cwv.into_option();
@@ -474,17 +476,6 @@ impl PageSpool {
         restored.probes = evidence.probes.into_option();
         restored.cookies = evidence.cookies;
         restored.render_diagnostics = evidence.render_diagnostics.into_option();
-        if let Some(body) = page.robots_txt.as_deref().or(self.shared_robots.as_deref()) {
-            restored
-                .capture_lease
-                .as_mut()
-                .context("Missing capture reservation")?
-                .grow(
-                    "robots.txt evidence",
-                    crate::crawler::robots_store::evidence_cost(body)?,
-                )?;
-            restored.robots_txt = Some(body.to_owned());
-        }
         restored.robots_response_status = page.robots_response_status;
         restored.sitemap_content = page.sitemap_content;
         if page.sitemap_urls.is_none() {
@@ -497,6 +488,23 @@ impl PageSpool {
         restored.sitemap_entries = page.sitemap_entries;
         restored.sitemap_documents = page.sitemap_documents;
         restored.sitemap_inventory = page.sitemap_inventory;
+        if let Some(body) = page.robots_txt {
+            // The row already covers the owned text. Only add the parser allowance.
+            let cost = crate::crawler::robots_store::evidence_cost(&body)?;
+            lease.grow("robots.txt evidence", cost - body.len())?;
+            restored.robots_txt = Some(body);
+        } else if let Some(body) = &self.shared_robots {
+            lease.grow(
+                "robots.txt evidence",
+                crate::crawler::robots_store::evidence_cost(body)?,
+            )?;
+            restored.robots_txt = Some(body.to_string());
+        }
+        restored.capture_lease = Some(lease);
+        if let Some(html) = &evidence.rendered_html {
+            restored.admit_rendered_document(html)?;
+        }
+        restored.rendered_html = evidence.rendered_html;
         if let Some(metadata) = &self.metadata {
             metadata.robots.apply(&mut restored)?;
             if let Some(sitemap) = metadata.sitemap.as_ref().filter(|_| {
@@ -970,6 +978,119 @@ mod tests {
     }
 
     #[test]
+    fn capture_metadata_follows_context_checkpoint_and_observation() -> Result<()> {
+        let mut spool = PageSpool::new()?;
+        let budget = crate::resource::MemoryBudget::new(false, crate::resource::MIN_BYTES)?;
+        spool.budget = budget.clone();
+        let mut original = Context::from_html("https://example.test/", "hello");
+        original.sitemap_content = Some("x".repeat(512 * 1024).into());
+        original.redirect_chain = vec![json!({"status":301}), json!({"status":200})];
+        let id = spool.append(original)?;
+        let room = budget.available();
+        let cost = {
+            let (_lease, page) = spool.entry(id)?;
+            let (url, observation) = page.snapshot_observation();
+            assert_eq!(url.as_str(), "https://example.test/");
+            assert_eq!(observation["redirectChain"][1]["status"], 200);
+            room - budget.available()
+        };
+        assert!(cost >= 512 * 1024 * 6);
+        {
+            let (_lease, saved) = spool.checkpoint(id, 3)?;
+            assert_eq!(saved["depth"], 3);
+            assert_eq!(budget.available(), room - cost);
+        }
+        let restored = spool.read(id)?;
+        assert_eq!(restored.sitemap_content.as_ref().unwrap().len(), 512 * 1024);
+        assert!(budget.available() <= room - cost - 4 * BLOCK_BYTES);
+        drop(restored);
+        assert_eq!(budget.available(), room);
+
+        // A rejected growth must also release the initial metadata reservation.
+        let pressure = budget.acquire("pressure", room - cost)?;
+        let error = spool.read(id).err().unwrap();
+        assert!(
+            error
+                .to_string()
+                .contains("resource-exhausted: capture decode")
+        );
+        assert_eq!(budget.available(), cost);
+        drop(pressure);
+        assert_eq!(budget.available(), room);
+        Ok(())
+    }
+
+    #[test]
+    fn capture_metadata_admission_precedes_deserialization() -> Result<()> {
+        let mut spool = PageSpool::new()?;
+        spool.budget = crate::resource::MemoryBudget::new(false, crate::resource::MIN_BYTES)?;
+        let mut page = Context::from_html("https://example.test/", "hello");
+        page.sitemap_entries = Arc::new(vec![json!({"loc":"a"}); 4096]);
+        let id = spool.append(page)?;
+        let room = spool.budget.available();
+        // Keep the recorded structure cost but make any attempted decode fail.
+        spool
+            .index
+            .get_mut()
+            .unwrap()
+            .execute("UPDATE captures SET data=x'ff'", [])?;
+        let pressure = spool.budget.acquire("pressure", room - 1024 * 1024)?;
+        for error in [
+            spool.read(id).err().unwrap(),
+            spool.checkpoint(id, 0).err().unwrap(),
+        ] {
+            assert!(
+                error
+                    .to_string()
+                    .contains("resource-exhausted: capture metadata")
+            );
+        }
+        drop(pressure);
+        assert!(spool.read(id).err().unwrap().is::<serde_json::Error>());
+        assert_eq!(spool.budget.available(), room);
+        Ok(())
+    }
+
+    #[test]
+    fn replay_uses_only_the_last_successfully_indexed_end() -> Result<()> {
+        let mut original = PageSpool::new()?;
+        let page = Context::from_html("https://example.test/", "hello");
+        let fetcher = page.fetcher.clone();
+        original.append(page)?;
+        let (_lease, saved) = original.checkpoint(0, 0)?;
+        let file = original.file.lock().unwrap().try_clone()?;
+        let end = file.metadata()?.len();
+        file.set_len(end + 42)?;
+        let mut replay = PageSpool::new()?;
+        replay.budget = crate::resource::MemoryBudget::new(false, crate::resource::MIN_BYTES)?;
+        replay.attach_capture(file, 1);
+        let mut bad = saved.clone();
+        bad["evidence"]["stored_bytes"] = json!(u64::MAX);
+        assert!(
+            replay
+                .restore_capture(bad, &fetcher, &Default::default())
+                .is_err()
+        );
+        assert!(replay.is_empty());
+        replay.restore_capture(saved.clone(), &fetcher, &Default::default())?;
+        assert!(
+            replay
+                .restore_capture(saved, &fetcher, &Default::default())
+                .is_err()
+        );
+        let pressure = replay
+            .budget
+            .acquire("pressure", replay.budget.available())?;
+        replay.finish_replay()?;
+        drop(pressure);
+        assert_eq!(replay.file.lock().unwrap().metadata()?.len(), end);
+        assert_eq!(replay.read(0)?.html, "hello");
+        replay.file.lock().unwrap().set_len(end - 1)?;
+        assert!(replay.finish_replay().is_err());
+        Ok(())
+    }
+
+    #[test]
     fn captured_page_reader_rejects_truncated_record_without_affecting_other_pages() {
         let mut spool = PageSpool::new().unwrap();
         let first = spool
@@ -984,7 +1105,7 @@ mod tests {
                 "<p>Second</p>",
             ))
             .unwrap();
-        let damaged = spool.entry(second).unwrap().evidence;
+        let damaged = spool.entry(second).unwrap().1.evidence;
         spool
             .file
             .lock()

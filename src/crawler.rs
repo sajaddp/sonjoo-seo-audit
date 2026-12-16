@@ -2360,7 +2360,7 @@ fn crawl_internal(
                             if let Some(spool) = spool.as_deref_mut() {
                                 let ordinal = spool.append(context)?;
                                 if let Some(journal) = journal {
-                                    let saved = spool.checkpoint(ordinal, depth)?;
+                                    let (_lease, saved) = spool.checkpoint(ordinal, depth)?;
                                     queue.finish_in_journal(
                                         journal,
                                         &url,
@@ -2521,8 +2521,9 @@ fn crawl_internal(
             sitemap_origin: list.then_some(origin),
         });
         for ordinal in 0..spool.len() {
-            let page = spool.entry(ordinal)?;
-            index.set(OBSERVATION, page.url.as_str(), &page.snapshot_observation())?;
+            let (_lease, page) = spool.entry(ordinal)?;
+            let (url, observation) = page.snapshot_observation();
+            index.set(OBSERVATION, url.as_str(), &observation)?;
         }
     }
     let id = journal
