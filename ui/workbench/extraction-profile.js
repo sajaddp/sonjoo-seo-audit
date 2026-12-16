@@ -2,9 +2,9 @@ import { api, el } from './core.js';
 import { extractionStatus } from './extraction-results.js';
 
 const methods = [['css', 'CSS selector'], ['xpath', 'XPath'], ['regex', 'Regular expression'],
-  ['json', 'JSON path'], ['json-ld', 'JSON-LD path']];
+  ['json', 'JSON path'], ['json-ld', 'JSON-LD path'], ['javascript', 'Isolated JavaScript']];
 const maxRules = 100;
-const examples = { css: 'h1, .product-name', xpath: '//h1', regex: 'SKU: ([A-Z0-9-]+)', json: '/products/*/sku', 'json-ld': '/@graph/*/name' };
+const examples = { javascript: 'return html.match(/SKU-[0-9]+/g)', css: 'h1, .product-name', xpath: '//h1', regex: 'SKU: ([A-Z0-9-]+)', json: '/products/*/sku', 'json-ld': '/@graph/*/name' };
 
 const field = (label, input) => el('label', { class: 'field profile-field' },
   el('span', { class: 'label' }, label), input);
@@ -19,7 +19,7 @@ function select(options, selected) {
   return control;
 }
 
-function ruleEditor(rule, site, remove) {
+function ruleEditor(rule, site, network, remove) {
   const name = text(rule.name ?? '', { required: true, maxlength: 100 });
   const method = select(methods, rule.method ?? 'css');
   const expression = text(rule.expression ?? rule.selector ?? '', {
@@ -80,17 +80,19 @@ function ruleEditor(rule, site, remove) {
 
   function sync() {
     const regex = method.value === 'regex';
+    const script = method.value === 'javascript';
     const structured = method.value === 'json' || method.value === 'json-ld';
-    dataHint.hidden = !structured;
-    dataHint.textContent = 'Enter a JSON Pointer for ' + (method.value === 'json-ld' ? 'application/ld+json' : 'application/json')
+    dataHint.hidden = !structured && !script;
+    dataHint.textContent = script ? 'Runs in isolation on the html string. Return a string, an array of strings or null. Script text is recorded in reports. Never include secrets.' : 'Enter a JSON Pointer for ' + (method.value === 'json-ld' ? 'application/ld+json' : 'application/json')
       + ' scripts. Use /* for each item in an array.';
     for (const option of output.options) {
       option.disabled = option.value !== 'text' && (structured !== (option.value === 'json'));
     }
     if (output.selectedOptions[0]?.disabled) output.value = 'text';
     maxField.hidden = maxMatches.disabled = !multiple.checked;
+    if (script) output.value = 'text';
     const takesAttribute = !regex && output.value === 'attribute';
-    outputField.hidden = output.disabled = regex;
+    outputField.hidden = output.disabled = regex || script;
     groupField.hidden = group.disabled = !regex;
     attributeField.hidden = attribute.disabled = !takesAttribute;
     attribute.required = takesAttribute;
@@ -140,7 +142,7 @@ function ruleEditor(rule, site, remove) {
     try {
       const result = await api('/api/extraction/preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rule: value(), ...(remote ? { url: target.value.trim(), site: origin } : { html: sample.value }) }), signal: request.signal,
+        body: JSON.stringify({ rule: value(), ...(remote ? { url: target.value.trim(), site: origin, networkProfile: network() || undefined } : { html: sample.value }) }), signal: request.signal,
       });
       if (pending !== request) return;
       const matches = Array.isArray(result.values) ? result.values : [];
@@ -171,7 +173,7 @@ function ruleEditor(rule, site, remove) {
   return { element, value, focus: () => { element.open = true; name.focus(); } };
 }
 
-export function extractionProfile(site, initial = []) {
+export function extractionProfile(site, initial = [], network) {
   const rows = [];
   const list = el('div', { class: 'profile-extraction-rules' });
   const add = action('Add extraction rule', () => append({}, true));
@@ -189,7 +191,7 @@ export function extractionProfile(site, initial = []) {
   }
 
   function append(rule, focus = false) {
-    const editor = ruleEditor(rule, site, () => {
+    const editor = ruleEditor(rule, site, network, () => {
       const index = rows.indexOf(editor);
       rows.splice(index, 1);
       editor.element.remove();

@@ -437,6 +437,9 @@ fn legacy_summary(
         counts[reason] = json!(counts[reason].as_u64().unwrap_or(0) + 1);
     }
     let mut v = json!({"auditId":null,"url":result["url"],"score":reports::agent::verified_summary_score(result),"scoringVersion":reports::scoring_version(result),"pages":result["crawledPages"],"topFindings":scored,"notMeasuredCount":unmeasured.len(),"notMeasuredByReason":counts,"advisoryCount":findings.iter().filter(|f|f["advisory"]==true&&["fail","warn"].contains(&string(f,"status"))).count(),"note":UNTRUSTED});
+    if let Some(scope) = result["run"].get("evidenceScope") {
+        v["evidenceScope"] = scope.clone();
+    }
     for key in ["completionState", "scoreCap"] {
         if let Some(x) = result.get(key) {
             v[key] = x.clone();
@@ -901,7 +904,7 @@ impl Service {
                     .unwrap_or(config["output"]["save"] != false);
                 config["output"]["save"] = json!(save);
                 config["_runtime"]["network"] =
-                    json!({"mode":mode,"allowHosts":self.options.allow_hosts});
+                    json!({"mode":mode,"allowHosts":self.options.allow_hosts,"mcp":true});
                 let opts = AuditOptions {
                     crawl: args["crawl"] == true,
                     sitemap_only: args["sitemapOnly"] == true,

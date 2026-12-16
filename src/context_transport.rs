@@ -357,6 +357,8 @@ pub struct Fetcher {
     allow_hosts: Vec<String>,
     allowed_origins: Option<Vec<url::Origin>>,
     fixture_root: Option<Arc<FixtureAuthority>>,
+    network: Option<Arc<crate::network_profile::NetworkProfile>>,
+    pub(crate) simulated_robots: Option<Arc<str>>,
     entry_host: String,
     entry_origin: Url,
     crawl_navigation: Option<Arc<NavigationPolicy>>,
@@ -496,10 +498,25 @@ impl Fetcher {
             allow_hosts: vec![],
             allowed_origins: None,
             fixture_root: None,
+            network: None,
+            simulated_robots: None,
             entry_host: pin_key(target),
             entry_origin: target.clone(),
             crawl_navigation: None,
         }
+    }
+    pub(crate) fn with_network_profile(mut self, name: Option<&str>, mcp: bool) -> Result<Self> {
+        if let Some(name) = name {
+            self.network = Some(Arc::new(crate::network_profile::NetworkProfile::load(
+                name,
+                &self.entry_origin,
+                mcp,
+            )?));
+        }
+        Ok(self)
+    }
+    pub(crate) fn network_evidence(&self) -> Option<Value> {
+        self.network.as_ref().map(|n| n.evidence())
     }
     pub(crate) fn with_crawl_navigation(
         mut self,
@@ -576,6 +593,9 @@ impl Fetcher {
     }
 
     pub(crate) fn observe_tls(&self, url: &Url) -> Result<TlsObservation> {
+        if self.network.as_ref().is_some_and(|p| p.proxy.is_some()) {
+            bail!("Direct TLS probe unavailable with SOCKS5 routing");
+        }
         self.check_origin(url)?;
         check_fetch_port(url)?;
         let key = format!(
@@ -597,6 +617,15 @@ impl Fetcher {
     }
 
     fn check_origin(&self, url: &Url) -> Result<()> {
+        if self.simulated_robots.is_some() && self.entry_origin.origin() != url.origin() {
+            bail!("network: robots.txt simulation is restricted to the authorized origin");
+        }
+        if let Some(profile) = &self.network
+            && profile.private()
+            && url.origin() != profile.origin
+        {
+            bail!("network: private request profile disallows cross-origin traffic");
+        }
         if self
             .allowed_origins
             .as_ref()
@@ -1363,9 +1392,12 @@ impl Fetcher {
         }
         let mut tls = self.tls_config()?;
         tls.alpn_protocols = vec![b"http/1.1".to_vec()];
-        let client = Client::builder()
-            .tls_backend_preconfigured(tls)
-            .no_proxy()
+        let mut builder = Client::builder().tls_backend_preconfigured(tls).no_proxy();
+        if let Some(proxy) = self.network.as_ref().and_then(|n| n.proxy.as_ref()) {
+            // socks5 (local resolution) uses the same pinned resolver below.
+            builder = builder.proxy(proxy.clone());
+        }
+        let client = builder
             // Decode only in our bounded reader, preserving wire headers and sizes.
             .no_gzip()
             .no_brotli()
@@ -1445,6 +1477,16 @@ impl Fetcher {
                     reqwest::header::HeaderValue::from_str(v)?,
                 );
             }
+            if let Some(profile) = &self.network
+                && url.origin() == profile.origin
+            {
+                if profile.private() && !matches!(method, Method::GET | Method::HEAD) {
+                    bail!("Private request profiles permit GET and HEAD only");
+                }
+                for (key, value) in &profile.headers {
+                    headers.insert(key, value.clone());
+                }
+            }
             if let Some(n) = options.prefix_bytes {
                 headers.insert(
                     reqwest::header::RANGE,
@@ -1470,6 +1512,9 @@ impl Fetcher {
                 Ok(response) => response,
                 Err(error) => {
                     self.check(options.abandon_deadline)?;
+                    if self.network.as_ref().is_some_and(|n| n.proxy.is_some()) {
+                        bail!("SOCKS5 route failed; direct fallback is disabled");
+                    }
                     let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&error);
                     while let Some(current) = cause {
                         if current
@@ -1487,6 +1532,13 @@ impl Fetcher {
                 }
             };
             self.check(options.abandon_deadline)?;
+            if let Some(profile) = &self.network
+                && profile.private()
+            {
+                for value in response.headers().values() {
+                    profile.check_response(&String::from_utf8_lossy(value.as_bytes()))?;
+                }
+            }
             let status = response.status().as_u16();
             let mut hop = json!({"url":url.as_str(),"statusCode":status});
             if (300..400).contains(&status)
@@ -1560,6 +1612,11 @@ impl Fetcher {
                     options.prefix_bytes,
                 )
                 .await?;
+                if let Some(profile) = &self.network
+                    && profile.private()
+                {
+                    profile.check_response(&String::from_utf8_lossy(&page.bytes))?;
+                }
                 if !options.bytes_only {
                     page.html = String::from_utf8_lossy(&page.bytes).into_owned();
                 }
@@ -1569,7 +1626,7 @@ impl Fetcher {
         bail!("Too many redirects")
     }
     pub fn pin_entry_redirects(&self, input: &str) -> Result<()> {
-        if self.strict || self.open {
+        if self.strict || self.open || self.simulated_robots.is_some() {
             return Ok(());
         }
         let mut current = canonical(input)?;
@@ -2060,6 +2117,62 @@ fn metadata_address(ip: IpAddr) -> bool {
 mod recovery_regressions {
     use super::*;
     use hickory_resolver::config::{NameServerConfig, ResolverConfig};
+
+    #[test]
+    fn proxy_obeys_origin_checks_and_cancellation_during_handshake() -> Result<()> {
+        use std::{net::TcpListener, thread};
+        let proxy = TcpListener::bind("127.0.0.1:0")?;
+        let url = Url::parse("http://127.0.0.1:8111/")?;
+        let settings = json!({"name":"test","allow_mcp":true,"origin":url.origin().ascii_serialization(),"proxy":format!("socks5://{}",proxy.local_addr()?)});
+        let mut fetcher = Fetcher::new(&url, 5000);
+        fetcher.network = Some(Arc::new(crate::network_profile::NetworkProfile::parse(
+            &settings.to_string(),
+            "test",
+            &url,
+            true,
+        )?));
+        let blocked = fetcher.clone().with_network_mode("strict", vec![]);
+        assert!(
+            blocked
+                .request(url.as_str(), RequestOptions::default())
+                .is_err()
+        );
+        proxy.set_nonblocking(true)?;
+        assert_eq!(
+            proxy.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+        let client = fetcher.with_cancel(cancel.clone());
+        let worker = thread::spawn(move || client.request(url.as_str(), RequestOptions::default()));
+        let start = Instant::now();
+        let _socket = loop {
+            match proxy.accept() {
+                Ok((socket, _)) => break socket,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && start.elapsed() < Duration::from_secs(3) =>
+                {
+                    thread::sleep(Duration::from_millis(10))
+                }
+                Err(error) => return Err(error.into()),
+            }
+        };
+        let start = Instant::now();
+        cancel.store(true, Ordering::Relaxed);
+        assert!(
+            worker
+                .join()
+                .unwrap()
+                .err()
+                .unwrap()
+                .to_string()
+                .to_lowercase()
+                .contains("cancel")
+        );
+        assert!(start.elapsed() < Duration::from_secs(2));
+        Ok(())
+    }
 
     fn local_resolver(address: SocketAddr) -> ResolverBuilder<TokioRuntimeProvider> {
         let mut nameserver = NameServerConfig::udp_and_tcp(address.ip());

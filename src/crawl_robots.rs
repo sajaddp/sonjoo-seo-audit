@@ -7,6 +7,8 @@ use crate::{
 };
 use anyhow::{Result, anyhow, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
+use serde::Deserialize;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::sync::{Arc, Mutex};
 use url::Url;
@@ -71,7 +73,7 @@ impl std::ops::Deref for Matcher {
 }
 
 impl Matcher {
-    fn new(body: &str, agent: &str, budget: &MemoryBudget) -> Result<Self> {
+    pub(super) fn new(body: &str, agent: &str, budget: &MemoryBudget) -> Result<Self> {
         let lease = budget.acquire("robots.txt matcher", parser_cost(body)?)?;
         Ok(Self(Arc::new(Compiled {
             rules: RobotsMatcher::new(body, agent),
@@ -286,6 +288,156 @@ impl Policies {
                 &serde_json::json!(row.get::<_, Option<u16>>(1)?),
             )?;
         }
+        Ok(())
+    }
+}
+
+// The fetched resource remains the only source of evidence for public SEO rules.
+const LOCAL_LIMIT: usize = 64 * 1024;
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Simulation {
+    pub origin: String,
+    pub text: String,
+    authorized: bool,
+}
+
+fn local_policy(text: &str) -> Result<()> {
+    ensure!(
+        text.len() <= LOCAL_LIMIT && !text.contains('\0') && parser_cost(text)? <= 32 * 1024 * 1024,
+        "Use robots.txt text up to 64 KiB within the local matcher budget"
+    );
+    Ok(())
+}
+
+impl Simulation {
+    pub fn configured(crawler: &Value) -> Result<Option<Self>> {
+        let Some(value) = crawler.get("robots_simulation") else {
+            return Ok(None);
+        };
+        let simulation = Self::deserialize(value)?;
+        ensure!(
+            simulation.authorized && crawler["respect_robots"] != false,
+            "Explicitly authorize the local robots.txt policy and keep robots enforcement enabled"
+        );
+        ensure!(
+            crate::context::validate_url(&simulation.origin)?
+                .origin()
+                .ascii_serialization()
+                == simulation.origin,
+            "Set the authorized origin without a path"
+        );
+        local_policy(&simulation.text)?;
+        Ok(Some(simulation))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PolicyTest {
+    url: String,
+    original: String,
+    simulated: String,
+    agent: Option<String>,
+}
+impl PolicyTest {
+    pub fn compare(self) -> Result<Value> {
+        let url = crate::context::validate_url(&self.url)?;
+        let agent = self.agent.as_deref().unwrap_or(crate::AUDIT_USER_AGENT);
+        ensure!(
+            agent.len() <= 512 && !agent.trim().is_empty() && !agent.chars().any(char::is_control),
+            "Invalid crawler user agent"
+        );
+        let test = |text: &str| -> Result<Value> {
+            local_policy(text)?;
+            let matcher = RobotsMatcher::new(text, agent);
+            let mut decision = super::diagnostics::permission(&matcher, &url);
+            decision["crawlDelaySeconds"] = json!(matcher.crawl_delay_seconds);
+            Ok(decision)
+        };
+        let original = test(&self.original)?;
+        let simulated = test(&self.simulated)?;
+        Ok(
+            json!({"localOnly":true,"agent":agent,"url":url,"original":original,"simulated":simulated,"changed":original["state"]!=simulated["state"]}),
+        )
+    }
+}
+
+pub(super) fn comparison(
+    resource: &RobotsResource,
+    live: Option<&RobotsMatcher>,
+    text: &str,
+    effective: &RobotsMatcher,
+    start: &Url,
+    index: &super::Inventory,
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<Value> {
+    let original = resource.body.as_deref().unwrap_or_default();
+    let baseline = live.filter(|_| {
+        matches!(resource.status, Some(404 | 410))
+            || resource.status == Some(200)
+                && !original.contains('\u{fffd}')
+                && !original.trim_start().starts_with('<')
+    });
+    let mut total = 0usize;
+    let mut allowed = 0usize;
+    let mut gained = 0usize;
+    let mut lost = 0usize;
+    let mut changed = Vec::new();
+    let mut unchanged = Vec::new();
+    let origin = start.origin();
+    index.visit(super::SOURCES,|raw,_|{
+        super::stopped(cancel)?;
+        let url=Url::parse(raw)?;
+        if url.origin()!=origin{return Ok(());}
+        total+=1;
+        let after=effective.is_allowed(raw);
+        let before=baseline.map(|matcher|matcher.is_allowed(raw));
+        allowed+=usize::from(after);
+        gained+=usize::from(after && before==Some(false));
+        lost+=usize::from(!after && before==Some(true));
+        let examples=if before.is_some_and(|b|b!=after){&mut changed}else{&mut unchanged};
+        if examples.len()<20 && raw.len()<=4096{
+            examples.push(json!({"url":raw,"original":baseline.map(|matcher|super::diagnostics::permission(matcher,&url)),
+                "simulated":super::diagnostics::permission(effective,&url)}));
+        }
+        Ok(())
+    })?;
+    changed.extend(unchanged.into_iter().take(20 - changed.len()));
+    Ok(
+        json!({"origin":origin.ascii_serialization(),"originalStatus":resource.status,
+        "original":resource.body.as_ref().map(|s|&s[..s.floor_char_boundary(LOCAL_LIMIT.min(s.len()))]),
+        "originalTruncated":original.len()>LOCAL_LIMIT,"simulated":text,
+        "originalMatchedGroup":baseline.and_then(|m|m.matched_agent.as_ref()),"simulatedMatchedGroup":effective.matched_agent,
+        "originalDelaySeconds":baseline.and_then(|m|m.crawl_delay_seconds),"simulatedDelaySeconds":effective.crawl_delay_seconds,
+        "discovered":total,"simulatedAllowed":allowed,"originalAllowed":baseline.map(|_|allowed+lost-gained),
+        "newlyAllowed":baseline.map(|_|gained),"newlyBlocked":baseline.map(|_|lost),"examples":changed}),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn local_comparison_reports_group_line_and_permissions_without_authorizing_override()
+    -> Result<()> {
+        let test = PolicyTest {
+            url: "https://site.test/a".into(),
+            original: "User-agent: *\nDisallow: /".into(),
+            simulated: "User-agent: Sonjoo\nAllow: /a\nDisallow: /".into(),
+            agent: None,
+        };
+        let result = test.compare()?;
+        assert_eq!(result["original"]["state"], "disallowed");
+        assert_eq!(result["simulated"]["matchedGroup"], "sonjoo");
+        assert_eq!(result["simulated"]["directive"]["line"], 2);
+        assert_eq!(result["changed"], true);
+        let mut crawler = json!({"robots_simulation":{"origin":"https://site.test","text":"","authorized":false}});
+        assert!(Simulation::configured(&crawler).is_err());
+        crawler["robots_simulation"]["authorized"] = json!(true);
+        assert!(Simulation::configured(&crawler)?.is_some());
+        crawler["robots_simulation"]["text"] = json!("a".repeat(LOCAL_LIMIT + 1));
+        assert!(Simulation::configured(&crawler).is_err());
         Ok(())
     }
 }

@@ -108,6 +108,7 @@ pub(crate) fn output_schema(version: SummaryVersion) -> Value {
             "omittedFindings":{"type":"integer","minimum":0}
         }
     });
+    schema["properties"]["evidenceScope"] = json!({"type":"string"});
     if !matches!(version, SummaryVersion::V1) {
         schema["required"]
             .as_array_mut()
@@ -378,6 +379,9 @@ fn project(result: &Value, report_summary: &Value, version: SummaryVersion) -> V
         "findings": findings,
         "omittedFindings": omitted,
     });
+    if let Some(scope) = result["run"]["evidenceScope"].as_str() {
+        projection["evidenceScope"] = json!(scope);
+    }
     if repairs {
         let reliability = &result["scoreReliability"];
         let numeric = |score: &Value| score.as_f64().filter(|n| (0.0..=100.0).contains(n));

@@ -118,6 +118,60 @@ block_resources = ["media"]
 
 `timeout_ms` accepts 1,000–300,000 ms and cannot extend the existing rendering deadline. `ready_selector` waits for a CSS selector to match. `settle_ms` accepts 0–5,000 ms and replaces the normal post-readiness settling strategy when set. `block_resources` accepts `image`, `font`, `media`, `stylesheet`, `script`, `fetch`, and `xhr`. These settings also apply when passed through a supported API or site profile.
 
+To inspect content revealed by an interaction, enable Chromium and explicitly authorize the steps under **Browser interactions** in a crawl profile, or configure them here.
+
+~~~toml
+[crawler.rendering]
+authorize_interactions = true
+interactions = [{ scroll = 600 }, { mouseover = "#product" }]
+~~~
+
+Sonjoo performs at most five actions after readiness, waiting 100 ms after each within the capture deadline. Scroll by 1–2,000 pixels or dispatch a mouseover to a CSS selector of up to 256 bytes. A missing target fails the capture. There are no click, form or typing actions. From the first action onward, the browser blocks network requests, including requests triggered by page handlers. Use this for content already present locally. The report records the interaction profile under `run.renderingProfile` and excludes standard lab metrics for modified captures.
+
+### Scope private requests and proxies
+
+Requests go directly to the target by default. To use a network profile, set its name under **Fetch and network settings** or in the project configuration.
+
+~~~toml
+[crawler]
+network_profile = "review"
+~~~
+
+Provide the local Sonjoo process with a **single** `SONJOO_NETWORK_PROFILE` environment variable containing a JSON object like the one below. Inject secrets through your local secret manager. Keep values out of the project, command line, shared logs and MCP arguments.
+
+~~~json
+{
+  "name": "review",
+  "origin": "https://staging.example.com",
+  "proxy": "socks5://127.0.0.1:1080",
+  "headers": { "Accept-Language": "fa", "Authorization": "Bearer REPLACE_LOCALLY" },
+  "allow_mcp": false
+}
+~~~
+
+- Supply headers, a proxy, or both. The origin must match the starting scheme, hostname and effective port exactly, with no trailing slash. The CLI, dashboard and scheduled runs must have access to the named local profile. MCP also requires explicit `allow_mcp` permission and keeps its destination restrictions.
+- The HTTP and Chromium transports use the same local DNS checks. Only a trusted local SOCKS5 endpoint at `127.0.0.1` with an explicit port is supported. Optional username and password each allow up to 255 letters, digits or `-._~`. Remote DNS and direct fallback are disabled. Direct TLS diagnostics are unavailable with a proxy.
+- Use `Accept`, `Accept-Language`, `Cookie`, `Authorization` (Basic or Bearer), or allowed custom `X-` headers. Private headers require HTTPS or a literal loopback address. A private profile only allows same-origin GET and HEAD requests, including redirects and browser assets. Use a short-lived, read-only account. Static session cookies are injected by the transport. Interactive login and session renewal are outside this feature.
+- Profile values are excluded from report settings. Sonjoo withholds responses that directly echo a configured secret. Private page content can still appear in saved evidence and exports. Protect those files. Reanalyzing a stored crawl with a network profile or simulated policy runs offline to avoid sending follow-up requests over a different route. Check `run.networkProfile` and `run.evidenceScope` before comparing results with a public crawl.
+
+### Test a local robots.txt policy
+
+In **Sites → Crawl profiles → Local robots.txt simulation**, paste an original and proposed policy, enter a URL, then select **Compare local policies**. This uses the crawl parser locally. It shows the matched group, deciding directive, line and permission. Testing alone neither authorizes a crawl nor publishes a file.
+
+For an authorized website crawl, select the authorization checkbox or use this configuration with `sonjoo audit https://example.com/ --crawl`.
+
+~~~toml
+[crawler.robots_simulation]
+origin = "https://example.com"
+authorized = true
+text = """
+User-agent: *
+Disallow: /drafts/
+"""
+~~~
+
+Use a linked crawl with staging mode off and robots enforcement on. The scope stays on the authorized origin. Each local policy allows 64 KiB within the parser budget. Empty text allows all paths. The starting URL must be permitted. Sonjoo still collects the live policy for SEO checks. The simulated directives govern crawl scheduling. Compare both in `extras.crawl.robotsSimulation`. Permission counts cover discovered same-origin URLs, with up to 20 examples. They do not predict URLs that another crawl might discover. The original text preview is limited to 64 KiB. When the original policy cannot be established, the difference is unknown.
+
 ## Select and configure audit rules
 
 All rules are selected by default (`rules.enable = ["*"]`). [Scoring eligibility](../../guides/scoring-methodology/) depends on the rule and the available evidence. Narrow `rules.enable` or `rules.disable` using rule IDs or patterns such as `links-*`. Disable takes precedence. Under `[rules.override]`, set a rule's `priority` to `high`, `normal`, `low`, or `ignore` for reporting, or set `fail_ci = true` for a required result. Priority does not change a rule's measured outcome or score.

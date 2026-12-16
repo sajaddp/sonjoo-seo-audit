@@ -42,6 +42,7 @@ fn configure_fetcher(
     opts: &AuditOptions,
     config: &Value,
     cancel: Arc<AtomicBool>,
+    scoped_replay: bool,
 ) -> Result<Fetcher> {
     let options = TransportOptions {
         concurrency: number(config, "external_links", "concurrency", 5.).ceil() as usize,
@@ -85,7 +86,9 @@ fn configure_fetcher(
     if let Some(root) = network.get("fixtureRootDer") {
         fetcher = fetcher.with_fixture_root(serde_json::from_value(root.clone())?)?;
     }
-    if let Some(cache) = open_link_cache(config) {
+    if scoped_replay {
+        fetcher = fetcher.restrict_origins(vec![]);
+    } else if let Some(cache) = open_link_cache(config) {
         fetcher = fetcher.with_status_cache(cache);
     }
     if opts.crawl {
@@ -94,6 +97,9 @@ fn configure_fetcher(
     Ok(fetcher)
 }
 fn open_link_cache(config: &Value) -> Option<Arc<crate::external::LinkCache>> {
+    if config["crawler"].get("network_profile").is_some() {
+        return None;
+    }
     let ttl = number(config, "external_links", "cache_ttl_days", 7.);
     if config["external_links"]["enabled"] == false || ttl <= 0. {
         return None;
@@ -198,11 +204,34 @@ fn collect_pages_impl(
     let started_at = jiff::Timestamp::now().as_millisecond();
     let url = validate_url(&opts.url)?;
     let mut fetcher = configure_fetcher(
-        Fetcher::new(&url, opts.timeout),
+        Fetcher::new(&url, opts.timeout).with_network_profile(
+            config["crawler"]["network_profile"].as_str(),
+            config["_runtime"]["network"]["mcp"] == true,
+        )?,
         opts,
         config,
         cancel.clone(),
+        false,
     )?;
+    if let Some(simulation) =
+        crate::crawler::robots_store::Simulation::configured(&config["crawler"])?
+    {
+        if !opts.crawl
+            || opts.staging
+            || opts.sitemap_only
+            || !opts.seed_urls.is_empty()
+            || simulation.origin != url.origin().ascii_serialization()
+        {
+            bail!(
+                "Robots simulation requires a linked crawl on the explicitly authorized origin without staging mode"
+            );
+        }
+        fetcher.simulated_robots = Some(simulation.text.into());
+    }
+    let network_evidence = fetcher.network_evidence();
+    if let Some(route) = &network_evidence {
+        progress(json!({"activity":"Using a scoped local network profile","networkProfile":route}));
+    }
     if !opts.sitemap_only
         && opts.seed_urls.is_empty()
         && !matches!(
@@ -366,10 +395,16 @@ fn collect_pages_impl(
         {
             outcome.snapshot["renderingProfile"] = evidence;
         }
+        if let Some(evidence) = network_evidence {
+            outcome.snapshot["networkProfile"] = evidence;
+        }
         let not_fetched = outcome.index.not_fetched;
         let blocked = outcome.index.blocked;
         let mut report = json!({"rateLimitedPages":outcome.index.rate_limited,"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
         report["diagnostics"] = outcome.diagnostics;
+        if let Some(simulation) = outcome.report.get_mut("robotsSimulation") {
+            report["robotsSimulation"] = simulation.take();
+        }
         if let Some(discovery) = outcome.report.get("discovery") {
             report["discovery"] = discovery.clone();
         }
@@ -839,8 +874,28 @@ fn analyze_contexts_with_rows(
         url.as_str().to_owned()
     };
     let mut scoring = scoring::AuditScore::new(&active_rules, opts, score_entry);
+    let mut network_profile = crawl_snapshot
+        .as_ref()
+        .and_then(|snapshot| snapshot.get("networkProfile"))
+        .cloned();
+    let stored_analysis = config["_runtime"]["storedAnalysis"] == true;
+    // A snapshot records the route, never its credentials. Never issue direct
+    // follow-up probes or read public status caches for a scoped snapshot.
+    let scoped_replay = stored_analysis
+        && (network_profile.is_some()
+            || config["crawler"]["network_profile"].is_string()
+            || crawl_report.get("robotsSimulation").is_some());
     pages.configure(&config["rule_options"], |fetcher| {
-        configure_fetcher(fetcher, opts, config, cancel.clone())
+        if network_profile.is_none() {
+            network_profile = fetcher.network_evidence();
+        }
+        if !stored_analysis
+            && config["crawler"]["network_profile"].is_string()
+            && network_profile.is_none()
+        {
+            bail!("Cannot analyze live pages without the configured network profile");
+        }
+        configure_fetcher(fetcher, opts, config, cancel.clone(), scoped_replay)
     })?;
     let mut external = None;
     let selected = crate::external::Selection {
@@ -857,13 +912,16 @@ fn analyze_contexts_with_rows(
             &external_config,
             (opts.crawl, selected),
             cancel.clone(),
-            open_link_cache(config),
+            if scoped_replay {
+                None
+            } else {
+                open_link_cache(config)
+            },
             &mut progress,
             &budget,
         )?;
         external = Some(check);
     }
-    let stored_analysis = config["_runtime"]["storedAnalysis"] == true;
     if opts.crawl && !stored_analysis {
         let mut last_inventory = crate::sitemap::LastInventory::default();
         let mut missing_url = false;
@@ -1234,6 +1292,43 @@ fn analyze_contexts_with_rows(
     if disk.covered.is_none() {
         result["coverage"]["pages"] = json!([pages.url(0)?]);
     }
+    let mut scope = Vec::new();
+    if let Some(profile) = network_profile {
+        scope.push(if profile["authenticated"] == true {
+            "Authenticated session"
+        } else {
+            "Custom request profile"
+        });
+        scope.push(if profile["route"] == "socks5" {
+            "SOCKS5 route"
+        } else {
+            "Direct route"
+        });
+        result["run"]["networkProfile"] = profile;
+    }
+    if let Some(simulation) = crawl_report.get("robotsSimulation") {
+        scope.push("Local robots.txt simulation");
+        result["run"]["robotsSimulation"] = simulation["simulated"].clone();
+    }
+    if scoped_replay {
+        scope.push("Offline analysis of stored pages");
+    }
+    if opts.staging
+        || crawl_snapshot
+            .as_ref()
+            .is_some_and(|snapshot| snapshot["nativeOptions"]["staging"] == true)
+    {
+        scope.push("Staging");
+    }
+    let scripts: Vec<_> = config["custom"]["extract"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|rule| rule["method"] == "javascript")
+        .collect();
+    if !scripts.is_empty() {
+        result["run"]["javascriptExtraction"] = json!(scripts);
+    }
     let rendering_profile = if opts.crawl {
         crawl_snapshot
             .as_ref()
@@ -1245,8 +1340,18 @@ fn analyze_contexts_with_rows(
         None
     };
     if let Some(profile) = rendering_profile {
+        if profile["interactions"].is_array() {
+            scope.push("Authorized browser interactions");
+        }
         result["run"]["renderingProfile"] = profile;
     }
+    if !scope.is_empty() {
+        result["run"]["evidenceScope"] = json!(format!(
+            "{}. Not public crawler evidence.",
+            scope.join(", ")
+        ));
+    }
+
     // A snapshot records the scope that was crawled. A caller analyzing it
     // with another configuration cannot retroactively change that scope.
     let depth = match &crawl_snapshot {

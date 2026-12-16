@@ -1482,7 +1482,17 @@ fn crawl_internal(
         } else {
             RobotsResource::default()
         };
-    let mut robots = robots_resource.matcher(options, &admission)?;
+    let live = robots_resource.matcher(options, &admission)?;
+    let mut robots = if let Some(text) = &fetcher.simulated_robots {
+        let matcher = Matcher::new(text, &options.user_agent, &admission)?;
+        if !matcher.is_allowed(&entry) {
+            bail!("The simulated robots.txt policy disallows the starting URL");
+        }
+        Some(matcher)
+    } else {
+        live.clone()
+    };
+    let live = fetcher.simulated_robots.as_ref().and(live);
     let policy_checkpoint = journal
         .filter(|_| spool.is_some())
         .map(CrawlJournal::ready_connection);
@@ -1992,12 +2002,16 @@ fn crawl_internal(
                 let mut worker_fetcher = fetcher.clone().with_worker_stop(worker_cancel.clone());
                 let extra_navigation = index.is_extra(&url)?;
                 let navigation =
-                    (extra_navigation || discover_javascript).then(|| CrawlNavigation {
-                        start: effective_start.clone(),
-                        filter: filter.clone(),
-                        robots: robots.clone(),
-                    });
-                if let Some(policy) = navigation.as_ref().filter(|_| extra_navigation) {
+                    (extra_navigation || discover_javascript || fetcher.simulated_robots.is_some())
+                        .then(|| CrawlNavigation {
+                            start: effective_start.clone(),
+                            filter: filter.clone(),
+                            robots: robots.clone(),
+                        });
+                if let Some(policy) = navigation
+                    .as_ref()
+                    .filter(|_| extra_navigation || fetcher.simulated_robots.is_some())
+                {
                     let policy = policy.clone();
                     worker_fetcher =
                         worker_fetcher.with_crawl_navigation(move |url| policy.allows(url));
@@ -2840,6 +2854,17 @@ fn crawl_internal(
             json!("disallowed"),
             &mut callback,
         );
+    }
+    if let (Some(text), Some(effective)) = (&fetcher.simulated_robots, robots.as_deref()) {
+        report["robotsSimulation"] = robots_store::comparison(
+            &robots_resource,
+            live.as_deref(),
+            text,
+            effective,
+            &effective_start,
+            &index,
+            &cancel,
+        )?;
     }
     let reason = if report["stoppedByDeadline"] == true {
         "deadline"

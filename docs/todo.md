@@ -14,7 +14,7 @@ Log File Analyser is a separate module within Sonjoo.
 
 | Workstream | Open work items |
 | --- | ---: |
-| Website Audit | 31 |
+| Website Audit | 27 |
 | Log File Analyser | 8 |
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
@@ -29,9 +29,6 @@ In progress, In review, and Done.
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 3 | `feat/extraction-extensions` | Add isolated JavaScript extraction and bounded browser interactions. Evaluate Shadow DOM and iframe extraction after the core work is reliable. | P2 | [#52](https://github.com/sajaddp/sonjoo-seo-audit/issues/52) |
-| 4 | `feat/crawl-network-config` | Support configured proxies, scoped headers and cookies, and authorized authenticated crawling. | P2 | [#56](https://github.com/sajaddp/sonjoo-seo-audit/issues/56), [#59](https://github.com/sajaddp/sonjoo-seo-audit/issues/59) |
-| 5 | `feat/robots-simulation` | Allow local inspection, editing, and testing of simulated `robots.txt` policies. | P2 | [#60](https://github.com/sajaddp/sonjoo-seo-audit/issues/60) |
 | 6 | `feat/mcp-configuration` | Expose full audit configuration and reusable site profiles through MCP using shared validation. | P1 | [#45](https://github.com/sajaddp/sonjoo-seo-audit/issues/45) |
 | 7 | `feat/inventory-segments` | Add reusable URL segments, anchor text inventory and aggregation, and optional Dashboard view preferences. | P2–P4 | [#67](https://github.com/sajaddp/sonjoo-seo-audit/issues/67), [#64](https://github.com/sajaddp/sonjoo-seo-audit/issues/64), [#77](https://github.com/sajaddp/sonjoo-seo-audit/issues/77) |
 | 8 | `feat/architecture-visualization` | Extend crawl trees and directory views, and add bounded link network views. | P2 | [#68](https://github.com/sajaddp/sonjoo-seo-audit/issues/68) |
@@ -129,8 +126,8 @@ Start optional P4 work when there is a concrete user need.
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 41 |
-| Proposed branches | 30 |
+| Open development issues | 37 |
+| Proposed branches | 27 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification

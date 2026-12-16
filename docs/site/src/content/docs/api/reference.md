@@ -147,6 +147,10 @@ In `POST /api/runs`, set a top-level `profileId` to select a named profile, or `
 
 Schedule create and update requests accept `profileMode: "default"`, `"named"` or `"frozen"`. Supply `profileId` in named mode. Linked profiles resolve on each due run. Frozen schedules reuse captured settings from their source report. [Crawl profiles and scheduling guide](../../features/history-scheduling/#save-crawl-profiles-for-a-site)
 
+## Local robots.txt comparison
+
+Send `POST /api/robots/compare` with `url`, `original`, `simulated` and an optional `agent` string. Both policies are supplied as text. No network request is made. The response includes each decision, matched group, directive, delay and whether the permission changed. An authorized [simulation during a crawl](../../cli/configuration/#test-a-local-robotstxt-policy) requires separate profile settings.
+
 ## Extraction preview
 
 Send a JSON body with `rule` and `html`. The latter contains a sample of the rule’s selected HTML source. The preview runs locally, without fetching or rendering a URL.
@@ -163,7 +167,7 @@ Send a JSON body with `rule` and `html`. The latter contains a sample of the rul
 }
 ```
 
-For an explicit network preview, send `site` and `url` in place of `html`. Use absolute HTTP(S) URLs without credentials. Both URLs must have the same origin. The preview checks robots.txt, restricts redirects and browser requests to that origin, and skips link and sitemap discovery. Set `source` to `rendered` to request Chromium. Nothing is added to saved reports.
+For an explicit network preview, send `site` and `url` in place of `html`. Use absolute HTTP(S) URLs without credentials. Both URLs must have the same origin. The preview checks robots.txt, restricts redirects and browser requests to that origin, and skips link and sitemap discovery. Set `source` to `rendered` to request Chromium. To use a configured local route, include the `networkProfile` name with the URL. Keep credentials on the server. Nothing is added to saved reports.
 
 ```json
 {

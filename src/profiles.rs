@@ -235,6 +235,8 @@ fn validate_patch(patch: &Value) -> Result<()> {
                 "per_host_concurrency",
                 "max_retry_after_ms",
                 "user_agent",
+                "network_profile",
+                "robots_simulation",
                 "rendering",
                 "compare_crawler_responses",
             ],

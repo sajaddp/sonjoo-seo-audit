@@ -167,6 +167,16 @@ try {
   await form.getByLabel('Include rule patterns', { exact: true }).fill('core-title-present');
   await open(extraction());
   const previous = await requests();
+  await open(section(form, /^Local robots.txt simulation$/));
+  await form.getByLabel('Original policy for comparison').fill('User-agent: *\nDisallow: /custom-extraction');
+  await form.getByLabel('Simulated policy').fill('User-agent: *\nAllow: /custom-extraction');
+  await form.getByRole('button', { name: 'Compare local policies' }).click();
+  await form.locator('pre[role="status"]').filter({ hasText: /Original · disallowed.*Simulated · allowed/s }).waitFor();
+  assert.equal(await form.getByLabel(/I authorize this local policy/).isChecked(), false);
+  const script = await addRule('Transform', 'javascript', 'return html.trim().toUpperCase()');
+  assert.deepEqual(await testRule(script, ' example ', 'matched', /1 match/i), ['EXAMPLE']);
+  await script.getByRole('button', { name: 'Remove rule Transform' }).click();
+  assert.equal(await requests(), previous, 'Policy comparison and JavaScript samples are local');
   const title = await addRule('Collection title', 'css', '[');
   await testRule(title, '<main><h1>Preview collection</h1></main>', 'invalid', /Invalid expression/i);
   await saveProfile().press('Enter');

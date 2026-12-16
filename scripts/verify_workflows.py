@@ -450,6 +450,11 @@ def main():
                     check=True, timeout=180,
                 )
                 checks.append('Browser custom extraction: profile editing and reuse, local preview, fetched and rendered sources, per-URL evidence, CSV/XLSX/JSON, keyboard and mobile')
+                subprocess.run(
+                    [sys.executable, '-B', 'scripts/verify_crawl_profiles.py'], cwd=ROOT,
+                    env=dict(pw_env, SONJOO_BIN=str(binary)), check=True, timeout=180,
+                )
+                checks.append('Scoped HTTP and Chromium, proxy authentication, script isolation, authorized interactions and robots simulation')
                 model11_port = port()
                 model11_url = f'http://127.0.0.1:{model11_port}'
                 model11_log = open(args.output / 'model11-fixture.log', 'w')

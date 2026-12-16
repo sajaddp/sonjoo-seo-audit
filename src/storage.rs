@@ -2738,6 +2738,9 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     let mut changes = [
         ("measureCwv", "Core Web Vitals", true),
         ("renderingProfile", "Chromium rendering profile", true),
+        ("networkProfile", "Network profile", true),
+        ("robotsSimulation", "Local robots.txt simulation", true),
+        ("javascriptExtraction", "Isolated extraction scripts", true),
         ("crawl", "crawl mode", false),
         ("sitemapOnly", "sitemap-only scope", true),
         ("discoverSitemaps", "sitemap discovery", true),

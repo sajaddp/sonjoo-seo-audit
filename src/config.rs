@@ -402,6 +402,12 @@ pub(crate) fn crawl_memory_budget(config: &Value) -> Result<u64> {
 pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) -> ValidationResult {
     let mut errors = crate::custom::custom_config_problems(&config["custom"]);
     let mut warnings = vec![];
+    if let Err(error) = crate::crawler::robots_store::Simulation::configured(&config["crawler"]) {
+        errors.push(issue("crawler.robots_simulation", error.to_string(), None));
+    }
+    if let Err(error) = crate::network_profile::validate(&config["crawler"]) {
+        errors.push(issue("crawler.network_profile", error.to_string(), None));
+    }
     if let Err(error) = crate::browser::RenderingProfile::from_config(config) {
         errors.push(issue(
             "crawler.rendering",

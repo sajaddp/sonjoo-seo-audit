@@ -51,6 +51,7 @@ enum Output {
 
 #[derive(Clone, Debug)]
 enum Expression {
+    Javascript(String),
     Css(CompiledSelector, CssWork),
     XPath(String),
     Json { linked: bool, path: Vec<String> },
@@ -215,6 +216,15 @@ impl ExtractionRule {
                     group,
                 }
             }
+            "javascript" => {
+                ensure!(
+                    matches!(output, Output::Text),
+                    "JavaScript returns text values."
+                );
+                let (_runtime, context) = super::js_runtime()?;
+                context.with(|ctx| compile_script(&ctx, expression).map(drop))?;
+                Expression::Javascript(expression.to_owned())
+            }
             "json" | "json-ld" => {
                 ensure!(
                     matches!(output, Output::Text | Output::Json),
@@ -237,7 +247,7 @@ impl ExtractionRule {
                     path,
                 }
             }
-            _ => bail!("Method must be css, xpath, regex, json or json-ld."),
+            _ => bail!("Method must be css, xpath, regex, json, json-ld or javascript."),
         };
         Ok(Self {
             name: name.to_owned(),
@@ -311,6 +321,7 @@ impl ExtractionRule {
     ) -> Result<()> {
         check_time(deadline)?;
         match &self.expression {
+            Expression::Javascript(body) => run_script(body, input.html, values, deadline)?,
             Expression::Css(selector, work) => {
                 let document = input.document(deadline)?;
                 ensure!(
@@ -803,6 +814,50 @@ fn xpath_result(expression: &str, doc: &XmlDoc, deadline: Instant) -> Result<XPa
     })
 }
 
+// Pass the body to Function as data. Validation compiles but never invokes it.
+fn compile_script<'js>(ctx: &rquickjs::Ctx<'js>, body: &str) -> Result<Function<'js>> {
+    let constructor: Function = ctx.globals().get("Function")?;
+    constructor
+        .call(("html", format!("\"use strict\";\n{body}")))
+        .map_err(|_| anyhow!("Invalid JavaScript function body or compilation limit exceeded."))
+}
+
+// Never share a realm with a page, a regex, another rule or a later URL.
+// No host bindings, module loader or async job pump. Do not stringify exceptions.
+fn run_script(body: &str, html: &str, values: &mut Values, deadline: Instant) -> Result<()> {
+    let runtime = super::limited_runtime()?;
+    runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
+    let context = JsContext::full(&runtime)?;
+    context.with(|ctx| -> Result<()> {
+        let function = compile_script(&ctx, body)?;
+        let result: rquickjs::Value = function
+            .call((html,))
+            .map_err(|_| anyhow!("JavaScript failed or reached its execution limit."))?;
+        if let Some(array) = result.as_array() {
+            let count: u32 = array.as_object().get("length")?;
+            for i in 0..count {
+                check_time(deadline)?;
+                values.store(
+                    array
+                        .get(i as usize)
+                        .map_err(|_| anyhow!("Return only strings in a JavaScript array."))?,
+                );
+                if values.finished() {
+                    break;
+                }
+            }
+        } else if let Some(value) = result.as_string() {
+            values.store(value.to_string()?);
+        } else {
+            ensure!(
+                result.is_null() || result.is_undefined(),
+                "Return a string, string array or null."
+            );
+        }
+        Ok(())
+    })
+}
+
 // Compile once per runtime. Keep the subject local to each call, including on interruption.
 const REGEX_EXTRACT: &str = r#"
 const patterns = new Map();
@@ -996,7 +1051,11 @@ impl Extractor {
                     .is_none_or(|status| (200..300).contains(&status))
             });
         let needs_dom = self.rules.iter().any(|rule| {
-            rule.source == Source::Rendered && !matches!(rule.expression, Expression::Regex { .. })
+            rule.source == Source::Rendered
+                && !matches!(
+                    rule.expression,
+                    Expression::Regex { .. } | Expression::Javascript(_)
+                )
         });
         let rendered_document = parse_document(
             rendered,
@@ -1045,7 +1104,12 @@ fn preview_rule(rule: &Value) -> Result<ExtractionRule, Value> {
     })
 }
 
-pub(crate) fn preview_url(rule: &Value, url: &url::Url, cancel: Arc<AtomicBool>) -> Value {
+pub(crate) fn preview_url(
+    rule: &Value,
+    url: &url::Url,
+    cancel: Arc<AtomicBool>,
+    network: Option<&str>,
+) -> Value {
     use crate::{browser, context::Fetcher, crawler};
     let rule = match preview_rule(rule) {
         Ok(rule) => rule,
@@ -1065,9 +1129,17 @@ pub(crate) fn preview_url(rule: &Value, url: &url::Url, cancel: Arc<AtomicBool>)
         },
         ..Default::default()
     };
-    let mut fetcher = Fetcher::new(url, options.timeout_ms)
+    let Ok(mut fetcher) = Fetcher::new(url, options.timeout_ms)
         .with_cancel(cancel.clone())
-        .restrict_origins(vec![url.origin()]);
+        .restrict_origins(vec![url.origin()])
+        .with_network_profile(network, false)
+    else {
+        return rule.observation(
+            Status::Failed,
+            Some("Local network profile unavailable for this site."),
+            &Values::default(),
+        );
+    };
     fetcher.crawl_deadline = options.deadline;
     let render = |url: &str, fetcher: &Fetcher| {
         browser::render(
@@ -1143,6 +1215,41 @@ mod tests {
 
     fn spec(method: &str, expression: &str) -> Value {
         json!({"name":method,"method":method,"expression":expression,"multiple":true})
+    }
+
+    #[test]
+    fn javascript_has_only_its_source_and_a_fresh_bounded_realm() {
+        let mut rule = spec(
+            "javascript",
+            r#"globalThis.token=1;return [html.trim().toUpperCase(), "two", "three"]"#,
+        );
+        rule["multiple"] = json!(true);
+        rule["max_matches"] = json!(2);
+        let result = preview_extraction(&rule, " abc ");
+        assert_eq!(result["values"], json!(["ABC", "two"]));
+        assert_eq!(result["truncated"], true);
+        for body in [
+            "return [token]",
+            "return fetch('bad')",
+            "return document.cookie",
+            "return process.env",
+            "return require('fs')",
+            "while(true){}",
+            "throw html",
+            "return [1]",
+        ] {
+            let result = preview_extraction(&spec("javascript", body), "private");
+            assert_eq!(result["status"], "failed", "{body}");
+            assert!(!result.to_string().contains("private"));
+        }
+        assert_eq!(
+            preview_extraction(&spec("javascript", "return ("), "abc")["status"],
+            "invalid"
+        );
+        assert_eq!(
+            preview_extraction(&spec("javascript", "return null"), "abc")["status"],
+            "missing"
+        );
     }
 
     #[test]
@@ -1246,6 +1353,7 @@ mod tests {
             &spec("css", "p"),
             &url::Url::parse("https://example.invalid/").unwrap(),
             Arc::new(AtomicBool::new(true)),
+            None,
         );
         assert_eq!(result["status"], "failed");
         assert_eq!(result["values"], json!([]));

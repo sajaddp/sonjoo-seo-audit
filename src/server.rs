@@ -437,6 +437,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
+     {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
      {"method":"POST","path":"/api/extraction/preview","purpose":"Test an extraction rule on sample HTML or a same-origin URL"},
      {"method":"GET","path":"/api/profiles","purpose":"List saved crawl profiles, optionally for an exact site URL"},
      {"method":"POST","path":"/api/profiles","purpose":"Save a named crawl profile for a website"},
@@ -2390,6 +2391,8 @@ enum ExtractionPreview {
         rule: Value,
         url: String,
         site: String,
+        #[serde(rename = "networkProfile")]
+        network_profile: Option<String>,
     },
 }
 
@@ -2465,7 +2468,12 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
                 }
                 Ok(preview_extraction(&rule, &html))
             }
-            ExtractionPreview::Url { rule, url, site } => {
+            ExtractionPreview::Url {
+                rule,
+                url,
+                site,
+                network_profile,
+            } => {
                 let Ok(mut target) = crate::context::validate_url(&url) else {
                     return Err(option_error(
                         "Enter an absolute HTTP(S) URL without credentials.",
@@ -2479,7 +2487,12 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
                     ));
                 }
                 target.set_fragment(None);
-                Ok(crate::custom::preview_url(&rule, &target, cancel))
+                Ok(crate::custom::preview_url(
+                    &rule,
+                    &target,
+                    cancel,
+                    network_profile.as_deref(),
+                ))
             }
         }
     })
@@ -3013,6 +3026,39 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 HeaderValue::from_str(&allowed.join(", ")).expect("static HTTP methods"),
             );
             return r;
+        }
+        if path == "/api/robots/compare" {
+            let Ok(slot) = app.extraction_preview_slots.clone().try_acquire_owned() else {
+                return fail(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "preview-busy",
+                    "Local policy previews are busy.",
+                );
+            };
+            let Json(input) = match Json::<crate::crawler::robots_store::PolicyTest>::from_request(
+                req,
+                &(),
+            )
+            .await
+            {
+                Ok(input) => input,
+                Err(_) => return option_error("Send a URL and both local robots.txt policies."),
+            };
+            return tokio::task::spawn_blocking(move || {
+                let _slot = slot;
+                match input.compare() {
+                    Ok(value) => good(value),
+                    Err(error) => option_error(error),
+                }
+            })
+            .await
+            .unwrap_or_else(|_| {
+                fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Cannot compare policies.",
+                )
+            });
         }
         if path == "/api/extraction/preview" {
             return extraction_preview(&app, req).await;

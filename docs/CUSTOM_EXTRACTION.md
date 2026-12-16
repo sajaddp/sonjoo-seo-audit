@@ -12,8 +12,12 @@ source. Each page reuses its parsed HTML and builds the XPath tree and
 structured data caches on demand. A rendered rule requires a successful
 Chromium capture. Direct URL preview uses the one-seed crawler with robots
 checks, same-origin transport and no link or sitemap discovery. Pasted
-samples stay local. Custom JavaScript execution remains a separate
-[roadmap item](todo.md).
+samples stay local. The optional JavaScript method runs a synchronous
+function body in a fresh QuickJS runtime with only a source string as input.
+Each invocation has a 64 MiB heap and 1 MiB stack limit and uses the same
+time and output limits as the other rules. It has no host bindings, file
+access, network client, module loader or browser context. Browser actions
+are separately authorized [rendering controls](site/src/content/docs/cli/configuration.md#configure-chromium-capture).
 
 | Resource | Bound |
 | --- | --- |

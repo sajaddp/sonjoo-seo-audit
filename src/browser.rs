@@ -54,6 +54,15 @@ pub(crate) struct RenderingProfile {
     ready_selector: Option<String>,
     settle_ms: Option<u64>,
     block_resources: Vec<String>,
+    authorize_interactions: bool,
+    interactions: Vec<Interaction>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Interaction {
+    Scroll(u16),
+    Mouseover(String),
 }
 
 impl RenderingProfile {
@@ -91,6 +100,21 @@ impl RenderingProfile {
                 "block_resources may only contain image, font, media, stylesheet, script, fetch or xhr"
             );
         }
+        if !profile.interactions.is_empty() && !profile.authorize_interactions {
+            bail!("Interactions require authorize_interactions = true");
+        }
+        if profile.interactions.len() > 5
+            || profile.interactions.iter().any(|action| match action {
+                Interaction::Scroll(n) => !(1..=2000).contains(n),
+                Interaction::Mouseover(s) => {
+                    s.trim().is_empty() || s.len() > 256 || s.chars().any(char::is_control)
+                }
+            })
+        {
+            bail!(
+                "Use up to five actions with scroll (1–2000 pixels) or mouseover (CSS selector up to 256 bytes)"
+            );
+        }
         profile.block_resources.sort_unstable();
         profile.block_resources.dedup();
         if let Some(selector) = &mut profile.ready_selector
@@ -112,16 +136,22 @@ impl RenderingProfile {
         (timeout != request_timeout.saturating_add(22_000)
             || self.ready_selector.is_some()
             || self.settle_ms.is_some()
-            || !self.block_resources.is_empty())
+            || !self.block_resources.is_empty()
+            || !self.interactions.is_empty())
         .then(|| {
-            json!({
+            let mut evidence = json!({
                 "timeoutMs": timeout,
                 "navigationTimeoutMs": request_timeout.min(timeout),
                 "readySelector": self.ready_selector,
                 "settleMs": self.settle_ms,
                 "blockedResourceTypes": self.block_resources,
                 "comparableLabMetrics": false
-            })
+            });
+            if !self.interactions.is_empty() {
+                evidence["interactions"] = json!(self.interactions);
+                evidence["interactionNetwork"] = json!("blocked");
+            }
+            evidence
         })
     }
 }
@@ -429,6 +459,7 @@ impl Chrome {
             remaining_render_time(deadline)?;
         }
         let mut command = Command::new(&executable);
+        command.env_remove(crate::network_profile::VARIABLE);
         #[cfg(target_os = "linux")]
         command.env("TMPDIR", scratch.path());
         let child = command
@@ -740,6 +771,7 @@ struct Cdp<'a> {
     loaded: bool,
     last_network: Instant,
     status: u16,
+    interacting: bool,
     main_frame: Option<String>,
     user_agent: String,
     private_origin: Option<url::Url>,
@@ -811,6 +843,7 @@ impl<'a> Cdp<'a> {
             loaded: false,
             last_network: Instant::now(),
             status: 0,
+            interacting: false,
             main_frame: None,
             frames: HashMap::new(),
             user_agent: DEFAULT_UA.into(),
@@ -1265,11 +1298,12 @@ impl<'a> Cdp<'a> {
             .as_str()
             .filter(|kind| *kind != "Other")
             .unwrap_or(&resource_type);
-        if !main_document
-            && self
-                .blocked_resource_types
-                .iter()
-                .any(|blocked| blocked.eq_ignore_ascii_case(blocked_type))
+        if self.interacting
+            || !main_document
+                && self
+                    .blocked_resource_types
+                    .iter()
+                    .any(|blocked| blocked.eq_ignore_ascii_case(blocked_type))
         {
             let count = self.diagnostics["blockedRequestCount"]
                 .as_u64()
@@ -1878,6 +1912,39 @@ fn capture(
                 Err(error) => return Err(error),
             }
         }
+        if !profile.interactions.is_empty() {
+            phase = "interaction";
+            // Fail closed on all network activity from the first action until teardown.
+            c.interacting = true;
+            let frame = c
+                .main_frame
+                .clone()
+                .context("No main frame for browser interaction")?;
+            let world = c.page("Page.createIsolatedWorld", json!({"frameId":frame}))?;
+            let context_id = world["executionContextId"]
+                .as_u64()
+                .context("No isolated interaction context")?;
+            for (index, action) in profile.interactions.iter().enumerate() {
+                let expression = match action {
+                    Interaction::Scroll(pixels) => {
+                        format!("window.scrollBy({{top:{pixels},behavior:'instant'}}); true")
+                    }
+                    Interaction::Mouseover(selector) => format!(
+                        "document.querySelector({})?.dispatchEvent(new MouseEvent('mouseover',{{bubbles:true}}))",
+                        serde_json::to_string(selector)?
+                    ),
+                };
+                let response=c.page("Runtime.evaluate",json!({"contextId":context_id,"expression":expression,"returnByValue":true,"timeout":500,"userGesture":false}))?;
+                if response["result"]["value"] != true {
+                    bail!(
+                        "Browser interaction {} failed or its target was absent",
+                        index + 1
+                    );
+                }
+                c.diagnostics["completedInteractions"] = json!(index + 1);
+                c.wait(100)?;
+            }
+        }
         phase = "settling";
         if let Some(ms) = profile.settle_ms {
             c.wait(ms)?;
@@ -2397,6 +2464,10 @@ mod tests {
         for invalid in [
             json!({"timeout_ms":999}),
             json!({"settle_ms":5001}),
+            json!({"interactions":[{"scroll":100}]}),
+            json!({"authorize_interactions":true,"interactions":[{"mouseover":""}]}),
+            json!({"authorize_interactions":true,"interactions":[{"scroll":2001}]}),
+            json!({"authorize_interactions":true,"interactions":[{"click":"button"}]}),
             json!({"ready_selector":"  "}),
             json!({"block_resources":["document"]}),
             json!({"unexpected":true}),

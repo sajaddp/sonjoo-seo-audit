@@ -50,6 +50,7 @@ Open **Sites**, choose a website under **Crawl profiles**, and create or edit a 
 | Regular expression | `SKU: ([A-Z0-9-]+)` | A match in the source HTML. Set capture group to `1` for the SKU or `0` for the entire match. |
 | JSON path | `/products/*/sku` | Each SKU in an `application/json` script. |
 | JSON-LD path | `/@graph/*/name` | Each name in the graph array of an `application/ld+json` script. |
+| Isolated JavaScript | `return html.match(/SKU-[0-9]+/g)` | Synchronous transformations of the selected HTML string. |
 
 Use **Advanced options** to choose original or rendered HTML, change the output, or keep multiple matches. Rendered rules need a successful Chromium capture. Open **Test rule**, paste a sample of the chosen HTML source, and select **Run test**. Sonjoo evaluates the sample locally and shows the values as text. It makes no website request and does not save the sample.
 
@@ -62,6 +63,22 @@ Save the profile and select it for an audit. Site defaults and schedules use the
 A profile accepts 100 uniquely named rules. Each HTML source can contain up to 2 MiB, with up to 128 structured blocks totaling 256 KiB per script type. Paths allow 32 segments. Multiple matches default to 20 and can be set from 2 to 100. Values stay separate in source order, including duplicates. An absent attribute is skipped and an explicitly empty attribute produces an empty value.
 
 Each value has a 2 KiB limit. The budget is 4 KiB per rule and URL and 16 MiB per audit, charging at least 8 bytes per value. Check the truncation indicator before using partial values, particularly JSON or HTML fragments. The audit stops with an error if temporary extraction records exceed 256 MiB. XPath uses [XPath 1.0](https://www.w3.org/TR/1999/REC-xpath-19991116/). Regular expressions use ECMAScript syntax.
+
+### Transform a value with JavaScript
+
+Choose **Isolated JavaScript** or add a rule like this to the project file.
+
+~~~toml
+[[custom.extract]]
+name = "Uppercase SKUs"
+method = "javascript"
+expression = 'return (html.match(/sku-[0-9]+/gi) ?? []).map(s => s.toUpperCase())'
+multiple = true
+~~~
+
+Return a string, an array of strings, or `null` for no match. A fresh QuickJS runtime receives the `html` string for each invocation. It has no DOM, host functions, file access, module loader, browser cookies or network client. The function body may contain up to 1,024 bytes. The runtime has a 64 MiB heap and a 1 MiB stack. Execution uses cooperative deadlines of 50 ms per rule and 150 ms for the page. Errors and timeouts are recorded as failed observations. Reports include script text under `run.javascriptExtraction`. Keep secrets out of scripts, and treat any data in the selected HTML as visible to the rule.
+
+For lazy content, configure [authorized browser interactions](../../cli/configuration/#configure-chromium-capture) and select rendered HTML. A direct URL preview uses a fresh capture without those interactions.
 
 ### Configure extraction and search in the CLI
 

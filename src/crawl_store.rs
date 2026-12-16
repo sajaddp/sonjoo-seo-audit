@@ -821,6 +821,7 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                         | "nativeOptions"
                         | "maxDepth"
                         | "renderingProfile"
+                        | "networkProfile"
                         | "options"
                         | "config"
                         | "robotsTxtContent"

@@ -47,22 +47,23 @@ fn limited_runtime() -> Result<Runtime> {
 }
 
 /// One reusable extraction runtime can coexist with one short-lived
-/// search runtime. More expressions reuse those same slots.
+/// search or isolated script runtime. These transient calls run sequentially.
 pub(crate) fn reserve_regex(
     config: &Value,
     budget: &crate::resource::MemoryBudget,
 ) -> Result<Option<crate::resource::Reservation>> {
-    let uses = |section: &str, field: &str| {
+    let uses = |section: &str, field: &str, method: &str| {
         config[section]
             .as_array()
-            .is_some_and(|rules| rules.iter().any(|rule| rule[field] == "regex"))
+            .is_some_and(|rules| rules.iter().any(|rule| rule[field] == method))
     };
-    let slots = usize::from(uses("extract", "method")) + usize::from(uses("search", "match"));
+    let slots = usize::from(uses("extract", "method", "regex"))
+        + usize::from(uses("search", "match", "regex") || uses("extract", "method", "javascript"));
     if slots == 0 {
         return Ok(None);
     }
     Ok(Some(budget.acquire(
-        "custom regex runtimes",
+        "custom JavaScript runtimes",
         slots * (REGEX_HEAP + REGEX_STACK),
     )?))
 }
