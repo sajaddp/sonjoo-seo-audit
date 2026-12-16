@@ -257,7 +257,7 @@ export function renderSetup(main, { url }) {
   const initialMode = mode;
   let configuration;
   function showConfiguration(config, categories) {
-    configuration = auditConfigurationFields(config, categories, { temporary: true, change: sync });
+    configuration = auditConfigurationFields(config, categories, { ciDefaults: defaults?.ci, temporary: true, change: sync });
     advancedSlot.replaceChildren(...configuration.sections);
   }
   showConfiguration();
@@ -622,6 +622,7 @@ export function renderSetup(main, { url }) {
       const info = await getInfo();
       capabilities = info.capabilities ?? {};
       defaults = info.auditDefaults;
+      configuration.setDefaults(defaults.ci);
       chromium.input.disabled = false;
       if (!restoreRun && !restoreAudit) {
         const values = selectedProfile?.options ?? {};
@@ -746,10 +747,11 @@ export function renderActivity(main, { url }) {
   const openReport = buttonLink('Open report', '/', true);
   const reopen = buttonLink('Reopen audit setup', '/run');
   const cancel = el('button', { type: 'button', class: 'button danger' }, 'Cancel audit');
+  const resources = el('div', { class: 'activity-counts', hidden: true });
   const diagnostics = el('details', { class: 'activity-counts' });
   const activityCard = el('section', { class: 'panel run-panel activity-card', 'aria-labelledby': 'activity-heading' },
     el('header', {}, heading, tag), address, phaseTrail,
-    el('div', { class: 'activity-stage' }, message, elapsed), currentPage, meter, scan, counts, diagnostics, feedback,
+    el('div', { class: 'activity-stage' }, message, elapsed), currentPage, meter, scan, counts, resources, diagnostics, feedback,
     el('div', { class: 'activity-actions' }, openReport, reopen, cancel));
   const activity = el('div', { class: 'activity-grid' }, activityCard, detailPanel, checks);
   activity.hidden = true;
@@ -804,6 +806,19 @@ export function renderActivity(main, { url }) {
     if (tag.textContent !== name[1]) tag.textContent = name[1];
     if (address.textContent !== (run.url ?? '')) address.textContent = run.url ?? '';
     if (message.textContent !== messageText) message.textContent = messageText;
+    const sample = run.resources;
+    resources.hidden = !sample;
+    if (sample) {
+      const { cpu, memory: mem } = sample;
+      const percent = n => Number.isFinite(n) ? n + '%' : 'unavailable';
+      const size = n => Number.isFinite(n) ? (n / 2 ** 20).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB' : 'unavailable';
+      const policy = mem.policy === 'custom' ? 'Custom maximum ' + mem.maximumBytes / 2 ** 30 + ' GiB' : 'Automatic';
+      resources.replaceChildren(
+        el('p', {}, `CPU over ${cpu.intervalMs} ms · 100% per core · Sonjoo ${percent(cpu.sonjooPercent)} · Browser ${percent(cpu.browserPercent)} · Combined ${percent(cpu.combinedPercent)}`),
+        el('p', {}, `Memory · ${policy} · Target ${size(mem.targetBytes)} · Effective budget ${size(mem.effectiveBytes)} · Reserved ${size(mem.reservedBytes)}`),
+        el('p', {}, `Sonjoo ${mem.accounting ?? 'memory'} ${size(mem.processBytes)} · Sampled peak ${size(mem.peakSampledBytes)} · Browser memory excluded`),
+        ...(mem.reductionPending ? [el('p', {}, 'Budget reduction pending until live reservations fit the target.')] : []));
+    }
     const evidence = run.diagnostics;
     diagnostics.hidden = !evidence;
     const signature = JSON.stringify(evidence);

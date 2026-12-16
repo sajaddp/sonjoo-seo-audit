@@ -169,6 +169,10 @@ pub(crate) fn output_schema(version: SummaryVersion) -> Value {
             finding["properties"][field] = json!({"type":["integer","null"],"minimum":0});
         }
         finding["properties"]["estimatedPoints"] = score;
+        finding["properties"]["affectedRuleIds"] =
+            json!({"type":"array","items":{"type":"string"}});
+        finding["properties"]["relationship"] =
+            json!({"enum":["broken-link-target","broken-resource","redirect-target","hypothesis"]});
     }
     schema
 }
@@ -264,13 +268,37 @@ fn project(result: &Value, report_summary: &Value, version: SummaryVersion) -> V
                 "mixed" => "mixed",
                 _ => "measured",
             };
-            findings.push(json!({
+            let mut finding = json!({
                 "ruleId":rule,"status":status,"scoringRole":role,
                 "affectedPages":row["affectedUrls"].as_u64(),
                 "failedPages":row["failedPages"].as_u64(),
                 "warningPages":row["warningPages"].as_u64(),
                 "estimatedPoints":row["estimatedPoints"].as_f64().filter(|n| (0.0..=100.0).contains(n)),
-            }));
+            });
+            // Restricted summaries expose only registry IDs and a fixed enum.
+            let relation = if row["hypothesis"].is_string() {
+                Some("hypothesis")
+            } else {
+                row["sharedCause"]["kind"].as_str().filter(|v| {
+                    matches!(
+                        *v,
+                        "broken-link-target" | "broken-resource" | "redirect-target"
+                    )
+                })
+            };
+            if let Some(relation) = relation {
+                finding["relationship"] = json!(relation);
+                let ids = array(row, "affectedRuleIds")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|id| crate::engine::rule_definition(id).is_some())
+                    .take(crate::engine::rule_count())
+                    .collect::<Vec<_>>();
+                if !ids.is_empty() {
+                    finding["affectedRuleIds"] = json!(ids);
+                }
+            }
+            findings.push(finding);
         } else if let (Some(failed), Some(warned)) =
             (row["failedPages"].as_u64(), row["warningPages"].as_u64())
         {
@@ -1215,6 +1243,7 @@ mod tests {
                     "failedPages":1,"warningPages":0}],
                 "repairQueue":[
                     {"ruleId":"links-orphan-pages","status":"warn","scoringRole":"diagnostic",
+                        "hypothesis":"PRIVATE EVIDENCE", "affectedRuleIds":["links-orphan-pages","PRIVATE EVIDENCE"],
                         "evidence":"PRIVATE EVIDENCE", "affectedUrls":1,"failedPages":0,"warningPages":1},
                     {"ruleId":"links-broken-internal","status":"fail","scoringRole":"mixed",
                         "affectedUrls":4,"failedPages":1,"warningPages":3,"estimatedPoints":2.25}
@@ -1229,6 +1258,11 @@ mod tests {
         assert_eq!(v3["scoreBounds"], json!({"lower":64.5,"upper":98.0}));
         assert_eq!(v3["outcomes"]["diagnostic"]["fail"], 1);
         assert_eq!(v3["findings"][0]["ruleId"], "links-orphan-pages");
+        assert_eq!(v3["findings"][0]["relationship"], "hypothesis");
+        assert_eq!(
+            v3["findings"][0]["affectedRuleIds"],
+            json!(["links-orphan-pages"])
+        );
         assert_eq!(v3["findings"][1]["failedPages"], 1);
         assert_eq!(v3["findings"][1]["warningPages"], 3);
         assert_eq!(v3["findings"][1]["estimatedPoints"], 2.25);

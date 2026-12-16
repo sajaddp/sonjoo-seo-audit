@@ -1166,7 +1166,7 @@ impl Store {
             .get("run")
             .and_then(|run| run.get("scoringRulesSelected"))
             .cloned();
-        for key in ["schemaVersion", "run", "gate", "warnings"] {
+        for key in ["schemaVersion", "run", "warnings"] {
             result.remove(key);
         }
         if let Some(version) = scoring_version {

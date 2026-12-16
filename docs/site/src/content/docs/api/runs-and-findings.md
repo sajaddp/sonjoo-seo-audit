@@ -14,6 +14,12 @@ A run tracks one execution. Its `runId` is available as soon as the server accep
 
 Sonjoo runs one audit at a time. A second start request returns HTTP `409` while a run is active. `DELETE /api/runs/current` requests cancellation. The run status records when cancellation completes.
 
+During an audit, `resources` contains the latest local sample, normally updated once a second. In `cpu`, read `intervalMs` with `sonjooPercent`, `browserPercent` and `combinedPercent`. Each logical CPU counts as 100%. Very short intervals and unavailable counters have null values. On Linux, browser CPU includes the registered browser and its descendants. OS counters are unavailable on unsupported platforms.
+
+In `resources.memory`, `policy` is `automatic` or `custom`. The custom `maximumBytes` is a ceiling. Compare `targetBytes`, `effectiveBytes` and `reservedBytes` to see why a reduction is pending. While reservations exceed the target, `reductionPending` stays true. Linux `processBytes` and `peakSampledBytes` measure Sonjoo RSS including in-process workers, buffers and evidence. Both exclude external browsers. The peak covers samples during this run. Samples do not enter the audit evidence or score.
+
+Check `diagnostics.pacing` for the latest host concurrency change and reason.
+
 ## Read findings and URL evidence
 
 Both `GET /api/runs/:runId/result` and `GET /api/audits/:id` return a report envelope with `audit`, `result`, `ruleMetadata`, and `categoryWeights`. The envelope can include `saveFailed` for a retained run. `audit` contains summary metadata such as `overallScore` and `scoringVersion`. Find category scores, coverage, and `categoryResults[].results[]` under `result`. For a retained run, the result includes its `run` profile. The saved report view exposes the profile under `audit.run` and the model under `result.scoringVersion`. [Scoring model field paths](../reference/#routes) · [Quickstart example](../quickstart/#expected-evidence)
@@ -52,6 +58,8 @@ Check `result.completionState`, `result.coverage`, and `result.ruleCoverage` bef
 Read `result.scoreReliability.state` before using `result.overallScoreExact`. The current result has an exact number for a `measured` or `incomplete` score and `null` for `unavailable`. With `incomplete`, the number describes the provisional measured subset. `lowerBound` and `upperBound` in `scoreReliability` are numbers or `null`. For a provisional report with valid bounds, present the conservative lower bound first and keep the measured-subset number secondary. Round the lower bound downward at presentation. If `result.scoreHeadlineAvailable` is explicitly `false`, retain the insufficient-evidence state. A recorded interval with neither a scored observation nor a verified blocker supplies no numerical indicator. A missing flag does not establish that the score was measured. Older reports may lack these fields. [Scoring methodology](../../guides/scoring-methodology/)
 
 New reports include `result.reportSummary.repairQueue` with prioritized actionable findings. When exact counts are available, `failedPages` and `warningPages` give the distinct URL counts at each severity. An action can include `sharedCause` when the recorded evidence identifies a broken destination shared by multiple sources. Use the per-rule pages endpoint to check individual URL evidence and each row's `scoringRole`. [Scoring fields](../reference/#routes) · [Dashboard repair workflow](../../features/dashboard-reports/#prioritize-and-investigate-findings)
+
+Grouped repairs include `affectedRuleIds` and up to five `affectedUrlExamples`. For verified groups, `sharedCause` records the observed target and its HTTP error or final URL. A `hypothesis` identifies an unverified relationship. Across rules, `affectedUrls` counts distinct sources and `estimatedPoints` is null.
 
 ## Query the page inventory
 

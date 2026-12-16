@@ -691,6 +691,9 @@ impl Service {
             return ok(response);
         }
         out["diagnostics"] = s["diagnostics"].clone();
+        if let Some(resources) = s.get("resources") {
+            out["resources"] = resources.clone();
+        }
         if let Some(c) = s.get("crawl").filter(|v| v.is_object()) {
             out["progress"]["crawled"] = c["crawled"].clone();
             out["progress"]["discovered"] = c["discovered"].clone();
@@ -939,13 +942,14 @@ impl Service {
                                 }
                             }
                         };
-                        let report = AuditReport(engine::audit_for_store(
+                        let mut report = AuditReport(crate::resource::telemetry::monitor(&progress,||engine::audit_for_store(
                             &opts,
                             &config,
                             cancel.clone(),
                             progress,
                             opts.save.then_some((service.store.path.as_path(), "mcp")),
-                        )?);
+                        ))?);
+                        report.0.apply_gate(&config,None,None);
                         let summary = report.summary(&cancel)?;
                         let agent_summaries = (
                             report.agent_summary(SummaryVersion::V2),

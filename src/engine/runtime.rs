@@ -389,6 +389,7 @@ fn collect_pages_impl(
         opts.measure_cwv,
         crate::config::crawl_memory_budget(config)?,
     )?;
+    crate::resource::telemetry::bind(&budget);
     budget.refresh();
     let mut lease = budget.reserve().ok_or_else(|| budget.exhausted())?;
     let mut page = fetcher.fetch(url.as_str())?;
@@ -767,6 +768,7 @@ fn analyze_contexts_with_rows(
         crawl_snapshot,
     } = collected;
     pages.bind_budget(&mut budget)?;
+    crate::resource::telemetry::bind(&budget);
     let mut disk = DiskRows::with_budget(config, budget.clone())?;
     let list_mode = !opts.seed_urls.is_empty();
     let mut excluded_pages = AnalysisPages::Memory(Vec::new());
@@ -1402,6 +1404,8 @@ fn analyze_contexts_with_rows(
             result["run"][key] = config["crawler"][setting].clone();
         }
     }
+    result["run"]["ciPolicy"] = config["ci"].clone();
+    result["run"]["ruleOverrides"] = config["rules"]["override"].clone();
     result["run"]["enableRules"] = config["rules"]["enable"].clone();
     result["run"]["disableRules"] = config["rules"]["disable"].clone();
     let mut changed = json!({});

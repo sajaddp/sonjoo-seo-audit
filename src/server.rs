@@ -2599,17 +2599,21 @@ fn launch_run(
         );
         let destination = (opts.save || scheduled.is_some() || validation.is_some())
             .then_some((app.store.path.as_path(), checkpoint_scope.as_str()));
-        let outcome =
+        let outcome = crate::resource::telemetry::monitor(&progress, || {
             engine::audit_for_store(&opts, &config, cancel.clone(), progress, destination)
-                .and_then(|mut report| {
-                    if let Some(prepared) = validation
-                        .as_ref()
-                        .filter(|_| !cancel.load(Ordering::Relaxed))
-                    {
-                        prepared.finish(&mut report)?;
-                    }
-                    Ok(report)
-                });
+        })
+        .and_then(|mut report| {
+            if validation.is_none() {
+                report.apply_gate(&config, None, None);
+            }
+            if let Some(prepared) = validation
+                .as_ref()
+                .filter(|_| !cancel.load(Ordering::Relaxed))
+            {
+                prepared.finish(&mut report)?;
+            }
+            Ok(report)
+        });
         let mut session = app.inner.lock().unwrap();
         session.finished = Some(Instant::now());
         session.state["finishedAt"] = json!(engine::now());
@@ -2901,7 +2905,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         if method == "GET" && path == "/api/info" {
             return good(
-                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::rule_count(),"categoryCount":20,"auditDefaults":{"maxPages":crate::config::DEFAULT_AUDIT_MAX_PAGES,"measureCwv":crate::config::DEFAULT_AUDIT_RENDER,"discoverSitemaps":crate::config::DEFAULT_AUDIT_DISCOVER_SITEMAPS},"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
+                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::rule_count(),"categoryCount":20,"auditDefaults":{"ci":crate::config::default_config()["ci"],"maxPages":crate::config::DEFAULT_AUDIT_MAX_PAGES,"measureCwv":crate::config::DEFAULT_AUDIT_RENDER,"discoverSitemaps":crate::config::DEFAULT_AUDIT_DISCOVER_SITEMAPS},"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
             );
         }
         if method == "GET" && path == "/api/rules" {

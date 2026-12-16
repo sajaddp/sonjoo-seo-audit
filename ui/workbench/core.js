@@ -210,6 +210,7 @@ export function collectionDetails(evidence) {
     .map(([key, item]) => key.replace(/([A-Z])/g, ' $1').toLowerCase() + ' ' + (Array.isArray(item) ? item.join(' → ') : item)).join(' · ');
   return el('div', {},
     el('p', {}, [evidence.maxPages && `Page budget ${evidence.maxPages}`, evidence.stopReason?.replaceAll('-', ' '), evidence.httpStatus && `HTTP ${evidence.httpStatus}`].filter(Boolean).join(' · ')),
+    ...(evidence.pacing ? [el('p', {}, `Latest pacing change · ${evidence.pacing.host} · ${evidence.pacing.state} · ${evidence.pacing.reason.replaceAll('-', ' ')} · Host concurrency ${evidence.pacing.hostConcurrency}`)] : []),
     ...(evidence.coverage ? [el('p', {}, describe(evidence.coverage))] : []),
     ...(evidence.nextAction ? [el('p', {}, evidence.nextAction)] : []),
     ...samples.map(([kind, sample]) => el('p', {}, [kind, sample.url, describe(sample.observed), sample.nextAction].filter(Boolean).join(' · '))));

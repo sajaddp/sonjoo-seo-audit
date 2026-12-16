@@ -19,6 +19,10 @@ Open **New audit** and enter a website to load its default. Choose a different s
 
 For linked pages, set **Crawl depth limit** to control how far the crawl follows links. In **Repair priorities**, choose a rule and set it to **Higher**, **Normal**, **Lower**, or **Hide from fix queue**. Hidden rules are listed separately in text reports and remain in Findings and structured evidence. Rule selection, scoring, and CI gates keep their own settings. A schedule bound to the profile uses its saved settings when it runs.
 
+In **Rule selection**, use one pattern per line. Excluding a rule removes its measurement and can change security coverage. In **Repair priorities**, select **Require this rule in CI** and choose **Set priority** to apply the choice. Required rules must remain in the selected categories and rule patterns. A hidden repair can still fail CI.
+
+In **CI policy**, choose minimum score and page coverage percentages. **Restore rule and CI defaults** selects every category and rule, restores normal priorities, clears required rules and resets thresholds to 70 for score and 0% for coverage. Confirm the change and save the profile, or use it for one audit. Review **Recorded rule and CI settings** on the report to see which choices applied.
+
 Dashboard reports keep a copy of the options and configuration that ran. **Audit again** on a saved report with a settings snapshot offers **Recorded audit settings**, so it can reproduce the earlier scope even after a profile is edited or removed. New audit settings do not rewrite previous reports. [Profile and start-request API](../../api/reference/#crawl-profile-requests)
 
 ## Compare audit findings and score trends

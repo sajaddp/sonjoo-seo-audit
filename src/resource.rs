@@ -2,6 +2,7 @@
 
 mod arithmetic;
 pub(crate) mod json;
+pub(crate) mod telemetry;
 
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};

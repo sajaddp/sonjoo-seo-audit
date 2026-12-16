@@ -238,6 +238,7 @@ fn validate_patch(patch: &Value) -> Result<()> {
                 "rendering",
                 "compare_crawler_responses",
             ],
+            "ci" => &["fail_under", "min_coverage"],
             "rules" => &["enable", "disable", "override"],
             "external_links" => &["enabled", "cache_ttl_days", "timeout_ms", "concurrency"],
             "rule_options" => &[],
@@ -629,6 +630,33 @@ mod tests {
         )
         .unwrap();
         assert!(c.id > a.id.max(other.id));
+    }
+
+    #[test]
+    fn profile_gates_survive_reporting_preferences_and_reject_unreachable_rules() {
+        let base = config::default_config();
+        let profile = json!({"rules":{"override":{"core-title-present":{"priority":"high","fail_ci":true}}},"ci":{"min_coverage":95,"fail_under":80}});
+        let temporary = json!({"rules":{"override":{"core-title-present":{"priority":"ignore"}}},"ci":{"fail_under":90}});
+        let merged = merge_config(&base, &profile, &temporary, &[]).unwrap();
+        assert_eq!(
+            merged["rules"]["override"]["core-title-present"],
+            json!({"priority":"ignore","fail_ci":true})
+        );
+        assert_eq!(merged["ci"], json!({"min_coverage":95,"fail_under":90}));
+        assert_eq!(profile["ci"]["fail_under"], 80);
+        for patch in [
+            json!({"ci":{"min_coverage":101}}),
+            json!({"ci":{"fail_under":-1}}),
+            json!({"rules":{"disable":["core-*"]}}),
+            json!({"rules":{"override":{"core-title-present":{"priority":"bogus"}}}}),
+            json!({"rules":{"override":{"security-security-txt":{"fail_ci":true}}}}),
+        ] {
+            assert!(
+                merge_config(&base, &profile, &patch, &[]).is_err(),
+                "{patch}"
+            );
+        }
+        assert!(merge_config(&base, &profile, &json!({}), &["links".into()]).is_err());
     }
 
     #[test]

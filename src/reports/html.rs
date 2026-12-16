@@ -321,7 +321,15 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
                 xml(s(row, "ruleName")),
                 xml(&summary::brief_head(row))
             )?;
-            source.write_brief(s(row, "ruleId"), url, out)?;
+            let related = array(row, "affectedRuleIds");
+            if related.len() > 1 {
+                for id in related.iter().filter_map(Value::as_str) {
+                    write!(out, "\n{}", xml(id))?;
+                    source.write_brief(id, url, out)?;
+                }
+            } else {
+                source.write_brief(s(row, "ruleId"), url, out)?;
+            }
             out.write_all(b"</pre></details>")?;
         }
         out.write_all(b"</details></section>")?;

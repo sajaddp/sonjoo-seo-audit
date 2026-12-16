@@ -205,7 +205,7 @@ impl<'a> CrawlQueue<'a> {
         let ready = |host: &str| {
             hosts
                 .get(host)
-                .is_none_or(|state| state.abandoned || state.active < limit)
+                .is_none_or(|state| state.abandoned || state.active < state.concurrency(limit))
         };
         // A sitemap can load the entire same-host frontier before the first fetch.
         // Wait for a worker event if every host is already at its concurrency limit.
@@ -395,6 +395,7 @@ impl<'a> CrawlQueue<'a> {
         fn restore(state: &mut HostState, row: &rusqlite::Row<'_>, start: usize) -> Result<()> {
             state.consecutive_backoffs = row.get(start)?;
             state.extra_delay_ms = row.get(start + 1)?;
+            state.slowed = state.consecutive_backoffs > 0 || state.extra_delay_ms > 0;
             state.last_retry_after_s = row.get(start + 2)?;
             anyhow::ensure!(
                 state.extra_delay_ms <= MAX_BACKOFF_MS && state.consecutive_backoffs < usize::MAX,

@@ -9,13 +9,15 @@ import { chromium } from 'playwright';
 const { BASE_URL: base, ACTIONABLE_SCREENSHOTS: screenshots } = process.env;
 assert(base, 'Start an isolated Dashboard before running this test');
 const linkRule = 'links-broken-internal';
-const diagnosticRule = 'core-title-unique';
+const diagnosticRule = 'core-canonical-to-homepage';
+const titleRule = 'core-title-unique';
 let restored = false;
 let origin;
 const fixture = createServer((req, res) => {
   const { pathname } = new URL(req.url, origin);
   const pages = {
-    '/': '<a href="/reference">Reference</a><a href="/handbook">Handbook</a>',
+    '/': '<a href="/reference">Reference</a><a href="/handbook">Handbook</a><a href="/other">Other</a>',
+    '/other': '<img src="/removed" alt="Glossary">',
     '/reference': '<a href="/removed">Reference glossary</a>',
     '/handbook': '<a href="/removed">Handbook glossary</a>',
     '/removed': 'Glossary',
@@ -26,7 +28,7 @@ const fixture = createServer((req, res) => {
   }
   const title = pathname === '/' ? 'A practical editorial guide for site owners' : 'Practical editorial reference resources';
   res.writeHead(pathname === '/removed' && !restored ? 410 : 200, { 'Content-Type': 'text/html' });
-  res.end(`<!doctype html><html lang="en"><title>${title}</title><link rel="canonical" href="${origin + pathname}">
+  res.end(`<!doctype html><html lang="en"><title>${title}</title><link rel="canonical" href="${origin + (pathname === '/other' ? '/' : pathname)}">
     <main><h1>${title}</h1><p>Editorial teams can make a website easier to use by repairing its navigation links.</p>${pages[pathname]}</main></html>`);
 });
 fixture.listen(0, '127.0.0.1');
@@ -85,14 +87,18 @@ try {
   await disclosure(form, 'Fetch and network settings').press('Enter');
   await form.getByRole('spinbutton', { name: 'Crawl depth limit', exact: true }).fill('2');
   await disclosure(form, 'Rule selection').press('Enter');
-  await form.getByLabel('Include rule patterns').fill([linkRule, diagnosticRule].join('\n'));
+  await form.getByLabel('Include rule patterns').fill([linkRule, diagnosticRule, titleRule].join('\n'));
   await preference(form, diagnosticRule, 'high');
+  await disclosure(form, 'CI policy').press('Enter');
+  assert.equal(await form.getByLabel('Minimum score').inputValue(), '70');
+  await form.getByLabel('Minimum score').fill('85');
   await checkAccessibility('#crawl-profiles');
   await capture('profile-priorities', disclosure(form, 'Repair priorities'));
   await form.getByRole('button', { name: 'Save profile', exact: true }).press('Enter');
   await profilePanel.getByRole('button', { name: `Edit ${profileName}`, exact: true }).waitFor();
   const [profile] = await json('/api/profiles?' + new URLSearchParams({ url: origin }));
   assert.equal(profile.options.maxDepth, 2);
+  assert.equal(profile.config.ci.fail_under, 85);
   assert.deepEqual(profile.config.rules.override, { [diagnosticRule]: { priority: 'high' } });
 
   const runUrl = '/run?' + new URLSearchParams({ url: origin, profileId: profile.id });
@@ -126,6 +132,12 @@ try {
   assert.equal(diagnostic.scoringRole, 'diagnostic');
   assert.equal(diagnostic.estimatedPoints, null);
   assert.equal(diagnostic.priority, 'high');
+  const titleRepair = queue.find(({ ruleId }) => ruleId === titleRule);
+  assert.equal(titleRepair.scoringRole, 'measured');
+  assert.match(titleRepair.hypothesis, /template/);
+  assert(!titleRepair.sharedCause);
+  assert.equal(baseline.result.gate.failUnder, 85);
+  await disclosure(report, 'Recorded rule and CI settings').press('Enter');
   assert.equal(brokenLink.affectedUrls, 2);
   assert.deepEqual(brokenLink.sharedCause, { kind: 'broken-link-target', url: origin + '/removed', statusCode: 410 });
   assert(baseline.result.coverage.pages.includes(origin + '/reference'));
@@ -133,9 +145,11 @@ try {
   await capture('audit-summary', report.getByRole('heading', { name: 'Start with these fixes', exact: true }));
   await report.getByRole('link', { name: 'Open fix queue', exact: true }).press('Enter');
   await fixQueue.locator(`a[href="#fix-${diagnosticRule}"]`).press('Enter');
-  await fixQueue.getByRole('heading', { name: 'Give pages distinct titles', exact: true }).waitFor();
   await fixQueue.getByText('Diagnostic only', { exact: true }).waitFor();
   assert.equal(await fixQueue.getByText('Estimated score impact', { exact: true }).count(), 0);
+  await fixQueue.locator(`a[href="#fix-${titleRule}"]`).press('Enter');
+  await fixQueue.getByRole('heading', { name: 'Give pages distinct titles', exact: true }).waitFor();
+  await fixQueue.getByText(/Hypothesis .*shared template/).waitFor();
   await fixQueue.locator(`a[href="#fix-${linkRule}"]`).press('Enter');
   await fixQueue.getByRole('heading', { name: 'Fix links to a broken page', exact: true }).waitFor();
   await fixQueue.getByRole('heading', { name: 'Verified shared destination', exact: true }).waitFor();
@@ -179,7 +193,11 @@ try {
   restored = false;
   await prepareAudit();
   await preference(setup, linkRule, 'ignore', true);
+  await setup.getByLabel('Require this rule in CI').check();
+  await setup.getByRole('button', { name: 'Set priority', exact: true }).press('Enter');
   const hidden = await audit();
+  assert.equal(hidden.result.gate.exitCode, 1);
+  assert(hidden.result.gate.failedCiRules.some(rule => rule.ruleId === linkRule));
   assert.equal(hidden.result.overallScore, baseline.result.overallScore);
   assert.deepEqual([...hidden.result.coverage.pages].sort(), [...baseline.result.coverage.pages].sort());
   assert(!hidden.result.reportSummary.repairQueue.some(({ ruleId }) => ruleId === linkRule));
@@ -187,6 +205,26 @@ try {
     .some(({ ruleId, status, failedPages }) => ruleId === linkRule && status === 'fail' && failedPages === 2));
   assert.deepEqual((await json('/api/profiles?' + new URLSearchParams({ url: origin })))[0].config.rules.override,
     profile.config.rules.override, 'One-off preferences do not rewrite the saved profile');
+  await prepareAudit();
+  await disclosure(setup, 'CI policy for this audit').press('Enter');
+  page.once('dialog', dialog => dialog.accept());
+  await setup.getByRole('button', { name: 'Restore rule and CI defaults' }).click();
+  assert.equal(await setup.getByLabel('Minimum score').inputValue(), '70');
+  assert.equal((await json('/api' + baseline.path)).result.gate.failUnder, 85);
+  await disclosure(setup, 'Rule selection for this audit').press('Enter');
+  await setup.getByLabel('Include rule patterns').fill([linkRule, 'images-broken'].join('\n'));
+  const grouped = await audit();
+  const [repair] = grouped.result.reportSummary.repairQueue;
+  assert.equal(grouped.result.reportSummary.repairQueue.length, 1);
+  assert.deepEqual(repair.affectedRuleIds, ['images-broken', linkRule]);
+  assert.equal(repair.affectedUrls, 3);
+  assert.equal(repair.estimatedPoints, null);
+  await report.getByRole('link', { name: 'Open fix queue', exact: true }).press('Enter');
+  for (const id of repair.affectedRuleIds) await fixQueue.locator(`a[href="#finding-${id}"]`).first().waitFor();
+  await fixQueue.getByRole('button', { name: 'Copy developer brief', exact: true }).press('Enter');
+  await brief.waitFor();
+  const shared = await brief.textContent();
+  for (const part of [...repair.affectedRuleIds, '/other', '/reference', '/handbook']) assert(shared.includes(part));
   assert.deepEqual(errors, [], 'No uncaught errors across the repair workflow');
   console.log('Repair queue: profile priorities, diagnostic scope, shared evidence, developer brief, validation, mobile and axe');
 } finally {

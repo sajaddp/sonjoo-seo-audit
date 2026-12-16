@@ -381,6 +381,11 @@ def main():
                     env=dict(pw_env, VALIDATION_SCREENSHOTS=str(args.output.resolve())), check=True, timeout=180,
                 )
                 checks.append('Browser fix validation: exact URL re-audit, linked scope, coverage loss, original evidence, saved history, keyboard, mobile, and accessibility')
+                subprocess.run(
+                    ['node', 'tests/browser/actionable.mjs'], cwd=ROOT,
+                    env=dict(pw_env, ACTIONABLE_SCREENSHOTS=str(args.output.resolve())), check=True, timeout=180,
+                )
+                checks.append('Browser repair queue, shared evidence, profile priorities and CI policy')
                 workspace_home = pathlib.Path(tmp) / 'workspace'
                 workspace_home.mkdir()
                 workspace_port = port()

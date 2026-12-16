@@ -297,6 +297,7 @@ impl Drop for ProxyCleanup {
     }
 }
 struct Chrome {
+    _telemetry: crate::resource::telemetry::Browser,
     child: Child,
     endpoint: Option<String>,
     profile: PathBuf,
@@ -469,6 +470,7 @@ impl Chrome {
             .spawn()
             .context("Could not launch Chromium")?;
         let mut guard = Self {
+            _telemetry: crate::resource::telemetry::Browser::register(child.id()),
             child,
             endpoint: None,
             profile,

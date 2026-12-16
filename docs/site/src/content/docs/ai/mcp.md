@@ -106,6 +106,8 @@ Copy the returned `runId` and call `audit_status`.
 
 Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`. If a completed run could not be saved, check `summary.saveError` in the standard response and read the retained report using `runId`.
 
+Default status responses can include the latest local `resources` sample and `diagnostics.pacing`. See [run status fields](../../api/runs-and-findings/#follow-a-run-to-completion). Compact `summary-v3` findings can include `affectedRuleIds` and a `relationship` value of `broken-link-target`, `broken-resource`, `redirect-target` or `hypothesis`. Use the full evidence to inspect URLs.
+
 For a compact structured result, request `"view": "summary-v3"` on `audit_url`, `audit_status`, or `get_findings`. When available, `structuredContent.summary` includes outcome counts and `findings` in repair priority order. A completed compact run response also has `auditId` (string or null) and `saveFailed` (boolean) beside `summary`.
 
 If requested persistence fails, the run returns state `failed` and error code `save-failed`.

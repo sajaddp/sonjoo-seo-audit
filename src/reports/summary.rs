@@ -134,7 +134,7 @@ impl AffectedPages {
 struct Repair {
     fix: Fix,
     direct_evidence: bool,
-    shared_target: Option<(String, u16)>,
+    cause: Option<Cause>,
     has_scored: bool,
     has_diagnostic: bool,
 }
@@ -174,32 +174,93 @@ impl Repair {
             self.direct_evidence = direct_evidence;
         }
         if first {
-            self.shared_target =
-                verified_broken_target(row).map(|(url, status)| (url.to_owned(), status));
-        } else if self.shared_target.as_ref().is_some_and(|(url, status)| {
-            verified_broken_target(row) != Some((url.as_str(), *status))
-        }) {
-            self.shared_target = None;
+            self.cause = Cause::from_row(row);
+        } else if self.cause.is_some() && self.cause != Cause::from_row(row) {
+            // Do not collapse a rule whose other rows would lose their own repair.
+            self.cause = None;
         }
         self.fix.pages.record(row);
     }
 }
 
-fn verified_broken_target(row: &Value) -> Option<(&str, u16)> {
-    if row["ruleId"] != "links-broken-internal" || row["status"] != "fail" {
-        return None;
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Cause {
+    Broken(String, u16),
+    Redirect(String, String),
+    Title(String),
+}
+
+impl Cause {
+    fn from_row(row: &Value) -> Option<Self> {
+        let d = &row["details"];
+        d["pageUrl"].as_str()?;
+        let one = |list: &str| {
+            let entries = array(d, list);
+            (entries.len() == 1).then(|| &entries[0])
+        };
+        let address = |value: &Value| {
+            crate::context::validate_url(value.as_str()?)
+                .ok()
+                .map(String::from)
+        };
+        let (target, status) = match s(row, "ruleId") {
+            "links-broken-internal" | "links-external-valid" if d["brokenCount"] == 1 => {
+                let link = one("brokenLinks")?;
+                (&link["href"], &link["statusCode"])
+            }
+            "images-broken" if d["brokenCount"] == 1 => {
+                let image = one("brokenImages")?;
+                (&image["src"], &image["status"])
+            }
+            "i18n-hreflang-to-broken" if d["brokenCount"] == 1 => {
+                let link = one("errorUrls")?;
+                (&link["href"], &link["statusCode"])
+            }
+            "redirect-resource-broken" if d["brokenCount"] == 1 => {
+                let item = one("resources")?;
+                (&item["url"], &item["finalStatusCode"])
+            }
+            "crawl-canonical-redirect" if d["redirects"] == false => {
+                (&d["canonical"], &d["statusCode"])
+            }
+            "crawl-canonical-redirect"
+                if d["redirects"] == true && d["finalStatusCode"].is_null() =>
+            {
+                return Some(Self::Redirect(
+                    address(&d["canonical"])?,
+                    address(&d["finalUrl"])?,
+                ));
+            }
+            "links-redirect-chains" => {
+                let link = if d["redirectingLinkCount"] == 1 {
+                    one("redirectingLinks")?
+                } else if d["longChainCount"] == 1 && d["shortChainCount"] == 0 {
+                    one("longChains")?
+                } else {
+                    return None;
+                };
+                let last = array(link, "hops").last()?;
+                if !matches!(last["statusCode"].as_u64(), Some(200..=299)) {
+                    return None;
+                }
+                return Some(Self::Redirect(
+                    address(&link["url"])?,
+                    address(&link["finalUrl"])?,
+                ));
+            }
+            "core-title-unique" if n(d, "duplicateCount") > 0 => {
+                let title = d["title"].as_str()?.trim();
+                return (!title.is_empty() && title.len() <= 512)
+                    .then(|| Self::Title(title.to_owned()));
+            }
+            _ => return None,
+        };
+        let code = u16::try_from(status.as_u64()?).ok()?;
+        if !matches!(code, 404 | 410) {
+            return None;
+        }
+        Some(Self::Broken(address(target)?, code))
     }
-    let details = &row["details"];
-    if details["brokenCount"] != 1
-        || details["pageUrl"].as_str().is_none()
-        || array(details, "brokenLinks").len() != 1
-    {
-        return None;
-    }
-    let broken = &details["brokenLinks"][0];
-    let url = broken["href"].as_str().filter(|url| !url.is_empty())?;
-    let status = u16::try_from(broken["statusCode"].as_u64()?).ok()?;
-    crate::rules::group3::is_broken_internal_status(status).then_some((url, status))
 }
 
 fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
@@ -310,6 +371,7 @@ impl Observation {
 pub(crate) struct ReportSummary {
     categories: Vec<CategorySummary>,
     audience: Option<rusqlite::Connection>,
+    groups: BTreeMap<String, Value>,
     last_url: Option<(String, i64)>,
     error: Option<anyhow::Error>,
 }
@@ -383,6 +445,84 @@ impl ReportSummary {
             }
             if let Some(repair) = cat.repairs.get_mut(rule) {
                 repair.fix.pages.counts = (row.get(5)?, row.get(6)?, row.get(7)?);
+            }
+        }
+        let mut related: BTreeMap<&Cause, Vec<&str>> = BTreeMap::new();
+        for category in &self.categories {
+            for (id, repair) in &category.repairs {
+                if repair.fix.pages.exact(result)
+                    && let Some(cause) = &repair.cause
+                {
+                    related.entry(cause).or_default().push(id);
+                }
+            }
+        }
+        // Count each source once across rules. Page evidence stays on disk.
+        for (cause, mut ids) in related {
+            ids.sort_unstable();
+            let mut query = db.prepare_cached(
+                "SELECT u.url,max(a.mask&4)>0,max(a.mask&8)>0
+                FROM audience a JOIN urls u ON u.id=a.page
+                WHERE a.rule IN (SELECT value FROM json_each(?1)) AND (a.mask&12)!=0
+                GROUP BY a.page ORDER BY a.page",
+            )?;
+            let mut records = query.query([serde_json::to_string(&ids)?])?;
+            let (mut count, mut failed, mut warned) = (0u64, 0u64, 0u64);
+            let mut examples = Vec::new();
+            while let Some(record) = records.next()? {
+                count += 1;
+                failed += record.get::<_, u64>(1)?;
+                warned += record.get::<_, u64>(2)?;
+                if examples.len() < 5 {
+                    examples.push(record.get::<_, String>(0)?);
+                }
+            }
+            if count < 2 && ids.len() < 2 {
+                continue;
+            }
+            let mut group = json!({"affectedRuleIds":ids,"affectedUrlExamples":examples,
+                "affectedUrls":count,"failedPages":failed,"warningPages":warned});
+            match cause {
+                Cause::Title(_) => {
+                    group["hypothesis"] = json!(
+                        "The repeated title may come from a shared template. Check the title source on each page before changing it."
+                    )
+                }
+                Cause::Broken(url, status) => {
+                    let kind = if ids == ["links-broken-internal"] {
+                        "broken-link-target"
+                    } else {
+                        "broken-resource"
+                    };
+                    group["sharedCause"] = json!({"kind":kind,"url":url,"statusCode":status});
+                    group["recommendation"] = json!(
+                        "Restore the missing destination or update each affected reference to a working URL. Verify the response and rerun all affected checks."
+                    );
+                }
+                Cause::Redirect(url, destination) => {
+                    group["sharedCause"] =
+                        json!({"kind":"redirect-target","url":url,"finalUrl":destination});
+                    group["recommendation"] = json!(
+                        "Confirm the final destination and point each affected reference directly to it."
+                    );
+                }
+            }
+            if ids.len() > 1 {
+                group["estimatedPoints"] = Value::Null;
+                group["status"] = json!(if failed > 0 { "fail" } else { "warn" });
+                let roles: BTreeSet<_> = self
+                    .categories
+                    .iter()
+                    .flat_map(|cat| &cat.repairs)
+                    .filter(|(id, _)| ids.contains(&id.as_str()))
+                    .map(|(_, r)| (r.has_scored, r.has_diagnostic))
+                    .collect();
+                if roles.len() > 1 {
+                    group["scoringRole"] = json!("mixed");
+                }
+            }
+            for rule in ids {
+                self.groups.insert(rule.to_owned(), group.clone());
             }
         }
         Ok(())
@@ -549,13 +689,11 @@ impl ReportSummary {
                     .fix
                     .pages
                     .add_severity(&mut action, result, failed, warned);
-                let shared_target = repair.shared_target.filter(|_| affected > 1);
-                let blocks_access = shared_target.is_some()
-                    || (rule == "redirect-loop" && repair.fix.severity == severity("fail"));
-                if let Some((url, status)) = shared_target {
-                    action["sharedCause"] =
-                        json!({"kind":"broken-link-target","url":url,"statusCode":status});
+                if let Some(fields) = self.groups.get(&rule).and_then(Value::as_object) {
+                    action.as_object_mut().unwrap().extend(fields.clone());
                 }
+                let blocks_access = action["sharedCause"]["statusCode"].is_number()
+                    || (rule == "redirect-loop" && repair.fix.severity == severity("fail"));
                 repairs.push((
                     (
                         preference_rank,
@@ -578,6 +716,13 @@ impl ReportSummary {
             rank_a
                 .cmp(rank_b)
                 .then_with(|| s(a, "ruleId").cmp(s(b, "ruleId")))
+        });
+        let mut grouped = BTreeSet::new();
+        repairs.retain(|(_, action)| {
+            array(action, "affectedRuleIds")
+                .first()
+                .and_then(Value::as_str)
+                .is_none_or(|key| grouped.insert(key.to_owned()))
         });
         let focus: Vec<_> = ["eeat", "geo"]
             .into_iter()
@@ -897,6 +1042,10 @@ pub(super) fn sections_from(
         if let Some(role) = super::role_label(row) {
             line.push_str(&format!(" · {role}"));
         }
+        if let Some(related) = group_description(row) {
+            line.push_str(" · ");
+            line.push_str(&related);
+        }
         queue.push(line);
     }
     if fixes.len() > limit {
@@ -1149,8 +1298,33 @@ pub(super) fn focus_evidence_from(result: &Value, summary: &Value, limit: usize)
     evidence
 }
 
+fn group_description(row: &Value) -> Option<String> {
+    if let Some(note) = row["hypothesis"].as_str() {
+        return Some(format!("Hypothesis · {note}"));
+    }
+    let cause = &row["sharedCause"];
+    let url = cause["url"].as_str()?;
+    let ids = array(row, "affectedRuleIds")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(if let Some(dest) = cause["finalUrl"].as_str() {
+        format!("Shared redirect · {url} → {dest} · {ids}")
+    } else {
+        format!(
+            "Shared destination · {url} · HTTP {} · {ids}",
+            cause["statusCode"]
+        )
+    })
+}
+
 pub(super) fn brief_head(row: &Value) -> String {
     let mut finding = format!("Finding: {}", finding_scope(row));
+    if let Some(group) = group_description(row) {
+        finding.push('\n');
+        finding.push_str(&group);
+    }
     if row["estimatedPoints"].is_number() {
         finding.push_str(&format!(" · {} estimated points", row["estimatedPoints"]));
     }
@@ -1207,6 +1381,43 @@ mod tests {
             "run":{"scoringVersion":crate::engine::SCORING_VERSION},
             "categoryResults":categories.iter().map(|id| json!({"categoryId":id})).collect::<Vec<_>>(),
         })
+    }
+
+    #[test]
+    fn grouped_repairs_count_distinct_sources_without_adding_overlapping_gains() {
+        let report = report(&["links", "images"]);
+        for status in [404, 410] {
+            let mut summary = ReportSummary::default();
+            let target = "https://example.test/missing";
+            let link = json!({"ruleId":"links-broken-internal","weight":1,"scoringRole":"measured","status":"fail",
+                "details":{"brokenCount":1,"pageUrl":"https://example.test/a","brokenLinks":[{"href":target,"statusCode":404}]}});
+            summary.record(0, &link, "https://example.test/");
+            for source in ["https://example.test/a", "https://example.test/b"] {
+                let image = json!({"ruleId":"images-broken","weight":1,"scoringRole":"measured","status":"fail",
+                    "details":{"brokenCount":1,"pageUrl":source,"brokenImages":[{"src":target,"status":status}]}});
+                summary.record(1, &image, "https://example.test/");
+            }
+            let recorded = summary.try_finish(&report, |i| i + 1).unwrap();
+            let actions = array(&recorded, "repairQueue");
+            if status == 410 {
+                assert_eq!(actions.len(), 2);
+                continue;
+            }
+            assert_eq!(actions.len(), 1);
+            let action = &actions[0];
+            assert_eq!(
+                action["affectedRuleIds"],
+                json!(["images-broken", "links-broken-internal"])
+            );
+            assert_eq!(action["affectedUrls"], 2);
+            assert_eq!(action["failedPages"], 2);
+            assert_eq!(
+                action["affectedUrlExamples"],
+                json!(["https://example.test/a", "https://example.test/b"])
+            );
+            assert_eq!(action["sharedCause"]["url"], target);
+            assert!(action["estimatedPoints"].is_null());
+        }
     }
 
     #[test]

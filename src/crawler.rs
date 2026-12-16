@@ -535,12 +535,58 @@ struct HostState {
     active: usize,
     consecutive_failures: usize,
     consecutive_backoffs: usize,
+    latency_ms: Option<f64>,
+    pressure: u8,
+    healthy: u8,
+    slowed: bool,
     extra_delay_ms: u64,
     abandoned: bool,
     rate_limited_pages: usize,
     last_retry_after_s: Option<u64>,
 }
 impl HostState {
+    fn concurrency(&self, ceiling: usize) -> usize {
+        if self.slowed { 1 } else { ceiling }
+    }
+
+    // Only completed transport observations influence new dispatches. A single
+    // slow request is noisy. Do not train the baseline on overload responses.
+    fn adapt(&mut self, status: u16, ms: f64) -> Option<&'static str> {
+        let limited = matches!(status, 429 | 503);
+        let slow = ms >= self.latency_ms.map_or(3000., |base| (base * 4.).max(1000.));
+        if limited || status >= 500 || status == 408 || slow {
+            self.healthy = 0;
+            self.pressure = self.pressure.saturating_add(1);
+            if !self.slowed && (limited || self.pressure >= 2) {
+                self.slowed = true;
+                return Some(if limited {
+                    "rate-limit"
+                } else if status >= 500 || status == 408 {
+                    "server-overload"
+                } else {
+                    "sustained-latency"
+                });
+            }
+        } else {
+            self.pressure = 0;
+            if !(200..400).contains(&status) {
+                self.healthy = 0;
+                return None;
+            }
+            self.latency_ms = Some(self.latency_ms.map_or(ms, |base| (7. * base + ms) / 8.));
+            if self.slowed || self.extra_delay_ms > 0 {
+                self.healthy += 1;
+                if self.healthy >= 3 {
+                    self.slowed = false;
+                    self.healthy = 0;
+                    self.extra_delay_ms = 0;
+                    return Some("healthy-responses");
+                }
+            }
+        }
+        None
+    }
+
     fn delay_ms(&self, options: &CrawlOptions, h: &str, start: &Url, crawl_delay: u64) -> u64 {
         let robots = if h == host(start.as_str()) {
             crawl_delay
@@ -1301,6 +1347,7 @@ fn crawl_internal(
     }
     stopped(&cancel)?;
     let admission = MemoryBudget::new(renderer.is_some(), options.memory_budget_bytes)?;
+    crate::resource::telemetry::bind(&admission);
     let materialize = matches!(persistence, CrawlPersistence::Materialized(_));
     let (journal, mut journal_pages, mut spool) = match persistence {
         CrawlPersistence::Materialized(journal) => (journal, None, None),
@@ -1832,11 +1879,11 @@ fn crawl_internal(
     }
     let mut active = 0usize;
     let mut fatal = None;
-    let host_limit = options.per_host_concurrency.unwrap_or(usize::MAX);
+    let slots = options.concurrency.min(admission.worker_capacity());
+    let host_limit = options.per_host_concurrency.unwrap_or(slots).min(slots);
     std::thread::scope(|scope| -> Result<()> {
         // At most a start and a terminal event per active worker. Drop
         // the receiver before the scope joins workers on an early exit.
-        let slots = options.concurrency.min(admission.worker_capacity());
         let (tx, rx) = mpsc::sync_channel(2 * slots);
         let mut workers = Vec::new();
         let mut idle = Vec::new();
@@ -2124,6 +2171,7 @@ fn crawl_internal(
                     match *result {
                         Err(_) if cancel.load(Ordering::Relaxed) => continue,
                         Err(error) => {
+                            state.healthy = 0;
                             let error_kind = crate::errors::classify_message(&error.to_string());
                             let code = if error.is::<crate::context::CrawlRedirectDenied>()
                                 || error.is::<crate::context::RedirectLoop>()
@@ -2164,6 +2212,13 @@ fn crawl_internal(
                             index.append(&record)?;
                         }
                         Ok(mut page) => {
+                            let old_delay = state.extra_delay_ms;
+                            if let Some(reason) = state.adapt(page.status, page.response_time_ms) {
+                                observations["pacing"] = json!({"host":h,"state":if state.slowed{"slowed"}else{"resumed"},
+                                  "reason":reason,"hostConcurrency":state.concurrency(host_limit),"status":page.status,
+                                  "latencyMs":page.response_time_ms.round()});
+                                callback(json!({"diagnostics":observations}));
+                            }
                             if page.redirect_chain.len() > 1
                                 && observations["samples"]["redirect"].is_null()
                             {
@@ -2385,7 +2440,8 @@ fn crawl_internal(
                                 json!({"url":url,"statusCode":context.status,"depth":depth});
                             let backoffs = state.consecutive_backoffs;
                             state.observe(&record);
-                            let pacing_update = (backoffs != state.consecutive_backoffs)
+                            let pacing_update = (backoffs != state.consecutive_backoffs
+                                || old_delay != state.extra_delay_ms)
                                 .then_some((h.as_str(), &*state));
                             let previously_queued = queue.mark_tail();
                             if !list && !cancel.load(Ordering::Relaxed) {
@@ -3061,5 +3117,35 @@ mod journal_render_tests {
             })
             .unwrap();
         assert_eq!(pending, [(url.to_string(), 0)]);
+    }
+
+    #[test]
+    fn pacing_recovers_only_after_healthy_responses_and_keeps_user_floors() {
+        let mut host = HostState::default();
+        for ms in [50., 80., 1300., 50.] {
+            assert_eq!(host.adapt(200, ms), None);
+        }
+        assert_eq!(host.concurrency(3), 3);
+        assert_eq!(host.adapt(200, 1200.), None);
+        assert_eq!(host.adapt(200, 1100.), Some("sustained-latency"));
+        assert_eq!(host.concurrency(3), 1);
+        host.extra_delay_ms = 35;
+        for status in [200, 200, 429, 200, 200] {
+            assert_eq!(host.adapt(status, 50.), None);
+        }
+        assert_eq!(host.adapt(200, 50.), Some("healthy-responses"));
+        assert_eq!(host.extra_delay_ms, 0);
+        assert_eq!(host.concurrency(1), 1);
+        assert_eq!(host.concurrency(3), 3);
+        let url = Url::parse("https://example.test/").unwrap();
+        let opts = CrawlOptions {
+            per_host_delay_ms: 500,
+            ..Default::default()
+        };
+        assert_eq!(host.delay_ms(&opts, "example.test", &url, 800), 800);
+        assert_eq!(host.delay_ms(&opts, "example.test", &url, 100), 500);
+        assert_eq!(host.adapt(500, 20.), None);
+        assert_eq!(host.adapt(502, 20.), Some("server-overload"));
+        assert_eq!(HostState::default().adapt(429, 20.), Some("rate-limit"));
     }
 }

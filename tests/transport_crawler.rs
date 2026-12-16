@@ -1253,6 +1253,12 @@ fn audit_reports_live_crawl_counts_and_retry_events_separately() {
         .iter()
         .find(|update| update["crawlEvent"]["event"] == "waiting")
         .unwrap();
+    assert!(updates.iter().any(|update| {
+        let pacing = &update["diagnostics"]["pacing"];
+        pacing["state"] == "slowed"
+            && pacing["reason"] == "rate-limit"
+            && pacing["hostConcurrency"] == 1
+    }));
     assert_eq!(retry["crawlEvent"]["status"], 429);
     assert!(retry.get("status").is_none());
     assert!(updates.iter().any(|update| update["crawl"]["crawled"] == 2));

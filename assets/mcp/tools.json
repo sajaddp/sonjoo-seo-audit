@@ -98,6 +98,10 @@
         "progress": {
           "type": "object"
         },
+        "resources": {
+          "type": "object",
+          "description": "Latest local sample in the default view. Memory is in bytes and excludes external browsers. CPU percent uses one logical core as 100%. Null indicates unavailable."
+        },
         "diagnostics": {
           "type": "object",
           "description": "Default view only. Effective page budget, bounded observations, coverage, stop reason and suggested next action when available."
@@ -207,6 +211,10 @@
         },
         "progress": {
           "type": "object"
+        },
+        "resources": {
+          "type": "object",
+          "description": "Latest local sample in the default view. Memory is in bytes and excludes external browsers. CPU percent uses one logical core as 100%. Null indicates unavailable."
         },
         "diagnostics": {
           "type": "object",
