@@ -7,6 +7,7 @@ use serde_json::Value;
 use std::{
     fs::File,
     io::{BufWriter, Write},
+    sync::{Arc, atomic::AtomicBool},
 };
 
 const MAX_LOGO_BYTES: usize = 256 * 1024;
@@ -153,15 +154,22 @@ tbody tr:nth-child(even) { background: var(--color-soft); }
 bdi { unicode-bidi: isolate; }
 "#;
 
-pub(crate) fn write(report: &ExportReport, branding: &Branding, writer: impl Write) -> Result<()> {
+pub(crate) fn write(
+    report: ExportReport,
+    branding: Branding,
+    writer: impl Write,
+    cancel: Arc<AtomicBool>,
+) -> Result<()> {
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("report.html");
     {
         let mut html = BufWriter::new(File::create(&path)?);
-        write_document(report, branding, &mut html)?;
+        write_document(&report, &branding, &mut html)?;
         html.flush()?;
     }
-    crate::browser::print_local_html(&path, writer)
+    // Rendering only needs the private document. Release the projection and any row files.
+    drop((report, branding));
+    crate::browser::print_local_html(&path, writer, cancel)
 }
 
 fn write_document(report: &ExportReport, branding: &Branding, out: &mut impl Write) -> Result<()> {

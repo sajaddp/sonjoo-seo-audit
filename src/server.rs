@@ -1701,6 +1701,9 @@ async fn professional_download(
     } else {
         format!("seo-report-{id}.{ext}")
     };
+    // Dropping the request future must also stop the blocking renderer.
+    let guard = CancelOnDrop(Arc::new(AtomicBool::new(false)));
+    let cancel = guard.0.clone();
     let output = tokio::task::spawn_blocking(move || {
         let _pdf_permit = pdf_permit;
         let inventory = if is_inventory {
@@ -1757,7 +1760,7 @@ async fn professional_download(
                 match format {
                     ProfessionalFormat::Xlsx => professional::xlsx::write(&report, &mut writer)?,
                     ProfessionalFormat::Pdf => {
-                        professional::pdf::write(&report, &branding, &mut writer)?
+                        professional::pdf::write(report, branding, &mut writer, cancel)?
                     }
                 }
                 writer.flush()?;
@@ -2571,8 +2574,8 @@ enum ExtractionPreview {
     },
 }
 
-struct PreviewCancel(Arc<AtomicBool>);
-impl Drop for PreviewCancel {
+struct CancelOnDrop(Arc<AtomicBool>);
+impl Drop for CancelOnDrop {
     fn drop(&mut self) {
         self.0.store(true, Ordering::Relaxed);
     }
@@ -2628,7 +2631,7 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
     let Ok(input) = serde_json::from_slice::<ExtractionPreview>(&bytes) else {
         return option_error("Send a rule with either sample HTML or a URL and its site.");
     };
-    let guard = PreviewCancel(Arc::new(AtomicBool::new(false)));
+    let guard = CancelOnDrop(Arc::new(AtomicBool::new(false)));
     let cancel = guard.0.clone();
     match tokio::task::spawn_blocking(move || {
         let _slot = slot;

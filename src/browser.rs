@@ -1728,10 +1728,14 @@ pub fn probe() -> Result<()> {
 }
 
 /// Print a Sonjoo-authored document from a private file, without an audit transport.
-pub(crate) fn print_local_html(path: &Path, mut output: impl Write) -> Result<()> {
+pub(crate) fn print_local_html(
+    path: &Path,
+    mut output: impl Write,
+    cancel: Arc<AtomicBool>,
+) -> Result<()> {
+    cancelled(&cancel)?;
     let url = url::Url::from_file_path(path)
         .map_err(|_| anyhow!("Could not open the temporary PDF report document"))?;
-    let cancel = Arc::new(AtomicBool::new(false));
     let executable = discover_executable().map_err(|_| {
         anyhow!("PDF export requires local Chromium. Install Chromium or set SONJOO_CHROMIUM.")
     })?;
@@ -1784,12 +1788,16 @@ pub(crate) fn print_local_html(path: &Path, mut output: impl Write) -> Result<()
         .as_str()
         .ok_or_else(|| anyhow!("Chromium did not return a PDF stream"))?;
     loop {
-        let chunk = c.page("IO.read", json!({"handle":handle,"size":256*1024}))?;
+        // Keep the CDP frame and its JSON string small. Decode directly into the writer.
+        let chunk = c.page("IO.read", json!({"handle":handle,"size":48*1024}))?;
         let data = chunk["data"]
             .as_str()
             .ok_or_else(|| anyhow!("Chromium returned invalid PDF data"))?;
         if chunk["base64Encoded"] == true {
-            output.write_all(&STANDARD.decode(data)?)?;
+            std::io::copy(
+                &mut DecoderReader::new(data.as_bytes(), &STANDARD),
+                &mut output,
+            )?;
         } else {
             output.write_all(data.as_bytes())?;
         }
@@ -2652,6 +2660,35 @@ mod tests {
 
     #[test]
     #[ignore = "requires a Chromium executable"]
+    fn pdf_stops_on_write_failure_and_cancellation() {
+        struct Sink(Option<Arc<AtomicBool>>);
+        impl Write for Sink {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                let Some(cancel) = &self.0 else {
+                    return Err(ErrorKind::BrokenPipe.into());
+                };
+                cancel.store(true, Ordering::Relaxed);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let document = directory.path().join("print.html");
+        fs::write(&document, "<h1>Local report</h1>").unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let error = print_local_html(&document, Sink(None), cancel.clone()).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            ErrorKind::BrokenPipe
+        );
+        let error = print_local_html(&document, Sink(Some(cancel.clone())), cancel).unwrap_err();
+        assert!(error.to_string().contains("cancelled"), "{error}");
+    }
+
+    #[test]
+    #[ignore = "requires a Chromium executable"]
     fn pdf_stream_prints_local_html_without_network_requests() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -2669,7 +2706,8 @@ mod tests {
         )
         .unwrap();
         let mut bytes = Vec::new();
-        print_local_html(&document, &mut bytes).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        print_local_html(&document, &mut bytes, cancel.clone()).unwrap();
         assert!(bytes.starts_with(b"%PDF-"));
         assert!(bytes.windows(5).any(|window| window == b"%%EOF"));
         assert!(
