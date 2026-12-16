@@ -559,3 +559,12 @@ button.investigation-filter-tag:not(.icon-button) {
   .url-detail-meta .url-detail-inspect { margin-inline-start: 0; }
   .url-detail-disclosure-body { padding: 9px; }
 }
+
+.evidence-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: 10px;
+}
+#crawl-evidence .investigation-filter-form { grid-template-columns: minmax(0, 1fr); }
+#crawl-evidence td { overflow-wrap: anywhere; min-width: 7rem; }

@@ -432,6 +432,8 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit or recorded issue as XLSX or PDF, or a full audit in an existing format"},
      {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded PDF for a saved audit"},
      {"method":"GET","path":"/api/audits/:id/crawl","purpose":"Filter crawl URLs, inspect links, export CSV, or compare against another saved crawl"},
+     {"method":"GET","path":"/api/audits/:id/evidence","purpose":"Filter, compare or export local URL evidence for a saved crawl"},
+     {"method":"POST","path":"/api/audits/:id/evidence","purpose":"Join local CSV or URL list evidence to a saved crawl"},
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
@@ -1876,6 +1878,81 @@ fn rule_pages(
         ),
     }
 }
+async fn evidence_request(
+    store: Store,
+    id: String,
+    query: Vec<(String, String)>,
+    req: Request,
+) -> Response {
+    use crate::explorer::evidence::{Import, View};
+    let input = if req.method() == "POST" {
+        match Json::<Import>::from_request(req, &()).await {
+            Ok(Json(input)) => Some(input),
+            Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
+        }
+    } else {
+        None
+    };
+    tokio::task::spawn_blocking(move || -> Result<Response> {
+        if let Some(input) = input {
+            let batch = match input.parse() {
+                Ok(batch) => batch,
+                Err(error) => return Ok(option_error(error)),
+            };
+            return Ok(match input.save(&store, &id, batch)? {
+                Some(batch) => good(json!({"batch":batch})),
+                None => crawl_unavailable(),
+            });
+        }
+        let number = |name| field(&query, name).map(str::parse::<i64>).transpose();
+        let (Ok(batch), Ok(against)) = (number("batch"), number("against")) else {
+            return Ok(option_error("Choose valid import IDs."));
+        };
+        let outcome = field(&query, "outcome").unwrap_or_default();
+        if !matches!(
+            outcome,
+            "" | "matched" | "unmatched" | "duplicate" | "ambiguous" | "invalid" | "previous-only"
+        ) || against.is_some() && (batch.is_none() || batch == against)
+        {
+            return Ok(option_error("Choose a valid outcome and distinct imports."));
+        }
+        let Some(view) = View::load(
+            &store,
+            &id,
+            batch,
+            against,
+            outcome,
+            field(&query, "q").unwrap_or_default(),
+        )?
+        else {
+            return Ok(fail(
+                StatusCode::NOT_FOUND,
+                "evidence-not-found",
+                "Saved audit or evidence import not found.",
+            ));
+        };
+        Ok(match field(&query, "export") {
+            Some("csv") => export_attachment(
+                (Body::from(view.csv()?), None),
+                "text/csv; charset=utf-8",
+                "evidence.csv",
+                &id,
+            ),
+            None => Json(view).into_response(),
+            _ => option_error("Use export=csv."),
+        })
+    })
+    .await
+    .unwrap_or_else(|error| Err(error.into()))
+    .unwrap_or_else(|error| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            error.to_string(),
+        )
+    })
+}
+
 fn crawl_unavailable() -> Response {
     fail(
         StatusCode::NOT_FOUND,
@@ -3334,6 +3411,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     None,
                 );
             }
+            if seg.len() == 4 && seg[3] == "evidence" {
+                return evidence_request(app.store.clone(), id.into(), query, req).await;
+            }
             if seg.len() == 4 && seg[3] == "validation" && matches!(method.as_str(), "GET" | "POST")
             {
                 return dispatch_validation(app, id, &query, req).await;
@@ -4438,6 +4518,119 @@ mod interface_tests {
         let v: Value =
             serde_json::from_slice(&to_bytes(r.into_body(), 65536).await.unwrap()).unwrap();
         assert_eq!(v, json!({"run":null}));
+    }
+
+    #[tokio::test]
+    async fn local_evidence_joins_only_unambiguous_saved_urls_and_preserves_audits() -> Result<()> {
+        let app = app();
+        let report = json!({
+            "url":"https://example.test/","timestamp":engine::now(),"overallScore":65,
+            "crawledPages":3,"categoryResults":[],
+            "run":{"crawlFilters":{"allowQueryParams":["lang"]}},
+            "extras":{"crawlIndex":{"scope":{"mode":"linked","entry":"https://example.test/"},"links":[],"rows":[
+                {"url":"https://example.test/a?lang=en","status":200,"indexability":"indexable"},
+                {"url":"https://example.test/b?id=1","status":404},
+                {"url":"https://example.test/b?id=2","status":200}
+            ]}}
+        });
+        let saved = app.store.save(&report, "cli")?;
+        let other = app.store.save(&report, "cli")?;
+        let path = format!("/api/audits/{saved}/evidence");
+        let post = |body: Value| {
+            let mut req = request(&path);
+            *req.method_mut() = axum::http::Method::POST;
+            req.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            );
+            *req.body_mut() = Body::from(body.to_string());
+            dispatch_inner(app.clone(), req)
+        };
+        async fn read(response: Response) -> Result<Value> {
+            assert_eq!(response.status(), 200);
+            Ok(serde_json::from_slice(
+                &to_bytes(response.into_body(), 65536).await?,
+            )?)
+        }
+        let mut input = json!({"source":"=Sales","date":"2026-02-28","format":"csv",
+            "input":concat!("clicks,URL,note\n",
+              "9,https://EXAMPLE.test:443/a?ref=1&lang=en#x,\"a,b\"\n",
+              "5,https://example.test/a?lang=en,duplicate\n",
+              "8,https://example.test/b?id=1,=formula\n",
+              "2,https://example.test/b?id=3,ambiguous\n",
+              "0,https://other.test/a?lang=en,external\n",
+              "1,https://user:secret@example.test/a,credentials\n",
+              "4,https://example.test/a\n",
+              "6,https://example.test/a?lang=fr,language")});
+        let first = read(post(input.clone()).await).await?["batch"]
+            .as_i64()
+            .unwrap();
+        let view = read(dispatch_inner(app.clone(), request(&path)).await).await?;
+        assert_eq!(
+            view["counts"],
+            json!({"matched":2,"ambiguous":1,"duplicate":1,"unmatched":2,"invalid":2})
+        );
+        assert_eq!(
+            view["rows"][0],
+            json!([
+                "matched",
+                "https://example.test/a?lang=en",
+                "200",
+                "indexable",
+                "2",
+                "https://EXAMPLE.test:443/a?ref=1&lang=en#x",
+                "9",
+                "a,b"
+            ])
+        );
+        assert!(!view.to_string().contains("secret"));
+        assert_eq!(view["imports"][0]["date"], "2026-02-28");
+        let cross = format!("/api/audits/{other}/evidence?batch={first}");
+        assert_eq!(
+            dispatch_inner(app.clone(), request(&cross)).await.status(),
+            404
+        );
+        let second = read(post(json!({"source":"QA","date":"2026-03-01","format":"list","input":"https://example.test/a?lang=en"})).await).await?["batch"].as_i64().unwrap();
+        let query = format!("{path}?batch={second}&against={first}");
+        let compared = read(dispatch_inner(app.clone(), request(&query)).await).await?;
+        assert_eq!(compared["counts"], json!({"matched":1,"previous-only":1}));
+        assert_eq!(compared["rows"][0][8], "9");
+        let export = dispatch_inner(
+            app.clone(),
+            request(&format!(
+                "{query}&export=csv&outcome=previous-only&q=FORMULA"
+            )),
+        )
+        .await;
+        assert_eq!(export.status(), 200);
+        let bytes = to_bytes(export.into_body(), 65536).await?;
+        let mut csv = csv::Reader::from_reader(&bytes[..]);
+        let records = csv.records().collect::<csv::Result<Vec<_>>>()?;
+        assert_eq!(records.len(), 1);
+        assert_eq!(&records[0][3], "'=Sales");
+        assert_eq!(records[0].iter().next_back(), Some("'=formula"));
+        input["date"] = json!("2026-02-29");
+        assert_eq!(post(input.clone()).await.status(), 400);
+        input["date"] = json!("2026-03-01");
+        for bad in [
+            "missing,header\nx,y".into(),
+            "url,URL\nx,y".into(),
+            format!("url\n{}", "https://example.test/\n".repeat(1001)),
+        ] {
+            input["input"] = json!(bad);
+            assert_eq!(post(input.clone()).await.status(), 400);
+        }
+        assert_eq!(app.store.raw(&saved)?, report);
+        let db = app.store.connection()?;
+        let count = || {
+            db.query_row("SELECT count(*) FROM url_evidence_imports", [], |row| {
+                row.get::<_, usize>(0)
+            })
+        };
+        assert_eq!(count()?, 2);
+        assert!(app.store.delete(&saved)?);
+        assert_eq!(count()?, 0);
+        Ok(())
     }
 
     #[tokio::test]

@@ -13,6 +13,7 @@ use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) mod architecture;
 mod detail;
+pub(crate) mod evidence;
 pub(crate) mod history;
 pub(crate) mod staged;
 
@@ -163,47 +164,69 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or("")
 }
 
-pub(crate) fn parse_seeds(input: &str, csv: bool) -> Result<(Vec<String>, Vec<Value>)> {
-    let mut entries = Vec::new();
+struct UrlRows {
+    header: Option<csv::StringRecord>,
+    column: usize,
+    records: Vec<(usize, csv::StringRecord)>,
+}
+
+fn url_rows(input: &str, csv: bool) -> Result<UrlRows> {
+    let mut rows = UrlRows {
+        header: None,
+        column: 0,
+        records: Vec::new(),
+    };
+    let mut push = |line, record| -> Result<()> {
+        anyhow::ensure!(rows.records.len() < 1000, "Enter at most 1,000 URL rows.");
+        rows.records.push((line, record));
+        Ok(())
+    };
     if csv {
         let mut reader = csv::ReaderBuilder::new()
             .has_headers(false)
             .flexible(true)
             .from_reader(input.as_bytes());
-        let mut column = 0;
         for (index, record) in reader.records().enumerate() {
             let record = record?;
             if index == 0
-                && let Some(url_column) = record
+                && let Some(column) = record
                     .iter()
                     .position(|name| name.trim().eq_ignore_ascii_case("url"))
             {
-                column = url_column;
+                rows.column = column;
+                rows.header = Some(record);
                 continue;
             }
-            entries.push((index + 1, record.get(column).unwrap_or("").to_owned()));
+            push(index + 1, record)?;
         }
     } else {
-        entries.extend(
-            input
-                .lines()
-                .enumerate()
-                .filter(|(_, line)| !line.trim().is_empty())
-                .map(|(index, line)| (index + 1, line.to_owned())),
-        );
+        for (index, line) in input
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| !line.trim().is_empty())
+        {
+            push(index + 1, csv::StringRecord::from(vec![line]))?;
+        }
     }
-    if entries.len() > 1000 {
-        bail!("Enter at most 1,000 URL rows.");
-    }
+    Ok(rows)
+}
+
+fn input_url(raw: &str) -> Result<String> {
+    let mut url = crate::context::validate_url(raw)?;
+    url.set_fragment(None);
+    Ok(url.into())
+}
+
+pub(crate) fn parse_seeds(input: &str, csv: bool) -> Result<(Vec<String>, Vec<Value>)> {
+    let entries = url_rows(input, csv)?;
     let mut seen = BTreeSet::new();
     let mut valid = Vec::new();
     let mut invalid = Vec::new();
-    for (line, raw) in entries {
+    for (line, record) in entries.records {
+        let raw = record.get(entries.column).unwrap_or("");
         let raw = raw.trim().trim_start_matches('\u{feff}');
-        match crate::context::validate_url(raw) {
-            Ok(mut url) => {
-                url.set_fragment(None);
-                let url = url.to_string();
+        match input_url(raw) {
+            Ok(url) => {
                 if seen.insert(url.clone()) {
                     valid.push(url);
                 }
@@ -1480,6 +1503,17 @@ pub(crate) fn write_csv(
     write_csv_rows(inventory, &selected, export, &extraction_columns, output)
 }
 
+fn safe_cell(value: Cow<'_, str>) -> Cow<'_, str> {
+    if value.starts_with(['\t', '\r', '\n'])
+        || value
+            .trim_start()
+            .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
+    {
+        return format!("'{value}").into();
+    }
+    value
+}
+
 fn write_csv_rows(
     inventory: &Source<'_>,
     selected: &Selected,
@@ -1494,16 +1528,6 @@ fn write_csv_rows(
         }
     }
 
-    fn safe_cell(value: Cow<'_, str>) -> Cow<'_, str> {
-        if value.starts_with(['\t', '\r', '\n'])
-            || value
-                .trim_start()
-                .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
-        {
-            return format!("'{value}").into();
-        }
-        value
-    }
     fn field(value: &Value) -> String {
         let value = match value {
             Value::Null => String::new(),

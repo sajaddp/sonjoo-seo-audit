@@ -1967,6 +1967,15 @@ CREATE TABLE IF NOT EXISTS native_audits (
       source TEXT NOT NULL,
       result TEXT NOT NULL
     );
+CREATE TABLE IF NOT EXISTS url_evidence_imports (
+      id INTEGER PRIMARY KEY,
+      audit_id TEXT NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE,
+      source TEXT NOT NULL,
+      observed TEXT NOT NULL,
+      imported TEXT NOT NULL,
+      data TEXT NOT NULL
+    );
+CREATE INDEX IF NOT EXISTS evidence_by_audit ON url_evidence_imports(audit_id, id);
 CREATE TABLE IF NOT EXISTS audit_checkpoints (
       token BLOB PRIMARY KEY NOT NULL,
       audit_id TEXT UNIQUE NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE

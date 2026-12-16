@@ -32,6 +32,8 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
 | `GET` | `/api/audits/:id/export` | Download a saved report or an individual issue. |
 | `POST` | `/api/audits/:id/export` | Download a branded PDF for a saved report. |
+| `POST` | `/api/audits/:id/evidence` | Attach a local CSV or URL list to a saved inventory. |
+| `GET` | `/api/audits/:id/evidence` | [Filter, compare and export URL observations](#local-url-evidence). |
 | `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. |
 | `GET` | `/api/audits/:id/validation` | Preview a scoped fix recheck or list recent validations for the original audit. |
 | `POST` | `/api/audits/:id/validation` | Start a fix validation with a recorded `ruleId`, `url`, or both. |
@@ -73,6 +75,24 @@ Use `source=sitemap` for sitemap discoveries and `source=javascript` for links m
 Add `view=architecture` to get a bounded view of the recorded internal link graph, including folder and depth groups, structural issue counts, and the incoming and outgoing links of an optional focused URL. [Architecture queries](../runs-and-findings/#explore-site-architecture)
 
 The saved-audit list defaults to `limit=50` and `offset=0`. The audit list, crawl inventory and rule-pages routes accept limit values from 1–200 and offsets from 0–1,000,000. The domain trend route returns the most recent scores in chronological order and accepts `limit` from 1–100, with a default of 10. For report shapes and retained results, see [runs and findings](../runs-and-findings/).
+
+## Local URL evidence
+
+Send JSON to `POST /api/audits/:id/evidence` using `format` set to `csv` or `list`. Supply a source label of up to 120 bytes and the observation date in YYYY-MM-DD format. A successful response returns the numeric `batch` ID. Each request creates a separate import. [Input limits and matching](../../features/dashboard-reports/#import-local-url-evidence)
+
+```json
+{"source":"Local analytics","date":"2026-03-01","format":"csv","input":"url,visits\nhttps://example.com/,42"}
+```
+
+`GET /api/audits/:id/evidence` lists `imports` newest first and returns the selected import's `columns`, `rows` and unfiltered `counts`. Each row follows the column order. Values preserve source text. The following query parameters are optional.
+
+| Parameter | Meaning |
+| --- | --- |
+| `batch` | Import ID from this report. Defaults to the latest import. |
+| `against` | Another import ID from this report. Specify both IDs for a comparison. |
+| `outcome` | `matched`, `duplicate`, `invalid`, `ambiguous`, `unmatched` or `previous-only`. |
+| `q` | Case-insensitive substring in any result cell. |
+| `export=csv` | Download the filtered selection with provenance. Formula-like cells receive a leading apostrophe. |
 
 ## Professional downloads
 

@@ -184,6 +184,104 @@ function inventoryUrl(url) {
     dataset: { crawlUrl: url } }, url);
 }
 
+function localEvidence(endpoint) {
+  const source = el('input', { id: 'evidence-source', required: true, maxlength: 120, placeholder: 'e.g. Sales export' });
+  const date = el('input', { id: 'evidence-date', type: 'date', required: true });
+  const format = el('select', { id: 'evidence-format' }, options([['csv', 'CSV with URL column'], ['list', 'One URL per line']]));
+  const input = el('textarea', { id: 'evidence-input', required: true, rows: 4, spellcheck: false,
+    placeholder: 'url,visits\nhttps://example.com/,42' });
+  const file = el('input', { id: 'evidence-file', type: 'file', accept: '.csv,.txt' });
+  const batch = el('select', { id: 'evidence-batch' });
+  const against = el('select', { id: 'evidence-against' });
+  const outcome = el('select', { id: 'evidence-outcome' });
+  const search = el('input', { id: 'evidence-search', type: 'search', placeholder: 'URL or value' });
+  const message = el('p', { class: 'investigation-result-status', role: 'status' });
+  const results = el('div', { class: 'investigation-stack' });
+  const download = el('a', { class: 'investigation-download' }, icon('download', 16), 'Evidence CSV');
+  const controls = (...children) => el('div', { class: 'evidence-controls' }, children);
+  const upload = el('form', { class: 'investigation-stack' },
+    el('p', { class: 'muted' }, 'Join up to 1,000 rows (1 MiB) to this saved crawl. No requests to the site or changes to scores.'),
+    controls(field('Evidence source', source), field('Observation date', date), field('Format', format), field('Load local file', file)),
+    field('Paste or review data', input), controls(button('Import evidence', null, { type: 'submit' })));
+  const filters = el('form', { class: 'investigation-stack', hidden: true },
+    controls(field('Current import', batch), field('Compare with', against), field('Result', outcome), field('Search evidence', search)),
+    controls(button('Apply selection', null, { type: 'submit' }), download));
+  const root = el('div', { class: 'investigation-filter-form' }, upload, filters, message, results);
+
+  file.onchange = async () => {
+    const selected = file.files[0];
+    if (!selected) return;
+    input.value = '';
+    try {
+      if (selected.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
+      input.value = new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
+      format.value = /\.csv$/i.test(selected.name) ? 'csv' : 'list';
+      message.textContent = 'Review the data before importing.';
+    } catch (error) { message.textContent = error.message; }
+  };
+  function render(data, start = 0) {
+    const end = Math.min(start + pageSize, data.rows.length);
+    const rows = data.rows.slice(start, end).map(([label, url, ...values]) =>
+      [label, url ? inventoryUrl(url) : null, ...values.map(display)]);
+    results.replaceChildren(rows.length ? table(data.columns, rows, { label: 'Local URL observations' }) :
+      el('p', {}, 'No matching evidence.'));
+    if (data.rows.length > pageSize) results.append(controls(
+      button('Previous rows', () => render(data, start - pageSize), { disabled: !start }),
+      el('span', {}, [start + 1, end].join('–') + ' of ' + data.rows.length),
+      button('Next rows', () => render(data, end), { disabled: end === data.rows.length })));
+  }
+
+  async function load(importing = false) {
+    root.inert = true;
+    message.textContent = importing ? 'Matching URLs…' : 'Loading evidence…';
+    try {
+      const params = new URLSearchParams();
+      if (importing) {
+        const saved = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: source.value, date: date.value, format: format.value, input: input.value }) });
+        upload.reset();
+        filters.reset();
+        params.set('batch', saved.batch);
+      } else {
+        for (const [key, control] of Object.entries({ batch, against, outcome, q: search })) {
+          if (control.value) params.set(key, control.value);
+        }
+      }
+      const data = await api(endpoint + '?' + params);
+      filters.hidden = !data.batch;
+      if (!data.batch) { message.textContent = 'No evidence imported yet.'; return; }
+      const choices = data.imports.map((item) => [item.id, item.source + ' · ' + item.date + ' (#' + item.id + ')']);
+      batch.replaceChildren(...options(choices));
+      batch.value = data.batch;
+      against.replaceChildren(...options([['', 'No comparison'], ...choices]));
+      against.value = data.against ?? '';
+      against.options[batch.selectedIndex + 1].disabled = true;
+      const counts = Object.entries(data.counts).map(([label, n]) => [label, label + ' (' + n + ')']);
+      outcome.replaceChildren(...options([['', 'All results'], ...counts]));
+      outcome.value = params.get('outcome') ?? '';
+      message.textContent = counts.map(([, text]) => text).join(' · ');
+      params.set('batch', data.batch);
+      params.set('export', 'csv');
+      download.href = endpoint + '?' + params;
+      download.hidden = false;
+      render(data);
+    } catch (error) {
+      message.textContent = error.message;
+    } finally { root.inert = false; }
+  }
+  filters.oninput = () => { results.replaceChildren(); download.hidden = true; message.textContent = 'Apply selection to update the results.'; };
+  batch.onchange = () => {
+    if (against.value === batch.value) against.value = '';
+    for (const option of against.options) option.disabled = option.value === batch.value;
+    outcome.value = '';
+  };
+  against.onchange = () => { outcome.value = ''; };
+  upload.onsubmit = (event) => { event.preventDefault(); load(true); };
+  filters.onsubmit = (event) => { event.preventDefault(); load(); };
+  load();
+  return root;
+}
+
 export function renderInventory(host, context) {
   const endpoint = context.base + '/crawl';
   const section = el('div', { class: 'investigation-crawl' });
@@ -305,6 +403,7 @@ export function renderInventory(host, context) {
   const crawlHeading = heading('Crawl Explorer');
   if (context.architectureAvailable) crawlHeading.append(el('a', { class: 'button', href: siteArchitectureHref() }, 'Open Site Architecture'));
   roster.append(crawlHeading, tablePanel, dimensions, discoveryCoverage);
+  if (!context.retained) roster.append(disclosure('Local URL evidence', () => localEvidence(context.base + '/evidence'), { id: 'crawl-evidence' }));
   if (comparison) {
     comparison.root.addEventListener('toggle', () => {
       if (comparison.root.open) comparison.start();

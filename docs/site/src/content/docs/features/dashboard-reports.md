@@ -51,6 +51,20 @@ When the audit collected [custom extraction](../ai-search-extraction/#save-extra
 
 A missing field was checked on a usable page and found absent. An unavailable value may reflect an unfetched URL, unavailable evidence, or an older report. **Page inventory CSV** exports all available inventory columns in the current filtered order. **URL rows CSV** and **Broken-link inlinks CSV** keep their existing formats. [Crawl inventory API](../../api/runs-and-findings/#query-the-page-inventory)
 
+### Import local URL evidence
+
+In a saved report, open **Crawl → Local URL evidence**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+
+```csv
+url,visits,orders
+https://example.com/products,420,12
+https://example.com/cart,115,8
+```
+
+**Import evidence** matches URLs against this saved inventory without contacting the site or a provider. Fragments are ignored. Exact matches take priority, followed by a unique match under the saved crawl's query settings when available. Redirects and canonical declarations do not move observations to another URL. The first match for a page wins. Review duplicate, ambiguous, invalid and unmatched inputs by row number.
+
+Choose **Compare with** to view two imports side by side. Only matched inventory URLs join. A blank comparison cell indicates missing data. Select a result or search for a URL or value, then choose **Apply selection**. **Evidence CSV** includes all filtered rows with their source, observation date and import time. Imports stay local, leave the original audit and scores unchanged, and are deleted with the report. [Local evidence API](../../api/reference/#local-url-evidence)
+
 ## Explore site architecture
 
 Open **Architecture** in a crawl report or from the URL inventory. The depth view uses the shortest observed internal-link path from the entry when that evidence is recorded. Older reports can show the recorded scheduling depth. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or use the URL list and its buttons to explore without using the graph. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
