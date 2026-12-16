@@ -369,6 +369,15 @@ fn frozen_config(raw: Option<&str>) -> Result<Value> {
 }
 
 pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateOutcome> {
+    create_scoped(store, request, now, None)
+}
+
+pub(crate) fn create_scoped(
+    store: &Store,
+    request: Create,
+    now: i64,
+    required_origin: Option<&str>,
+) -> Result<CreateOutcome> {
     ensure!(
         matches!(request.interval_hours, 24 | 168),
         "Choose a daily or weekly schedule."
@@ -405,6 +414,10 @@ pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateO
     }
     let domain = storage::domain_for_url(&url)?;
     let origin = profiles::origin(&url)?;
+    ensure!(
+        required_origin.is_none_or(|site| site == origin),
+        "Schedule source does not match the authorized origin."
+    );
     let profile: Value = serde_json::from_str(profile.as_deref().unwrap_or("{}"))?;
     let options = frozen_options(url, &profile)?;
     let frozen_config = if let Some(depth) = profile.get("maxDepth") {
@@ -458,6 +471,16 @@ pub(crate) fn create(store: &Store, request: Create, now: i64) -> Result<CreateO
 }
 
 pub(crate) fn update(store: &Store, id: i64, update: Update, now: i64) -> Result<UpdateOutcome> {
+    update_scoped(store, id, update, now, None)
+}
+
+pub(crate) fn update_scoped(
+    store: &Store,
+    id: i64,
+    update: Update,
+    now: i64,
+    required_origin: Option<&str>,
+) -> Result<UpdateOutcome> {
     let selection = match (update.profile_mode, update.profile_id) {
         (None, None) => None,
         (Some(mode), id) => match Selection::requested(mode, id) {
@@ -468,6 +491,16 @@ pub(crate) fn update(store: &Store, id: i64, update: Update, now: i64) -> Result
     };
     let mut connection = store.connection()?;
     let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    if let Some(site) = required_origin {
+        ensure!(
+            tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM crawl_schedules WHERE id=?1 AND origin=?2)",
+                params![id, site],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "Schedule unavailable for this origin."
+        );
+    }
     if let Some(selection) = selection {
         let Some(url) = tx
             .query_row("SELECT url FROM crawl_schedules WHERE id=?1", [id], |row| {
@@ -905,6 +938,29 @@ mod tests {
 
     fn profile_input(value: Value) -> profiles::ProfileInput {
         serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn scoped_schedule_writes_check_the_source_and_target_before_mutation() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let baseline = store.save(&report("pass", 93), "dashboard").unwrap();
+        let wrong = Some("https://other.example");
+        assert!(create_scoped(store, request(baseline.clone(), 24), START, wrong).is_err());
+        assert!(list(store).unwrap().is_empty());
+        assert!(matches!(
+            create_scoped(
+                store,
+                request(baseline, 24),
+                START,
+                Some("https://example.com")
+            )
+            .unwrap(),
+            CreateOutcome::Created
+        ));
+        let update = serde_json::from_value(json!({"enabled":false})).unwrap();
+        assert!(update_scoped(store, 1, update, START, wrong).is_err());
+        assert_eq!(list(store).unwrap()[0]["enabled"], true);
     }
 
     #[test]

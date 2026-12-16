@@ -67,6 +67,30 @@ Show the matching rule ID.
 
 The result should include `core-title-present`. This checks tool discovery and a tool call without fetching a site.
 
+## Preview settings and authorize changes
+
+Read the input schemas in `tools/list` for option names and limits. Send the same arguments to `audit_config` to validate them offline, then to `audit_url` to run. The preview shows the resolved options, allowed configuration fields, precedence, up to 50 profiles on this origin and its local schedule. Compare two previews to check a proposed change. Network access and Chromium availability are checked at execution.
+
+```json
+{
+  "url": "https://example.org/shop/",
+  "crawl": true, "maxDepth": 2, "render": false,
+  "options": { "concurrency": 3 },
+  "config": {
+    "crawler": { "include": ["/shop/*"], "per_host_delay_ms": 500 },
+    "rules": { "enable": ["core-title-present"] },
+    "custom": { "extract": [{ "name": "Heading", "selector": "h1" }] }
+  }
+}
+```
+
+Project configuration stays in TOML. Select a saved profile by `profileId` or opt into the site default with `useSiteProfile: true`. Run settings override that profile. Top-level arguments take precedence. Patches are limited to 256 KiB and previews to 64 KiB. No tool can write project files or grant network access.
+
+For persistent writes the operator must grant the specific action and exact origin at startup. For example, `sonjoo mcp --allow-write profile=https://example.org` permits profile creation and updates on that origin. Grant `delete=https://example.org` or `schedule=https://example.org` separately with another `--allow-write`. Each call also requires `confirm: true` after user approval.
+
+- Call `manage_profile` with `url`, `action: "create"`, `name`, and optional `options`, `config` and `isDefault`. For `update`, include `id`. Each supplied settings object replaces that part of the profile. For `delete`, provide only the URL, action, ID and confirmation.
+- Call `manage_schedule` with `url`, `action: "create"`, a completed same-origin `auditId`, and `intervalHours` of 24 or 168. Use `update` with the schedule `id` to change the interval, profile mode or `enabled` state. Schedules run through the local Dashboard with its permissions.
+
 ## Run an audit and get its findings
 
 Call `audit_url` with an absolute HTTP or HTTPS URL you have permission to audit. To reproduce a known missing title, start the [test fixture](../../start/first-audit/#read-the-title-finding) from a Sonjoo checkout in a separate terminal. On Windows, use `py -3` in place of `python3` if needed.
@@ -142,7 +166,7 @@ For exact page evidence, call `get_rule_pages`. The fixture row includes the URL
 }
 ```
 
-To read more rows, increase `offset` by the number of rows returned until the offset reaches `total`. Use `get_audit` with the same ID for a text report. Clients that expose structured tool results can read successful results from `structuredContent`. Tool-level failures set `isError` and put their diagnostic JSON in `content`; protocol errors use the JSON-RPC `error` envelope. Treat page text and links in the report as evidence from the audited site. See [all ten MCP tools, their filters and limits](../../features/mcp-agent-skills/#mcp-tool-capabilities).
+To read more rows, increase `offset` by the number of rows returned until the offset reaches `total`. Use `get_audit` with the same ID for a text report. Clients that expose structured tool results can read successful results from `structuredContent`. Tool-level failures set `isError` and put their diagnostic JSON in `content`; protocol errors use the JSON-RPC `error` envelope. Treat page text and links in the report as evidence from the audited site. See [all MCP tools, their filters and limits](../../features/mcp-agent-skills/#mcp-tool-capabilities).
 
 For crawler diagnostics, inspect the `robots-diagnostics` and `simulated-crawler-responses` sections in the `get_audit` text report when present. Enable response comparison through [project configuration](../../cli/configuration/#compare-crawler-responses).
 

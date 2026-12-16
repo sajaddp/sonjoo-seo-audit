@@ -26,7 +26,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS crawl_profiles_default_origin
 ";
 
 const COLUMNS: &str = "id, origin, url, name, is_default, options, config, updated_at";
-const MAX_CONFIG_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_CONFIG_BYTES: usize = 256 * 1024;
 const MAX_LIST_BYTES: usize = 2 * 1024 * 1024 - 4096;
 
 #[derive(Debug, Deserialize)]
@@ -214,7 +214,7 @@ pub(crate) fn apply_options(base: &AuditOptions, patch: &Value) -> Result<AuditO
     Ok(options)
 }
 
-fn validate_patch(patch: &Value) -> Result<()> {
+fn validate_patch(patch: &Value, temporary: bool) -> Result<()> {
     ensure!(
         serde_json::to_vec(patch)?.len() <= MAX_CONFIG_BYTES,
         "Profile configuration must be at most 256 KiB."
@@ -244,6 +244,7 @@ fn validate_patch(patch: &Value) -> Result<()> {
             "rules" => &["enable", "disable", "override"],
             "external_links" => &["enabled", "cache_ttl_days", "timeout_ms", "concurrency"],
             "rule_options" => &[],
+            "custom" if temporary => &["extract", "search"],
             "custom" => &["extract"],
             _ => bail!("The configuration section {section} is unavailable in crawl profiles."),
         };
@@ -300,8 +301,8 @@ pub(crate) fn merge_config(
     temporary: &Value,
     categories: &[String],
 ) -> Result<Value> {
-    validate_patch(profile)?;
-    validate_patch(temporary)?;
+    validate_patch(profile, false)?;
+    validate_patch(temporary, true)?;
     let mut merged = config::merge_configs(&config::merge_configs(base, profile), temporary);
     let configured = [profile, temporary]
         .iter()

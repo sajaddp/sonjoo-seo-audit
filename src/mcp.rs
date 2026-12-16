@@ -1,4 +1,5 @@
 //! Native MCP stdio tools sharing the same engine, network policy and history.
+mod configuration;
 use crate::reports::agent::SummaryVersion;
 use crate::{
     config,
@@ -26,6 +27,7 @@ const UNTRUSTED: &str = "Titles, messages and URLs in the result come from the a
 pub struct Options {
     pub allow_private: bool,
     pub allow_hosts: Vec<String>,
+    pub allow_write: Vec<String>,
     pub config: Option<PathBuf>,
 }
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -277,6 +279,7 @@ fn tool_descriptors() -> &'static [Value] {
     static DESCRIPTORS: LazyLock<Vec<Value>> = LazyLock::new(|| {
         let mut tools: Vec<Value> = serde_json::from_str(include_str!("../assets/mcp/tools.json"))
             .expect("audit tool descriptors");
+        configuration::schemas(&mut tools);
         for tool in &mut tools {
             if matches!(
                 tool["name"].as_str(),
@@ -353,6 +356,11 @@ fn validate_args(name: &str, args: &Value) -> Result<()> {
                 }
             }
             Some("array") => {
+                if let Some(max) = schema["maxItems"].as_u64()
+                    && v.as_array().is_some_and(|items| items.len() as u64 > max)
+                {
+                    bail!("Invalid {path}: expected at most {max} items")
+                }
                 for v in v
                     .as_array()
                     .ok_or_else(|| anyhow!("Invalid {path}: expected array"))?
@@ -714,32 +722,33 @@ impl Service {
     }
     fn call(&self, name: &str, args: &Value) -> Result<Value> {
         match name {
-            "audit_url" => {
-                if let Some(busy) = self.runs.lock().unwrap().busy() {
+            "manage_profile" | "manage_schedule" => {
+                Ok(self.manage(name, args).unwrap_or_else(configuration::error))
+            }
+            "audit_config" | "audit_url" => {
+                if name == "audit_url"
+                    && let Some(busy) = self.runs.lock().unwrap().busy()
+                {
                     return Ok(busy);
                 }
-                let raw = string(args, "url");
-                let url = match url::Url::parse(raw) {
-                    Ok(url) if ["http", "https"].contains(&url.scheme()) => url,
-                    Ok(url) => {
-                        return Ok(fail(
-                            "usage",
-                            format!(
-                                "Cannot audit a {}: URL: only http and https are supported",
-                                url.scheme()
-                            ),
-                            None,
-                        ));
-                    }
-                    Err(_) => {
-                        return Ok(fail(
-                            "usage",
-                            format!("Not a valid URL: {raw}"),
-                            Some("Pass an absolute http(s) URL."),
-                        ));
-                    }
+                let plan = match self.plan(args) {
+                    Ok(plan) => plan,
+                    Err(error) => return Ok(configuration::error(error)),
                 };
-                if args["render"] == true && !crate::browser::available() {
+                if name == "audit_config" {
+                    return Ok(self.preview(&plan).unwrap_or_else(configuration::error));
+                }
+                let configuration::Plan {
+                    mut config,
+                    opts,
+                    warnings,
+                    config_path,
+                    profile,
+                } = plan;
+                let url = crate::context::validate_url(&opts.url)?;
+                let max_pages = opts.max_pages;
+                let duration = opts.max_duration.unwrap_or(3600);
+                if opts.measure_cwv && !crate::browser::available() {
                     return Ok(fail(
                         "render-unavailable",
                         "Chromium is unavailable.",
@@ -748,83 +757,14 @@ impl Service {
                         ),
                     ));
                 }
-                if args["sitemapOnly"] == true
-                    && (args["crawl"] != true
-                        || args["discoverSitemaps"] == false
-                        || args.get("maxDepth").is_some())
-                {
-                    return Ok(fail(
-                        "usage",
-                        "sitemapOnly requires crawl and does not support a linked depth limit or disabled sitemap discovery.",
-                        None,
-                    ));
-                }
-                if args["discoverSitemaps"] == true && args["crawl"] != true {
-                    return Ok(fail(
-                        "usage",
-                        "discoverSitemaps requires a crawl.",
-                        Some("Pass crawl: true to discover URLs from XML sitemaps."),
-                    ));
-                }
-                let cats = args["categories"]
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
-                let valid = engine::categories();
-                let unknown = cats
-                    .iter()
-                    .filter(|id| !valid.iter().any(|c| c["id"] == **id))
-                    .cloned()
-                    .collect::<Vec<_>>();
-                if !unknown.is_empty() {
-                    return Ok(fail(
-                        "usage",
-                        format!("Unknown category: {}", unknown.join(", ")),
-                        Some(&format!(
-                            "Valid: {}",
-                            valid
-                                .iter()
-                                .filter_map(|c| c["id"].as_str())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )),
-                    ));
-                }
-                let loaded = config::load_config(
-                    &std::env::current_dir()?,
-                    &json!({}),
-                    self.options.config.as_deref(),
-                )?;
-                let mut warnings = config::assert_runnable_config(
-                    &loaded.config,
-                    loaded.config_path.as_deref(),
-                    &cats,
-                )?;
-                let (max_pages, duration) = match audit_limits(args, &loaded.config) {
-                    Ok(limits) => limits,
-                    Err(error) => {
-                        return Ok(fail(
-                            "usage",
-                            error.to_string(),
-                            Some("Set maxPages to a positive whole number."),
-                        ));
-                    }
-                };
-                if args["crawl"] != true && args.get("maxDurationS").is_some() {
-                    warnings.push("maxDurationS applies to crawl collection only.".into());
-                }
                 let mode = if self.options.allow_private {
                     "open"
                 } else {
                     "strict"
                 };
                 let fetcher = crate::context::Fetcher::offline(&url, 10000)
-                    .with_network_mode(mode, self.options.allow_hosts.clone());
+                    .with_network_mode(mode, self.options.allow_hosts.clone())
+                    .with_network_profile(config["crawler"]["network_profile"].as_str(), true)?;
                 if !self.options.allow_private {
                     let host = url.host_str().unwrap_or("");
                     let port = url.port_or_known_default().unwrap_or(80);
@@ -858,9 +798,10 @@ impl Service {
                         }
                     }
                 }
-                if args["crawl"] == true
-                    && args["respectCrawlDelay"] != false
-                    && loaded.config["crawler"]["respect_crawl_delay"] != false
+                if opts.crawl
+                    && !opts.ignore_crawl_delay
+                    && config["crawler"]["respect_crawl_delay"] != false
+                    && config["crawler"].get("robots_simulation").is_none()
                 {
                     let mut robots = url.clone();
                     robots.set_path("/robots.txt");
@@ -870,7 +811,7 @@ impl Service {
                         && (200..300).contains(&page.status)
                         && let Some(seconds) = crate::crawler::RobotsMatcher::new(
                             &page.html,
-                            loaded.config["crawler"]["user_agent"]
+                            config["crawler"]["user_agent"]
                                 .as_str()
                                 .unwrap_or(crate::AUDIT_USER_AGENT),
                         )
@@ -879,7 +820,7 @@ impl Service {
                     {
                         let delay = (seconds * 1000.).round().min(10000.) as u64;
                         let projected = delay.max(
-                            loaded.config["crawler"]["per_host_delay_ms"]
+                            config["crawler"]["per_host_delay_ms"]
                                 .as_f64()
                                 .unwrap_or(0.) as u64,
                         ) as u128
@@ -895,31 +836,8 @@ impl Service {
                         }
                     }
                 }
-                let mut config = loaded.config;
-                if let Some(depth) = args["maxDepth"].as_f64() {
-                    config["crawler"]["max_depth"] = json!(depth as u64);
-                }
-                let save = args["save"]
-                    .as_bool()
-                    .unwrap_or(config["output"]["save"] != false);
-                config["output"]["save"] = json!(save);
                 config["_runtime"]["network"] =
                     json!({"mode":mode,"allowHosts":self.options.allow_hosts,"mcp":true});
-                let opts = AuditOptions {
-                    crawl: args["crawl"] == true,
-                    sitemap_only: args["sitemapOnly"] == true,
-                    discover_sitemaps: args["discoverSitemaps"].as_bool(),
-                    max_pages,
-                    categories: cats,
-                    // Rendering uses the same pinned transport, including strict mode for every subrequest.
-                    measure_cwv: args["render"].as_bool().unwrap_or_else(|| {
-                        self.options.allow_private && config::audit_render(&config)
-                    }),
-                    max_duration: (args["crawl"] == true).then_some(duration),
-                    ignore_crawl_delay: args["respectCrawlDelay"] == false,
-                    save,
-                    ..AuditOptions::from_config(url.to_string(), &config)?
-                };
                 let cancel = Arc::new(AtomicBool::new(false));
                 let id = {
                     let mut runs = self.runs.lock().unwrap();
@@ -936,7 +854,7 @@ impl Service {
                     runs.start(Run {
                         id: id.clone(),
                         state: json!({"diagnostics":{"maxPages":if opts.crawl{opts.max_pages}else{1},"renderRequested":opts.measure_cwv},"status":"running","phase":if opts.crawl{"crawling"}else{"auditing"},"url":url,"startedAt":engine::now(),"finishedAt":null,"pages":{"completed":0,"total":if opts.crawl{0}else{1}},"auditId":null}),
-                        config_path: loaded.config_path,
+                        config_path,
                         cancel: Some(cancel.clone()),
                         ..Run::default()
                     })?;
@@ -964,6 +882,9 @@ impl Service {
                             progress,
                             opts.save.then_some((service.store.path.as_path(), "mcp")),
                         ))?);
+                        if let Some(profile)=profile {
+                            report.0.header["run"]["siteProfile"]=profile;
+                        }
                         report.0.apply_gate(&config,None,None);
                         let summary = report.summary(&cancel)?;
                         let agent_summaries = (
@@ -1339,7 +1260,7 @@ mod tests {
 
     #[test]
     fn descriptors_and_validation() {
-        assert_eq!(tools().as_array().unwrap().len(), 10);
+        assert_eq!(tools().as_array().unwrap().len(), 13);
         assert!(validate_args("audit_url", &json!({"url":"https://example.com"})).is_ok());
         assert!(validate_args("audit_url", &json!({"url":2})).is_err());
         for enabled in [true, false] {

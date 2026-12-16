@@ -299,6 +299,9 @@ enum Commands {
         allow_private: bool,
         #[arg(long)]
         allow_host: Vec<String>,
+        /// Grant an MCP action for one exact origin (profile, delete or schedule).
+        #[arg(long, value_name = "ACTION=ORIGIN")]
+        allow_write: Vec<String>,
         #[arg(long)]
         config: Option<PathBuf>,
     },
@@ -1184,11 +1187,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
         Commands::Mcp {
             allow_private,
             allow_host,
+            allow_write,
             config,
         } => {
             sonjoo::mcp::serve(sonjoo::mcp::Options {
                 allow_private,
                 allow_hosts: allow_host,
+                allow_write,
                 config,
             })?;
             Ok(0)
