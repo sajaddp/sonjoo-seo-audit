@@ -200,18 +200,25 @@ impl Index {
         }
         transaction.commit()?;
         let mut scope = source.header["scope"].clone();
+        let mut run = source.run.clone();
         if let Some(map) = map {
             if let Some(entry) = scope.get_mut("entry") {
                 map.rewrite(entry);
             }
-            if let Some(seeds) = scope.get_mut("seeds").and_then(Value::as_array_mut) {
-                for seed in seeds {
-                    map.rewrite(seed);
+            // The profile comparison also checks the list recorded in the run.
+            for seeds in [
+                scope.get_mut("seeds"),
+                run.pointer_mut("/effectiveOptions/seedUrls"),
+            ] {
+                if let Some(urls) = seeds.and_then(Value::as_array_mut) {
+                    for seed in urls {
+                        map.rewrite(seed);
+                    }
                 }
             }
         }
         Ok(Metadata {
-            run: source.run.clone(),
+            run,
             scope,
             coverage,
             ..Default::default()
@@ -239,7 +246,9 @@ impl Index {
             let comparable = !comma.0
                 && before.scope == after.scope
                 && before.scope["entry"].is_string()
+                && before.scope["mode"].is_string()
                 && before.run["scoringVersion"].is_u64()
+                && before.run["scoringVersion"] == after.run["scoringVersion"]
                 && compare_run_profiles(&before.run, &after.run).is_empty();
             write!(writer, "],\"comparable\":{comparable},\"mapping\":")?;
             serde_json::to_writer(&mut *writer, &self.mapping.0)?;
@@ -638,6 +647,38 @@ pub(crate) fn spool(
 mod tests {
     use super::*;
     use std::io::Read;
+
+    #[test]
+    fn mapped_lists_compare_the_effective_seeds_and_scoring_version() -> Result<()> {
+        let map = Mapping::parse(Some(r#"[["https://stage.test/x/","https://prod.test/"]]"#))?;
+        let mut index = Index::new(map)?;
+        let selection = super::super::InventoryQuery::parse(|_| None)?;
+        let mut import = |side, url: &str| {
+            let data = json!({"rows":[{"url":url,"status":200}],
+                "scope":{"entry":url,"mode":"list","seeds":[url]}});
+            let mut source = super::super::Source::borrowed(&data).unwrap();
+            source.run = json!({"scoringVersion":11,"effectiveOptions":{"seedUrls":[url]}});
+            index.import(&source, side, &selection)
+        };
+        let before = import(0, "https://stage.test/x/a")?;
+        let mut after = import(1, "https://prod.test/a")?;
+        let compare = |after: &Metadata| -> Result<Value> {
+            let mut bytes = Vec::new();
+            index.write(&before, after, &mut bytes)?;
+            Ok(serde_json::from_slice(&bytes)?)
+        };
+        let equal = compare(&after)?;
+        assert_eq!(equal["settings"], json!([]));
+        assert_eq!(equal["comparable"], true);
+        after.run["scoringVersion"] = json!(10);
+        assert_eq!(compare(&after)?["comparable"], false);
+        after.run["scoringVersion"] = json!(11);
+        after.run["effectiveOptions"]["seedUrls"] = json!(["https://prod.test/b"]);
+        assert_eq!(compare(&after)?["comparable"], false);
+        after.run = Value::Null;
+        assert_eq!(compare(&after)?["comparable"], false);
+        Ok(())
+    }
 
     #[test]
     fn mapping_aligns_paths_canonicals_and_edges_without_guessing_collisions() -> Result<()> {

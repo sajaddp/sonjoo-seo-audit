@@ -2,7 +2,7 @@ use super::pipeline::{AnalysisPages, AuditInput, PageSpool, SpoolCollected};
 use super::spooled::DiskRows;
 use super::*;
 use crate::crawl_inventory::Inventory;
-use crate::crawl_store::CrawlJournal;
+use crate::crawl_store::{CrawlJournal, MobileSlots};
 use crate::crawler::diagnostics;
 use anyhow::Context as _;
 #[path = "aeo.rs"]
@@ -302,20 +302,23 @@ fn collect_pages_impl(
         let browser = opts.measure_cwv.then(|| {
             crate::browser::BrowserSession::new_until(&browser_options, cancel.clone(), deadline)
         });
-        let mobile_slots = std::sync::atomic::AtomicUsize::new(25);
+        let mobile_slots = if opts.mobile && opts.measure_cwv {
+            let journal = match &mode {
+                CollectionMode::Owned(job) | CollectionMode::Spool(_, job, _) => *job,
+                CollectionMode::Journal(job) => Some(*job),
+                CollectionMode::Single => None,
+            };
+            Some(MobileSlots::new(journal)?)
+        } else {
+            None
+        };
         let render = |url: &str,
                       fetcher: &Fetcher,
                       memory: &mut crate::browser::CaptureMemory|
          -> Result<crate::browser::BrowserResult> {
             let mut browser_options = browser_options.clone();
-            if browser_options.mobile
-                && mobile_slots
-                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
-                        left.checked_sub(1)
-                    })
-                    .is_err()
-            {
-                browser_options.mobile = false;
+            if let Some(slots) = &mobile_slots {
+                browser_options.mobile = slots.reserve()?;
             }
             match browser
                 .as_ref()
@@ -1462,7 +1465,7 @@ fn analyze_contexts_with_rows(
                 .map(|value| (&mut custom, value));
             let _inventory = budget.acquire("Explorer inventory", 4 * 1024 * 1024)?;
             if opts.mobile && opts.measure_cwv {
-                result["coverage"]["mobilePageLimit"] = json!(25);
+                result["coverage"]["mobilePageLimit"] = json!(MobileSlots::LIMIT);
             }
             if config["_runtime"]["captureMiB"].is_number() {
                 result["coverage"]["privateCaptures"] = json!(true);

@@ -91,7 +91,8 @@ try {
   assert(!(await client.get(endpoint + '?export=warc')).ok());
   const redirect = new URL('/page-inventory/redirect', url).href;
   const secret = new URL('/url-detail/article?note=excluded-private-value', url).href;
-  const list = await run({ url: redirect, urlList: [redirect,secret].join('\n'), save: true, measureCwv: false,
+  const privateRedirects = ['private', 'cookie'].map(kind => new URL('/page-inventory/' + kind + '-redirect', url).href);
+  const list = await run({ url: redirect, urlList: [redirect, secret, ...privateRedirects].join('\n'), save: true, measureCwv: false,
     categories: ['core'], captureMiB: 1, warc: true });
   const result = await client.get(base + '/api' + list + '/captures?export=warc');
   const raw = await result.text();
@@ -99,6 +100,9 @@ try {
   assert.match(raw, /HTTP\/1\.1 302 Found\r\nlocation: http:\/\/[^/]+\/page-inventory\/alpha/);
   assert.match(raw, /Alpha catalog/);
   assert(!raw.includes('excluded-private-value'));
+  for (const address of privateRedirects) {
+    assert(!raw.includes('WARC-Target-URI: ' + address + '\r\n'), 'Archived private redirect ' + address);
+  }
 } finally {
   await browser.close();
 }

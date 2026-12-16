@@ -199,7 +199,7 @@ impl Batch {
                 *slot = match slot {
                     Candidate::Missing => Candidate::Unique(Page {
                         url: raw.into(),
-                        status: record["status"].as_u64().and_then(|v| v.try_into().ok()),
+                        status: super::recorded_status(&record["status"]),
                         indexability: text(record, "indexability").into(),
                     }),
                     _ => Candidate::Ambiguous,

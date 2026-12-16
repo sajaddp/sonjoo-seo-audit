@@ -1067,7 +1067,7 @@ impl<'a> InventoryQuery<'a> {
     }
 
     pub(crate) fn matches(&self, row: &Value) -> bool {
-        let status = row["status"].as_u64();
+        let status = recorded_status(&row["status"]);
         self.status
             .is_none_or(|wanted| status.is_some_and(|code| code.to_string() == wanted))
             && self
@@ -1261,7 +1261,13 @@ fn text_state(value: Option<&str>) -> &'static str {
     }
 }
 
-fn status_class(status: Option<u64>) -> &'static str {
+// Saved JSON can encode an HTTP code as either 200 or 200.0.
+fn recorded_status(value: &Value) -> Option<u16> {
+    let code = value.as_f64()?;
+    (code.fract() == 0. && (100.0..600.0).contains(&code)).then_some(code as u16)
+}
+
+fn status_class(status: Option<u16>) -> &'static str {
     match status {
         Some(100..=199) => "1xx",
         Some(200..=299) => "2xx",
@@ -1275,10 +1281,8 @@ fn status_class(status: Option<u64>) -> &'static str {
 
 pub(crate) fn measurement(row: &Value) -> &str {
     row["measurement"].as_str().unwrap_or_else(|| {
-        if [row["finalStatus"].as_f64(), row["status"].as_f64()]
-            .into_iter()
-            .flatten()
-            .any(|status| status.fract() == 0. && (100.0..600.0).contains(&status))
+        if recorded_status(&row["finalStatus"]).is_some()
+            || recorded_status(&row["status"]).is_some()
         {
             "measured"
         } else if row["indexability"] == "robots-blocked" {
@@ -2284,6 +2288,23 @@ mod tests {
         assert_eq!(report["settings"][0]["option"], "page limit");
     }
 }
+#[test]
+fn inventory_status_filters_match_recorded_http_codes() {
+    let query = InventoryQuery::parse(|key| match key {
+        "status" => Some("200"),
+        "statusClass" => Some("2xx"),
+        "measurement" => Some("measured"),
+        _ => None,
+    })
+    .unwrap();
+    for code in [json!(200), json!(200.0)] {
+        assert!(query.matches(&json!({"status":code})));
+    }
+    for code in [json!(200.1), json!(0), json!(600), Value::Null] {
+        assert!(recorded_status(&code).is_none());
+    }
+}
+
 #[test]
 fn inventory_measurement_matches_filters_and_details_for_legacy_rows() {
     let inventory = json!({"rows":[

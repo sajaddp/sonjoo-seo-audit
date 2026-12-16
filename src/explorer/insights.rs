@@ -100,9 +100,7 @@ impl Insights {
         let columns: &[&str];
         let sql;
         if filters.view == "findings" {
-            db.execute_batch(
-                "CREATE TABLE issues(url TEXT,rule TEXT,status TEXT,advisory INTEGER)",
-            )?;
+            db.execute_batch("CREATE TABLE issues(url TEXT,rule TEXT,status TEXT,role TEXT)")?;
             let mut insert=db.prepare("INSERT INTO issues SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM members WHERE url=?1)")?;
             let exact = scan(&mut |row| {
                 let status = crate::reports::status(row);
@@ -114,7 +112,11 @@ impl Insights {
                         url,
                         text(row, "ruleId"),
                         status,
-                        row["advisory"] == true
+                        match text(row, "scoringRole") {
+                            "" if row["advisory"] == true => "advisory",
+                            "" | "measured" => "scored",
+                            role => role,
+                        }
                     ])?;
                 }
                 Ok(())
@@ -124,8 +126,8 @@ impl Insights {
             }
             coverage["exact"] = json!(exact);
             columns = &["Rule", "Status", "Role", "Affected URLs"];
-            sql="SELECT json_array(rule,status,CASE advisory WHEN 1 THEN 'advisory' ELSE 'scored' END,count(DISTINCT url))
-                 FROM issues GROUP BY rule,status,advisory ORDER BY count(DISTINCT url) DESC,rule,status,advisory";
+            sql="SELECT json_array(rule,status,role,count(DISTINCT url))
+                 FROM issues GROUP BY rule,status,role ORDER BY count(DISTINCT url) DESC,rule,status,role";
         } else {
             db.execute_batch("CREATE TABLE links(anchor TEXT,quality TEXT,source TEXT,target TEXT,kind TEXT,rel TEXT,scope TEXT,origin TEXT)")?;
             let mut member = db.prepare("SELECT 1 FROM members WHERE url=?1")?;
@@ -316,13 +318,23 @@ mod tests {
                 for page in ["a","a","b"]{
                     visit(&json!({"ruleId":"title","weight":1,"status":"fail","details":{"pageUrl":format!("https://s.test/{page}")}}))?;
                 }
+                for (role,weight) in [("diagnostic",0),("measured",2)] {
+                    visit(&json!({"ruleId":"description","scoringRole":role,"weight":weight,"status":"warn","details":{"pageUrl":"https://s.test/a"}}))?;
+                }
                 visit(&json!({"ruleId":"sample","weight":1,"status":"warn","samplePages":[],"details":{"pageUrl":"https://s.test/a"}}))?;
                 Ok(exact)
             })?.page(0,25)?;
             assert_eq!(report["coverage"]["exact"], exact);
-            assert_eq!(report["total"], usize::from(exact));
+            assert_eq!(report["total"], 3 * usize::from(exact));
             if exact {
-                assert_eq!(report["rows"][0][3], 1);
+                assert_eq!(
+                    report["rows"],
+                    json!([
+                        ["description", "warn", "diagnostic", 1],
+                        ["description", "warn", "scored", 1],
+                        ["title", "fail", "scored", 1]
+                    ])
+                );
             }
         }
         Ok(())

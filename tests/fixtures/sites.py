@@ -149,6 +149,10 @@ def inventory_response(path, origin):
     root = '/page-inventory'
     if path == f'{root}/redirect':
         return 302, {'Location': f'{root}/alpha'}, 'Moved'
+    if path == f'{root}/private-redirect':
+        return 302, {'Location': f'{root}/zulu', 'Cache-Control': 'no-store'}, 'Private'
+    if path == f'{root}/cookie-redirect':
+        return 302, {'Location': f'{root}/alpha', 'Set-Cookie': 'example=fixture'}, 'Private'
     pages = {
         root: ('Product inventory', 'Overview of the collection', 'Collection hub'),
         f'{root}/alpha': ('Alpha catalog', 'SKU-482 summer essentials', 'First product collection'),

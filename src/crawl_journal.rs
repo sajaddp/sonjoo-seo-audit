@@ -39,6 +39,56 @@ const GZIP_PAGE_TAG: &[u8; 4] = b"SJG\x01";
 const MIN_COMPRESSED_PAGE: usize = 4 * 1024;
 const MAX_COMPRESSED_PAGE: usize = 64 * 1024 * 1024;
 
+/// Reserve before dispatch so interruption cannot renew a crawl's mobile allowance.
+pub(crate) struct MobileSlots {
+    remaining: std::sync::atomic::AtomicUsize,
+    journal: Option<std::sync::Mutex<Connection>>,
+}
+
+impl MobileSlots {
+    pub(crate) const LIMIT: usize = 25;
+
+    pub(crate) fn new(job: Option<&CrawlJournal>) -> Result<Self> {
+        let (used, journal) = if let Some(job) = job {
+            // The coordinator owns its connection. Workers share this writer only
+            // for the short reservation statement, never for a browser request.
+            let db = Connection::open_with_flags(
+                job.directory.join(format!("{}.sqlite", job.id)),
+                rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+            )?;
+            db.busy_timeout(Duration::from_secs(2))?;
+            crate::resource::configure_database(&db)?;
+            db.pragma_update(None, "synchronous", "FULL")?;
+            db.execute_batch("CREATE TABLE IF NOT EXISTS mobile_attempts(id INTEGER PRIMARY KEY)")?;
+            let used = db.query_row("SELECT count(*) FROM mobile_attempts", [], |r| r.get(0))?;
+            (used, Some(std::sync::Mutex::new(db)))
+        } else {
+            (0, None)
+        };
+        Ok(Self {
+            remaining: std::sync::atomic::AtomicUsize::new(Self::LIMIT.saturating_sub(used)),
+            journal,
+        })
+    }
+
+    pub(crate) fn reserve(&self) -> Result<bool> {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self
+            .remaining
+            .try_update(Relaxed, Relaxed, |left| left.checked_sub(1))
+            .is_err()
+        {
+            return Ok(false);
+        }
+        if let Some(db) = &self.journal {
+            db.lock()
+                .unwrap()
+                .execute("INSERT INTO mobile_attempts DEFAULT VALUES", [])?;
+        }
+        Ok(true)
+    }
+}
+
 pub struct CrawlJournal {
     db: Connection,
     _lock: File,
@@ -993,6 +1043,35 @@ mod tests {
             frontier,
             pending.map(|(url, depth)| (url.to_owned(), depth))
         );
+    }
+
+    #[test]
+    fn mobile_slots_survive_interruption_and_concurrent_reservations() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let root = Some(directory.path());
+        let job = CrawlJournal::create(root, &AuditOptions::default(), &json!({}))?;
+        let id = job.id().to_owned();
+        let slots = MobileSlots::new(Some(&job))?;
+        for _ in 0..MobileSlots::LIMIT - 2 {
+            assert!(slots.reserve()?);
+        }
+        drop((slots, job));
+        let job = CrawlJournal::resume(root, &id)?;
+        let slots = MobileSlots::new(Some(&job))?;
+        let granted = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| slots.reserve().unwrap()))
+                .collect();
+            workers
+                .into_iter()
+                .map(|w| usize::from(w.join().unwrap()))
+                .sum::<usize>()
+        });
+        assert_eq!(granted, 2);
+        drop((slots, job));
+        let job = CrawlJournal::resume(root, &id)?;
+        assert!(!MobileSlots::new(Some(&job))?.reserve()?);
+        Ok(())
     }
 
     #[test]

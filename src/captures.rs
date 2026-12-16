@@ -19,15 +19,21 @@ CREATE TABLE IF NOT EXISTS capture_entries(
  seq INTEGER,url TEXT,kind TEXT,state TEXT,hash TEXT,observed TEXT,meta TEXT,PRIMARY KEY(audit,seq)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS capture_urls ON capture_entries(audit,url,kind);";
 
+pub(crate) fn private_header(name: &str, value: &str) -> bool {
+    match name {
+        "set-cookie" | "www-authenticate" => true,
+        "cache-control" => value.split(',').any(|directive| {
+            let key = directive.split('=').next().unwrap_or_default().trim();
+            key.eq_ignore_ascii_case("private") || key.eq_ignore_ascii_case("no-store")
+        }),
+        _ => false,
+    }
+}
+
 pub(crate) fn private_response(headers: &std::collections::HashMap<String, String>) -> bool {
-    headers.contains_key("set-cookie")
-        || headers.contains_key("www-authenticate")
-        || headers.get("cache-control").is_some_and(|value| {
-            value.split(',').any(|directive| {
-                let key = directive.split('=').next().unwrap_or_default().trim();
-                key.eq_ignore_ascii_case("private") || key.eq_ignore_ascii_case("no-store")
-            })
-        })
+    headers
+        .iter()
+        .any(|(name, value)| private_header(name, value))
 }
 
 pub(crate) struct Capture {

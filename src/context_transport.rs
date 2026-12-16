@@ -1647,7 +1647,15 @@ impl Fetcher {
                 if options.bytes_only
                     && let Some(set) = self.capture.as_ref().filter(|s| s.warc)
                 {
-                    if self.can_capture(input) && self.can_capture(&url) && self.can_capture(&next)
+                    if self.can_capture(input)
+                        && self.can_capture(&url)
+                        && self.can_capture(&next)
+                        && !response.headers().iter().any(|(name, value)| {
+                            crate::captures::private_header(
+                                name.as_str(),
+                                value.to_str().unwrap_or_default(),
+                            )
+                        })
                     {
                         // Transport follows the Location without reading the redirect body.
                         set.record(url.as_str(),"warc-redirect",Some(&[]),json!({"status":status,"document":input.as_str(),"headers":{"location":next.as_str()}}));

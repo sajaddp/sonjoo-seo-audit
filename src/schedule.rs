@@ -49,6 +49,14 @@ CREATE TABLE IF NOT EXISTS schedule_alerts(
     run_id INTEGER PRIMARY KEY REFERENCES crawl_schedule_runs(id) ON DELETE CASCADE,
     evidence TEXT NOT NULL
 );
+CREATE TRIGGER IF NOT EXISTS clear_deleted_schedule_comparison
+AFTER UPDATE OF audit_id,baseline_id ON crawl_schedule_runs
+WHEN (OLD.audit_id IS NOT NULL AND NEW.audit_id IS NULL)
+  OR (OLD.baseline_id IS NOT NULL AND NEW.baseline_id IS NULL)
+BEGIN
+    DELETE FROM schedule_alerts WHERE run_id=NEW.id;
+    UPDATE crawl_schedule_runs SET score_delta=NULL, regressed_rules=NULL WHERE id=NEW.id;
+END;
 CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_one_run
     ON crawl_schedule_runs(schedule_id) WHERE status='running';
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON crawl_schedules(enabled,next_at);
@@ -1161,6 +1169,40 @@ mod tests {
         assert_eq!(rows[0]["nextAt"], json!(date(Some(due + 10 * DAY))));
         assert_eq!(rows[0]["intervalHours"], 168);
         assert_eq!(rows[0]["runs"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn deleting_either_report_removes_alert_evidence() -> Result<()> {
+        for delete_baseline in [true, false] {
+            let fixture = Fixture::new();
+            let store = &fixture.store;
+            let baseline = create_daily(store);
+            let _lease = audit_lock(store)?.unwrap();
+            let scheduled = list(store)?[0]["id"].as_i64().unwrap();
+            update(
+                store,
+                scheduled,
+                serde_json::from_value(json!({"alerts":{"scoreDrop":3}}))?,
+                START,
+            )?;
+            let run = claim_due(store, START + DAY)?.unwrap();
+            let current = save_result(store, run.id, &report("warn", 90), &run.config)?;
+            assert!(list(store)?[0]["runs"][0]["alert"].is_object());
+            assert!(store.delete(if delete_baseline { &baseline } else { &current })?);
+            let row = &list(store)?[0]["runs"][0];
+            assert!(
+                row["alert"].is_null()
+                    && row["regressedRules"].is_null()
+                    && row["scoreDelta"].is_null()
+            );
+            assert!(
+                !store
+                    .connection()?
+                    .prepare("SELECT 1 FROM schedule_alerts")?
+                    .exists([])?
+            );
+        }
+        Ok(())
     }
 
     #[test]
