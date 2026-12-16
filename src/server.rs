@@ -2178,12 +2178,13 @@ fn crawl_inventory(
     };
     let kind = field(query, "export");
     let url = field(query, "url");
-    let view = field(query, "view").filter(|v| matches!(*v, "anchors" | "links" | "findings"));
+    let view =
+        field(query, "view").filter(|v| matches!(*v, "anchors" | "links" | "findings" | "phrases"));
     let source = match report.inventory_source(
         store,
         url.is_some()
             || kind == Some("broken-inlinks")
-            || matches!(view, Some("anchors" | "links")),
+            || matches!(view, Some("anchors" | "links" | "phrases")),
     ) {
         Ok(Some(source)) => source,
         Ok(None) => return crawl_unavailable(),

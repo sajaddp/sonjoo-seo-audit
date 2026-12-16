@@ -284,8 +284,14 @@ function localEvidence(endpoint) {
 
 function selectionEvidence(endpoint, selection) {
   const view = el('select', { id: 'selection-view' }, options([
-    ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['findings', 'Findings by rule'],
+    ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['findings', 'Findings by rule'], ['phrases', 'Phrase frequencies'],
   ]));
+  const source = el('select', { id: 'phrase-source' }, options([
+    ['body', 'Visible body sample'], ['title', 'Title'], ['headings', 'Headings'], ['anchors', 'Internal link anchors'],
+  ]));
+  const size = el('select', { id: 'phrase-length' }, options(['1','2','3','4','5'].map(n => [n,n])));
+  size.value = '2';
+  const phrases = el('div', { class: 'investigation-filter-fields' }, field('Text source', source), field('Words per phrase', size));
   const search = el('input', { type: 'search', id: 'selection-search', maxlength: 200 });
   const quality = el('select', { id: 'selection-quality' }, options([
     ['', 'Any assessment'], ['empty', 'Empty'], ['generic', 'Generic'], ['other', 'Other'], ['unassessed', 'Unassessed'],
@@ -297,7 +303,7 @@ function selectionEvidence(endpoint, selection) {
   const status = el('p', { role: 'status', class: 'muted' });
   const results = el('div');
   const root = disclosure('Anchor text and segment findings', el('div', { class: 'investigation-stack' },
-    field('Evidence for selected URLs', view), controls, status, results), { id: 'selection-evidence' });
+    field('Evidence for selected URLs', view), controls, phrases, status, results), { id: 'selection-evidence' });
   let active;
   const limit = 25;
   async function load(offset = 0) {
@@ -307,7 +313,12 @@ function selectionEvidence(endpoint, selection) {
     active = request;
     const query = new URLSearchParams(selection());
     query.set('view', view.value);
-    controls.hidden = view.value === 'findings';
+    phrases.hidden = view.value !== 'phrases';
+    if (!phrases.hidden) {
+      query.set('textSource', source.value);
+      query.set('n', size.value);
+    }
+    controls.hidden = !phrases.hidden || view.value === 'findings';
     if (!controls.hidden) {
       if (quality.value) query.set('quality', quality.value);
       if (kind.value) query.set('linkType', kind.value);
@@ -324,7 +335,10 @@ function selectionEvidence(endpoint, selection) {
         status.textContent = count + 'This aggregate report has no exact page findings.';
         return;
       }
-      status.textContent = count + (controls.hidden ? 'Exact page failures and warnings only. ' :
+      status.textContent = count + (!phrases.hidden ?
+        c.measured + ' recorded, ' + c.missing + ' missing, ' + c.zero + ' with zero phrases, ' + c.limited + ' sample limits reached. ' +
+        'Titles and anchors use stored excerpts. Enable text capture for body and headings. Lowercased Unicode words without stemming or language-specific segmentation. Diagnostic only. ' :
+        controls.hidden ? 'Exact page failures and warnings only. ' :
         quantity(c.matched) + ' of ' + quantity(c.recorded) + ' recorded links from selected URLs. ' +
         (c.externalRecorded ? 'HTML links and recorded JavaScript links. ' : 'External link coverage unavailable. ') +
         'Text is limited to 200 characters. Generic wording is assessed on English pages. ') +
@@ -343,7 +357,7 @@ function selectionEvidence(endpoint, selection) {
   }
   const refresh = () => load();
   root.addEventListener('toggle', refresh);
-  view.onchange = refresh;
+  source.onchange = size.onchange = view.onchange = refresh;
   controls.onsubmit = (event) => { event.preventDefault(); refresh(); };
   return { root, refresh };
 }

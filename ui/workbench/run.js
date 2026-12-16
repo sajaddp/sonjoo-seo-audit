@@ -168,6 +168,8 @@ export function renderSetup(main, { url }) {
   mobile.input.checked = query.get('mobile') === 'true';
   interaction.input.checked = query.get('simulateInteraction') === 'true';
   const extras = el('div', { class: 'run-browser-options' }, mobile.label, interaction.label);
+  const recordText = toggle('Save text for content analysis', 'audit-text',
+    'Retain body and heading samples in the crawl report. Only use on authorized, non-sensitive pages.');
   const sitemaps = toggle('Discover URLs from XML sitemaps', 'audit-discover-sitemaps',
     'Include eligible URLs listed in the site’s sitemaps.');
   sitemaps.input.checked = query.get('discoverSitemaps') === 'true';
@@ -215,7 +217,7 @@ export function renderSetup(main, { url }) {
   const options = el('details', { class: 'panel run-panel run-options run-disclosure',
     open: matchMedia('(min-width: 821px)').matches || questionSection.open || networkSection.open || wantsChromium || sitemaps.input.checked },
     el('summary', {}, el('span', {}, 'Checks and collection')),
-    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label), questionSection, networkSection, memorySection, advancedSlot);
+    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label, recordText.label), questionSection, networkSection, memorySection, advancedSlot);
 
   const save = toggle('Save report to history', 'audit-save', 'Saved reports support comparisons and recurring crawls.');
   save.input.checked = query.get('save') !== 'false';
@@ -401,6 +403,7 @@ export function renderSetup(main, { url }) {
     extras.hidden = !rendering || (mobile.label.hidden && interaction.label.hidden);
     chromiumHint.textContent = discoverLinks ? 'Follow links added by JavaScript and collect browser measurements.'
       : 'Include JavaScript-rendered content and browser measurements.';
+    recordText.label.hidden = !crawling;
     sitemaps.label.hidden = !discoverLinks;
     sitemaps.input.disabled = !discoverLinks;
     const lines = textarea.value.split(/\r?\n/).filter((line) => line.trim()).length;
@@ -553,6 +556,7 @@ export function renderSetup(main, { url }) {
       if (!interaction.label.hidden) settings.simulateInteraction = interaction.input.checked;
     }
     const configPatch = configuration.changed();
+    if (settings.crawl && recordText.input.checked) (configPatch.crawler ??= {}).record_text = true;
     if (Object.keys(configPatch).length) settings.config = configPatch;
     const categories = configuration.categories();
     if (categories.length || selectedProfile?.options.categories?.length) settings.categories = categories;

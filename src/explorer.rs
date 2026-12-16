@@ -418,7 +418,7 @@ pub(crate) fn capture_from_source(
                 captured
                     .filter(|_| final_status.is_some())
                     .map(|(page, has_links)| {
-                        page_observations(
+                        let mut fields=page_observations(
                             &db,
                             page,
                             stored,
@@ -426,7 +426,11 @@ pub(crate) fn capture_from_source(
                             robots_directives.as_deref().unwrap_or_default(),
                             discover_javascript,
                             has_links,
-                        )
+                        )?;
+                        if coverage["textAnalysis"]==true && has_links && fields.contains_key("title"){
+                            fields.insert("analysisText".into(), analysis_text(page));
+                        }
+                        Ok::<_,anyhow::Error>(fields)
                     }).transpose()?;
             if let Some(final_url) = final_url.as_ref().map(|url|normalize(url.as_str())).filter(|dest|dest!=url)
                 && records.get(MEASUREMENT,&final_url)?=="measured" {
@@ -452,7 +456,7 @@ pub(crate) fn capture_from_source(
                             .filter(|(key, _)| {
                                 !matches!(
                                     key.as_str(),
-                                    "responseTimeMs"
+                                    "analysisText" | "responseTimeMs"
                                         | "redirectCount"
                                         | "lcpMs"
                                         | "cls"
@@ -688,6 +692,27 @@ fn media_type(value: &str) -> Option<&str> {
             })
         }))
     .then_some(media)
+}
+
+fn analysis_text(page: &Context) -> Value {
+    let mut body = page.body_text();
+    let clipped = body.len() > 16384;
+    if clipped {
+        body.truncate(body.floor_char_boundary(16384));
+    }
+    let nodes = page.select("h1,h2,h3,h4,h5,h6");
+    let mut limited = nodes.len() > 64;
+    let headings: Vec<_> = nodes
+        .into_iter()
+        .take(64)
+        .map(|node| {
+            let text = crate::context::trimmed_text(node);
+            limited |= text.chars().nth(256).is_some();
+            compact_text(&text, 256)
+        })
+        .collect();
+    json!({"body":body,"bodyLimited":clipped,"headings":headings,"headingsLimited":limited,
+        "lang":page.attr("html","lang").map(|tag|compact_text(&tag,48))})
 }
 
 fn page_observations(
@@ -1348,6 +1373,7 @@ pub(crate) fn page(inventory: &Value, url: &str) -> Option<Value> {
 pub(crate) fn inventory_row(row: &Value) -> Value {
     let mut result = row.clone();
     if let Some(fields) = result.as_object_mut() {
+        fields.remove("analysisText");
         fields.insert("measurement".to_owned(), json!(measurement(row)));
     }
     result
@@ -1365,7 +1391,12 @@ pub(crate) fn inventory_listing_row(row: &Value) -> Value {
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(key, _)| !matches!(key.as_str(), "customExtraction" | "sitemapEvidence"))
+        .filter(|(key, _)| {
+            !matches!(
+                key.as_str(),
+                "analysisText" | "customExtraction" | "sitemapEvidence"
+            )
+        })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     let entries = entries

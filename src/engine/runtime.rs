@@ -1429,6 +1429,9 @@ fn analyze_contexts_with_rows(
                 .unavailable_extractions()
                 .map(|value| (&mut custom, value));
             let _inventory = budget.acquire("Explorer inventory", 4 * 1024 * 1024)?;
+            if config["crawler"]["record_text"] == true {
+                result["coverage"]["textAnalysis"] = json!(true);
+            }
             let mut inventory = crate::explorer::capture_from_source(
                 opts,
                 &pages,

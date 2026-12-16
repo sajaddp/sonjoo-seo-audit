@@ -31,7 +31,7 @@ pub(super) fn schemas(tools: &mut [Value]) {
         json!({"include":strings,"exclude":strings,"allow_query_params":strings,
         "drop_query_prefixes":strings,"delay_ms":range(0,60000),"per_host_delay_ms":range(0,60000),
         "per_host_concurrency":range(1,5),"max_retry_after_ms":range(0,600000),
-        "max_depth":props["maxDepth"],"user_agent":text,"network_profile":text,
+        "max_depth":props["maxDepth"],"record_text":flag,"user_agent":text,"network_profile":text,
         "rendering":rendering,"compare_crawler_responses":flag,
         "robots_simulation":object(json!({"origin":text,"text":text,"authorized":flag}))}),
     );

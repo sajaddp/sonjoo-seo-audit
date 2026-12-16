@@ -48,7 +48,7 @@ try {
   await page.goto(base);
   await main.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
   const start = await page.request.post(base + '/api/runs', {
-    data: { url: fixture(), crawl: true, maxPages: 12, categories: ['core'], save: true },
+    data: { url: fixture(), crawl: true, maxPages: 12, categories: ['core'], config: { crawler: { record_text: true } }, save: true },
   });
   assert.equal(start.status(), 202, await start.text());
   const { runId } = await start.json();
@@ -143,6 +143,11 @@ try {
   const links = await page.request.get(new URL(exportUrl, base).href);
   assert(links.ok());
   assert((await links.text()).includes(alpha));
+  await evidence.locator('#selection-view').selectOption('phrases');
+  await evidence.getByRole('region', { name: 'Phrase frequencies' }).waitFor();
+  await evidence.locator('#phrase-source').selectOption('title');
+  await evidence.locator('#phrase-length').selectOption('1');
+  await evidence.getByRole('region', { name: 'Phrase frequencies' }).waitFor();
   await evidence.locator('#selection-view').selectOption('findings');
   await evidence.getByText(/Exact page failures and warnings/).waitFor();
   await checkAccessibility('selection evidence');

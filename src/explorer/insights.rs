@@ -1,4 +1,5 @@
 //! Disk-backed projections of one selection. Membership always refers to source URLs.
+mod content;
 use super::{InventoryQuery, Source, choice, safe_cell, text};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
@@ -10,6 +11,8 @@ pub(crate) struct Filters<'a> {
     quality: Option<&'a str>,
     link_type: Option<&'a str>,
     search: String,
+    source: &'a str,
+    n: usize,
 }
 impl<'a> Filters<'a> {
     pub fn parse(view: &'a str, get: impl Fn(&str) -> Option<&'a str>) -> Result<Self> {
@@ -20,6 +23,15 @@ impl<'a> Filters<'a> {
         );
         Ok(Self {
             view,
+            source: choice(
+                "textSource",
+                get("textSource"),
+                &["body", "title", "headings", "anchors"],
+            )?
+            .unwrap_or("body"),
+            n: choice("n", get("n"), &["1", "2", "3", "4", "5"])?
+                .unwrap_or("2")
+                .parse()?,
             search: search.to_lowercase(),
             quality: choice(
                 "quality",
@@ -46,6 +58,9 @@ impl Insights {
         filters: &Filters<'_>,
         scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<bool>,
     ) -> Result<Self> {
+        if filters.view == "phrases" {
+            return content::phrases(source, selection, filters);
+        }
         let db = crate::resource::scratch()?;
         db.execute_batch("CREATE TABLE members(url TEXT PRIMARY KEY) WITHOUT ROWID;")?;
         let mut population = 0usize;
