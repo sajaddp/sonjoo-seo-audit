@@ -2125,6 +2125,31 @@ fn capture(
             }
         };
         c.check()?;
+        if let Some(set) = &fetcher.capture
+            && fetcher.can_capture(&validate_url(url)?)
+            && c.diagnostics["documentUrl"]
+                .as_str()
+                .and_then(|u| validate_url(u).ok())
+                .is_some_and(|u| fetcher.can_capture(&u))
+        {
+            let device = if mobile { "mobile" } else { "desktop" };
+            let meta = json!({"url":c.diagnostics["documentUrl"],"status":c.status});
+            set.record(
+                url,
+                &format!("{device}-dom"),
+                Some(html.as_bytes()),
+                meta.clone(),
+            );
+            let png = c
+                .page(
+                    "Page.captureScreenshot",
+                    json!({"format":"png","captureBeyondViewport":false,"fromSurface":true}),
+                )
+                .ok()
+                .and_then(|r| STANDARD.decode(r["data"].as_str()?).ok());
+            c.check()?;
+            set.record(url, &format!("{device}-png"), png.as_deref(), meta);
+        }
         c.diagnostics["captureState"] = json!("complete");
         Ok(BrowserResult {
             html,

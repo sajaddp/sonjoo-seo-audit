@@ -111,7 +111,7 @@ fn open_link_cache(config: &Value) -> Option<Arc<crate::external::LinkCache>> {
 fn browser_options(opts: &AuditOptions, config: &Value) -> crate::browser::BrowserOptions {
     crate::browser::BrowserOptions {
         timeout_ms: opts.timeout,
-        mobile: opts.mobile && !opts.crawl,
+        mobile: opts.mobile,
         simulate_interaction: opts.simulate_interaction && !opts.crawl,
         executable: None,
         user_agent: config["crawler"]["user_agent"]
@@ -187,7 +187,11 @@ type JournalDetails = (
 enum CollectionMode<'a> {
     Owned(Option<&'a crate::crawl_store::CrawlJournal>),
     Journal(&'a crate::crawl_store::CrawlJournal),
-    Spool(&'a mut PageSpool, Option<&'a CrawlJournal>),
+    Spool(
+        &'a mut PageSpool,
+        Option<&'a CrawlJournal>,
+        Option<Arc<crate::captures::Capture>>,
+    ),
     Single,
 }
 
@@ -238,7 +242,7 @@ fn collect_pages_impl(
             mode,
             CollectionMode::Journal(_)
                 | CollectionMode::Owned(Some(_))
-                | CollectionMode::Spool(_, Some(_))
+                | CollectionMode::Spool(_, Some(_), _)
         )
     {
         fetcher.pin_entry_redirects(url.as_str())?;
@@ -298,10 +302,21 @@ fn collect_pages_impl(
         let browser = opts.measure_cwv.then(|| {
             crate::browser::BrowserSession::new_until(&browser_options, cancel.clone(), deadline)
         });
+        let mobile_slots = std::sync::atomic::AtomicUsize::new(25);
         let render = |url: &str,
                       fetcher: &Fetcher,
                       memory: &mut crate::browser::CaptureMemory|
          -> Result<crate::browser::BrowserResult> {
+            let mut browser_options = browser_options.clone();
+            if browser_options.mobile
+                && mobile_slots
+                    .try_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                        left.checked_sub(1)
+                    })
+                    .is_err()
+            {
+                browser_options.mobile = false;
+            }
             match browser
                 .as_ref()
                 .expect("renderer only installed for rendered crawls")
@@ -342,7 +357,8 @@ fn collect_pages_impl(
                 )?;
                 (outcome, Some(pages))
             }
-            CollectionMode::Spool(spool, journal) => {
+            CollectionMode::Spool(spool, journal, captures) => {
+                fetcher.capture = captures;
                 if let Some(job) = journal {
                     let (file, started) = job.capture_file()?;
                     spool.attach_capture(file, started);
@@ -653,8 +669,21 @@ pub fn audit_for_store(
     } else {
         None
     };
-    let collected = collect_audit(opts, config, cancel.clone(), &mut progress, &mut journal)?;
+    let captures = config["_runtime"]["captureMiB"]
+        .as_u64()
+        .map(crate::captures::Capture::new)
+        .transpose()?
+        .map(Arc::new);
+    let collected = collect_audit(
+        opts,
+        config,
+        cancel.clone(),
+        &mut progress,
+        &mut journal,
+        captures.clone(),
+    )?;
     let mut report = analyze_contexts_with_rows(opts, config, collected, cancel, progress, true)?;
+    report.captures = captures;
     report.checkpoint = journal.map(|j| std::sync::Mutex::new(Some(j)));
     Ok(report)
 }
@@ -666,7 +695,7 @@ pub fn collect_spooled_audit(
     cancel: Arc<AtomicBool>,
     progress: impl FnMut(Value),
 ) -> Result<SpoolCollected> {
-    collect_spooled(opts, config, cancel, progress, &mut None)
+    collect_spooled(opts, config, cancel, progress, &mut None, None)
 }
 
 fn collect_spooled(
@@ -675,6 +704,7 @@ fn collect_spooled(
     cancel: Arc<AtomicBool>,
     progress: impl FnMut(Value),
     journal: &mut Option<CrawlJournal>,
+    captures: Option<Arc<crate::captures::Capture>>,
 ) -> Result<SpoolCollected> {
     anyhow::ensure!(opts.crawl, "A spooled collection requires crawl mode");
     let mut pages = PageSpool::new()?;
@@ -682,7 +712,7 @@ fn collect_spooled(
         opts,
         config,
         cancel,
-        CollectionMode::Spool(&mut pages, journal.as_ref()),
+        CollectionMode::Spool(&mut pages, journal.as_ref(), captures),
         progress,
     )?;
     if !opts.sitemap_only && opts.seed_urls.is_empty() {
@@ -720,9 +750,11 @@ fn collect_audit(
     cancel: Arc<AtomicBool>,
     progress: &mut impl FnMut(Value),
     journal: &mut Option<CrawlJournal>,
+    captures: Option<Arc<crate::captures::Capture>>,
 ) -> Result<AuditInput> {
     if opts.crawl {
-        return collect_spooled(opts, config, cancel, progress, journal).map(AuditInput::from);
+        return collect_spooled(opts, config, cancel, progress, journal, captures)
+            .map(AuditInput::from);
     }
     let (mut collected, _, _) = collect_pages_impl(
         opts,
@@ -1429,6 +1461,12 @@ fn analyze_contexts_with_rows(
                 .unavailable_extractions()
                 .map(|value| (&mut custom, value));
             let _inventory = budget.acquire("Explorer inventory", 4 * 1024 * 1024)?;
+            if opts.mobile && opts.measure_cwv {
+                result["coverage"]["mobilePageLimit"] = json!(25);
+            }
+            if config["_runtime"]["captureMiB"].is_number() {
+                result["coverage"]["privateCaptures"] = json!(true);
+            }
             if config["crawler"]["record_text"] == true {
                 result["coverage"]["textAnalysis"] = json!(true);
             }

@@ -372,6 +372,10 @@ def main():
                 )
                 checks.append('Browser page inventory: saved evidence, search and filters, sort and pagination, column preferences and resize, CSV, keyboard, mobile, and bounded 10,000-row navigation')
                 subprocess.run(
+                    ['node', 'tests/browser/captures.mjs'], cwd=ROOT, env=pw_env, check=True, timeout=180,
+                )
+                checks.append('Private HTML and viewport captures, mobile layout, local lab evidence and deletion')
+                subprocess.run(
                     ['node', 'tests/browser/url-detail.mjs'], cwd=ROOT,
                     env=dict(pw_env, URL_DETAIL_SCREENSHOTS=str(args.output.resolve())), check=True, timeout=180,
                 )

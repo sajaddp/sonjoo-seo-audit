@@ -206,8 +206,10 @@ pub(crate) fn apply_options(base: &AuditOptions, patch: &Value) -> Result<AuditO
         merged["measureCwv"] = json!(true);
     }
     let mut options = serde_json::from_value::<AuditOptions>(merged)?;
-    if !options.measure_cwv || options.crawl {
+    if !options.measure_cwv {
         options.mobile = false;
+    }
+    if !options.measure_cwv || options.crawl {
         options.simulate_interaction = false;
     }
     options.validate()?;

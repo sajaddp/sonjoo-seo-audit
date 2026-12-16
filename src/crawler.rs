@@ -2000,6 +2000,16 @@ fn crawl_internal(
                 let worker_budget = admission.clone();
                 let worker_cancel = worker_stop.0.clone();
                 let mut worker_fetcher = fetcher.clone().with_worker_stop(worker_cancel.clone());
+                if worker_fetcher.capture.is_some() {
+                    let policy = robots.clone();
+                    let scope = filter.clone();
+                    let origin = effective_start.origin();
+                    worker_fetcher.capture_policy = Some(Arc::new(move |u| {
+                        u.origin() == origin
+                            && scope.should_crawl(u.as_str())
+                            && policy.as_ref().is_none_or(|r| r.is_allowed(u.as_str()))
+                    }));
+                }
                 let extra_navigation = index.is_extra(&url)?;
                 let navigation =
                     (extra_navigation || discover_javascript || fetcher.simulated_robots.is_some())

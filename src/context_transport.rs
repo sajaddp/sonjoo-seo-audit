@@ -345,6 +345,8 @@ type NavigationPolicy = dyn Fn(&Url) -> bool + Send + Sync;
 
 #[derive(Clone)]
 pub struct Fetcher {
+    pub(crate) capture: Option<Arc<crate::captures::Capture>>,
+    pub(crate) capture_policy: Option<Arc<NavigationPolicy>>,
     pub timeout_ms: u64,
     pub(crate) crawl_deadline: Option<Instant>,
     options: TransportOptions,
@@ -503,6 +505,8 @@ impl Fetcher {
             entry_host: pin_key(target),
             entry_origin: target.clone(),
             crawl_navigation: None,
+            capture: None,
+            capture_policy: None,
         }
     }
     pub(crate) fn with_network_profile(mut self, name: Option<&str>, mcp: bool) -> Result<Self> {
@@ -720,6 +724,19 @@ impl Fetcher {
         Ok(page)
     }
 
+    pub(crate) fn can_capture(&self, url: &Url) -> bool {
+        self.capture.is_some()
+            && self.network.is_none()
+            && !self.cancelled()
+            && url.origin() == self.entry_origin.origin()
+            && url.query().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && self
+                .capture_policy
+                .as_ref()
+                .is_some_and(|allowed| allowed(url))
+    }
     pub(crate) fn fetch_crawl_page(
         &self,
         input: &str,
@@ -729,6 +746,21 @@ impl Fetcher {
         // The coordinator only needs HTML. Reuse valid UTF-8 rather than
         // retaining both representations until the page reaches the parser.
         let mut page = self.page_bytes(input, timeout_ms, deadline)?;
+        if let Some(set) = &self.capture
+            && self.can_capture(&page.url)
+            && self.can_capture(&canonical(input)?)
+            && page
+                .headers
+                .get("content-type")
+                .is_some_and(|v| v.to_ascii_lowercase().contains("html"))
+        {
+            set.record(
+                input,
+                "http-html",
+                Some(&page.bytes),
+                json!({"url":page.url.as_str(),"status":page.status}),
+            );
+        }
         page.html = String::from_utf8(std::mem::take(&mut page.bytes))
             .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
         Ok(page)

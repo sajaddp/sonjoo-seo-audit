@@ -231,6 +231,7 @@ impl Store {
         c.create_collation("audit_time", |a, b| stored_time(a).cmp(&stored_time(b)))?;
         crate::resource::configure_database(&c)?;
         c.execute_batch(AUDIT_SCHEMA)?;
+        c.execute_batch(crate::captures::SCHEMA)?;
         c.execute_batch(archive::SCHEMA)?;
         c.execute_batch(graph::SCHEMA)?;
         enable_indexed_score_roles(&mut c)?;
@@ -2115,6 +2116,9 @@ pub(crate) fn insert_spooled_record(
 ) -> Result<()> {
     let _lease = result.budget.acquire("persistence", 12 * 1024 * 1024)?;
     insert_saved_audit(c, id, AuditSource::Spooled(result), source, project, config)?;
+    if let Some(set) = &result.captures {
+        set.persist(c, id)?;
+    }
     // A public report ID alone cannot distinguish a collision from a crash
     // after publication. Commit a private receipt in the same transaction.
     if let Some(token) = result.checkpoint_token()? {

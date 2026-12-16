@@ -464,6 +464,8 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit or recorded issue as XLSX or PDF, or a full audit in an existing format"},
      {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded PDF for a saved audit"},
      {"method":"GET","path":"/api/audits/:id/crawl","purpose":"Filter crawl URLs, inspect links, export CSV, or compare against another saved crawl"},
+     {"method":"GET","path":"/api/audits/:id/captures","purpose":"Inspect or export private crawl captures"},
+     {"method":"DELETE","path":"/api/audits/:id/captures","purpose":"Delete private captures for this audit"},
      {"method":"GET","path":"/api/audits/:id/evidence","purpose":"Filter, compare or export local URL evidence for a saved crawl"},
      {"method":"POST","path":"/api/audits/:id/evidence","purpose":"Join local CSV or URL list evidence to a saved crawl"},
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
@@ -906,8 +908,10 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
     if !raw.contains_key("measureCwv") {
         opts.measure_cwv = crate::config::DEFAULT_AUDIT_RENDER;
     }
-    if !opts.measure_cwv || opts.crawl {
+    if !opts.measure_cwv {
         opts.mobile = false;
+    }
+    if !opts.measure_cwv || opts.crawl {
         opts.simulate_interaction = false;
     }
     opts.url = crate::context::validate_url(&opts.url)
@@ -1029,6 +1033,7 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
     }
     // A temporary dashboard choice belongs to the run configuration, never
     // to the site's saved crawl profile. Null explicitly clears a replay cap.
+    let capture = overrides.remove("captureMiB");
     let memory = match overrides.remove("memoryGiB") {
         None => None,
         Some(Value::Null) => Some(None),
@@ -1068,6 +1073,11 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
         overrides.remove(*key);
     }
     let input = |options: &serde_json::Map<String, Value>| json!({"url":object.get("url"), "options":options});
+    if let Some(value) = &capture
+        && !value.as_u64().is_some_and(|n| (1..=256).contains(&n))
+    {
+        return Err(Box::new(option_error("Capture budget must be 1–256 MiB.")));
+    }
     let requested = parse_run_args(&input(&overrides))?;
     let origin = profiles::origin(&requested.url).map_err(option_error)?;
     let single_origin = requested
@@ -1132,6 +1142,9 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
         Ok::<_, Box<Response>>((options, depth))
     };
     let apply_limits = |config: &mut Value, depth: Option<Value>| {
+        if let Some(value) = &capture {
+            config["_runtime"]["captureMiB"] = value.clone();
+        }
         match memory {
             Some(Some(bytes)) => config["crawler"]["memory_budget_bytes"] = json!(bytes),
             Some(None) => {
@@ -2153,6 +2166,53 @@ fn inventory_window(
     }
 }
 
+fn private_evidence(
+    store: &Store,
+    id: &str,
+    query: &[(String, String)],
+    delete: bool,
+) -> Result<Response> {
+    let db = store.connection()?;
+    if delete {
+        db.execute("DELETE FROM capture_sets WHERE audit=?", [id])?;
+        return Ok(good(json!({"deleted":true})));
+    }
+    if let Some(item) = field(query, "item") {
+        let (kind, body) = crate::captures::read(&db, id, item.parse()?)?;
+        let image = kind.ends_with("-png");
+        let mut response = Body::from(body).into_response();
+        let headers = response.headers_mut();
+        headers.insert(
+            header::CONTENT_TYPE,
+            if image {
+                "image/png"
+            } else {
+                "text/plain; charset=utf-8"
+            }
+            .parse()?,
+        );
+        headers.insert(header::CACHE_CONTROL, "no-store".parse()?);
+        headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse()?);
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox".parse()?,
+        );
+        if field(query, "download") == Some("1") {
+            let ext = if image { "png" } else { "txt" };
+            headers.insert(
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"capture.{ext}\"").parse()?,
+            );
+        }
+        return Ok(response);
+    }
+    Ok(good(crate::captures::list(
+        &db,
+        id,
+        field(query, "url").unwrap_or(""),
+    )?))
+}
+
 fn crawl_inventory(
     report: &RetainedReport,
     store: &Store,
@@ -2700,6 +2760,25 @@ async fn dispatch_validation(
 
 fn start_manual_run(app: App, job: DashboardRun) -> Result<Value, Box<Response>> {
     let opts = &job.options;
+    if job.config["_runtime"]["captureMiB"].is_number() {
+        let crawler = &job.config["crawler"];
+        let origin = profiles::origin(&opts.url).map_err(option_error)?;
+        if !opts.save
+            || !opts.crawl
+            || opts.staging
+            || crawler["respect_robots"] == false
+            || !crawler["network_profile"].is_null()
+            || !crawler["robots_simulation"].is_null()
+            || opts
+                .seed_urls
+                .iter()
+                .any(|url| !profiles::origin(url).is_ok_and(|value| value == origin))
+        {
+            return Err(Box::new(option_error(
+                "Capture requires a saved, single-origin crawl with live robots policy and no staging or network profile.",
+            )));
+        }
+    }
     if !opts.categories.is_empty() {
         let valid = engine::categories();
         let ids = valid
@@ -3586,6 +3665,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     Some("Audit ids look like 2026-09-03-a1b2c3. GET /api/audits lists them."),
                     None,
                 );
+            }
+            if seg.len() == 4 && seg[3] == "captures" && matches!(method.as_str(), "GET" | "DELETE")
+            {
+                return private_evidence(&app.store, id, &query, method == "DELETE")
+                    .unwrap_or_else(option_error);
             }
             if seg.len() == 4 && seg[3] == "evidence" {
                 return evidence_request(app.store.clone(), id.into(), query, req).await;

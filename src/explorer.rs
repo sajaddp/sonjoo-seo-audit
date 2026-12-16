@@ -674,6 +674,11 @@ pub(crate) fn capture_from_source(
         result["coverage"]["unclassifiedMembers"] = membership["unknown"].clone();
         result["sitemapAudit"] = membership;
     }
+    for key in ["mobilePageLimit", "privateCaptures", "textAnalysis"] {
+        if let Some(value) = coverage.get(key) {
+            result["coverage"][key] = value.clone();
+        }
+    }
     if let Some(discovery) = coverage.get("discovery") {
         result["coverage"]["discovery"] = discovery.clone();
     }
@@ -824,6 +829,9 @@ fn page_observations(
             .take(32)
             .collect::<Vec<_>>();
         fields.insert("robotsDirectives".into(), json!(tokens));
+    }
+    if let Some(layout) = page.trusted_mobile_layout() {
+        fields.insert("mobileLayout".into(),json!({"viewportWidth":layout["viewportWidth"],"documentWidth":layout["documentWidth"]}));
     }
     let rendered = page.rendered_html.is_some() || page.crawl_rendered_links.is_some();
     if rendered || discover_javascript {
