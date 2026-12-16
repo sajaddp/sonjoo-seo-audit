@@ -15,7 +15,7 @@ The Sonjoo local HTTP API lets a shell script or another process on the same com
 
 Start with `{"url":"https://example.com/","save":false}` and substitute an authorized target. Set `crawl`, `maxPages`, `maxDepth`, or `categories` to define the scope. The HTTP API uses default project settings plus request options. A website crawl accepts a positive integer page budget (default 50), subject to the optional link-following `maxDepth` limit of 0–10,000. See the [request options](../../api/reference/#start-request-options) for concurrency, request timeouts, duration, and other limits. Start requests accept at most 2 MiB.
 
-Linked crawls include eligible sitemap URLs and request Chromium rendering by default. Set `discoverSitemaps: false` to skip sitemap-driven expansion or `measureCwv: false` for HTTP-only collection. Use `question` for local entry-page passage matching. The specialized profiles `mobile` and `simulateInteraction` apply to rendered single-page audits. `save` defaults to `true`. Set it to `false` for a retained result without creating a history entry. See the [API options reference](../../api/reference/#start-request-options) for all fields.
+Linked crawls include eligible sitemap URLs and request Chromium rendering by default. Set `discoverSitemaps: false` to skip sitemap-driven expansion or `measureCwv: false` for HTTP-only collection. Use `question` for local entry-page passage matching. Set `mobile` for up to 25 mobile renders per crawl. Interaction simulation requires a single page. `save` defaults to `true`. Set it to `false` for a retained result without creating a history entry. See the [API options reference](../../api/reference/#start-request-options) for all fields.
 
 | Runtime operation | Route and result |
 | --- | --- |

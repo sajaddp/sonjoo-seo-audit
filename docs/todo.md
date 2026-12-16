@@ -14,7 +14,7 @@ Log File Analyser is a separate module within Sonjoo.
 
 | Workstream | Open work items |
 | --- | ---: |
-| Website Audit | 23 |
+| Website Audit | 17 |
 | Log File Analyser | 8 |
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
@@ -29,17 +29,9 @@ In progress, In review, and Done.
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 8 | `feat/architecture-visualization` | Extend crawl trees and directory views, and add bounded link network views. | P2 | [#68](https://github.com/sajaddp/sonjoo-seo-audit/issues/68) |
-| 9 | `feat/ngram-analysis` | Measure phrase frequency in page content, titles, headings, and anchor text. | P2 | [#55](https://github.com/sajaddp/sonjoo-seo-audit/issues/55) |
-| 10 | `feat/semantic-content-analysis` | Add optional local embeddings, semantic similarity, topic clustering, and evidence of content relevance. | P2 | [#58](https://github.com/sajaddp/sonjoo-seo-audit/issues/58) |
-| 11 | `feat/browser-evidence-capture` | Capture original HTML, rendered DOM, and screenshots. Extend mobile usability checks to selected pages or bounded crawls. | P2 | [#63](https://github.com/sajaddp/sonjoo-seo-audit/issues/63), [#65](https://github.com/sajaddp/sonjoo-seo-audit/issues/65) |
-| 12 | `feat/warc-capture` | Stream observed HTTP responses and page resources into an optional WARC archive. | P2 | [#57](https://github.com/sajaddp/sonjoo-seo-audit/issues/57) |
 | 13 | `feat/regression-monitoring` | Compare saved audits and authorized staging and production inventories, then surface local regression alerts. | P2 | [#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53) |
 | 14 | `perf/pdf-rendering` | Measure Sonjoo's memory use when preparing, receiving and writing PDF exports. Optimize where justified by evidence. | P2 | [#69](https://github.com/sajaddp/sonjoo-seo-audit/issues/69) |
 | 15 | `docs/reproducible-evidence` | Publish sanitized benchmark evidence and the instructions and artifacts needed to reproduce the measurements. | P2 | [#70](https://github.com/sajaddp/sonjoo-seo-audit/issues/70) |
-
-Review the JavaScript execution boundaries independently. Treat browser evidence capture
-and WARC as separate changes with their own storage and validation needs.
 
 Keep website audits accurate, local-first, lightweight, secure, and easy to
 maintain. Prefer evidence-backed recommendations, clear verification steps, and
@@ -116,15 +108,14 @@ Start optional P4 work when there is a concrete user need.
 | Finish first | Enables |
 | --- | --- |
 | Log ingestion ([#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86)) | Correlate saved inventories and log events ([#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92)). |
-| Browser evidence provenance ([#63](https://github.com/sajaddp/sonjoo-seo-audit/issues/63)) | Reuse the provenance model when implementing WARC capture ([#57](https://github.com/sajaddp/sonjoo-seo-audit/issues/57)). |
 | Saved-audit comparisons and local alerts ([#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53)) | Add webhook and email delivery ([#78](https://github.com/sajaddp/sonjoo-seo-audit/issues/78), [#85](https://github.com/sajaddp/sonjoo-seo-audit/issues/85)). |
 
 ### Plan summary
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 33 |
-| Proposed branches | 25 |
+| Open development issues | 27 |
+| Proposed branches | 20 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification

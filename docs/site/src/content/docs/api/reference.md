@@ -32,6 +32,8 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
 | `GET` | `/api/audits/:id/export` | Download a saved report or an individual issue. |
 | `POST` | `/api/audits/:id/export` | Download a branded PDF for a saved report. |
+| `GET` | `/api/audits/:id/captures` | List private artifacts for an exact `url`, read an `item`, download it with `download=1` or stream the archive with `export=warc`. |
+| `DELETE` | `/api/audits/:id/captures` | Delete all private captures for this audit. |
 | `POST` | `/api/audits/:id/evidence` | Attach a local CSV or URL list to a saved inventory. |
 | `GET` | `/api/audits/:id/evidence` | [Filter, compare and export URL observations](#local-url-evidence). |
 | `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. |
@@ -123,7 +125,8 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | `categories` | Array of category IDs. Omitting it or supplying an empty array selects all categories. |
 | `question` | Optional question of 1–500 characters for matching a passage on the entry page. |
 | `measureCwv` | Enable supported browser rendering and lab measurements. A website crawl also follows eligible links found through rendering. Defaults to `true`. Explicit `false` disables browser capture. |
-| `mobile`, `simulateInteraction` | Mobile emulation and simulated interaction for rendered single-page audits. Each defaults to `false`. Crawl mode clears both flags. |
+| `mobile`, `simulateInteraction` | Mobile emulation covers up to 25 pages per rendered crawl. Interaction simulation is single-page only. Both default to `false`. |
+| `captureMiB`, `warc` | Set a per-run budget of 1–256 MiB for [private captures](../../features/dashboard-reports/#keep-private-captures). Optionally add `warc: true`. Both are off by default. |
 | `save` | Save the report in history. Defaults to `true`. |
 | `staging` | Mark the run as a staging audit. Defaults to `false`. |
 | `refresh` | Request refresh where supported. Defaults to `false`. |
