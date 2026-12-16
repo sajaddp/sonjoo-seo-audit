@@ -41,17 +41,17 @@ impl Store {
         let mut connection = self.connection()?;
         let db = connection.transaction()?;
         db.execute_batch("CREATE TEMP TABLE domain_order(
-            stamp TEXT COLLATE audit_time NOT NULL, latest INTEGER NOT NULL, domain TEXT NOT NULL, total INTEGER NOT NULL,
+            stamp TEXT NOT NULL, latest INTEGER NOT NULL, domain TEXT NOT NULL, total INTEGER NOT NULL,
             PRIMARY KEY(stamp, latest)) WITHOUT ROWID")?;
         let mut memory = Record::default();
         {
             let mut keys = db.prepare(
-                "SELECT d.domain, d.total, a.started_at, a.id FROM (
+                "SELECT d.domain, d.total, a.started_utc, a.id FROM (
                    SELECT domain, count(*) AS total FROM audits INDEXED BY idx_completed_domains
                    WHERE status='completed' AND source IS NOT 'validation' GROUP BY domain
                  ) d JOIN audits a ON a.id=(
                    SELECT id FROM audits WHERE domain=d.domain AND status='completed'
-                   AND source IS NOT 'validation' ORDER BY started_at COLLATE audit_time DESC,id DESC LIMIT 1
+                   AND source IS NOT 'validation' ORDER BY started_utc DESC,id DESC LIMIT 1
                  )",
             )?;
             let mut insert = db.prepare("INSERT INTO domain_order VALUES(?1,?2,?3,?4)")?;
@@ -74,7 +74,7 @@ impl Store {
         let mut recent = db.prepare(&format!(
             "{AUDIT_HISTORY_SELECT}, CASE WHEN id=?2 THEN {AUDIT_HISTORY_BOUNDS} END
              FROM audits WHERE domain=?1 AND status='completed' AND source IS NOT 'validation'
-             ORDER BY started_at COLLATE audit_time DESC,id DESC LIMIT 10"
+             ORDER BY started_utc DESC,id DESC LIMIT 10"
         ))?;
         let mut baseline = db.prepare(&format!(
             "{AUDIT_HISTORY_SELECT}, NULL FROM audits WHERE id=?1 AND domain=?2

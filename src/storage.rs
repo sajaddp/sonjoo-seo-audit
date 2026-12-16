@@ -130,6 +130,49 @@ fn enable_indexed_score_roles(connection: &mut Connection) -> rusqlite::Result<(
     Ok(())
 }
 
+fn index_audit_history(connection: &mut Connection) -> rusqlite::Result<()> {
+    let indexed = |db: &Connection| {
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_xinfo('audits') WHERE name='started_utc')",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+    };
+    if indexed(connection)? {
+        return Ok(());
+    }
+    let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if !indexed(&tx)? {
+        // Keep the original timestamp. Only the indexes store the fixed-width UTC key.
+        // Shift whole seconds by the inverse offset and pad fractions separately:
+        // SQLite date functions would round sub-millisecond timestamps.
+        tx.execute_batch(
+            "ALTER TABLE audits ADD COLUMN started_utc TEXT GENERATED ALWAYS AS (
+                coalesce(CASE WHEN
+                    (started_at GLOB '????-??-?? ??:??:??' OR substr(started_at,-1) IN ('Z','z')
+                        OR started_at GLOB '*[+-]??:??')
+                    AND date(substr(started_at,1,10),'+0 days')=substr(started_at,1,10)
+                    AND substr(started_at,12,2)<'24'
+                THEN strftime('%Y-%m-%dT%H:%M:%S', replace(substr(started_at,1,19),'t','T'),
+                    CASE substr(started_at,-6,1)
+                        WHEN '+' THEN '-' || substr(started_at,-5)
+                        WHEN '-' THEN '+' || substr(started_at,-5)
+                        ELSE '+00:00' END)
+                || '.' || substr((CASE WHEN substr(started_at,20,1)='.'
+                    THEN substr(started_at,21,length(started_at)-20-
+                        CASE WHEN substr(started_at,-1) IN ('Z','z') THEN 1 ELSE 6 END)
+                    ELSE '' END) || '000000000',1,9) || 'Z' END, '')
+            ) VIRTUAL;
+            DROP INDEX IF EXISTS idx_audits_started;
+            DROP INDEX IF EXISTS idx_completed_domains;
+            CREATE INDEX idx_audits_started ON audits(started_utc DESC,id DESC);
+            CREATE INDEX idx_completed_domains ON audits(domain,started_utc DESC,id DESC)
+                WHERE status='completed' AND source IS NOT 'validation';",
+        )?;
+    }
+    tx.commit()
+}
+
 #[derive(Clone)]
 pub struct Store {
     pub path: PathBuf,
@@ -185,14 +228,13 @@ impl Store {
     pub(crate) fn connection(&self) -> Result<Connection> {
         let mut c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_millis(500))?;
-        // History includes SQLite UTC text and timestamps with explicit offsets.
-        // Pagination and baseline selection must use the same instant ordering.
         c.create_collation("audit_time", |a, b| stored_time(a).cmp(&stored_time(b)))?;
         crate::resource::configure_database(&c)?;
         c.execute_batch(AUDIT_SCHEMA)?;
         c.execute_batch(archive::SCHEMA)?;
         c.execute_batch(graph::SCHEMA)?;
         enable_indexed_score_roles(&mut c)?;
+        index_audit_history(&mut c)?;
         c.execute_batch(crate::profiles::SCHEMA)?;
         crate::schedule::initialize(&mut c)?;
         Ok(c)
@@ -907,16 +949,16 @@ impl Store {
             .map(|value| {
                 engine::parse_timestamp(value)
                     .or_else(|| engine::parse_timestamp(&format!("{value}T00:00:00Z")))
-                    .map(|t| t.to_string())
+                    .map(|t| format!("{t:.9}"))
                     .ok_or_else(|| anyhow!("Invalid date: {value}"))
             })
             .transpose()?;
         let mut q = c.prepare(&format!(
             "{AUDIT_HISTORY_SELECT}, {AUDIT_HISTORY_BOUNDS} FROM audits
              WHERE (?1 IS NULL OR domain=?1) AND (?2 IS NULL OR project_name=?2)
-             AND (?3 IS NULL OR started_at COLLATE audit_time>=?3) AND (?4 IS NULL OR status=?4)
+             AND started_utc>=coalesce(?3,'') AND (?4 IS NULL OR status=?4)
              AND (?7 OR source IS NOT 'validation')
-             ORDER BY started_at COLLATE audit_time DESC,id DESC LIMIT ?5 OFFSET ?6"
+             ORDER BY started_utc DESC,id DESC LIMIT ?5 OFFSET ?6"
         ))?;
         let rows = q.query_map(
             params![
@@ -1206,8 +1248,8 @@ impl Store {
                 let previous = snapshot.query_row(
                     "SELECT a.audit_id FROM audits a JOIN audits b ON b.audit_id=?1
                      WHERE a.domain=b.domain AND a.status='completed' AND a.source IS NOT 'validation'
-                       AND (a.started_at COLLATE audit_time,a.id)<(b.started_at,b.id)
-                     ORDER BY a.started_at COLLATE audit_time DESC,a.id DESC LIMIT 1",
+                       AND (a.started_utc,a.id)<(b.started_utc,b.id)
+                     ORDER BY a.started_utc DESC,a.id DESC LIMIT 1",
                     [current], |row| row.get::<_, String>(0),
                 ).optional()?;
                 previous.as_deref().map(|id| audit_history_row_optional(&snapshot, id, true))
@@ -2011,9 +2053,6 @@ CREATE TABLE IF NOT EXISTS audit_comparisons (
       compared_at TEXT DEFAULT (datetime('now'))
     );
 CREATE INDEX IF NOT EXISTS idx_audits_domain ON audits(domain);
-CREATE INDEX IF NOT EXISTS idx_completed_domains ON audits(domain, started_at DESC, id DESC)
-    WHERE status='completed' AND source IS NOT 'validation';
-CREATE INDEX IF NOT EXISTS idx_audits_started ON audits(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_audits_score ON audits(overall_score);
 CREATE INDEX IF NOT EXISTS idx_audits_status ON audits(status);
 CREATE INDEX IF NOT EXISTS idx_categories_audit ON audit_categories(audit_id);
@@ -2330,7 +2369,7 @@ fn insert_audit_rows(
         .sum::<usize>();
     let timestamp = result["timestamp"]
         .as_str()
-        .map(iso)
+        .map(str::to_owned)
         .unwrap_or_else(engine::now);
     // The history list can advertise a crawl without opening the full raw report.
     let mut history = Map::new();
@@ -2466,8 +2505,8 @@ fn insert_audit_rows(
             (a.extras_json ->> '$.scoringMethod') IS 'weighted'
          FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed'
            AND a.source IS NOT 'validation'
-           AND (a.started_at COLLATE audit_time,a.id)<(b.started_at,b.id)
-         ORDER BY a.started_at COLLATE audit_time DESC,a.id DESC LIMIT 1",
+           AND (a.started_utc,a.id)<(b.started_utc,b.id)
+         ORDER BY a.started_utc DESC,a.id DESC LIMIT 1",
             params![domain, row],
             |r| {
                 Ok((
@@ -2957,6 +2996,53 @@ mod tests {
     }
 
     #[test]
+    fn history_migration_preserves_timestamps_and_orders_equal_instants_by_id() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("audits.db");
+        let db = Connection::open(&path)?;
+        db.execute_batch(AUDIT_SCHEMA)?;
+        db.execute_batch(
+            "CREATE INDEX idx_audits_started ON audits(started_at DESC);
+             CREATE INDEX idx_completed_domains ON audits(domain,started_at DESC,id DESC)
+                WHERE status='completed' AND source IS NOT 'validation';",
+        )?;
+        let stamps = [
+            "2024-03-01T00:15:00.123456789+01:00",
+            "2024-02-29t23:15:00.1234567891z",
+            "2024-02-29T18:15:00.123456788-05:00",
+            "2024-02-29 23:15:00",
+            "2025-02-29T23:15:00Z",
+            "2025-03-01T00:00:00",
+        ];
+        for stamp in stamps {
+            db.execute(
+                "INSERT INTO audits(audit_id,domain,start_url,overall_score,started_at)
+                 VALUES(?1,'example.test','https://example.test/',100,?1)",
+                [stamp],
+            )?;
+        }
+        let store = Store::at(path)?;
+        for stamp in stamps {
+            let key: String = db.query_row(
+                "SELECT started_utc FROM audits WHERE audit_id=?1 AND started_at=?1",
+                [stamp],
+                |r| r.get(0),
+            )?;
+            assert_eq!(
+                key,
+                stored_time(stamp)
+                    .map(|t| format!("{t:.9}"))
+                    .unwrap_or_default()
+            );
+        }
+        let rows = store.list_filtered(None, None, Some(stamps[0]), 10, 0)?;
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["auditId"], stamps[1]);
+        assert_eq!(rows[1]["auditId"], stamps[0]);
+        Ok(())
+    }
+
+    #[test]
     fn history_compares_instants_before_limiting_the_result() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::at(dir.path().join("audits.db")).unwrap();
@@ -3009,6 +3095,15 @@ mod tests {
         assert_eq!(domain["latest"]["auditId"], newer);
         assert_eq!(domain["scoreDelta"], 0);
         assert_eq!(store.compare(&newer, None)?["previous"]["auditId"], older);
+        report["timestamp"] = json!("2026-03-21T00:00:00.000000002Z");
+        let latest = store.save(&report, "cli")?;
+        report["timestamp"] = json!("2026-03-21T00:00:00.000000001Z");
+        let previous = store.save(&report, "cli")?;
+        assert_eq!(store.domains()?[0]["latest"]["auditId"], latest);
+        assert_eq!(
+            store.compare(&latest, None)?["previous"]["auditId"],
+            previous
+        );
         Ok(())
     }
 
