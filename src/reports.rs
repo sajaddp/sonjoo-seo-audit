@@ -3,7 +3,7 @@
 use anyhow::{Result, bail};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::LazyLock;
 pub mod agent;
 mod deferred;
 mod groups;
@@ -376,16 +376,8 @@ fn category_score_label(result: &Value, category: &Value) -> String {
     }
 }
 
-fn registry() -> &'static [Value] {
-    static REGISTRY: OnceLock<Vec<Value>> = OnceLock::new();
-    REGISTRY.get_or_init(crate::engine::registry)
-}
-fn rule_metadata(id: &str, field: &str) -> &'static str {
-    registry()
-        .iter()
-        .find(|r| s(r, "id") == id)
-        .map(|r| s(r, field))
-        .unwrap_or("")
+fn rule_name(id: &str) -> &'static str {
+    crate::engine::rule_definition(id).map_or("", |rule| rule.name.as_str())
 }
 pub(crate) fn finding_priority(row: &Value, impacts: &Value) -> f64 {
     if row["scoringRole"]
@@ -691,11 +683,11 @@ impl Finding {
 }
 fn normalize_message(message: &str) -> String {
     // Reference normalizes quantities but preserves H1, H2, IPv4 and word-adjacent digits.
-    static RE: OnceLock<regex::Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| regex::Regex::new(r"[0-9]+(?:\.[0-9]+)?").unwrap());
+    static RE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"[0-9]+(?:\.[0-9]+)?").unwrap());
     let mut out = String::new();
     let mut end = 0;
-    for m in re.find_iter(message) {
+    for m in RE.find_iter(message) {
         let preceding = message[..m.start()].chars().next_back();
         if preceding.is_some_and(|c| c.is_ascii_alphanumeric()) {
             continue;
@@ -1637,7 +1629,7 @@ fn write_console(
             lines.push(format!("{} ({})", category_name(&c.id), counts.join(", ")));
             terminal.groups.visit(Some(&c.key), None, false, |i| {
                 let id = s(&i.rule, "ruleId");
-                let name = rule_metadata(id, "name");
+                let name = rule_name(id);
                 let label = match i.status.as_str() {
                     "fail" => "error",
                     "warn" => "warning",
@@ -2112,7 +2104,7 @@ mod tests {
             );
         }
         let console = render(&audit, "console").unwrap();
-        let rule_name = rule_metadata("core-title-present", "name");
+        let rule_name = rule_name("core-title-present");
         assert!(console.contains(&format!("{rule_name} (error)")));
         assert!(console.contains(&format!("{rule_name} (warning)")));
         assert!(!console.contains('\u{1b}'));
@@ -2624,15 +2616,11 @@ pub(crate) fn visit_rule_pages(
             })?;
         }
         RuleSource::Spool(report) => {
-            if let Some(index) = crate::engine::rule_definitions()
-                .iter()
-                .find(|rule| rule.id == filter.rule)
-                .and_then(|rule| {
-                    array(&report.header, "categoryResults")
-                        .iter()
-                        .position(|category| category["categoryId"] == rule.category)
-                })
-            {
+            if let Some(index) = crate::engine::rule_definition(filter.rule).and_then(|rule| {
+                array(&report.header, "categoryResults")
+                    .iter()
+                    .position(|category| category["categoryId"] == rule.category)
+            }) {
                 let mut rows = report.rows(index)?;
                 let lists = report
                     .peers

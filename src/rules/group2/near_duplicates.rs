@@ -2,7 +2,7 @@
 use regex::Regex;
 use scraper::Html;
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, sync::OnceLock};
+use std::{collections::BTreeMap, sync::LazyLock};
 
 mod compact;
 pub(crate) use compact::RuleAnalysis;
@@ -33,9 +33,6 @@ pub enum Analysis {
         candidate_pairs: usize,
     },
 }
-fn fnv1a(text: &str) -> u32 {
-    fnv1a_from(0x811c9dc5, text)
-}
 fn fnv1a_from(seed: u32, text: &str) -> u32 {
     text.encode_utf16()
         .fold(seed, |h, c| (h ^ u32::from(c)).wrapping_mul(0x01000193))
@@ -47,30 +44,30 @@ fn mix(value: u32, seed: u32) -> u32 {
     h ^ (h >> 16)
 }
 pub fn shingle_text(text: &str) -> Vec<u32> {
-    static WORDS: OnceLock<Regex> = OnceLock::new();
+    static WORDS: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"[\p{L}\p{N}][\p{L}\p{N}\p{M}\u{200c}\u{200d}]*").unwrap());
     if crate::context::needs_word_dictionary(text) {
         return Vec::new();
     }
     let lower = crate::context::fold_text(text);
     let words = WORDS
-        .get_or_init(|| Regex::new(r"[\p{L}\p{N}][\p{L}\p{N}\p{M}\u{200c}\u{200d}]*").unwrap())
         .find_iter(&lower)
         .take(500)
         .map(|m| m.as_str())
         .collect::<Vec<_>>();
     let mut out = words
-        .windows(3)
-        .map(|w| fnv1a(&w.join(" ")))
+        .array_windows()
+        .map(|&[a, b, c]| [a, " ", b, " ", c].into_iter().fold(0x811c9dc5, fnv1a_from))
         .collect::<Vec<_>>();
     out.sort_unstable();
     out.dedup();
     out
 }
 pub fn minhash_signature(shingles: &[u32]) -> [u32; 128] {
-    static SEEDS: OnceLock<[u32; 128]> = OnceLock::new();
     // Preserve the established signature seeds so similarity results stay stable.
-    let seeds =
-        SEEDS.get_or_init(|| std::array::from_fn(|i| fnv1a_from(0x862ce8b7, &i.to_string())));
+    static SEEDS: LazyLock<[u32; 128]> =
+        LazyLock::new(|| std::array::from_fn(|i| fnv1a_from(0x862ce8b7, &i.to_string())));
+    let seeds = LazyLock::force(&SEEDS);
     let mut out = [u32::MAX; 128];
     for &v in shingles {
         for i in 0..128 {

@@ -248,11 +248,10 @@ fn validate_patch(patch: &Value) -> Result<()> {
             format!("The configuration section {section} must be a JSON object.")
         })?;
         if section == "rule_options" {
-            if let Some(key) = value.keys().find(|key| {
-                !engine::rule_definitions()
-                    .iter()
-                    .any(|rule| rule.id == *key)
-            }) {
+            if let Some(key) = value
+                .keys()
+                .find(|key| engine::rule_definition(key).is_none())
+            {
                 bail!("Choose a known rule for rule_options.{key}.");
             }
             continue;

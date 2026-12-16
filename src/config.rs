@@ -1,5 +1,9 @@
 //! Audit settings, validation and configuration loading.
-use crate::{context::Context, engine::rule_definitions, rules::compiled_regex};
+use crate::{
+    context::Context,
+    engine::{rule_definition, rule_definitions},
+    rules::compiled_regex,
+};
 use anyhow::{Result, bail};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -571,13 +575,17 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
             config.get("rules").cloned(),
         ));
     }
-    let registry = rule_definitions();
-    let ids: Vec<_> = registry.iter().map(|rule| rule.id.to_owned()).collect();
+    let ids = std::cell::LazyCell::new(|| {
+        rule_definitions()
+            .iter()
+            .map(|rule| rule.id.to_owned())
+            .collect::<Vec<_>>()
+    });
     if let Some(value) = get_value(config, "rules.override") {
         if let Some(overrides) = value.as_object() {
             for (id, entry) in overrides {
                 let path = format!("rules.override.\"{id}\"");
-                if !ids.contains(id) {
+                if rule_definition(id).is_none() {
                     errors.push(issue(
                         path,
                         format!(
@@ -658,7 +666,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
     if let Some(options) = config["rule_options"].as_object() {
         for (id, entry) in options {
             let path = format!("rule_options.\"{id}\"");
-            let Some(rule) = registry.iter().find(|rule| rule.id == id) else {
+            let Some(rule) = rule_definition(id) else {
                 let message = if id == "meta-tags/description-length" {
                     format!(
                         "\"{id}\" is now \"core-description-length\"; this entry is ignored until it uses the new id."
@@ -833,7 +841,7 @@ pub fn check_run_config(config: &Value, categories: &[String]) -> ValidationResu
     let enable = strings(&config["rules"]["enable"]);
     let disable = strings(&config["rules"]["disable"]);
     for id in gated_rule_ids(&config["rules"]["override"]) {
-        let Some(rule) = rule_definitions().iter().find(|rule| rule.id == id) else {
+        let Some(rule) = rule_definition(&id) else {
             continue;
         };
         if !is_rule_enabled(&id, &enable, &disable) {
@@ -887,7 +895,7 @@ pub fn read_rule_options(context: &Context, id: &str) -> Value {
     effective_rule_options(&context.rule_options, id)
 }
 pub fn effective_rule_options(options: &Value, id: &str) -> Value {
-    let Some(rule) = rule_definitions().iter().find(|rule| rule.id == id) else {
+    let Some(rule) = rule_definition(id) else {
         return json!({});
     };
     let mut result = json!({});

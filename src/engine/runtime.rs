@@ -406,7 +406,7 @@ fn collect_pages_impl(
             )
         );
     }
-    page.url = url.clone();
+    page.url = url;
     lease.grow("entry HTML", page.parser_cost()?)?;
     let mut context = Context::from_page(page, fetcher);
     context.capture_lease = Some(lease);

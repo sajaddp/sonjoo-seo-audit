@@ -1,5 +1,5 @@
 //! Stream large saved JSON reports without keeping their per-page results in memory.
-use super::{registry, summary};
+use super::summary;
 use anyhow::Result;
 use serde::de::{DeserializeSeed, Error, MapAccess, SeqAccess, Visitor};
 use serde::{Deserializer, Serialize};
@@ -88,7 +88,7 @@ fn write_report(
         counts: Vec::new(),
         rules: HashSet::new(),
         summary: summary::ReportSummary::default(),
-        coverage: summary::RuleCoverage::new(registry().len(), None),
+        coverage: summary::RuleCoverage::new(crate::engine::rule_count(), None),
     };
     let mut parser = serde_json::Deserializer::from_reader(crate::resource::json::input(reader));
     let parsed = Seed {

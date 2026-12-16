@@ -1,7 +1,7 @@
 //! Compare original and re-audited observations without replacing either report.
 use super::plan::{Plan, Scope, measured, requires_site};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 const MAX_ITEMS: usize = 100;
 const NO_ORIGINAL: &str = "The original audit has no exact observation for this URL and rule.";
@@ -290,12 +290,12 @@ struct Change<'a> {
 }
 
 impl Change<'_> {
-    fn value(&self, rule_names: &HashMap<&str, &str>) -> Value {
+    fn value(&self) -> Value {
         let name = self
             .after
             .and_then(|row| row["ruleName"].as_str())
             .or_else(|| self.before.and_then(|row| row["ruleName"].as_str()))
-            .or_else(|| rule_names.get(self.rule).copied())
+            .or_else(|| crate::engine::rule_definition(self.rule).map(|rule| rule.name.as_str()))
             .unwrap_or(self.rule);
         json!({"ruleId":self.rule,"ruleName":name,"url":self.url,"status":self.outcome.status(),
             "before":self.before.map(observation),"after":self.after.map(observation),"reason":self.reason})
@@ -420,11 +420,6 @@ pub(super) fn indexed(
     };
     let mut changes = BTreeMap::new();
     let mut counts = [0usize; 6];
-    let names = crate::engine::registry();
-    let names = names
-        .iter()
-        .filter_map(|rule| Some((rule["id"].as_str()?, rule["name"].as_str()?)))
-        .collect();
     let mut left = budget.acquire("validation original", 0)?;
     let mut right = budget.acquire("validation current", 0)?;
     // The UNION deduplicates on disk. A matching NULL observation means
@@ -549,7 +544,7 @@ pub(super) fn indexed(
                     outcome,
                     reason,
                 }
-                .value(&names),
+                .value(),
             );
             if changes.len() > MAX_ITEMS {
                 changes.pop_last();

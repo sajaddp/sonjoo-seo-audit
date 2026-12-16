@@ -39,8 +39,8 @@ pub(crate) struct RuleDefinition {
     weight: u64,
     #[serde(skip)]
     scoring: Option<scoring_policy::Policy>,
-    name: String,
-    description: String,
+    pub(crate) name: String,
+    pub(crate) description: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     requires_render: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -50,6 +50,16 @@ pub(crate) struct RuleDefinition {
 }
 
 impl RuleDefinition {
+    pub(crate) fn registry_entry(&self) -> Value {
+        let mut row = json!(self);
+        if self.contributes_to_score() && self.advisory {
+            row.as_object_mut()
+                .expect("rule definition")
+                .remove("advisory");
+        }
+        row
+    }
+
     pub(crate) fn contributes_to_score(&self) -> bool {
         self.scoring.is_some_and(|policy| policy.weight > 0)
     }
@@ -117,22 +127,25 @@ pub(crate) fn rule_definitions() -> &'static [RuleDefinition] {
     &DEFINITIONS
 }
 
-pub fn registry() -> Vec<Value> {
-    static REGISTRY_JSON: LazyLock<Vec<Value>> = LazyLock::new(|| {
+pub(crate) fn rule_definition(id: &str) -> Option<&'static RuleDefinition> {
+    static BY_ID: LazyLock<HashMap<&str, &RuleDefinition>> = LazyLock::new(|| {
         rule_definitions()
             .iter()
-            .map(|rule| {
-                let mut row = json!(rule);
-                if rule.contributes_to_score() && rule.advisory {
-                    row.as_object_mut()
-                        .expect("rule definition")
-                        .remove("advisory");
-                }
-                row
-            })
+            .map(|rule| (rule.id, rule))
             .collect()
     });
-    REGISTRY_JSON.clone()
+    BY_ID.get(id).copied()
+}
+
+pub fn rule_count() -> usize {
+    rule_definitions().len()
+}
+
+pub fn registry() -> Vec<Value> {
+    rule_definitions()
+        .iter()
+        .map(RuleDefinition::registry_entry)
+        .collect()
 }
 
 #[derive(Serialize)]
@@ -768,6 +781,14 @@ mod tests {
     fn weights_and_registry_unique() {
         let rs = registry();
         assert_eq!(rs.len(), 399);
+        assert_eq!(rule_count(), rs.len());
+        assert!(rule_definition("unknown-rule").is_none());
+        for entry in &rs {
+            let rule = rule_definition(entry["id"].as_str().unwrap()).unwrap();
+            assert_eq!(rule.name, entry["name"]);
+            assert_eq!(rule.description, entry["description"]);
+            assert_eq!(rule.category, entry["category"]);
+        }
         assert_eq!(
             rs.iter()
                 .map(|r| r["id"].as_str().unwrap())

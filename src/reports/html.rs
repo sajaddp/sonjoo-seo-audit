@@ -1,7 +1,7 @@
 //! Standalone HTML renders the same ordered evidence for archive and in-memory sources.
 use super::{
     array, category_name, category_score_label, coverage, display, displayed_score, fix,
-    is_evidence_only_category, n, role_label, rule_metadata, s, score_heading, scoring_version,
+    is_evidence_only_category, n, role_label, rule_name, s, score_heading, scoring_version,
     severity, summary, xml,
 };
 use anyhow::Result;
@@ -390,9 +390,7 @@ fn write_row(
     technical: Option<&mut super::Deferred>,
 ) -> Result<()> {
     let id = s(row, "ruleId");
-    let name = row["ruleName"]
-        .as_str()
-        .unwrap_or_else(|| rule_metadata(id, "name"));
+    let name = row["ruleName"].as_str().unwrap_or_else(|| rule_name(id));
     let name = if name.is_empty() { id } else { name };
     let (class, label) = match s(row, "status") {
         _ if row["scoringRole"] == "not-applicable" => ("unmeasured", "Outside scoring scope"),

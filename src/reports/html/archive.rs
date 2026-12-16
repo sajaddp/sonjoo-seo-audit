@@ -2,7 +2,7 @@
 use super::{
     Overview, Source, brief_candidate, row_rank, write_brief_row, write_document, write_row,
 };
-use crate::reports::{registry, s, summary};
+use crate::reports::{s, summary};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, Rows, params};
 use serde::Deserializer;
@@ -34,7 +34,7 @@ pub(crate) fn write(reader: impl Read, out: &mut impl Write) -> Result<bool> {
         stage: &mut stage,
         overview: Overview::default(),
         counts: Vec::new(),
-        coverage: summary::RuleCoverage::new(registry().len(), None),
+        coverage: summary::RuleCoverage::new(crate::engine::rule_count(), None),
         summary: summary::ReportSummary::default(),
         url: None,
         fallback: false,

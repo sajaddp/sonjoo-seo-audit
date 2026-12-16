@@ -550,12 +550,8 @@ impl Fetcher {
         let loopback_scope = self.allowed_origins.as_ref().is_some_and(|origins| {
             !origins.is_empty()
                 && origins.iter().all(|origin| {
-                    Url::parse(&origin.ascii_serialization())
-                    .ok()
-                    .is_some_and(|url| {
-                        url.scheme() == "https"
-                            && matches!(url.host(), Some(url::Host::Ipv4(ip)) if ip.is_loopback())
-                    })
+                    matches!(origin, url::Origin::Tuple(scheme, url::Host::Ipv4(ip), _)
+                        if scheme == "https" && ip.is_loopback())
                 })
         });
         if !loopback_scope {
@@ -1587,7 +1583,7 @@ impl Fetcher {
         }
         for _ in 0..5 {
             self.check(None)?;
-            let response = match self.send(
+            let Ok(response) = self.send(
                 &current,
                 &RequestOptions {
                     follow_redirects: false,
@@ -1596,12 +1592,9 @@ impl Fetcher {
                     scheduled: false,
                     ..Default::default()
                 },
-            ) {
-                Ok(page) => page,
-                Err(_) => {
-                    self.check(None)?;
-                    break;
-                }
+            ) else {
+                self.check(None)?;
+                break;
             };
             if !(300..400).contains(&response.status) {
                 break;

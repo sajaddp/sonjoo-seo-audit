@@ -729,7 +729,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 let message = format!(
                     "\nCrawling and auditing up to {} pages...\n(Each page runs {} SEO checks across 20 categories)\n",
                     opts.max_pages,
-                    engine::registry().len()
+                    engine::rule_count()
                 );
                 if format == "console" {
                     println!("{message}")
@@ -1970,7 +1970,7 @@ fn doctor(verbose: bool) -> Result<u8> {
     }
     println!(
         "  ✓ {} rules across {} categories",
-        engine::registry().len(),
+        engine::rule_count(),
         engine::categories().len()
     );
     if verbose {

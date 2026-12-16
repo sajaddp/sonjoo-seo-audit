@@ -248,7 +248,7 @@ pub(super) fn build_indexed(
     if rule_id.is_none() && page_url.is_none() {
         bail!("Choose a rule or an affected URL to validate.");
     }
-    if rule_id.is_some_and(|id| !definitions.iter().any(|rule| rule.id == id)) {
+    if rule_id.is_some_and(|id| engine::rule_definition(id).is_none()) {
         bail!("This rule is unavailable for validation in this version of Sonjoo.");
     }
     if baseline["coverage"]["detail"] == "aggregated" {
@@ -281,7 +281,7 @@ pub(super) fn build_indexed(
         else {
             return Ok(());
         };
-        let Some(definition) = definitions.iter().find(|rule| rule.id == id) else {
+        let Some(definition) = engine::rule_definition(id) else {
             return Ok(());
         };
         if !measured(row)

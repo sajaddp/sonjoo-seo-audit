@@ -369,10 +369,16 @@ impl Groups {
 }
 
 fn decorate(rule: &mut Value) {
-    for (field, meta) in [("ruleName", "name"), ("ruleDescription", "description")] {
-        if rule.get(field).is_none() {
-            rule[field] = Value::String(rule_metadata(s(rule, "ruleId"), meta).to_owned());
-        }
+    let definition = crate::engine::rule_definition(s(rule, "ruleId"));
+    if rule.get("ruleName").is_none() {
+        rule["ruleName"] = Value::String(definition.map(|r| r.name.clone()).unwrap_or_default());
+    }
+    if rule.get("ruleDescription").is_none() {
+        rule["ruleDescription"] = Value::String(
+            definition
+                .map(|r| r.description.clone())
+                .unwrap_or_default(),
+        );
     }
 }
 

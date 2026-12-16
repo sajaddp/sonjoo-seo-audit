@@ -20,7 +20,7 @@ use axum::{
     routing::any,
 };
 use base64::Engine as _;
-use futures_util::StreamExt;
+use futures_util::{Stream, StreamExt};
 use reports::professional::{self, ExportInventory, ExportReport, pdf::Branding};
 use reports::url_detail::{self, Findings, Inventory, Section};
 use serde::Deserialize;
@@ -36,7 +36,6 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Semaphore, mpsc, watch};
-use tokio_stream::{Stream, wrappers::ReceiverStream};
 use tokio_util::io::ReaderStream;
 struct StreamLease {
     count: Arc<std::sync::atomic::AtomicUsize>,
@@ -50,7 +49,7 @@ impl StreamLease {
     }
 }
 struct EventStream {
-    receiver: ReceiverStream<Result<Event, Infallible>>,
+    receiver: mpsc::Receiver<Result<Event, Infallible>>,
     producer: tokio::task::JoinHandle<()>,
     lease: Arc<StreamLease>,
 }
@@ -60,7 +59,7 @@ impl Stream for EventStream {
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
     ) -> std::task::Poll<Option<Self::Item>> {
-        std::pin::Pin::new(&mut self.receiver).poll_next(cx)
+        self.receiver.poll_recv(cx)
     }
 }
 impl Drop for EventStream {
@@ -78,22 +77,46 @@ fn event_stream(app: &App, heartbeat: Duration) -> EventStream {
         released: AtomicBool::new(false),
     });
     let producer_lease = lease.clone();
-    let initial = states.borrow_and_update().clone();
-    let _ = sender.try_send(Ok(Event::default()
+    let snapshot = Event::default()
         .event("snapshot")
-        .json_data(initial)
-        .unwrap()));
+        .json_data(&*states.borrow_and_update())
+        .unwrap();
+    let _ = sender.try_send(Ok(snapshot));
     let producer = tokio::spawn(async move {
         let mut interval =
             tokio::time::interval_at(tokio::time::Instant::now() + heartbeat, heartbeat);
         let mut missed = 0;
         loop {
-            tokio::select! {_=sender.closed()=>break,_=shutdown.changed()=>break,changed=states.changed()=>{if changed.is_err(){break}let state=states.borrow_and_update().clone();if sender.is_closed(){break}let _=sender.try_send(Ok(Event::default().event("state").json_data(state).unwrap()));},_=interval.tick()=>match sender.try_send(Ok(Event::default().event("heartbeat").data("{}"))){Ok(())=>missed=0,Err(mpsc::error::TrySendError::Closed(_))=>break,Err(mpsc::error::TrySendError::Full(_))=>{missed+=1;if missed>=3{break}}}}
+            tokio::select! {
+                _ = sender.closed() => break,
+                _ = shutdown.changed() => break,
+                changed = states.changed() => {
+                    if changed.is_err() || sender.is_closed() {
+                        break;
+                    }
+                    let event = Event::default().event("state")
+                        .json_data(&*states.borrow_and_update()).unwrap();
+                    let _ = sender.try_send(Ok(event));
+                }
+                _ = interval.tick() => {
+                    let heartbeat = Event::default().event("heartbeat").data("{}");
+                    match sender.try_send(Ok(heartbeat)) {
+                        Ok(()) => missed = 0,
+                        Err(mpsc::error::TrySendError::Closed(_)) => break,
+                        Err(mpsc::error::TrySendError::Full(_)) => {
+                            missed += 1;
+                            if missed >= 3 {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
         }
         producer_lease.release();
     });
     EventStream {
-        receiver: ReceiverStream::new(receiver),
+        receiver,
         producer,
         lease,
     }
@@ -2868,13 +2891,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         if method == "GET" && path == "/api/info" {
             return good(
-                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::registry().len(),"categoryCount":20,"auditDefaults":{"maxPages":crate::config::DEFAULT_AUDIT_MAX_PAGES,"measureCwv":crate::config::DEFAULT_AUDIT_RENDER,"discoverSitemaps":crate::config::DEFAULT_AUDIT_DISCOVER_SITEMAPS},"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
+                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::rule_count(),"categoryCount":20,"auditDefaults":{"maxPages":crate::config::DEFAULT_AUDIT_MAX_PAGES,"measureCwv":crate::config::DEFAULT_AUDIT_RENDER,"discoverSitemaps":crate::config::DEFAULT_AUDIT_DISCOVER_SITEMAPS},"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
             );
         }
         if method == "GET" && path == "/api/rules" {
-            let rules: Vec<_> = engine::registry()
+            let rules: Vec<_> = engine::rule_definitions()
                 .iter()
-                .map(|rule| json!({"id": rule["id"], "name": rule["name"], "category": rule["category"]}))
+                .map(|rule| json!({"id": rule.id, "name": rule.name, "category": rule.category}))
                 .collect();
             return good(json!(rules));
         }
@@ -3010,25 +3033,21 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     None,
                 );
             }
-            let bytes = match to_bytes(req.into_body(), 2 * 1024 * 1024).await {
-                Ok(b) => b,
-                Err(_) => {
-                    return api_error(
-                        StatusCode::PAYLOAD_TOO_LARGE,
-                        "payload-too-large",
-                        "The request body is larger than 2 MiB.",
-                        Some("Use a smaller URL list or CSV file."),
-                        None,
-                    );
-                }
+            let Ok(bytes) = to_bytes(req.into_body(), 2 * 1024 * 1024).await else {
+                return api_error(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "payload-too-large",
+                    "The request body is larger than 2 MiB.",
+                    Some("Use a smaller URL list or CSV file."),
+                    None,
+                );
             };
-            let mut value: Value = match if bytes.iter().all(u8::is_ascii_whitespace) {
-                Ok(json!({}))
+            let mut value: Value = if bytes.iter().all(u8::is_ascii_whitespace) {
+                json!({})
+            } else if let Ok(value) = serde_json::from_slice(&bytes) {
+                value
             } else {
-                serde_json::from_slice(&bytes)
-            } {
-                Ok(v) => v,
-                Err(_) => return option_error("The request body is not valid JSON."),
+                return option_error("The request body is not valid JSON.");
             };
             fn strip_keys(v: &mut Value) {
                 match v {
@@ -4779,6 +4798,26 @@ mod interface_tests {
         assert!(legacy["evidence"].is_null());
         assert_eq!(legacy["findings"]["state"], "unavailable");
         assert_eq!(legacy["findings"]["total"], 0);
+    }
+
+    #[tokio::test]
+    async fn event_stream_delivers_snapshot_then_updates_and_closes() {
+        let app = app();
+        let response = dispatch_inner(app.clone(), request("/api/events")).await;
+        let mut events = response.into_body().into_data_stream();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            let first = events.next().await.unwrap().unwrap();
+            assert_eq!(first, format!("event: snapshot\ndata: {}\n\n", idle()));
+            let state = json!({"status":"running","activity":"Checking links"});
+            notify(&app, state.clone());
+            let next = events.next().await.unwrap().unwrap();
+            assert_eq!(next, format!("event: state\ndata: {state}\n\n"));
+            app.stream_shutdown.send_replace(true);
+            assert!(events.next().await.is_none());
+        })
+        .await
+        .unwrap();
+        assert_eq!(app.streams.load(Ordering::SeqCst), 0);
     }
 
     #[tokio::test]

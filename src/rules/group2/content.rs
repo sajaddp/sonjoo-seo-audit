@@ -859,8 +859,7 @@ fn mime(ctx: &Context) -> Value {
     } else {
         None
     };
-    let charset = header.map(str::to_owned).or(meta.clone());
-    let Some(charset) = charset else {
+    let Some(charset) = header.or(meta.as_deref()) else {
         return warn(
             "content-mime-type",
             "Content-Type header missing charset specification",

@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::{
     borrow::Cow,
     collections::{HashMap, HashSet},
-    sync::{Arc, Mutex, OnceLock, Weak},
+    sync::{Arc, LazyLock, Mutex, OnceLock, Weak},
 };
 use unicode_segmentation::UnicodeSegmentation;
 use url::Url;
@@ -139,10 +139,10 @@ fn header_canonical(c: &Context) -> Option<&str> {
 }
 
 fn html_canonical_base<'a>(document: &scraper::Html, fallback: Cow<'a, Url>) -> Cow<'a, Url> {
-    static BASE: OnceLock<scraper::Selector> = OnceLock::new();
-    let selector = BASE.get_or_init(|| scraper::Selector::parse("base[href]").unwrap());
+    static BASE: LazyLock<scraper::Selector> =
+        LazyLock::new(|| scraper::Selector::parse("base[href]").unwrap());
     document
-        .select(selector)
+        .select(&BASE)
         .find(|base| base.value().name.ns.as_str() == "http://www.w3.org/1999/xhtml")
         .and_then(|base| base.value().attr("href"))
         .and_then(|href| fallback.join(href).ok())

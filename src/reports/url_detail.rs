@@ -363,7 +363,7 @@ fn text(value: &Value, limit: usize) -> Option<String> {
 pub(crate) fn issue_row(row: &Value, category: Option<&str>) -> Value {
     let rule_id = text(&row["ruleId"], 128).unwrap_or_default();
     let rule_name = text(&row["ruleName"], 160).unwrap_or_else(|| {
-        let name = super::rule_metadata(&rule_id, "name");
+        let name = super::rule_name(&rule_id);
         if name.is_empty() {
             rule_id.clone()
         } else {

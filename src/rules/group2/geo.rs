@@ -51,8 +51,7 @@ fn agent_manifest(f: &crate::context::FetchedPage) -> bool {
     f.status == 200
         && !html(f)
         && serde_json::from_str::<Value>(&f.html)
-            .ok()
-            .is_some_and(|value| value.as_object().is_some_and(|object| !object.is_empty()))
+            .is_ok_and(|value| value.as_object().is_some_and(|object| !object.is_empty()))
 }
 pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let elements = strings(constants("geo/semantic-html.ts", "SEMANTIC_ELEMENTS"));

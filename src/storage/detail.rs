@@ -109,16 +109,15 @@ impl Rules {
         }
     }
 
-    fn finish(mut self, metadata: &HashMap<String, Value>, projection: Projection) -> Vec<Value> {
+    fn finish(mut self, projection: Projection) -> Vec<Value> {
         self.order
             .into_iter()
             .map(|id| {
                 let rule = self.groups.remove(&id).expect("rule was recorded");
                 let mut worst = rule.worst;
-                worst["ruleName"] = metadata
-                    .get(&id)
-                    .map(|meta| meta["name"].clone())
-                    .unwrap_or_else(|| json!(id));
+                worst["ruleName"] = json!(
+                    engine::rule_definition(&id).map_or(id.as_str(), |rule| rule.name.as_str())
+                );
                 if projection == Projection::Comparison {
                     worst["totalPages"] = json!(rule.total);
                     worst["affectedPages"] = json!(rule.affected);
@@ -156,13 +155,8 @@ impl Rules {
     }
 }
 
-fn finish_category(
-    category: &mut Value,
-    rules: Rules,
-    metadata: &HashMap<String, Value>,
-    projection: Projection,
-) {
-    category["results"] = Value::Array(rules.finish(metadata, projection));
+fn finish_category(category: &mut Value, rules: Rules, projection: Projection) {
+    category["results"] = Value::Array(rules.finish(projection));
     category.as_object_mut().unwrap().remove("advisoryCount");
 }
 
@@ -190,24 +184,20 @@ fn apply_recorded_impacts(raw: &mut Value) {
     }
 }
 
-pub(super) fn aggregate(raw: &mut Value, metadata: &HashMap<String, Value>) {
+pub(super) fn aggregate(raw: &mut Value) {
     let categories = raw["categoryResults"].as_array_mut().unwrap();
     for category in categories {
         let mut rules = Rules::default();
         for row in category["results"].as_array().unwrap() {
             rules.record(row["ruleId"].as_str().unwrap(), row, Projection::Dashboard);
         }
-        finish_category(category, rules, metadata, Projection::Dashboard);
+        finish_category(category, rules, Projection::Dashboard);
     }
     apply_recorded_impacts(raw);
     raw["coverage"]["detail"] = json!("aggregated");
 }
 
-pub(super) fn spooled(
-    report: &engine::SpooledAudit,
-    metadata: &HashMap<String, Value>,
-    deferred: &mut Deferred,
-) -> Result<Value> {
+pub(super) fn spooled(report: &engine::SpooledAudit, deferred: &mut Deferred) -> Result<Value> {
     let fields = report.header.as_object().expect("spooled audit header");
     let mut raw = Value::Object(
         fields
@@ -284,7 +274,7 @@ pub(super) fn spooled(
             let id = row["ruleId"].as_str().expect("spooled rule ID");
             rules.record(id, &row, Projection::Dashboard);
         }
-        finish_category(category, rules, metadata, Projection::Dashboard);
+        finish_category(category, rules, Projection::Dashboard);
         for row in category["results"].as_array_mut().unwrap() {
             let lists = report
                 .peers
@@ -406,20 +396,18 @@ pub(super) fn page_sets_differ(
 pub(super) fn read(
     input: impl Read,
     projection: Projection,
-    metadata: &HashMap<String, Value>,
     pages: Option<&mut CoveragePages<'_>>,
 ) -> Result<Option<StoredDetail>> {
-    read_with_fields(input, projection, metadata, pages, None)
+    read_with_fields(input, projection, pages, None)
 }
 
 pub(super) fn read_with_fields<'a>(
     input: impl Read,
     projection: Projection,
-    metadata: &HashMap<String, Value>,
     pages: Option<&'a mut CoveragePages<'_>>,
     deferred: Option<&'a mut Deferred>,
 ) -> Result<Option<StoredDetail>> {
-    let mut scan = Scan::new(projection, metadata.len(), pages);
+    let mut scan = Scan::new(projection, engine::rule_count(), pages);
     scan.deferred = deferred;
     let mut parser = serde_json::Deserializer::from_reader(crate::resource::json::input(input));
     let result = Seed {
@@ -446,7 +434,7 @@ pub(super) fn read_with_fields<'a>(
         .as_array_mut()
         .ok_or_else(|| anyhow::anyhow!("Audit categories are missing"))?;
     for (category, rules) in categories.iter_mut().zip(scan.rules) {
-        finish_category(category, rules, metadata, projection);
+        finish_category(category, rules, projection);
     }
     if projection == Projection::Dashboard {
         apply_recorded_impacts(&mut raw);
@@ -710,11 +698,10 @@ fn crawl_index(index: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::storage::{audit_rule_metadata, detail};
+    use crate::storage::detail;
 
     #[test]
     fn discarded_comparison_fields_keep_full_json_validation() {
-        let metadata = HashMap::new();
         for field in [
             br#"{"key":"\uD800"}"#.as_slice(),
             br#"{"\uD800":"value"}"#,
@@ -725,7 +712,7 @@ mod tests {
             raw.extend_from_slice(field);
             raw.push(b'}');
             assert!(serde_json::from_slice::<Value>(&raw).is_err());
-            assert!(read(raw.as_slice(), Projection::Comparison, &metadata, None).is_err());
+            assert!(read(raw.as_slice(), Projection::Comparison, None).is_err());
         }
     }
 
@@ -759,8 +746,7 @@ mod tests {
             "url":own
         });
         let stream = serde_json::to_vec(&raw).unwrap();
-        let metadata = audit_rule_metadata();
-        let aggregate = read(stream.as_slice(), Projection::Dashboard, &metadata, None)
+        let aggregate = read(stream.as_slice(), Projection::Dashboard, None)
             .unwrap()
             .unwrap();
         assert_eq!(aggregate.finding_count, 8);
@@ -810,14 +796,9 @@ mod tests {
                 "run":{"scoringVersion":9}
             });
             let body = serde_json::to_vec(&raw).unwrap();
-            let projected = read(
-                body.as_slice(),
-                Projection::Comparison,
-                &HashMap::new(),
-                Some(into),
-            )
-            .unwrap()
-            .unwrap();
+            let projected = read(body.as_slice(), Projection::Comparison, Some(into))
+                .unwrap()
+                .unwrap();
             assert!(projected.raw["coverage"]["pages"].is_null());
             assert_eq!(projected.raw["coverage"]["measured"], 2);
         };

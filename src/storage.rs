@@ -1,5 +1,5 @@
 //! Persistence for audit measurements, history and comparisons.
-use crate::engine::{self, registry};
+use crate::engine;
 use crate::explorer::architecture::Architecture;
 use crate::reports::Deferred;
 use crate::reports::professional::{ExportInventory, ExportReport};
@@ -1015,13 +1015,7 @@ impl Store {
             crate::reports::download::write(reader, writer, |header, count, selected| {
                 meta["totalRules"] = json!(count);
                 meta["run"] = header["run"].clone();
-                let metadata = registry();
-                let rule_metadata = selected_rule_metadata(
-                    metadata
-                        .iter()
-                        .map(|rule| (rule["id"].as_str().unwrap(), rule)),
-                    |id| selected.contains(id),
-                );
+                let rule_metadata = selected_rule_metadata(|id| selected.contains(id));
                 Map::from_iter([
                     ("audit".into(), meta),
                     ("ruleMetadata".into(), Value::Object(rule_metadata)),
@@ -1052,13 +1046,11 @@ impl Store {
         mut fields: Option<&mut Deferred>,
     ) -> Result<Value> {
         let mut meta = audit_history_row(&self.connection()?, id)?;
-        let metadata = audit_rule_metadata();
         let projection = if aggregate {
             let mut read = |reader: &mut dyn Read| {
                 detail::read_with_fields(
                     reader,
                     detail::Projection::Dashboard,
-                    &metadata,
                     None,
                     fields.as_deref_mut(),
                 )
@@ -1077,7 +1069,7 @@ impl Store {
             meta["totalRules"] = json!(projected.finding_count);
             meta["run"] = projected.raw["run"].clone();
             let weights = category_weights(&projected.raw);
-            wrap_audit(projected.raw, meta, weights, &metadata)
+            wrap_audit(projected.raw, meta, weights)
         } else {
             ensure!(fields.is_none(), "Ambiguous stored audit");
             let raw = self.raw(id)?;
@@ -1199,11 +1191,10 @@ impl Store {
         let add_profiles = profiles
             || current_meta["scoringVersion"] != baseline["scoringVersion"]
             || current_meta["scoringVersion"].as_u64().unwrap_or(0) >= 9;
-        let metadata = audit_rule_metadata();
         let previous = baseline["auditId"].as_str().unwrap();
         if !add_profiles {
-            let a = self.comparison_detail(current, &metadata, None)?;
-            let b = self.comparison_detail(previous, &metadata, None)?;
+            let a = self.comparison_detail(current, None)?;
+            let b = self.comparison_detail(previous, None)?;
             let settings = compare_run_profiles(&b["audit"]["run"], &a["audit"]["run"]);
             return Ok((compare_details(&a, &b, current_meta, baseline), settings));
         }
@@ -1211,8 +1202,8 @@ impl Store {
         let transaction = scratch.transaction()?;
         let mut current_pages = detail::CoveragePages::new(&transaction, 0)?;
         let mut previous_pages = detail::CoveragePages::new(&transaction, 1)?;
-        let a = self.comparison_detail(current, &metadata, Some(&mut current_pages))?;
-        let b = self.comparison_detail(previous, &metadata, Some(&mut previous_pages))?;
+        let a = self.comparison_detail(current, Some(&mut current_pages))?;
+        let b = self.comparison_detail(previous, Some(&mut previous_pages))?;
         let different_count = measured_page_counts_differ(&a, &b);
         let different_set = !different_count
             && detail::page_sets_differ(
@@ -1235,16 +1226,10 @@ impl Store {
     fn comparison_detail(
         &self,
         id: &str,
-        metadata: &HashMap<String, Value>,
         mut pages: Option<&mut detail::CoveragePages<'_>>,
     ) -> Result<Value> {
         let mut read = |reader: &mut dyn Read| {
-            detail::read(
-                reader,
-                detail::Projection::Comparison,
-                metadata,
-                pages.as_deref_mut(),
-            )
+            detail::read(reader, detail::Projection::Comparison, pages.as_deref_mut())
         };
         let mut projection = self.read_agent_report(id, &mut read)?;
         if projection.is_none() {
@@ -1473,7 +1458,6 @@ pub fn detail(raw: Value, meta: Value) -> Value {
     audit_data(raw, meta, true)
 }
 fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
-    let metadata = audit_rule_metadata();
     let cat_weights = category_weights(&raw);
     if aggregate {
         if let Err(error) = crate::reports::summary::prepare(&mut raw) {
@@ -1482,9 +1466,9 @@ fn audit_data(mut raw: Value, meta: Value, aggregate: bool) -> Value {
         if let Some(index) = raw.pointer_mut("/extras/crawlIndex") {
             *index = json!({"available":true,"coverage":index["coverage"],"scope":{"mode":index["scope"]["mode"]}});
         }
-        detail::aggregate(&mut raw, &metadata);
+        detail::aggregate(&mut raw);
     }
-    wrap_audit(raw, meta, cat_weights, &metadata)
+    wrap_audit(raw, meta, cat_weights)
 }
 
 fn finding_count(report: &Value) -> usize {
@@ -1496,19 +1480,7 @@ fn finding_count(report: &Value) -> usize {
         .sum()
 }
 
-fn audit_rule_metadata() -> HashMap<String, Value> {
-    registry()
-        .into_iter()
-        .map(|rule| (rule["id"].as_str().unwrap().to_owned(), rule))
-        .collect()
-}
-
-fn wrap_audit(
-    raw: Value,
-    meta: Value,
-    cat_weights: BTreeMap<String, f64>,
-    metadata: &HashMap<String, Value>,
-) -> Value {
+fn wrap_audit(raw: Value, meta: Value, cat_weights: BTreeMap<String, f64>) -> Value {
     let selected = raw["categoryResults"]
         .as_array()
         .unwrap()
@@ -1521,10 +1493,7 @@ fn wrap_audit(
                 .filter_map(|r| r["ruleId"].as_str())
         })
         .collect::<std::collections::HashSet<_>>();
-    let rule_metadata = selected_rule_metadata(
-        metadata.iter().map(|(id, rule)| (id.as_str(), rule)),
-        |id| selected.contains(id),
-    );
+    let rule_metadata = selected_rule_metadata(|id| selected.contains(id));
     let mut detail = json!({"audit":meta,"result":null,"ruleMetadata":rule_metadata,"categoryWeights":cat_weights});
     detail["result"] = raw;
     detail
@@ -1542,14 +1511,12 @@ fn category_weights(report: &Value) -> BTreeMap<String, f64> {
         .collect()
 }
 
-fn selected_rule_metadata<'a>(
-    metadata: impl Iterator<Item = (&'a str, &'a Value)>,
-    selected: impl Fn(&str) -> bool,
-) -> Map<String, Value> {
-    let mut selected: Map<_, _> = metadata
-        .filter(|(id, _)| selected(id))
-        .map(|(id, rule)| {
-            (id.to_owned(), json!({"name":rule["name"],"description":rule["description"],"fix":crate::reports::fix(id)}))
+fn selected_rule_metadata(selected: impl Fn(&str) -> bool) -> Map<String, Value> {
+    let mut selected: Map<_, _> = engine::rule_definitions()
+        .iter()
+        .filter(|rule| selected(rule.id))
+        .map(|rule| {
+            (rule.id.to_owned(), json!({"name":rule.name,"description":rule.description,"fix":crate::reports::fix(rule.id)}))
         })
         .collect();
     selected.sort_keys();
@@ -2369,11 +2336,6 @@ fn insert_audit_rows(
     c.execute("INSERT INTO audits(audit_id,domain,project_name,start_url,overall_score,total_rules,passed_count,warning_count,failed_count,pages_audited,config_json,started_at,completed_at,status,source,engine_version,run_json,extras_json)VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?12,'completed',?13,?14,?15,?16)",params![id,domain,project,url,result["overallScore"].as_i64().unwrap_or(UNAVAILABLE_SCORE),count as i64,total("passCount"),total("warnCount"),total("failCount"),result["crawledPages"].as_i64().unwrap_or(1),public.as_ref().map(serde_json::to_string).transpose()?,timestamp,source,format!("rust-{}",env!("CARGO_PKG_VERSION")),result.get("run").map(serde_json::to_string).transpose()?,inventory_marker])?;
     let row = c.last_insert_rowid();
     let defs = engine::categories();
-    let rules = engine::registry();
-    let rule_names: HashMap<_, _> = rules
-        .iter()
-        .filter_map(|rule| Some((rule["id"].as_str()?, rule["name"].as_str()?)))
-        .collect();
     let mut insert_result = c.prepare(
         "INSERT INTO audit_results(audit_id,category_id,rule_id,rule_name,page_url,page_url_hash,status,score,message,details_json,weight,reason,advisory,scoring_role)
          VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
@@ -2429,7 +2391,7 @@ fn insert_audit_rows(
                 row,
                 cid,
                 rid,
-                rule_names.get(rid).copied().unwrap_or(rid),
+                engine::rule_definition(rid).map_or(rid, |rule| rule.name.as_str()),
                 page,
                 &hash[..16],
                 r["status"].as_str().unwrap_or("not-measured"),
@@ -2541,18 +2503,16 @@ pub(crate) fn write_transient_archive(
     state: &Value,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let metadata = audit_rule_metadata();
     let mut fields = Deferred::new()?;
     let projected = detail::read_with_fields(
         reader,
         detail::Projection::Dashboard,
-        &metadata,
         None,
         Some(&mut fields),
     )?
     .ok_or_else(|| anyhow!("Ambiguous stored audit"))?;
     let weights = category_weights(&projected.raw);
-    let detail = transient_projected_detail(projected.raw, id, state, weights, &metadata);
+    let detail = transient_projected_detail(projected.raw, id, state, weights);
     fields.write(&detail, out)
 }
 
@@ -2562,11 +2522,10 @@ pub(crate) fn write_transient_spool(
     state: &Value,
     out: &mut dyn Write,
 ) -> Result<()> {
-    let metadata = audit_rule_metadata();
     let mut fields = Deferred::new()?;
     let weights = category_weights(&result.header);
-    let raw = detail::spooled(result, &metadata, &mut fields)?;
-    let detail = transient_projected_detail(raw, id, state, weights, &metadata);
+    let raw = detail::spooled(result, &mut fields)?;
+    let detail = transient_projected_detail(raw, id, state, weights);
     fields.write(&detail, out)
 }
 
@@ -2575,10 +2534,9 @@ fn transient_projected_detail(
     id: &str,
     state: &Value,
     weights: BTreeMap<String, f64>,
-    metadata: &HashMap<String, Value>,
 ) -> Value {
     let meta = transient_metadata(&raw, id, 0);
-    add_transient_state(wrap_audit(raw, meta, weights, metadata), state)
+    add_transient_state(wrap_audit(raw, meta, weights), state)
 }
 
 fn add_transient_state(mut detail: Value, state: &Value) -> Value {
@@ -2777,10 +2735,10 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     changes
 }
 pub fn list_rule_ids(category: Option<&str>) -> Vec<Value> {
-    let mut out = registry()
-        .into_iter()
-        .filter(|r| category.is_none_or(|c| r["category"] == c))
-        .map(|r| json!({"id":r["id"],"name":r["name"],"category":r["category"]}))
+    let mut out = engine::rule_definitions()
+        .iter()
+        .filter(|r| category.is_none_or(|c| r.category == c))
+        .map(|r| json!({"id":r.id,"name":r.name,"category":r.category}))
         .collect::<Vec<_>>();
     out.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
     out
@@ -2804,9 +2762,9 @@ pub fn unknown_rule(id: &str) -> String {
     }
     let needle = id.to_ascii_lowercase();
     let budget = needle.len().div_ceil(6).max(2) as f64;
-    let mut scored = list_rule_ids(None)
+    let mut scored = engine::rule_definitions()
         .iter()
-        .map(|r| r["id"].as_str().unwrap().to_owned())
+        .map(|rule| rule.id)
         .map(|candidate| {
             let lower = candidate.to_ascii_lowercase();
             let d = if lower.contains(&needle) || needle.contains(&lower) {
@@ -2818,7 +2776,7 @@ pub fn unknown_rule(id: &str) -> String {
         })
         .filter(|(_, d)| *d <= budget)
         .collect::<Vec<_>>();
-    scored.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    scored.sort_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(b.0)));
     let best = scored.first().map(|s| s.1).unwrap_or(0.);
     let close = scored
         .into_iter()
@@ -2836,10 +2794,9 @@ pub fn unknown_rule(id: &str) -> String {
     )
 }
 pub fn explain_rule(id: &str) -> Result<Value> {
-    let rule = registry()
-        .into_iter()
-        .find(|r| r["id"] == id)
-        .ok_or_else(|| anyhow!(unknown_rule(id)))?;
+    let rule = engine::rule_definition(id)
+        .ok_or_else(|| anyhow!(unknown_rule(id)))?
+        .registry_entry();
     let category = engine::categories()
         .into_iter()
         .find(|c| c["id"] == rule["category"]);

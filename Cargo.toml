@@ -12,7 +12,7 @@ anyhow = "1.0.105"
 base64 = "0.23.1"
 flate2 = "1.1.11"
 zstd = { version = "=0.14.5", default-features = false }
-axum = "0.8.9"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 jiff = "1.1.1"
 clap = { version = "4.6.10", features = ["derive"] }
 hex = "0.4.3"
@@ -26,20 +26,19 @@ serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order", "raw_value", "unbounded_depth"] }
 tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
-tokio-stream = { version = "0.1.19", features = ["sync"] }
 url = { version = "2.5.9", features = ["serde"] }
 webpki-roots = "1.0.12"
 
-tungstenite = { version = "0.30.0", features = ["handshake"] }
+tungstenite = "0.30.0"
 toml = "1.2.3"
 rquickjs = { version = "0.15.0", features = ["parallel"] }
 sha2 = { version = "0.11.3", default-features = false }
 digest-io = "0.1.0"
 signal-hook = "0.4.6"
-hickory-resolver = { version = "0.26.4", features = ["system-config", "tokio"] }
+hickory-resolver = "0.26.4"
 tokio-util = { version = "0.7.20", features = ["io"] }
 async-compression = { version = "0.4.54", features = ["tokio", "gzip", "brotli", "zlib", "deflate"] }
-futures-util = "0.3.34"
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 unicode-width = "0.2.3"
 unicode-segmentation = "1.14.0"
 
@@ -55,7 +54,6 @@ rusty_xml-xpath = "0.11.3"
 
 [dev-dependencies]
 brotli = "9.1.5"
-serde_json = { version = "1.0.157", features = ["raw_value"] }
 zip = { version = "9.9.0", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]

@@ -13,7 +13,7 @@ use std::{
     io::Write,
     path::PathBuf,
     sync::{
-        Arc, Mutex, OnceLock,
+        Arc, LazyLock, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     thread,
@@ -205,8 +205,7 @@ pub fn tools() -> Value {
 }
 
 fn tool_descriptors() -> &'static [Value] {
-    static DESCRIPTORS: OnceLock<Vec<Value>> = OnceLock::new();
-    DESCRIPTORS.get_or_init(|| {
+    static DESCRIPTORS: LazyLock<Vec<Value>> = LazyLock::new(|| {
         let mut tools: Vec<Value> = serde_json::from_str(include_str!("../assets/mcp/tools.json"))
             .expect("audit tool descriptors");
         for tool in &mut tools {
@@ -231,7 +230,8 @@ fn tool_descriptors() -> &'static [Value] {
             }
         }
         tools
-    })
+    });
+    &DESCRIPTORS
 }
 
 fn validate_args(name: &str, args: &Value) -> Result<()> {

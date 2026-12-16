@@ -1,5 +1,5 @@
 //! Restricted report fields for agent workflows. Full exports retain the original evidence.
-use super::{array, registry, s, summary};
+use super::{array, s, summary};
 use crate::crawl_store::DiscardJson;
 use anyhow::{Result, bail};
 use serde::de::{DeserializeSeed, Error, IgnoredAny, MapAccess, SeqAccess, Visitor};
@@ -254,8 +254,7 @@ fn project(result: &Value, report_summary: &Value, version: SummaryVersion) -> V
     for row in queue {
         let rule = s(row, "ruleId");
         let status = s(row, "status");
-        if !matches!(status, "fail" | "warn") || !registry().iter().any(|known| known["id"] == rule)
-        {
+        if !matches!(status, "fail" | "warn") || crate::engine::rule_definition(rule).is_none() {
             omitted += 1;
             continue;
         }
@@ -308,7 +307,7 @@ fn project(result: &Value, report_summary: &Value, version: SummaryVersion) -> V
     {
         coverage
     } else {
-        computed_coverage = summary::rule_coverage(result, registry().len(), None);
+        computed_coverage = summary::rule_coverage(result, crate::engine::rule_count(), None);
         &computed_coverage
     };
     let mut rule_coverage = number_fields(rules, RULE_COVERAGE);
@@ -798,7 +797,7 @@ fn read_report(
         },
         inventory: None,
         summary: summary::ReportSummary::default(),
-        coverage: summary::RuleCoverage::new(registry().len(), None),
+        coverage: summary::RuleCoverage::new(crate::engine::rule_count(), None),
         counts: Vec::new(),
         outcomes: Vec::new(),
         aggregated: false,

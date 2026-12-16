@@ -498,7 +498,7 @@ impl ReportSummary {
                     |(rule, observation)| {
                         let mut row = observation.example?;
                         row["categoryId"] = json!(id);
-                        row["ruleName"] = json!(super::rule_metadata(&rule, "name"));
+                        row["ruleName"] = json!(super::rule_name(&rule));
                         row["observedCount"] = json!(observation.observed);
                         row["notMeasuredCount"] = json!(observation.unmeasured);
                         Some(row)
@@ -507,7 +507,7 @@ impl ReportSummary {
             }
             for (rule, fix) in summary.fixes {
                 let row = fix.example.as_ref().expect("fix retains an example");
-                let rule_name = super::rule_metadata(&rule, "name");
+                let rule_name = super::rule_name(&rule);
                 let recommendation = super::suggested_fix(row, &rule, rule_name);
                 let (affected, failed, warned) = fix.pages.counts;
                 let points = impacts[&rule].as_f64();
@@ -524,7 +524,7 @@ impl ReportSummary {
                     .example
                     .as_ref()
                     .expect("repair retains an example");
-                let rule_name = super::rule_metadata(&rule, "name");
+                let rule_name = super::rule_name(&rule);
                 let (affected, failed, warned) = repair.fix.pages.counts;
                 let (preference, preference_rank) = match s(&row["overridden"], "priority") {
                     "high" => ("high", 0),
@@ -659,7 +659,7 @@ pub(crate) fn prepare(result: &mut Value) -> anyhow::Result<()> {
         return Ok(());
     }
     if !result["ruleCoverage"].is_object() {
-        result["ruleCoverage"] = rule_coverage(result, crate::engine::registry().len(), None);
+        result["ruleCoverage"] = rule_coverage(result, crate::engine::rule_count(), None);
     }
     let has_summary = refresh_legacy(result);
     if has_summary && !needs_severity_counts(result) {
@@ -709,7 +709,7 @@ pub(crate) fn refresh_legacy(result: &mut Value) -> bool {
             .iter_mut()
             .filter(|fix| fix["ruleId"] == "schema-present")
         {
-            fix["ruleName"] = json!(super::rule_metadata("schema-present", "name"));
+            fix["ruleName"] = json!(super::rule_name("schema-present"));
             if fix["status"] == "fail"
                 && (s(fix, "recommendation").is_empty()
                     || fix["recommendation"]
