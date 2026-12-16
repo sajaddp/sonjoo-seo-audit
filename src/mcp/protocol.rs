@@ -8,7 +8,6 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 use std::thread;
-use std::time::Duration;
 
 const LATEST_LEGACY: &str = "2025-11-25";
 const LEGACY_VERSIONS: &[&str] = &[LATEST_LEGACY, "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -395,12 +394,7 @@ fn read_frames(service: &Service, input: &mut impl BufRead, output: &Output) -> 
 
 fn cancel_and_wait(service: &Service) {
     service.shutdown.store(true, Ordering::SeqCst);
-    if let Some(run) = service.runs.lock().unwrap().active() {
-        run.cancel.store(true, Ordering::SeqCst);
-    }
-    while service.runs.lock().unwrap().active().is_some() {
-        thread::sleep(Duration::from_millis(20));
-    }
+    service.cancel_and_wait(None);
 }
 
 #[cfg(unix)]
