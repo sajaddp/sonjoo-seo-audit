@@ -511,6 +511,11 @@
         "categories": [],
         "scoringVersion": 11,
         "scoringRulesSelected": true,
+        "ciPolicy": {
+          "fail_under": 70,
+          "min_coverage": 0
+        },
+        "ruleOverrides": {},
         "enableRules": [
           "core-title-present"
         ],
@@ -683,6 +688,11 @@
         "categories": [],
         "scoringVersion": 11,
         "scoringRulesSelected": true,
+        "ciPolicy": {
+          "fail_under": 70,
+          "min_coverage": 0
+        },
+        "ruleOverrides": {},
         "enableRules": [
           "core-title-present"
         ],
@@ -883,6 +893,11 @@
         "categories": [],
         "scoringVersion": 11,
         "scoringRulesSelected": true,
+        "ciPolicy": {
+          "fail_under": 70,
+          "min_coverage": 0
+        },
+        "ruleOverrides": {},
         "enableRules": [
           "core-title-present"
         ],
@@ -1055,6 +1070,11 @@
         "categories": [],
         "scoringVersion": 11,
         "scoringRulesSelected": true,
+        "ciPolicy": {
+          "fail_under": 70,
+          "min_coverage": 0
+        },
+        "ruleOverrides": {},
         "enableRules": [
           "core-title-present"
         ],
@@ -1227,6 +1247,11 @@
         "categories": [],
         "scoringVersion": 11,
         "scoringRulesSelected": true,
+        "ciPolicy": {
+          "fail_under": 70,
+          "min_coverage": 0
+        },
+        "ruleOverrides": {},
         "enableRules": [
           "core-title-present"
         ],
@@ -1399,6 +1424,11 @@
         "categories": [],
         "scoringVersion": 11,
         "scoringRulesSelected": true,
+        "ciPolicy": {
+          "fail_under": 70,
+          "min_coverage": 0
+        },
+        "ruleOverrides": {},
         "enableRules": [
           "core-title-present"
         ],
@@ -1571,6 +1601,11 @@
         "categories": [],
         "scoringVersion": 11,
         "scoringRulesSelected": true,
+        "ciPolicy": {
+          "fail_under": 70,
+          "min_coverage": 0
+        },
+        "ruleOverrides": {},
         "enableRules": [
           "core-title-present"
         ],
@@ -1817,6 +1852,11 @@
         "categories": [],
         "scoringVersion": 11,
         "scoringRulesSelected": true,
+        "ciPolicy": {
+          "fail_under": 70,
+          "min_coverage": 0
+        },
+        "ruleOverrides": {},
         "enableRules": [
           "core-title-present"
         ],
