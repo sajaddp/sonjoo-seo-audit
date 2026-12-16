@@ -1521,7 +1521,7 @@ const GENERIC_ANCHORS: [&str; 15] = [
     "continue",
     "details",
 ];
-fn anchor_generic(s: &str, english: bool) -> bool {
+pub(crate) fn anchor_generic(s: &str, english: bool) -> bool {
     let t = s.trim();
     t.is_empty()
         || english

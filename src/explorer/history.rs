@@ -49,23 +49,51 @@ impl Index {
         Ok(Self { database })
     }
 
-    fn import(&mut self, source: &super::Source<'_>, side: i64) -> Result<Metadata> {
+    fn import(
+        &mut self,
+        source: &super::Source<'_>,
+        side: i64,
+        selection: &super::InventoryQuery<'_>,
+    ) -> Result<Metadata> {
+        let mut coverage = source.header["coverage"].clone();
         let transaction = self.database.transaction()?;
         {
             let mut pages =
                 transaction.prepare("INSERT OR REPLACE INTO pages VALUES (?1,?2,?3)")?;
             source.visit("rows", |row| {
-                let fields = COMPARED_PAGE_FIELDS.map(|field| &row[field]);
-                pages.execute(params![
-                    side,
-                    text(row, "url"),
-                    serde_json::to_string(&fields)?
-                ])?;
+                // Last observation wins, including a URL leaving the selection.
+                let fields = if selection.matches(row) {
+                    Some(serde_json::to_string(
+                        &COMPARED_PAGE_FIELDS.map(|field| &row[field]),
+                    )?)
+                } else {
+                    None
+                };
+                pages.execute(params![side, text(row, "url"), fields])?;
                 Ok(())
             })?;
-            let mut links =
-                transaction.prepare("INSERT OR IGNORE INTO links VALUES (?1,?2,?3,?4,?5)")?;
+            if selection.has_filters() {
+                let population: usize = transaction.query_row(
+                    "SELECT count(*) FROM pages WHERE side=?1",
+                    [side],
+                    |r| r.get(0),
+                )?;
+                let excluded = transaction
+                    .execute("DELETE FROM pages WHERE side=?1 AND fields IS NULL", [side])?;
+                if !coverage.is_object() {
+                    coverage = json!({});
+                }
+                coverage["segment"] =
+                    json!({"members":population-excluded,"population":population});
+            }
+            let mut links = transaction.prepare(
+                "INSERT OR IGNORE INTO links SELECT ?1,?2,?3,?4,?5
+                 WHERE EXISTS (SELECT 1 FROM pages WHERE side=?1 AND url=?2)",
+            )?;
             source.visit("links", |row| {
+                if row["external"] == true {
+                    return Ok(());
+                }
                 links.execute(params![
                     side,
                     text(row, "targetUrl"),
@@ -80,7 +108,7 @@ impl Index {
         Ok(Metadata {
             run: source.run.clone(),
             scope: source.header["scope"].clone(),
-            coverage: source.header["coverage"].clone(),
+            coverage,
             ..Default::default()
         })
     }
@@ -439,14 +467,19 @@ fn stage_error<E: serde::de::Error>(error: rusqlite::Error) -> E {
 }
 
 /// Use the same ordered disk reduction for all saved crawl comparisons.
-pub(crate) fn spool(store: &Store, current: &str, prior: &str) -> Result<Option<(File, u64)>> {
+pub(crate) fn spool(
+    store: &Store,
+    current: &str,
+    prior: &str,
+    selection: &super::InventoryQuery<'_>,
+) -> Result<Option<(File, u64)>> {
     let budget = crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC)?;
     let _lease = budget.acquire("crawl comparison", 12 * 1024 * 1024)?;
     let mut index = Index::new()?;
     let read = |index: &mut Index, id, side| {
         store
             .inventory_source(id, true)?
-            .map(|source| index.import(&source, side))
+            .map(|source| index.import(&source, side, selection))
             .transpose()
     };
     let Some(before) = read(&mut index, prior, 0)? else {
@@ -505,11 +538,30 @@ mod tests {
         let mut staging = Index::new()?;
         let left = serde_json::to_vec(&json!({"extras":{"crawlIndex":before},"run":before_run}))?;
         let right = serde_json::to_vec(&json!({"run":after_run,"extras":{"crawlIndex":after}}))?;
-        let before = staging.import(&archived(left.as_slice(), true)?.unwrap(), 0)?;
-        let after = staging.import(&archived(right.as_slice(), true)?.unwrap(), 1)?;
+        let selection = super::super::InventoryQuery::parse(|_| None)?;
+        let before = staging.import(&archived(left.as_slice(), true)?.unwrap(), 0, &selection)?;
+        let after = staging.import(&archived(right.as_slice(), true)?.unwrap(), 1, &selection)?;
         let mut bytes = vec![];
         staging.write(&before, &after, &mut bytes)?;
         assert_eq!(String::from_utf8(bytes)?, serde_json::to_string(&want)?);
+        let matches = super::super::InventoryQuery::parse(|key| (key == "path").then_some("/b"))?;
+        let mut filtered = Index::new()?;
+        let before = filtered.import(&archived(left.as_slice(), true)?.unwrap(), 0, &matches)?;
+        let after = filtered.import(&archived(right.as_slice(), true)?.unwrap(), 1, &matches)?;
+        let mut bytes = Vec::new();
+        filtered.write(&before, &after, &mut bytes)?;
+        let diff: Value = serde_json::from_slice(&bytes)?;
+        assert_eq!(diff["added"], json!([]));
+        assert_eq!(diff["removed"], json!([]));
+        assert_eq!(diff["changed"][0]["url"], "https://example.test/b");
+        assert_eq!(
+            diff["coverage"]["before"]["segment"],
+            json!({"members":1,"population":3})
+        );
+        assert_eq!(
+            diff["coverage"]["after"]["segment"],
+            json!({"members":1,"population":3})
+        );
         Ok(())
     }
 
@@ -530,7 +582,13 @@ mod tests {
                 params![id, raw],
             )?;
         }
-        let (mut output, length) = spool(&store, "current", "prior")?.unwrap();
+        let (mut output, length) = spool(
+            &store,
+            "current",
+            "prior",
+            &super::super::InventoryQuery::parse(|_| None)?,
+        )?
+        .unwrap();
         let mut bytes = vec![];
         output.read_to_end(&mut bytes)?;
         assert_eq!(length, bytes.len() as u64);

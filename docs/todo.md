@@ -14,7 +14,7 @@ Log File Analyser is a separate module within Sonjoo.
 
 | Workstream | Open work items |
 | --- | ---: |
-| Website Audit | 27 |
+| Website Audit | 23 |
 | Log File Analyser | 8 |
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
@@ -29,8 +29,6 @@ In progress, In review, and Done.
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 6 | `feat/mcp-configuration` | Expose full audit configuration and reusable site profiles through MCP using shared validation. | P1 | [#45](https://github.com/sajaddp/sonjoo-seo-audit/issues/45) |
-| 7 | `feat/inventory-segments` | Add reusable URL segments, anchor text inventory and aggregation, and optional Dashboard view preferences. | P2–P4 | [#67](https://github.com/sajaddp/sonjoo-seo-audit/issues/67), [#64](https://github.com/sajaddp/sonjoo-seo-audit/issues/64), [#77](https://github.com/sajaddp/sonjoo-seo-audit/issues/77) |
 | 8 | `feat/architecture-visualization` | Extend crawl trees and directory views, and add bounded link network views. | P2 | [#68](https://github.com/sajaddp/sonjoo-seo-audit/issues/68) |
 | 9 | `feat/ngram-analysis` | Measure phrase frequency in page content, titles, headings, and anchor text. | P2 | [#55](https://github.com/sajaddp/sonjoo-seo-audit/issues/55) |
 | 10 | `feat/semantic-content-analysis` | Add optional local embeddings, semantic similarity, topic clustering, and evidence of content relevance. | P2 | [#58](https://github.com/sajaddp/sonjoo-seo-audit/issues/58) |
@@ -118,7 +116,6 @@ Start optional P4 work when there is a concrete user need.
 | Finish first | Enables |
 | --- | --- |
 | Log ingestion ([#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86)) | Correlate saved inventories and log events ([#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92)). |
-| URL segments ([#67](https://github.com/sajaddp/sonjoo-seo-audit/issues/67)) | Filter architecture views by segment where supported ([#68](https://github.com/sajaddp/sonjoo-seo-audit/issues/68)). |
 | Browser evidence provenance ([#63](https://github.com/sajaddp/sonjoo-seo-audit/issues/63)) | Reuse the provenance model when implementing WARC capture ([#57](https://github.com/sajaddp/sonjoo-seo-audit/issues/57)). |
 | Saved-audit comparisons and local alerts ([#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53)) | Add webhook and email delivery ([#78](https://github.com/sajaddp/sonjoo-seo-audit/issues/78), [#85](https://github.com/sajaddp/sonjoo-seo-audit/issues/85)). |
 
@@ -126,8 +123,8 @@ Start optional P4 work when there is a concrete user need.
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 37 |
-| Proposed branches | 27 |
+| Open development issues | 33 |
+| Proposed branches | 25 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification

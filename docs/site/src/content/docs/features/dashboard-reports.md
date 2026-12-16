@@ -51,6 +51,22 @@ When the audit collected [custom extraction](../ai-search-extraction/#save-extra
 
 A missing field was checked on a usable page and found absent. An unavailable value may reflect an unfetched URL, unavailable evidence, or an older report. **Page inventory CSV** exports all available inventory columns in the current filtered order. **URL rows CSV** and **Broken-link inlinks CSV** keep their existing formats. [Crawl inventory API](../../api/runs-and-findings/#query-the-page-inventory)
 
+### Reuse a segment or view
+
+In **Filter URLs**, combine a path or URL regular expression with inventory fields. To select a recorded extraction value, enter its name and the exact value. Each URL must pass every active filter. **Apply filters** shows how many URLs matched out of the full inventory and how many matches were measured.
+
+Open **Saved segments and views**, name the selection and choose **Save segment**. Include columns and page size to restore a layout with the filters. This browser can store up to 50 selections per site origin. When the report records a saved profile, you can limit the selection to that profile. Avoid storing sensitive search terms on shared computers.
+
+Segments may overlap. The same URL can count in several segments, so their totals cannot be added. Opening a report still shows the full inventory. Applying a segment leaves the recorded audit score unchanged. Exports follow the selection. **Compare crawls** evaluates membership separately for each crawl. A URL may enter or leave a segment because its status or extracted value changed.
+
+### Review anchor text and findings
+
+Expand **Anchor text and segment findings**. **Anchor totals** groups recorded text by assessment and counts occurrences, distinct sources, destinations and nofollow links. **Link occurrences** includes the source URL, destination, relationship, scope and discovery method. Filter by text, URL, assessment or link type. Download the matching rows as CSV.
+
+The segment selects source pages. A destination can be outside the segment or the site. Counts cover recorded HTTP(S) anchors and any recorded JavaScript links. Earlier reports may lack external links or language evidence. Text includes image alternatives when used as labels and is limited to 200 characters. The generic-label check uses the existing English rule. Empty text is reported for all languages.
+
+**Findings by rule** counts distinct selected URLs with each recorded warning or failure, separating advisory evidence. Aggregate reports without exact page results cannot supply these counts.
+
 ### Import local URL evidence
 
 In a saved report, open **Crawl → Local URL evidence**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.

@@ -334,6 +334,38 @@ impl RetainedReport {
         }
     }
 
+    fn visit_findings(
+        &self,
+        store: &Store,
+        visit: &mut dyn FnMut(&Value) -> Result<()>,
+    ) -> Result<bool> {
+        let mut read = |input: &mut dyn Read| -> Result<bool> {
+            let header = reports::agent::read_finding_rows(input, &mut |_, row| visit(row))?;
+            Ok(header["coverage"]["detail"] != "aggregated")
+        };
+        match self {
+            Self::Saved(id) => store.read_agent_report(id, read),
+            Self::Temporary(file) => read(&mut retained_reader(file)),
+            Self::Spooled(report) => {
+                if report.header["coverage"]["detail"] == "aggregated" {
+                    return Ok(false);
+                }
+                for index in 0..report.header["categoryResults"]
+                    .as_array()
+                    .map_or(0, Vec::len)
+                {
+                    let mut rows = report.rows(index)?;
+                    while let Some(row) = rows.next_compact()? {
+                        visit(&row)?;
+                    }
+                }
+                Ok(true)
+            }
+            #[cfg(test)]
+            Self::InMemory(report) => read(&mut serde_json::to_vec(report)?.as_slice()),
+        }
+    }
+
     fn inventory_source(
         &self,
         store: &Store,
@@ -2146,12 +2178,62 @@ fn crawl_inventory(
     };
     let kind = field(query, "export");
     let url = field(query, "url");
-    let source =
-        match report.inventory_source(store, url.is_some() || kind == Some("broken-inlinks")) {
-            Ok(Some(source)) => source,
-            Ok(None) => return crawl_unavailable(),
+    let view = field(query, "view").filter(|v| matches!(*v, "anchors" | "links" | "findings"));
+    let source = match report.inventory_source(
+        store,
+        url.is_some()
+            || kind == Some("broken-inlinks")
+            || matches!(view, Some("anchors" | "links")),
+    ) {
+        Ok(Some(source)) => source,
+        Ok(None) => return crawl_unavailable(),
+        Err(e) => return error(e),
+    };
+    if let Some(view) = view {
+        use crate::explorer::insights::{Filters, Insights};
+        if url.is_some() || kind.is_some_and(|k| k != "csv") {
+            return option_error("Select a table or its CSV export.");
+        }
+        let selection = match InventoryQuery::parse(|key| field(query, key)) {
+            Ok(v) => v,
+            Err(e) => return option_error(e),
+        };
+        let filters = match Filters::parse(view, |key| field(query, key)) {
+            Ok(v) => v,
+            Err(e) => return option_error(e),
+        };
+        let limit = match bounded(query, "limit", 25, 1, 100) {
+            Ok(v) => v,
+            Err(e) => return *e,
+        };
+        let offset = match bounded(query, "offset", 0, 0, 1_000_000) {
+            Ok(v) => v,
+            Err(e) => return *e,
+        };
+        let data = match Insights::build(&source, &selection, &filters, |visit| {
+            report.visit_findings(store, visit)
+        }) {
+            Ok(data) => data,
             Err(e) => return error(e),
         };
+        if kind.is_none() {
+            return data.page(offset, limit).map(good).unwrap_or_else(error);
+        }
+        return match report_file(|out| data.csv(out)) {
+            Ok(file) => (
+                [
+                    (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        format!("attachment; filename=\"{view}.csv\""),
+                    ),
+                ],
+                Body::from_stream(ReaderStream::new(tokio::fs::File::from_std(file))),
+            )
+                .into_response(),
+            Err(e) => error(e),
+        };
+    }
     if let Some(url) = url {
         let mut page = None;
         let mut retained = crate::resource::OwnedDocument::new(budget);
@@ -2178,6 +2260,9 @@ fn crawl_inventory(
                 write!(out, ",\"{name}\":[")?;
                 let mut first = true;
                 source.related(key, url, |link| {
+                    if link["external"] == true {
+                        return Ok(());
+                    }
                     if !first {
                         out.write_all(b",")?;
                     }
@@ -2269,11 +2354,14 @@ async fn streamed_crawl_comparison(
     store: Store,
     id: String,
     against: String,
+    filters: Vec<(String, String)>,
 ) -> Result<Option<Response>> {
     static COMPARISONS: Semaphore = Semaphore::const_new(1);
     let permit = COMPARISONS.acquire().await?;
     let (result, permit) = tokio::task::spawn_blocking(move || {
-        crate::explorer::history::spool(&store, &id, &against).map(|result| (result, permit))
+        let selection = crate::explorer::InventoryQuery::parse(|key| field(&filters, key))?;
+        crate::explorer::history::spool(&store, &id, &against, &selection)
+            .map(|result| (result, permit))
     })
     .await??;
     let Some((file, length)) = result else {
@@ -3523,10 +3611,15 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     if !valid_id(against) || against == id {
                         return option_error("Choose a different saved crawl to compare.");
                     }
+                    if let Err(e) = crate::explorer::InventoryQuery::parse(|key| field(&query, key))
+                    {
+                        return option_error(e);
+                    }
                     return match streamed_crawl_comparison(
                         app.store.clone(),
                         id.into(),
                         against.into(),
+                        query.clone(),
                     )
                     .await
                     {
@@ -5031,6 +5124,32 @@ mod interface_tests {
             } else {
                 &saved_endpoint
             };
+            let findings = get(
+                &app,
+                &format!("{endpoint}?view=findings&urlRegex=1%24"),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(findings["coverage"]["members"], 2);
+            assert_eq!(findings["coverage"]["population"], 3);
+            assert_eq!(findings["coverage"]["exact"], true);
+            assert!(
+                findings["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r[0] == "core-title-present" && r[3] == 2)
+            );
+            assert!(!findings.to_string().contains("never send this"));
+            let anchors = get(
+                &app,
+                &format!("{endpoint}?view=links&urlRegex=11%24&limit=1"),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(anchors["total"], 3);
+            assert_eq!(anchors["coverage"]["members"], 1);
+            assert_eq!(anchors["rows"][0][0], "First");
             let detail = get(
                 &app,
                 &format!("{endpoint}?{query}&view=detail&limit=1"),
@@ -5144,6 +5263,14 @@ mod interface_tests {
         )
         .await;
         assert!(legacy["evidence"].is_null());
+        let counts = get(
+            &app,
+            &format!("/api/audits/{aggregate}/crawl?view=findings"),
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(counts["coverage"]["exact"], false);
+        assert_eq!(counts["total"], 0);
         assert_eq!(legacy["findings"]["state"], "unavailable");
         assert_eq!(legacy["findings"]["total"], 0);
     }

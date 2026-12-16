@@ -282,6 +282,72 @@ function localEvidence(endpoint) {
   return root;
 }
 
+function selectionEvidence(endpoint, selection) {
+  const view = el('select', { id: 'selection-view' }, options([
+    ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['findings', 'Findings by rule'],
+  ]));
+  const search = el('input', { type: 'search', id: 'selection-search', maxlength: 200 });
+  const quality = el('select', { id: 'selection-quality' }, options([
+    ['', 'Any assessment'], ['empty', 'Empty'], ['generic', 'Generic'], ['other', 'Other'], ['unassessed', 'Unassessed'],
+  ]));
+  const kind = el('select', { id: 'selection-type' }, options([['', 'All links'], ['follow', 'Follow'], ['nofollow', 'Nofollow']]));
+  const controls = el('form', { class: 'investigation-filter-fields' },
+    field('Anchor or URL contains', search), field('Assessment', quality), field('Link type', kind),
+    el('button', { type: 'submit' }, 'Filter links'));
+  const status = el('p', { role: 'status', class: 'muted' });
+  const results = el('div');
+  const root = disclosure('Anchor text and segment findings', el('div', { class: 'investigation-stack' },
+    field('Evidence for selected URLs', view), controls, status, results), { id: 'selection-evidence' });
+  let active;
+  const limit = 25;
+  async function load(offset = 0) {
+    active?.abort();
+    if (!root.open) return;
+    const request = new AbortController();
+    active = request;
+    const query = new URLSearchParams(selection());
+    query.set('view', view.value);
+    controls.hidden = view.value === 'findings';
+    if (!controls.hidden) {
+      if (quality.value) query.set('quality', quality.value);
+      if (kind.value) query.set('linkType', kind.value);
+      if (search.value) query.set('anchorSearch', search.value);
+    }
+    status.textContent = 'Loading selected evidence…';
+    results.replaceChildren();
+    try {
+      const data = await api(endpoint + '?' + query + '&limit=' + limit + '&offset=' + offset, { signal: request.signal });
+      if (active !== request) return;
+      const c = data.coverage;
+      const count = quantity(c.members) + ' of ' + quantity(c.population) + ' URLs selected. ';
+      if (c.exact === false) {
+        status.textContent = count + 'This aggregate report has no exact page findings.';
+        return;
+      }
+      status.textContent = count + (controls.hidden ? 'Exact page failures and warnings only. ' :
+        quantity(c.matched) + ' of ' + quantity(c.recorded) + ' recorded links from selected URLs. ' +
+        (c.externalRecorded ? 'HTML links and recorded JavaScript links. ' : 'External link coverage unavailable. ') +
+        'Text is limited to 200 characters. Generic wording is assessed on English pages. ') +
+        quantity(data.total) + ' rows.';
+      if (!data.total) return;
+      query.set('export', 'csv');
+      const rows = data.rows.map((row) => row.map((cell, index) => !index && !cell ? '(empty)' : cell));
+      results.append(table(data.columns, rows, { label: view.selectedOptions[0].textContent }),
+        el('div', { class: 'investigation-filter-actions' },
+          button('Previous evidence', () => load(offset - limit), { disabled: !offset }),
+          button('Next evidence', () => load(offset + limit), { disabled: offset + limit >= data.total }),
+          el('a', { class: 'investigation-download', href: endpoint + '?' + query }, 'Download evidence CSV')));
+    } catch (error) {
+      if (active === request && !request.signal.aborted) status.textContent = error.message;
+    }
+  }
+  const refresh = () => load();
+  root.addEventListener('toggle', refresh);
+  view.onchange = refresh;
+  controls.onsubmit = (event) => { event.preventDefault(); refresh(); };
+  return { root, refresh };
+}
+
 export function renderInventory(host, context) {
   const endpoint = context.base + '/crawl';
   const section = el('div', { class: 'investigation-crawl' });
@@ -298,6 +364,9 @@ export function renderInventory(host, context) {
   const advanced = [
     ['Indexability', index], ['HTTP status class', select('statusClass', 'crawl-status-class', 'All status classes', statusClasses)],
     ['HTTP status', status], ['Discovery source', source],
+    ['URL regular expression', textFilter('urlRegex', 'crawl-url-regex', '/products/[0-9]+')],
+    ['Extraction name', textFilter('extractionName', 'crawl-extraction-name', 'Color')],
+    ['Exact extraction value', textFilter('extractionValue', 'crawl-extraction-value', 'Blue')],
     ['Path contains', textFilter('path', 'crawl-path', 'e.g. /products')],
     ['Canonical contains', textFilter('canonical', 'crawl-canonical', 'e.g. example.com')],
     ['Canonical state', select('canonicalState', 'crawl-canonical-state', 'Any state', canonicalStates)],
@@ -335,6 +404,7 @@ export function renderInventory(host, context) {
       focusItem(filterToggle);
     }
   });
+  const membership = el('p', { id: 'crawl-membership', class: 'investigation-result-status', hidden: true });
   const notice = el('p', { id: 'crawl-notice', class: 'investigation-result-status', role: 'status' });
   const retry = button('Retry loading URLs', null, { id: 'crawl-retry', hidden: true });
   const rowsArea = el('div', { id: 'crawl-table-wrap', class: 'investigation-table' });
@@ -391,7 +461,7 @@ export function renderInventory(host, context) {
     el('div', { class: 'inventory-actions' }, filterToggle, grid.controls));
   const tablePanel = el('section', { class: 'panel investigation-results', 'aria-labelledby': 'crawl-results-title' },
     el('div', { class: 'investigation-results-head' },
-      el('div', {}, el('h3', { id: 'crawl-results-title', tabindex: '-1' }, 'URL inventory'), notice, retry), exports),
+      el('div', {}, el('h3', { id: 'crawl-results-title', tabindex: '-1' }, 'URL inventory'), notice, membership, retry), exports),
     toolbar, grid.settings, filters, activeFilters, rowsArea, pager);
   const invalid = disclosure('Invalid input rows', null, { id: 'crawl-invalid' });
   invalid.hidden = true;
@@ -399,10 +469,11 @@ export function renderInventory(host, context) {
     icon('chevron', 16), el('span', {}, 'Back to URL list'));
   const evidence = el('div', { class: 'panel investigation-inspector-content' });
   const inspector = el('div', { id: 'crawl-url-view', class: 'investigation-inspector', hidden: true }, back, evidence);
-  const comparison = !context.retained && createComparison(context, true);
+  const comparison = !context.retained && createComparison(context, true, () => applied);
+  const insights = selectionEvidence(endpoint, () => applied);
   const crawlHeading = heading('Crawl Explorer');
   if (context.architectureAvailable) crawlHeading.append(el('a', { class: 'button', href: siteArchitectureHref() }, 'Open Site Architecture'));
-  roster.append(crawlHeading, tablePanel, dimensions, discoveryCoverage);
+  roster.append(crawlHeading, tablePanel, insights.root, dimensions, discoveryCoverage);
   if (!context.retained) roster.append(disclosure('Local URL evidence', () => localEvidence(context.base + '/evidence'), { id: 'crawl-evidence' }));
   if (comparison) {
     comparison.root.addEventListener('toggle', () => {
@@ -429,6 +500,69 @@ export function renderInventory(host, context) {
   let detailOrigin;
   let opener;
   let renderedTitle;
+
+  const segmentStatus = el('p', { class: 'muted', role: 'status' });
+  const segmentName = el('input', { id: 'segment-name', maxlength: 60, type: 'text' });
+  const segmentList = el('select', { id: 'segment-list' });
+  const withLayout = el('input', { type: 'checkbox' });
+  const profile = context.result.run?.siteProfile;
+  const bind = el('input', { type: 'checkbox' });
+  const site = safeAddress(context.result.url ?? context.audit?.startUrl);
+  const key = site && 'sonjoo.inventory.segments.' + new URL(site).origin;
+  const allowed = new Set(['q', 'sort', 'order', orphan.name, ...advanced.map(([, control]) => control.name)]);
+  function segments() {
+    try {
+      const entries = JSON.parse(localStorage.getItem(key));
+      return Array.isArray(entries) ? entries.filter((entry) => typeof entry?.name === 'string' && typeof entry.query === 'string').slice(0, 50) : [];
+    } catch { return []; }
+  }
+  function refreshSegments(selected = '') {
+    const choices = segments().filter((entry) => !entry.profile || entry.profile === profile?.id);
+    segmentList.replaceChildren(...options([['', 'Choose a segment'], ...choices.map((entry) =>
+      [entry.name, entry.name + (entry.profile ? ' · ' + profile.name : '') + (entry.columns ? ' · view' : '')])]));
+    segmentList.value = selected;
+  }
+  function storeSegments(entries, selected) {
+    try {
+      localStorage.setItem(key, JSON.stringify(entries));
+      refreshSegments(selected);
+      segmentStatus.textContent = selected ? 'Saved on this browser.' : 'Segment removed.';
+    } catch { segmentStatus.textContent = 'Browser storage unavailable. The current filters still work.'; }
+  }
+  function saveSegment() {
+    const name = segmentName.value.trim();
+    const entries = segments();
+    if (!name || entries.some((entry) => entry.name === name)) {
+      segmentStatus.textContent = 'Enter a unique segment name for this site.';
+      return;
+    }
+    if (entries.length >= 50) {
+      segmentStatus.textContent = 'Remove a segment before saving more than 50 for this site.';
+      return;
+    }
+    entries.push({ name, query: applied.toString(), profile: bind.checked ? profile?.id : null,
+      columns: withLayout.checked ? grid.preferences() : null, size: withLayout.checked ? limit : null });
+    storeSegments(entries, name);
+  }
+  function useSegment() {
+    const entry = segments().find((item) => item.name === segmentList.value && (!item.profile || item.profile === profile?.id));
+    if (!entry) return;
+    const query = new URLSearchParams();
+    for (const [key, value] of new URLSearchParams(entry.query)) if (allowed.has(key)) query.set(key, value);
+    loadFiltersFrom(query);
+    loadList(query, 0, pageSizes.includes(entry.size) ? entry.size : limit, entry.columns);
+  }
+  if (site) refreshSegments();
+  if (site) filters.append(disclosure('Saved segments and views', el('div', { class: 'investigation-stack' },
+    el('p', { class: 'muted' }, 'Save applied filters for this site in this browser. Segments may overlap. Apply filters before saving.'),
+    el('div', { class: 'investigation-filter-fields' }, field('Segment name', segmentName),
+      el('label', {}, withLayout, ' Include columns and page size'),
+      profile && el('label', {}, bind, ' Only for profile ' + profile.name),
+      button('Save segment', saveSegment)),
+    el('div', { class: 'investigation-filter-fields' }, field('Saved segment', segmentList),
+      button('Apply segment', useSegment), button('Remove segment', () => {
+        if (segmentList.value) storeSegments(segments().filter((entry) => entry.name !== segmentList.value), '');
+      })), segmentStatus)));
 
   function readPageSize() {
     try {
@@ -482,6 +616,9 @@ export function renderInventory(host, context) {
       contentType: (value) => `Content type contains ${value}`,
       maxDepth: (value) => `Crawl scheduling depth ≤ ${value}`,
       minInlinks: (value) => `Inlinking pages ≥ ${value}`,
+      urlRegex: (value) => 'URL regex · ' + value,
+      extractionName: (value) => 'Extraction · ' + value,
+      extractionValue: (value) => 'Value · ' + value,
       orphans: () => 'Orphan candidates',
     };
     activeFilters.replaceChildren(...[...applied].filter(([key]) => Object.hasOwn(tags, key)).map(([key, value]) => {
@@ -489,6 +626,10 @@ export function renderInventory(host, context) {
       const remove = button(label, () => {
         const query = withSearch(desired);
         query.delete(key);
+        if (key.startsWith('extraction')) {
+          query.delete('extractionName');
+          query.delete('extractionValue');
+        }
         loadFiltersFrom(query);
         loadList(query);
       }, { 'aria-label': `Remove filter: ${label}`, class: 'investigation-filter-tag' });
@@ -514,6 +655,9 @@ export function renderInventory(host, context) {
     const first = offset + 1;
     const range = first === end ? quantity(first) : `${quantity(first)}–${quantity(end)}`;
     notice.textContent = total ? `Showing ${range} of ${quantity(total)} ${total === 1 ? 'URL' : 'URLs'}` : '0 URLs';
+    membership.hidden = data.population == null || ![...applied.keys()].some((key) => key !== 'sort' && key !== 'order');
+    membership.textContent = membership.hidden ? '' :
+      quantity(total) + ' of ' + quantity(data.population) + ' inventory URLs selected, ' + quantity(data.measured) + ' measured';
     const pages = Math.ceil(total / limit);
     sizeSelect.value = String(limit);
     pageNumber.value = String(offset / limit + 1);
@@ -542,7 +686,7 @@ export function renderInventory(host, context) {
     renderActiveFilters();
   }
 
-  async function loadList(query = applied, pageOffset = 0, pageLimit = Number(sizeSelect.value)) {
+  async function loadList(query = applied, pageOffset = 0, pageLimit = Number(sizeSelect.value), layout = null) {
     if (!section.isConnected) return;
     clearTimeout(searchTimer);
     listController?.abort();
@@ -597,8 +741,14 @@ export function renderInventory(host, context) {
           invalid.hidden = false;
         }
       }
+      const changed = applied.toString() !== query.toString();
+      if (layout) grid.restore(layout);
       [applied, offset, total, limit] = [query, pageOffset, data.total, pageLimit];
       renderRoster(data);
+      if (changed) {
+        insights.refresh();
+        if (comparison) comparison.refresh();
+      }
       const resultsTitle = byIdIn(host, 'crawl-results-title');
       if ([previous, next].includes(previouslyFocused)) {
         updateFocus(previouslyFocused, previouslyFocused.disabled ? resultsTitle : previouslyFocused);
@@ -611,7 +761,7 @@ export function renderInventory(host, context) {
       notice.textContent = previousAvailable
         ? `Could not update the URL list. Previous results are shown. ${error.message}` : error.message;
       retry.textContent = 'Retry loading URLs';
-      retry.onclick = () => loadList(query, pageOffset, pageLimit);
+      retry.onclick = () => loadList(query, pageOffset, pageLimit, layout);
       retry.hidden = false;
       previous.disabled = offset === 0;
       next.disabled = !previousAvailable || offset + limit >= total;
@@ -805,6 +955,11 @@ function crawlComparison(data, baselineId) {
     definitionList([
       ['Added URLs', quantity(added.length)], ['Removed URLs', quantity(removed.length)], ['Changed URLs', quantity(changed.length)],
     ], 'investigation-count-strip'),
+    data.coverage?.after?.segment && el('p', { class: 'muted' },
+      'Matching URLs (baseline → current) · ' + ['before', 'after'].map((side) => {
+        const { members, population } = data.coverage[side].segment;
+        return quantity(members) + ' of ' + quantity(population);
+      }).join(' → ') + '. Membership is evaluated separately in each crawl.'),
     data.scopeChanged && el('p', { class: 'investigation-notice' },
       'Crawl scope differs. Added and removed URLs can reflect what each crawl covered.'),
     coverageComparison(data.coverage?.before, data.coverage?.after), profileDifferences(data.settings),
@@ -909,7 +1064,7 @@ function auditComparison(data) {
       table(['Category', 'Previous', 'Current', 'Difference'], categoryRows, { label: 'Category score changes' })));
 }
 
-function createComparison(context, crawl) {
+function createComparison(context, crawl, selection = () => []) {
   const kind = crawl ? 'crawl' : 'compare';
   const selectorId = crawl ? 'crawl-against' : 'audit-against';
   const outputId = crawl ? 'crawl-changes' : 'audit-changes';
@@ -997,7 +1152,9 @@ function createComparison(context, crawl) {
       comparisonStatus.textContent));
     output.setAttribute('aria-busy', 'true');
     try {
-      const data = await api(`${context.base}/${kind}?${new URLSearchParams({ against })}`);
+      const params = new URLSearchParams(selection());
+      params.set('against', against);
+      const data = await api(context.base + '/' + kind + '?' + params);
       if (request !== comparisonRequest) return;
       showResult(data);
       if (active?.dataset.comparisonRetry) updateFocus(active, select);
@@ -1053,7 +1210,7 @@ function createComparison(context, crawl) {
     started ??= Promise.all([loadArchive(), loadDefault()]);
     return started;
   }
-  return { root, start };
+  return { root, start, refresh() { if (select.value) loadSelected(); } };
 }
 
 export async function renderComparison(host, context) {

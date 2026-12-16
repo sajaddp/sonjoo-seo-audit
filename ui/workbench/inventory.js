@@ -43,10 +43,10 @@ const defaultTotalWidth = columns.reduce((width, column) => width + (column.esse
 const minWidth = (column) => column.min ?? 84;
 const clampWidth = (value, column) => Math.round(Math.max(minWidth(column), Math.min(maximumWidth, value)));
 
-function readPreferences() {
+function readPreferences(snapshot) {
   const defaults = { visible: new Set(defaultKeys), widths: {} };
   try {
-    const saved = JSON.parse(localStorage.getItem(preferenceKey));
+    const saved = snapshot ?? JSON.parse(localStorage.getItem(preferenceKey));
     if (!Array.isArray(saved?.visible)) return defaults;
     return {
       visible: new Set(columns.filter(({ key }) => key === 'url' || saved.visible.includes(key)).map(({ key }) => key)),
@@ -361,6 +361,13 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
 
   return {
     controls, settings,
+    preferences: () => ({ visible: [...visible], widths }),
+    restore(snapshot) {
+      ({ visible, widths } = readPreferences(snapshot));
+      for (const [key, choice] of checkboxes) choice.checked = visible.has(key);
+      buildHeaders();
+      renderBody();
+    },
     render(nextRows, { sort: nextSort = 'url', direction: nextDirection = 'asc' } = {}) {
       if (!observingViewport) {
         viewportObserver.observe(wrap);

@@ -71,6 +71,12 @@ When present, `crawlDepth` is the scheduling depth and `linkDistance` is the sho
 
 For example, `?q=products&statusClass=2xx&titleState=missing&sort=url&order=asc&limit=50&offset=0` finds successful product URLs whose titles were checked and missing. `sort` uses a row field and `order` accepts `asc` or `desc`. Unavailable sort values come last, with the URL breaking ties. `limit` defaults to 25 and accepts up to 200 rows per request. Use `export=inventory` with the same search, filters, and sort to download the whole matching set as CSV.
 
+### Query segments and link evidence
+
+Use `urlRegex` for a Rust regular expression over the full URL (512 bytes maximum). Pair `extractionName` and `extractionValue` to match any exact recorded value for the named field. These conditions combine with the other filters for inventory pages, exports and saved crawl comparisons using `against`. The inventory returns `population`, filtered `total` and selected `measured` counts. Filtered comparisons include `coverage.before.segment` and `coverage.after.segment` with membership and population counts.
+
+Set `view=anchors` for totals, `view=links` for occurrences or `view=findings` for exact page findings. Each response includes `columns`, `rows`, `total` and `coverage`. Use `limit` (1–100, default 25) and `offset` or `export=csv` for all matching rows. The link views accept `anchorSearch` (text or either URL), `quality` (`empty`, `generic`, `other`, `unassessed`) and `linkType` (`follow`, `nofollow`). For example, `?view=links&path=/shop/&quality=empty` lists empty anchors on matching source pages.
+
 ## Explore site architecture
 
 Use `GET /api/audits/:id/crawl?view=architecture` for a saved crawl or `GET /api/runs/:runId/crawl?view=architecture` for a retained one. The response provides scope and coverage, structural counts, folder and depth groups, and a bounded set of URL nodes and recorded directed edges.

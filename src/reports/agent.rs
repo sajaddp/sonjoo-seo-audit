@@ -771,7 +771,7 @@ pub(super) fn read_export(
     Ok((header, source))
 }
 
-pub(super) fn read_finding_rows(
+pub(crate) fn read_finding_rows(
     reader: impl Read,
     visit: &mut impl FnMut(usize, &Value) -> Result<()>,
 ) -> Result<Value> {
@@ -945,6 +945,9 @@ impl<'de> Visitor<'de> for ReportReader<'_, '_> {
                     if !matches!(self.mode, ReadMode::Evidence) =>
                 {
                     header[&key] = map.next_value_seed(&mut record)?;
+                }
+                "coverage" if matches!(self.mode, ReadMode::Findings { defer: false }) => {
+                    header[&key] = map.next_value::<Metadata>()?.0;
                 }
                 "gate" | "coverage"
                     if !matches!(self.mode, ReadMode::Evidence | ReadMode::Findings { .. }) =>

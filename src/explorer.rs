@@ -15,6 +15,7 @@ pub(crate) mod architecture;
 mod detail;
 pub(crate) mod evidence;
 pub(crate) mod history;
+pub(crate) mod insights;
 pub(crate) mod staged;
 
 /// Keep the saved SQLite snapshot open across both sections. Staged and
@@ -292,36 +293,57 @@ pub(crate) fn capture_from_source(
     for index in 0..pages.len() {
         let source = pages.url(index)?;
         pages.with_context(index, |page| -> Result<()> {
-        let source_key = normalize(&source);
-        let final_key = normalize(page.document_url().as_str());
-        if !discover_sitemaps {
-            last_inventory.visit_changes(page, |url| staged::candidate(&db, &normalize(url), "sitemap"))?;
-        }
-        let add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool| -> Result<()> {
-            // Self and fragment links do not establish discovery by another page.
-            if target != source_key && target != final_key {
-                db.prepare_cached("INSERT OR IGNORE INTO parents VALUES(?1,?2)")?.execute([&target,&final_key])?;
+            let source_key = normalize(&source);
+            let final_key = normalize(page.document_url().as_str());
+            if !discover_sitemaps {
+                last_inventory.visit_changes(page, |url| staged::candidate(&db, &normalize(url), "sitemap"))?;
             }
-            let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"}});
-            if rendered {
-                edge["source"] = json!("javascript");
+            let english = crate::context::english_document(&page.document);
+            let add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool, external: bool, rel: &str| -> Result<()> {
+                if !external && target != source_key && target != final_key {
+                    db.prepare_cached("INSERT OR IGNORE INTO parents VALUES(?1,?2)")?.execute([&target,&final_key])?;
+                }
+                let quality = if anchor.trim().is_empty() {
+                    "empty"
+                } else if crate::rules::group3::anchor_generic(anchor, english) {
+                    "generic"
+                } else if english {
+                    "other"
+                } else {
+                    "unassessed"
+                };
+                let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"},
+                    "quality":quality,"external":external});
+                if !rel.is_empty() {
+                    edge["rel"] = json!(rel.chars().take(128).collect::<String>());
+                }
+                if rendered {
+                    edge["source"] = json!("javascript");
+                }
+                db.prepare_cached("INSERT INTO edges VALUES(?1,?2,?3)")?.execute(rusqlite::params![source,target,serde_json::to_string(&edge)?])?;
+                Ok(())
+            };
+            let document = page.document_url();
+            for (target, element) in crate::context::discovery_links(&page.document, page.original_document_base()) {
+                if crate::context::validate_url(target.as_str()).is_err() {
+                    continue;
+                }
+                let external = target.host_str() != document.host_str();
+                let rel = element.value().attr("rel").unwrap_or_default();
+                let label = crate::context::anchor_text(element);
+                let anchor = label.chars().take(200).collect::<String>();
+                let href = if external { target.into() } else { normalize(target.as_str()) };
+                let nofollow = crate::context::has_link_rel(element, "nofollow");
+                add_link(href, &anchor, nofollow, false, external, rel)?;
             }
-            db.prepare_cached("INSERT INTO edges VALUES(?1,?2,?3)")?.execute(rusqlite::params![source,target,serde_json::to_string(&edge)?])?;
+            if discover_javascript {
+                for link in page.crawl_rendered_links.iter().flatten() {
+                    add_link(link.href.clone(), &link.text, link.is_no_follow, true, false, "")?;
+                }
+            }
+            if let Some(peers)=&page.peers{peers.check()?;}
+            if let Some(bodies)=&page.crawl_bodies{bodies.check()?;}
             Ok(())
-        };
-        for link in page.raw_discovery_anchors() {
-            if crate::context::validate_url(&link.href).is_ok() {
-                add_link(normalize(&link.href), &link.text, link.is_no_follow, false)?;
-            }
-        }
-        if discover_javascript {
-            for link in page.crawl_rendered_links.iter().flatten() {
-                add_link(link.href.clone(), &link.text, link.is_no_follow, true)?;
-            }
-        }
-        if let Some(peers)=&page.peers{peers.check()?;}
-        if let Some(bodies)=&page.crawl_bodies{bodies.check()?;}
-        Ok(())
         })??;
     }
     for url in &opts.seed_urls {
@@ -642,7 +664,7 @@ pub(crate) fn capture_from_source(
     let mut result = json!({
         "rows":null, "links":null, "invalidRows":opts.invalid_seeds,
         "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.sitemap_only{"sitemap"}else if opts.seed_urls.is_empty(){"linked"}else{"list"}},
-        "coverage":{"attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
+        "coverage":{"anchorScope":"http-links","attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
     });
     if opts.sitemap_only {
         result["coverage"]["unclassifiedMembers"] = membership["unknown"].clone();
@@ -897,6 +919,8 @@ fn page_indexability(
 
 pub(crate) struct InventoryQuery<'a> {
     search: Option<String>,
+    url_regex: Option<regex::Regex>,
+    extraction: Option<(&'a str, &'a str)>,
     status: Option<&'a str>,
     status_class: Option<&'a str>,
     indexability: Option<&'a str>,
@@ -917,6 +941,8 @@ pub(crate) struct InventoryQuery<'a> {
 impl<'a> InventoryQuery<'a> {
     fn has_filters(&self) -> bool {
         self.search.is_some()
+            || self.url_regex.is_some()
+            || self.extraction.is_some()
             || self.status.is_some()
             || self.status_class.is_some()
             || self.indexability.is_some()
@@ -938,6 +964,23 @@ impl<'a> InventoryQuery<'a> {
         if search.is_some_and(|value| value.chars().count() > 300) {
             bail!("Search must contain at most 300 characters.");
         }
+        let url_regex = get("urlRegex")
+            .map(|pattern| -> Result<_> {
+                anyhow::ensure!(pattern.len() <= 512, "URL regex must be at most 512 bytes.");
+                regex::RegexBuilder::new(pattern)
+                    .size_limit(1024 * 1024)
+                    .dfa_size_limit(1024 * 1024)
+                    .build()
+                    .map_err(|_| anyhow::anyhow!("Invalid or overly complex URL regex."))
+            })
+            .transpose()?;
+        let extraction = match (get("extractionName"), get("extractionValue")) {
+            (None, None) => None,
+            (Some(name), Some(value)) if name.len() <= 256 && value.len() <= 512 => {
+                Some((name, value))
+            }
+            _ => bail!("Supply an extraction name and exact value (up to 256 and 512 bytes)."),
+        };
         let sort = get("sort");
         if sort.is_some_and(|field| {
             field != "customExtraction" && !columns(true).any(|column| column == field)
@@ -961,6 +1004,8 @@ impl<'a> InventoryQuery<'a> {
             ("h1", choice("h1State", get("h1State"), TEXT_STATES)?),
         ];
         Ok(Self {
+            url_regex,
+            extraction,
             search: search.map(str::to_lowercase),
             status: get("status"),
             status_class: choice(
@@ -1004,6 +1049,15 @@ impl<'a> InventoryQuery<'a> {
                 .is_none_or(|wanted| text(row, "canonical").to_lowercase().contains(wanted))
             && self.canonical_state.is_none_or(|wanted| {
                 row["canonicalState"].as_str().unwrap_or("unmeasured") == wanted
+            })
+            && self
+                .url_regex
+                .as_ref()
+                .is_none_or(|pattern| pattern.is_match(text(row, "url")))
+            && self.extraction.is_none_or(|(name, value)| {
+                extraction_entries(row).iter().any(|entry| {
+                    entry["name"] == name && rows(&entry["values"]).iter().any(|v| v == value)
+                })
             })
             && self.path.is_none_or(|wanted| {
                 url::Url::parse(text(row, "url")).is_ok_and(|url| url.path().contains(wanted))
@@ -1056,6 +1110,8 @@ impl<'a> InventoryQuery<'a> {
     ) -> Result<Option<Value>> {
         let mut selected = Vec::new();
         let mut total = 0;
+        let mut population = 0usize;
+        let mut measured = 0usize;
         let mut sources = BTreeSet::<String>::new();
         let db = if self.sort.is_some() {
             let db = crate::resource::scratch()?;
@@ -1069,6 +1125,7 @@ impl<'a> InventoryQuery<'a> {
             .map(|db| db.prepare("INSERT INTO ordered VALUES(?1,?2,?3)"))
             .transpose()?;
         let Some(header) = scan(&mut |row| {
+            population += 1;
             for source in rows(&row["sources"]).iter().filter_map(Value::as_str) {
                 if !sources.contains(source) {
                     serde_json::to_writer(&mut *retained, &[source])?;
@@ -1078,6 +1135,7 @@ impl<'a> InventoryQuery<'a> {
             if !self.matches(row) {
                 return Ok(());
             }
+            measured += usize::from(measurement(row) == "measured");
             if let (Some(field), Some(stmt)) = (self.sort, &mut insert) {
                 let key = sort_key(row, field).map(SortKey::sqlite);
                 stmt.execute(rusqlite::params![
@@ -1110,7 +1168,7 @@ impl<'a> InventoryQuery<'a> {
                 selected.push(crate::engine::parse_preserved_row(bytes)?);
             }
         }
-        let mut listing = json!({"total":total,"sources":sources,"scope":header["scope"],
+        let mut listing = json!({"total":total,"population":population,"measured":measured,"sources":sources,"scope":header["scope"],
             "coverage":header["coverage"],"invalidRows":header["invalidRows"]});
         listing["rows"] = Value::Array(selected);
         Ok(Some(listing))
@@ -1278,11 +1336,11 @@ pub(crate) fn page(inventory: &Value, url: &str) -> Option<Value> {
         .find(|row| row["url"] == url)?;
     let inlinks = rows(&inventory["links"])
         .iter()
-        .filter(|link| link["targetUrl"] == url)
+        .filter(|link| link["external"] != true && link["targetUrl"] == url)
         .collect::<Vec<_>>();
     let outlinks = rows(&inventory["links"])
         .iter()
-        .filter(|link| link["sourceUrl"] == url)
+        .filter(|link| link["external"] != true && link["sourceUrl"] == url)
         .collect::<Vec<_>>();
     Some(json!({"row":inventory_row(row),"inlinks":inlinks,"outlinks":outlinks}))
 }
@@ -1547,7 +1605,7 @@ fn write_csv_rows(
         writer.write_record(columns)?;
         let mut targets = selected.db.prepare("SELECT 1 FROM broken WHERE url=?1")?;
         inventory.visit("links", |link| {
-            if targets.exists([text(link, "targetUrl")])? {
+            if link["external"] != true && targets.exists([text(link, "targetUrl")])? {
                 writer.write_record(columns.map(|key| field(&link[key])))?;
             }
             Ok(())
@@ -1866,9 +1924,15 @@ mod tests {
         assert_eq!(row["indexability"], "canonical-elsewhere");
         assert_eq!(row["internalOutlinkCount"], 1);
         assert_eq!(row["externalOutlinkCount"], 1);
-        assert_eq!(rows(&inventory["links"]).len(), 1);
+        assert_eq!(rows(&inventory["links"]).len(), 2);
+        assert_eq!(inventory["links"][0]["external"], true);
         assert_eq!(
             inventory["links"][0]["targetUrl"],
+            "https://other.test/guides/intro"
+        );
+        assert_eq!(inventory["links"][1]["external"], false);
+        assert_eq!(
+            inventory["links"][1]["targetUrl"],
             "https://example.test/page"
         );
     }
