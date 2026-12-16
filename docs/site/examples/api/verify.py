@@ -2,6 +2,7 @@
 """Run the HTTP API and Rust snippets copied verbatim from the documentation."""
 
 import argparse
+import gzip
 import json
 import os
 import re
@@ -55,6 +56,10 @@ def request(base, path, *, token=None, payload=None, status=200):
     with response:
         if response.status != status:
             raise RuntimeError(f"{path}: expected HTTP {status}, got {response.status}")
+        if path.endswith("/export?format=json.gz"):
+            assert response.headers.get_content_type() == "application/gzip"
+            assert response.headers.get_filename().endswith(".json.gz")
+            return json.loads(gzip.decompress(response.read()))
         return json.load(response)
 
 
@@ -109,6 +114,14 @@ def check_evidence_responses(base, token, target):
     def api(path, **options):
         return request(base, "/api" + path, token=token, **options)
 
+    def json_export(path):
+        error = api(path + "/export?format=unknown", status=400)["error"]
+        assert error["code"] == "invalid-option"
+        assert set(error["details"]["allowed"]) == {"html", "markdown", "json", "json.gz", "llm", "xlsx", "pdf"}
+        report = api(path + "/export?format=json")
+        assert api(path + "/export?format=json.gz") == report
+        return report
+
     def run(save, categories, rules):
         started = api("/runs", status=202, payload={
             "url": target, "save": save, "categories": categories,
@@ -142,7 +155,7 @@ def check_evidence_responses(base, token, target):
     assert api(path + pages) == example
     assert api(path + pages + "?status=issues") == {"total": 0, "pages": []}
 
-    retained_export = api(path + "/export?format=json")
+    retained_export = json_export(path)
     assert "result" not in retained_export and retained_export["run"]["scoringVersion"] == CURRENT_SCORING_MODEL
     assert retained_export["coverage"]["detail"] == "per-page"
     before = api(path + "/save", payload={})["auditId"]
@@ -162,7 +175,7 @@ def check_evidence_responses(base, token, target):
                for row in category["results"])
     assert api(path + pages) == example
 
-    saved_export = api(path + "/export?format=json")
+    saved_export = json_export(path)
     assert set(saved_export) == envelope and saved_export["result"]["run"]["scoringVersion"] == CURRENT_SCORING_MODEL
     assert saved_export["result"]["coverage"]["detail"] == "per-page"
     comparison = api(path + f"/compare?against={before}")

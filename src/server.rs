@@ -1309,6 +1309,14 @@ async fn html_download(app: &App, id: &str, source: RetainedReport, retained: bo
     }
 }
 
+fn missing_export_source(error: &anyhow::Error) -> bool {
+    error.to_string() == "not-found"
+        || matches!(
+            error.downcast_ref::<rusqlite::Error>(),
+            Some(rusqlite::Error::QueryReturnedNoRows)
+        )
+}
+
 async fn text_download(
     app: &App,
     id: &str,
@@ -1343,23 +1351,15 @@ async fn text_download(
             if markdown { "md" } else { "txt" },
             id,
         ),
-        Ok(Err(e))
-            if e.to_string() == "not-found"
-                || matches!(
-                    e.downcast_ref::<rusqlite::Error>(),
-                    Some(rusqlite::Error::QueryReturnedNoRows)
-                ) =>
-        {
-            fail(
-                StatusCode::NOT_FOUND,
-                "not-found",
-                if retained {
-                    format!("The result of run {id} was not found.")
-                } else {
-                    format!("Audit {id} was not found.")
-                },
-            )
-        }
+        Ok(Err(error)) if missing_export_source(&error) => fail(
+            StatusCode::NOT_FOUND,
+            "not-found",
+            if retained {
+                format!("The result of run {id} was not found.")
+            } else {
+                format!("Audit {id} was not found.")
+            },
+        ),
         Ok(Err(error)) => option_error(error),
         Err(_) => option_error("The report export could not be prepared."),
     }
@@ -1396,18 +1396,11 @@ async fn gzip_download(
                 id,
             )
         }
-        Ok(Err(error))
-            if matches!(
-                error.downcast_ref::<rusqlite::Error>(),
-                Some(rusqlite::Error::QueryReturnedNoRows)
-            ) =>
-        {
-            fail(
-                StatusCode::NOT_FOUND,
-                "not-found",
-                format!("Audit {id} was not found."),
-            )
-        }
+        Ok(Err(error)) if missing_export_source(&error) => fail(
+            StatusCode::NOT_FOUND,
+            "not-found",
+            format!("Audit {id} was not found."),
+        ),
         _ => fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "export-error",
@@ -1422,7 +1415,9 @@ fn invalid_export(format: &str) -> Response {
         "invalid-option",
         format!("\"{format}\" is not an export format."),
         None,
-        Some(json!({"option":"format","allowed":["html","markdown","json","llm","xlsx","pdf"]})),
+        Some(
+            json!({"option":"format","allowed":["html","markdown","json","json.gz","llm","xlsx","pdf"]}),
+        ),
     )
 }
 
@@ -4118,7 +4113,8 @@ mod interface_tests {
             "crawledPages":1001, "categoryResults":[]
         });
         let id = app.store.save(&report, "cli").unwrap();
-        let path = format!("/api/audits/{id}/export?format=json");
+        let paths =
+            ["json", "json.gz"].map(|format| format!("/api/audits/{id}/export?format={format}"));
         let deleted = app
             .store
             .connection()
@@ -4129,20 +4125,27 @@ mod interface_tests {
             )
             .unwrap();
         assert_eq!(deleted, 1);
-        let response = dispatch_inner(app.clone(), request(&path)).await;
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert!(!response.headers().contains_key(header::CONTENT_DISPOSITION));
-        let body = to_bytes(response.into_body(), 4096).await.unwrap();
-        assert_eq!(
-            serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
-            "export-error"
-        );
+        for path in &paths {
+            let response = dispatch_inner(app.clone(), request(path)).await;
+            assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+            assert!(!response.headers().contains_key(header::CONTENT_DISPOSITION));
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
+                "export-error"
+            );
+        }
 
         assert!(app.store.delete(&id).unwrap());
-        assert_eq!(
-            dispatch_inner(app, request(&path)).await.status(),
-            StatusCode::NOT_FOUND
-        );
+        for path in &paths {
+            let response = dispatch_inner(app.clone(), request(path)).await;
+            assert_eq!(response.status(), StatusCode::NOT_FOUND);
+            let body = to_bytes(response.into_body(), 4096).await.unwrap();
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap()["error"]["code"],
+                "not-found"
+            );
+        }
     }
 
     #[tokio::test]
