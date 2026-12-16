@@ -452,6 +452,30 @@ fn bots(ctx: &Context) -> Value {
 }
 
 fn llms(ctx: &Context) -> Value {
+    if !ctx.rule_enabled("geo-llms-txt") {
+        return Value::Null;
+    }
+    let mut links = Vec::new();
+    let mut row = if let Some(row) = ctx.external_link_check.get("llms") {
+        links = ctx.external_link_check["markdown"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        row.clone()
+    } else {
+        inspect_llms(ctx, &mut links)
+    };
+    if !links.is_empty() {
+        if links.iter().any(crate::external::broken_reference) {
+            row["status"] = json!("warn");
+            row["message"] = json!("Review invalid or broken Markdown links declared in llms.txt");
+        }
+        row["details"]["declaredLinks"] = Value::Array(links);
+    }
+    row
+}
+
+pub(crate) fn inspect_llms(ctx: &Context, declared: &mut Vec<Value>) -> Value {
     const ID: &str = "geo-llms-txt";
     if !ctx.rule_enabled(ID) {
         return not_measured(ID, "Rule is disabled", Value::Null, "not-applicable");
@@ -491,11 +515,14 @@ fn llms(ctx: &Context) -> Value {
             links.push((value.to_owned(), link));
         }
     }
-    let inspect = |address: &str| {
+    let mut inspect = |address: &str| {
         let mut evidence = json!({"url":address,"state":"unavailable"});
         if let Ok(f) = ctx.fetch_url(address) {
             evidence["httpStatus"] = json!(f.status);
             evidence["finalUrl"] = json!(f.url.as_str());
+            if f.redirect_chain.len() > 1 {
+                evidence["redirectChain"] = json!(f.redirect_chain);
+            }
             evidence["state"] = json!(match f.status {
                 404 | 410 => "missing",
                 200 if html(&f)
@@ -517,6 +544,32 @@ fn llms(ctx: &Context) -> Value {
                 200 => "invalid-format",
                 _ => "unavailable",
             });
+            if matches!(
+                evidence["state"].as_str(),
+                Some("title-detected" | "invalid-format")
+            ) {
+                let pattern =
+                    re(r#"^\s*[-*+]\s+\[[^\]\n]+\]\(<?([^\s>]+?)>?(?:\s+"[^"]*")?\)\s*(?::|$)"#);
+                let mut fenced = false;
+                for (i, line) in f.html.lines().enumerate() {
+                    if declared.len() >= 16 {
+                        break;
+                    }
+                    if line.trim_start().starts_with("```") || line.trim_start().starts_with("~~~")
+                    {
+                        fenced = !fenced;
+                        continue;
+                    }
+                    if !fenced && let Some(cap) = pattern.captures(line) {
+                        declared.push(crate::external::reference(
+                            &f.url,
+                            "markdown",
+                            i + 1,
+                            &cap[1],
+                        ));
+                    }
+                }
+            }
         }
         evidence
     };

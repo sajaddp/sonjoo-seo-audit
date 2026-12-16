@@ -1424,6 +1424,8 @@ fn deadline_coverage_and_resume_frontier_keep_the_page_budget() {
     let first = crawl(&site, options.clone());
     assert!(!first.pages.is_empty() && first.pages.len() < 10);
     assert_eq!(first.report["stoppedByDeadline"], true);
+    assert_eq!(first.diagnostics["stopReason"], "deadline");
+    assert_eq!(first.diagnostics["maxPages"], 10);
     assert_eq!(
         first.report["notFetched"].as_array().unwrap().len(),
         10 - first.records.len()
@@ -2452,7 +2454,7 @@ fn fractional_timeout_keeps_robots_protection_and_capacity_rounding() {
     });
     let config = config::merge_configs(
         &config::default_config(),
-        &serde_json::json!({"crawler":{"max_pages":1.5,"concurrency":1.5,"per_host_concurrency":1.5,"timeout_ms":1000.5,"delay_ms":0,"per_host_delay_ms":0},"rules":{"enable":["core-title-present"]}}),
+        &serde_json::json!({"crawler":{"max_pages":2,"concurrency":1.5,"per_host_concurrency":1.5,"timeout_ms":1000.5,"delay_ms":0,"per_host_delay_ms":0},"rules":{"enable":["core-title-present"]}}),
     );
     let options = AuditOptions {
         url: server.url("/"),
@@ -2914,4 +2916,116 @@ fn list_policy_eviction_keeps_origin_decisions_and_spooled_evidence() {
     let third = captured.page_at(2).unwrap();
     assert!(third.robots_txt.is_none());
     assert_eq!(third.url.as_str(), missing.url("/"));
+}
+
+#[test]
+fn machine_references_share_the_status_budget_and_retain_sources() {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let site = Server::new(|r| match r.path.as_str() {
+        "/" => Response::html(
+            r#"<script type="application/ld+json">{"@type":"Organization","sameAs":["/first#profile","/gone","javascript:bad"]}</script>"#,
+        ),
+        "/llms.txt" => Response::new(200, "# Docs\n- [Guide](/first)\n- [FAQ](/missing)\n")
+            .header("Content-Type", "text/plain"),
+        "/first" => Response::new(301, "").header("Location", "/middle"),
+        "/middle" => Response::new(302, "").header("Location", "/end"),
+        "/end" => Response::html("Ready"),
+        "/gone" => Response::new(410, ""),
+        _ => Response::new(404, ""),
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"external_links":{"enabled":true,"cache_ttl_days":0},"rules":{"enable":["geo-llms-txt","schema-entity-id"]}}),
+    );
+    let opts = AuditOptions {
+        url: site.url("/"),
+        save: false,
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let result = engine::audit_configured(&opts, &config, Arc::default(), |_| {}).unwrap();
+    let row = |id: &str| {
+        result["categoryResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|cat| cat["results"].as_array().unwrap())
+            .find(|r| r["ruleId"] == id)
+            .unwrap()
+    };
+    let md = &row("geo-llms-txt")["details"]["declaredLinks"];
+    assert_eq!(md[0]["source"], site.url("/llms.txt"), "{md}");
+    assert_eq!(md[0]["position"], 2);
+    assert_eq!(md[0]["response"]["redirectChain"][1]["location"], "/end");
+    assert_eq!(md[1]["response"]["status"], 404);
+    let links = &row("schema-entity-id")["details"]["sameAs"];
+    assert_eq!(links[0]["property"], "sameAs");
+    assert_eq!(links[0]["response"]["finalUrl"], site.url("/end"));
+    assert_eq!(links[1]["response"]["status"], 410);
+    assert_eq!(links[2]["state"], "invalid-url");
+    assert_eq!(site.count("/first"), 1);
+    let mut disabled = config.clone();
+    disabled["external_links"]["enabled"] = false.into();
+    engine::audit_configured(&opts, &disabled, Arc::default(), |_| {}).unwrap();
+    assert_eq!(site.count("/first"), 1);
+}
+
+#[test]
+fn high_page_budget_is_exact_and_variants_need_corroboration() {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let site = Server::new(|r| match r.path.as_str() {
+        "/" => Response::html(
+            "<a href='/a'>A</a><a href='/a/'>A</a><a href='/b'>B</a><a href='/b/'>B</a><a href='/block'>blocked</a>",
+        ),
+        "/a" | "/a/" => Response::html("<link rel='canonical' href='/a'><main>Identical</main>"),
+        "/b" | "/b/" => Response::html(format!("<main>Different resource {}</main>", r.path)),
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /block"),
+        _ => Response::new(404, ""),
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"max_pages":5000000,"delay_ms":0,"per_host_delay_ms":0},"rules":{"enable":["technical-trailing-slash"]}}),
+    );
+    let mut opts = AuditOptions {
+        crawl: true,
+        measure_cwv: false,
+        save: false,
+        discover_sitemaps: Some(false),
+        ..AuditOptions::from_config(site.url("/"), &config).unwrap()
+    };
+    let mut events = vec![];
+    let result =
+        engine::audit_configured(&opts, &config, Arc::default(), |v| events.push(v)).unwrap();
+    assert_eq!(result["run"]["maxPages"], 5_000_000);
+    assert_eq!(result["crawledPages"], 5);
+    assert!(
+        events
+            .iter()
+            .any(|e| e["diagnostics"]["samples"]["robots"]["observed"] == "disallowed")
+    );
+    for (path, expected) in [("/a", true), ("/b", false)] {
+        let row = result["categoryResults"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|cat| cat["results"].as_array().unwrap())
+            .find(|row| row["details"]["pageUrl"] == site.url(path))
+            .unwrap();
+        assert_eq!(
+            row["details"]["variant"]["potentialDuplicate"], expected,
+            "{row}"
+        );
+    }
+    opts.max_pages = 1;
+    let capped = engine::audit_configured(&opts, &config, Arc::default(), |_| {}).unwrap();
+    assert_eq!(
+        capped["extras"]["crawl"]["diagnostics"]["stopReason"],
+        "page-limit"
+    );
 }

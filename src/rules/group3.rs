@@ -87,13 +87,17 @@ pub fn run(c: &Context) -> Vec<Value> {
 }
 /// Execute only requested categories, so unrelated categories make no network probes.
 pub fn run_filtered(c: &Context, categories: &[String]) -> Vec<Value> {
+    run_for_site(c, categories, false)
+}
+
+pub(crate) fn run_for_site(c: &Context, categories: &[String], staging: bool) -> Vec<Value> {
     let enabled = |id: &str| categories.is_empty() || categories.iter().any(|v| v == id);
     let mut r = Vec::new();
     if enabled("images") {
         r.extend(images(c));
     }
     if enabled("links") {
-        r.extend(links(c));
+        r.extend(links(c, staging));
     }
     if enabled("perf") {
         r.extend(perf(c));
@@ -1530,7 +1534,7 @@ pub(crate) fn is_broken_internal_status(status: u16) -> bool {
     matches!(status, 404 | 410) || status >= 500 && status != 503
 }
 
-fn links(c: &Context) -> Vec<Value> {
+fn links(c: &Context, staging: bool) -> Vec<Value> {
     let mut r = vec![];
     let ls = &c.links;
     let total = ls.len();
@@ -1687,7 +1691,39 @@ fn links(c: &Context) -> Vec<Value> {
             .unwrap_or_else(|| "unknown".into())
     }));
     let mut d = json!({"externalLinkCount":external.len(),"uniqueDomains":domains.len(),"topDomains":domains.iter().take(10).collect::<Vec<_>>()});
-    r.push(if external.len() > 100 {
+    let development = |u: &Url| {
+        u.host_str().and_then(|host| {
+            if host == "localhost" || host.ends_with(".localhost") {
+                return Some("localhost".to_owned());
+            }
+            host.trim_end_matches('.')
+                .rsplit_once('.')?
+                .0
+                .split('.')
+                .find(|label| {
+                    matches!(
+                        *label,
+                        "staging" | "stage" | "dev" | "development" | "preprod" | "qa"
+                    )
+                })
+                .map(str::to_owned)
+        })
+    };
+    if !staging
+        && c.rule_enabled("links-external-count")
+        && development(&c.document_url()).is_none()
+    {
+        let suspects:Vec<_>=ls.iter().filter_map(|link|{
+            let url=crate::context::validate_url(&link.href).ok()?;
+            let label=development(&url)?;
+            Some(json!({"source":c.document_url(),"target":url,"hostLabel":label,"anchor":link.text,"confidence":"possible"}))
+        }).take(10).collect();
+        if !suspects.is_empty() {
+            d["possibleStagingLinks"] = json!(suspects);
+        }
+    }
+    let has_staging = d.get("possibleStagingLinks").is_some();
+    let mut count = if external.len() > 100 {
         d["threshold"] = json!(100);
         d["recommendation"] =
             json!("Reduce external links to essential, high-quality resources only");
@@ -1697,6 +1733,12 @@ fn links(c: &Context) -> Vec<Value> {
                 "Page has {} external links (exceeds 100 threshold)",
                 external.len()
             ),
+            d,
+        )
+    } else if has_staging {
+        warn(
+            "links-external-count",
+            "Possible development or staging links. Verify the intended destination before publishing.",
             d,
         )
     } else {
@@ -1709,7 +1751,11 @@ fn links(c: &Context) -> Vec<Value> {
             ),
             d,
         )
-    });
+    };
+    if has_staging {
+        count["advisory"] = json!(true);
+    }
+    r.push(count);
     let mut invalid = vec![];
     let mut special = vec![];
     let phone_separators = compiled_regex(r"[\s\-()+.]");
@@ -2008,6 +2054,7 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
     for u in targets.iter().take(20) {
         let mut current = u.clone();
         let mut chain = vec![u.clone()];
+        let mut hops = Vec::new();
         let mut count = 0;
         let mut reached_destination = false;
         for _ in 0..5 {
@@ -2018,6 +2065,7 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
                     break;
                 }
             };
+            hops.push(json!({"url":current,"statusCode":p.status,"location":p.header("location")}));
             if !(300..400).contains(&p.status) {
                 reached_destination = true;
                 break;
@@ -2036,7 +2084,7 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
             count += 1;
         }
         if count > 0 {
-            let mut details = json!({"url":u,"redirectCount":count,"chain":chain});
+            let mut details = json!({"url":u,"redirectCount":count,"chain":chain,"hops":hops});
             if reached_destination {
                 details["finalUrl"] = json!(current);
             } else {
@@ -2053,11 +2101,6 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
     let short: Vec<_> = redirects
         .iter()
         .filter(|v| v["redirectCount"].as_u64().unwrap_or(0) < 3)
-        .map(|v| {
-            let mut v = v.clone();
-            v.as_object_mut().unwrap().remove("chain");
-            v
-        })
         .collect();
     let checked = targets.len().min(20) - unchecked_redirects.len();
     let mut details = json!({"totalChecked":checked,"totalInternalLinks":targets.len()});
@@ -2096,6 +2139,7 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
     } else {
         details["longChainCount"] = json!(long.len());
         details["shortChainCount"] = json!(short.len());
+        details["redirectingLinks"] = json!(short.iter().take(10).collect::<Vec<_>>());
         details["longChains"] = json!(long.iter().take(5).collect::<Vec<_>>());
         fail(
             id,
@@ -4413,6 +4457,26 @@ mod tests {
         assert_eq!(candidate["status"], "not-measured");
         assert_eq!(candidate["reason"], "not-applicable");
         assert_eq!(candidate["details"]["inboundLinkCount"], 0);
+    }
+
+    #[test]
+    fn staging_labels_are_advisory_only_on_production_pages() {
+        let c = Context::from_html(
+            "https://example.org/",
+            "<a href='https://example.dev/'>Docs</a><a href='https://stage.example.org/path'>Preview</a>",
+        );
+        let check = |staging| {
+            links(&c, staging)
+                .into_iter()
+                .find(|r| r["ruleId"] == "links-external-count")
+                .unwrap()
+        };
+        let row = check(false);
+        assert_eq!(row["advisory"], true);
+        let suspects = &row["details"]["possibleStagingLinks"];
+        assert_eq!(suspects.as_array().unwrap().len(), 1);
+        assert_eq!(suspects[0]["anchor"], "Preview");
+        assert!(check(true)["details"]["possibleStagingLinks"].is_null());
     }
 
     #[test]

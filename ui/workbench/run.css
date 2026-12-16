@@ -6,7 +6,9 @@
 }
 
 .run-panel, .run-review, .activity-facts { min-width: 0; padding: 23px 24px; }
-.run-panel > h2, .run-review > h2, .activity-facts > h2, .activity-card h2 {
+.run-panel > h2, .run-review > h2, .activity-facts > h2, .activity-card details { color: var(--activity-text); margin-block-start: 12px; overflow-wrap: anywhere; }
+.activity-card summary { color: var(--activity-highlight); cursor: pointer; font-weight: 650; }
+.activity-card h2 {
   margin: 0 0 16px;
   font: 700 1.24rem/1.18 var(--display);
   letter-spacing: -.025em;

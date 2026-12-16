@@ -1315,8 +1315,14 @@
         }
       },
       "expected": {
-        "valid": true,
-        "errors": [],
+        "valid": false,
+        "errors": [
+          {
+            "path": "crawler.max_pages",
+            "message": "crawler.max_pages must be an integer",
+            "value": 1.5
+          }
+        ],
         "warnings": []
       }
     },

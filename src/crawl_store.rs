@@ -439,7 +439,9 @@ fn stored_options(v: &Value, page_count: Option<usize>) -> Result<AuditOptions> 
                 .context("Stored crawl URL is missing")?
                 .into(),
             crawl: true,
-            max_pages: page_count.unwrap_or(10).max(1),
+            max_pages: page_count
+                .unwrap_or(crate::config::DEFAULT_AUDIT_MAX_PAGES)
+                .max(1),
             measure_cwv: false,
             ..Default::default()
         }

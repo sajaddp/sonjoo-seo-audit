@@ -1488,7 +1488,13 @@ impl Fetcher {
             };
             self.check(options.abandon_deadline)?;
             let status = response.status().as_u16();
-            chain.push(json!({"url":url.as_str(),"statusCode":status}));
+            let mut hop = json!({"url":url.as_str(),"statusCode":status});
+            if (300..400).contains(&status)
+                && let Some(location) = response.headers().get("location")
+            {
+                hop["location"] = json!(location.to_str()?);
+            }
+            chain.push(hop);
             if options.follow_redirects
                 && (300..400).contains(&status)
                 && let Some(location) = response.headers().get("location")

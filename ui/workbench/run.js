@@ -1,4 +1,4 @@
-import { api, el, emptyState, formatDate, getInfo, icon, pageHeader, reportHref, table } from './core.js';
+import { api, collectionDetails, el, emptyState, formatDate, getInfo, icon, pageHeader, reportHref, table } from './core.js';
 import { announceRun, subscribeRun } from './live.js';
 import { auditConfigurationFields, loadCrawlProfiles, normalizeWebsiteAddress, profileHref, profileLabel, profileRendering, profileScope } from './profiles.js';
 
@@ -130,12 +130,12 @@ export function renderSetup(main, { url }) {
   const inputList = labelInput('URLs, one per line', textarea, 'Use full HTTP or HTTPS addresses. The result records invalid rows.');
   const listFields = el('div', { class: 'run-list-fields' }, inputList,
     el('div', { class: 'run-file-row' }, labelInput('Upload CSV', file, 'A column named URL can be used alongside other columns.'), removeFile));
-  const maxPages = rangeInput('audit-page-limit', 1, 1000);
+  const maxPages = rangeInput('audit-page-limit', 1, Number.MAX_SAFE_INTEGER);
   const step = (direction, label, sign) => el('button', { type: 'button', class: 'button',
     'aria-label': label, onClick: (event) => {
       if (event.currentTarget.getAttribute('aria-disabled') === 'true') return;
       maxPages.stepUp(direction);
-        manual.add('maxPages');
+      manual.add('maxPages');
       sync();
     } }, sign);
   const decrease = step(-1, 'Decrease page limit', '−');
@@ -189,8 +189,7 @@ export function renderSetup(main, { url }) {
   for (const [field, key] of [[concurrency, 'concurrency'], [timeout, 'timeout'], [maxDuration, 'maxDuration'], [maxDepth, 'maxDepth']]) {
     if (query.has(key)) field.value = query.get(key);
   }
-  const requestedLimit = Number(query.get('maxPages'));
-  if (Number.isInteger(requestedLimit) && requestedLimit >= 1 && requestedLimit <= 1000) maxPages.value = requestedLimit;
+  if (query.has('maxPages')) maxPages.value = query.get('maxPages');
   networkSection.open = ['timeout', 'concurrency', 'maxDuration', 'maxDepth'].some((key) => query.has(key));
 
   const memoryMode = el('select', { id: 'audit-memory-mode', 'aria-describedby': 'audit-memory-hint' },
@@ -717,6 +716,7 @@ export function renderActivity(main, { url }) {
   let cancellation = false;
   let identity = '';
   let latestChecks = '';
+  let latestDiagnostics = '';
   let stateRevision = 0;
   let elapsedTimer;
 
@@ -746,9 +746,10 @@ export function renderActivity(main, { url }) {
   const openReport = buttonLink('Open report', '/', true);
   const reopen = buttonLink('Reopen audit setup', '/run');
   const cancel = el('button', { type: 'button', class: 'button danger' }, 'Cancel audit');
+  const diagnostics = el('details', { class: 'activity-counts' });
   const activityCard = el('section', { class: 'panel run-panel activity-card', 'aria-labelledby': 'activity-heading' },
     el('header', {}, heading, tag), address, phaseTrail,
-    el('div', { class: 'activity-stage' }, message, elapsed), currentPage, meter, scan, counts, feedback,
+    el('div', { class: 'activity-stage' }, message, elapsed), currentPage, meter, scan, counts, diagnostics, feedback,
     el('div', { class: 'activity-actions' }, openReport, reopen, cancel));
   const activity = el('div', { class: 'activity-grid' }, activityCard, detailPanel, checks);
   activity.hidden = true;
@@ -803,6 +804,13 @@ export function renderActivity(main, { url }) {
     if (tag.textContent !== name[1]) tag.textContent = name[1];
     if (address.textContent !== (run.url ?? '')) address.textContent = run.url ?? '';
     if (message.textContent !== messageText) message.textContent = messageText;
+    const evidence = run.diagnostics;
+    diagnostics.hidden = !evidence;
+    const signature = JSON.stringify(evidence);
+    if (evidence && latestDiagnostics !== signature) {
+      latestDiagnostics = signature;
+      diagnostics.replaceChildren(el('summary', {}, 'Collection details'), collectionDetails(evidence));
+    }
     updateElapsed();
     if (active && elapsedTimer === undefined) elapsedTimer = setInterval(updateElapsed, 1000);
     if (!active && elapsedTimer !== undefined) {

@@ -130,6 +130,12 @@ pub fn classify_message(message: &str) -> Value {
         "unreachable"
     } else if lower.contains("certificate") || lower.contains("tls") {
         "tls"
+    } else if lower.contains("database is locked")
+        || lower.contains("no space left on device")
+        || lower.contains("database or disk is full")
+        || lower.contains("disk i/o error")
+    {
+        "save-failed"
     } else if lower.contains("config") {
         "config"
     } else {

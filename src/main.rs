@@ -890,12 +890,13 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     eprintln!("{state}")
                 }
             };
-            let (page_count, failures, coverage) = {
+            let (page_count, failures, reason, coverage) = {
                 let run =
                     engine::collect_journal_snapshot(&opts, &config, cancel, &journal, progress)?;
                 let counts = (
                     run.page_count(),
                     run.collected.failures,
+                    run.collected.crawl_report["diagnostics"]["stopReason"].clone(),
                     reports::discovery_coverage_lines(&run.collected.crawl_report["discovery"])
                         .collect::<Vec<_>>(),
                 );
@@ -906,6 +907,9 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 "\nCrawl complete!\n  Pages crawled: {page_count}\n  Errors: {failures}\n  Duration: {:.1}s\n  Crawl ID: {id}",
                 started.elapsed().as_secs_f64()
             );
+            if let Some(reason) = reason.as_str() {
+                println!("  Stop reason: {reason}");
+            }
             for line in coverage {
                 println!("  {line}");
             }
@@ -1005,7 +1009,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 o.remove("completionState");
             }
             if let Some(e) = report.header["extras"].as_object_mut() {
-                for k in ["crawl", "linkScores", "linkScoreSummary", "completion"] {
+                for k in ["linkScores", "linkScoreSummary", "completion"] {
                     e.remove(k);
                 }
                 if e.is_empty() {
@@ -2258,7 +2262,14 @@ mod interface_tests {
     }
     #[test]
     fn fractional_config_capacities() {
-        let config = json!({"crawler":{"max_pages":1.5,"concurrency":1.5,"timeout_ms":1000.5},"output":{"save":false}});
+        assert!(
+            AuditOptions::from_config(
+                "https://example.com/".into(),
+                &json!({"crawler":{"max_pages":1.5}})
+            )
+            .is_err()
+        );
+        let config = json!({"crawler":{"max_pages":2,"concurrency":1.5,"timeout_ms":1000.5},"output":{"save":false}});
         let opts = AuditOptions::from_config("https://example.com/".into(), &config).unwrap();
         assert_eq!(
             (opts.max_pages, opts.concurrency, opts.timeout),

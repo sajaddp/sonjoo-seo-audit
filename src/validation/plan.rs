@@ -135,16 +135,20 @@ pub(super) fn measured(row: &Value) -> bool {
         && matches!(crate::reports::status(row), "fail" | "warn" | "pass")
 }
 
-fn settings(profile: &Value, entry: String, source_mode: Option<&str>) -> AuditOptions {
+fn settings(profile: &Value, entry: String, source_mode: Option<&str>) -> Result<AuditOptions> {
     let crawl = profile["crawl"]
         .as_bool()
         .unwrap_or(matches!(source_mode, Some("list" | "linked")));
-    AuditOptions {
+    Ok(AuditOptions {
         url: entry,
         crawl,
         discover_sitemaps: crawl.then(|| profile["discoverSitemaps"] == true),
         max_pages: if crawl {
-            profile["maxPages"].as_f64().unwrap_or(10.).ceil() as usize
+            profile
+                .get("maxPages")
+                .map(config::page_budget)
+                .transpose()?
+                .unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES)
         } else {
             1
         },
@@ -158,7 +162,7 @@ fn settings(profile: &Value, entry: String, source_mode: Option<&str>) -> AuditO
         ignore_crawl_delay: profile["ignoreCrawlDelay"] == true,
         max_duration: profile["maxDuration"].as_u64(),
         ..AuditOptions::default()
-    }
+    })
 }
 
 fn string_list(field: &Value) -> Vec<String> {
@@ -262,7 +266,7 @@ pub(super) fn build_indexed(
     let entry = validate_url(entry)?.to_string();
     let profile = &baseline["run"];
     let source_mode = baseline["extras"]["crawlIndex"]["scope"]["mode"].as_str();
-    let mut options = settings(profile, entry, source_mode);
+    let mut options = settings(profile, entry, source_mode)?;
     let linked = profile["crawl"] == true && source_mode == Some("linked");
 
     let mut affected_ids = BTreeSet::new();

@@ -203,3 +203,14 @@ export function table(labels, rows, { label } = {}) {
     el('table', {}, el('thead', {}, el('tr', {}, labels.map((name) => el('th', { scope: 'col' }, name)))),
       el('tbody', {}, rows.map((row) => el('tr', {}, row.map((field) => el('td', {}, field ?? '—')))))));
 }
+
+export function collectionDetails(evidence) {
+  const samples = Object.entries(evidence.samples ?? {});
+  const describe = value => typeof value === 'string' ? value : Object.entries(value ?? {})
+    .map(([key, item]) => key.replace(/([A-Z])/g, ' $1').toLowerCase() + ' ' + (Array.isArray(item) ? item.join(' → ') : item)).join(' · ');
+  return el('div', {},
+    el('p', {}, [evidence.maxPages && `Page budget ${evidence.maxPages}`, evidence.stopReason?.replaceAll('-', ' '), evidence.httpStatus && `HTTP ${evidence.httpStatus}`].filter(Boolean).join(' · ')),
+    ...(evidence.coverage ? [el('p', {}, describe(evidence.coverage))] : []),
+    ...(evidence.nextAction ? [el('p', {}, evidence.nextAction)] : []),
+    ...samples.map(([kind, sample]) => el('p', {}, [kind, sample.url, describe(sample.observed), sample.nextAction].filter(Boolean).join(' · '))));
+}

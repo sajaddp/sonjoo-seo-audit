@@ -24,7 +24,8 @@
         },
         "maxPages": {
           "type": "integer",
-          "description": "Crawl page limit. Defaults to the configured crawler.max_pages (50 by default) and is clamped to 1\u20131,000."
+          "minimum": 1,
+          "description": "Positive crawl page budget. Defaults to crawler.max_pages. Time and resource limits still apply."
         },
         "maxDepth": {
           "type": "integer",
@@ -34,7 +35,7 @@
         },
         "render": {
           "type": "boolean",
-          "description": "Render with Chromium and discover JavaScript links during crawls. Defaults to crawler.render (enabled) where the server permits rendering. Set false for HTTP-only collection."
+          "description": "Render with Chromium and discover JavaScript links during crawls. Request true for authorized public sites under the default HTTP-only setting. Private destinations require separate permission. Set false for HTTP-only collection."
         },
         "categories": {
           "type": "array",
@@ -96,6 +97,10 @@
         },
         "progress": {
           "type": "object"
+        },
+        "diagnostics": {
+          "type": "object",
+          "description": "Default view only. Effective page budget, bounded observations, coverage, stop reason and suggested next action when available."
         },
         "summary": {
           "type": "object"
@@ -202,6 +207,10 @@
         },
         "progress": {
           "type": "object"
+        },
+        "diagnostics": {
+          "type": "object",
+          "description": "Default view only. Effective page budget, bounded observations, coverage, stop reason and suggested next action when available."
         },
         "summary": {
           "type": "object"

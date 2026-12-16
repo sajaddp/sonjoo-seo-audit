@@ -367,6 +367,7 @@ fn collect_pages_impl(
         let not_fetched = outcome.index.not_fetched;
         let blocked = outcome.index.blocked;
         let mut report = json!({"rateLimitedPages":outcome.index.rate_limited,"rateLimitedHosts":outcome.report["rateLimitedHosts"],"notFetched":not_fetched+blocked,"abandonedHosts":outcome.report["abandonedHosts"],"stoppedByDeadline":outcome.report["stoppedByDeadline"],"crawlDelayApplied":outcome.report["crawlDelay"]});
+        report["diagnostics"] = outcome.diagnostics;
         if let Some(discovery) = outcome.report.get("discovery") {
             report["discovery"] = discovery.clone();
         }
@@ -391,6 +392,11 @@ fn collect_pages_impl(
     budget.refresh();
     let mut lease = budget.reserve().ok_or_else(|| budget.exhausted())?;
     let mut page = fetcher.fetch(url.as_str())?;
+    let mut diagnostics = json!({"maxPages":1,"renderRequested":opts.measure_cwv,"stopReason":"single-page","httpStatus":page.status,"redirects":page.redirect_chain.len().saturating_sub(1)});
+    if page.status >= 400 {
+        diagnostics["nextAction"] = json!(crate::run_diagnostics::action("http"));
+    }
+    progress(json!({"diagnostics":diagnostics}));
     if matches!(page.status, 429 | 503) {
         let requested = crate::context::parse_retry_after(
             page.header("retry-after"),
@@ -688,6 +694,21 @@ fn collect_audit(
         &mut *progress,
     )?;
     render_single(opts, config, &mut collected, cancel, progress)?;
+    if let Some(page) = collected.pages.first()
+        && page
+            .render_diagnostics
+            .as_ref()
+            .is_some_and(|d| d["renderError"].is_string())
+    {
+        let mut observed = json!({"maxPages":1,"renderRequested":opts.measure_cwv,"stopReason":"single-page","httpStatus":page.status,"redirects":page.redirect_chain.len().saturating_sub(1)});
+        crate::run_diagnostics::observe(
+            &mut observed,
+            "browser",
+            page.url.as_str(),
+            json!("incomplete"),
+            progress,
+        );
+    }
     collected.try_into()
 }
 pub fn analyze_contexts(
@@ -807,13 +828,19 @@ fn analyze_contexts_with_rows(
         configure_fetcher(fetcher, opts, config, cancel.clone())
     })?;
     let mut external = None;
-    if active_ids.contains("links-external-valid") {
+    let selected = crate::external::Selection {
+        anchors: active_ids.contains("links-external-valid"),
+        llms: active_ids.contains("geo-llms-txt") && config["_runtime"]["storedAnalysis"] != true,
+        same_as: active_ids.contains("schema-entity-id")
+            && config["_runtime"]["storedAnalysis"] != true,
+    };
+    if selected.anchors || selected.llms || selected.same_as {
         let mut external_config = config.clone();
         external_config["_runtime"]["refresh"] = json!(opts.refresh);
         let check = crate::external::prepare_from_source(
             &pages,
             &external_config,
-            opts.crawl,
+            (opts.crawl, selected),
             cancel.clone(),
             open_link_cache(config),
             &mut progress,
@@ -1364,7 +1391,6 @@ fn analyze_contexts_with_rows(
         };
     }
     for (key, setting, effective, ceil) in [
-        ("maxPages", "max_pages", opts.max_pages as f64, true),
         ("concurrency", "concurrency", opts.concurrency as f64, true),
         ("timeout", "timeout_ms", opts.timeout as f64, false),
     ] {

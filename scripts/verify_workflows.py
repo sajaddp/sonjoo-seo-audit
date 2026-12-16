@@ -101,6 +101,8 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
         'analyze', '--latest', '--json', '--config', str(config), '--no-save', '--fail-under', '0',
     ]).stdout)
     assert 'run' not in replayed, 'Keep the stored analysis JSON shape'
+    assert replayed['extras']['crawl']['diagnostics']['maxPages'] == 1
+    assert replayed['extras']['crawl']['diagnostics']['stopReason'] == live['extras']['crawl']['diagnostics']['stopReason']
     assert replayed['scoringVersion'] == live['run']['scoringVersion']
     assert replayed['overallScore'] == live['overallScore'] == 0
     assert replayed['ruleCoverage'] == live['ruleCoverage']

@@ -502,15 +502,12 @@ fn slice_index(value: f64, len: usize) -> usize {
     }
 }
 
-fn audit_limits(args: &Value, config: &Value) -> (usize, u64, Option<String>) {
+fn audit_limits(args: &Value, config: &Value) -> Result<(usize, u64)> {
     let crawler = &config["crawler"];
-    let requested = args["maxPages"]
-        .as_f64()
-        .or_else(|| crawler["max_pages"].as_f64().map(f64::ceil))
-        .unwrap_or(config::DEFAULT_AUDIT_MAX_PAGES as f64);
-    let pages = requested.clamp(1., 1000.);
-    let warning =
-        (requested != pages).then(|| format!("maxPages {requested} was clamped to {pages}"));
+    let pages = match args.get("maxPages") {
+        Some(value) => config::page_budget(value)?,
+        None => config::audit_page_budget(config)?,
+    };
     let duration = args["maxDurationS"]
         .as_f64()
         .or_else(|| {
@@ -520,7 +517,7 @@ fn audit_limits(args: &Value, config: &Value) -> (usize, u64, Option<String>) {
         })
         .unwrap_or(3600.)
         .ceil() as u64;
-    (pages as usize, duration, warning)
+    Ok((pages, duration))
 }
 impl Service {
     fn new(options: Options, store: Store) -> Result<Self> {
@@ -693,6 +690,7 @@ impl Service {
             }
             return ok(response);
         }
+        out["diagnostics"] = s["diagnostics"].clone();
         if let Some(c) = s.get("crawl").filter(|v| v.is_object()) {
             out["progress"]["crawled"] = c["crawled"].clone();
             out["progress"]["discovered"] = c["discovered"].clone();
@@ -735,12 +733,12 @@ impl Service {
                         ));
                     }
                 };
-                if args["render"] == true && !self.options.allow_private {
+                if args["render"] == true && !crate::browser::available() {
                     return Ok(fail(
                         "render-unavailable",
-                        "Browser renders are not available over MCP unless the server allows private destinations.",
+                        "Chromium is unavailable.",
                         Some(
-                            "Audit without render, or re-register the server with `sonjoo mcp --allow-private`.",
+                            "Install a supported Chromium or explicitly request HTTP-only collection.",
                         ),
                     ));
                 }
@@ -790,8 +788,16 @@ impl Service {
                     loaded.config_path.as_deref(),
                     &cats,
                 )?;
-                let (max_pages, duration, limit_warning) = audit_limits(args, &loaded.config);
-                warnings.extend(limit_warning);
+                let (max_pages, duration) = match audit_limits(args, &loaded.config) {
+                    Ok(limits) => limits,
+                    Err(error) => {
+                        return Ok(fail(
+                            "usage",
+                            error.to_string(),
+                            Some("Set maxPages to a positive whole number."),
+                        ));
+                    }
+                };
                 if args["crawl"] != true && args.get("maxDurationS").is_some() {
                     warnings.push("maxDurationS applies to crawl collection only.".into());
                 }
@@ -859,14 +865,15 @@ impl Service {
                             loaded.config["crawler"]["per_host_delay_ms"]
                                 .as_f64()
                                 .unwrap_or(0.) as u64,
-                        ) * max_pages.saturating_sub(1) as u64;
-                        if projected > duration * 1000 {
+                        ) as u128
+                            * max_pages.saturating_sub(1) as u128;
+                        if projected > u128::from(duration) * 1000 {
                             let host = url
                                 .port()
                                 .map(|p| format!("{}:{p}", url.host_str().unwrap_or("")))
                                 .unwrap_or_else(|| url.host_str().unwrap_or("").into());
                             return Ok(failure(
-                                json!({"code":"crawl-too-slow","message":format!("{host} asks for {} s between requests, so {max_pages} pages may take up to {} min, past the {} min limit.",delay as f64/1000.,projected.div_ceil(60000),duration.div_ceil(60)),"hint":"Crawl fewer pages (maxPages), raise maxDurationS, or pass respectCrawlDelay: false.","projectedS":projected.div_ceil(1000)}),
+                                json!({"code":"crawl-too-slow","message":format!("{host} asks for {} s between requests, so {max_pages} pages may take up to {} min, past the {} min limit.",delay as f64/1000.,projected.div_ceil(60000),duration.div_ceil(60)),"hint":"Crawl fewer pages (maxPages), raise maxDurationS, or pass respectCrawlDelay: false.","projectedS":u64::try_from(projected.div_ceil(1000)).ok()}),
                             ));
                         }
                     }
@@ -886,10 +893,10 @@ impl Service {
                     discover_sitemaps: args["discoverSitemaps"].as_bool(),
                     max_pages,
                     categories: cats,
-                    measure_cwv: self.options.allow_private
-                        && args["render"]
-                            .as_bool()
-                            .unwrap_or_else(|| config::audit_render(&config)),
+                    // Rendering uses the same pinned transport, including strict mode for every subrequest.
+                    measure_cwv: args["render"].as_bool().unwrap_or_else(|| {
+                        self.options.allow_private && config::audit_render(&config)
+                    }),
                     max_duration: (args["crawl"] == true).then_some(duration),
                     ignore_crawl_delay: args["respectCrawlDelay"] == false,
                     save,
@@ -910,7 +917,7 @@ impl Service {
                     }
                     runs.start(Run {
                         id: id.clone(),
-                        state: json!({"status":"running","phase":if opts.crawl{"crawling"}else{"auditing"},"url":url,"startedAt":engine::now(),"finishedAt":null,"pages":{"completed":0,"total":if opts.crawl{0}else{1}},"auditId":null}),
+                        state: json!({"diagnostics":{"maxPages":if opts.crawl{opts.max_pages}else{1},"renderRequested":opts.measure_cwv},"status":"running","phase":if opts.crawl{"crawling"}else{"auditing"},"url":url,"startedAt":engine::now(),"finishedAt":null,"pages":{"completed":0,"total":if opts.crawl{0}else{1}},"auditId":null}),
                         config_path: loaded.config_path,
                         cancel: Some(cancel.clone()),
                         ..Run::default()
@@ -994,6 +1001,9 @@ impl Service {
                                 );
                             }
                         }
+                    }
+                    if let Some(failure)=&run.failure {
+                        crate::run_diagnostics::terminal(&mut run.state,string(failure,"code"));
                     }
                     service.finished.notify_all();
                 });
@@ -1350,20 +1360,27 @@ mod tests {
     }
 
     #[test]
-    fn explicit_crawl_limits_override_config_with_mcp_bounds() {
-        let config = json!({"crawler":{"max_pages":2,"max_duration_s":12}});
-        assert_eq!(audit_limits(&json!({}), &config), (2, 12, None));
+    fn explicit_crawl_limits_override_config_without_clamping() {
+        let config = json!({"crawler":{"max_pages":5_000_000,"max_duration_s":12}});
+        assert_eq!(audit_limits(&json!({}), &config).unwrap(), (5_000_000, 12));
         assert_eq!(
-            audit_limits(&json!({"maxPages":5,"maxDurationS":3}), &config),
-            (5, 3, None)
+            audit_limits(&json!({"maxPages":10001,"maxDurationS":3}), &config).unwrap(),
+            (10001, 3)
         );
         assert_eq!(
-            audit_limits(&json!({}), &config::default_config()),
-            (50, 3600, None)
+            audit_limits(&json!({}), &config::default_config()).unwrap(),
+            (50, 3600)
         );
-        let (pages, duration, warning) = audit_limits(&json!({"maxPages":1001}), &config);
-        assert_eq!((pages, duration), (1000, 12));
-        assert!(warning.is_some());
+        for n in [
+            json!(0),
+            json!(-1),
+            json!(1.5),
+            json!("5"),
+            Value::Null,
+            json!(1e30),
+        ] {
+            assert!(audit_limits(&json!({"maxPages":n}), &config).is_err());
+        }
     }
 
     #[test]

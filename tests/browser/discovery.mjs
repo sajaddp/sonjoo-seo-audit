@@ -65,8 +65,12 @@ try {
   assert.equal(await render.isChecked(), true);
   await sitemaps.uncheck();
   await render.uncheck();
-  await limit.fill('10');
-  const baseline = await submit({ enabled: false, pageLimit: 10 });
+  await limit.fill('5000000');
+  const baseline = await submit({ enabled: false, pageLimit: 5000000 });
+  assert.equal(baseline.result.extras.crawl.diagnostics.maxPages, 5000000);
+  assert.equal(baseline.result.extras.crawl.diagnostics.stopReason, 'frontier-exhausted');
+  await main.getByText('Collection details', { exact: true }).click();
+  await main.getByText('Page budget 5000000', { exact: false }).waitFor();
   assert.deepEqual(baseline.result.coverage.pages.sort(), [target, staticUrl].sort());
   await openCrawl();
   assert.equal(await discoveryCoverage.isVisible(), false);
@@ -77,6 +81,7 @@ try {
   await render.check();
   await limit.fill('1');
   const capped = await submit({ enabled: true, pageLimit: 1 });
+  assert.equal(capped.result.extras.crawl.diagnostics.stopReason, 'page-limit');
   assert.deepEqual(capped.result.coverage.pages, [target]);
   assert.deepEqual(capped.result.coverage.discovery.bySource.sitemap, counts(3, 0, 3));
   assert.deepEqual(capped.result.coverage.discovery.bySource.javascript, counts(2, 0, 2));
@@ -91,8 +96,8 @@ try {
   assert(await sitemaps.isChecked(), 'Rerun retains sitemap discovery');
   assert(await render.isChecked(), 'Rerun retains Chromium rendering');
   assert.equal(await limit.inputValue(), '1');
-  await limit.fill('10');
-  const full = await submit({ enabled: true, pageLimit: 10 });
+  await limit.fill('5000000');
+  const full = await submit({ enabled: true, pageLimit: 5000000 });
   assert.deepEqual(full.result.coverage.pages.sort(), [target, staticUrl, sitemapUrl, jsUrl, sharedUrl].sort());
   assert.deepEqual(full.result.coverage.discovery.bySource.sitemap, counts(3, 3, 0));
   assert.deepEqual(full.result.coverage.discovery.bySource.javascript, counts(2, 2, 0));

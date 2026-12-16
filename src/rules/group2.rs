@@ -10,6 +10,59 @@ use unicode_segmentation::UnicodeSegmentation;
 mod content;
 mod eeat;
 mod geo;
+pub(crate) use geo::inspect_llms;
+
+/// Bounded JSON-LD declarations, including nested entities and @graph nodes.
+pub(crate) fn same_as(ctx: &Context) -> Vec<Value> {
+    fn visit(node: &Value, script: usize, base: &url::Url, rows: &mut Vec<Value>) {
+        if rows.len() >= 16 {
+            return;
+        }
+        match node {
+            Value::Array(values) => {
+                for v in values {
+                    visit(v, script, base, rows);
+                    if rows.len() == 16 {
+                        break;
+                    }
+                }
+            }
+            Value::Object(object) => {
+                if let Some(value) = node.get("sameAs") {
+                    for v in value
+                        .as_array()
+                        .map(Vec::as_slice)
+                        .unwrap_or_else(|| std::slice::from_ref(value))
+                        .iter()
+                        .take(16 - rows.len())
+                    {
+                        let raw = v.as_str().or_else(|| v["@id"].as_str()).unwrap_or("");
+                        rows.push(crate::external::reference(base, "sameAs", script, raw));
+                    }
+                }
+                for (key, v) in object {
+                    if rows.len() == 16 {
+                        break;
+                    }
+                    if key != "@context" && (v.is_array() || v.is_object()) {
+                        visit(v, script, base, rows)
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut rows = Vec::new();
+    for (i, script) in json_scripts(ctx).iter().enumerate() {
+        if let Ok(value) = script {
+            visit(value, i + 1, &ctx.document_url(), &mut rows)
+        }
+        if rows.len() == 16 {
+            break;
+        }
+    }
+    rows
+}
 pub mod jsonld;
 pub mod near_duplicates;
 mod schema;

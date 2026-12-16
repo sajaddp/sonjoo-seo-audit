@@ -231,7 +231,6 @@ fn frozen_options(url: String, profile: &Value) -> Result<AuditOptions> {
     let mut options = AuditOptions {
         url,
         crawl: true,
-        max_pages: 10, // Historical fallback for schedules without a recorded budget.
         ..AuditOptions::default()
     };
     if profile["effectiveOptions"].is_object() {
@@ -246,8 +245,8 @@ fn frozen_options(url: String, profile: &Value) -> Result<AuditOptions> {
         }
     }
     if profile["crawl"] == true {
-        if let Some(max_pages) = profile["maxPages"].as_f64() {
-            options.max_pages = max_pages.ceil() as usize;
+        if let Some(max_pages) = profile.get("maxPages") {
+            options.max_pages = crate::config::page_budget(max_pages)?;
         }
         if let Some(concurrency) = profile["concurrency"].as_f64() {
             options.concurrency = concurrency.ceil() as usize;

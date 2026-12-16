@@ -437,7 +437,7 @@ fn run_rules(
         let all = rules::group1::run_filtered(ctx, &selected)
             .into_iter()
             .chain(rules::group2::run_filtered(ctx, &selected))
-            .chain(rules::group3::run_filtered(ctx, &selected))
+            .chain(rules::group3::run_for_site(ctx, &selected, opts.staging))
             .chain(rules::group4::run_filtered(ctx, &selected));
         ctx.check_parser_memory()?;
         let mut raw = HashMap::new();

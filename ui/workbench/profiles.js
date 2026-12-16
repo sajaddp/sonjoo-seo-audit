@@ -207,7 +207,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const external = checkbox('Check external links', config.external_links?.enabled !== false);
 
   const numeric = (min, max, value = '') => el('input', { type: 'number', min, max, step: 1, inputmode: 'numeric', value });
-  const maxPages = numeric(1, 1000, current.maxPages ?? defaults.maxPages);
+  const maxPages = numeric(1, Number.MAX_SAFE_INTEGER, current.maxPages ?? defaults.maxPages);
   const maxDepth = numeric(0, 10000, current.maxDepth ?? '');
   const depthField = field('Crawl depth limit', maxDepth,
     '0 collects only starting URLs. Sitemaps can supply more starting URLs. Leave blank to inherit the configured limit.');

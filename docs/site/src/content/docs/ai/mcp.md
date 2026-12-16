@@ -168,7 +168,7 @@ Set `crawl: true` and choose limits that fit the site you are authorized to craw
 }
 ```
 
-For page count, Sonjoo uses `maxPages` when supplied and otherwise reads `[crawler].max_pages`. The default configuration uses 50 pages. MCP limits the effective count to 1–1,000 pages and reports a warning when it adjusts the requested or configured count.
+Sonjoo uses a positive whole number for `maxPages`, falling back to `[crawler].max_pages` (50 by default). For example, `maxPages: 5000000` sets the requested budget. Available URLs, resources and the collection deadline determine actual coverage.
 
 Use `maxDepth` (0–10,000) during a linked crawl to cap link following from the entry page or a sitemap seed. With `maxDepth` omitted, Sonjoo uses `[crawler].max_depth` if set. The link-following limit does not raise the page budget.
 
@@ -180,7 +180,9 @@ For time, Sonjoo uses `maxDurationS` when supplied, then a positive `[crawler].m
 
 The default server policy permits public destinations. For a trusted local test site, use an exact `--allow-host host:port` entry as shown in the fixture example. A narrowly allowed host still uses the normal HTTP fetch path.
 
-For browser rendering, use the [local CLI with Chromium](../../start/install/#enable-browser-measurements), then give the agent the [report export](../review-reports/). Under the default registration, omitted `render` uses HTTP responses and an explicit `render: true` returns `render-unavailable`. This also applies with an exact `--allow-host`. Where the server policy permits rendering, it follows `crawler.render` (enabled by default) unless explicitly overridden. Enabling `--allow-private` changes the policy for all private destinations as well as browser rendering.
+Under the default registration, omitting `render` uses HTTP responses. For an authorized site, request `render: true` with [Chromium installed](../../start/install/#enable-browser-measurements). Browser requests and redirects go through the same destination checks as HTTP collection. Private destinations still require separate permission. With `--allow-private`, omitting `render` uses the project's `crawler.render` setting.
+
+In the default view, inspect `diagnostics` on `audit_url` and `audit_status`. Collection reports the effective budget, coverage counts, stop reason and a suggested next step where applicable. Samples retain at most one observation per condition, with query strings and credentials omitted. A missing measurement or a temporary rate limit leaves uncertainty. Check the affected URLs before scheduling a retry.
 
 ## Diagnose common MCP errors
 
@@ -190,7 +192,7 @@ For browser rendering, use the [local CLI with Chromium](../../start/install/#en
 | Tools are unavailable after setup | Reconnect the client and run the `list_rules` check above. Confirm that the server entry uses stdio. |
 | `busy` | Poll the existing run or cancel it if you initiated it. Start the next audit after it finishes. |
 | `private-address` | For a trusted local fixture, allow its exact host and port with `--allow-host`. |
-| `render-unavailable` | Run without rendering or use the local CLI with Chromium. |
+| `render-unavailable` | Install supported Chromium or set `render: false` for HTTP-only collection. |
 | `run-not-found` | Check the run ID and whether the server restarted. Use `list_audits` to recover the ID of a saved audit. |
 | `run-not-completed` | Check `audit_status` and wait for a completed result before reading findings. |
 | `run-result-expired` | Read an unsaved report before starting the next audit. Run the audit again if you need fresh evidence. |

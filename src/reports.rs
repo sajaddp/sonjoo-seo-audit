@@ -1532,6 +1532,13 @@ fn write_console(
     if let Some(c) = coverage(result) {
         lines.push(format!("  {c}"));
     }
+    let diagnostics = &result["extras"]["crawl"]["diagnostics"];
+    if let (Some(limit), Some(reason)) = (
+        diagnostics["maxPages"].as_u64(),
+        diagnostics["stopReason"].as_str(),
+    ) {
+        lines.push(format!("  Page budget {limit} • Stop reason {reason}"));
+    }
     for (title, section) in summary::sections(result, usize::MAX) {
         lines.extend([String::new(), title.into()]);
         lines.extend(section.iter().map(|line| format!("  {line}")));

@@ -1,4 +1,4 @@
-import { api, conservativeScoreBounds, el, emptyState, formatDate, getInfo, pageHeader, provisionalScore, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, pageHeader, provisionalScore, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
@@ -515,6 +515,8 @@ function reportSummary(host, context, entries, fixes) {
   ], 'report-small-facts');
   host.append(overview, body);
   if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
+  const collection = result.extras?.crawl?.diagnostics;
+  if (collection) host.append(disclosure('Collection details', collectionDetails(collection)));
   const robots = result.extras?.robotsDiagnostics;
   const comparison = result.extras?.crawlerResponseComparison;
   if (robots || comparison) {

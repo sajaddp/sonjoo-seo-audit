@@ -95,12 +95,12 @@ fn options_patch(raw: &Value, entry: &str) -> Result<Value> {
                 value.is_boolean(),
                 "The profile setting {key} must be true or false."
             ),
-            "maxPages" | "maxDepth" | "concurrency" | "timeout" | "maxDuration" => {
+            "maxPages" => *value = json!(config::page_budget(value)?),
+            "maxDepth" | "concurrency" | "timeout" | "maxDuration" => {
                 if matches!(key.as_str(), "maxDepth" | "maxDuration") && value.is_null() {
                     continue;
                 }
                 let (min, max) = match key.as_str() {
-                    "maxPages" => (1, 1000),
                     "maxDepth" => (0, crate::crawler::MAX_CRAWL_DEPTH as u32),
                     "concurrency" => (1, 20),
                     "timeout" => (1000, 120_000),

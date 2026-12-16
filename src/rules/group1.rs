@@ -878,23 +878,66 @@ fn robots(c: &Context, o: &mut Vec<Value>) {
                 .join(","),
         )
     };
-    let hf = |k: &str| hd.iter().any(|d| d[k] == true);
-    let mut mismatches = Vec::new();
-    let mut duplicates = Vec::new();
-    for (negative, positive) in [("noindex", "index"), ("nofollow", "follow")] {
-        if !hh.is_null()
-            && ((hf(negative) && hh[positive] == true && hh[negative] != true)
-                || (hh[negative] == true && hf(positive) && !hf(negative)))
-        {
-            mismatches.push(negative.to_string());
-        }
-        let count =
-            hd.iter().filter(|d| d[negative] == true).count() + usize::from(hh[negative] == true);
-        if count > 1 {
-            duplicates.push(format!("{negative} declared in {count} locations"));
+    // A named crawler can intentionally have a different policy. Only compare
+    // directives within the same scope, restarting scope on each HTTP field.
+    let mut declarations = Vec::new();
+    for (n, e) in c.select("meta[name][content]").into_iter().enumerate() {
+        let name = e.value().attr("name").unwrap_or("").to_ascii_lowercase();
+        if matches!(
+            name.as_str(),
+            "robots" | "googlebot" | "bingbot" | "slurp" | "msnbot"
+        ) {
+            let value = e.value().attr("content").unwrap_or("");
+            declarations.push(json!({"source":"meta","index":n+1,"name":name,"scope":if name=="robots" {"*"}else{&name},"value":value,"flags":flags(value)}));
         }
     }
-    o.push(if hd.is_empty()&&hh.is_null(){pass("core-robots-directive-mismatch","No robots directives declared in HTML or HTTP header",json!({"htmlDeclarations":0,"header":null}))}else if !mismatches.is_empty(){fail("core-robots-directive-mismatch",format!("Conflicting robots directives between HTML and X-Robots-Tag header: {}",mismatches.join(", ")),json!({"mismatches":mismatches,"htmlDeclarations":hd,"header":hh,"impact":"Conflicting directives resolve to the most restrictive option, so the page may stay noindexed or nofollowed despite the permissive declaration","recommendation":"Declare robots directives in one location only and make them agree"}))}else if !duplicates.is_empty(){warn("core-robots-directive-mismatch",format!("Robots directives declared multiple times: {}",duplicates.join("; ")),json!({"duplicates":duplicates,"htmlDeclarations":hd,"header":hh,"impact":"Duplicated directives agree today but make future configuration errors likely","recommendation":"Declare each robots directive once, in either the HTML or the HTTP header"}))}else{pass("core-robots-directive-mismatch","Robots directives are consistent between HTML and HTTP header",json!({"htmlDeclarations":hd,"header":hh}))});
+    for (n, line) in header.lines().enumerate() {
+        for (agent, value) in robots_header_values(line) {
+            declarations.push(json!({"source":"X-Robots-Tag","index":n+1,"scope":agent.unwrap_or("*").to_ascii_lowercase(),"value":value,"flags":flags(value)}));
+        }
+    }
+    let mut scopes = std::collections::BTreeMap::new();
+    for d in &declarations {
+        let counts = scopes
+            .entry(d["scope"].as_str().unwrap_or("*"))
+            .or_insert([0usize; 4]);
+        for (i, key) in ["noindex", "index", "nofollow", "follow"]
+            .iter()
+            .enumerate()
+        {
+            counts[i] += usize::from(d["flags"][*key] == true);
+        }
+    }
+    let mut mismatches = Vec::new();
+    let mut duplicates = Vec::new();
+    for (scope, counts) in scopes {
+        for (key, i) in [("noindex", 0), ("nofollow", 2)] {
+            if counts[i] > 0 && counts[i + 1] > 0 {
+                mismatches.push(if scope == "*" {
+                    key.to_string()
+                } else {
+                    format!("{scope}: {key}")
+                });
+            } else if counts[i] > 1 {
+                duplicates.push(format!("{key} declared in {} locations", counts[i]));
+            }
+        }
+    }
+    let id = "core-robots-directive-mismatch";
+    let mut details = json!({"htmlDeclarations":hd,"header":hh,"sources":declarations});
+    o.push(if declarations.is_empty(){
+        pass(id,"No robots directives declared in HTML or HTTP header",json!({"htmlDeclarations":0,"header":null}))
+    }else if !mismatches.is_empty(){
+        details["mismatches"]=json!(mismatches);
+        details["recommendation"]=json!("Align conflicting values for each crawler. A restrictive directive may prevent indexing or following.");
+        fail(id,format!("Conflicting robots directives for the same crawler scope: {}",mismatches.join(", ")),details)
+    }else if !duplicates.is_empty(){
+        details["duplicates"]=json!(duplicates);
+        details["recommendation"]=json!("Declare each robots directive once per scope.");
+        warn(id,format!("Robots directives declared multiple times: {}",duplicates.join("; ")),details)
+    }else{
+        pass(id,"Robots directives are consistent within each crawler scope",details)
+    });
     let mut sources = Vec::new();
     for e in c.select("meta[name]") {
         let name = e.value().attr("name").unwrap_or("").to_lowercase();
@@ -2204,7 +2247,54 @@ fn soft404_primary_content(document: &scraper::Html) -> (String, String, bool, O
     )
 }
 
+/// Compare collected identities, never probe an invented alternate URL.
+fn slash_variant(c: &Context) -> Option<Value> {
+    let mut other = c.url.clone();
+    other.set_fragment(None);
+    let path = other.path();
+    if path == "/" || path.ends_with("//") {
+        return None;
+    }
+    let alternate = path
+        .strip_suffix('/')
+        .map(str::to_owned)
+        .unwrap_or_else(|| format!("{path}/"));
+    other.set_path(&alternate);
+    let peer = c.lookup_peer(crate::peers::Identity::Document, other.as_str())?;
+    if c.status != 200 || peer["statusCode"] != 200 || !page_is_observed(c, &peer) {
+        return None;
+    }
+    let current = c.lookup_peer(
+        crate::peers::Identity::Document,
+        &crate::peers::document(c.url.as_str()),
+    )?;
+    let canonical = page_can(c, &current);
+    let second = page_can(c, &peer);
+    let common = canonical.is_some() && canonical == second;
+    let redirected = original_response_status(&current) != Some(200)
+        || original_response_status(&peer) != Some(200);
+    let text = |doc: &scraper::Html| {
+        Context::main_text_from_document(doc)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let body = text(&c.document);
+    let identical = !body.is_empty() && body == text(&page_doc(c, &peer));
+    let duplicate = !redirected && identical && (common || body.chars().count() >= 80);
+    Some(
+        json!({"urls":[c.url,other],"canonicalTargets":[canonical,second],
+        "redirectChains":[current["redirectChain"],peer["redirectChain"]],
+        "discoverySources":[current["discoverySources"],peer["discoverySources"]],
+        "samePrimaryText":identical,"sharedCanonical":common,"potentialDuplicate":duplicate,
+        "relationship":if redirected {"redirected"} else if duplicate {"potential-duplicate"}else{"inconclusive"}}),
+    )
+}
+
 fn technical_slashes(c: &Context, o: &mut Vec<Value>) {
+    if !c.rule_enabled("technical-trailing-slash") {
+        return;
+    }
     let mut forms: Vec<(String, bool, bool)> = Vec::new();
     for l in c.links.iter().filter(|l| l.is_internal) {
         if let Ok(u) = Url::parse(&l.href) {
@@ -2236,6 +2326,19 @@ fn technical_slashes(c: &Context, o: &mut Vec<Value>) {
         .map(|v| v.0.clone())
         .collect();
     let mut d = json!({"url":c.url.as_str(),"currentHasTrailingSlash":c.url.path().len()>1&&c.url.path().ends_with('/'),"withSlashCount":with.len(),"withoutSlashCount":without.len(),"dominantStyle":if with.is_empty()&&!without.is_empty(){"without-slash"}else if without.is_empty()&&!with.is_empty(){"with-slash"}else{"mixed"},"sampleWithSlash":with.iter().take(3).collect::<Vec<_>>(),"sampleWithoutSlash":without.iter().take(3).collect::<Vec<_>>()});
+    if let Some(evidence) = slash_variant(c) {
+        d["variant"] = evidence;
+        if d["variant"]["potentialDuplicate"] == true {
+            let mut row = warn(
+                "technical-trailing-slash",
+                "Potential duplicate slash variants share primary content. Review canonical targets and internal links.",
+                d,
+            );
+            row["advisory"] = json!(true);
+            o.push(row);
+            return;
+        }
+    }
     o.push(if conflict.is_empty(){pass("technical-trailing-slash",if with.len()+without.len()==0{"Trailing slash usage is consistent (no internal paths to analyze)".into()}else{format!("Each internal path is linked in one form ({} with a trailing slash, {} without)",with.len(),without.len())},d)}else{d["conflictingPaths"]=json!(conflict.iter().take(10).collect::<Vec<_>>());d["recommendation"]=json!("Link each page in the form the server serves, and redirect the other form to it");warn("technical-trailing-slash",format!("{} path(s) linked both with and without a trailing slash: {}",conflict.len(),conflict.iter().take(3).cloned().collect::<Vec<_>>().join(", ")),d)});
 }
 fn robots_file_valid(url: &str, content: &str) -> Value {
@@ -3174,6 +3277,10 @@ fn redirects(c: &Context, o: &mut Vec<Value>) {
                 }
             }
         };
+        let mut r = r;
+        if n > 1 && id == "redirect-type" {
+            r["details"]["chain"] = json!(c.redirect_chain);
+        }
         o.push(r);
     }
     let current = c
@@ -6173,6 +6280,28 @@ mod tests {
             crate::context::fold_text("café")
         );
     }
+    #[test]
+    fn robots_preserves_conflicting_sources_and_agent_scopes() {
+        let mut c = Context::from_html(
+            "https://example.com/",
+            "<meta name=robots content=index><meta name=robots content=noindex><meta name=googlebot content=follow>",
+        );
+        c.headers.insert(
+            "x-robots-tag".into(),
+            "bingbot: follow\ngooglebot: nofollow".into(),
+        );
+        let mut rows = vec![];
+        robots(&c, &mut rows);
+        let details = &get(&rows, "core-robots-directive-mismatch")["details"];
+        assert_eq!(details["sources"].as_array().unwrap().len(), 5);
+        assert_eq!(details["sources"][1]["value"], "noindex");
+        assert_eq!(details["sources"][4]["source"], "X-Robots-Tag");
+        assert_eq!(
+            details["mismatches"],
+            json!(["noindex", "googlebot: nofollow"])
+        );
+    }
+
     #[test]
     fn robots_conflict_and_bot_scope() {
         let mut c = Context::from_html(

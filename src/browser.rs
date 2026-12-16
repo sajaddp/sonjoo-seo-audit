@@ -686,7 +686,37 @@ impl CaptureMemory {
     }
 }
 
+const FRAME_BYTES: usize = 64 * 1024;
+struct FrameResponse {
+    loader: String,
+    url: String,
+    sample: String,
+    limited: bool,
+    committed: bool,
+}
+
+fn frame_sample(html: &str) -> (String, bool) {
+    let document = scraper::Html::parse_document(html);
+    let mut sample = String::new();
+    let mut chars = 0;
+    let complete = crate::context::Context::visit_primary_text(&document, |part| {
+        for ch in part.unwrap_or(" ").chars() {
+            if chars == 160 {
+                return false;
+            }
+            sample.push(ch);
+            chars += 1;
+        }
+        true
+    });
+    (
+        sample.split_whitespace().collect::<Vec<_>>().join(" "),
+        !complete,
+    )
+}
+
 struct Cdp<'a> {
+    frames: HashMap<String, FrameResponse>,
     memory: &'a mut CaptureMemory,
     socket: WebSocket<MaybeTlsStream<TcpStream>>,
     next_id: u64,
@@ -780,6 +810,7 @@ impl<'a> Cdp<'a> {
             last_network: Instant::now(),
             status: 0,
             main_frame: None,
+            frames: HashMap::new(),
             user_agent: DEFAULT_UA.into(),
             private_origin: None,
             blocked_resource_types: &[],
@@ -872,6 +903,74 @@ impl<'a> Cdp<'a> {
             .to_string();
         Ok(())
     }
+    // A URL or a sibling index alone cannot distinguish reloads or repeated embeds.
+    // Ask the committed frame itself for its current DOM path in an isolated world.
+    fn compare_frames(&mut self, rows: &mut [Value]) -> Result<()> {
+        let ids: Vec<_> = self
+            .frames
+            .iter()
+            .filter(|(_, r)| {
+                r.committed
+                    && rows
+                        .iter()
+                        .any(|row| row["state"] == "readable" && row["sourceUrl"] == r.url)
+            })
+            .map(|(id, r)| (id.clone(), r.loader.clone()))
+            .collect();
+        for (id, loader) in ids {
+            let Ok(world) = self.page("Page.createIsolatedWorld", json!({"frameId":id})) else {
+                self.check()?;
+                continue;
+            };
+            let Some(context_id) = world["executionContextId"].as_u64() else {
+                continue;
+            };
+            let Ok(result) = self.page("Runtime.evaluate",json!({"contextId":context_id,"returnByValue":true,
+                "expression":r#"(() => {
+                    let child = window;
+                    const path = [];
+                    while (child !== top && path.length < 10) {
+                        const element = child.frameElement;
+                        if (!element) return null;
+                        path.unshift(Array.prototype.indexOf.call(element.ownerDocument.querySelectorAll('iframe,frame'),element));
+                        child = child.parent;
+                    }
+                    if (child !== top || !document.body) return null;
+                    const html = document.documentElement.outerHTML;
+                    return html.length <= 65536 ? {path, url:location.href, html} : null;
+                })()"#})) else { self.check()?; continue };
+            let observed = &result["result"]["value"];
+            let Some(frame) = self
+                .frames
+                .get(&id)
+                .filter(|r| r.committed && r.loader == loader && observed["url"] == r.url)
+            else {
+                continue;
+            };
+            let Some(row) = rows.iter_mut().find(|row| {
+                row["state"] == "readable"
+                    && row["sourceUrl"] == frame.url
+                    && row["framePath"] == observed["path"]
+            }) else {
+                continue;
+            };
+            let Some(html) = observed["html"].as_str().filter(|s| s.len() <= FRAME_BYTES) else {
+                continue;
+            };
+            let _lease = self.memory.budget.acquire(
+                "rendered frame",
+                crate::resource::html_cost(html, &frame.url)?,
+            )?;
+            let (sample, limited) = frame_sample(html);
+            row["provenance"] = json!("response-and-rendered");
+            row["responseTextSample"] = json!(frame.sample);
+            row["responseSampleLimited"] = json!(frame.limited);
+            row["samplesEqual"] = json!(sample == frame.sample);
+            row["textSample"] = json!(sample);
+            row["sampleLimited"] = json!(limited);
+        }
+        Ok(())
+    }
     fn eval(&mut self, expression: &str, await_promise: bool) -> Result<Value> {
         let mut r = self.page(
             "Runtime.evaluate",
@@ -953,6 +1052,18 @@ impl<'a> Cdp<'a> {
                 )?;
                 self.notify("Runtime.runIfWaitingForDebugger", json!({}), &child)?;
             }
+            "Page.frameNavigated" if session == self.session => {
+                let frame = &p["frame"];
+                if let Some(record) = frame["id"].as_str().and_then(|id| self.frames.get_mut(id)) {
+                    record.committed =
+                        frame["loaderId"] == record.loader && frame["url"] == record.url;
+                }
+            }
+            "Page.frameDetached" if session == self.session => {
+                if let Some(id) = p["frameId"].as_str() {
+                    self.frames.remove(id);
+                }
+            }
             "Page.loadEventFired" if session == self.session => self.loaded = true,
             "Runtime.exceptionThrown" => {
                 let e = &p["exceptionDetails"];
@@ -1014,7 +1125,7 @@ impl<'a> Cdp<'a> {
                     }
                     self.requests.insert(
                         format!("network:{id}"),
-                        json!({"url":r["url"],"method":r["method"],"type":resource_type}),
+                        json!({"url":r["url"],"method":r["method"],"type":resource_type,"loader":p["loaderId"]}),
                     );
                 }
             }
@@ -1267,6 +1378,45 @@ impl<'a> Cdp<'a> {
                 {
                     resource_type = "script".into()
                 }
+                // Keep only a sample from the intercepted HTML. Never fetch a frame again.
+                if !main_document
+                    && session == self.session
+                    && resource_type == "document"
+                    && !frame.is_empty()
+                {
+                    self.frames.remove(frame);
+                    if self.frames.len() < 10
+                        && status == 200
+                        && url.len() <= 512
+                        && response.bytes.len() <= FRAME_BYTES
+                        && response.header("content-type").is_some_and(|v| {
+                            v.split(';')
+                                .next()
+                                .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/html"))
+                        })
+                        && let Some(loader) = p["networkId"]
+                            .as_str()
+                            .and_then(|id| self.requests.get(&format!("network:{id}")))
+                            .and_then(|r| r["loader"].as_str())
+                            .filter(|id| !id.is_empty())
+                    {
+                        let _lease = self
+                            .memory
+                            .budget
+                            .acquire("frame response", response.parser_cost()?)?;
+                        let (sample, limited) = frame_sample(&response.html);
+                        self.frames.insert(
+                            frame.into(),
+                            FrameResponse {
+                                loader: loader.into(),
+                                url: url.into(),
+                                sample,
+                                limited,
+                                committed: false,
+                            },
+                        );
+                    }
+                }
                 // CDP uses the original bytes. Release the transport's text
                 // representation before building the fulfillment message.
                 drop(response.html);
@@ -1315,12 +1465,14 @@ impl<'a> Cdp<'a> {
                         .unwrap_or_default();
                     let bytes = history.iter().chain([prev]).fold(0usize, |total, hop| {
                         total.saturating_add(1024).saturating_add(
-                            hop["url"].as_str().unwrap_or("").len().saturating_mul(6),
+                            (hop["url"].as_str().unwrap_or("").len()
+                                + hop["location"].as_str().unwrap_or("").len())
+                            .saturating_mul(6),
                         )
                     });
                     self.memory.charge(bytes)?;
                     chain.extend_from_slice(history);
-                    chain.push(json!({"url":prev["url"],"statusCode":prev["status"]}));
+                    chain.push(json!({"url":prev["url"],"statusCode":prev["status"],"location":prev["location"]}));
                 }
                 if resource_type != "document" && self.assets.len() < MAX_CAPTURED_ASSETS {
                     let kept = response
@@ -1356,6 +1508,10 @@ impl<'a> Cdp<'a> {
                     self.assets.push(json!({"url":url,"resourceType":resource_type,"statusCode":status,"headers":kept,"redirectChain":asset_chain,"redirectLoop":looped}));
                 }
                 let mut record = json!({"url":url,"status":status});
+                if let Some(location) = response.headers.get("location") {
+                    self.memory.charge(location.len())?;
+                    record["location"] = json!(location);
+                }
                 record["chain"] = Value::Array(chain);
                 self.requests.insert(id.into(), record);
                 if status >= 400 && resource_type != "document" {
@@ -1765,7 +1921,7 @@ fn capture(
                                 address.password = '';
                                 sourceUrl = address.href.slice(0, 512);
                             }
-                            const row = { framePath, sourceUrl, state };
+                            const row = { framePath, sourceUrl, state, provenance: 'unmeasured' };
                             if (state === 'readable') {
                                 row.provenance = 'rendered-only';
                                 const root = child.querySelector('main,[role=main]') || child.body;
@@ -1832,6 +1988,7 @@ fn capture(
                 .as_array()
                 .is_some_and(|frames| !frames.is_empty())
         {
+            c.compare_frames(snapshot["frameEvidence"]["frames"].as_array_mut().unwrap())?;
             c.diagnostics["frameEvidence"] = snapshot["frameEvidence"].take();
         }
         if options.simulate_interaction && !mobile && !modified {

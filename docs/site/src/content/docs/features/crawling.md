@@ -59,7 +59,18 @@ sonjoo audit 'https://example.com/' --crawl --max-pages 50 --max-duration 120 \
   --concurrency 2 --no-save --format json --output audit.json
 ~~~
 
-The default page budget is 50. Use `--max-pages` or `crawler.max_pages` to set the budget for a CLI crawl or audit. Dashboard and API options, including page budget and duration, follow the [HTTP limits](../../api/reference/#start-request-options). The CLI also supports explicit request timeouts and a crawl collection time budget. A collection deadline can leave URLs unfetched, and reporting work can continue afterward. Additional requests can occur for robots files, redirects, link probes, or assets during a page audit.
+The default page budget is 50. For example, to request a budget of five million pages in `sonjoo.toml`, use
+
+```toml
+[crawler]
+max_pages = 5000000
+```
+
+Budgets must be positive whole numbers that fit the platform. Profiles, schedules and reruns preserve explicit budgets. The Dashboard accepts safe JavaScript integers. Actual coverage depends on discovery, host policy, deadlines, memory and disk space. URL list input limits are separate. Check **Collection details** in Dashboard activity for coverage gaps and suggested next steps.
+
+When the relevant checks are enabled, Sonjoo can sample up to 16 links from `llms.txt` and 16 Schema.org `sameAs` references per page using the shared external link checks. Inspect the source, declared property, status and redirect evidence. Unverified destinations remain uncertain. Possible staging links, self-serving reviews and differences between visible and structured business details need human review.
+
+Use the crawl controls to adjust scope. Use `--max-pages` or `crawler.max_pages` to set the budget for a CLI crawl or audit. Dashboard and API options, including page budget and duration, follow the [HTTP limits](../../api/reference/#start-request-options). The CLI also supports explicit request timeouts and a crawl collection time budget. A collection deadline can leave URLs unfetched, and reporting work can continue afterward. Additional requests can occur for robots files, redirects, link probes, or assets during a page audit.
 
 By default, the crawler follows its user agent's `robots.txt` rules for discovered URLs and fixed list seeds. A single-page audit or the explicit entry URL of a linked crawl is fetched for analysis even if a robots rule would block crawl discovery. Project configuration controls the user agent, global and per-host pacing, and per-host concurrency. HTTP 429 and 503 responses can pause requests to the affected host and can trigger up to three retries, subject to the crawl deadline and `Retry-After` policy. The inventory and coverage distinguish measured pages from errors, rate limits, and URLs that were not fetched.
 

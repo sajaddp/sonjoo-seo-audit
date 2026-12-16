@@ -245,32 +245,37 @@ fn browser_cannot_escape_rust_guard_using_workers_frames_or_websockets() {
     sentinel.set_nonblocking(true).unwrap();
     let s = sentinel.local_addr().unwrap().port();
     let u = url::Url::parse(&format!("http://127.0.0.1:{p}/attack?sentinel={s}")).unwrap();
-    let c = Arc::new(AtomicBool::new(false));
-    let f = Fetcher::new(&u, 1000).with_cancel(c.clone());
-    let r = render(
-        u.as_str(),
-        &f,
-        &BrowserOptions {
-            timeout_ms: 5000,
-            ..BrowserOptions::default()
-        },
-        c,
-    )
-    .unwrap();
-    assert!(r.html.contains("Network isolation"));
-    assert!(
-        sentinel.accept().is_err(),
-        "Private sentinel was reached by browser or Rust"
-    );
-    assert!(
-        r.diagnostics["failedRequests"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|r| r["url"]
-                .as_str()
-                .is_some_and(|u| u.contains(&s.to_string())))
-    );
+    for transport in [
+        Fetcher::new(&u, 1000),
+        Fetcher::new(&u, 1000).with_network_mode("strict", vec![format!("127.0.0.1:{p}")]),
+    ] {
+        let c = Arc::new(AtomicBool::new(false));
+        let f = transport.with_cancel(c.clone());
+        let r = render(
+            u.as_str(),
+            &f,
+            &BrowserOptions {
+                timeout_ms: 5000,
+                ..BrowserOptions::default()
+            },
+            c,
+        )
+        .unwrap();
+        assert!(r.html.contains("Network isolation"));
+        assert!(
+            sentinel.accept().is_err(),
+            "Private sentinel was reached by browser or Rust"
+        );
+        assert!(
+            r.diagnostics["failedRequests"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["url"]
+                    .as_str()
+                    .is_some_and(|u| u.contains(&s.to_string())))
+        );
+    }
 }
 #[test]
 #[ignore = "requires a Chromium executable"]
@@ -494,4 +499,20 @@ fn lcp_hints_use_the_observed_cover_instead_of_an_earlier_avatar() {
         "{observed}"
     );
     assert_eq!(observed["status"], "pass", "{observed}");
+}
+
+#[test]
+#[ignore = "requires a Chromium executable"]
+fn frame_comparison_needs_a_bounded_matching_response() {
+    let (_fixture, port) = fixture();
+    let url = url::Url::parse(&format!("http://127.0.0.1:{port}/frame-evidence")).unwrap();
+    let f =
+        Fetcher::offline(&url, 3000).with_network_mode("strict", vec![format!("127.0.0.1:{port}")]);
+    let result = render(url.as_str(), &f, &BrowserOptions::default(), Arc::default()).unwrap();
+    let rows = &result.diagnostics["frameEvidence"]["frames"];
+    assert_eq!(rows[0]["responseTextSample"], "Initial", "{rows}");
+    assert_eq!(rows[0]["textSample"], "Updated");
+    assert_eq!(rows[0]["samplesEqual"], false);
+    assert_eq!(rows[1]["provenance"], "rendered-only");
+    assert_eq!(rows[2]["provenance"], "rendered-only");
 }

@@ -365,24 +365,23 @@ pub(crate) fn audit_page_budget(config: &Value) -> Result<usize> {
     let Some(value) = get_value(config, "crawler.max_pages") else {
         return Ok(DEFAULT_AUDIT_MAX_PAGES);
     };
-    let invalid_range =
-        || anyhow::anyhow!("crawler.max_pages must be at least 1 and fit in a page count");
-    if let Some(number) = value.as_u64() {
-        return usize::try_from(number)
-            .ok()
-            .filter(|&number| number != 0)
-            .ok_or_else(invalid_range);
-    }
-    let number = value
-        .as_f64()
-        .ok_or_else(|| anyhow::anyhow!("crawler.max_pages must be a number"))?;
-    // Fractional capacities have historically rounded up. Check against the
-    // exclusive integer boundary before converting to avoid a saturating cast.
-    let rounded = number.ceil();
-    if number < 1. || rounded >= 2_f64.powi(usize::BITS as i32) {
-        return Err(invalid_range());
-    }
-    Ok(rounded as usize)
+    page_budget(value)
+}
+
+/// JSON numbers can arrive as integers or integral floats. Never round a request.
+pub(crate) fn page_budget(value: &Value) -> Result<usize> {
+    let count = if let Some(n) = value.as_u64() {
+        usize::try_from(n).ok()
+    } else {
+        let n = value
+            .as_f64()
+            .ok_or_else(|| anyhow::anyhow!("crawler.max_pages must be a number"))?;
+        anyhow::ensure!(n.fract() == 0., "crawler.max_pages must be an integer");
+        (n >= 1. && n < 2_f64.powi(usize::BITS as i32)).then_some(n as usize)
+    };
+    count.filter(|&n| n > 0).ok_or_else(|| {
+        anyhow::anyhow!("crawler.max_pages must be at least 1 and fit in a page count")
+    })
 }
 
 pub(crate) fn crawl_memory_budget(config: &Value) -> Result<u64> {

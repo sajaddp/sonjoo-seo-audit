@@ -59,7 +59,7 @@ pub struct CrawlOptions {
 impl Default for CrawlOptions {
     fn default() -> Self {
         Self {
-            max_pages: 10,
+            max_pages: crate::config::DEFAULT_AUDIT_MAX_PAGES,
             memory_budget_bytes: crate::resource::AUTOMATIC,
             concurrency: 3,
             timeout_ms: 30000,
@@ -86,6 +86,8 @@ pub struct CrawlOutcome {
     pub errors: Vec<Value>,
     pub records: Vec<Value>,
     pub report: Value,
+    /// Effective budget, stop reason, coverage and bounded observations.
+    pub diagnostics: Value,
     pub snapshot: Value,
     pub robots_txt: Option<String>,
     pub sitemap: SitemapResult,
@@ -681,8 +683,17 @@ struct Discovery<'a, 'queue> {
     index: &'a Inventory,
     max_depth: Option<usize>,
     use_html_base: bool,
+    blocked_sample: &'a std::cell::OnceCell<String>,
 }
 impl Discovery<'_, '_> {
+    fn permitted(&self, url: &str) -> bool {
+        if self.robots.is_some_and(|policy| !policy.is_allowed(url)) {
+            self.blocked_sample.get_or_init(|| url.to_owned());
+            return false;
+        }
+        true
+    }
+
     fn enqueue(&mut self, normalized: String, depth: usize) -> Result<()> {
         if self.max_depth.is_some_and(|limit| depth > limit) {
             if !self.queue.was_visited(&normalized)? {
@@ -715,10 +726,7 @@ impl Discovery<'_, '_> {
         self.index.source(&normalized, kind)?;
         let skipped = if !self.filter.should_crawl(&normalized) {
             Some("filtered")
-        } else if self
-            .robots
-            .is_some_and(|robots| !robots.is_allowed(&normalized))
-        {
+        } else if !self.permitted(&normalized) {
             Some("robots-blocked")
         } else if nofollow && !self.queue.was_visited(&normalized)? {
             Some("nofollow")
@@ -751,9 +759,7 @@ impl Discovery<'_, '_> {
             let normalized = self.filter.normalize_url(url.as_str());
             if eligible_resource(&normalized, self.hostname) {
                 self.index.source(&normalized, "canonical")?;
-                if self.filter.should_crawl(&normalized)
-                    && self.robots.is_none_or(|r| r.is_allowed(&normalized))
-                {
+                if self.filter.should_crawl(&normalized) && self.permitted(&normalized) {
                     self.enqueue(normalized, parent + usize::from(self.max_depth.is_some()))?;
                 }
             }
@@ -780,12 +786,7 @@ impl Discovery<'_, '_> {
             && (!self.use_html_base || crate::context::validate_url(&normalized).is_ok())
         {
             self.index.source(&normalized, "link")?;
-            if !nofollow
-                && self.filter.should_crawl(&normalized)
-                && self
-                    .robots
-                    .is_none_or(|policy| policy.is_allowed(&normalized))
-            {
+            if !nofollow && self.filter.should_crawl(&normalized) && self.permitted(&normalized) {
                 self.enqueue(normalized, depth)?;
             }
         }
@@ -1431,6 +1432,7 @@ fn crawl_internal(
         &admission,
         policy_checkpoint,
     )?;
+    let mut observations = json!({"maxPages":options.max_pages,"renderRequested":renderer.is_some(),"robotsEnforced":options.respect_robots,"samples":{}});
     let mut report = json!({"rateLimitedPages":[],"rateLimitedHosts":[],"notFetched":[],"abandonedHosts":[],"crawlDelay":null,"stoppedByDeadline":false});
     let mut crawl_delay = apply_crawl_delay(
         options,
@@ -1595,6 +1597,7 @@ fn crawl_internal(
         }
         retained = retained.sibling();
     }
+    let blocked_sample = std::cell::OnceCell::new();
     let mut replay_discovery = |context: &Context| -> Result<usize> {
         if list {
             return index.depth(context.url.as_str());
@@ -1608,6 +1611,7 @@ fn crawl_internal(
             index: &index,
             max_depth,
             use_html_base: discover_javascript,
+            blocked_sample: &blocked_sample,
         };
         discovery.discover(context)?;
         // Recreate the same source order as the initial crawl, before later pages add links.
@@ -1705,6 +1709,13 @@ fn crawl_internal(
                 cached.as_ref().map(|(_, matcher)| &**matcher)
             };
             if policy.is_some_and(|policy| !policy.is_allowed(&url)) && queue.mark_visited(&url)? {
+                crate::run_diagnostics::observe(
+                    &mut observations,
+                    "robots",
+                    &url,
+                    json!("disallowed"),
+                    &mut callback,
+                );
                 index.append(&json!({"url":url,"blocked":true,"depth":0}))?;
             }
         }
@@ -1809,6 +1820,7 @@ fn crawl_internal(
             index: &index,
             max_depth,
             use_html_base: discover_javascript,
+            blocked_sample: &blocked_sample,
         };
         discovery.sitemap_urls(&previous_sitemap_urls)?;
         if let Some(inventory) = &early_sitemap {
@@ -2112,6 +2124,21 @@ fn crawl_internal(
                     match *result {
                         Err(_) if cancel.load(Ordering::Relaxed) => continue,
                         Err(error) => {
+                            let error_kind = crate::errors::classify_message(&error.to_string());
+                            let code = if error.is::<crate::context::CrawlRedirectDenied>()
+                                || error.is::<crate::context::RedirectLoop>()
+                            {
+                                "redirect"
+                            } else {
+                                error_kind["code"].as_str().unwrap_or("unknown")
+                            };
+                            crate::run_diagnostics::observe(
+                                &mut observations,
+                                code,
+                                &url,
+                                json!("request failed"),
+                                &mut callback,
+                            );
                             if url == entry && !list {
                                 fatal = Some(error);
                                 break;
@@ -2137,6 +2164,32 @@ fn crawl_internal(
                             index.append(&record)?;
                         }
                         Ok(mut page) => {
+                            if page.redirect_chain.len() > 1
+                                && observations["samples"]["redirect"].is_null()
+                            {
+                                let statuses: Vec<_> = page
+                                    .redirect_chain
+                                    .iter()
+                                    .take(12)
+                                    .map(|hop| hop["statusCode"].clone())
+                                    .collect();
+                                crate::run_diagnostics::observe(
+                                    &mut observations,
+                                    "redirect",
+                                    &url,
+                                    json!({"statuses":statuses}),
+                                    &mut callback,
+                                );
+                            }
+                            if page.status >= 400 && !matches!(page.status, 429 | 503) {
+                                crate::run_diagnostics::observe(
+                                    &mut observations,
+                                    "http",
+                                    &url,
+                                    json!({"status":page.status}),
+                                    &mut callback,
+                                );
+                            }
                             if matches!(page.status, 429 | 503) {
                                 if cancel.load(Ordering::Relaxed) {
                                     continue;
@@ -2197,11 +2250,25 @@ fn crawl_internal(
                                         wait.max(host_wait).max(global_wait),
                                         state,
                                     )?;
+                                    crate::run_diagnostics::observe(
+                                        &mut observations,
+                                        "rate-limited",
+                                        &url,
+                                        json!({"status":page.status,"waitMs":wait}),
+                                        &mut callback,
+                                    );
                                     callback(
                                         json!({"event":"waiting","host":h,"waitMs":wait,"reason":"rate-limited","status":page.status}),
                                     );
                                     continue;
                                 }
+                                crate::run_diagnostics::observe(
+                                    &mut observations,
+                                    "rate-limited",
+                                    &url,
+                                    json!({"status":page.status,"retriesExhausted":true}),
+                                    &mut callback,
+                                );
                                 if materialize {
                                     report["rateLimitedPages"]
                                         .as_array_mut()
@@ -2297,6 +2364,17 @@ fn crawl_internal(
                                         return Err(error);
                                     }
                                     Err(error) => {
+                                        crate::run_diagnostics::observe(
+                                            &mut observations,
+                                            "browser",
+                                            &url,
+                                            json!(if error.to_string().starts_with("timeout:") {
+                                                "timeout"
+                                            } else {
+                                                "incomplete"
+                                            }),
+                                            &mut callback,
+                                        );
                                         context.render_diagnostics =
                                             Some(crate::browser::failure_diagnostics(error));
                                     }
@@ -2320,6 +2398,7 @@ fn crawl_internal(
                                     index: &index,
                                     max_depth,
                                     use_html_base: discover_javascript,
+                                    blocked_sample: &blocked_sample,
                                 };
                                 discovery.discover(&context)?;
                                 if discover_sitemaps
@@ -2664,6 +2743,43 @@ fn crawl_internal(
             Value::Null
         };
     }
+    if let Some(url) = blocked_sample.get() {
+        crate::run_diagnostics::observe(
+            &mut observations,
+            "robots",
+            url,
+            json!("disallowed"),
+            &mut callback,
+        );
+    }
+    let reason = if report["stoppedByDeadline"] == true {
+        "deadline"
+    } else if index.len() >= options.max_pages && index.has_pending()? {
+        "page-limit"
+    } else if index.rate_limited > 0 {
+        "rate-limited"
+    } else if report["discovery"]["depthLimited"].as_u64().unwrap_or(0) > 0 {
+        "depth-limit"
+    } else if index.errors > 0
+        || index.blocked > 0
+        || index.not_fetched > 0
+        || observations["samples"]["http"].is_object()
+        || report["discovery"]["sitemap"]["complete"] == false
+        || report["discovery"]["javascript"]["pagesUnmeasured"]
+            .as_u64()
+            .unwrap_or(0)
+            > 0
+    {
+        "coverage-gap"
+    } else {
+        "frontier-exhausted"
+    };
+    observations["stopReason"] = json!(reason);
+    observations["coverage"] = json!({"attempted":index.len(),"measured":measured_pages,"errors":index.errors,"blocked":index.blocked,"notFetched":index.not_fetched,"rateLimited":index.rate_limited});
+    if reason != "frontier-exhausted" {
+        observations["nextAction"] = json!(crate::run_diagnostics::action(reason));
+    }
+    callback(json!({"diagnostics":observations}));
     let retained = Arc::new(retained);
     for page in &mut pages {
         page.inventory_lease = Some(retained.clone());
@@ -2680,6 +2796,7 @@ fn crawl_internal(
             errors,
             records,
             report,
+            diagnostics: observations,
             snapshot,
             robots_txt: robots_resource.body,
             sitemap: inventory,

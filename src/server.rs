@@ -802,8 +802,17 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
         }
     }
     let mut merged = Value::Object(raw.clone());
+    if let Some(value) = raw.get("maxPages") {
+        merged["maxPages"] =
+            json!(
+                crate::config::page_budget(value).map_err(|_| invalid_run_option(
+                    "maxPages",
+                    json!("a positive integer that fits in a page count"),
+                    value
+                ))?
+            );
+    }
     for (k, min, max) in [
-        ("maxPages", 1, 1000),
         ("maxDepth", 0, crate::crawler::MAX_CRAWL_DEPTH),
         ("concurrency", 1, 20),
         ("timeout", 1000, 120000),
@@ -2525,6 +2534,7 @@ fn launch_run(
     let mut s = idle();
     s["status"] = json!("running");
     s["runId"] = json!(run_id);
+    s["diagnostics"] = json!({"maxPages":if opts.crawl {opts.max_pages}else{1},"renderRequested":opts.measure_cwv});
     s["url"] = json!(opts.url);
     s["args"] = serde_json::to_value(&opts).unwrap();
     if let Some(bytes) = config["crawler"]["memory_budget_bytes"].as_u64() {
@@ -2681,6 +2691,11 @@ fn launch_run(
                     );
                 }
             }
+        }
+        if session.state["status"] == "cancelled" {
+            crate::run_diagnostics::terminal(&mut session.state, "cancelled");
+        } else if let Some(error) = session.state["error"]["code"].as_str().map(str::to_owned) {
+            crate::run_diagnostics::terminal(&mut session.state, &error);
         }
         notify(&app, session.state.clone());
         drop(lock);
