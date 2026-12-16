@@ -144,7 +144,7 @@ def measure(args, app, browser, observer):
             or sample['memory.swap.peak'] or events['oom'] or events['oom_kill']
             or [op for _, name, op in starts if name == 'app-entry'] != ['audit', 'report']
             or any(name == 'web-entry' for _, name, _ in starts) != args.render
-            or ('chromium' in seen) != args.render
+            or bool({'chromium', 'chrome'} & seen) != args.render
             or json.loads((directory / 'run/receipt.json').read_text())['verified'] is not True):
         raise SystemExit('invalid measurement or failed workload')
 
