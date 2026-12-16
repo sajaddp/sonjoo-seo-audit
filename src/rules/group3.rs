@@ -2167,6 +2167,7 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
 
 pub(crate) struct InboundGraph {
     entry: String,
+    sitemap_only: bool,
     pub(super) db: GraphStore,
 }
 
@@ -2365,7 +2366,11 @@ impl InboundGraph {
             }
             Ok(())
         });
-        Self { entry, db }
+        Self {
+            entry,
+            sitemap_only: first["sitemapOnly"] == true,
+            db,
+        }
     }
 
     fn stats(&self, url: &str) -> InboundStats {
@@ -2484,7 +2489,7 @@ fn inbound(c: &Context) -> Vec<Value> {
     let mut details = json!({"inboundLinkCount":from,"outboundInternalLinkCount":outbound,"pagesCrawled":count,"linkedFrom":stats.examples});
     r.push(if let Some((message, reason)) = crate::rules::group1::orphan_url_ineligibility(c) {
         not_measured(rule, message, details, reason)
-    } else if entry.is_empty() {
+    } else if graph.sitemap_only {
         not_measured(rule,"Orphan status requires a linked crawl from a known entry page",details,"needs-crawl")
     } else if current == entry {
         pass(rule, "Crawl entry point - pages inside the crawl are not expected to link back to where it started", details)

@@ -961,6 +961,9 @@ fn analyze_contexts_with_rows(
                                 .as_array()
                                 .is_some_and(|urls| !urls.is_empty()))
             );
+            if opts.sitemap_only {
+                first["sitemapOnly"] = Value::Bool(true);
+            }
             first["linkedGraphEntry"] = if list_mode {
                 Value::Null
             } else {
