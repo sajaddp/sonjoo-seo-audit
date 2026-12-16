@@ -685,11 +685,12 @@ fn bounded(
     }
     Ok(number as usize)
 }
-const RUN_OPTIONS: [&str; 18] = [
+const RUN_OPTIONS: [&str; 19] = [
     "urlList",
     "listFormat",
     "question",
     "crawl",
+    "sitemapOnly",
     "discoverSitemaps",
     "maxPages",
     "maxDepth",
@@ -720,6 +721,13 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
         .ok_or_else(|| Box::new(option_error("The request body must be a JSON object.")))?;
     let nested = object.get("options").and_then(Value::as_object);
     let raw = nested.unwrap_or(object);
+    if raw.get("sitemapOnly") == Some(&Value::Bool(true))
+        && raw.get("maxDepth").is_some_and(|v| !v.is_null())
+    {
+        return Err(Box::new(option_error(
+            "A sitemap-only audit does not use a linked crawl depth.",
+        )));
+    }
     let list = if let Some(input) = raw.get("urlList") {
         let input = input
             .as_str()
@@ -786,6 +794,7 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
     }
     for k in [
         "crawl",
+        "sitemapOnly",
         "discoverSitemaps",
         "measureCwv",
         "mobile",
@@ -1062,6 +1071,13 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
     }
 
     let merge_options = |mut settings: serde_json::Map<String, Value>| {
+        if overrides.contains_key("crawl") || overrides.contains_key("urlList") {
+            settings.remove("sitemapOnly");
+        }
+        if overrides.get("sitemapOnly") == Some(&Value::Bool(true)) {
+            settings.remove("discoverSitemaps");
+            settings.remove("maxDepth");
+        }
         if overrides.contains_key("crawl") && !overrides.contains_key("urlList") {
             settings.remove("urlList");
         }
@@ -2109,6 +2125,40 @@ fn crawl_inventory(
             Ok(selection) => selection,
             Err(e) => return option_error(e),
         };
+        if matches!(kind, "sitemap" | "image-sitemap") {
+            let exclude = query
+                .iter()
+                .filter(|(key, _)| key == "exclude")
+                .map(|(_, value)| value.clone())
+                .collect();
+            let filter = match crate::sitemap::export::filter(exclude) {
+                Ok(value) => value,
+                Err(e) => return option_error(e),
+            };
+            return match report_file(|out| {
+                crate::sitemap::export::write(
+                    &source,
+                    &selection,
+                    &filter,
+                    kind == "image-sitemap",
+                    out,
+                )
+                .map(|_| ())
+            }) {
+                Ok(file) => (
+                    [
+                        (header::CONTENT_TYPE, "application/zip".to_owned()),
+                        (
+                            header::CONTENT_DISPOSITION,
+                            format!("attachment; filename=\"{kind}.zip\""),
+                        ),
+                    ],
+                    Body::from_stream(ReaderStream::new(tokio::fs::File::from_std(file))),
+                )
+                    .into_response(),
+                Err(e) => error(e),
+            };
+        }
         let export = match kind {
             "urls" => InventoryExport::Urls,
             "inventory" => InventoryExport::Inventory,

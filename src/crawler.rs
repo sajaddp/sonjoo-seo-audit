@@ -53,6 +53,7 @@ pub struct CrawlOptions {
     pub user_agent: String,
     pub collect_sitemap: bool,
     pub discover_sitemaps: bool,
+    pub sitemap_only: bool,
     pub resume: Option<Value>,
     pub seed_urls: Vec<String>,
 }
@@ -75,6 +76,7 @@ impl Default for CrawlOptions {
             user_agent: crate::AUDIT_USER_AGENT.into(),
             collect_sitemap: false,
             discover_sitemaps: false,
+            sitemap_only: false,
             resume: None,
             seed_urls: vec![],
         }
@@ -761,13 +763,13 @@ impl Discovery<'_, '_> {
         kind: &str,
         depth: usize,
         nofollow: bool,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         let normalized = self.filter.normalize_url(raw);
         if !eligible_resource(&normalized, self.hostname)
             || !crate::context::validate_url(&normalized)
                 .is_ok_and(|url| &url.origin() == self.origin)
         {
-            return Ok(());
+            return Ok(false);
         }
         self.index.source(&normalized, kind)?;
         let skipped = if !self.filter.should_crawl(&normalized) {
@@ -783,7 +785,7 @@ impl Discovery<'_, '_> {
         if skipped.is_none() {
             self.enqueue(normalized, depth)?;
         }
-        Ok(())
+        Ok(true)
     }
 
     fn discover(&mut self, context: &Context) -> Result<()> {
@@ -839,14 +841,20 @@ impl Discovery<'_, '_> {
         Ok(())
     }
 
-    fn sitemap(&mut self, inventory: &SitemapResult) -> Result<()> {
+    fn sitemap(&mut self, inventory: &SitemapResult) -> Result<usize> {
+        let mut outside = 0;
         if let Some(rows) = &inventory.rows {
-            rows.visit(|raw| self.discover_extra(raw, "sitemap", 0, false))?;
+            rows.visit(|raw| {
+                if !self.discover_extra(raw, "sitemap", 0, false)? {
+                    outside += 1;
+                }
+                Ok(())
+            })?;
         }
-        Ok(())
+        Ok(outside)
     }
     fn sitemap_urls(&mut self, urls: &sitemap::Rows) -> Result<()> {
-        urls.history(|raw| self.discover_extra(raw, "sitemap", 0, false))
+        urls.history(|raw| self.discover_extra(raw, "sitemap", 0, false).map(|_| ()))
     }
 }
 
@@ -1365,6 +1373,12 @@ fn crawl_internal(
     let filter = UrlFilter::new(options.filter.clone())?;
     let entry = filter.normalize_url(start_url);
     let list = !options.seed_urls.is_empty();
+    let sitemap_only = options.sitemap_only;
+    anyhow::ensure!(
+        !sitemap_only || (!list && sitemap::sitemap_location(start_url).is_some()),
+        "Invalid sitemap scope"
+    );
+    let linked = !list && !sitemap_only;
     let max_depth = match options.resume.as_ref().filter(|_| !list) {
         Some(snapshot) => {
             let saved = snapshot["maxDepth"].as_u64().map(|n| n as usize);
@@ -1381,8 +1395,8 @@ fn crawl_internal(
             "Maximum crawl depth must be between 0 and {MAX_CRAWL_DEPTH}"
         ));
     }
-    let discover_sitemaps = !list && options.discover_sitemaps;
-    let discover_javascript = !list && renderer.is_some();
+    let discover_sitemaps = sitemap_only || (!list && options.discover_sitemaps);
+    let discover_javascript = linked && renderer.is_some();
     let checkpoint = journal.is_none().then_some(options.resume.as_ref()).flatten().map(|snapshot| {
             let records = snapshot["pages"]
                 .as_array()
@@ -1437,7 +1451,7 @@ fn crawl_internal(
                 .map(Vec::as_slice)
                 .unwrap_or_default();
             fetcher.restore_entry_redirects(start_url, chain)?;
-        } else if !list {
+        } else if linked {
             fetcher.pin_entry_redirects(start_url)?;
         }
     }
@@ -1565,7 +1579,7 @@ fn crawl_internal(
         };
         let parsed = Url::parse(&url)?;
         let status = page["status"].as_u64().unwrap_or(200) as u16;
-        if !list && url == entry && (200..300).contains(&status) {
+        if linked && url == entry && (200..300).contains(&status) {
             let chain = page["redirectChain"]
                 .as_array()
                 .map(Vec::as_slice)
@@ -1604,7 +1618,7 @@ fn crawl_internal(
         }
         Ok(())
     })?;
-    if !list {
+    if linked {
         let mut restore_pending = |url: &str, depth: usize| {
             if (url == entry || eligible_resource(url, &hostname))
                 && (url == entry || robots.as_ref().is_none_or(|policy| policy.is_allowed(url)))
@@ -1646,7 +1660,7 @@ fn crawl_internal(
     }
     let blocked_sample = std::cell::OnceCell::new();
     let mut replay_discovery = |context: &Context| -> Result<usize> {
-        if list {
+        if !linked {
             return index.depth(context.url.as_str());
         }
         let mut discovery = Discovery {
@@ -1782,7 +1796,7 @@ fn crawl_internal(
                 queue.push_back(&url, 0)?;
             }
         }
-    } else if queue.mark_visited(&entry)? {
+    } else if linked && queue.mark_visited(&entry)? {
         index.set(DEPTH, &entry, &json!(0))?;
         queue.push_front(&entry, 0)?;
     }
@@ -1818,7 +1832,11 @@ fn crawl_internal(
             sitemap::fetch_sitemap_for_crawl(
                 &fetcher,
                 start.as_str(),
-                body,
+                if sitemap_only {
+                    sitemap::Roots::Explicit
+                } else {
+                    sitemap::Roots::Automatic(body)
+                },
                 options.deadline,
                 &mut retained,
                 |url| {
@@ -1844,7 +1862,8 @@ fn crawl_internal(
                 },
             )
         };
-    if discover_sitemaps && saved_success {
+    let mut outside_sitemap_scope = 0;
+    if discover_sitemaps && (saved_success || sitemap_only) {
         if early_sitemap.is_none() {
             callback(json!({"activity":"Discovering sitemap URLs…"}));
             let inventory = load_discovery_sitemap(
@@ -1871,7 +1890,14 @@ fn crawl_internal(
         };
         discovery.sitemap_urls(&previous_sitemap_urls)?;
         if let Some(inventory) = &early_sitemap {
-            discovery.sitemap(inventory)?;
+            outside_sitemap_scope = discovery.sitemap(inventory)?;
+        }
+        if sitemap_only && queue.len() == 0 && index.is_empty() {
+            let gaps = &early_sitemap.as_ref().unwrap().gaps;
+            anyhow::bail!(
+                "no-pages: No eligible URLs in the supplied sitemap. {}",
+                sitemap::describe_sitemap_gaps(gaps)
+            );
         }
         if let Some(journal) = journal {
             queue.enqueue_in_journal(journal)?;
@@ -2358,7 +2384,7 @@ fn crawl_internal(
                                 index.append(&error)?;
                                 continue;
                             }
-                            if !list && url == entry && (200..300).contains(&page.status) {
+                            if linked && url == entry && (200..300).contains(&page.status) {
                                 if page.url.origin() != effective_start.origin() {
                                     effective_start = page.url.clone();
                                     hostname = effective_start.host_str().unwrap().to_owned();
@@ -2444,7 +2470,7 @@ fn crawl_internal(
                                 || old_delay != state.extra_delay_ms)
                                 .then_some((h.as_str(), &*state));
                             let previously_queued = queue.mark_tail();
-                            if !list && !cancel.load(Ordering::Relaxed) {
+                            if linked && !cancel.load(Ordering::Relaxed) {
                                 let mut discovery = Discovery {
                                     hostname: &hostname,
                                     origin: &effective_start.origin(),
@@ -2786,6 +2812,13 @@ fn crawl_internal(
             "documentsAttempted":inventory.documents_attempted.unwrap_or(0),
             "gaps":if discover_sitemaps { inventory.gaps.as_slice() } else { &[] },
         });
+        if sitemap_only {
+            coverage["sitemap"]["outOfScopeEntries"] = json!(outside_sitemap_scope);
+            coverage["sitemap"]["root"] = json!(start_url);
+            coverage["sitemap"]["isIndex"] = json!(inventory.is_index);
+            coverage["sitemap"]["issues"] = json!(inventory.issues);
+            coverage["sitemap"]["documents"] = json!(inventory.documents);
+        }
         coverage["javascript"] = json!({"enabled":discover_javascript,
             "pagesEligible":if discover_javascript { measured.render_eligible } else { 0 },
             "pagesRendered":measured.rendered,

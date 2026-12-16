@@ -11,10 +11,31 @@ Sonjoo can measure one HTTP(S) page, discover linked pages on a site, or audit a
 | --- | --- | --- |
 | Single page | The entry page, with the network evidence required by enabled rules. Use this to check a known URL or a representative template. | Select **Single page** in the dashboard, or run `sonjoo audit https://example.com/` in the CLI. |
 | Linked website crawl | Eligible pages discovered from the entry page, up to the crawl limits. Use this for internal links, duplicate content, and other site-wide checks. | Select **Website crawl** in the dashboard, or pass `--crawl` with `sonjoo audit`. |
+| XML sitemap | Only eligible URLs in the supplied XML document or its indexed sitemaps. | Select **XML sitemap** or run `sonjoo audit https://example.com/products.xml --sitemap --max-pages 100`. |
 | Fixed URL list | Only the supplied page candidates. Use it for release test URLs, a migration sample, or a prepared inventory. | Select **URL list** in the dashboard and paste URLs or import a CSV. With the HTTP API, send `urlList` and optionally `listFormat: "csv"` to `POST /api/runs`. |
 | Stored crawl | Fetched snapshots that can be resumed or analyzed in a separate run. Use this when collection can be interrupted or the same content needs to be evaluated again. | Run `sonjoo crawl <url>`; then use `sonjoo crawl --resume <crawl-id>` or `sonjoo analyze <crawl-id>`. |
 
 List mode accepts up to 1,000 input rows. In plain text, put one URL on each nonblank line. In CSV, supply a column titled `url` or put URLs in the first column. Sonjoo reports invalid rows, strips URL fragments, and deduplicates inputs. The crawler can also merge seeds that differ only by dropped query parameters. The first valid URL is the entry URL. For a list spanning multiple origins, the default crawl policy checks `robots.txt` for each submitted origin, and sitemap evidence is collected for the entry origin. Only successful HTML pages are eligible for rules in list mode. HTTP errors and non-HTML responses can still appear in the [crawl inventory](../../api/runs-and-findings/). The run returns an error if none of the supplied URLs yields an eligible HTML page. In website mode, the entry URL needs to return usable HTML before a report can be scored.
+
+## Audit a sitemap
+
+Enter one absolute sitemap URL without a fragment. Sonjoo follows the usual origin, robots, pacing, URL identity and page limits. It uses this document even when robots.txt advertises another sitemap. Links and rendered links do not add pages. Redirects and enabled checks can still make supporting requests.
+
+In **Sitemap audit**, a direct 404 or 410 counts as missing. Redirects, non-indexable pages and unknown outcomes have separate counts. Review the XML issues, entries outside crawl scope, blocked URLs and unmeasured pages before drawing conclusions. A complete XML fetch does not imply every page was measured. Use a linked crawl to assess reachability and possible orphans.
+
+## Generate local sitemaps
+
+Open **Crawl** in a report, filter the inventory and optionally exclude paths such as `/private/**`, one pattern per line. Download **XML sitemap ZIP** or **Image sitemap ZIP**. For a saved audit, use its ID in the CLI.
+
+```sh
+sonjoo sitemap AUDIT_ID --output pages.zip --exclude '/private/**'
+sonjoo sitemap AUDIT_ID --images --output images.zip
+```
+
+- Only measured, directly successful HTTP 200 HTML pages with recorded indexable evidence on the entry origin qualify. Redirects, staging audits, other canonicals and pages without recorded eligibility are excluded. A valid past HTTP Last-Modified header supplies UTC `lastmod`. Missing or invalid dates are omitted.
+- The image export needs the broken-image check. It uses recorded HTTP 200 image responses with an image media type on the same origin. The check samples up to 20 images per page. Exclusions apply to both page and image paths. Only pages with verified images appear.
+- Inspect `coverage.json` for selected and included counts, incomplete collection and image sampling. An empty selection produces only the manifest. Older reports without evidence need a new audit. Coverage refers to the recorded scope.
+- Each file contains at most 50,000 URLs and 50 MiB of uncompressed XML. Split exports include an index whose URLs assume the files will live at the origin root. Review the files and placement yourself. Sonjoo never uploads them.
 
 ## Choose a memory budget
 

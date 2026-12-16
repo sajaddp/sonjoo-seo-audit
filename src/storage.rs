@@ -2730,6 +2730,7 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
         ("measureCwv", "Core Web Vitals", true),
         ("renderingProfile", "Chromium rendering profile", true),
         ("crawl", "crawl mode", false),
+        ("sitemapOnly", "sitemap-only scope", true),
         ("discoverSitemaps", "sitemap discovery", true),
         ("discoverJavascript", "JavaScript URL discovery", true),
         ("mobile", "mobile parity", true),
@@ -2751,7 +2752,8 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     .into_iter()
     .filter_map(|(key, label, material)| {
         let default = match key {
-            "staging" | "discoverSitemaps" | "discoverJavascript" | "ignoreCrawlDelay" => {
+            "staging" | "sitemapOnly" | "discoverSitemaps" | "discoverJavascript"
+            | "ignoreCrawlDelay" => {
                 json!(false)
             }
             "ruleOptions" | "renderingProfile" => json!({}),

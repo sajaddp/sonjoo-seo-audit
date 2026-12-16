@@ -1,3 +1,4 @@
+pub(crate) mod appearance;
 use super::*;
 const PRODUCT_TYPES: &[&str] = &["Product", "ProductGroup"];
 const COMMON: &[&str] = &[

@@ -233,6 +233,9 @@ pub struct AuditOptions {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub invalid_seeds: Vec<Value>,
     pub crawl: bool,
+    /// Treat the input URL as the only sitemap root. Do not follow page links.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub sitemap_only: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub discover_sitemaps: Option<bool>,
     pub max_pages: usize,
@@ -257,6 +260,7 @@ impl Default for AuditOptions {
             seed_urls: vec![],
             invalid_seeds: vec![],
             crawl: false,
+            sitemap_only: false,
             discover_sitemaps: None,
             max_pages: crate::config::DEFAULT_AUDIT_MAX_PAGES,
             concurrency: 3,
@@ -291,6 +295,16 @@ impl AuditOptions {
     }
     pub fn validate(&self) -> Result<()> {
         validate_url(&self.url)?;
+        if self.sitemap_only
+            && (!self.crawl
+                || !self.seed_urls.is_empty()
+                || self.discover_sitemaps == Some(false)
+                || crate::sitemap::sitemap_location(&self.url).is_none())
+        {
+            bail!(
+                "A sitemap audit requires a crawl with one absolute sitemap URL, without a fragment or URL list."
+            );
+        }
         if self.discover_sitemaps == Some(true) && (!self.crawl || !self.seed_urls.is_empty()) {
             bail!("Sitemap discovery requires a linked website crawl.");
         }
@@ -328,6 +342,9 @@ impl AuditOptions {
     }
     pub fn profile(&self) -> Value {
         let mut profile = json!({"crawl":self.crawl,"maxPages":if self.crawl{self.max_pages}else{1},"concurrency":if self.crawl{self.concurrency}else{1},"timeout":self.timeout,"measureCwv":self.measure_cwv,"mobile":self.mobile,"simulateInteraction":self.simulate_interaction,"categories":self.categories,"scoringVersion":SCORING_VERSION,"enableRules":["*"],"disableRules":[]});
+        if self.sitemap_only {
+            profile["sitemapOnly"] = json!(true);
+        }
         if self.staging {
             profile["staging"] = json!(true);
         }
@@ -344,7 +361,7 @@ impl AuditOptions {
     }
 
     pub(crate) fn crawl_depth_limit(&self, config: &Value) -> Option<usize> {
-        if self.crawl && self.seed_urls.is_empty() {
+        if self.crawl && self.seed_urls.is_empty() && !self.sitemap_only {
             config["crawler"]["max_depth"].as_u64().map(|n| n as usize)
         } else {
             None
@@ -352,6 +369,9 @@ impl AuditOptions {
     }
 
     pub(crate) fn sitemap_discovery_enabled(&self, config: &Value) -> bool {
+        if self.sitemap_only {
+            return true;
+        }
         self.crawl
             && self.seed_urls.is_empty()
             && self.discover_sitemaps.unwrap_or_else(|| {
@@ -455,6 +475,12 @@ fn run_rules(
                     ctx.url
                 );
             }
+        }
+        // Attach search diagnostics separately from the scored presence check.
+        if let Some(row) = raw.get_mut("schema-present")
+            && row["details"]["formats"].is_array()
+        {
+            row["details"]["structuredData"] = rules::group2::structured_data(ctx, &row["details"]);
         }
         if id == "security"
             && let Some(result) = security_txt.take()

@@ -77,6 +77,9 @@ struct AuditArgs {
     summary: bool,
     #[arg(long)]
     crawl: bool,
+    /// Audit only the URLs listed in the supplied XML sitemap or sitemap index.
+    #[arg(long, conflicts_with_all=["crawl","discover_sitemaps","no_discover_sitemaps","max_depth"])]
+    sitemap: bool,
     /// Discover additional crawl URLs from XML sitemaps.
     #[arg(long, requires = "crawl")]
     discover_sitemaps: bool,
@@ -213,6 +216,19 @@ enum Commands {
     },
     /// Run an SEO audit on a URL
     Audit(AuditArgs),
+    /// Export a saved audit's verified URLs as local sitemap XML in a new ZIP.
+    Sitemap {
+        /// Saved audit ID.
+        id: String,
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Include only pages with verified image responses, with image tags.
+        #[arg(long)]
+        images: bool,
+        /// Exclude matching page and image paths. Repeat for more patterns.
+        #[arg(long)]
+        exclude: Vec<String>,
+    },
     /// Show how to make an optional donation to Sonjoo
     Donate,
     /// Open and manage the Sonjoo desktop dashboard
@@ -636,9 +652,27 @@ fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
 }
 fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
     match command {
+        Commands::Sitemap {
+            id,
+            output,
+            images,
+            exclude,
+        } => {
+            let mut file = tempfile::NamedTempFile::new_in(
+                output
+                    .parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new(".")),
+            )?;
+            let summary =
+                Store::open()?.write_sitemaps(&id, images, exclude, file.as_file_mut())?;
+            file.persist_noclobber(&output)?;
+            println!("{summary}");
+            Ok(0)
+        }
         Commands::Audit(a) => {
-            if a.min_coverage.is_some() && !a.crawl {
-                bail!("--min-coverage requires --crawl")
+            if a.min_coverage.is_some() && !a.crawl && !a.sitemap {
+                bail!("--min-coverage requires --crawl or --sitemap")
             }
             let cats = categories(a.categories)?;
             let mut overrides = json!({});
@@ -657,7 +691,8 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             let mut config = loaded.config;
             let mut opts = AuditOptions::from_config(a.url, &config)?;
             opts.question = a.question.map(|q| q.trim().to_owned());
-            opts.crawl = a.crawl;
+            opts.crawl = a.crawl || a.sitemap;
+            opts.sitemap_only = a.sitemap;
             opts.discover_sitemaps = sitemap_override(a.discover_sitemaps, a.no_discover_sitemaps);
             opts.categories = cats;
             let (measure, mobile, simulate) = resolve_browser_render(

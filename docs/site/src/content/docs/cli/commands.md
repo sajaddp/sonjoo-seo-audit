@@ -17,6 +17,7 @@ sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --f
 | --- | --- |
 | `--crawl`, `--max-pages N` | Follow internal links. Use a positive page budget. With the flag omitted, the audit uses `crawler.max_pages`, which defaults to 50. |
 | `--max-depth N` | Limit link following during a linked crawl. Accepts 0–10,000. The entry starts at depth 0. Omit the flag to use `crawler.max_depth`. |
+| `--sitemap` | Read the audit URL as an XML sitemap or sitemap index. Use `--max-pages` to cap listed pages. |
 | `--discover-sitemaps`, `--no-discover-sitemaps` | Enable or disable discovery of additional XML sitemap URLs in the crawl origin. Enabled by default for `--crawl`. |
 | `--concurrency N`, `--timeout MS` | Set crawler concurrency (default 3, range 1–20) and request timeout (default 30,000 ms, flag range 1,000–120,000 ms). Without `--timeout`, the TOML setting `crawler.timeout_ms` can be as high as 300,000 ms. |
 | `--max-duration SECONDS` | Set a crawl collection budget of 1–86,400 seconds. The default CLI configuration has no duration limit. |
@@ -28,7 +29,7 @@ sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --f
 | `--summary` | Print a compact JSON summary and write the full report to a new `--output` file. Supports JSON or gzip JSON and cannot be combined with `--verbose`. |
 | `--no-save`, `--save` | Override the effective `[output].save` setting. The default saves completed audits, including reports that fail a gate. `--no-save` takes precedence if you pass both flags. |
 | `--config FILE` | Load a specific [TOML configuration](../configuration/). |
-| `--fail-under N`, `--min-coverage N` | Set [CI thresholds](../../guides/ci-gates/) between 0 and 100. The coverage flag requires `--crawl`. |
+| `--fail-under N`, `--min-coverage N` | Set [CI thresholds](../../guides/ci-gates/) between 0 and 100. The coverage flag requires `--crawl` or `--sitemap`. |
 | `--verbose` | Show additional progress and diagnostics. |
 
 `--refresh` bypasses the outgoing link cache where supported. Use `--staging` on an authorized staging site to skip robots restrictions and crawl delays in link discovery and treat deliberately restricted pages as outside public eligibility. Sonjoo still checks and reports the observed directives. `--ignore-crawl-delay` skips the delay directive while retaining the configured access and pacing settings.
@@ -51,6 +52,8 @@ Follow [Resume a crawl](../../guides/audit-and-crawl/#resume-a-crawl) for a comp
 See [Configure Sonjoo](../configuration/) for precedence and a validated configuration example.
 
 ## Report and compare
+
+Use `sonjoo sitemap <audit-id> --output <new.zip> [--images] [--exclude PATTERN]` to [generate local sitemaps](../../features/crawling/#generate-local-sitemaps) from a saved crawl. Repeat `--exclude` for additional path patterns.
 
 - `sonjoo report --list --format json` returns up to 100 saved audit summaries, newest first. Use `--project` or `--since` (a date such as `2026-01-01` or an RFC 3339 timestamp) to filter the list.
 - `sonjoo report <audit-id> --format json` returns a saved report envelope with the audit under `result`. The default `table` format displays a table for the list and a console report for a single audit.

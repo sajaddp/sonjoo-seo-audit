@@ -66,6 +66,7 @@ pub(crate) fn same_as(ctx: &Context) -> Vec<Value> {
 pub mod jsonld;
 pub mod near_duplicates;
 mod schema;
+pub(crate) use schema::appearance::inspect as structured_data;
 mod social;
 
 pub fn run(ctx: &Context) -> Vec<Value> {

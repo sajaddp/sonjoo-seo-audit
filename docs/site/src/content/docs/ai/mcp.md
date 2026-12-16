@@ -174,6 +174,8 @@ Sonjoo uses a positive whole number for `maxPages`, falling back to `[crawler].m
 
 Use `maxDepth` (0–10,000) during a linked crawl to cap link following from the entry page or a sitemap seed. With `maxDepth` omitted, Sonjoo uses `[crawler].max_depth` if set. The link-following limit does not raise the page budget.
 
+To audit a specific sitemap or sitemap index, pass its absolute URL with `crawl: true` and `sitemapOnly: true`. Set `maxPages` for the page budget and omit `maxDepth` and `discoverSitemaps`. Only listed pages enter the queue.
+
 Linked crawls queue eligible sitemap URLs by default. Set `discoverSitemaps: false` to skip sitemap-driven expansion. With rendering enabled, a linked crawl also looks for anchors added by JavaScript. Read `summary.coverage.discovery` for eligible, measured, and unmeasured URL counts when either source is active.
 
 For time, Sonjoo uses `maxDurationS` when supplied, then a positive `[crawler].max_duration_s`, then 3,600 seconds. `maxDurationS` accepts 1–86,400 seconds. This budget applies to crawl collection. The project request timeout applies to page requests. Set a client-side polling deadline for the whole workflow.

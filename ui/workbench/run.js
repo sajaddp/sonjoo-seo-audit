@@ -9,6 +9,7 @@ const listSourcePattern = /^\/api\/(audits|runs)\/\d{4}-\d{2}-\d{2}-[a-z0-9]{1,1
 const modes = [
   ['single', 'Single page', 'Audit a specific URL.'],
   ['crawl', 'Website crawl', 'Discover linked pages.'],
+  ['sitemap', 'XML sitemap', 'Audit only listed pages.'],
   ['list', 'URL list', 'Paste URLs or import CSV.'],
 ];
 
@@ -274,7 +275,7 @@ export function renderSetup(main, { url }) {
     const values = profile?.options ?? {};
     const apply = (key, write) => { if (!manual.has(key)) write(values[key]); };
     apply('mode', () => {
-      mode = profile ? profileScope(values) : initialMode;
+      mode = values.sitemapOnly ? 'sitemap' : profile ? profileScope(values) : initialMode;
       form.querySelector(`input[name="audit-mode"][value="${mode}"]`).checked = true;
     });
     for (const [field, key, initial] of [[maxPages, 'maxPages', defaults?.maxPages ?? ''], [concurrency, 'concurrency', 3],
@@ -386,7 +387,10 @@ export function renderSetup(main, { url }) {
     textarea.disabled = !listing || fileSelected || restoring;
     file.disabled = !listing || restoring;
     removeFile.hidden = !fileSelected;
-    limitField.hidden = mode !== 'crawl';
+    limitField.hidden = !crawling || listing;
+    targetField.querySelector('.run-hint').textContent = mode === 'sitemap'
+      ? 'Enter the full URL of one XML sitemap or sitemap index. Links on listed pages do not expand the crawl.'
+      : 'Enter a domain or the full address of a page.';
     decrease.setAttribute('aria-disabled', String(maxPages.valueAsNumber <= Number(maxPages.min)));
     increase.setAttribute('aria-disabled', String(maxPages.valueAsNumber >= Number(maxPages.max)));
     crawlControls.hidden = !crawling;
@@ -503,6 +507,7 @@ export function renderSetup(main, { url }) {
       return;
     }
     const numericInputs = [[timeout, 'Request timeout', false]];
+    if (mode === 'sitemap') numericInputs.push([maxPages, 'Page limit', true]);
     if (mode === 'crawl') numericInputs.push([maxPages, 'Page limit', true], [maxDepth, 'Crawl depth limit', false]);
     if (mode !== 'single') numericInputs.push([concurrency, 'Concurrent requests', false], [maxDuration, 'Crawl time limit', false]);
     for (const [input, label, required] of numericInputs) {
@@ -529,6 +534,10 @@ export function renderSetup(main, { url }) {
     if (question.value.trim()) settings.question = question.value.trim();
     else if (selectedProfile?.options.question) settings.question = null;
     if (mode !== 'list' && selectedProfile?.options.urlList) settings.urlList = null;
+    if (mode === 'sitemap') {
+      settings.sitemapOnly = true;
+      settings.maxPages = maxPages.valueAsNumber;
+    }
     if (mode === 'crawl') {
       settings.maxPages = maxPages.valueAsNumber;
       settings.discoverSitemaps = sitemaps.input.checked;
@@ -594,7 +603,7 @@ export function renderSetup(main, { url }) {
 
   function fillFromRun(run) {
     const args = run.args ?? {};
-    mode = args.seedUrls?.length ? 'list' : args.crawl ? 'crawl' : 'single';
+    mode = args.sitemapOnly ? 'sitemap' : args.seedUrls?.length ? 'list' : args.crawl ? 'crawl' : 'single';
     form.querySelector(`input[name="audit-mode"][value="${mode}"]`).checked = true;
     targetUrl.value = args.url ?? run.url ?? '';
     textarea.value = args.seedUrls?.join('\n') ?? '';

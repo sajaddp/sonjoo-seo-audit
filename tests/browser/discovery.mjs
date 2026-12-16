@@ -27,14 +27,19 @@ try {
     await page.goto(base + '/run?' + new URLSearchParams({ url: target, timeout: '5000' }));
     await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
   };
-  const submit = async ({ enabled, pageLimit }) => {
+  const submit = async ({ enabled, pageLimit, standalone = false }) => {
     const sent = page.waitForResponse((response) =>
       response.url() === base + '/api/runs' && response.request().method() === 'POST');
     await main.getByRole('button', { name: 'Run audit', exact: true }).click();
     const response = await sent;
     assert.equal(response.status(), 202);
     const { crawl, discoverSitemaps, measureCwv, maxPages } = response.request().postDataJSON();
-    assert.deepEqual({ crawl, discoverSitemaps, measureCwv, maxPages }, {
+    if (standalone) {
+      assert.equal(response.request().postDataJSON().sitemapOnly, true);
+      assert.equal(discoverSitemaps, undefined);
+      assert.equal(crawl, true);
+      assert.equal(maxPages, pageLimit);
+    } else assert.deepEqual({ crawl, discoverSitemaps, measureCwv, maxPages }, {
       crawl: true, discoverSitemaps: enabled, measureCwv: enabled, maxPages: pageLimit,
     });
     await page.waitForURL('**/audits/*', { timeout: 50000 });
@@ -148,6 +153,36 @@ try {
       .map((element) => ({ element: element.id || element.className, width: element.clientWidth, right: element.getBoundingClientRect().right })),
   }));
   assert(viewport.documentWidth <= viewport.width, JSON.stringify(viewport));
+  await options();
+  await main.getByRole('radio', { name: 'XML sitemap', exact: true }).check();
+  await main.getByRole('textbox', { name: 'Website URL' }).fill(fixture('/sitemap.xml'));
+  await render.uncheck();
+  await limit.fill('8');
+  const standalone = await submit({ standalone: true, pageLimit: 8 });
+  assert.deepEqual(standalone.result.coverage.pages.sort(), [staticUrl, sitemapUrl, sharedUrl].sort());
+  assert.equal(standalone.result.coverage.discovery.sitemap.isIndex, true);
+  assert.equal(standalone.result.extras.crawl.sitemapAudit.linkReachability, 'not-assessed');
+  await openCrawl();
+  await main.locator('#crawl-exports summary').click();
+  await main.getByLabel('Exclude sitemap paths').fill('/discovery/shared');
+  for (const name of ['XML sitemap ZIP', 'Image sitemap ZIP']) {
+    const href = await main.getByRole('link', { name, exact: true }).getAttribute('href');
+    assert.equal(new URL(href, base).searchParams.get('exclude'), '/discovery/shared');
+    const zip = await page.request.get(new URL(href, base).href);
+    assert.equal(zip.headers()['content-type'], 'application/zip');
+    const data = (await zip.body()).toString();
+    assert(data.includes('coverage.json'));
+    assert(!data.includes(sharedUrl));
+    if (name === 'XML sitemap ZIP') assert(data.includes(sitemapUrl));
+  }
+  await main.getByRole('link', { name: 'Audit again' }).click();
+  await page.waitForFunction(() => document.getElementById('audit-address')?.disabled === false
+    && document.getElementById('audit-page-limit')?.value === '8');
+  assert(await main.getByRole('radio', { name: 'XML sitemap', exact: true }).isChecked());
+  assert.equal(await main.getByRole('textbox', { name: 'Website URL' }).inputValue(), fixture('/sitemap.xml'));
+  await limit.fill('1');
+  const repeated = await submit({ standalone: true, pageLimit: 1 });
+  assert.equal(repeated.result.coverage.discovery.bySource.sitemap.unmeasured, 2);
   assert.deepEqual(errors, [], 'No dashboard JavaScript errors');
   await context.close();
 } finally {

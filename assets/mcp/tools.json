@@ -18,6 +18,10 @@
         "crawl": {
           "type": "boolean"
         },
+        "sitemapOnly": {
+          "type": "boolean",
+          "description": "Use the supplied URL as an XML sitemap or sitemap index. Requires crawl. Only listed pages are scheduled."
+        },
         "discoverSitemaps": {
           "type": "boolean",
           "description": "Discover additional crawl URLs from XML sitemaps. Requires crawl: true to enable. Defaults to crawler.discover_sitemaps (enabled unless configured otherwise). Set false to disable."

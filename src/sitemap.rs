@@ -1,4 +1,5 @@
 //! Bounded sitemap retrieval and shared validation evidence.
+pub(crate) mod export;
 mod rows;
 use crate::context::{BodyLimitExceeded, FetchedPage, Fetcher, RequestOptions, validate_url};
 use crate::resource::{MemoryBudget, OwnedDocument, Reservation};
@@ -779,36 +780,47 @@ pub(crate) fn fetch_indexed(
         memoize: true,
         ..Default::default()
     };
-    fetch_inventory(site_url, robots, None, retained, |url, gaps| {
-        crawl_document(
-            fetcher,
-            url,
-            gaps,
-            None,
-            &mut requests,
-            &budget,
-            &mut |target| {
-                Ok(target.origin() == origin
-                    && policy
-                        .as_ref()
-                        .is_none_or(|policy| policy.is_allowed(target.as_str())))
-            },
-        )
-    })
+    fetch_inventory(
+        site_url,
+        Roots::Automatic(robots),
+        None,
+        retained,
+        |url, gaps| {
+            crawl_document(
+                fetcher,
+                url,
+                gaps,
+                None,
+                &mut requests,
+                &budget,
+                &mut |target| {
+                    Ok(target.origin() == origin
+                        && policy
+                            .as_ref()
+                            .is_none_or(|policy| policy.is_allowed(target.as_str())))
+                },
+            )
+        },
+    )
+}
+
+pub(crate) enum Roots<'a> {
+    Automatic(Option<&'a str>),
+    Explicit,
 }
 
 /// The caller checks scope, robots policy and crawl pacing before each document request.
 pub(crate) fn fetch_sitemap_for_crawl(
     fetcher: &Fetcher,
     site_url: &str,
-    robots: Option<&str>,
+    roots: Roots<'_>,
     deadline: Option<Instant>,
     retained: &mut OwnedDocument,
     mut allowed_document: impl FnMut(&Url) -> Result<bool>,
 ) -> Result<SitemapResult> {
     let mut requests = SitemapRequests::default();
     let budget = retained.budget().clone();
-    let mut result = fetch_inventory(site_url, robots, deadline, retained, |url, gaps| {
+    let mut result = fetch_inventory(site_url, roots, deadline, retained, |url, gaps| {
         crawl_document(
             fetcher,
             url,
@@ -857,14 +869,17 @@ pub(crate) fn sitemap_absent(gap: &Value) -> bool {
 
 fn fetch_inventory(
     site_url: &str,
-    robots: Option<&str>,
+    roots: Roots<'_>,
     deadline: Option<Instant>,
     retained: &mut OwnedDocument,
     mut fetch_document: impl FnMut(&str, &mut Vec<Value>) -> Result<SitemapFetch>,
 ) -> Result<SitemapResult> {
     let base = validate_url(site_url)?;
     let robots_url = base.join("/robots.txt")?;
-    let fallback = base.join("/sitemap.xml")?.to_string();
+    let (robots, fallback) = match roots {
+        Roots::Explicit => (None, base.to_string()),
+        Roots::Automatic(body) => (body, base.join("/sitemap.xml")?.to_string()),
+    };
     let mut result = SitemapResult::default();
     let roots = crate::resource::temporary_database()?;
     roots.execute_batch(
@@ -1434,7 +1449,7 @@ mod discovery_tests {
         let result = fetch_sitemap_for_crawl(
             &fetcher,
             site.as_str(),
-            None,
+            Roots::Automatic(None),
             None,
             &mut OwnedDocument::default(),
             |url| {
@@ -1453,7 +1468,7 @@ mod discovery_tests {
         let expired = fetch_sitemap_for_crawl(
             &fetcher,
             site.as_str(),
-            None,
+            Roots::Automatic(None),
             Some(Instant::now()),
             &mut OwnedDocument::default(),
             |_| panic!("expired sitemap discovery must never check request policy"),
@@ -1476,7 +1491,7 @@ mod discovery_tests {
         let mut fetched = Vec::new();
         let result = fetch_inventory(
             base,
-            Some(&robots),
+            Roots::Automatic(Some(&robots)),
             None,
             &mut OwnedDocument::default(),
             |url, _| {

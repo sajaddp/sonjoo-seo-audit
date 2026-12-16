@@ -262,9 +262,24 @@ export function renderInventory(host, context) {
   ];
   const inventoryExcel = el('a', { class: 'investigation-download' }, 'Page inventory XLSX');
   const inventoryPdf = context.pdfAvailable ? el('a', { class: 'investigation-download' }, 'Page inventory PDF') : null;
+  const exclusions = el('textarea', { rows: 2, placeholder: '/private/**', 'aria-label': 'Exclude sitemap paths' });
+  const sitemapLinks = ['XML sitemap ZIP', 'Image sitemap ZIP'].map((name, index) => {
+    const link = el('a', { class: 'investigation-download' }, name);
+    const update = () => {
+      const query = new URLSearchParams(applied);
+      query.set('export', index ? 'image-sitemap' : 'sitemap');
+      for (const path of exclusions.value.split(/\r?\n/)) if (path.trim()) query.append('exclude', path.trim());
+      link.href = endpoint + '?' + query;
+    };
+    exclusions.addEventListener('input', update);
+    return { link, update };
+  });
   const exports = el('details', { id: 'crawl-exports', class: 'inventory-exports', hidden: true },
     el('summary', {}, icon('download', 16), 'Export'),
-    el('div', { class: 'investigation-downloads' }, inventoryExcel, inventoryPdf, downloads));
+    el('div', { class: 'investigation-downloads' }, inventoryExcel, inventoryPdf, downloads,
+      el('label', { class: 'field' }, 'Exclude sitemap paths, one pattern per line', exclusions),
+      sitemapLinks.map(item => item.link),
+      el('small', {}, 'Uses filtered, verified pages on this origin. Image exports require verified image checks. See coverage.json for exclusions and gaps. No automatic upload.')));
   const grid = createInventoryTable({
     renderUrl: inventoryUrl, renderStatus: httpStatus, renderIndexability: indexability,
     sourceLabel: discovery, measurementLabel: (value) => discoveryMeasurements[value], onSort(key, direction) {
@@ -423,6 +438,7 @@ export function renderInventory(host, context) {
       exportQuery.set('format', 'pdf');
       inventoryPdf.href = `${endpoint}?${exportQuery}`;
     }
+    for (const item of sitemapLinks) item.update();
     exports.hidden = !rows.length;
     renderActiveFilters();
   }

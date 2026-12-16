@@ -890,6 +890,11 @@ fn format_coverage_lines(result: &Value, distinguish_missing: bool) -> Vec<Strin
         None => format!("0 {label}"),
     });
     let mut lines = vec![counts.join(" · ")];
+    let audit = &result["extras"]["crawl"]["sitemapAudit"];
+    if audit.is_object() {
+        lines.push(format!("Sitemap membership · {} indexable · {} missing (404/410) · {} redirected · {} non-indexable · {} unknown. Link reachability and orphan status were not assessed.",
+            audit["indexable"],audit["missing"],audit["redirected"],audit["nonIndexable"],audit["unknown"]));
+    }
     for (field, label) in [
         ("diagnosticResults", "diagnostic results"),
         ("notApplicableResults", "not applicable"),

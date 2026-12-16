@@ -122,6 +122,7 @@ function rerunLink({ base, result, audit, retained }) {
   if (run.discoverJavascript === true || typeof run.measureCwv === 'boolean') {
     query.set('render', run.discoverJavascript === true || run.measureCwv);
   }
+  if (run.sitemapOnly) query.set('mode', 'sitemap');
   if (result.extras?.crawlIndex?.scope?.mode === 'list') query.set('fromList', base);
   return link('/run?' + query, 'Audit again', 'button');
 }
@@ -499,7 +500,7 @@ function reportSummary(host, context, entries, fixes) {
   const rendering = run.renderingProfile;
   const categories = (run.categories ?? []).map((id) => context.categoryNames.get(id) ?? id).join(', ');
   const setup = descriptionList([
-    ['Scope', scope === 'list' ? 'URL list' : typeof run.crawl === 'boolean' ? run.crawl ? 'Linked pages' : 'Single page' : null],
+    ['Scope', scope === 'sitemap' ? 'XML sitemap' : scope === 'list' ? 'URL list' : typeof run.crawl === 'boolean' ? run.crawl ? 'Linked pages' : 'Single page' : null],
     ['Crawl profile', run.siteProfile?.name],
     ['Page limit', run.crawl ? run.maxPages : null], ['Request timeout', run.timeout ? `${run.timeout} ms` : null],
     ['Crawl depth limit', run.crawl && Number.isInteger(run.maxDepth) ? run.maxDepth : null],
@@ -532,6 +533,18 @@ function reportSummary(host, context, entries, fixes) {
       ].filter(Boolean).join(' · ')]),
     ], 'report-small-facts');
     host.append(disclosure('Recorded rule and CI settings', settings));
+  }
+  const membership = result.extras?.crawl?.sitemapAudit;
+  if (membership) {
+    const sitemap = result.coverage?.discovery?.sitemap;
+    host.append(el('section', { class: 'report-example' }, el('h3', {}, 'Sitemap audit'),
+      el('p', {}, 'Only listed URLs were scheduled. Link reachability and orphan status were not assessed.'),
+      descriptionList([['Sitemap collection', sitemap?.complete ? 'Complete' : 'Incomplete'],
+        ['Indexable', membership.indexable], ['Missing (404 or 410)', membership.missing],
+        ['Redirects', membership.redirected], ['Non-indexable', membership.nonIndexable],
+        ['Unknown or unmeasured', membership.unknown], ['Out-of-scope entries', sitemap?.outOfScopeEntries]], 'report-small-facts'),
+      sitemap?.gaps?.length || sitemap?.issues?.length ? disclosure('Sitemap collection details',
+        el('pre', {}, JSON.stringify({ gaps: sitemap.gaps, issues: sitemap.issues }, null, 2))) : null));
   }
   const collection = result.extras?.crawl?.diagnostics;
   if (collection) host.append(disclosure('Collection details', collectionDetails(collection)));
@@ -628,6 +641,21 @@ function structuredEvidence(details) {
     ['Google Search AI control', details.googleSearchAiControl], ['Direct /llms.txt', details.direct?.state],
   ], 'report-small-facts');
   if (facts.childElementCount) evidence.append(facts);
+  const structured = details.structuredData;
+  if (structured) {
+    const { jsonParsed, jsonErrors } = structured.syntax;
+    evidence.append(el('section', {}, el('h4', {}, 'Structured data'),
+      el('p', {}, 'Schema.org ' + structured.schemaOrg + ' · Google Search Central ' + structured.googleSearchCentral),
+      el('p', {}, 'JSON-LD scripts parsed ' + jsonParsed + ', errors ' + jsonErrors + '. HTML syntax unchecked. Actual search appearance is unknown.'),
+      ...structured.entities.map(({ format, type, knownType, unknownProperties, search }) =>
+        disclosure([format, type, search.eligibility.replaceAll('-', ' ')].join(' · '), descriptionList([
+          ['Known type', knownType ? 'Yes' : 'No'], ['Unknown properties', unknownProperties.join(', ')],
+          ['Missing or invalid requirements', search.requiredIssues?.join(', ')],
+          ['Missing recommendations', search.missingRecommended?.join(', ')],
+        ], 'report-small-facts'))),
+      structured.unsupported.length ? el('p', {}, structured.unsupported.join(', ')) : null,
+      structured.truncated ? el('p', {}, 'Evidence limit reached. Some items were omitted.') : null));
+  }
   const brokenTargets = Array.isArray(details.brokenLinks)
     ? details.brokenLinks.filter((target) => target?.href && Number.isInteger(target.statusCode)) : [];
   if (brokenTargets.length) {

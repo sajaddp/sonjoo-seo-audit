@@ -290,17 +290,33 @@ fn images(c: &Context) -> Vec<Value> {
             let mut broken = Vec::new();
             let mut unchecked = Vec::new();
             let mut checked = 0;
+            let mut verified = Vec::new();
             for image in imgs.iter().take(20) {
                 match c.fetch_status(&image.src) {
                     Ok(response) if matches!(response.status, 404 | 410) => {
                         checked += 1;
                         broken.push(json!({"src":image.src,"status":response.status}));
                     }
-                    Ok(response) if (200..300).contains(&response.status) => checked += 1,
+                    Ok(response) if (200..300).contains(&response.status) => {
+                        checked += 1;
+                        if response.status == 200
+                            && response.url.origin() == c.url.origin()
+                            && response
+                                .headers
+                                .get("content-type")
+                                .is_some_and(|t| t.to_ascii_lowercase().starts_with("image/"))
+                            && response.url.as_str().len() < 2048
+                        {
+                            verified.push(response.url.to_string());
+                        }
+                    }
                     Ok(_) | Err(_) => unchecked.push(&image.src),
                 }
             }
             let mut details = json!({"checkedCount":checked,"totalImages":total});
+            if !verified.is_empty() {
+                details["verifiedImages"] = json!(verified);
+            }
             if total > 20 {
                 details["note"] = json!("Only the first 20 images were sampled");
             }
@@ -2468,6 +2484,8 @@ fn inbound(c: &Context) -> Vec<Value> {
     let mut details = json!({"inboundLinkCount":from,"outboundInternalLinkCount":outbound,"pagesCrawled":count,"linkedFrom":stats.examples});
     r.push(if let Some((message, reason)) = crate::rules::group1::orphan_url_ineligibility(c) {
         not_measured(rule, message, details, reason)
+    } else if entry.is_empty() {
+        not_measured(rule,"Orphan status requires a linked crawl from a known entry page",details,"needs-crawl")
     } else if current == entry {
         pass(rule, "Crawl entry point - pages inside the crawl are not expected to link back to where it started", details)
     } else if count < 2 {

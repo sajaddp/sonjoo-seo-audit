@@ -3035,3 +3035,256 @@ fn high_page_budget_is_exact_and_variants_need_corroboration() {
         "page-limit"
     );
 }
+
+#[test]
+fn explicit_sitemap_limits_collection_and_keeps_unmeasured_members_unknown() {
+    use sonjoo::{config, engine};
+    let site = Server::new(|r| {
+        let origin = format!("http://{}", r.headers["host"]);
+        match r.path.as_str() {
+            "/robots.txt" => Response::new(
+                200,
+                format!("User-agent: *\nDisallow: /blocked\nSitemap: {origin}/automatic.xml"),
+            ),
+            "/requested.xml" => Response::new(
+                200,
+                format!(
+                    "<sitemapindex><sitemap><loc>{origin}/pages.xml</loc></sitemap></sitemapindex>"
+                ),
+            ),
+            "/pages.xml" => {
+                let entries = [
+                    "/ok",
+                    "/missing",
+                    "/redirect",
+                    "/blocked",
+                    "/hidden",
+                    "/ok",
+                    "/asset.pdf",
+                ]
+                .map(|p| format!("<url><loc>{origin}{p}</loc></url>"))
+                .concat();
+                Response::new(200, format!("<urlset>{entries}</urlset>"))
+            }
+            "/redirect" => Response::new(301, "").header("Location", "/ok"),
+            "/missing" => Response::new(410, "gone"),
+            "/hidden" => Response::html("<meta name='robots' content='noindex'>"),
+            "/photo.png" => Response::new(200, "image").header("Content-Type", "image/png"),
+            _ => Response::html(
+                "<title>Page</title><a href='/off-list'>Skip</a><img src='/photo.png'>",
+            )
+            .header("Last-Modified", "Wed, 21 Oct 2015 07:28:00 GMT"),
+        }
+    });
+    // Exclude independent link probes so any off-list request signals crawl expansion.
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"delay_ms":0,"per_host_delay_ms":0},
+            "rules":{"enable":["core-title-present","images-broken","links-orphan-pages"]}}),
+    );
+    let audit = |max_pages| {
+        engine::audit_configured(
+            &engine::AuditOptions {
+                crawl: true,
+                sitemap_only: true,
+                url: site.url("/requested.xml"),
+                categories: vec!["core".into(), "images".into(), "links".into()],
+                max_pages,
+                measure_cwv: false,
+                ..Default::default()
+            },
+            &config,
+            Arc::default(),
+            |_| {},
+        )
+        .unwrap()
+    };
+    let report = audit(10);
+    assert!(
+        !report["coverage"]["pages"]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!(site.url("/off-list")))
+    );
+    let orphan = report["categoryResults"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|group| group["results"].as_array().unwrap())
+        .find(|r| r["ruleId"] == "links-orphan-pages")
+        .unwrap();
+    assert_eq!(orphan["status"], "not-measured");
+    let summary = &report["extras"]["crawl"]["sitemapAudit"];
+    for state in [
+        "missing",
+        "redirected",
+        "nonIndexable",
+        "unknown",
+        "indexable",
+    ] {
+        assert_eq!(summary[state], 1, "{summary}");
+    }
+    assert_eq!(
+        report["coverage"]["discovery"]["sitemap"]["outOfScopeEntries"],
+        1
+    );
+    let index = &report["extras"]["crawlIndex"];
+    assert_eq!(index["scope"]["mode"], "sitemap");
+    let rows = index["rows"].as_array().unwrap();
+    assert!(rows.iter().all(|r| r["orphanCandidate"] != true));
+    let verified = rows
+        .iter()
+        .filter(|r| r["sitemapEvidence"].is_object())
+        .collect::<Vec<_>>();
+    assert_eq!(verified.len(), 1);
+    let evidence = &verified[0]["sitemapEvidence"];
+    assert_eq!(evidence["lastmod"], "2015-10-21T07:28:00Z");
+    assert_eq!(evidence["images"][0], site.url("/photo.png"));
+    let capped = audit(1);
+    assert_eq!(capped["coverage"]["discovery"]["unmeasured"], 3);
+    assert_eq!(capped["extras"]["crawl"]["sitemapAudit"]["unknown"], 4);
+    for path in [
+        "/off-list",
+        "/automatic.xml",
+        "/sitemap.xml",
+        "/blocked",
+        "/asset.pdf",
+    ] {
+        assert_eq!(site.count(path), 0, "{path}");
+    }
+}
+
+fn appearance(html: &str) -> serde_json::Value {
+    let markup = html.to_owned();
+    let site = Server::new(move |r| {
+        if r.path == "/" {
+            Response::html(markup.as_str())
+        } else {
+            Response::new(404, "")
+        }
+    });
+    let config = sonjoo::config::merge_configs(
+        &sonjoo::config::default_config(),
+        &serde_json::json!({"rules":{"enable":["schema-present"]}}),
+    );
+    let report = sonjoo::engine::audit_configured(
+        &sonjoo::engine::AuditOptions {
+            url: site.url("/"),
+            measure_cwv: false,
+            categories: vec!["schema".into()],
+            ..Default::default()
+        },
+        &config,
+        Arc::default(),
+        |_| {},
+    )
+    .unwrap();
+    report["categoryResults"][0]["results"][0].clone()
+}
+
+#[test]
+fn appearance_separates_json_syntax_terms_and_feature_requirements() {
+    let report = appearance(
+        r#"<script type="application/ld+json">{</script>
+        <script type="application/ld+json">{"@context":"https://schema.org","@graph":[
+          {"@type":"Article","headlin":"Typo"},
+          {"@type":"Product","name":"Pen","offers":{"@type":"Offer","price":"0"}},
+          {"@type":"Product","name":"Book","offers":{}},
+          {"@type":"VideoObject","name":"Title","thumbnailUrl":"broken","uploadDate":"never"},
+          {"@type":"UnknownEntity"},
+          {"@context":"https://other.invalid","@type":"Article"}
+        ]}</script>"#,
+    );
+    assert_eq!(report["status"], "pass");
+    let d = &report["details"]["structuredData"];
+    assert_eq!(d["schemaOrg"], "30.1");
+    assert_eq!(d["syntax"]["jsonParsed"], 1);
+    assert_eq!(d["syntax"]["jsonErrors"], 1);
+    assert_eq!(d["searchAppearance"], "not-observed");
+    let rows = d["entities"].as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    assert_eq!(rows[0]["knownType"], true);
+    assert_eq!(rows[0]["unknownProperties"], serde_json::json!(["headlin"]));
+    assert_eq!(rows[0]["search"]["requiredIssues"], serde_json::json!([]));
+    assert_eq!(rows[0]["search"]["missingRecommended"][0], "headline");
+    assert_eq!(
+        rows[1]["search"]["eligibility"],
+        "meets-checked-requirements"
+    );
+    assert_eq!(rows[3]["search"]["eligibility"], "missing-or-invalid");
+    assert_eq!(
+        rows[4]["search"]["requiredIssues"],
+        serde_json::json!(["thumbnailUrl", "uploadDate"])
+    );
+    assert_eq!(rows[5]["knownType"], false);
+    assert_eq!(rows[5]["search"]["eligibility"], "unsupported");
+    assert!(!d["unsupported"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn appearance_respects_nested_markup_and_breadcrumb_last_item() {
+    let report = appearance(
+        r#"<div itemscope itemtype="https://schema.org/Product">
+        <div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+          <span itemprop="name">Nested name</span><meta itemprop="price" content="4">
+        </div></div>
+        <div vocab="https://schema.org/" typeof="BreadcrumbList">
+          <span property="itemListElement" typeof="ListItem"><a property="item" href="https://example.com/"><b property="name">Home</b></a><meta property="position" content="1"></span>
+          <span property="itemListElement" typeof="ListItem"><span property="name">Here</span><meta property="position" content="2"></span>
+        </div>"#,
+    );
+    assert_eq!(report["status"], "warn");
+    let rows = &report["details"]["structuredData"]["entities"];
+    assert_eq!(rows[0]["format"], "Microdata");
+    assert_eq!(
+        rows[0]["search"]["requiredIssues"],
+        serde_json::json!(["name"])
+    );
+    assert_eq!(rows[2]["format"], "RDFa");
+    assert_eq!(
+        rows[2]["search"]["eligibility"],
+        "meets-checked-requirements"
+    );
+}
+
+#[test]
+fn product_alternatives_must_be_supported_and_cannot_borrow_a_foreign_offer() {
+    for (field, valid) in [
+        (
+            serde_json::json!({"offers":{"@type":"Offer","@context":"https://other.invalid","price":23}}),
+            false,
+        ),
+        (
+            serde_json::json!({"offers":{"@type":"AggregateOffer","lowPrice":42}}),
+            false,
+        ),
+        (
+            serde_json::json!({"offers":{"@type":"AggregateOffer","lowPrice":42,"priceCurrency":"USD"}}),
+            true,
+        ),
+        (
+            serde_json::json!({"aggregateRating":{"@type":"AggregateRating","ratingValue":4.3,"reviewCount":8}}),
+            true,
+        ),
+        (
+            serde_json::json!({"review":{"@type":"Review","author":{"name":"Sam"},"reviewRating":{"ratingValue":5}}}),
+            true,
+        ),
+    ] {
+        let mut product =
+            serde_json::json!({"@context":"https://schema.org","@type":"Product","name":"Pen"});
+        product
+            .as_object_mut()
+            .unwrap()
+            .extend(field.as_object().unwrap().clone());
+        let report = appearance(&format!(
+            "<script type='application/ld+json'>{product}</script>"
+        ));
+        let search = &report["details"]["structuredData"]["entities"][0]["search"];
+        assert_eq!(
+            search["eligibility"] == "meets-checked-requirements",
+            valid,
+            "{product}"
+        );
+    }
+}

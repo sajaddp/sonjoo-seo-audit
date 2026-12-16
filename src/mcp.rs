@@ -745,6 +745,17 @@ impl Service {
                         ),
                     ));
                 }
+                if args["sitemapOnly"] == true
+                    && (args["crawl"] != true
+                        || args["discoverSitemaps"] == false
+                        || args.get("maxDepth").is_some())
+                {
+                    return Ok(fail(
+                        "usage",
+                        "sitemapOnly requires crawl and does not support a linked depth limit or disabled sitemap discovery.",
+                        None,
+                    ));
+                }
                 if args["discoverSitemaps"] == true && args["crawl"] != true {
                     return Ok(fail(
                         "usage",
@@ -893,6 +904,7 @@ impl Service {
                     json!({"mode":mode,"allowHosts":self.options.allow_hosts});
                 let opts = AuditOptions {
                     crawl: args["crawl"] == true,
+                    sitemap_only: args["sitemapOnly"] == true,
                     discover_sitemaps: args["discoverSitemaps"].as_bool(),
                     max_pages,
                     categories: cats,

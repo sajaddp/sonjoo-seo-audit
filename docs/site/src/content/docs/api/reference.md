@@ -66,6 +66,8 @@ On per-URL evidence rows, `scoringRole` can be `measured`, `diagnostic`, `adviso
 
 Crawl inventory routes default to `limit=25` and `offset=0`. Filter rows with `status`, `indexability`, `canonical`, `path`, `source` or `orphans=true`. Additional filters include `statusClass`, `canonicalState`, `measurement`, `titleState`, `descriptionState`, `h1State`, `contentType`, `maxDepth` and `minInlinks`. Use `q` to search, `sort` and `order` to change the order, or `url` to read one URL and its links. Add `view=detail` to its request for captured evidence and paginated findings and links. Set `export` to `inventory`, `urls` or `broken-inlinks` for a CSV download. Compare saved crawls with `against=<auditId>`. [Inventory query examples](../runs-and-findings/#query-the-page-inventory) · [URL detail options](../runs-and-findings/#inspect-one-url)
 
+For a saved audit or retained run, add `export=sitemap` or `export=image-sitemap` to the crawl inventory route to download a ZIP of [verified URLs and coverage](../../features/crawling/#generate-local-sitemaps). Filters select rows across pages. Repeat `exclude` to omit additional paths, for example `?export=sitemap&exclude=/private/**`.
+
 Use `source=sitemap` for sitemap discoveries and `source=javascript` for links made crawlable by rendering. `coverage.discovery` reports eligible, measured, and unmeasured URL counts overall and by discovery source. A URL may appear in multiple source counts.
 
 Add `view=architecture` to get a bounded view of the recorded internal link graph, including folder and depth groups, structural issue counts, and the incoming and outgoing links of an optional focused URL. [Architecture queries](../runs-and-findings/#explore-site-architecture)
@@ -90,6 +92,7 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | `url` | Absolute HTTP(S) URL without credentials, up to 2,048 bytes. Required unless using `urlList`. |
 | `urlList`, `listFormat` | Up to 1,000 input rows of URL list text with `listFormat: "text"` by default or `"csv"`. Each seed must be an absolute HTTP(S) URL without credentials and at most 2,048 bytes. List mode enables crawl and uses the valid, distinct seeds as its page budget. |
 | `crawl` | Browse linked pages. Defaults to `false`. |
+| `sitemapOnly` | With `crawl: true`, use `url` as a sitemap or sitemap index. Omit `urlList`, `maxDepth` and `discoverSitemaps`. |
 | `discoverSitemaps` | Add eligible URLs from XML sitemaps. Enabled by default for linked website crawls. Set `false` to disable discovery. |
 | `memoryGiB` | Optional per-run maximum for managed memory. Use a number of at least 2.5 GiB, such as `4.25`. The server checks the 2.5 minimum before rounding, then converts the binary64 value to whole bytes, dropping fractional bytes. The byte count must fit the platform. New runs default to Automatic. Replays inherit the saved setting unless you send `null` to return to Automatic. |
 | `maxPages` | Positive whole number representable as a native page count, default `50`. For example, `5000000`. Use a safe integer in JavaScript. |
