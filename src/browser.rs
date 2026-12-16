@@ -962,12 +962,14 @@ impl<'a> Cdp<'a> {
                 crate::resource::html_cost(html, &frame.url)?,
             )?;
             let (sample, limited) = frame_sample(html);
-            row["provenance"] = json!("response-and-rendered");
-            row["responseTextSample"] = json!(frame.sample);
-            row["responseSampleLimited"] = json!(frame.limited);
-            row["samplesEqual"] = json!(sample == frame.sample);
-            row["textSample"] = json!(sample);
-            row["sampleLimited"] = json!(limited);
+            // The DOM excerpt was recorded earlier. Only the two samples taken
+            // with the same extractor and verified navigation are comparable.
+            row["comparison"] = json!({
+                "provenance":"response-and-rendered",
+                "responseTextSample":frame.sample, "responseSampleLimited":frame.limited,
+                "renderedTextSample":sample, "renderedSampleLimited":limited,
+                "samplesEqual":sample == frame.sample
+            });
         }
         Ok(())
     }

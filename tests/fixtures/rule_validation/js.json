@@ -2884,10 +2884,7 @@
           "/details/frameEvidence/frames/0/framePath/0": 0,
           "/details/frameEvidence/frames/0/textSample": "配送のご案内",
           "/details/frameEvidence/frames/1/state": "inaccessible",
-          "/details/frameEvidence/frames/0/provenance": "response-and-rendered",
-          "/details/frameEvidence/frames/0/responseTextSample": "配送のご案内",
-          "/details/frameEvidence/frames/0/samplesEqual": true,
-          "/details/frameEvidence/frames/1/provenance": "unmeasured"
+          "/details/frameEvidence/frames/0/provenance": "rendered-only"
         }
       },
       "fixture": "primary-content-sources",

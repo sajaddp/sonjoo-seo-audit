@@ -53,7 +53,9 @@ class Site(http.server.BaseHTTPRequestHandler):
         elif self.path=='/pixel.png':content_type='image/png';body=IMAGE
         elif self.path=='/diagnostics':body=b'<!doctype html><html lang="en"><head><title>Rendered diagnostic fixture</title><link rel="stylesheet" href="/style.css"></head><body><main><h1>Diagnostic fixture</h1><img src="/missing.png" alt="Missing image"><script src="/resource-redirect.js"></script></main></body></html>'
         elif self.path == '/frame-evidence':
-            body = b'<iframe src="/changing"></iframe><iframe srcdoc="<p>inline</p>"></iframe><iframe src="/large-frame"></iframe>'
+            body = b'<iframe src="/changing"></iframe><iframe srcdoc="<p>inline</p>"></iframe><iframe src="/large-frame"></iframe><iframe src="/unchanged"></iframe><iframe sandbox srcdoc="<p>private</p>"></iframe>'
+        elif self.path == '/unchanged':
+            body = b'<main>Stable</main>'
         elif self.path == '/changing':
             body = b'<main>Initial</main><script>document.querySelector("main").textContent="Updated"</script>'
         elif self.path == '/large-frame':

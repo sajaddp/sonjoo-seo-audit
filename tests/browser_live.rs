@@ -510,9 +510,16 @@ fn frame_comparison_needs_a_bounded_matching_response() {
         Fetcher::offline(&url, 3000).with_network_mode("strict", vec![format!("127.0.0.1:{port}")]);
     let result = render(url.as_str(), &f, &BrowserOptions::default(), Arc::default()).unwrap();
     let rows = &result.diagnostics["frameEvidence"]["frames"];
-    assert_eq!(rows[0]["responseTextSample"], "Initial", "{rows}");
-    assert_eq!(rows[0]["textSample"], "Updated");
-    assert_eq!(rows[0]["samplesEqual"], false);
-    assert_eq!(rows[1]["provenance"], "rendered-only");
-    assert_eq!(rows[2]["provenance"], "rendered-only");
+    let pair = &rows[0]["comparison"];
+    assert_eq!(pair["provenance"], "response-and-rendered", "{rows}");
+    assert_eq!(pair["responseTextSample"], "Initial");
+    assert_eq!(pair["renderedTextSample"], "Updated");
+    assert_eq!(pair["samplesEqual"], false);
+    for i in [1, 2] {
+        assert_eq!(rows[i]["provenance"], "rendered-only");
+        assert!(rows[i].get("comparison").is_none());
+    }
+    assert_eq!(rows[3]["comparison"]["samplesEqual"], true);
+    assert_eq!(rows[4]["provenance"], "unmeasured");
+    assert!(rows[4].get("comparison").is_none());
 }
