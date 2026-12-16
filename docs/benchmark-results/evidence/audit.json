@@ -1,0 +1,54 @@
+{
+  "pages": 1000,
+  "mode": "audit",
+  "measurements": {
+    "wallSeconds": 26.03103998699953,
+    "peakRssBytes": 72269824,
+    "sampledTreePeakRssBytes": 64421888,
+    "sampledProcessHwmBytes": 72269824,
+    "leaderHighWaterRssBytes": 72269824,
+    "peakDiskBytes": 299807913,
+    "finalDiskBytes": 186911443,
+    "cpuUserSeconds": 21.285932,
+    "cpuSystemSeconds": 2.71744,
+    "cpuCoresPercent": 92.21057634265787,
+    "exitCode": 0,
+    "limitReason": null
+  },
+  "pagesPerSecond": 38.4156760736191,
+  "command": [
+    "sonjoo",
+    "audit",
+    "http://127.0.0.1:PORT/",
+    "--max-pages",
+    "1000",
+    "--no-discover-sitemaps",
+    "--no-render",
+    "--crawl",
+    "--save",
+    "--format",
+    "json.gz",
+    "--output",
+    "audit.json.gz",
+    "--config",
+    "sonjoo.toml",
+    "--fail-under",
+    "0"
+  ],
+  "requests": 7012,
+  "verified": true,
+  "exportBytes": 9407046,
+  "sqliteBytes": 177504256,
+  "findings": {
+    "rows": 399000,
+    "rules": 399,
+    "sha256": "fb711895a1287327181fc02c58b3ce3df2e0e2a8cc9ca100cb70b2a8a97da534",
+    "seededTitleFinding": true
+  },
+  "reportEventSha256": "e57b8f18c79fb6f889871ada041dca688cad8caf8deeced14e8cf822131e8146",
+  "sha256": {
+    "audit.json.gz": "9d6a2c1d8bd8e0c5e4839cfd21b93decde96d93dde4437fabf9204d27a2fce35",
+    "saved.json.gz": "d522d2fa956828246c6c069c734b9913b3919bc95d824a12d9b8d7b6e1ffbc99",
+    "home/audits.db": "9e814569afae03108abdd9625b73bc1500254268dedb7e2488985d1242810c9e"
+  }
+}

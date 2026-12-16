@@ -243,55 +243,14 @@ All four results matched the baseline categories. At 4 GiB the reported
 effective budgets were 4 GiB and 2.5 GiB. Peak RSS was 69,780 KiB. The
 parser estimate deliberately charges possible markup inside comments.
 
-### Automatic on a 2 GiB Linux VM
-
-Tested on 2026-12-14 at `20d45ab4f2ec2cee7bc13a93624f6e20b4bedb81`.
-The locked debug CLI (Rust 1.100.1, SHA-256
-`4f5edc6faa3169f4d97751973d9edb92754a0c6249220fe1a280480dabb733c7`)
-was built at 6 GiB and tested after rebooting Lima/VZ with 2 GiB guest
-RAM, four arm64 vCPUs on Apple M4, 20 GiB disk and no swap. Debian 13.8
-(`6.12.121+deb13-cloud-arm64`) reported 2,024,108 KiB MemTotal and initially
-1,787,332 KiB MemAvailable. The session and its ancestors had no finite
-memory limits. Automatic omitted the process, run and worker overrides.
-
-| Automatic workload | Available MiB before / minimum / after | Peak RSS MiB | CPU s | Wall s | Disk MiB | Pages/s | Exit |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Collect 64 | 1722 / 1723 / 1724 | 37.75 | 0.088 | 0.128 | 0.481 | 498.55 | 0 |
-| Analyze and save 64 | 1722 / 1670 / 1699 | 82.95 | 5.634 | 5.678 | 30.403 | 11.27 | 0 |
-| Live audit 64 | 1707 / 1676 / 1709 | 87.70 | 7.018 | 7.139 | 18.282 | 8.96 | 0 |
-| Analyze under pressure | 898 / 860 / 880 | 82.97 | 5.611 | 5.645 | 30.402 | 11.34 | 0 |
-| Refused analysis | 553 / 549 / 549 | 28.82 | 0.026 | 0.042 | 0.180 | 0.00 | 2 |
-| Retry after release | 1749 / 1684 / 1710 | 82.93 | 5.622 | 5.674 | 30.402 | 11.28 | 0 |
-| Traced crawl, 21 committed | 1764 / 544 / 544 | 36.61 | 0.103 | 1.372 | 0.133 | 15.30 | 2 |
-| Resume, 43 new | 1688 / 1688 / 1700 | 37.42 | 0.131 | 0.171 | 0.481 | 251.36 | 0 |
-
-MemAvailable samples bracket each CLI process. The minimum covers samples
-during execution. CPU and RSS use Linux `wait4`. Disk is final logical
-workspace size, including the saved export for replays. The separate
-`--mode audit` run matched all direct and saved JSON.GZ result events.
-
-The comparison above used capture SHA-256
-`42a264d8c2ed99459ba9947b5072711954abc1696ab1f7e24bcc27ca639c27c6`.
-Both six-mode passes, the pressured replay and the retry matched normalized
-SHA-256 `f56446dfcbdc906403e7f504dda3812c081e3c02c7fe2f06e8018ab83af16a38`.
-All 64 expected URLs, 399 rules, 25,536 unique findings, 254 links and
-score 96.63869382022472 agreed. Direct projections, SQLite integrity and
-foreign keys passed.
-
-A separate process held touched memory in 8 MiB increments. At 553 MiB
-available, analysis returned `resource-exhausted` before creating a database.
-Releasing the memory and retrying in the same home succeeded. In a paced
-fixture crawl, pressure began after six commits. `strace` showed Sonjoo
-reading MemAvailable from `/proc/meminfo` as it fell from 1,804,832 to
-557,212 KiB. HTML admission stopped with a zero target. After release,
-`crawl --resume` preserved all 21 committed payload hashes with zero repeat
-GETs for those URLs and completed 64/64. The guest OOM kill counter stayed
-at zero. RSS cannot establish the reservation invariant.
-
 ## Isolated Linux measurements
 
-See the [Rust migration measurements](benchmark-results/issue-99.md) for
-the matched branch and baseline results, including the owned-report limit.
+See the [current published executable report](benchmark-results/current.md)
+for release measurements and downloadable, checksummed evidence.
+
+Historical source-build results remain at the measured project's earlier
+revision. See [the Linux VM and isolated cgroup trials](https://github.com/sajaddp/sonjoo-seo-audit/blob/870243439aa1b017d52bea060d69d7ff8f2edfae/docs/CRAWL_BENCHMARK.md#automatic-on-a-2-gib-linux-vm)
+and [the Rust migration comparison](https://github.com/sajaddp/sonjoo-seo-audit/blob/870243439aa1b017d52bea060d69d7ff8f2edfae/docs/benchmark-results/issue-99.md).
 
 The manual **Crawl Benchmark Lab** workflow also offers a `reference`
 profile. Select the branch to measure. On a single Ubuntu runner it builds
@@ -357,58 +316,6 @@ leases drain before a lower target takes full effect. The scheduler
 checks admission before dispatch. The HTTP memo reduces its SQLite cache
 target under pressure while retaining the stored observations.
 
-### Results under a 2 GiB limit
-
-**Passed, 2026-12-14.** Built `3536434dca9a2b2625dc5f490a55c711910e9e78`
-inside the Lima VZ guest with `cargo build --locked --release --bin sonjoo`.
-CLI SHA-256 before and after the runs was
-`7523390e874216becb0af77df073bc98200f185d915e7c244ab26cf0c9912e45`.
-The guest ran Debian 13.8 arm64 with six vCPUs, 6 GiB RAM, no swap,
-systemd 257.13, Rust
-and Cargo 1.100.1, Chromium 156.0.8078.149 and Python 3.13.5 with ijson
-3.4.0.post0 and assertions enabled. This guest used the cloud kernel
-`6.12.121+deb13-cloud-arm64`, UID 501 and 28,020,875,264 free ext4 bytes.
-
-Each fresh Sonjoo leaf reported `memory.max=2147483648`, `memory.high=max`
-and `memory.swap.max=0` before execution. The service and system
-slice reported `max` for all three. Peaks are kernel `memory.peak`.
-Current is the highest sampled `memory.current`. RSS is the sampled audit
-PID high-water mark. Disk is peak logical audit workspace size. CPU covers
-the Sonjoo leaf and cycle time includes saved export and verification.
-
-| Workload | Peak MiB | Current MiB | RSS MiB | Disk MiB | Audit s | Pages/s | CPU s | Cycle s | Findings |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| render | 29.97 | 28.11 | 36.00 | 0.27 | 2.035 | 2.46 | 0.085 | 2.576 | 85 |
-| render-512 | 11.72 | 9.87 | 28.86 | 0.27 | 3.665 | 1.36 | 0.082 | 4.187 | 85 |
-| static-1000 | 409.81 | 409.56 | 67.46 | 344.93 | 10.058 | 99.42 | 10.423 | 24.822 | 399,000 |
-| static-10001 | 2,048 | 2,048 | 65.40 | 3,412.45 | 112.856 | 88.62 | 116.368 | 263.779 | 3,990,399 |
-
-Only the 10,001-page audit showed pressure. Max increments appeared at
-101.532–104.178 s, during audit, with none during saved export. At the
-first increase, 1,948.61 MiB was file cache, 40.60 anonymous and 58.54
-kernel. Inactive file, dirty and writeback were 1,942.71, 75.25 and
-0 MiB respectively. The kernel recorded 9,729 max events. Direct reclaim
-freed 621,012 of 621,888 scanned pages (99.86%). PSI some and full each
-recorded 110,900 µs (0.042% of the cycle, overlapping). The capped peak
-shows no spare capacity and gives no bound on unrestricted demand.
-
-All four exited 0 with `verified=true`, completed coverage of every
-expected URL, matching persisted counts and identical ordered findings
-and result event hashes across direct and saved JSON.GZ within each run.
-Full SQLite integrity and foreign key checks passed. Swap peaks, OOM
-events and kills were zero. Startup checks and samples found no placement
-violations. Both short render exports fell between samples. Chromium
-stayed in its sibling leaf (28 and 27 sampled PIDs), separate from
-Sonjoo and the observer. JavaScript doubled link counts on all five pages
-in both runs.
-
-An extra first-sample sandbox check failed for 4 of 40 renderer PIDs
-with `Seccomp=0`. Repeating only the renders with a 10 ms sampling delay
-showed four 0-to-2 transitions. All 41 renderer PIDs in the repeats had
-`Seccomp=2` at last sighting, nested PID namespaces and `NoNewPrivs=1`.
-Both repeats passed with the sandbox enabled. The table uses only the
-primary runs.
-
 ## Browser communication
 
 Apply the 2 GiB reference budget to Sonjoo and its helpers for any rendering
@@ -449,6 +356,36 @@ cargo test --locked --lib browser::tests::pdf_stream_prints_local_html_without_n
 
 Check the streamed PDF header and end marker. The test also requires
 that the image and script probes receive no network requests.
+
+### Saved PDF export
+
+Use Linux with Python 3.11 or later, psutil, Poppler's pdftotext and a local
+Chromium executable. Set SONJOO_CHROMIUM to the actual browser binary.
+Build both revisions with the same release profile. Run the PDF driver with
+the baseline first and give both runs the same new work directory.
+
+```sh
+work=$(mktemp -d)
+driver=tests/fixtures/crawl_benchmark/pdf.py
+python3 -B "$driver" /path/to/baseline/sonjoo "$work/seed" > "$work/before.jsonl"
+python3 -B "$driver" /path/to/candidate/sonjoo "$work/seed" > "$work/after.jsonl"
+cargo test --locked --lib browser::tests::pdf_ -- --ignored --test-threads=1
+```
+
+The driver saves one 1,000-page healthy fixture and copies its database for
+each fresh Dashboard process. It alternates Client and Branded exports three
+times each. The server high-water mark covers startup, reading saved evidence,
+preparing private HTML, rendering requests, stream decoding, temporary files
+and sending the response. The driver also samples simultaneous resident
+memory of Sonjoo and helpers with a 5 ms sleep between samples. It skips the
+external browser executable and its entire subtree. Sampling can miss peaks.
+The driver, download destination and subsequent PDF text checks are outside
+the server process tree. These RSS measurements exclude filesystem cache
+outside resident mappings and cannot establish a memory limit.
+
+The driver checks pagination, nonempty text, correct cover branding and
+renderer exit. The Rust tests cover network isolation, cancellation during
+output and a broken writer. Discard the temporary workspace after review.
 
 ## Parser and native memory
 
