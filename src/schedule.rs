@@ -177,16 +177,23 @@ impl Selection {
 #[derive(Deserialize, serde::Serialize, Default)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
 pub(crate) struct Thresholds {
+    #[serde(deserialize_with = "score_drop")]
     score_drop: u32,
     affected_pages: u32,
 }
 
+fn score_drop<'de, D: serde::Deserializer<'de>>(input: D) -> Result<u32, D::Error> {
+    let points = u32::deserialize(input)?;
+    if points > 100 {
+        return Err(serde::de::Error::custom(
+            "Score drop must be between 0 and 100.",
+        ));
+    }
+    Ok(points)
+}
+
 fn configure_alerts(tx: &Connection, id: i64, settings: Option<Thresholds>) -> Result<()> {
     if let Some(settings) = settings {
-        ensure!(
-            settings.score_drop <= 100,
-            "Score drop must be between 0 and 100."
-        );
         if settings.score_drop == 0 && settings.affected_pages == 0 {
             tx.execute("DELETE FROM schedule_thresholds WHERE schedule_id=?", [id])?;
         } else {
@@ -1167,7 +1174,7 @@ mod tests {
             update(
                 store,
                 scheduled,
-                serde_json::from_value(json!({"alerts":v})).unwrap(),
+                serde_json::from_value(json!({"alerts":v}))?,
                 START,
             )
         };

@@ -268,6 +268,10 @@ try {
   await main.locator('#crawl-changes').getByText(/Added URLs/, { exact: false }).first().waitFor();
   await main.locator('#crawl-comparison .sr-only[role="status"]')
     .getByText('Crawl comparison ready.', { exact: true }).waitFor();
+  await main.getByText('Map authorized staging and production URLs', { exact: true }).click();
+  await main.locator('#crawl-url-map').fill(missing + ' ' + missing);
+  await main.getByRole('button', { name: 'Apply URL mapping' }).click();
+  await main.getByText(/Only saved URLs are compared/).waitFor();
   const changedUrl = main.getByRole('region', { name: 'Changed URLs', exact: true })
     .locator(`a[href="#crawl-url=${encodeURIComponent(missing)}"]`);
   await changedUrl.press('Enter');
