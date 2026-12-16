@@ -284,13 +284,17 @@ function localEvidence(endpoint) {
 
 function selectionEvidence(endpoint, selection) {
   const view = el('select', { id: 'selection-view' }, options([
-    ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['findings', 'Findings by rule'], ['phrases', 'Phrase frequencies'],
+    ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['findings', 'Findings by rule'], ['phrases', 'Phrase frequencies'], ['semantic', 'Semantic similarity'],
   ]));
   const source = el('select', { id: 'phrase-source' }, options([
     ['body', 'Visible body sample'], ['title', 'Title'], ['headings', 'Headings'], ['anchors', 'Internal link anchors'],
   ]));
   const size = el('select', { id: 'phrase-length' }, options(['1','2','3','4','5'].map(n => [n,n])));
   size.value = '2';
+  const reference = el('input', { type: 'url', placeholder: 'Optional selected URL', id: 'topic-url' });
+  const threshold = el('input', { type: 'number', min: 0, max: 1, step: 0.01, value: '0.7', required: true, id: 'topic-threshold' });
+  const semantic = el('form', { class: 'investigation-filter-fields' }, field('Compare with', reference), field('Cosine threshold', threshold),
+    el('button', { type: 'submit' }, 'Analyze selection'));
   const phrases = el('div', { class: 'investigation-filter-fields' }, field('Text source', source), field('Words per phrase', size));
   const search = el('input', { type: 'search', id: 'selection-search', maxlength: 200 });
   const quality = el('select', { id: 'selection-quality' }, options([
@@ -303,7 +307,7 @@ function selectionEvidence(endpoint, selection) {
   const status = el('p', { role: 'status', class: 'muted' });
   const results = el('div');
   const root = disclosure('Anchor text and segment findings', el('div', { class: 'investigation-stack' },
-    field('Evidence for selected URLs', view), controls, phrases, status, results), { id: 'selection-evidence' });
+    field('Evidence for selected URLs', view), controls, phrases, semantic, status, results), { id: 'selection-evidence' });
   let active;
   const limit = 25;
   async function load(offset = 0) {
@@ -318,7 +322,12 @@ function selectionEvidence(endpoint, selection) {
       query.set('textSource', source.value);
       query.set('n', size.value);
     }
-    controls.hidden = !phrases.hidden || view.value === 'findings';
+    semantic.hidden = view.value !== 'semantic';
+    if (!semantic.hidden) {
+      query.set('threshold', threshold.value);
+      if (reference.value) query.set('reference', reference.value);
+    }
+    controls.hidden = !semantic.hidden || !phrases.hidden || view.value === 'findings';
     if (!controls.hidden) {
       if (quality.value) query.set('quality', quality.value);
       if (kind.value) query.set('linkType', kind.value);
@@ -335,7 +344,11 @@ function selectionEvidence(endpoint, selection) {
         status.textContent = count + 'This aggregate report has no exact page findings.';
         return;
       }
-      status.textContent = count + (!phrases.hidden ?
+      status.textContent = count + (!semantic.hidden ?
+        c.measured + ' embedded, ' + c.missing + ' missing text, ' + c.unsupported + ' unsupported or unknown language, ' + c.unmatched +
+        ' without a usable vector, ' + c.limited + ' clipped. Local model SHA-256 ' + c.model + ' (' + c.languages + '). ' +
+        'Cosine threshold ' + c.threshold + '. Focus uses the selected centroid. Topic numbers group similar samples and do not establish duplication or rank. ' :
+        !phrases.hidden ?
         c.measured + ' recorded, ' + c.missing + ' missing, ' + c.zero + ' with zero phrases, ' + c.limited + ' sample limits reached. ' +
         'Titles and anchors use stored excerpts. Enable text capture for body and headings. Lowercased Unicode words without stemming or language-specific segmentation. Diagnostic only. ' :
         controls.hidden ? 'Exact page failures and warnings only. ' :
@@ -358,7 +371,7 @@ function selectionEvidence(endpoint, selection) {
   const refresh = () => load();
   root.addEventListener('toggle', refresh);
   source.onchange = size.onchange = view.onchange = refresh;
-  controls.onsubmit = (event) => { event.preventDefault(); refresh(); };
+  semantic.onsubmit = controls.onsubmit = (event) => { event.preventDefault(); refresh(); };
   return { root, refresh };
 }
 

@@ -2,7 +2,7 @@ use super::*;
 use rusqlite::OptionalExtension;
 use unicode_segmentation::UnicodeSegmentation;
 
-fn words(input: &str) -> impl Iterator<Item = String> + '_ {
+pub(super) fn words(input: &str) -> impl Iterator<Item = String> + '_ {
     input.unicode_words().map(str::to_lowercase)
 }
 

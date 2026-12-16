@@ -1,5 +1,6 @@
 //! Disk-backed projections of one selection. Membership always refers to source URLs.
 mod content;
+mod semantic;
 use super::{InventoryQuery, Source, choice, safe_cell, text};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
@@ -13,6 +14,8 @@ pub(crate) struct Filters<'a> {
     search: String,
     source: &'a str,
     n: usize,
+    threshold: f64,
+    reference: Option<&'a str>,
 }
 impl<'a> Filters<'a> {
     pub fn parse(view: &'a str, get: impl Fn(&str) -> Option<&'a str>) -> Result<Self> {
@@ -21,8 +24,15 @@ impl<'a> Filters<'a> {
             search.chars().count() <= 200,
             "Search up to 200 characters."
         );
+        let threshold = get("threshold").unwrap_or("0.7").parse::<f64>()?;
+        ensure!(
+            (0.0..=1.0).contains(&threshold),
+            "Use a cosine threshold from 0 to 1."
+        );
         Ok(Self {
             view,
+            threshold,
+            reference: get("reference").filter(|s| !s.is_empty()),
             source: choice(
                 "textSource",
                 get("textSource"),
@@ -58,6 +68,17 @@ impl Insights {
         filters: &Filters<'_>,
         scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<bool>,
     ) -> Result<Self> {
+        if filters.view == "semantic" {
+            let path = std::env::var_os("SONJOO_EMBEDDINGS").ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Set SONJOO_EMBEDDINGS to a local index built with scripts/index_embeddings.py."
+                )
+            })?;
+            let model =
+                Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            model.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA cache_size=-1024;")?;
+            return semantic::analyze(source, selection, filters, &model);
+        }
         if filters.view == "phrases" {
             return content::phrases(source, selection, filters);
         }

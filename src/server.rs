@@ -2178,8 +2178,12 @@ fn crawl_inventory(
     };
     let kind = field(query, "export");
     let url = field(query, "url");
-    let view =
-        field(query, "view").filter(|v| matches!(*v, "anchors" | "links" | "findings" | "phrases"));
+    let view = field(query, "view").filter(|v| {
+        matches!(
+            *v,
+            "anchors" | "links" | "findings" | "phrases" | "semantic"
+        )
+    });
     let source = match report.inventory_source(
         store,
         url.is_some()
