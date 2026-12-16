@@ -27,26 +27,85 @@ struct Metadata {
     coverage: Value,
 }
 
+#[derive(Default)]
+pub(crate) struct Mapping(Vec<(String, String)>);
+
+impl Mapping {
+    pub(crate) fn parse(raw: Option<&str>) -> Result<Self> {
+        let Some(raw) = raw else {
+            return Ok(Self::default());
+        };
+        anyhow::ensure!(raw.len() <= 4096, "Mappings exceed 4096 bytes.");
+        let pairs: Vec<[String; 2]> = serde_json::from_str(raw)?;
+        anyhow::ensure!(
+            (1..=16).contains(&pairs.len()),
+            "Provide 1 to 16 URL pairs."
+        );
+        let mut rules = Vec::new();
+        for [left, right] in pairs {
+            let prefix = |s: &str| -> Result<String> {
+                let u = crate::context::validate_url(s)?;
+                anyhow::ensure!(
+                    u.query().is_none() && u.fragment().is_none(),
+                    "Map absolute URLs without queries or fragments."
+                );
+                Ok(u.into())
+            };
+            let (left, right) = (prefix(&left)?, prefix(&right)?);
+            anyhow::ensure!(
+                left.ends_with('/') == right.ends_with('/'),
+                "Use two directories or two exact paths."
+            );
+            rules.push((left, right));
+        }
+        Ok(Self(rules))
+    }
+    // A directory rule includes its descendants. Preserve the encoded suffix.
+    fn apply(&self, url: &str) -> Option<String> {
+        let mut target = None;
+        for (from, to) in &self.0 {
+            if let Some(rest) = url.strip_prefix(from)
+                && (from.ends_with('/') || rest.is_empty() || rest.starts_with('?'))
+            {
+                let candidate = format!("{to}{rest}");
+                if target.as_ref().is_some_and(|v| *v != candidate) {
+                    return None;
+                }
+                target = Some(candidate);
+            }
+        }
+        Some(target.unwrap_or_else(|| url.into()))
+    }
+
+    fn rewrite(&self, v: &mut Value) {
+        if let Some(url) = v.as_str() {
+            *v = json!(self.apply(url));
+        }
+    }
+}
+
 struct Index {
+    mapping: Mapping,
     database: Connection,
 }
 
 impl Index {
-    fn new() -> Result<Self> {
+    fn new(mapping: Mapping) -> Result<Self> {
         // An empty SQLite filename creates a private, file-backed temporary
         // database. There is no durable state to preserve after an error.
         let database = crate::resource::temporary_database()?;
         database.execute_batch(
             "PRAGMA journal_mode=OFF;
              CREATE TABLE pages (
-                 side INTEGER, url TEXT, fields TEXT, PRIMARY KEY (side,url)
+                 side INTEGER, original TEXT, url TEXT, fields TEXT, measured INTEGER, PRIMARY KEY (side,original)
              ) WITHOUT ROWID;
+             CREATE INDEX page_match ON pages(side,url);
              CREATE TABLE links (
                  side INTEGER, target TEXT, source TEXT, anchor TEXT, kind TEXT,
                  PRIMARY KEY (side,target,source,anchor,kind)
              ) WITHOUT ROWID;",
         )?;
-        Ok(Self { database })
+        Ok(Self { database, mapping })
     }
 
     fn import(
@@ -56,12 +115,36 @@ impl Index {
         selection: &super::InventoryQuery<'_>,
     ) -> Result<Metadata> {
         let mut coverage = source.header["coverage"].clone();
+        let map = if side == 0 && !self.mapping.0.is_empty() {
+            Some(&self.mapping)
+        } else {
+            None
+        };
+        let key = |url: &str| match map {
+            Some(m) => m.apply(url),
+            None => Some(url.into()),
+        };
         let transaction = self.database.transaction()?;
         {
             let mut pages =
-                transaction.prepare("INSERT OR REPLACE INTO pages VALUES (?1,?2,?3)")?;
+                transaction.prepare("INSERT OR REPLACE INTO pages VALUES (?1,?2,?3,?4,?5)")?;
             source.visit("rows", |row| {
                 // Last observation wins, including a URL leaving the selection.
+                let original = text(row, "url");
+                let target = key(original);
+                let mut mapped;
+                let row = if let Some(map) = map {
+                    mapped = row.clone();
+                    mapped["url"] = json!(target.as_deref().unwrap_or(original));
+                    for field in ["canonical", "finalUrl"] {
+                        if let Some(value) = mapped.get_mut(field) {
+                            map.rewrite(value);
+                        }
+                    }
+                    &mapped
+                } else {
+                    row
+                };
                 let fields = if selection.matches(row) {
                     Some(serde_json::to_string(
                         &COMPARED_PAGE_FIELDS.map(|field| &row[field]),
@@ -69,7 +152,13 @@ impl Index {
                 } else {
                     None
                 };
-                pages.execute(params![side, text(row, "url"), fields])?;
+                pages.execute(params![
+                    side,
+                    original,
+                    target,
+                    fields,
+                    super::measurement(row) == "measured"
+                ])?;
                 Ok(())
             })?;
             if selection.has_filters() {
@@ -86,6 +175,11 @@ impl Index {
                 coverage["segment"] =
                     json!({"members":population-excluded,"population":population});
             }
+            if map.is_some() {
+                // Keep all colliding sources for review. Never select one by insertion order.
+                transaction.execute_batch("CREATE TEMP TABLE collisions AS SELECT url FROM pages WHERE side=0 AND url IS NOT NULL GROUP BY url HAVING count(*)>1;
+                    UPDATE pages SET url=NULL WHERE side=0 AND url IN (SELECT url FROM collisions);")?;
+            }
             let mut links = transaction.prepare(
                 "INSERT OR IGNORE INTO links SELECT ?1,?2,?3,?4,?5
                  WHERE EXISTS (SELECT 1 FROM pages WHERE side=?1 AND url=?2)",
@@ -96,8 +190,8 @@ impl Index {
                 }
                 links.execute(params![
                     side,
-                    text(row, "targetUrl"),
-                    text(row, "sourceUrl"),
+                    key(text(row, "targetUrl")),
+                    key(text(row, "sourceUrl")),
                     text(row, "anchor"),
                     text(row, "linkType")
                 ])?;
@@ -105,9 +199,20 @@ impl Index {
             })?;
         }
         transaction.commit()?;
+        let mut scope = source.header["scope"].clone();
+        if let Some(map) = map {
+            if let Some(entry) = scope.get_mut("entry") {
+                map.rewrite(entry);
+            }
+            if let Some(seeds) = scope.get_mut("seeds").and_then(Value::as_array_mut) {
+                for seed in seeds {
+                    map.rewrite(seed);
+                }
+            }
+        }
         Ok(Metadata {
             run: source.run.clone(),
-            scope: source.header["scope"].clone(),
+            scope,
             coverage,
             ..Default::default()
         })
@@ -120,9 +225,31 @@ impl Index {
         self.write_unpaired(0, writer)?;
         writer.write_all(br#"],"changed":["#)?;
         self.write_changed(writer)?;
+        if !self.mapping.0.is_empty() {
+            writer.write_all(br#"],"ambiguous":["#)?;
+            let mut stmt = self.database.prepare(
+                "SELECT original FROM pages WHERE side=0 AND url IS NULL ORDER BY original",
+            )?;
+            let mut cursor = stmt.query([])?;
+            let mut comma = Comma::default();
+            while let Some(row) = cursor.next()? {
+                comma.write(writer)?;
+                serde_json::to_writer(&mut *writer, row.get_ref(0)?.as_str()?)?;
+            }
+            let comparable = !comma.0
+                && before.scope == after.scope
+                && before.scope["entry"].is_string()
+                && before.run["scoringVersion"].is_u64()
+                && compare_run_profiles(&before.run, &after.run).is_empty();
+            write!(writer, "],\"comparable\":{comparable},\"mapping\":")?;
+            serde_json::to_writer(&mut *writer, &self.mapping.0)?;
+        } else {
+            writer.write_all(b"]")?;
+        }
+
         write!(
             writer,
-            "],\"scopeChanged\":{},\"settings\":",
+            ",\"scopeChanged\":{},\"settings\":",
             before.scope != after.scope
         )?;
         serde_json::to_writer(&mut *writer, &compare_run_profiles(&before.run, &after.run))?;
@@ -136,9 +263,9 @@ impl Index {
 
     fn write_unpaired(&self, side: i64, writer: &mut impl Write) -> Result<()> {
         let mut statement = self.database.prepare(
-            "SELECT page.url FROM pages page WHERE page.side=?1
+            "SELECT page.original FROM pages page WHERE page.side=?1 AND page.url IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM pages other WHERE other.side=1-?1 AND other.url=page.url)
-             ORDER BY page.url",
+             ORDER BY page.original",
         )?;
         let mut rows = statement.query([side])?;
         let mut comma = Comma::default();
@@ -158,7 +285,7 @@ impl Index {
              OR EXISTS (SELECT 1 FROM links r WHERE r.side=1 AND r.target=a.url
                         AND NOT EXISTS (SELECT 1 FROM links l WHERE l.side=0 AND l.target=r.target
                                         AND l.source=r.source AND l.anchor=r.anchor AND l.kind=r.kind))
-             FROM pages a JOIN pages b ON b.side=1 AND a.url=b.url
+             ,a.original,a.measured AND b.measured FROM pages a JOIN pages b ON b.side=1 AND a.url=b.url
              WHERE a.side=0 ORDER BY a.url",
         )?;
         let mut links = self.database.prepare(
@@ -174,8 +301,8 @@ impl Index {
             let links_changed = row.get::<_, bool>(3)?;
             let mut changes = serde_json::Map::new();
             if before != after {
-                let before: [Value; 5] = staged_fields(before)?;
-                let after: [Value; 5] = staged_fields(after)?;
+                let before: [Value; COMPARED_PAGE_FIELDS.len()] = staged_fields(before)?;
+                let after: [Value; COMPARED_PAGE_FIELDS.len()] = staged_fields(after)?;
                 for ((name, before), after) in
                     COMPARED_PAGE_FIELDS.into_iter().zip(before).zip(after)
                 {
@@ -190,6 +317,13 @@ impl Index {
             comma.write(writer)?;
             writer.write_all(br#"{"url":"#)?;
             serde_json::to_writer(&mut *writer, url)?;
+            if !self.mapping.0.is_empty() {
+                writer.write_all(br#","baselineUrl":"#)?;
+                serde_json::to_writer(&mut *writer, row.get_ref(4)?.as_str()?)?;
+            }
+            if !row.get::<_, bool>(5)? {
+                writer.write_all(br#","incomplete":true"#)?;
+            }
             writer.write_all(br#","fields":"#)?;
             if links_changed {
                 // Add inbound evidence at the end of the field object, as in the
@@ -217,7 +351,7 @@ impl Index {
     }
 }
 
-fn staged_fields(raw: &str) -> Result<[Value; 5]> {
+fn staged_fields(raw: &str) -> Result<[Value; COMPARED_PAGE_FIELDS.len()]> {
     crate::engine::parse_preserved_row(raw.as_bytes())
 }
 
@@ -471,11 +605,12 @@ pub(crate) fn spool(
     store: &Store,
     current: &str,
     prior: &str,
+    mapping: Mapping,
     selection: &super::InventoryQuery<'_>,
 ) -> Result<Option<(File, u64)>> {
     let budget = crate::resource::MemoryBudget::new(false, crate::resource::AUTOMATIC)?;
     let _lease = budget.acquire("crawl comparison", 12 * 1024 * 1024)?;
-    let mut index = Index::new()?;
+    let mut index = Index::new(mapping)?;
     let read = |index: &mut Index, id, side| {
         store
             .inventory_source(id, true)?
@@ -504,6 +639,46 @@ mod tests {
     use super::*;
     use std::io::Read;
 
+    #[test]
+    fn mapping_aligns_paths_canonicals_and_edges_without_guessing_collisions() -> Result<()> {
+        let map = Mapping::parse(Some(
+            r#"[["https://stage.test/x/","https://prod.test/"],["https://stage.test/y/","https://prod.test/"]]"#,
+        ))?;
+        assert!(
+            Mapping::parse(Some(
+                r#"[["https://user:pass@stage.test/","https://prod.test/"]]"#
+            ))
+            .is_err()
+        );
+        let left = json!({"rows":[{"url":"https://stage.test/x/a","status":200,"title":"before","canonical":"https://stage.test/x/a","linkDistance":1},
+          {"url":"https://stage.test/x/b"},{"url":"https://stage.test/y/b"},{"url":"https://stage.test/x/c","status":200}],
+          "links":[{"targetUrl":"https://stage.test/x/a","sourceUrl":"https://stage.test/x/","anchor":"go"}]});
+        let right = json!({"rows":[{"url":"https://prod.test/a","status":200,"title":"after","canonical":"https://prod.test/a","linkDistance":2},
+            {"url":"https://prod.test/c"}],"links":[{"targetUrl":"https://prod.test/a","sourceUrl":"https://prod.test/","anchor":"go"}]});
+        let selection = super::super::InventoryQuery::parse(|_| None)?;
+        let mut index = Index::new(map)?;
+        let before = index.import(
+            &super::super::Source::borrowed(&left).unwrap(),
+            0,
+            &selection,
+        )?;
+        let after = index.import(
+            &super::super::Source::borrowed(&right).unwrap(),
+            1,
+            &selection,
+        )?;
+        let mut bytes = Vec::new();
+        index.write(&before, &after, &mut bytes)?;
+        let diff: Value = serde_json::from_slice(&bytes)?;
+        assert_eq!(diff["ambiguous"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            diff["changed"][0]["fields"],
+            json!({"title":{"before":"before","after":"after"},"linkDistance":{"before":1,"after":2}})
+        );
+        assert_eq!(diff["changed"][1]["incomplete"], true);
+        assert_eq!(diff["comparable"], false);
+        Ok(())
+    }
     #[test]
     fn ordered_sqlite_differences_match_the_existing_crawl_comparison() -> Result<()> {
         let before = json!({
@@ -535,7 +710,7 @@ mod tests {
         let before_run = json!({"maxPages":3});
         let after_run = json!({"maxPages":4});
         let want = super::super::comparison(&before, &after, &before_run, &after_run);
-        let mut staging = Index::new()?;
+        let mut staging = Index::new(Mapping::default())?;
         let left = serde_json::to_vec(&json!({"extras":{"crawlIndex":before},"run":before_run}))?;
         let right = serde_json::to_vec(&json!({"run":after_run,"extras":{"crawlIndex":after}}))?;
         let selection = super::super::InventoryQuery::parse(|_| None)?;
@@ -545,7 +720,7 @@ mod tests {
         staging.write(&before, &after, &mut bytes)?;
         assert_eq!(String::from_utf8(bytes)?, serde_json::to_string(&want)?);
         let matches = super::super::InventoryQuery::parse(|key| (key == "path").then_some("/b"))?;
-        let mut filtered = Index::new()?;
+        let mut filtered = Index::new(Mapping::default())?;
         let before = filtered.import(&archived(left.as_slice(), true)?.unwrap(), 0, &matches)?;
         let after = filtered.import(&archived(right.as_slice(), true)?.unwrap(), 1, &matches)?;
         let mut bytes = Vec::new();
@@ -586,6 +761,7 @@ mod tests {
             &store,
             "current",
             "prior",
+            Mapping::default(),
             &super::super::InventoryQuery::parse(|_| None)?,
         )?
         .unwrap();

@@ -216,3 +216,9 @@ An API error response has an `error` object with `code` and `message`. It may al
 | `422` | A schedule request contains well-formed JSON that does not match the expected fields or types. |
 | `429` | Too many open progress streams. |
 | `500` | Internal processing, persistence, or export failed. |
+
+## Local monitoring
+
+For `POST /api/schedules` or `PATCH /api/schedules/:scheduleId`, include `"alerts":{"scoreDrop":5,"affectedPages":3}` to enable either trigger. Send `"alerts":{}` to turn both off. Omitting the field on update preserves the setting. The schedule list returns each triggered run's `alert`, with thresholds, affected page count and examples, alongside `auditId` and `baselineId`.
+
+For a saved crawl comparison with `against`, pass `urlMap` as a URL-encoded JSON array of up to 16 pairs (4,096 bytes). For example, `[["https://stage.example.org/shop/","https://example.org/catalog/"]]`. See [mapping and alert semantics](../../features/history-scheduling/#map-a-staging-crawl-to-production).

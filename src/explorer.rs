@@ -1275,10 +1275,10 @@ fn status_class(status: Option<u64>) -> &'static str {
 
 pub(crate) fn measurement(row: &Value) -> &str {
     row["measurement"].as_str().unwrap_or_else(|| {
-        if [row["finalStatus"].as_u64(), row["status"].as_u64()]
+        if [row["finalStatus"].as_f64(), row["status"].as_f64()]
             .into_iter()
             .flatten()
-            .any(|status| status != 0)
+            .any(|status| status.fract() == 0. && (100.0..600.0).contains(&status))
         {
             "measured"
         } else if row["indexability"] == "robots-blocked" {
@@ -1723,12 +1723,20 @@ fn write_csv_rows(
     Ok(())
 }
 
-const COMPARED_PAGE_FIELDS: [&str; 5] = [
+const COMPARED_PAGE_FIELDS: [&str; 13] = [
     "status",
     "finalStatus",
     "finalUrl",
     "canonical",
     "indexability",
+    "title",
+    "metaDescription",
+    "h1",
+    "h1Count",
+    "depth",
+    "linkDistance",
+    "reachability",
+    "internalOutlinkCount",
 ];
 
 #[cfg(test)]

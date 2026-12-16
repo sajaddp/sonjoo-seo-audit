@@ -265,6 +265,11 @@ try {
   await scheduleForm.getByRole('button', { name: 'Create schedule', exact: true }).press('Enter');
   const scheduleCard = main.getByRole('article', { name: `Schedule for ${new URL(site).hostname}` });
   await scheduleCard.getByText(named, { exact: true }).waitFor();
+  await scheduleCard.getByText('Local regression alerts · Off').click();
+  await scheduleCard.getByLabel('Score drop').fill('5');
+  await scheduleCard.getByLabel('Affected URLs').fill('3');
+  await scheduleCard.getByText('Save alert thresholds').click();
+  await scheduleCard.getByText('Local regression alerts · On').waitFor();
   const scheduledFor = async () => (await json('/api/schedules')).find(({ origin }) => origin === new URL(site).origin);
   const schedule = await scheduledFor();
   assert.equal(schedule.profileId, namedId);

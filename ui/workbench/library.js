@@ -400,6 +400,13 @@ function scheduleOutcome(run) {
   const tone = ({ completed: 'positive', running: 'positive', failed: 'negative', missed: 'warning', interrupted: 'warning' })[run.status];
   return [date(run.dueAt), pill(outcome, tone),
     el('div', { class: 'lib-run-evidence' },
+      run.alert && el('details', {},
+        el('summary', {}, 'Regression alert · ', count(run.alert.affectedPages, 'affected URL')),
+        localLink(reportHref(run.baselineId), 'Baseline report'),
+        el('p', {}, 'Up to 20 verified changes, failures first.'),
+        ...run.alert.examples.map(item => el('p', {}, item.rule, ' · ', item.before, ' → ', item.after, ' · ',
+          localLink(reportHref(run.auditId) + '#crawl-url=' + encodeURIComponent(item.url), item.url)))),
+      run.status === 'completed' && (!run.baselineId || !run.auditId) && el('span', {}, 'Comparable evidence unavailable'),
       run.error ? el('p', { class: 'muted' }, run.error) : null,
       run.baselineId && Number.isFinite(run.scoreDelta) ? el('span', {}, `${magnitude(run.scoreDelta)} points`) : null,
       Number.isFinite(run.regressedRules) ? el('span', {}, count(run.regressedRules, 'regressed rule')) : null),
@@ -581,6 +588,16 @@ function renderScheduleManager(host, { domain, state, form }) {
 
   function scheduleCard(schedule) {
     const { id, domain, enabled, intervalHours, nextAt, runs = [] } = schedule;
+    const score = el('input', { type: 'number', min: 0, max: 100, required: true, value: schedule.alerts?.scoreDrop ?? 0 });
+    const pages = el('input', { type: 'number', min: 0, max: 4294967295, required: true, value: schedule.alerts?.affectedPages ?? 0 });
+    const alerts = el('details', { class: 'lib-run-history', 'data-schedule': 'alerts-' + id },
+      el('summary', { 'data-schedule-control': id + '-alerts' }, 'Local regression alerts · ', schedule.alerts ? 'On' : 'Off'),
+      el('form', { class: 'schedule-profile-editor', onsubmit: event => {
+        event.preventDefault();
+        mutate(schedule, { alerts: { scoreDrop: score.valueAsNumber, affectedPages: pages.valueAsNumber } }, 'alerts');
+      } }, el('p', { class: 'muted' }, 'Alert when either minimum is reached. Zero disables that threshold. Results stay on this device.'),
+        el('div', { class: 'row' }, labeled('Score drop', score), labeled('Affected URLs', pages),
+          el('button', { type: 'submit', class: 'button lib-small-button' }, 'Save alert thresholds'))));
     const frequency = intervalHours === 24 ? 'daily' : 'weekly';
     const following = frequency === 'daily' ? 'weekly' : 'daily';
     const mutation = (label, key, change) => el('button', { class: 'button lib-small-button', type: 'button',
@@ -645,7 +662,8 @@ function renderScheduleManager(host, { domain, state, form }) {
           el('p', { class: 'lib-meta' }, profileText))),
       el('div', { class: 'lib-schedule-facts' }, tracked ? localLink('/activity', pill('Running', 'positive')) : scheduleState(schedule),
         el('span', { class: 'lib-meta' }, enabled && nextAt ? 'Next run ' : 'Cadence ', enabled && nextAt ? date(nextAt) : frequency))),
-      editor, open,
+      runs[0]?.alert && el('strong', {}, 'Regression alert in the latest run. Review recent runs.'),
+      editor, alerts, open,
       el('div', { class: 'lib-schedule-actions' }, mutation(`Switch to ${following}`, 'frequency', { intervalHours: following === 'daily' ? 24 : 168 }),
         mutation(enabled ? 'Pause schedule' : 'Resume schedule', 'enabled', { enabled: !enabled })));
   }

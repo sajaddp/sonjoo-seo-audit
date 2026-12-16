@@ -46,6 +46,8 @@ const ruleOutcomes = {
 };
 
 const crawlFields = {
+  title: 'Title', metaDescription: 'Meta description', h1: 'First H1', h1Count: 'H1 count',
+  depth: 'Scheduling depth', linkDistance: 'Link distance', reachability: 'Reachability', internalOutlinkCount: 'Internal outlinks',
   status: 'HTTP status',
   finalStatus: 'Final HTTP status',
   finalUrl: 'Final URL',
@@ -957,12 +959,14 @@ function changedInlinks({ before, after }) {
       ], label), { size: links.length })));
 }
 
-function crawlDifference(row) {
+function crawlDifference(row, baselineId) {
   const fields = Object.entries(row.fields ?? {});
   const url = crawlDiffAddress(row.url);
   const fieldRows = fields.filter(([key]) => key !== 'inlinks');
   const links = fields.find(([key]) => key === 'inlinks');
   return el('div', { class: 'investigation-changed-url' }, url,
+    row.baselineUrl && el('p', {}, 'Baseline · ', crawlDiffAddress(row.baselineUrl, baselineId)),
+    row.incomplete && el('p', {}, 'Measurement missing on one or both sides. Changes are unconfirmed.'),
     fieldRows.length > 0 && table(['Property', 'Previous', 'Current'], fieldRows.map(([key, { before, after }]) => [
       crawlFields[key] ?? key, crawlFieldValue(key, before), crawlFieldValue(key, after),
     ]), { label: 'Changed URL properties' }),
@@ -982,11 +986,17 @@ function crawlComparison(data, baselineId) {
         const { members, population } = data.coverage[side].segment;
         return quantity(members) + ' of ' + quantity(population);
       }).join(' → ') + '. Membership is evaluated separately in each crawl.'),
+    data.mapping && el('p', { class: 'muted' },
+      'Only saved URLs are compared. Added and removed mean unmatched after mapping. Missing observations cannot confirm a regression. ',
+      data.comparable ? 'Mapped scope and recorded settings agree.' : 'Scope or scoring settings differ or are unknown. Treat differences as observations.'),
+    data.ambiguous?.length > 0 && disclosure('Ambiguous baseline URLs', () =>
+      pagedTable(['URL'], data.ambiguous, url => [crawlDiffAddress(url, baselineId)], 'Ambiguous baseline URLs'),
+      { size: data.ambiguous.length }),
     data.scopeChanged && el('p', { class: 'investigation-notice' },
       'Crawl scope differs. Added and removed URLs can reflect what each crawl covered.'),
     coverageComparison(data.coverage?.before, data.coverage?.after), profileDifferences(data.settings),
     el('div', { class: 'investigation-findings' },
-      disclosure('Changed URLs', () => pagedTable(['URL and recorded differences'], changed, (row) => [crawlDifference(row)],
+      disclosure('Changed URLs', () => pagedTable(['URL and recorded differences'], changed, (row) => [crawlDifference(row, baselineId)],
         'Changed URLs'), { size: changed.length, open: changed.length > 0 }),
       disclosure('Added URLs', () => pagedTable(['URL'], added, (url) => [crawlDiffAddress(url)], 'Added URLs'),
         { size: added.length, open: !changed.length && added.length > 0 }),
@@ -1097,6 +1107,12 @@ function createComparison(context, crawl, selection = () => []) {
     same: el('optgroup', { label: 'Same domain' }),
     other: el('optgroup', { label: currentDomain ? 'Other domains' : 'Saved reports' }),
   };
+  const mapping = el('textarea', { id: 'crawl-url-map', rows: 2, maxlength: 4096,
+    placeholder: 'https://staging.example.org/test/ https://example.org/' });
+  const mapPanel = crawl && disclosure('Map authorized staging and production URLs', () =>
+    el('div', {}, field('Baseline and current URL pairs', mapping),
+      el('p', {}, 'One space-separated pair per line, up to 16. Use trailing slashes for directories. Leave empty for exact URLs. No sites are contacted.'),
+      button('Apply URL mapping', loadSelected)));
   const selectField = field(crawl ? 'Baseline crawl' : 'Baseline audit', select);
   const more = button('Load more reports', loadArchive, { hidden: true });
   const listStatus = el('p', { class: 'investigation-result-status', role: 'status' });
@@ -1105,7 +1121,7 @@ function createComparison(context, crawl, selection = () => []) {
   const output = el('div', { id: outputId, class: 'investigation-comparison-output' });
   const content = el('div', { class: 'investigation-stack' },
     el('div', { class: 'investigation-baseline-controls' }, el('div', { class: 'investigation-picker' }, selectField, more),
-      listStatus, defaultFeedback), comparisonStatus, output);
+      listStatus, defaultFeedback), mapPanel, comparisonStatus, output);
   const root = crawl
     ? disclosure('Compare crawls', content, { id: 'crawl-comparison' })
     : el('div', { class: 'investigation-audit-comparison' }, content);
@@ -1176,6 +1192,11 @@ function createComparison(context, crawl, selection = () => []) {
     try {
       const params = new URLSearchParams(selection());
       params.set('against', against);
+      if (crawl && mapping.value.trim()) {
+        const pairs = mapping.value.trim().split(/\n+/).map(line => line.trim().split(/\s+/));
+        if (pairs.some(pair => pair.length !== 2)) throw Error('Provide two absolute URLs on each line.');
+        params.set('urlMap', JSON.stringify(pairs));
+      }
       const data = await api(context.base + '/' + kind + '?' + params);
       if (request !== comparisonRequest) return;
       showResult(data);

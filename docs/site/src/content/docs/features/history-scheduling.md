@@ -48,3 +48,15 @@ Open a saved website report and choose **Schedule this crawl**, or create a sche
 Choose **Follow site default**, **Keep saved audit settings**, or a named linked-page profile. Following a profile resolves its current settings when each run begins. With no site default, the schedule uses saved audit settings. If a followed default changes to a non-linked scope, or a named profile becomes unavailable, Sonjoo records a failed occurrence and preserves the cadence. Existing schedules keep their saved settings until you change the binding.
 
 Sonjoo must be running for scheduled work to start. A due run delayed by five minutes or more is recorded as missed, and the schedule keeps its cadence. Successful scheduled crawls save new reports. Open **Schedules** to see the next run, review up to five recent outcomes, pause, resume, or change the interval. Baseline deltas are available when Sonjoo can compare completed runs with matching profiles. Regression counts compare scored results for the same rule and URL across both runs. Use the [schedule API routes](../../api/reference/#routes) to create, list or update schedules programmatically. For an external runner, use the [CI workflow guide](../../guides/ci-gates/).
+
+## Map a staging crawl to production
+
+In **Compare crawls**, choose a saved baseline. Open **Map authorized staging and production URLs** and enter one baseline and current URL pair per line, separated by a space. For example, `https://stage.example.org/shop/ https://example.org/catalog/` maps the entire directory. Two paths without trailing slashes match an exact path. Query strings stay attached. Only use inventories you are authorized to compare.
+
+Mappings apply to the baseline before selection, including canonical targets, final URLs and incoming links. Without a matching rule the original URL is used. Overlapping rules with different targets and multiple baseline pages mapping to one URL are ambiguous. Review these separately. Unmatched URLs and missing measurements do not establish regressions. Compare titles, descriptions, H1s, link distances, reachability, outlink counts and scheduling depth with the observed coverage.
+
+## Local regression alerts
+
+Open **Schedules** and expand **Local regression alerts**. Set a minimum score drop in points or a minimum count of distinct URLs with a worse measured rule. Either threshold can trigger an alert. Zero disables a threshold and both are off by default. Thresholds apply when a scheduled result is saved. No notification leaves the device.
+
+**Recent runs** links to both reports. Up to 20 examples prioritize failures and rules affecting more pages. Only scored, non-advisory outcomes on the same rule and URL count. Incompatible scoring versions, scope changes, incomplete or aggregate evidence can prevent a comparison. Missing observations never count as a newly failed check. Technical impact does not measure popularity or traffic.

@@ -41,6 +41,14 @@ CREATE TABLE IF NOT EXISTS crawl_schedule_runs (
     error TEXT,
     UNIQUE(schedule_id,due_at)
 );
+CREATE TABLE IF NOT EXISTS schedule_thresholds(
+    schedule_id INTEGER PRIMARY KEY REFERENCES crawl_schedules(id) ON DELETE CASCADE,
+    settings TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS schedule_alerts(
+    run_id INTEGER PRIMARY KEY REFERENCES crawl_schedule_runs(id) ON DELETE CASCADE,
+    evidence TEXT NOT NULL
+);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_schedule_one_run
     ON crawl_schedule_runs(schedule_id) WHERE status='running';
 CREATE INDEX IF NOT EXISTS idx_schedules_due ON crawl_schedules(enabled,next_at);
@@ -166,6 +174,28 @@ impl Selection {
     }
 }
 
+#[derive(Deserialize, serde::Serialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub(crate) struct Thresholds {
+    score_drop: u32,
+    affected_pages: u32,
+}
+
+fn configure_alerts(tx: &Connection, id: i64, settings: Option<Thresholds>) -> Result<()> {
+    if let Some(settings) = settings {
+        ensure!(
+            settings.score_drop <= 100,
+            "Score drop must be between 0 and 100."
+        );
+        if settings.score_drop == 0 && settings.affected_pages == 0 {
+            tx.execute("DELETE FROM schedule_thresholds WHERE schedule_id=?", [id])?;
+        } else {
+            tx.execute("INSERT INTO schedule_thresholds VALUES(?,?) ON CONFLICT(schedule_id) DO UPDATE SET settings=excluded.settings",params![id,serde_json::to_string(&settings)?])?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Create {
@@ -173,6 +203,7 @@ pub(crate) struct Create {
     pub interval_hours: i64,
     pub profile_mode: Option<ProfileMode>,
     pub profile_id: Option<i64>,
+    pub alerts: Option<Thresholds>,
 }
 
 #[derive(Deserialize)]
@@ -182,6 +213,7 @@ pub(crate) struct Update {
     pub interval_hours: Option<i64>,
     pub profile_mode: Option<ProfileMode>,
     pub profile_id: Option<i64>,
+    pub alerts: Option<Thresholds>,
 }
 
 pub(crate) struct Claimed {
@@ -451,6 +483,7 @@ pub(crate) fn create_scoped(
     )?;
     if created == 1 {
         let schedule_id = tx.last_insert_rowid();
+        configure_alerts(&tx, schedule_id, request.alerts)?;
         tx.execute(
             "INSERT INTO crawl_schedule_profiles(schedule_id,mode,profile_id,frozen_config)
              VALUES(?1,?2,?3,?4)",
@@ -533,6 +566,9 @@ pub(crate) fn update_scoped(
          WHERE id=?4",
         params![update.enabled, update.interval_hours, now, id],
     )?;
+    if rows == 1 {
+        configure_alerts(&tx, id, update.alerts)?;
+    }
     tx.commit()?;
     Ok(if rows == 1 {
         UpdateOutcome::Updated
@@ -745,7 +781,7 @@ fn compare(
              ORDER BY earlier.due_at DESC LIMIT 1
          ), schedule.source_audit_id)
          JOIN native_audits n ON n.audit_id=a.audit_id
-         WHERE this.id=?1 AND json_extract(n.result,'$.completionState')='completed' AND a.source IS NOT 'mcp'",
+         WHERE this.id=?1 AND json_extract(n.result,'$.coverage.detail') IS NOT 'aggregated' AND json_extract(n.result,'$.completionState')='completed' AND a.source IS NOT 'mcp'",
         [id],
         |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<String>>(2)?,
             r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, bool>(5)?,
@@ -755,7 +791,9 @@ fn compare(
     };
     let profile: Value = serde_json::from_str(profile.as_deref().unwrap_or("null"))?;
     let baseline_config = frozen_config(baseline_config.as_deref())?;
-    if score == storage::UNAVAILABLE_SCORE
+    if profile["scoringVersion"].as_u64().is_none()
+        || result["coverage"]["detail"] == "aggregated"
+        || score == storage::UNAVAILABLE_SCORE
         || !baseline_scope_known
         || baseline_weighted != crate::reports::is_weighted_scoring_report(result)
         || storage::is_unmeasured_zero(score, profile["scoringVersion"].as_u64(), no_scored_results)
@@ -774,32 +812,53 @@ fn compare(
     {
         return Ok(None);
     }
-    let observed_regressions = conn.query_row(
-        "SELECT COUNT(DISTINCT current.rule_id)
-         FROM audits curr JOIN audit_results current ON current.audit_id=curr.id
-         JOIN audits prev ON prev.audit_id=?2
-         JOIN audit_results previous ON previous.audit_id=prev.id
-             AND previous.rule_id=current.rule_id AND previous.page_url_hash=current.page_url_hash
-             AND previous.page_url=current.page_url
-         WHERE curr.audit_id=?1
-             AND COALESCE(current.advisory,0)=0 AND COALESCE(previous.advisory,0)=0
-             AND COALESCE(current.weight,1)>0 AND COALESCE(previous.weight,1)>0
-             AND ((current.status='fail' AND previous.status IN ('pass','warn'))
-                  OR (current.status='warn' AND previous.status='pass'))",
-        params![audit_id, baseline],
-        |r| r.get(0),
-    )?;
-    Ok(Some((
-        baseline,
-        current_score - score,
-        observed_regressions,
-    )))
+    let delta = current_score - score;
+    let settings:Option<String>=conn.query_row("SELECT t.settings FROM schedule_thresholds t JOIN crawl_schedule_runs r USING(schedule_id) WHERE r.id=?",[id],|r|r.get(0)).optional()?;
+    let mut changes=conn.prepare(
+        "WITH changes AS (
+            SELECT current.rule_id rule,current.page_url url,previous.status prior,current.status outcome
+            FROM audits curr JOIN audit_results current ON current.audit_id=curr.id
+            JOIN audits prev ON prev.audit_id=?2
+            JOIN audit_results previous ON previous.audit_id=prev.id
+                AND previous.rule_id=current.rule_id AND previous.page_url_hash=current.page_url_hash
+                AND previous.page_url=current.page_url
+            WHERE curr.audit_id=?1
+                AND COALESCE(current.advisory,0)=0 AND COALESCE(previous.advisory,0)=0
+                AND COALESCE(current.weight,1)>0 AND COALESCE(previous.weight,1)>0
+                AND ((current.status='fail' AND previous.status IN ('pass','warn'))
+                    OR (current.status='warn' AND previous.status='pass'))
+        )
+        SELECT count(DISTINCT rule),count(DISTINCT url),
+          CASE WHEN ?3 THEN (SELECT json_group_array(json_object('rule',rule,'url',url,'before',prior,'after',outcome,'pages',pages))
+           FROM (SELECT *,count(*) OVER(PARTITION BY rule) pages FROM changes
+           ORDER BY outcome='fail' DESC,pages DESC,rule,url LIMIT 20)) END
+        FROM changes")?;
+    let (observed_regressions, pages, samples): (i64, u32, Option<String>) = changes
+        .query_row(params![audit_id, baseline, settings.is_some()], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?;
+    if let Some(settings) = settings {
+        let thresholds: Thresholds = serde_json::from_str(&settings)?;
+        if (thresholds.score_drop > 0 && delta <= -i64::from(thresholds.score_drop))
+            || (thresholds.affected_pages > 0 && pages >= thresholds.affected_pages)
+        {
+            let samples: Value =
+                serde_json::from_str(samples.as_deref().context("Missing regression evidence")?)?;
+            let alert = json!({"thresholds":thresholds,"affectedPages":pages,"examples":samples});
+            conn.execute(
+                "INSERT INTO schedule_alerts VALUES(?,?)",
+                params![id, alert.to_string()],
+            )?;
+        }
+    }
+    Ok(Some((baseline, delta, observed_regressions)))
 }
 
 pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
     let conn = store.connection()?;
     let mut schedules = conn.prepare(
-        "SELECT s.id,s.domain,s.url,s.interval_hours,s.enabled,s.next_at,s.origin,p.mode,p.profile_id
+        "SELECT s.id,s.domain,s.url,s.interval_hours,s.enabled,s.next_at,s.origin,p.mode,p.profile_id,
+            (SELECT settings FROM schedule_thresholds WHERE schedule_id=s.id)
          FROM crawl_schedules s LEFT JOIN crawl_schedule_profiles p ON p.schedule_id=s.id
          ORDER BY s.domain,s.origin",
     )?;
@@ -810,7 +869,8 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
                     AND json_type(a.run_json,'$.scoringVersion')='integer'
                     AND (a.run_json ->> '$.scoringVersion') IN (8,9)
                     AND a.overall_score=0 AND a.passed_count=0 AND a.warning_count=0 AND a.failed_count=0
-                ) THEN NULL ELSE r.score_delta END,r.regressed_rules,r.error
+                ) THEN NULL ELSE r.score_delta END,r.regressed_rules,r.error,
+                CASE WHEN r.baseline_id IS NOT NULL AND r.audit_id IS NOT NULL THEN (SELECT evidence FROM schedule_alerts WHERE run_id=r.id) END
          FROM crawl_schedule_runs r WHERE r.schedule_id=?1 ORDER BY r.due_at DESC LIMIT ?2",
     )?;
     let mut results = Vec::new();
@@ -827,6 +887,7 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
                 "id":id,"domain":row.get::<_,String>(1)?,"url":url,"sourceUrl":url,"origin":row.get::<_,String>(6)?,
                 "intervalHours":row.get::<_,i64>(3)?,"enabled":row.get::<_,bool>(4)?,
                 "nextAt":date(row.get(5)?),"profileMode":selection.mode(),"profileId":selection.profile_id(),
+                "alerts":row.get::<_,Option<String>>(9)?,
                 "profileName":null,"profileAvailable":false,
             }),
         ))
@@ -846,16 +907,20 @@ pub(crate) fn list(store: &Store) -> Result<Vec<Value>> {
             }
             ProfileSettings::Frozen => {}
         }
-        let outcomes = runs.query_map(params![id, HISTORY_LIMIT], |row| {
+        schedule["alerts"] = serde_json::from_str(schedule["alerts"].as_str().unwrap_or("null"))?;
+        let mut outcomes = runs.query_map(params![id, HISTORY_LIMIT], |row| {
             Ok(json!({
                 "dueAt":date(row.get(0)?),"status":row.get::<_,String>(1)?,
                 "missedCount":row.get::<_,Option<i64>>(2)?,"finishedAt":date(row.get(3)?),
                 "auditId":row.get::<_,Option<String>>(4)?,"baselineId":row.get::<_,Option<String>>(5)?,
                 "scoreDelta":row.get::<_,Option<i64>>(6)?,"regressedRules":row.get::<_,Option<i64>>(7)?,
-                "error":row.get::<_,Option<String>>(8)?,
+                "error":row.get::<_,Option<String>>(8)?,"alert":row.get::<_,Option<String>>(9)?,
             }))
         })?.collect::<rusqlite::Result<Vec<_>>>()?;
-        schedule["runs"] = json!(outcomes);
+        for run in &mut outcomes {
+            run["alert"] = serde_json::from_str(run["alert"].as_str().unwrap_or("null"))?;
+        }
+        schedule["runs"] = Value::Array(outcomes);
         results.push(schedule);
     }
     Ok(results)
@@ -932,6 +997,7 @@ mod tests {
             audit_id,
             interval_hours,
             profile_mode: None,
+            alerts: None,
             profile_id: None,
         }
     }
@@ -1059,6 +1125,7 @@ mod tests {
                     enabled: Some(false),
                     interval_hours: None,
                     profile_mode: None,
+                    alerts: None,
                     profile_id: None,
                 },
                 due + 30
@@ -1075,6 +1142,7 @@ mod tests {
                     enabled: Some(true),
                     interval_hours: Some(168),
                     profile_mode: None,
+                    alerts: None,
                     profile_id: None,
                 },
                 due + 3 * DAY
@@ -1086,6 +1154,42 @@ mod tests {
         assert_eq!(rows[0]["nextAt"], json!(date(Some(due + 10 * DAY))));
         assert_eq!(rows[0]["intervalHours"], 168);
         assert_eq!(rows[0]["runs"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn alerts_require_matching_measured_evidence_and_explicit_thresholds() {
+        let fixture = Fixture::new();
+        let store = &fixture.store;
+        let baseline = create_daily(store);
+        let _lease = audit_lock(store).unwrap().unwrap();
+        let scheduled = list(store).unwrap()[0]["id"].as_i64().unwrap();
+        let patch = |v: Value| {
+            update(
+                store,
+                scheduled,
+                serde_json::from_value(json!({"alerts":v})).unwrap(),
+                START,
+            )
+        };
+        assert!(patch(json!({"scoreDrop":101})).is_err());
+        patch(json!({"affectedPages":1})).unwrap();
+        let run = claim_due(store, START + DAY).unwrap().unwrap();
+        let id = save_result(store, run.id, &report("warn", 90), &run.config).unwrap();
+        let first = &list(store).unwrap()[0]["runs"][0];
+        assert_eq!(first["baselineId"], baseline);
+        assert_eq!(first["auditId"], id);
+        assert_eq!(first["alert"]["affectedPages"], 1);
+        assert_eq!(first["alert"]["examples"][0]["rule"], "core-title-present");
+        assert_eq!(first["alert"]["examples"][0]["url"], "https://example.com/");
+        patch(json!({"scoreDrop":5})).unwrap();
+        let run = claim_due(store, START + 2 * DAY).unwrap().unwrap();
+        let mut missing = report("fail", 50);
+        missing["coverage"] = json!({"detail":"aggregated"});
+        save_result(store, run.id, &missing, &run.config).unwrap();
+        let second = &list(store).unwrap()[0]["runs"][0];
+        assert!(second["alert"].is_null() && second["regressedRules"].is_null());
+        patch(json!({})).unwrap();
+        assert!(list(store).unwrap()[0]["alerts"].is_null());
     }
 
     #[test]
@@ -1105,6 +1209,7 @@ mod tests {
         assert_eq!(run["baselineId"], baseline);
         assert_eq!(run["regressedRules"], 1);
         assert_eq!(run["scoreDelta"], -12);
+        assert!(run["alert"].is_null());
         assert!(save_result(store, first.id, &affected, &first.config).is_err());
         assert_eq!(store.list(None, 10, 0).unwrap().len(), 2);
 
@@ -1417,6 +1522,7 @@ mod tests {
                     enabled: None,
                     interval_hours: None,
                     profile_mode: Some(ProfileMode::Frozen),
+                    alerts: None,
                     profile_id: None,
                 },
                 START + DAY

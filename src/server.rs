@@ -2441,12 +2441,13 @@ async fn streamed_crawl_comparison(
     id: String,
     against: String,
     filters: Vec<(String, String)>,
+    mapping: crate::explorer::history::Mapping,
 ) -> Result<Option<Response>> {
     static COMPARISONS: Semaphore = Semaphore::const_new(1);
     let permit = COMPARISONS.acquire().await?;
     let (result, permit) = tokio::task::spawn_blocking(move || {
         let selection = crate::explorer::InventoryQuery::parse(|key| field(&filters, key))?;
-        crate::explorer::history::spool(&store, &id, &against, &selection)
+        crate::explorer::history::spool(&store, &id, &against, mapping, &selection)
             .map(|result| (result, permit))
     })
     .await??;
@@ -3389,7 +3390,8 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(update) => update,
                 Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
             };
-            if (update.enabled.is_none()
+            if (update.alerts.is_none()
+                && update.enabled.is_none()
                 && update.interval_hours.is_none()
                 && update.profile_mode.is_none()
                 && update.profile_id.is_none())
@@ -3738,11 +3740,17 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     {
                         return option_error(e);
                     }
+                    let mapping =
+                        match crate::explorer::history::Mapping::parse(field(&query, "urlMap")) {
+                            Ok(v) => v,
+                            Err(e) => return option_error(e),
+                        };
                     return match streamed_crawl_comparison(
                         app.store.clone(),
                         id.into(),
                         against.into(),
                         query.clone(),
+                        mapping,
                     )
                     .await
                     {
