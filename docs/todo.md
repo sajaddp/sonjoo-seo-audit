@@ -14,7 +14,7 @@ Log File Analyser is a separate module within Sonjoo.
 
 | Workstream | Open work items |
 | --- | ---: |
-| Website Audit | 17 |
+| Website Audit | 14 |
 | Log File Analyser | 8 |
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
@@ -24,26 +24,6 @@ code scope and verification requirements before implementation.
 Issue numbers identify work items. The priority column records their priority
 in the backlog. Board statuses record progress through Backlog, Ready,
 In progress, In review, and Done.
-
-### Phase 2 — Completing Website Audit
-
-| # | Proposed branch | Work that fits in one branch | Priority | Issues |
-| ---: | --- | --- | --- | --- |
-| 13 | `feat/regression-monitoring` | Compare saved audits and authorized staging and production inventories, then surface local regression alerts. | P2 | [#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53) |
-| 14 | `perf/pdf-rendering` | Measure Sonjoo's memory use when preparing, receiving and writing PDF exports. Optimize where justified by evidence. | P2 | [#69](https://github.com/sajaddp/sonjoo-seo-audit/issues/69) |
-| 15 | `docs/reproducible-evidence` | Publish sanitized benchmark evidence and the instructions and artifacts needed to reproduce the measurements. | P2 | [#70](https://github.com/sajaddp/sonjoo-seo-audit/issues/70) |
-
-Keep website audits accurate, local-first, lightweight, secure, and easy to
-maintain. Prefer evidence-backed recommendations, clear verification steps, and
-sensible defaults. Present advanced options as users need them and support both
-human and agent workflows. Reuse the shared Rust pipeline, SQLite, existing profiles,
-and report interfaces. For scoring, repair priorities, or coverage changes,
-use the [audit and validation methodology](METHODOLOGY.md),
-[audit-health scoring](SCORING.md), and
-[rule evidence matrix](SCORING_RULE_EVIDENCE.md).
-The [feature guide](https://sajaddehshiri.ir/sonjoo-seo-audit/features/) describes
-currently supported capabilities. Backlog priorities express relative value
-and dependencies without committing to a release date.
 
 ### Phase 3 — Independent Log File Analyser module
 
@@ -108,14 +88,13 @@ Start optional P4 work when there is a concrete user need.
 | Finish first | Enables |
 | --- | --- |
 | Log ingestion ([#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86)) | Correlate saved inventories and log events ([#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92)). |
-| Saved-audit comparisons and local alerts ([#53](https://github.com/sajaddp/sonjoo-seo-audit/issues/53)) | Add webhook and email delivery ([#78](https://github.com/sajaddp/sonjoo-seo-audit/issues/78), [#85](https://github.com/sajaddp/sonjoo-seo-audit/issues/85)). |
 
 ### Plan summary
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 27 |
-| Proposed branches | 20 |
+| Open development issues | 24 |
+| Proposed branches | 17 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification
