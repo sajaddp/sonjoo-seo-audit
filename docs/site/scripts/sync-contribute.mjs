@@ -45,6 +45,7 @@ const targets = new Map([
   ['AGENT_SKILLS.md#verify-the-package-in-a-client', `${siteBase}/ai/agent-skills/#verify-the-package-in-a-client`],
   ['CI.md', `${repository}/blob/main/docs/CI.md`],
   ['SCORING_RULE_EVIDENCE.md', `${repository}/blob/main/docs/SCORING_RULE_EVIDENCE.md`],
+  ['benchmark-results/issue-99.md', `${repository}/blob/797e88b333d255fd73c93448bc5607d3f84e9a39/docs/benchmark-results/issue-99.md`],
   ['examples/README.md', `${repository}/blob/main/docs/examples/README.md`],
   ['../assets/audit/checks.tsv', `${repository}/blob/main/assets/audit/checks.tsv`],
   ...['verify_audit.py', 'measure_cgroup.py'].map((name) => {
