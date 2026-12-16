@@ -185,6 +185,9 @@ impl Store {
     pub(crate) fn connection(&self) -> Result<Connection> {
         let mut c = Connection::open(&self.path)?;
         c.busy_timeout(std::time::Duration::from_millis(500))?;
+        // History includes SQLite UTC text and timestamps with explicit offsets.
+        // Pagination and baseline selection must use the same instant ordering.
+        c.create_collation("audit_time", |a, b| stored_time(a).cmp(&stored_time(b)))?;
         crate::resource::configure_database(&c)?;
         c.execute_batch(AUDIT_SCHEMA)?;
         c.execute_batch(archive::SCHEMA)?;
@@ -455,7 +458,7 @@ impl Store {
         let mut statement = connection.prepare(
             "SELECT audit_id,completed_at,json_extract(extras_json,'$.fixValidation.status') FROM audits
              WHERE source='validation' AND json_extract(extras_json,'$.fixValidation.baselineAuditId')=?1
-             ORDER BY completed_at DESC,id DESC LIMIT 10",
+             ORDER BY completed_at COLLATE audit_time DESC,id DESC LIMIT 10",
         )?;
         let rows = statement.query_map([id], |row| Ok(json!({"auditId":row.get::<_,String>(0)?,
             "completedAt":row.get::<_, Option<String>>(1)?.map(|date| iso(&date)), "status":row.get::<_,Option<String>>(2)?})))?;
@@ -765,7 +768,9 @@ impl Store {
     }
 
     pub(crate) fn crawl_architecture(&self, id: &str) -> Result<Option<Architecture>> {
-        let connection = self.connection()?;
+        // Keep the graph, indexed findings and archive chunks on one version.
+        let mut db = self.connection()?;
+        let connection = db.transaction()?;
         if graph::counts(&connection, id)?.is_some() {
             let archive = archive::Reader::open(&connection, id)?
                 .ok_or_else(|| anyhow!("Missing crawl archive"))?;
@@ -826,24 +831,36 @@ impl Store {
         id: &str,
         request: Request<'_>,
     ) -> Result<(Inventory, Findings)> {
-        let connection = self.connection()?;
-        let inventory = crawl_url_inventory(&connection, id, request)?;
+        let mut connection = self.connection()?;
+        let snapshot = connection.transaction()?;
+        let inventory = crawl_url_inventory(&snapshot, id, request)?;
         let findings = if inventory.row.is_none() || !request.wants(Section::Findings) {
             Findings::default()
-        } else if let Some(findings) = indexed_url_findings(&connection, id, request)? {
-            findings
         } else {
-            self.read_agent_report(id, |reader| {
-                Ok(url_detail::read(reader, request, false)?.findings)
-            })
-            .and_then(|findings| match findings.next_page(request) {
-                Some(window) => self
-                    .read_agent_report(id, |reader| url_detail::read_page(reader, request, window)),
-                None => Ok(findings),
-            })?
+            Self::url_findings(&snapshot, id, request)?
         };
         Ok((inventory, findings))
     }
+
+    fn url_findings(
+        snapshot: &rusqlite::Transaction<'_>,
+        id: &str,
+        request: Request<'_>,
+    ) -> Result<Findings> {
+        if let Some(findings) = indexed_url_findings(snapshot, id, request)? {
+            return Ok(findings);
+        }
+        let findings = Self::read_snapshot(snapshot, id, |reader| {
+            Ok(url_detail::read(reader, request, false)?.findings)
+        })?;
+        match findings.next_page(request) {
+            Some(window) => Self::read_snapshot(snapshot, id, |reader| {
+                url_detail::read_page(reader, request, window)
+            }),
+            None => Ok(findings),
+        }
+    }
+
     pub fn list(&self, domain: Option<&str>, limit: usize, offset: usize) -> Result<Vec<Value>> {
         self.list_filtered(domain, None, None, limit, offset)
     }
@@ -886,14 +903,6 @@ impl Store {
     ) -> Result<Vec<Value>> {
         let c = self.connection()?;
         let (status, include_validation) = filters;
-        // Existing rows can contain SQLite UTC text or timestamps with different
-        // offsets. Compare instants before pagination, without rewriting history.
-        let started = if since.is_some() {
-            c.create_collation("audit_time", |a, b| stored_time(a).cmp(&stored_time(b)))?;
-            "started_at COLLATE audit_time"
-        } else {
-            "started_at"
-        };
         let since = since
             .map(|value| {
                 engine::parse_timestamp(value)
@@ -905,8 +914,9 @@ impl Store {
         let mut q = c.prepare(&format!(
             "{AUDIT_HISTORY_SELECT}, {AUDIT_HISTORY_BOUNDS} FROM audits
              WHERE (?1 IS NULL OR domain=?1) AND (?2 IS NULL OR project_name=?2)
-             AND (?3 IS NULL OR {started}>=?3) AND (?4 IS NULL OR status=?4)
-             AND (?7 OR source IS NOT 'validation') ORDER BY {started} DESC,id DESC LIMIT ?5 OFFSET ?6"
+             AND (?3 IS NULL OR started_at COLLATE audit_time>=?3) AND (?4 IS NULL OR status=?4)
+             AND (?7 OR source IS NOT 'validation')
+             ORDER BY started_at COLLATE audit_time DESC,id DESC LIMIT ?5 OFFSET ?6"
         ))?;
         let rows = q.query_map(
             params![
@@ -1196,8 +1206,8 @@ impl Store {
                 let previous = snapshot.query_row(
                     "SELECT a.audit_id FROM audits a JOIN audits b ON b.audit_id=?1
                      WHERE a.domain=b.domain AND a.status='completed' AND a.source IS NOT 'validation'
-                       AND (a.started_at<b.started_at OR (a.started_at=b.started_at AND a.id<b.id))
-                     ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
+                       AND (a.started_at COLLATE audit_time,a.id)<(b.started_at,b.id)
+                     ORDER BY a.started_at COLLATE audit_time DESC,a.id DESC LIMIT 1",
                     [current], |row| row.get::<_, String>(0),
                 ).optional()?;
                 previous.as_deref().map(|id| audit_history_row_optional(&snapshot, id, true))
@@ -2444,8 +2454,9 @@ fn insert_audit_rows(
     if source == "validation" {
         return Ok(());
     }
-    if let Some((previous, before, previous_model, previous_scope_known, previous_weighted)) = c.query_row(
-        "SELECT a.id,a.overall_score,a.run_json ->> '$.scoringVersion',
+    if let Some((previous, before, previous_model, previous_scope_known, previous_weighted)) = c
+        .query_row(
+            "SELECT a.id,a.overall_score,a.run_json ->> '$.scoringVersion',
             CASE WHEN (a.run_json ->> '$.scoringVersion') >= 10 THEN COALESCE((
                 SELECT json_extract(n.result,'$.scoreReliability.state')='measured'
                     AND json_extract(n.result,'$.scoreReliability.notApplicablePages') IS 0
@@ -2453,27 +2464,55 @@ fn insert_audit_rows(
                 FROM native_audits n WHERE n.audit_id=a.audit_id
             ),0) ELSE 1 END,
             (a.extras_json ->> '$.scoringMethod') IS 'weighted'
-         FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed' AND a.source IS NOT 'validation' AND a.id!=b.id AND(a.started_at<b.started_at OR(a.started_at=b.started_at AND a.id<b.id))ORDER BY a.started_at DESC,a.id DESC LIMIT 1",
-        params![domain, row],
-        |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Option<u64>>(2)?, r.get::<_, bool>(3)?, r.get::<_, bool>(4)?)),
-    ).optional()? {
+         FROM audits a JOIN audits b ON b.id=?2 WHERE a.domain=?1 AND a.status='completed'
+           AND a.source IS NOT 'validation'
+           AND (a.started_at COLLATE audit_time,a.id)<(b.started_at,b.id)
+         ORDER BY a.started_at COLLATE audit_time DESC,a.id DESC LIMIT 1",
+            params![domain, row],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<u64>>(2)?,
+                    r.get::<_, bool>(3)?,
+                    r.get::<_, bool>(4)?,
+                ))
+            },
+        )
+        .optional()?
+    {
         let current_model = result["run"]["scoringVersion"].as_u64();
-        let same_model = current_model == previous_model
-            && weighted_scoring == previous_weighted;
+        let same_model = current_model == previous_model && weighted_scoring == previous_weighted;
         let scores_comparable = previous_scope_known && has_comparable_history_score_scope(result);
         let compare_rule_outcomes = same_model
-            || ![current_model, previous_model].into_iter().flatten().any(|version| version >= 10);
+            || ![current_model, previous_model]
+                .into_iter()
+                .flatten()
+                .any(|version| version >= 10);
         let compare_focus = same_model && current_model.unwrap_or(0) < 9;
         let mut deltas = Vec::new();
         for category in categories {
             let cid = category["categoryId"].as_str().unwrap_or("");
-            let old = c.query_row("SELECT score FROM audit_categories WHERE audit_id=?1 AND category_id=?2", params![previous,cid], |r| r.get::<_, i64>(0)).optional()?;
+            let old = c
+                .query_row(
+                    "SELECT score FROM audit_categories WHERE audit_id=?1 AND category_id=?2",
+                    params![previous, cid],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()?;
             let old = if same_model && current_model.unwrap_or(0) < 9 {
                 stored_score(old.unwrap_or(0))
             } else {
                 old.and_then(stored_score)
             };
-            let delta = if same_model && scores_comparable { category["score"].as_i64().zip(old).map(|(after, before)| after - before) } else { None };
+            let delta = if same_model && scores_comparable {
+                category["score"]
+                    .as_i64()
+                    .zip(old)
+                    .map(|(after, before)| after - before)
+            } else {
+                None
+            };
             deltas.push(json!({"categoryId":cid,"categoryName":defs.iter().find(|d|d["id"]==cid).and_then(|d|d["name"].as_str()).unwrap_or(cid),"previousScore":old,"currentScore":category["score"],"delta":delta}));
         }
         sort_category_deltas(&mut deltas, result);
@@ -2935,6 +2974,8 @@ mod tests {
             .unwrap();
         }
         let list = |since| store.list_filtered(None, None, Some(since), 2, 0).unwrap();
+        assert_eq!(store.list(None, 1, 0).unwrap()[0]["auditId"], "after");
+        assert_eq!(store.list(None, 1, 1).unwrap()[0]["auditId"], "at");
         for since in [
             "2026-03-21",
             "2026-03-21T03:30:00+03:30",
@@ -2948,6 +2989,27 @@ mod tests {
         assert_eq!(list("2026-03-21T00:00:00.000001Z").len(), 1);
         assert!(list("2026-03-21T00:00:00.002Z").is_empty());
         assert!(store.list_filtered(None, None, Some("bad"), 2, 0).is_err());
+    }
+
+    #[test]
+    fn comparisons_and_domains_use_the_previous_instant_across_offsets() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::at(directory.path().join("audits.db"))?;
+        let mut report = audit_for(vec![result_for("pass", "Title", "https://example.com/")]);
+        let older = store.save(&report, "cli")?;
+        let db = store.connection()?;
+        // Existing databases can store local offsets. This instant is 23:59 UTC.
+        db.execute(
+            "UPDATE audits SET started_at='2026-03-21T03:29:00+03:30' WHERE audit_id=?1",
+            [&older],
+        )?;
+        report["timestamp"] = json!("2026-03-21T00:00:00Z");
+        let newer = store.save(&report, "cli")?;
+        let domain = &store.domains()?[0];
+        assert_eq!(domain["latest"]["auditId"], newer);
+        assert_eq!(domain["scoreDelta"], 0);
+        assert_eq!(store.compare(&newer, None)?["previous"]["auditId"], older);
+        Ok(())
     }
 
     #[test]
@@ -3789,6 +3851,49 @@ mod tests {
             let _ = std::fs::remove_file(path);
         }
     }
+    #[test]
+    fn url_findings_survive_deletion_after_inventory_read() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::at(directory.path().join("audits.db"))?;
+        let url = "https://example.com/";
+        let request = Request {
+            url,
+            section: Section::Findings,
+            offset: 1,
+            limit: 1,
+        };
+        let mut report = audit_for(vec![
+            result_for("fail", "First", url),
+            result_for("warn", "Second", url),
+        ]);
+        report["extras"]["crawlIndex"] = json!({"rows":[{"url":url}]});
+        let mut db = store.connection()?;
+        for indexed in [true, false] {
+            if !indexed {
+                report["crawledPages"] = json!(LARGE_CRAWL_PAGES + 1);
+            }
+            let id = store.save(&report, "test")?;
+            if !indexed {
+                db.execute(
+                    "UPDATE audits SET extras_json=json_remove(extras_json, '$._rulePageRows') WHERE audit_id=?1",
+                    [&id],
+                )?;
+            }
+            let snapshot = db.transaction()?;
+            assert!(crawl_url_inventory(&snapshot, &id, request)?.row.is_some());
+            assert!(store.delete(&id)?);
+            assert_eq!(
+                indexed_url_findings(&snapshot, &id, request)?.is_some(),
+                indexed
+            );
+            let findings = Store::url_findings(&snapshot, &id, request)?;
+            assert_eq!(findings.total, 2);
+            assert_eq!(findings.items.len(), 1);
+            assert_eq!(findings.items[0]["message"], "Second");
+        }
+        Ok(())
+    }
+
     #[test]
     fn report_snapshot_survives_deletion_by_another_connection() -> Result<()> {
         let directory = tempfile::tempdir()?;
