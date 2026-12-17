@@ -101,6 +101,12 @@ Send JSON to `POST /api/audits/:id/evidence` using `format` set to `csv` or `lis
 
 ## Google Search Console
 
+To import a local [Pages.csv export](../../features/dashboard-reports/#google-search-console), send its UTF-8 text to `POST /api/audits/:id/evidence`. No Google credentials are needed. Sonjoo records the import date in UTC.
+
+```json
+{"format":"search-console","input":"Top pages,Clicks,Impressions,CTR,Position\nhttps://example.com/,5,100,5%,2.4"}
+```
+
 Use the [dashboard connection](../../features/dashboard-reports/#google-search-console) or send JSON to `POST /api/audits/:id/search-console`. For `action` set to `connect`, include the Desktop app JSON's `installed` object. Open the returned `authorizationUrl` in the local browser within five minutes. Never log the request or the authorization URL. The read-only session is shared across this dashboard's saved reports.
 
 Use `status` to check the local session, `properties` to load verified properties from Google and `disconnect` to clear access and request revocation. Use a returned property exactly as listed. A successful import returns a `batch` ID for the [evidence endpoint](#local-url-evidence).

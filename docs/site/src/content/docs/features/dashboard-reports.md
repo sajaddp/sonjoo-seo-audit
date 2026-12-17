@@ -86,7 +86,7 @@ Topics use the nearest qualifying seed in URL order. A page below the threshold 
 
 ### Import local URL evidence
 
-In a saved report, open **Crawl → URL evidence**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+In a saved report, open **Crawl → URL evidence → Import another CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
 
 ```csv
 url,visits,orders
@@ -100,8 +100,21 @@ Choose **Compare with** to view two imports side by side. Only matched inventory
 
 ### Google Search Console
 
+Open **Crawl → URL evidence** in a saved report. Choose one of two ways to add search data.
+
+#### Import Pages.csv without signing in to Sonjoo
+
+1. In Google Search Console open **Performance → Search results**, select your date range and choose **Export → Download CSV**.
+2. Unzip the download. Choose **Pages.csv** in Sonjoo and select **Import pages**. You can skip Google Cloud setup.
+
+Use the standard English export with Top pages, Clicks, Impressions, CTR and Position. The file stays on your computer. Sonjoo accepts up to 1,000 rows and 1 MiB. It converts CTR percentages to ratios for comparison with connected results. Pages.csv omits the property and reporting dates, so Sonjoo labels the import date and compares the file with the entire saved crawl. Keep the export period in mind when comparing results.
+
+#### Connect to Google Search Console
+
+Choose this option to request a period directly from Google or inspect an individual URL.
+
 1. Enable the Search Console API in a Google Cloud project. Create a [Desktop app OAuth client](https://developers.google.com/identity/protocols/oauth2/native-app) and download the JSON file. Keep it private.
-2. In a saved report open **Crawl → URL evidence → Google Search Console** and choose the JSON file. Select **Sign in with Google**. Use a browser on the computer running Sonjoo so the loopback redirect can complete.
+2. Select **Connect to Google Search Console** and choose the JSON file. Select **Sign in with Google**. Use a browser on the computer running Sonjoo so the loopback redirect can complete.
 3. Grant read-only access and return to the dashboard. Select **Load properties**, then choose a verified URL prefix or domain. Accounts without access cannot load data.
 4. Choose inclusive dates in Pacific time and select **Import Search Analytics**. Sonjoo sends Google the property and period. It matches the returned URLs locally using the same rules as file imports.
 

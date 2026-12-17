@@ -194,7 +194,7 @@ function searchConsole(endpoint, inspectionUrl, showBatch) {
   const start = el('input', { id: 'google-start', type: 'date', required: true });
   const end = el('input', { id: 'google-end', type: 'date', required: true });
   const setup = el('div', { class: 'investigation-stack' },
-    el('p', { class: 'muted' }, 'Enable the Search Console API in Google Cloud and choose your Desktop app OAuth JSON. Access is read-only and lasts for this dashboard session, up to one hour.'),
+    el('p', { class: 'muted' }, 'Connect for Search Analytics and URL Inspection. Enable the Search Console API in Google Cloud, create a Desktop app OAuth client and select its JSON file here. Sign in for read-only access for up to one hour.'),
     field('Desktop app JSON', file), authorize);
   const refresh = button('Load properties', () => run({ action: 'properties' }));
   const disconnect = button('Disconnect and revoke access', () => run({ action: 'disconnect' }));
@@ -292,21 +292,48 @@ function localEvidence(base, inspectionUrl) {
     controls(field('Current import', batch), field('Compare with', against), field('Result', outcome), field('Search evidence', search)),
     controls(button('Apply selection', null, { type: 'submit' }), download));
   const snapshot = el('small', { class: 'muted' });
-  const google = button('Google Search Console', () => {
-    if (!connection.childElementCount) connection.append(searchConsole(base + '/search-console', inspectionUrl, id => load(false, id)));
-    connection.hidden = !connection.hidden;
-    google.setAttribute('aria-expanded', String(!connection.hidden));
-  }, { 'aria-expanded': false, 'aria-controls': 'search-console' });
+  const pages = el('input', { id: 'google-pages', type: 'file', accept: '.csv', required: true });
+  const importPages = button('Import pages', null, { type: 'submit', class: 'primary', disabled: true });
+  const csv = el('form', { class: 'investigation-stack' },
+    el('p', {}, 'In Search Console, open Performance → Search results. Choose your dates, then Export → Download CSV. Unzip the download and select Pages.csv.'),
+    el('div', { class: 'pages-file' }, field('Pages.csv', pages), importPages),
+    el('small', { class: 'muted' }, 'No sign-in needed. The file stays on this computer. Up to 1,000 rows and 1 MiB.'));
+  pages.onchange = () => { importPages.disabled = !pages.files.length; };
+  csv.onsubmit = async (event) => {
+    event.preventDefault();
+    try {
+      await load({ format: 'search-console', input: await readFile(pages.files[0]) });
+    } catch (error) { message.textContent = error.message; }
+  };
+
   const connection = el('div', { id: 'search-console', hidden: true });
-  const root = el('div', { class: 'investigation-filter-form' }, google, connection, upload, filters, message, snapshot, results);
+  const method = el('fieldset', { class: 'google-method' },
+    el('legend', {}, 'How would you like to add Google Search Console data?'),
+    el('label', {}, el('input', { type: 'radio', name: 'google-method', value: 'csv', checked: true }), 'Import Pages.csv'),
+    el('label', {}, el('input', { type: 'radio', name: 'google-method', value: 'connect' }), 'Connect to Google Search Console'));
+  method.onchange = (event) => {
+    csv.hidden = event.target.value !== 'csv';
+    connection.hidden = !csv.hidden;
+    if (!connection.hidden && !connection.childElementCount) {
+      connection.append(searchConsole(base + '/search-console', inspectionUrl, id => load(null, id)));
+    }
+  };
+  const other = el('details', { class: 'other-evidence' }, el('summary', {}, 'Import another CSV or URL list'), upload);
+  const root = el('div', { class: 'investigation-filter-form' }, method, csv, connection, other, filters, message, snapshot, results);
+
+  async function readFile(selected) {
+    if (selected.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
+    } catch { throw new Error('Choose a UTF-8 text file. Unzip the download first.'); }
+  }
 
   file.onchange = async () => {
     const selected = file.files[0];
     if (!selected) return;
     input.value = '';
     try {
-      if (selected.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
-      input.value = new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
+      input.value = await readFile(selected);
       format.value = /\.csv$/i.test(selected.name) ? 'csv' : 'list';
       message.textContent = 'Review the data before importing.';
     } catch (error) { message.textContent = error.message; }
@@ -323,20 +350,23 @@ function localEvidence(base, inspectionUrl) {
       button('Next rows', () => render(data, end), { disabled: end === data.rows.length })));
   }
 
-  async function load(importing = false, savedBatch) {
+  async function load(payload, savedBatch) {
     root.inert = true;
-    message.textContent = importing ? 'Matching URLs…' : 'Loading evidence…';
+    message.textContent = payload ? 'Matching URLs…' : 'Loading evidence…';
     try {
       const params = new URLSearchParams();
+      if (payload) {
+        const saved = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload) });
+        savedBatch = saved.batch;
+        if (payload.format === 'search-console') {
+          csv.reset();
+          importPages.disabled = true;
+        } else upload.reset();
+      }
       if (savedBatch) {
         filters.reset();
         params.set('batch', savedBatch);
-      } else if (importing) {
-        const saved = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source: source.value, date: date.value, format: format.value, input: input.value }) });
-        upload.reset();
-        filters.reset();
-        params.set('batch', saved.batch);
       } else {
         for (const [key, control] of Object.entries({ batch, against, outcome, q: search })) {
           if (control.value) params.set(key, control.value);
@@ -374,7 +404,10 @@ function localEvidence(base, inspectionUrl) {
     outcome.value = '';
   };
   against.onchange = () => { outcome.value = ''; };
-  upload.onsubmit = (event) => { event.preventDefault(); load(true); };
+  upload.onsubmit = (event) => {
+    event.preventDefault();
+    load({ source: source.value, date: date.value, format: format.value, input: input.value });
+  };
   filters.onsubmit = (event) => { event.preventDefault(); load(); };
   load();
   return root;

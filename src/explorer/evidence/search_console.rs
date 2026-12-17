@@ -393,6 +393,85 @@ fn analytics_request(
     })))
 }
 
+fn page_metrics(rows: Vec<Observation>) -> Batch {
+    Batch {
+        fields: ["Clicks", "Impressions", "CTR (ratio)", "Average position"]
+            .map(String::from)
+            .into(),
+        rows,
+        note: None,
+    }
+}
+
+// The Performance export has one file per dimension. Never treat queries or
+// country names as URLs, or guess a Search Console property from a page.
+pub(super) fn pages_csv(input: &str) -> Result<Batch> {
+    const HEADER: &str = "Choose Pages.csv from the Search Console Performance export. Expected Top pages, Clicks, Impressions, CTR and Position.";
+    let mut reader = csv::ReaderBuilder::new()
+        .trim(csv::Trim::All)
+        .from_reader(input.as_bytes());
+    let headers = reader.headers().ok().context(HEADER)?;
+    let names: Vec<_> = headers.iter().map(str::to_ascii_lowercase).collect();
+    ensure!(
+        names.len() == 5
+            && matches!(names[0].as_str(), "top pages" | "page" | "pages" | "url")
+            && names[1..4] == ["clicks", "impressions", "ctr"]
+            && matches!(names[4].as_str(), "position" | "average position"),
+        HEADER
+    );
+
+    let mut rows = Vec::new();
+    for (index, record) in reader.records().enumerate() {
+        ensure!(index < LIMIT, "Use at most 1,000 pages.");
+        let row = index + 2;
+        let record = record
+            .ok()
+            .with_context(|| format!("Expected five columns in Pages.csv row {row}."))?;
+        let input = &record[0];
+        ensure!(
+            crate::context::validate_url(input).is_ok(),
+            "Invalid page URL in Pages.csv row {row}."
+        );
+        let mut values = Vec::new();
+        for (column, value) in record.iter().enumerate().skip(1) {
+            let number = match column {
+                1 | 2 => value.parse::<u64>().ok().map(|n| n.to_string()),
+                3 => {
+                    let ratio = match value.strip_suffix('%') {
+                        Some(percent) => format!("{}e-2", percent.trim()).parse::<f64>(),
+                        None => value.parse::<f64>(),
+                    };
+                    ratio
+                        .ok()
+                        .filter(|v| (0.0..=1.0).contains(v))
+                        .map(|v| v.to_string())
+                }
+                _ => value
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite() && *v >= 0.0)
+                    .map(|v| v.to_string()),
+            };
+            values.push(
+                number.with_context(|| {
+                    format!("Invalid {} in Pages.csv row {row}.", names[column])
+                })?,
+            );
+        }
+        rows.push(Observation {
+            row,
+            input: input.into(),
+            values,
+            outcome: Outcome::Unmatched,
+        });
+    }
+    ensure!(
+        !rows.is_empty(),
+        "Pages.csv contains no pages. Export a period with data."
+    );
+    Ok(page_metrics(rows))
+}
+
 fn analytics(
     store: &Store,
     audit: &str,
@@ -427,16 +506,10 @@ fn analytics(
             });
         }
     }
-    let batch = Batch {
-        fields: ["Clicks", "Impressions", "CTR (ratio)", "Average position"]
-            .map(String::from)
-            .into(),
-        rows,
-        note: None,
-    };
+    let batch = page_metrics(rows);
     let source = format!("Search Console · {property} · {start} – {end} PT · Web (final)");
     let id = batch
-        .save(store, audit, &source, end, Some(property))?
+        .save(store, audit, &source, end, super::Scope::Property(property))?
         .context("Saved crawl not found.")?;
     Ok(json!({"batch":id}))
 }
@@ -669,6 +742,49 @@ mod tests {
         assert_eq!(empty.imports.len(), 2);
         assert_eq!(store.report(&id)?, original);
         Ok(())
+    }
+
+    #[test]
+    fn pages_csv_matches_locally_and_uses_the_same_units_as_the_api() -> Result<()> {
+        let (_tmp, store, id) = fixture()?;
+        let original = store.report(&id)?;
+        let import: crate::explorer::evidence::Import = serde_json::from_value(json!({
+            "format":"search-console", "input":concat!(
+                "\u{feff}Top pages,Clicks,Impressions,CTR,Position\r\n",
+                "https://example.test/a,3,40,7.5%,4.3\r\n",
+                "\"https://example.test/a,b\",0,3,0%,12\r\n",
+                "https://example.test/a,2,4,0.5,8\r\n")
+        }))?;
+        import.save(&store, &id, import.parse()?)?;
+        let view = View::load(&store, &id, None, None, "", "")?.unwrap();
+        assert_eq!(view.rows[0][6..], ["3", "40", "0.075", "4.3"]);
+        assert_eq!(view.rows[1][0], "unmatched");
+        assert_eq!(view.rows[1][5], "https://example.test/a,b");
+        assert_eq!(view.rows[2][0], "duplicate");
+        assert_eq!(view.counts["missing"], 2);
+        assert!(view.imports[0].source.contains("Pages.csv"));
+        assert_eq!(store.report(&id)?, original);
+        Ok(())
+    }
+
+    #[test]
+    fn pages_csv_rejects_wrong_files_bad_metrics_and_excess_rows() {
+        let header = "Top pages,Clicks,Impressions,CTR,Position\n";
+        let row = "https://example.test/a,1,4,25%,1.3\n";
+        assert!(pages_csv(&header.replace("pages", "queries")).is_err());
+        assert!(pages_csv(header).is_err());
+        for bad in [
+            "user:secret@example.test,1,4,25%,1",
+            "https://example.test/a,1,4,101%,1",
+            "https://example.test/b,1,4,25%,NaN",
+            "https://example.test/b,1,4,25%",
+        ] {
+            let error = pages_csv(&format!("{header}{row}{bad}")).err().unwrap();
+            assert!(error.to_string().contains("row 3"));
+            assert!(!error.to_string().contains("secret"));
+        }
+        assert!(pages_csv(&format!("{header}{}", row.repeat(LIMIT))).is_ok());
+        assert!(pages_csv(&format!("{header}{}", row.repeat(LIMIT + 1))).is_err());
     }
 
     #[test]

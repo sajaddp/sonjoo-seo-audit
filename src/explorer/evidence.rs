@@ -14,7 +14,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Import {
+    #[serde(default)]
     source: String,
+    #[serde(default)]
     date: String,
     format: Format,
     input: String,
@@ -25,6 +27,14 @@ pub(crate) struct Import {
 enum Format {
     Csv,
     List,
+    #[serde(rename = "search-console")]
+    SearchConsole,
+}
+
+enum Scope<'a> {
+    Local,
+    PagesCsv,
+    Property(&'a str),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -82,6 +92,13 @@ impl Import {
     }
 
     pub(crate) fn parse(&self) -> Result<Batch> {
+        ensure!(
+            self.input.len() <= 1024 * 1024 && !self.input.contains('\0'),
+            "Use at most 1 MiB of text without NUL characters."
+        );
+        if matches!(self.format, Format::SearchConsole) {
+            return search_console::pages_csv(&self.input);
+        }
         let source = self.source.trim();
         ensure!(
             !source.is_empty() && source.len() <= 120 && !source.contains(char::is_control),
@@ -90,10 +107,6 @@ impl Import {
         ensure!(
             self.date.len() == 10 && self.date.parse::<jiff::civil::Date>().is_ok(),
             "Use a valid observation date (YYYY-MM-DD)."
-        );
-        ensure!(
-            self.input.len() <= 1024 * 1024 && !self.input.contains('\0'),
-            "Use at most 1 MiB of text without NUL characters."
         );
         let csv = matches!(self.format, Format::Csv);
         let entries = url_rows(&self.input, csv)?;
@@ -159,7 +172,16 @@ impl Import {
     }
 
     pub(crate) fn save(&self, store: &Store, id: &str, batch: Batch) -> Result<Option<i64>> {
-        batch.save(store, id, self.source.trim(), &self.date, None)
+        if matches!(self.format, Format::SearchConsole) {
+            return batch.save(
+                store,
+                id,
+                "Search Console · Pages.csv · Imported",
+                &crate::engine::now()[..10],
+                Scope::PagesCsv,
+            );
+        }
+        batch.save(store, id, self.source.trim(), &self.date, Scope::Local)
     }
 }
 
@@ -170,12 +192,12 @@ impl Batch {
         id: &str,
         source: &str,
         date: &str,
-        analytics_property: Option<&str>,
+        scope: Scope<'_>,
     ) -> Result<Option<i64>> {
         let Some(inventory) = store.inventory_source(id, false)? else {
             return Ok(None);
         };
-        self.join(&inventory, analytics_property)?;
+        self.join(&inventory, scope)?;
         drop(inventory);
         self.insert(store, id, source, date).map(Some)
     }
@@ -223,7 +245,7 @@ impl Batch {
         Ok(())
     }
 
-    fn join(&mut self, inventory: &Source<'_>, analytics_property: Option<&str>) -> Result<()> {
+    fn join(&mut self, inventory: &Source<'_>, scope: Scope<'_>) -> Result<()> {
         let filters: Option<UrlFilterOptions> =
             serde_json::from_value(inventory.run["crawlFilters"].clone())?;
         let normalized = |url: &str| {
@@ -250,7 +272,7 @@ impl Batch {
             exact.entry(url.clone()).or_default();
             valid.push((row, url));
         }
-        if valid.is_empty() && analytics_property.is_none() {
+        if valid.is_empty() && matches!(scope, Scope::Local) {
             return Ok(());
         }
         let mut eligible = 0;
@@ -260,8 +282,10 @@ impl Batch {
             let Ok(url) = input_url(raw) else {
                 return Ok(());
             };
-            if let Some(property) = analytics_property {
-                if !search_console::contains(property, &url) {
+            if !matches!(scope, Scope::Local) {
+                if let Scope::Property(property) = scope
+                    && !search_console::contains(property, &url)
+                {
                     return Ok(());
                 }
                 eligible += 1;
@@ -304,9 +328,9 @@ impl Batch {
                 Candidate::Missing => Outcome::Duplicate,
             };
         }
-        if analytics_property.is_some() {
+        if !matches!(scope, Scope::Local) {
             ensure!(
-                eligible > 0,
+                eligible > 0 || matches!(scope, Scope::PagesCsv),
                 "The selected property covers no URLs in this saved crawl."
             );
             let matched: HashSet<_> = self
@@ -320,10 +344,13 @@ impl Batch {
             let missing = eligible - matched.len();
             sample.retain(|p| !matched.contains(p.url.as_str()));
             sample.truncate(search_console::LIMIT);
+            let origin = if matches!(scope, Scope::PagesCsv) {
+                "Pages.csv has no reporting dates or property. Matching covers this entire crawl."
+            } else {
+                "Coverage may be incomplete. Google returns up to 1,000 top pages."
+            };
             self.note = Some(format!(
-                "Google returned {} top pages (limit {}). Coverage may be incomplete. {} inventory URLs have no confirmed match, showing {} as missing. Missing does not mean zero. Unmatched Google URLs are discovery leads only.",
-                self.rows.len(),
-                search_console::LIMIT,
+                "{origin} {} inventory URLs have no confirmed match, showing {} as missing. Missing does not mean zero. Unmatched Google URLs are discovery leads only.",
                 missing,
                 sample.len()
             ));

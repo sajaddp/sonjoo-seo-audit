@@ -126,8 +126,27 @@ try {
   const inventory = await openCrawl();
   await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 4 0', exact: true }).waitFor();
   const evidence = main.locator('#crawl-evidence');
-  await evidence.locator('summary').click();
+  await evidence.locator(':scope > summary').click();
   await evidence.getByText('No evidence imported yet.').waitFor();
+  const connection = base + '/api' + full.path + '/search-console';
+  const googleRequests = [];
+  page.on('request', request => {
+    if (request.url() === connection || new URL(request.url()).hostname.endsWith('googleapis.com')) googleRequests.push(request.url());
+  });
+  assert(await evidence.getByRole('radio', { name: 'Import Pages.csv' }).isChecked());
+  const pages = evidence.getByLabel('Pages.csv', { exact: true });
+  const submitPages = evidence.getByRole('button', { name: 'Import pages' });
+  await pages.setInputFiles({ name: 'Queries.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Top queries,Clicks,Impressions,CTR,Position\nquery,2,8,25%,4') });
+  await submitPages.click();
+  await evidence.getByText(/Choose Pages.csv from/).waitFor();
+  await pages.setInputFiles({ name: 'Pages.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Top pages,Clicks,Impressions,CTR,Position\n' + jsUrl + ',2,8,25%,4') });
+  await submitPages.click();
+  await evidence.getByRole('cell', { name: '0.25', exact: true }).waitFor();
+  assert.equal(await evidence.getByRole('row').filter({ hasText: jsUrl }).count(), 1);
+  assert.deepEqual(googleRequests, []);
+  await evidence.getByText('Import another CSV or URL list').click();
   await evidence.getByLabel('Evidence source').fill('Analytics');
   await evidence.getByLabel('Observation date').fill('2026-01-02');
   await evidence.getByLabel('Load local file').setInputFiles({
@@ -155,8 +174,8 @@ try {
   assert.match(await joined.text(), /Editorial list,2026-01-03,.*Analytics,2026-01-02,.*matched,.*42/);
 
   // Start a real local PKCE flow, then simulate Google denying the grant.
-  const connection = base + '/api' + full.path + '/search-console';
-  await evidence.getByRole('button', { name: 'Google Search Console' }).click();
+  await evidence.getByRole('radio', { name: 'Connect to Google Search Console' }).check();
+  assert(await pages.isHidden());
   await evidence.getByLabel('Desktop app JSON').setInputFiles({
     name: 'client.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
       installed: { client_id: 'test.apps.googleusercontent.com', client_secret: 'fixture-secret' },
@@ -201,7 +220,7 @@ try {
     { action:'inspect', property:site, url:jsUrl },
   ]);
   await page.unroute(connection);
-  await evidence.locator('summary').click();
+  await evidence.locator(':scope > summary').click();
   await main.getByRole('button', { name: 'Filter URLs', exact: true }).click();
   await main.locator('#crawl-source').selectOption('javascript');
   await main.getByRole('button', { name: 'Apply filters' }).click();
