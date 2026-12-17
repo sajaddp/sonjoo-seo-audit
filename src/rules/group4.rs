@@ -4361,34 +4361,112 @@ fn font_size(c: &Context, out: &mut Vec<Value>) {
         .count();
     out.push(if issues.is_empty(){pass(id,"No mobile font size issues detected",json!({"note":"Static analysis - verify on actual mobile device"}))}else{emit(id,if critical>0{"fail"}else{"warn"},if critical>0{format!("Found {critical} critical font size issue(s) below 12px")}else{format!("Found {} mobile font size issue(s)",issues.len())},json!({"issues":issues.iter().take(10).collect::<Vec<_>>(),"totalIssues":issues.len(),"smallFontCount":small,"tightLineHeightCount":tight,"recommendation":if critical>0{"Use minimum 16px for body text, 12px absolute minimum"}else{"Use 16px or larger for body text; prefer relative units (rem, em)"}}))});
 }
-fn horizontal_scroll(c: &Context, out: &mut Vec<Value>) {
-    let id = "mobile-horizontal-scroll";
-    let mut issues = Vec::new();
-    for e in c.select("[style*=width]") {
-        let s = attr(e, "style");
-        if let Some(m) = re(r"(?i)(?:^|;)\s*width\s*:\s*(\d+)(px|vw)?").captures(&s) {
-            let n = m[1].parse::<u64>().unwrap_or(0);
-            let unit = m
-                .get(2)
-                .map(|m| m.as_str().to_lowercase())
-                .unwrap_or("px".into());
-            if unit == "px" && n > 400 {
-                let name = e.value().name();
-                let ident = if let Some(id) = e.value().attr("id") {
-                    format!("{name}#{id}")
-                } else if let Some(cl) = e.value().attr("class").and_then(|s| s.split(' ').next()) {
-                    format!("{name}.{cl}")
-                } else {
-                    name.to_owned()
-                };
-                issues.push(json!({"element":ident,"issue":"Fixed width exceeds mobile viewport","cause":format!("width: {n}px")}))
+
+fn width_property<'a>(style: &'a str, property: &str) -> Option<&'a str> {
+    style.rsplit(';').find_map(|declaration| {
+        let (key, value) = declaration.split_once(':')?;
+        key.trim()
+            .eq_ignore_ascii_case(property)
+            .then(|| value.split('!').next().unwrap_or_default().trim())
+    })
+}
+
+// Only unconditional, matching rules can qualify an image's HTML dimensions.
+// Source selection (srcset/sizes) says nothing about the CSS box.
+fn image_width_rules(c: &Context) -> Vec<(Selector, String)> {
+    let mut rules = Vec::new();
+    if !c.has("img") {
+        return rules;
+    }
+    for sheet in c.select("style:not([media]),style[media=all i],style[media=screen i]") {
+        let css = sheet.text().collect::<String>();
+        let css = re(r"(?s)/\*.*?\*/").replace_all(&css, "");
+        let mut depth = 0usize;
+        let mut selector = "";
+        for part in css.split_inclusive(['{', '}']) {
+            if let Some(header) = part.strip_suffix('{') {
+                if depth == 0 {
+                    selector = header.trim();
+                }
+                depth += 1;
+            } else if let Some(body) = part.strip_suffix('}') {
+                depth = depth.saturating_sub(1);
+                // Limit static matching to simple selectors with at most one ancestor.
+                if depth == 0
+                    && !selector.contains(['@', '(', ':', '~', '+', '>'])
+                    && selector
+                        .split(',')
+                        .all(|s| s.split_whitespace().count() <= 2)
+                    && (width_property(body, "width").is_some()
+                        || width_property(body, "max-width").is_some())
+                    && let Ok(target) = Selector::parse(selector)
+                {
+                    rules.push((target, body.to_owned()));
+                }
             }
         }
     }
-    for e in c.select("[width]") {
-        let w = attr(e, "width");
-        if !w.contains('%') && parse_int(&w).is_some_and(|n| n > 400) {
-            let name = e.value().name();
+    rules
+}
+
+fn fluid_width(value: &str) -> bool {
+    value
+        .strip_suffix('%')
+        .is_some_and(|n| n.parse::<f64>().is_ok_and(|n| (0.0..=100.0).contains(&n)))
+}
+
+fn horizontal_scroll(c: &Context, out: &mut Vec<Value>) {
+    let id = "mobile-horizontal-scroll";
+    let mut issues = Vec::new();
+    let mut critical = 0;
+    let image_rules = image_width_rules(c);
+    // A single DOM traversal gives each element at most one vote, even if its
+    // style, width attribute and element-specific checks all indicate risk.
+    for e in c.select("[style], [width], img, pre") {
+        let name = e.value().name();
+        let style = e.value().attr("style").unwrap_or_default();
+        let mut width = width_property(style, "width");
+        if name == "img" {
+            let mut max_width = width_property(style, "max-width");
+            for (selector, body) in image_rules.iter().rev() {
+                if width.is_some() && max_width.is_some() {
+                    break;
+                }
+                if selector.matches(&e) {
+                    width = width.or_else(|| width_property(body, "width"));
+                    max_width = max_width.or_else(|| width_property(body, "max-width"));
+                }
+            }
+            if max_width.is_some_and(fluid_width) {
+                continue;
+            }
+        }
+        let width = width.unwrap_or_default().to_ascii_lowercase();
+        let pixels = width.strip_suffix("px").unwrap_or(&width).parse::<f64>();
+        let w = e.value().attr("width").unwrap_or_default();
+        let issue = if let Ok(n) = pixels
+            && n > 400.0
+        {
+            let ident = if let Some(id) = e.value().attr("id") {
+                format!("{name}#{id}")
+            } else if let Some(cl) = e
+                .value()
+                .attr("class")
+                .and_then(|s| s.split_whitespace().next())
+            {
+                format!("{name}.{cl}")
+            } else {
+                name.to_owned()
+            };
+            json!({"element":ident,"issue":"Fixed width exceeds mobile viewport","cause":format!("width: {n}px")})
+        } else if width == "100vw" {
+            json!({"element":name,"issue":"100vw may cause horizontal scroll due to scrollbar","cause":"width: 100vw (use 100% instead)"})
+        } else if pixels.is_err()
+            && !fluid_width(&width)
+            && !w.is_empty()
+            && !w.contains('%')
+            && parse_int(w).is_some_and(|n| n > 400)
+        {
             let ident = if has(e, "alt") {
                 format!("{name}: {}", attr(e, "alt"))
             } else if has(e, "src") {
@@ -4399,100 +4477,23 @@ fn horizontal_scroll(c: &Context, out: &mut Vec<Value>) {
             } else {
                 name.to_owned()
             };
-            issues.push(json!({"element":ident,"issue":"Width attribute exceeds mobile viewport","cause":format!("width=\"{w}\"")}))
-        }
-    }
-    for e in c.select("img") {
-        let s = attr(e, "style");
-        let w = attr(e, "width");
-        if !s.contains("max-width")
-            && !s.contains("width: 100%")
-            && !s.contains("width:100%")
-            && !w.contains('%')
-            && parse_int(&w).is_some_and(|n| n > 400)
+            json!({"element":ident,"issue":"Width attribute exceeds mobile viewport","cause":format!("width=\"{w}\"")})
+        } else if name == "pre"
+            && !style.contains("overflow")
+            && !style.contains("word-wrap")
+            && !style.contains("white-space: pre-wrap")
+            && !parent(e).is_some_and(|p| attr(p, "style").contains("overflow"))
+            && len(&e.text().collect::<String>()) > 100
         {
-            let src = e
-                .value()
-                .attr("src")
-                .filter(|s| !s.is_empty())
-                .unwrap_or("unknown");
-            let filename = src
-                .rsplit('/')
-                .next()
-                .unwrap_or("image")
-                .split('?')
-                .next()
-                .unwrap_or("image");
-            issues.push(json!({"element":format!("img: {filename}"),"issue":"Large image without max-width: 100%","cause":format!("width=\"{w}\" without responsive constraint")}))
+            json!({"element":"pre","issue":"Pre-formatted block may cause horizontal scroll","cause":"No overflow-x: auto or white-space: pre-wrap"})
+        } else {
+            continue;
+        };
+        if matches!(name, "img" | "iframe") {
+            critical += 1;
         }
+        issues.push(issue);
     }
-    for e in c.select("table") {
-        let s = attr(e, "style");
-        let p = parent(e);
-        let ps = p.map(|p| attr(p, "style")).unwrap_or_default();
-        let overflow = s.contains("overflow")
-            || ps.contains("overflow")
-            || p.is_some_and(|p| {
-                attr(p, "class")
-                    .split_whitespace()
-                    .any(|v| v == "table-responsive")
-            });
-        if let Some(m) = re(r"(?i)width\s*:\s*(\d+)px").captures(&s)
-            && m[1].parse::<u64>().is_ok_and(|n| n > 400)
-            && !overflow
-        {
-            issues.push(json!({"element":"table","issue":"Wide table without overflow handling","cause":format!("width: {}px, no overflow-x: auto on container",&m[1])}))
-        }
-    }
-    for e in c.select("pre,code") {
-        let s = attr(e, "style");
-        let ps = parent(e).map(|p| attr(p, "style")).unwrap_or_default();
-        let overflow = s.contains("overflow")
-            || s.contains("word-wrap")
-            || s.contains("white-space: pre-wrap")
-            || ps.contains("overflow");
-        if e.value().name() == "pre" && !overflow && len(&e.text().collect::<String>()) > 100 {
-            issues.push(json!({"element":"pre","issue":"Pre-formatted block may cause horizontal scroll","cause":"No overflow-x: auto or white-space: pre-wrap"}))
-        }
-    }
-    for e in c.select("iframe") {
-        let w = attr(e, "width");
-        let s = attr(e, "style");
-        let m = re(r"(?i)width\s*:\s*(\d+)px").captures(&s);
-        if !w.is_empty() && !w.contains('%') {
-            if parse_int(&w).is_some_and(|n| n > 400) {
-                let host = url::Url::parse("http://example.com")
-                    .unwrap()
-                    .join(
-                        e.value()
-                            .attr("src")
-                            .filter(|s| !s.is_empty())
-                            .unwrap_or("unknown"),
-                    )
-                    .ok()
-                    .and_then(|u| u.host_str().map(str::to_owned))
-                    .unwrap_or_default();
-                issues.push(json!({"element":format!("iframe: {host}"),"issue":"Iframe with fixed width exceeds mobile viewport","cause":format!("width=\"{w}\"")}))
-            }
-        } else if let Some(m) = m
-            && m[1].parse::<u64>().is_ok_and(|n| n > 400)
-        {
-            issues.push(json!({"element":"iframe","issue":"Iframe with fixed width exceeds mobile viewport","cause":m[0].to_owned()}))
-        }
-    }
-    for e in c.select("[style*=\"100vw\"]") {
-        let s = attr(e, "style");
-        if s.contains("width: 100vw") || s.contains("width:100vw") {
-            issues.push(json!({"element":e.value().name(),"issue":"100vw may cause horizontal scroll due to scrollbar","cause":"width: 100vw (use 100% instead)"}))
-        }
-    }
-    let critical = issues
-        .iter()
-        .filter(|v| {
-            v["element"].as_str().unwrap().starts_with("img")
-                || v["element"].as_str().unwrap().starts_with("iframe")
-        })
-        .count();
     let failed = critical >= 3 || issues.len() >= 5;
     let mut result = if issues.is_empty() {
         pass(
@@ -4526,7 +4527,12 @@ fn horizontal_scroll(c: &Context, out: &mut Vec<Value>) {
         )
     {
         let overflow = document > viewport;
-        if viewport > 0 && (!overflow || !clipped) {
+        let blocked = c
+            .render_diagnostics
+            .as_ref()
+            .and_then(|d| d["mobileBlockedRequestCount"].as_u64())
+            .is_some_and(|count| count > 0);
+        if viewport > 0 && document >= viewport && !blocked && (!overflow || !clipped) {
             let mut details = std::mem::take(&mut result["details"]);
             details["staticStatus"] = std::mem::take(&mut result["status"]);
             details["renderedOverflow"] = json!(overflow);

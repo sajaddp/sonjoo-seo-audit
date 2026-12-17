@@ -561,10 +561,79 @@ fn static_layout_hints_do_not_substitute_for_measured_accessibility() {
 }
 
 #[test]
+fn mobile_scroll_responsive_images_do_not_imply_overflow() {
+    let rule = "mobile-horizontal-scroll";
+    let head = r#"<meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>img { max-width: 100%; height: auto; }</style>"#;
+    let image = r#"<img src="hero.webp" width="1920" height="1080"
+        srcset="hero-640.webp 640w, hero.webp 1920w" sizes="100vw" alt="Hero">"#;
+    for (head, body) in [
+        (head, image.to_owned()),
+        (head, image.repeat(2)),
+        (
+            "",
+            "<img width='800' style='width:100%'><img width='900' style='max-width: 100%'>".into(),
+        ),
+    ] {
+        let (report, _) = audit(vec![page(ENTRY, head, &body)], &[rule], false);
+        let row = finding(&report, rule, ENTRY);
+        assert_eq!(row["status"], "pass", "{row}");
+        assert!(row["details"]["issues"].is_null());
+        assert!(row["details"]["renderedOverflow"].is_null());
+        assert!(row["score"].is_null());
+    }
+}
+
+#[test]
+fn mobile_scroll_counts_distinct_elements_and_keeps_fixed_width_evidence() {
+    let rule = "mobile-horizontal-scroll";
+    let run = |body: &str| audit(vec![page(ENTRY, "", body)], &[rule], false).0;
+    for (body, cause) in [
+        (r#"<img src="hero.webp" width="1920">"#, r#"width="1920""#),
+        (
+            r#"<img width="800" srcset="hero.webp 800w">"#,
+            r#"width="800""#,
+        ),
+        (r#"<img width="800" sizes="100vw">"#, r#"width="800""#),
+        (
+            r#"<style>.fluid { max-width:100% }</style><img width="800" srcset="hero.webp 800w" sizes="100vw">"#,
+            r#"width="800""#,
+        ),
+        (
+            r#"<style>img.hero { width: 820px }</style><img class="hero" srcset="hero.webp 800w">"#,
+            "width: 820px",
+        ),
+        (
+            r#"<img width="1920" srcset="hero.webp 1920w" sizes="100vw" style="width:920px">"#,
+            "width: 920px",
+        ),
+        (
+            r#"<iframe width="900" style="width:800px"></iframe>"#,
+            "width: 800px",
+        ),
+    ] {
+        let report = run(body);
+        let row = finding(&report, rule, ENTRY);
+        assert_eq!(row["status"], "warn", "{row}");
+        assert_eq!(row["details"]["totalIssues"], 1, "{row}");
+        assert_eq!(row["details"]["issues"][0]["cause"], cause);
+        assert!(row["score"].is_null());
+    }
+    for (count, status) in [(2, "warn"), (3, "fail")] {
+        let report = run(&"<iframe width='900'></iframe>".repeat(count));
+        let row = finding(&report, rule, ENTRY);
+        assert_eq!(row["status"], status);
+        assert_eq!(row["details"]["totalIssues"], count);
+        assert!(row["score"].is_null());
+    }
+}
+
+#[test]
 fn a_verified_mobile_viewport_changes_the_score_only_for_the_rendered_origin() {
     let rule = "mobile-horizontal-scroll";
-    let run = |document_width, origin, clipped| {
-        let mut context = capture(page(ENTRY, "", "<p>Reserve tickets</p>"), 200);
+    let run = |body: &str, document_width, origin, clipped, blocked| {
+        let mut context = capture(page(ENTRY, "", body), 200);
+        context.render_diagnostics.as_mut().unwrap()["mobileBlockedRequestCount"] = json!(blocked);
         context.mobile_html = context.rendered_html.clone();
         context.probes = Some(json!({"mobileLayout": {
             "viewportWidth":390, "documentWidth":document_width,
@@ -572,14 +641,33 @@ fn a_verified_mobile_viewport_changes_the_score_only_for_the_rendered_origin() {
         }}));
         audit_on_device(vec![context], &[rule], true, true).0
     };
-    let fits = run(390, ENTRY, false);
-    let overflow = run(720, ENTRY, false);
-    let different_origin = run(720, "https://gallery.example/", false);
-    let clipped = run(720, ENTRY, true);
-    near(score(&fits), 100.);
-    assert!(score(&overflow) < score(&fits));
-    assert!(finding(&different_origin, rule, ENTRY)["score"].is_null());
-    assert!(finding(&clipped, rule, ENTRY)["score"].is_null());
+    let wide = "<img width='900' src='hero.webp'>";
+    let fits = run(wide, 390, ENTRY, false, 0);
+    let overflow = run(wide, 720, ENTRY, false, 0);
+    for (report, status, measured) in [(&fits, "pass", false), (&overflow, "fail", true)] {
+        let row = finding(report, rule, ENTRY);
+        assert_eq!(row["status"], status);
+        assert_eq!(row["details"]["staticStatus"], "warn");
+        assert_eq!(row["details"]["totalIssues"], 1);
+        assert_eq!(row["details"]["renderedOverflow"], measured);
+        near(score(report), if measured { 0. } else { 100. });
+    }
+    let unexpected = run("<p>Reserve tickets</p>", 720, ENTRY, false, 0);
+    let row = finding(&unexpected, rule, ENTRY);
+    assert_eq!(row["details"]["staticStatus"], "pass");
+    assert_eq!(row["status"], "fail");
+    near(score(&unexpected), 0.);
+    for report in [
+        run(wide, 720, "https://gallery.example/", false, 0),
+        run(wide, 720, ENTRY, true, 0),
+        run(wide, 0, ENTRY, false, 0),
+        run(wide, 390, ENTRY, false, 1),
+    ] {
+        let row = finding(&report, rule, ENTRY);
+        assert_eq!(row["status"], "warn");
+        assert!(row["details"]["renderedOverflow"].is_null());
+        assert!(row["score"].is_null());
+    }
 }
 
 #[test]
