@@ -140,21 +140,29 @@ try {
     buffer: Buffer.from('Top queries,Clicks,Impressions,CTR,Position\nquery,2,8,25%,4') });
   await submitPages.click();
   await evidence.getByText(/Choose Pages.csv from/).waitFor();
+  assert(await pages.evaluate(input => input === document.activeElement));
+  assert.equal(await pages.getAttribute('aria-invalid'), 'true');
   await pages.setInputFiles({ name: 'Pages.csv', mimeType: 'text/csv',
     buffer: Buffer.from('Top pages,Clicks,Impressions,CTR,Position\n' + jsUrl + ',2,8,25%,4') });
+  assert(await evidence.getByRole('alert').isHidden());
+  await page.route('**/evidence?batch=*', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await submitPages.click();
+  await evidence.getByText(/was saved, but the results/).waitFor();
+  await evidence.getByRole('button', { name: 'Reload results' }).click();
   await evidence.getByRole('cell', { name: '0.25', exact: true }).waitFor();
+  assert.equal(await evidence.locator('#evidence-batch option').count(), 1);
+  assert.match(await page.evaluate(() => document.activeElement.textContent), /^Import #\d+ saved/);
   assert.equal(await evidence.getByRole('row').filter({ hasText: jsUrl }).count(), 1);
   assert.deepEqual(googleRequests, []);
   await evidence.getByText('Import another CSV or URL list').click();
   await evidence.getByLabel('Evidence source').fill('Analytics');
   await evidence.getByLabel('Observation date').fill('2026-01-02');
   await evidence.getByLabel('Load local file').setInputFiles({
-    name: 'traffic.csv', mimeType: 'text/csv', buffer: Buffer.from('url,visits\n' + jsUrl + '?utm_source=test,42\nbad,17'),
+    name: 'traffic.csv', mimeType: 'text/csv', buffer: Buffer.from('url,visits\n' + jsUrl + '?utm_source=test,421789\nbad,17'),
   });
   await evidence.getByText('Review the data before importing.').waitFor();
   await evidence.getByRole('button', { name: 'Import evidence' }).click();
-  await evidence.getByRole('cell', { name: '42', exact: true }).waitFor();
+  await evidence.getByRole('cell', { name: '421789', exact: true }).waitFor();
   await evidence.getByRole('cell', { name: 'invalid', exact: true }).waitFor();
   await evidence.getByLabel('Evidence source').fill('Editorial list');
   await evidence.getByLabel('Observation date').fill('2026-01-03');
@@ -164,18 +172,22 @@ try {
   await evidence.getByText('matched (2)', { exact: true }).last().waitFor();
   const baselineId = await evidence.getByLabel('Compare with').locator('option', { hasText: 'Analytics' }).getAttribute('value');
   await evidence.getByLabel('Compare with').selectOption(baselineId);
-  await evidence.getByLabel('Search evidence').fill('42');
+  await evidence.getByLabel('Search evidence').fill('421789');
   await evidence.getByRole('button', { name: 'Apply selection' }).click();
   await evidence.getByRole('columnheader', { name: 'Previous Value: visits' }).waitFor();
   await evidence.getByRole('link', { name: jsUrl, exact: true }).waitFor();
   assert.equal(await evidence.locator('tbody tr').count(), 1);
   const joined = await page.request.get(new URL(await evidence.getByRole('link', { name: 'Evidence CSV' }).getAttribute('href'), base).href);
   assert(joined.ok());
-  assert.match(await joined.text(), /Editorial list,2026-01-03,.*Analytics,2026-01-02,.*matched,.*42/);
+  assert.match(await joined.text(), /Editorial list,2026-01-03,.*Analytics,2026-01-02,.*matched,.*421789/);
 
   // Start a real local PKCE flow, then simulate Google denying the grant.
+  await pages.setInputFiles({ name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from('wrong') });
+  await submitPages.click();
+  await evidence.getByRole('alert').waitFor();
   await evidence.getByRole('radio', { name: 'Connect to Google Search Console' }).check();
   assert(await pages.isHidden());
+  assert(await evidence.getByRole('alert').isHidden());
   await evidence.getByLabel('Desktop app JSON').setInputFiles({
     name: 'client.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
       installed: { client_id: 'test.apps.googleusercontent.com', client_secret: 'fixture-secret' },

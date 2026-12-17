@@ -194,7 +194,9 @@ function searchConsole(endpoint, inspectionUrl, showBatch) {
   const start = el('input', { id: 'google-start', type: 'date', required: true });
   const end = el('input', { id: 'google-end', type: 'date', required: true });
   const setup = el('div', { class: 'investigation-stack' },
-    el('p', { class: 'muted' }, 'Connect for Search Analytics and URL Inspection. Enable the Search Console API in Google Cloud, create a Desktop app OAuth client and select its JSON file here. Sign in for read-only access for up to one hour.'),
+    el('p', {}, 'Choose the JSON file for your Google Cloud Desktop app, then sign in for read-only access for up to one hour. ',
+      el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/#google-search-console',
+        target: '_blank', rel: 'noopener noreferrer' }, 'How to set up Google access')),
     field('Desktop app JSON', file), authorize);
   const refresh = button('Load properties', () => run({ action: 'properties' }));
   const disconnect = button('Disconnect and revoke access', () => run({ action: 'disconnect' }));
@@ -292,30 +294,54 @@ function localEvidence(base, inspectionUrl) {
     controls(field('Current import', batch), field('Compare with', against), field('Result', outcome), field('Search evidence', search)),
     controls(button('Apply selection', null, { type: 'submit' }), download));
   const snapshot = el('small', { class: 'muted' });
-  const pages = el('input', { id: 'google-pages', type: 'file', accept: '.csv', required: true });
+  const csvError = el('p', { id: 'pages-error', role: 'alert' });
+  const pages = el('input', { id: 'google-pages', type: 'file', accept: '.csv', required: true,
+    'aria-describedby': 'pages-help pages-error' });
   const importPages = button('Import pages', null, { type: 'submit', class: 'primary', disabled: true });
   const csv = el('form', { class: 'investigation-stack' },
-    el('p', {}, 'In Search Console, open Performance → Search results. Choose your dates, then Export → Download CSV. Unzip the download and select Pages.csv.'),
+    el('p', {}, 'In Search Console, open Performance → Search results. Choose your dates, then Export → Download CSV. Unzip the download and choose Pages.csv.'),
     el('div', { class: 'pages-file' }, field('Pages.csv', pages), importPages),
-    el('small', { class: 'muted' }, 'No sign-in needed. The file stays on this computer. Up to 1,000 rows and 1 MiB.'));
-  pages.onchange = () => { importPages.disabled = !pages.files.length; };
+    csvError, el('small', { id: 'pages-help', class: 'muted' }, 'Use the English export, up to 1,000 rows and 1 MiB. The file stays on this computer.'));
+  pages.onchange = () => {
+    csvError.textContent = '';
+    pages.removeAttribute('aria-invalid');
+    importPages.disabled = !pages.files.length;
+  };
   csv.onsubmit = async (event) => {
     event.preventDefault();
+    const file = pages.files[0];
+    if (!file) return;
+    csvError.textContent = '';
+    pages.removeAttribute('aria-invalid');
+    importPages.disabled = pages.disabled = method.disabled = true;
+    importPages.textContent = 'Importing…';
     try {
-      await load({ format: 'search-console', input: await readFile(pages.files[0]) });
-    } catch (error) { message.textContent = error.message; }
+      const saved = await save({ format: 'search-console', input: await readFile(file) });
+      csv.reset();
+      await load(saved);
+    } catch (error) {
+      pages.setAttribute('aria-invalid', 'true');
+      csvError.textContent = error.message;
+    } finally {
+      method.disabled = pages.disabled = false;
+      importPages.textContent = 'Import pages';
+      importPages.disabled = !pages.files.length;
+      if (csvError.textContent) pages.focus();
+    }
   };
 
   const connection = el('div', { id: 'search-console', hidden: true });
   const method = el('fieldset', { class: 'google-method' },
     el('legend', {}, 'How would you like to add Google Search Console data?'),
-    el('label', {}, el('input', { type: 'radio', name: 'google-method', value: 'csv', checked: true }), 'Import Pages.csv'),
-    el('label', {}, el('input', { type: 'radio', name: 'google-method', value: 'connect' }), 'Connect to Google Search Console'));
+    el('label', {}, el('input', { type: 'radio', name: 'google-method', value: 'csv', checked: true }),
+      'Import Pages.csv', el('small', {}, 'Use a saved export without signing in.')),
+    el('label', {}, el('input', { type: 'radio', name: 'google-method', value: 'connect' }),
+      'Connect to Google Search Console', el('small', {}, 'Choose dates and inspect URLs. Requires Google Cloud setup.')));
   method.onchange = (event) => {
     csv.hidden = event.target.value !== 'csv';
     connection.hidden = !csv.hidden;
     if (!connection.hidden && !connection.childElementCount) {
-      connection.append(searchConsole(base + '/search-console', inspectionUrl, id => load(null, id)));
+      connection.append(searchConsole(base + '/search-console', inspectionUrl, load));
     }
   };
   const other = el('details', { class: 'other-evidence' }, el('summary', {}, 'Import another CSV or URL list'), upload);
@@ -340,30 +366,35 @@ function localEvidence(base, inspectionUrl) {
   };
   function render(data, start = 0) {
     const end = Math.min(start + pageSize, data.rows.length);
+    // Lead with the address and measurements, even when the page wasn't crawled.
+    const columns = [...data.columns];
+    columns[1] = 'Page URL';
+    const order = ([result, url, http, indexability, row, inputUrl, ...metrics]) =>
+      [result, url, ...metrics, http, indexability, row, inputUrl];
     const rows = data.rows.slice(start, end).map(([label, url, ...values]) =>
-      [label, url ? inventoryUrl(url) : null, ...values.map(display)]);
-    results.replaceChildren(rows.length ? table(data.columns, rows, { label: 'Local URL observations' }) :
-      el('p', {}, 'No matching evidence.'));
+      order([label, url ? inventoryUrl(url) : display(values[3]), ...values.map(display)]));
+    const grid = table(order(columns), rows, { label: 'Local URL observations' });
+    results.replaceChildren(rows.length ? grid : el('p', {}, 'No matching evidence.'));
+    if (grid.scrollWidth > grid.clientWidth) {
+      results.prepend(el('small', { class: 'muted' }, 'Scroll sideways to see all columns.'));
+    }
     if (data.rows.length > pageSize) results.append(controls(
       button('Previous rows', () => render(data, start - pageSize), { disabled: !start }),
       el('span', {}, [start + 1, end].join('–') + ' of ' + data.rows.length),
       button('Next rows', () => render(data, end), { disabled: end === data.rows.length })));
   }
 
-  async function load(payload, savedBatch) {
-    root.inert = true;
-    message.textContent = payload ? 'Matching URLs…' : 'Loading evidence…';
+  async function save(payload) {
+    const saved = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload) });
+    return saved.batch;
+  }
+
+  async function load(savedBatch) {
+    filters.inert = true;
+    message.textContent = 'Loading evidence…';
     try {
       const params = new URLSearchParams();
-      if (payload) {
-        const saved = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload) });
-        savedBatch = saved.batch;
-        if (payload.format === 'search-console') {
-          csv.reset();
-          importPages.disabled = true;
-        } else upload.reset();
-      }
       if (savedBatch) {
         filters.reset();
         params.set('batch', savedBatch);
@@ -375,7 +406,7 @@ function localEvidence(base, inspectionUrl) {
       const data = await api(endpoint + '?' + params);
       filters.hidden = !data.batch;
       if (!data.batch) { message.textContent = 'No evidence imported yet.'; return; }
-      const choices = data.imports.map((item) => [item.id, item.source + ' · ' + item.date + ' (#' + item.id + ')']);
+      const choices = data.imports.map((item) => [item.id, '#' + item.id + ' · ' + item.date + ' · ' + item.source]);
       batch.replaceChildren(...options(choices));
       batch.value = data.batch;
       against.replaceChildren(...options([['', 'No comparison'], ...choices]));
@@ -385,17 +416,30 @@ function localEvidence(base, inspectionUrl) {
       outcome.replaceChildren(...options([['', 'All results'], ...counts]));
       outcome.value = params.get('outcome') ?? '';
       const current = data.imports.find(item => item.id === data.batch);
-      message.textContent = counts.map(([, text]) => text).join(' · ');
+      message.replaceChildren(el('span', {}, counts.map(([, text]) => text).join(' · ')));
       snapshot.textContent = ['Saved ' + formatDate(current.imported), data.note].filter(Boolean).join(' · ');
       params.set('batch', data.batch);
       params.set('export', 'csv');
       download.href = endpoint + '?' + params;
       download.hidden = false;
       render(data);
-      if (savedBatch) message.scrollIntoView({ block: 'center' });
+      if (savedBatch) message.prepend(el('strong', {}, 'Import #' + savedBatch + ' saved. '));
     } catch (error) {
-      message.textContent = error.message;
-    } finally { root.inert = false; }
+      message.textContent = savedBatch ? 'Import #' + savedBatch + ' was saved, but the results could not be loaded. ' : error.message;
+      if (savedBatch) {
+        filters.hidden = true;
+        results.replaceChildren();
+        snapshot.textContent = '';
+        message.append(button('Reload results', () => load(savedBatch)));
+      }
+    } finally {
+      filters.inert = false;
+      if (savedBatch) {
+        message.tabIndex = -1;
+        message.focus({ preventScroll: true });
+        message.scrollIntoView({ block: 'center' });
+      }
+    }
   }
   filters.oninput = () => { results.replaceChildren(); snapshot.textContent = ''; download.hidden = true; message.textContent = 'Apply selection to update the results.'; };
   batch.onchange = () => {
@@ -404,9 +448,16 @@ function localEvidence(base, inspectionUrl) {
     outcome.value = '';
   };
   against.onchange = () => { outcome.value = ''; };
-  upload.onsubmit = (event) => {
+  upload.onsubmit = async (event) => {
     event.preventDefault();
-    load({ source: source.value, date: date.value, format: format.value, input: input.value });
+    upload.inert = true;
+    message.textContent = 'Matching URLs…';
+    try {
+      const saved = await save({ source: source.value, date: date.value, format: format.value, input: input.value });
+      upload.reset();
+      await load(saved);
+    } catch (error) { message.textContent = error.message; }
+    finally { upload.inert = false; }
   };
   filters.onsubmit = (event) => { event.preventDefault(); load(); };
   load();
