@@ -3,6 +3,7 @@ use crate::{
     desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
     engine::{self, AuditOptions},
     explorer::architecture::{Architecture, Query as ArchitectureQuery},
+    explorer::evidence::search_console,
     profiles, reports, schedule,
     storage::{self, Store},
     validation::{PrepareError, Prepared, Target},
@@ -137,6 +138,7 @@ struct App {
     pdf_slot: Arc<Semaphore>,
     extraction_preview_slots: Arc<Semaphore>,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
+    search_console: Arc<tokio::sync::Mutex<search_console::Session>>,
     stream_shutdown: watch::Sender<bool>,
     verbose: bool,
     desktop: bool,
@@ -467,6 +469,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/captures","purpose":"Inspect or export private crawl captures"},
      {"method":"DELETE","path":"/api/audits/:id/captures","purpose":"Delete private captures for this audit"},
      {"method":"GET","path":"/api/audits/:id/evidence","purpose":"Filter, compare or export local URL evidence for a saved crawl"},
+     {"method":"POST","path":"/api/audits/:id/search-console","purpose":"Connect read-only Google Search Console and save optional URL evidence"},
      {"method":"POST","path":"/api/audits/:id/evidence","purpose":"Join local CSV or URL list evidence to a saved crawl"},
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
@@ -1981,7 +1984,13 @@ async fn evidence_request(
         let outcome = field(&query, "outcome").unwrap_or_default();
         if !matches!(
             outcome,
-            "" | "matched" | "unmatched" | "duplicate" | "ambiguous" | "invalid" | "previous-only"
+            "" | "matched"
+                | "missing"
+                | "unmatched"
+                | "duplicate"
+                | "ambiguous"
+                | "invalid"
+                | "previous-only"
         ) || against.is_some() && (batch.is_none() || batch == against)
         {
             return Ok(option_error("Choose a valid outcome and distinct imports."));
@@ -3085,7 +3094,7 @@ fn launch_run(
 async fn dispatch(State(app): State<App>, req: Request) -> Response {
     let verbose = app.verbose;
     let method = req.method().to_string();
-    let path = req.uri().to_string();
+    let path = req.uri().path().to_string();
     let started = Instant::now();
     let response = dispatch_inner(app, req).await;
     if verbose {
@@ -3166,6 +3175,26 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
 }
 
 async fn dispatch_inner(app: App, req: Request) -> Response {
+    // Google returns by cross-site navigation. Only this one-use, state-bound
+    // loopback callback may run without the dashboard cookie and origin guard.
+    if req.method() == "GET"
+        && req.uri().path() == search_console::CALLBACK
+        && req
+            .headers()
+            .get(header::HOST)
+            .is_some_and(|h| *h == format!("127.0.0.1:{}", app.port))
+    {
+        let Ok(mut session) = app.search_console.try_lock_owned() else {
+            return StatusCode::CONFLICT.into_response();
+        };
+        let query = req.uri().query().unwrap_or_default().to_owned();
+        return match tokio::task::spawn_blocking(move || session.callback(&query, app.port)).await {
+            Ok(Ok(())) => "Connected. Close this tab and return to Sonjoo to select a property."
+                .into_response(),
+            Ok(Err(error)) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
+    }
     if let Err(r) = guard(&app, req.headers()) {
         return *r;
     }
@@ -3726,6 +3755,37 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return private_evidence(&app.store, id, &query, method == "DELETE")
                     .unwrap_or_else(option_error);
             }
+            if seg.len() == 4 && seg[3] == "search-console" {
+                let Ok(Json(action)) = Json::<search_console::Action>::from_request(req, &()).await
+                else {
+                    return option_error(
+                        "Invalid Search Console action or Desktop app credentials.",
+                    );
+                };
+                let Ok(mut session) = app.search_console.try_lock_owned() else {
+                    return fail(
+                        StatusCode::CONFLICT,
+                        "busy",
+                        "A Search Console request is in progress.",
+                    );
+                };
+                let audit = id.to_owned();
+                return match tokio::task::spawn_blocking(move || {
+                    session.run(action, app.port, &app.store, &audit)
+                })
+                .await
+                {
+                    Ok(Ok(result)) => good(result),
+                    Ok(Err(error)) => {
+                        fail(StatusCode::BAD_REQUEST, "search-console", error.to_string())
+                    }
+                    Err(_) => fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        "Search Console request interrupted.",
+                    ),
+                };
+            }
             if seg.len() == 4 && seg[3] == "evidence" {
                 return evidence_request(app.store.clone(), id.into(), query, req).await;
             }
@@ -4151,6 +4211,7 @@ async fn serve_dashboard(
         pdf_slot: Arc::new(Semaphore::new(1)),
         extraction_preview_slots: Arc::new(Semaphore::new(2)),
         architecture: Arc::new(Mutex::new(None)),
+        search_console: Arc::default(),
         stream_shutdown: watch::channel(false).0,
         verbose,
         desktop,
@@ -4700,6 +4761,7 @@ mod interface_tests {
             pdf_slot: Arc::new(Semaphore::new(1)),
             extraction_preview_slots: Arc::new(Semaphore::new(2)),
             architecture: Arc::new(Mutex::new(None)),
+            search_console: Arc::default(),
             stream_shutdown: watch::channel(false).0,
             verbose: false,
             desktop: false,

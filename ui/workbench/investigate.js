@@ -186,7 +186,80 @@ function inventoryUrl(url) {
     dataset: { crawlUrl: url } }, url);
 }
 
-function localEvidence(endpoint) {
+function searchConsole(endpoint, showBatch) {
+  const file = el('input', { id: 'google-client', type: 'file', accept: '.json' });
+  const authorize = el('a', { class: 'button', target: '_blank', rel: 'noopener noreferrer', hidden: true }, 'Sign in with Google');
+  const status = el('p', { class: 'investigation-result-status', role: 'status' });
+  const property = el('select', { id: 'google-property', required: true });
+  const start = el('input', { id: 'google-start', type: 'date', required: true });
+  const end = el('input', { id: 'google-end', type: 'date', required: true });
+  const setup = el('div', { class: 'investigation-stack' },
+    el('p', { class: 'muted' }, 'Enable the Search Console API in Google Cloud and choose your Desktop app OAuth JSON. Access is read-only and lasts for this dashboard session, up to one hour.'),
+    field('Desktop app JSON', file), authorize);
+  const refresh = button('Load properties', () => run({ action: 'properties' }));
+  const disconnect = button('Disconnect and revoke access', () => run({ action: 'disconnect' }));
+  const analytics = el('form', { class: 'investigation-stack' },
+    el('p', { class: 'muted' }, 'Request up to 1,000 top pages for Web search. Google receives the property and dates in Pacific time. URL matching stays local.'),
+    el('div', { class: 'evidence-controls' }, field('Start date', start), field('End date', end),
+      button('Import Search Analytics', null, { type: 'submit' })));
+  const tools = el('div', { class: 'investigation-stack', hidden: true }, field('Search Console property', property), analytics);
+  const panel = el('div', { class: 'investigation-stack' }, setup, el('div', { class: 'evidence-controls' }, refresh, disconnect), status, tools);
+
+  function update(data) {
+    setup.hidden = Boolean(data.connected);
+    refresh.hidden = disconnect.hidden = !data.connected && !data.pending;
+    disconnect.textContent = data.connected ? 'Disconnect and revoke access' : 'Cancel connection';
+    if (!data.pending) { authorize.hidden = true; authorize.removeAttribute('href'); }
+    tools.hidden = !data.properties?.length;
+    property.replaceChildren(...options([['', 'Select a property'], ...(data.properties ?? []).map(site => [site, site])]));
+  }
+
+  async function run(body) {
+    panel.inert = true;
+    status.textContent = 'Working…';
+    try {
+      const data = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (data.batch) {
+        status.textContent = 'Saved to URL evidence below.';
+        await showBatch(data.batch);
+        return;
+      }
+      update(data.authorizationUrl ? { pending: true } : data);
+      if (data.authorizationUrl) {
+        authorize.href = data.authorizationUrl;
+        authorize.hidden = false;
+      }
+      status.textContent = data.pending || data.authorizationUrl ? 'After signing in, return here and load properties.' :
+        data.connected ? (data.properties.length ? 'Choose the property for this crawl.' :
+          body.action === 'properties' ? 'No verified properties available for this account.' : 'Connected. Load your properties to continue.') :
+        body.action === 'disconnect' ? 'Disconnected. Saved evidence remains on this computer.' : '';
+    } catch (error) {
+      status.textContent = error.message;
+      if (body.action === 'disconnect') update({});
+    } finally { panel.inert = false; }
+  }
+
+  file.onchange = async () => {
+    const selected = file.files[0];
+    if (!selected) return;
+    file.value = '';
+    try {
+      if (selected.size > 16384) throw new Error();
+      const { installed } = JSON.parse(await selected.text());
+      if (!installed?.client_id || !installed.client_secret) throw new Error();
+      await run({ action: 'connect', installed: { client_id: installed.client_id, client_secret: installed.client_secret } });
+    } catch { status.textContent = 'Choose a Desktop app OAuth JSON file up to 16 KiB.'; }
+  };
+  analytics.onsubmit = (event) => {
+    event.preventDefault();
+    if (property.reportValidity()) run({ action: 'analytics', property: property.value, start: start.value, end: end.value });
+  };
+  run({ action: 'status' });
+  return panel;
+}
+
+function localEvidence(base) {
+  const endpoint = base + '/evidence';
   const source = el('input', { id: 'evidence-source', required: true, maxlength: 120, placeholder: 'e.g. Sales export' });
   const date = el('input', { id: 'evidence-date', type: 'date', required: true });
   const format = el('select', { id: 'evidence-format' }, options([['csv', 'CSV with URL column'], ['list', 'One URL per line']]));
@@ -208,7 +281,13 @@ function localEvidence(endpoint) {
   const filters = el('form', { class: 'investigation-stack', hidden: true },
     controls(field('Current import', batch), field('Compare with', against), field('Result', outcome), field('Search evidence', search)),
     controls(button('Apply selection', null, { type: 'submit' }), download));
-  const root = el('div', { class: 'investigation-filter-form' }, upload, filters, message, results);
+  const google = button('Google Search Console', () => {
+    if (!connection.childElementCount) connection.append(searchConsole(base + '/search-console', id => load(false, id)));
+    connection.hidden = !connection.hidden;
+    google.setAttribute('aria-expanded', String(!connection.hidden));
+  }, { 'aria-expanded': false, 'aria-controls': 'search-console' });
+  const connection = el('div', { id: 'search-console', hidden: true });
+  const root = el('div', { class: 'investigation-filter-form' }, google, connection, upload, filters, message, results);
 
   file.onchange = async () => {
     const selected = file.files[0];
@@ -233,12 +312,15 @@ function localEvidence(endpoint) {
       button('Next rows', () => render(data, end), { disabled: end === data.rows.length })));
   }
 
-  async function load(importing = false) {
+  async function load(importing = false, savedBatch) {
     root.inert = true;
     message.textContent = importing ? 'Matching URLs…' : 'Loading evidence…';
     try {
       const params = new URLSearchParams();
-      if (importing) {
+      if (savedBatch) {
+        filters.reset();
+        params.set('batch', savedBatch);
+      } else if (importing) {
         const saved = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ source: source.value, date: date.value, format: format.value, input: input.value }) });
         upload.reset();
@@ -261,7 +343,8 @@ function localEvidence(endpoint) {
       const counts = Object.entries(data.counts).map(([label, n]) => [label, label + ' (' + n + ')']);
       outcome.replaceChildren(...options([['', 'All results'], ...counts]));
       outcome.value = params.get('outcome') ?? '';
-      message.textContent = counts.map(([, text]) => text).join(' · ');
+      const current = data.imports.find(item => item.id === data.batch);
+      message.textContent = [counts.map(([, text]) => text).join(' · '), 'Saved ' + formatDate(current.imported), data.note].filter(Boolean).join(' · ');
       params.set('batch', data.batch);
       params.set('export', 'csv');
       download.href = endpoint + '?' + params;
@@ -503,7 +586,7 @@ export function renderInventory(host, context) {
   const crawlHeading = heading('Crawl Explorer');
   if (context.architectureAvailable) crawlHeading.append(el('a', { class: 'button', href: siteArchitectureHref() }, 'Open Site Architecture'));
   roster.append(crawlHeading, tablePanel, insights.root, dimensions, discoveryCoverage);
-  if (!context.retained) roster.append(disclosure('Local URL evidence', () => localEvidence(context.base + '/evidence'), { id: 'crawl-evidence' }));
+  if (!context.retained) roster.append(disclosure('URL evidence · Local files and Search Console', () => localEvidence(context.base), { id: 'crawl-evidence' }));
   if (comparison) {
     comparison.root.addEventListener('toggle', () => {
       if (comparison.root.open) comparison.start();

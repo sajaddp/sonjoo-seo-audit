@@ -1,4 +1,6 @@
 //! Supplemental data belongs to one saved inventory, outside its immutable audit report.
+pub(crate) mod search_console;
+
 use super::{Source, input_url, safe_cell, text, url_rows};
 use crate::{
     storage::Store,
@@ -29,6 +31,8 @@ enum Format {
 pub(crate) struct Batch {
     fields: Vec<String>,
     rows: Vec<Observation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -42,6 +46,7 @@ struct Observation {
 #[derive(Serialize, Deserialize)]
 enum Outcome {
     Matched(Page),
+    Missing(Page),
     Invalid,
     Ambiguous,
     Unmatched,
@@ -136,24 +141,41 @@ impl Import {
                 }
             })
             .collect();
-        Ok(Batch { fields, rows })
+        Ok(Batch {
+            fields,
+            rows,
+            note: None,
+        })
     }
 
-    pub(crate) fn save(&self, store: &Store, id: &str, mut batch: Batch) -> Result<Option<i64>> {
+    pub(crate) fn save(&self, store: &Store, id: &str, batch: Batch) -> Result<Option<i64>> {
+        batch.save(store, id, self.source.trim(), &self.date, None)
+    }
+}
+
+impl Batch {
+    fn save(
+        mut self,
+        store: &Store,
+        id: &str,
+        source: &str,
+        date: &str,
+        analytics_property: Option<&str>,
+    ) -> Result<Option<i64>> {
         let Some(inventory) = store.inventory_source(id, false)? else {
             return Ok(None);
         };
-        batch.join(&inventory)?;
+        self.join(&inventory, analytics_property)?;
         drop(inventory);
         let db = store.connection()?;
         db.execute(
             "INSERT INTO url_evidence_imports(audit_id,source,observed,imported,data) VALUES(?,?,?,?,?)",
             params![
                 id,
-                self.source.trim(),
-                self.date,
+                source,
+                date,
                 crate::engine::now(),
-                serde_json::to_string(&batch)?
+                serde_json::to_string(&self)?
             ],
         )?;
         Ok(Some(db.last_insert_rowid()))
@@ -187,7 +209,7 @@ impl Batch {
         Ok(())
     }
 
-    fn join(&mut self, inventory: &Source<'_>) -> Result<()> {
+    fn join(&mut self, inventory: &Source<'_>, analytics_property: Option<&str>) -> Result<()> {
         let filters: Option<UrlFilterOptions> =
             serde_json::from_value(inventory.run["crawlFilters"].clone())?;
         let normalized = |url: &str| {
@@ -214,21 +236,34 @@ impl Batch {
             exact.entry(url.clone()).or_default();
             valid.push((row, url));
         }
-        if valid.is_empty() {
+        if valid.is_empty() && analytics_property.is_none() {
             return Ok(());
         }
+        let mut eligible = 0;
+        let mut sample = Vec::new();
         inventory.visit("rows", |record| {
             let raw = text(record, "url");
             let Ok(url) = input_url(raw) else {
                 return Ok(());
             };
+            let page = || Page {
+                url: raw.into(),
+                status: super::recorded_status(&record["status"]),
+                indexability: text(record, "indexability").into(),
+            };
+            if let Some(property) = analytics_property {
+                if !search_console::contains(property, &url) {
+                    return Ok(());
+                }
+                eligible += 1;
+                // At most one inventory page can match each returned observation.
+                if sample.len() < valid.len() + search_console::LIMIT {
+                    sample.push(page());
+                }
+            }
             let add = |slot: &mut Candidate| {
                 *slot = match slot {
-                    Candidate::Missing => Candidate::Unique(Page {
-                        url: raw.into(),
-                        status: super::recorded_status(&record["status"]),
-                        indexability: text(record, "indexability").into(),
-                    }),
+                    Candidate::Missing => Candidate::Unique(page()),
                     _ => Candidate::Ambiguous,
                 };
             };
@@ -260,6 +295,36 @@ impl Batch {
                 Candidate::Missing => Outcome::Duplicate,
             };
         }
+        if analytics_property.is_some() {
+            ensure!(
+                eligible > 0,
+                "The selected property covers no URLs in this saved crawl."
+            );
+            let matched: HashSet<_> = self
+                .rows
+                .iter()
+                .filter_map(|r| match &r.outcome {
+                    Outcome::Matched(page) => Some(page.url.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let missing = eligible - matched.len();
+            sample.retain(|p| !matched.contains(p.url.as_str()));
+            sample.truncate(search_console::LIMIT);
+            self.note = Some(format!(
+                "Google returned {} top pages (limit {}). Coverage may be incomplete. {} inventory URLs have no confirmed match, showing {} as missing. Missing does not mean zero. Unmatched Google URLs are discovery leads only.",
+                self.rows.len(),
+                search_console::LIMIT,
+                missing,
+                sample.len()
+            ));
+            self.rows.extend(sample.into_iter().map(|page| Observation {
+                row: 0,
+                input: String::new(),
+                values: Vec::new(),
+                outcome: Outcome::Missing(page),
+            }));
+        }
         Ok(())
     }
 }
@@ -277,6 +342,8 @@ pub(crate) struct View {
     imports: Vec<Provenance>,
     batch: Option<i64>,
     against: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
     columns: Vec<String>,
     counts: BTreeMap<&'static str, usize>,
     rows: Vec<Vec<String>>,
@@ -338,8 +405,9 @@ impl View {
             )?;
             Ok(serde_json::from_str(&raw)?)
         };
-        let current = load(id)?;
+        let mut current = load(id)?;
         let previous = against.map(load).transpose()?;
+        view.note = current.note.take();
         view.compare(&current, previous.as_ref(), outcome, search);
         Ok(Some(view))
     }
@@ -407,6 +475,12 @@ impl View {
                     "matched",
                     Some(page),
                     Some(row),
+                    remaining.remove(&page.url).map(|(_, r)| r),
+                ),
+                Outcome::Missing(page) => push(
+                    "missing",
+                    Some(page),
+                    None,
                     remaining.remove(&page.url).map(|(_, r)| r),
                 ),
                 Outcome::Duplicate => push("duplicate", None, Some(row), None),

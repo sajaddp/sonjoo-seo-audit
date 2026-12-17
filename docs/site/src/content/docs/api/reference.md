@@ -34,6 +34,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/audits/:id/export` | Download a branded PDF for a saved report. |
 | `GET` | `/api/audits/:id/captures` | List private artifacts for an exact `url`, read an `item`, download it with `download=1` or stream the archive with `export=warc`. |
 | `DELETE` | `/api/audits/:id/captures` | Delete all private captures for this audit. |
+| `POST` | `/api/audits/:id/search-console` | [Connect Google Search Console and save URL evidence](#google-search-console). |
 | `POST` | `/api/audits/:id/evidence` | Attach a local CSV or URL list to a saved inventory. |
 | `GET` | `/api/audits/:id/evidence` | [Filter, compare and export URL observations](#local-url-evidence). |
 | `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. |
@@ -94,9 +95,19 @@ Send JSON to `POST /api/audits/:id/evidence` using `format` set to `csv` or `lis
 | --- | --- |
 | `batch` | Import ID from this report. Defaults to the latest import. |
 | `against` | Another import ID from this report. Specify both IDs for a comparison. |
-| `outcome` | `matched`, `duplicate`, `invalid`, `ambiguous`, `unmatched` or `previous-only`. |
+| `outcome` | `matched`, `duplicate`, `invalid`, `ambiguous`, `unmatched`, `missing` or `previous-only`. |
 | `q` | Case-insensitive substring in any result cell. |
 | `export=csv` | Download the filtered selection with provenance. Formula-like cells receive a leading apostrophe. |
+
+## Google Search Console
+
+Use the [dashboard connection](../../features/dashboard-reports/#google-search-console) or send JSON to `POST /api/audits/:id/search-console`. For `action` set to `connect`, include the Desktop app JSON's `installed` object. Open the returned `authorizationUrl` in the local browser within five minutes. Never log the request or the authorization URL. The read-only session is shared across this dashboard's saved reports.
+
+Use `status` to check the local session, `properties` to load verified properties from Google and `disconnect` to clear access and request revocation. Use a returned property exactly as listed. A successful import returns a `batch` ID for the [evidence endpoint](#local-url-evidence).
+
+```json
+{"action":"analytics","property":"sc-domain:example.com","start":"2026-03-01","end":"2026-03-31"}
+```
 
 ## Professional downloads
 

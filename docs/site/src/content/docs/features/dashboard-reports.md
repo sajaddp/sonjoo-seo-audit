@@ -86,7 +86,7 @@ Topics use the nearest qualifying seed in URL order. A page below the threshold 
 
 ### Import local URL evidence
 
-In a saved report, open **Crawl → Local URL evidence**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+In a saved report, open **Crawl → URL evidence**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
 
 ```csv
 url,visits,orders
@@ -97,6 +97,17 @@ https://example.com/cart,115,8
 **Import evidence** matches URLs against this saved inventory without contacting the site or a provider. Fragments are ignored. Exact matches take priority, followed by a unique match under the saved crawl's query settings when available. Redirects and canonical declarations do not move observations to another URL. The first match for a page wins. Review duplicate, ambiguous, invalid and unmatched inputs by row number.
 
 Choose **Compare with** to view two imports side by side. Only matched inventory URLs join. A blank comparison cell indicates missing data. Select a result or search for a URL or value, then choose **Apply selection**. **Evidence CSV** includes all filtered rows with their source, observation date and import time. Imports stay local, leave the original audit and scores unchanged, and are deleted with the report. [Local evidence API](../../api/reference/#local-url-evidence)
+
+### Google Search Console
+
+1. Enable the Search Console API in a Google Cloud project. Create a [Desktop app OAuth client](https://developers.google.com/identity/protocols/oauth2/native-app) and download the JSON file. Keep it private.
+2. In a saved report open **Crawl → URL evidence → Google Search Console** and choose the JSON file. Select **Sign in with Google**. Use a browser on the computer running Sonjoo so the loopback redirect can complete.
+3. Grant read-only access and return to the dashboard. Select **Load properties**, then choose a verified URL prefix or domain. Accounts without access cannot load data.
+4. Choose inclusive dates in Pacific time and select **Import Search Analytics**. Sonjoo sends Google the property and period. It matches the returned URLs locally using the same rules as file imports.
+
+[Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics) returns up to 1,000 top pages here, with final Web search clicks, impressions, CTR as a ratio and average position. Google can omit rows. **Missing** means the inventory URL has no confirmed match in these results. The summary counts all such URLs in scope and lists up to 1,000 with blank metrics. **Unmatched** means Google returned a URL outside the inventory. Use these URLs to plan further discovery. Sonjoo does not automatically crawl them.
+
+Each request creates a dated local snapshot. Check its saved time before comparing or exporting. Refresh by requesting new data. Quota, permission and network errors leave the crawl and scores unchanged. The dashboard holds credentials in memory for this session only, with no refresh token. Choose **Disconnect and revoke access** to request revocation and clear local access. If Google cannot confirm revocation, remove the grant in your Google Account. Saved evidence remains until you delete the report.
 
 ## Explore site architecture
 
