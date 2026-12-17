@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import platform
 import plistlib
 import shutil
 import subprocess
@@ -13,13 +14,13 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from package_release import ROOT, release_version
-from smoke_release import clean_environment, request
+from smoke_release import clean_environment, mcp_tools, request, smoke_audit
 
 
 APP = "Sonjoo.app"
 LAUNCHER = Path("Contents/MacOS/Sonjoo")
 CLI = Path("Contents/Helpers/sonjoo")
-TARGET = "aarch64-apple-darwin"
+ARCH = {"aarch64-apple-darwin": "arm64", "x86_64-apple-darwin": "x86_64"}
 MINIMUM_MACOS = "11.0"
 SIZES = (16, 32, 128, 256, 512)
 PACKAGING = ROOT / "scripts/packaging/macos"
@@ -69,7 +70,12 @@ def copy_notices(archive, binary, output):
         raise ValueError("The CLI archive is missing the executable or license notices")
 
 
-def build_app(app, version, binary, archive, scratch):
+def check_architecture(binary, arch):
+    if run("xcrun", "lipo", "-archs", binary, capture_output=True).split() != [arch]:
+        raise ValueError(f"Expected a single {arch} executable at {binary}")
+
+
+def build_app(app, version, binary, archive, scratch, arch):
     for path in (LAUNCHER, CLI):
         (app / path).parent.mkdir(parents=True, exist_ok=True)
     resources = app / "Contents/Resources"
@@ -92,17 +98,18 @@ def build_app(app, version, binary, archive, scratch):
             "LSApplicationCategoryType": "public.app-category.developer-tools",
             "LSMinimumSystemVersion": MINIMUM_MACOS,
         }, plist)
-    run("xcrun", "clang", "-arch", "arm64", "-Os", "-Wall", "-Wextra", "-Werror",
+    run("xcrun", "clang", "-arch", arch, "-Os", "-Wall", "-Wextra", "-Werror",
         f"-mmacosx-version-min={MINIMUM_MACOS}", "-fobjc-arc", "-framework", "AppKit",
         ROOT / "scripts/macos_launcher.m",
         "-o", app / LAUNCHER)
+    check_architecture(app / LAUNCHER, arch)
     # Sign from the bundled helper outward so both signatures survive Finder copies.
     for path in (app / CLI, app):
         run("codesign", "--force", "--sign", "-", "--timestamp=none", path)
     run("codesign", "--verify", "--deep", "--strict", app)
 
 
-def build(version, binary, archive, output):
+def build(target, version, binary, archive, output):
     try:
         from dmgbuild import build_dmg
         from dmgbuild.core import DMGError
@@ -110,15 +117,14 @@ def build(version, binary, archive, output):
         raise ValueError("Install the macOS build requirements from scripts/packaging/macos/requirements.txt") from error
 
     release_version(f"v{version}")
-    architectures = run("xcrun", "lipo", "-archs", binary, capture_output=True)
-    if architectures.split() != ["arm64"]:
-        raise ValueError("The macOS installer requires an Apple Silicon arm64 binary")
+    arch = ARCH[target]
+    check_architecture(binary, arch)
     output.mkdir(parents=True, exist_ok=True)
-    destination = output / f"sonjoo-v{version}-{TARGET}.dmg"
+    destination = output / f"sonjoo-v{version}-{target}.dmg"
     with tempfile.TemporaryDirectory(prefix=".sonjoo-macos-", dir=output) as tmp:
         scratch = Path(tmp)
         app = scratch / APP
-        build_app(app, version, binary, archive, scratch)
+        build_app(app, version, binary, archive, scratch, arch)
         image = scratch / destination.name
         # Match these points to the title, arrow, and help area in the background image.
         settings = {
@@ -152,6 +158,9 @@ def launch_installed_app(app, version, work):
     installed_version = run(cli, "--version", env=env, capture_output=True, timeout=15)
     if installed_version.strip() != f"sonjoo {version}":
         raise ValueError(f"Unexpected installed version: {installed_version.strip()}")
+    if not mcp_tools(cli, version, work, env):
+        raise ValueError("The installed app reported no MCP tools")
+    smoke_audit(cli, work, env, 30)
     try:
         run(app / LAUNCHER, env=env, timeout=30)
         connection = json.loads((data / "desktop.json").read_text(encoding="utf-8"))
@@ -169,7 +178,11 @@ def launch_installed_app(app, version, work):
         raise ValueError("The installed dashboard did not stop")
 
 
-def verify(dmg, version):
+def verify(target, dmg, version):
+    arch = ARCH[target]
+    if platform.machine() != arch or run("sysctl", "-in", "sysctl.proc_translated", capture_output=True).strip() == "1":
+        raise ValueError(f"Verification requires native macOS {arch}")
+    print(f"Verifying macOS {platform.mac_ver()[0]} on {arch}")
     run("hdiutil", "verify", "-quiet", dmg)
     with tempfile.TemporaryDirectory(prefix="sonjoo-macos-verify-") as tmp:
         work = Path(tmp)
@@ -192,14 +205,24 @@ def verify(dmg, version):
             if not background.is_file() or background.read_bytes() != BACKGROUND.read_bytes():
                 raise ValueError("The disk image is missing the current Finder background")
             run("ditto", mount / APP, installed)
+            if arch == "x86_64":
+                # Exercise Finder's Replace operation with an existing stopped app.
+                first = work / "first-launch"
+                first.mkdir()
+                launch_installed_app(installed, version, first)
+                shutil.rmtree(installed)
+                run("ditto", mount / APP, installed)
         finally:
             run("hdiutil", "detach", "-quiet", mount)
+        for executable in (CLI, LAUNCHER):
+            check_architecture(installed / executable, arch)
         run("codesign", "--verify", "--deep", "--strict", installed)
         with (installed / "Contents/Info.plist").open("rb") as plist:
             info = plistlib.load(plist)
         if info["CFBundleShortVersionString"] != version or info["CFBundleExecutable"] != LAUNCHER.name:
             raise ValueError("The installed app has unexpected bundle metadata")
         launch_installed_app(installed, version, work)
+        shutil.rmtree(installed)
     print(f"Verified {dmg.name} and its installed Finder app without Rust or Cargo on PATH")
 
 
@@ -214,17 +237,16 @@ def main():
     smoke = commands.add_parser("verify", help="Install in a temporary directory and test the app")
     smoke.add_argument("--dmg", type=Path, required=True)
     smoke.add_argument("--version", required=True)
-    arguments = sys.argv[1:]
-    if arguments and arguments[0].startswith("--") and arguments[0] != "--help":
-        arguments.insert(0, "build")
-    args = parser.parse_args(arguments)
+    for command in (package, smoke):
+        command.add_argument("--target", choices=ARCH, required=True)
+    args = parser.parse_args()
     if sys.platform != "darwin":
         parser.error("The macOS installer must be built and verified on macOS")
     try:
         if args.command == "build":
-            build(args.version, args.binary, args.cli_archive, args.output_dir)
+            build(args.target, args.version, args.binary, args.cli_archive, args.output_dir)
         else:
-            verify(args.dmg, args.version)
+            verify(args.target, args.dmg, args.version)
     except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError) as error:
         parser.error(str(error))
 

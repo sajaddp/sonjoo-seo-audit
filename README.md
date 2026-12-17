@@ -144,9 +144,9 @@ Choose an available package from [GitHub Releases](https://github.com/sajaddp/so
 
 | Platform | Package formats |
 | --- | --- |
-| macOS, Apple silicon | DMG, TAR.GZ |
-| Windows, x64 | MSI |
-| Supported Ubuntu and Debian, x64 | DEB, TAR.GZ |
+| macOS, Apple silicon and Intel | DMG, TAR.GZ |
+| Windows, x64 and ARM64 | MSI |
+| Supported Ubuntu and Debian, x64 and ARM64 | DEB, TAR.GZ |
 
 [Installation and first-launch instructions](https://sajaddehshiri.ir/sonjoo-seo-audit/start/install/) explain platform requirements, security warnings, checksum verification, and Chromium setup. Check the release assets for available architectures.
 

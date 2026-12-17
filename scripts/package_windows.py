@@ -1,6 +1,7 @@
-"""Build the Sonjoo x64 Windows launcher and per-user MSI."""
+"""Build the Sonjoo Windows launcher and per-user MSI."""
 
 import argparse
+import ctypes
 from pathlib import Path
 import re
 import shutil
@@ -13,27 +14,31 @@ from package_release import ROOT, atomic_output, release_notices, write_zip
 
 
 SOURCE = ROOT / "scripts" / "packaging" / "windows"
-TARGET = "x86_64-pc-windows-msvc"
+TARGETS = {
+    "x86_64-pc-windows-msvc": ("x64", 0x8664),
+    "aarch64-pc-windows-msvc": ("arm64", 0xAA64),
+}
 PRODUCT_NAMESPACE = uuid.UUID("b7d313f3-3379-488e-afb2-f433fbb4db60")
 NOTICES = "Sonjoo Third-Party Notices.zip"
 
 
-def check_executable(path, *, gui=False):
+def check_executable(path, target, *, gui=False):
+    arch, machine = TARGETS[target]
     with path.open("rb") as binary:
         header = binary.read(64)
         if len(header) == 64 and header[:2] == b"MZ":
             binary.seek(struct.unpack_from("<I", header, 60)[0])
             pe = binary.read(94)
             if (
-                len(pe) == 94 and pe[:6] == b"PE\0\0\x64\x86"
+                len(pe) == 94 and pe[:4] == b"PE\0\0" and struct.unpack_from("<H", pe, 4)[0] == machine
                 and struct.unpack_from("<H", pe, 24)[0] == 0x20B
                 and (not gui or struct.unpack_from("<H", pe, 92)[0] == 2)
             ):
                 return
-    raise ValueError(f"Expected a Windows x64 {'GUI ' if gui else ''}executable at {path}")
+    raise ValueError(f"Expected a Windows {arch} {'GUI ' if gui else ''}executable at {path}")
 
 
-def build_launcher(output):
+def build_launcher(output, target):
     with tempfile.TemporaryDirectory(prefix="sonjoo-win-launcher-") as scratch:
         launcher = Path(scratch) / "sonjoo-launcher.exe"
         subprocess.run(
@@ -42,7 +47,7 @@ def build_launcher(output):
              "/link", "/SUBSYSTEM:WINDOWS", "/Brepro"],
             cwd=scratch, check=True,
         )
-        check_executable(launcher, gui=True)
+        check_executable(launcher, target, gui=True)
         with atomic_output(output) as temporary:
             shutil.copyfile(launcher, temporary)
     return output
@@ -57,16 +62,50 @@ def create_icon(output):
     output.write_bytes(header + icon)
 
 
-def build_installer(version, binary, launcher, metadata, directory, mcpb_dir=None):
+def set_arm64_template(installer):
+    # wixl 0.106 emits the same 64-bit components for both targets. Use Windows
+    # Installer to persist PID_TEMPLATE (7, VT_LPSTR) before verifying the MSI.
+    msi = ctypes.WinDLL("msi")
+    handle = ctypes.c_uint()
+    status = msi.MsiGetSummaryInformationW(0, str(installer), 1, ctypes.byref(handle))
+    if status:
+        raise ctypes.WinError(status)
+    try:
+        status = msi.MsiSummaryInfoSetPropertyW(handle, 7, 30, 0, None, "Arm64;1033")
+        if status:
+            raise ctypes.WinError(status)
+        status = msi.MsiSummaryInfoPersist(handle)
+        if status:
+            raise ctypes.WinError(status)
+    finally:
+        msi.MsiCloseHandle(handle)
+
+
+def product_code(arch, version):
+    # Keep the existing x64 product identity and share the upgrade family.
+    identity = version if arch == "x64" else f"{arch}-{version}"
+    return "{" + str(uuid.uuid5(PRODUCT_NAMESPACE, identity)).upper() + "}"
+
+
+def verify_upgrade(arch, previous, current):
+    state = ctypes.WinDLL("msi").MsiQueryProductStateW
+    old = state(product_code(arch, previous))
+    new = state(product_code(arch, current))
+    # INSTALLSTATE_UNKNOWN for the removed product, INSTALLSTATE_DEFAULT for the new one.
+    if (old, new) != (-1, 5):
+        raise ValueError(f"Unexpected MSI states after upgrade: {previous}={old}, {current}={new}")
+
+
+def build_installer(target, version, binary, launcher, metadata, directory, mcpb_dir=None):
     if not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", version):
         raise ValueError("Windows installer version must be X.Y.Z")
     if any(int(value) > maximum for value, maximum in zip(version.split("."), (255, 255, 65535))):
         raise ValueError("Windows installer version fields exceed the MSI ProductVersion limits")
-    check_executable(binary)
-    check_executable(launcher, gui=True)
-    name = f"sonjoo-v{version}-{TARGET}"
+    arch, _ = TARGETS[target]
+    check_executable(binary, target)
+    check_executable(launcher, target, gui=True)
+    name = f"sonjoo-v{version}-{target}"
     output = directory / f"{name}.msi"
-    product_code = "{" + str(uuid.uuid5(PRODUCT_NAMESPACE, version)).upper() + "}"
     with tempfile.TemporaryDirectory(prefix="sonjoo-win-msi-") as scratch:
         staging = Path(scratch)
         shutil.copyfile(binary, staging / "sonjoo.exe")
@@ -75,10 +114,15 @@ def build_installer(version, binary, launcher, metadata, directory, mcpb_dir=Non
         create_icon(staging / "sonjoo.ico")
         installer = staging / f"{name}.msi"
         subprocess.run(
-            ["wixl", "-a", "x64", "-D", f"Version={version}", "-D", f"ProductCode={product_code}",
+            ["wixl", "-a", "x64", "-D", f"Version={version}", "-D", f"ProductCode={product_code(arch, version)}",
              "-o", installer.name, str(SOURCE / "Sonjoo.wxs")],
             cwd=staging, check=True,
         )
+        if arch == "arm64":
+            set_arm64_template(installer)
+        summary = subprocess.check_output(["msiinfo", "suminfo", installer.name], cwd=staging, text=True)
+        if not re.search(rf"^Template:\s*{arch};", summary, re.I | re.M):
+            raise ValueError(f"Expected {arch} MSI template, got {summary}")
         # Removing the old version after InstallInitialize leaves it eligible for rollback.
         rows = subprocess.check_output(
             ["msiinfo", "export", installer.name, "InstallExecuteSequence"], cwd=staging, text=True,
@@ -98,9 +142,14 @@ def build_installer(version, binary, launcher, metadata, directory, mcpb_dir=Non
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    launcher = commands.add_parser("launcher", help="Compile the launcher in an x64 Developer PowerShell")
+    launcher = commands.add_parser("launcher", help="Compile the launcher in Developer PowerShell")
     launcher.add_argument("--output", type=Path, required=True)
     package = commands.add_parser("package", help="Build and verify the Windows installer")
+    upgrade = commands.add_parser("verify-upgrade", help="Check installed and removed MSI products")
+    upgrade.add_argument("--previous", required=True)
+    upgrade.add_argument("--version", required=True)
+    for command in (launcher, package, upgrade):
+        command.add_argument("--target", choices=TARGETS, required=True)
     package.add_argument("--version", required=True)
     package.add_argument("--binary", type=Path, required=True)
     package.add_argument("--launcher", type=Path, required=True)
@@ -109,10 +158,13 @@ def main():
     package.add_argument("--mcpb-dir", type=Path, help="Stage the CLI and MSI notices for MCPB assembly")
     args = parser.parse_args()
     try:
+        if args.command == "verify-upgrade":
+            verify_upgrade(TARGETS[args.target][0], args.previous, args.version)
+            return
         if args.command == "launcher":
-            result = build_launcher(args.output)
+            result = build_launcher(args.output, args.target)
         else:
-            result = build_installer(args.version, args.binary, args.launcher, args.cargo_metadata,
+            result = build_installer(args.target, args.version, args.binary, args.launcher, args.cargo_metadata,
                                      args.output_dir, args.mcpb_dir)
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.error(str(error))

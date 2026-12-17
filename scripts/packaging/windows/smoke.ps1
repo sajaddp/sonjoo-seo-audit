@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)] [string] $Installer,
     [Parameter(Mandatory)] [string] $Version,
+    [string] $PreviousInstaller,
     [string] $PortableArchive,
     [switch] $RequireSignature
 )
@@ -20,8 +21,8 @@ function Assert-Signature([string] $File) {
     }
 }
 
-function Invoke-Installer([string] $Action, [string] $Log) {
-    $arguments = "$Action `"$Installer`" /qn /norestart /l*v `"$Log`""
+function Invoke-Installer([string] $Action, [string] $Log, [string] $Package = $Installer) {
+    $arguments = "$Action `"$Package`" /qn /norestart /l*v `"$Log`""
     $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList $arguments -PassThru
     if (-not $process.WaitForExit(180000)) {
         $process.Kill()
@@ -52,6 +53,13 @@ foreach ($name in @('HOME', 'USERPROFILE', 'SONJOO_HOME', 'BROWSER', 'PATH')) {
 
 $installed = $false
 try {
+    if ($PreviousInstaller) {
+        if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64') {
+            throw 'Windows ARM64 verification requires a native ARM64 host.'
+        }
+        Invoke-Installer '/i' (Join-Path $scratch 'previous.log') (Resolve-Path $PreviousInstaller).Path
+        if (-not (Test-Path -LiteralPath $cli)) { throw 'Upgrade fixture installation failed.' }
+    }
     Invoke-Installer '/i' (Join-Path $scratch 'install.log')
     $installed = $true
     foreach ($file in @($cli, $launcher, $shortcutPath, (Join-Path $installRoot 'Sonjoo Third-Party Notices.zip'))) {
@@ -59,6 +67,13 @@ try {
             throw "Installer did not create $file."
         }
     }
+
+    if ($PreviousInstaller) {
+        python "$PSScriptRoot/../../package_windows.py" verify-upgrade --target aarch64-pc-windows-msvc --previous 0.0.1 --version $Version
+        if ($LASTEXITCODE -ne 0) { throw 'MSI upgrade verification failed.' }
+    }
+    python "$PSScriptRoot/../../smoke_release.py" --installed-binary $cli --version $Version
+    if ($LASTEXITCODE -ne 0) { throw 'Installed CLI verification failed.' }
 
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)
     $target = if ($shortcut.TargetPath) { [IO.Path]::GetFullPath($shortcut.TargetPath) }

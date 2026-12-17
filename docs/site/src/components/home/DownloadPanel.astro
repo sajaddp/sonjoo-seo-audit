@@ -5,9 +5,9 @@ import { homeSections, releasesUrl } from '../../lib/home';
 
 const install = pageUrl('start/install').pathname;
 const platforms = [
-  { id: 'macos', name: 'macOS', packageType: 'DMG', requirements: 'Apple silicon' },
-  { id: 'windows', name: 'Windows', packageType: 'MSI', requirements: 'x64, unsigned installer' },
-  { id: 'linux', name: 'Linux', packageType: 'DEB', requirements: 'Ubuntu and Debian on x64' },
+  { id: 'macos', name: 'macOS', packageType: 'DMG', requirements: 'Apple silicon or Intel' },
+  { id: 'windows', name: 'Windows', packageType: 'MSI', requirements: 'x64 or ARM64, unsigned' },
+  { id: 'linux', name: 'Linux', packageType: 'DEB', requirements: 'Ubuntu and Debian, x64 or ARM64' },
 ];
 ---
 

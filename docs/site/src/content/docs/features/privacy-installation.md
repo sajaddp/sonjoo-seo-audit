@@ -11,9 +11,9 @@ Use an installer or portable archive from [GitHub Releases](https://github.com/s
 
 | Platform | Desktop package | Portable or command-line access | Release verification coverage |
 | --- | --- | --- | --- |
-| macOS on Apple silicon | DMG containing the app and installation help. Drag the app into Applications. | Apple-silicon `.tar.gz` or the executable inside the installed app. | The release workflow checks installation and launch on macOS 15. The app is not Apple-notarized. |
-| Windows x64 | Unsigned MSI. Launch from the Start menu after setup. | CLI included in the MSI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`. | The release workflow checks MSI installation, launch, and uninstall on Windows Server 2022. |
-| Linux x64 | DEB for supported Ubuntu and Debian systems. | x64 GNU/Linux `.tar.gz` or the installed `sonjoo` command. | The release workflow checks Ubuntu 22.04, 24.04, and 26.04 and Debian 12. |
+| macOS on Apple silicon and Intel | DMG containing the app and installation help. Drag the app into Applications. | Architecture-specific `.tar.gz` or the executable inside the installed app. | The release workflow checks installation and launch on macOS 15. The app is not Apple-notarized. |
+| Windows x64 and ARM64 | Unsigned MSI. Launch from the Start menu after setup. | CLI included in the MSI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`. | The release workflow checks MSI installation, launch, and uninstall on Windows Server 2022 (x64) and Windows 11 (ARM64). |
+| Linux x64 and ARM64 | DEB for supported Ubuntu and Debian systems. | GNU/Linux `.tar.gz` or the installed `sonjoo` command. | The release workflow checks Ubuntu 22.04, 24.04, and 26.04 and Debian 12. |
 
 Compare your file's SHA-256 against the entry for that exact filename in `SHA256SUMS` from the same GitHub release. The tagged publishing workflow verifies the release bundle against that file. See the [installation guide](../../start/install/) for command and launcher paths, [first-launch help for macOS](../../start/install/#if-macos-blocks-the-first-launch), and [release packaging and checksum commands](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/RELEASING.md#download-and-run). The release table describes packaged and verified targets; if your platform is not listed, check the prerequisites for a build from source.
 

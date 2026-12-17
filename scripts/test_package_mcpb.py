@@ -1,15 +1,42 @@
 """Regression tests for the MCPB release inputs and checksum files."""
 
 from pathlib import Path
+import struct
 import tempfile
 import unittest
 
 from package_mcpb import validate_notices
 from package_release import INSTALLERS, NOTICES, TARGETS, archive_name, checksums
-from smoke_release import verify_checksum
+from package_windows import check_executable
+from smoke_release import PACKAGES, verify_checksum
 
 
 class BundleTests(unittest.TestCase):
+    def test_native_release_inventory(self):
+        for arch in ("x86_64", "aarch64"):
+            for platform, installer in (("apple-darwin", "dmg"), ("unknown-linux-gnu", "deb"),
+                                        ("pc-windows-msvc", "msi")):
+                target = f"{arch}-{platform}"
+                self.assertEqual(INSTALLERS[target], installer)
+                if installer != "msi":
+                    self.assertEqual(TARGETS[target], ("sonjoo", "tar.gz"))
+        self.assertEqual(PACKAGES.keys(), TARGETS.keys())
+
+    def test_windows_launcher_must_match_the_msi(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "launcher.exe"
+            header = bytearray(64 + 94)
+            header[:2] = b"MZ"
+            struct.pack_into("<I", header, 60, 64)
+            struct.pack_into("<H", header, 64 + 24, 0x20B)
+            struct.pack_into("<H", header, 64 + 92, 2)
+            for arch, machine, other in (("x86_64", 0x8664, "aarch64"), ("aarch64", 0xAA64, "x86_64")):
+                struct.pack_into("<4sH", header, 64, b"PE\0\0", machine)
+                path.write_bytes(header)
+                check_executable(path, f"{arch}-pc-windows-msvc", gui=True)
+                with self.assertRaises(ValueError):
+                    check_executable(path, f"{other}-pc-windows-msvc", gui=True)
+
     def test_only_expected_notices_are_accepted(self):
         names = [*NOTICES, "RUST-DEPENDENCIES.txt", "rust-licenses/example-1.0/LICENSE"]
         validate_notices(names)
