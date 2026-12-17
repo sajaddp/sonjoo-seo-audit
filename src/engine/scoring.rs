@@ -407,7 +407,7 @@ impl AuditScore {
             collection_incomplete: false,
             missing_documents: false,
             browser_requested: options.measure_cwv,
-            mobile_requested: options.measure_cwv && options.mobile && !options.crawl,
+            mobile_requested: options.measure_cwv && options.mobile,
             crawl_requested: options.crawl,
             rendered_title_selected: options.measure_cwv && selected.contains("js-rendered-title"),
             rendered_description_selected: options.measure_cwv

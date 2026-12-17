@@ -89,6 +89,9 @@ impl Inventory {
     }
 
     pub fn record_edge(&mut self, edge: &Value, request: Request<'_>) {
+        if edge["external"] == true {
+            return;
+        }
         if request.wants(Section::Inlinks) && edge["targetUrl"] == request.url {
             self.inlinks.add(edge, request);
         }

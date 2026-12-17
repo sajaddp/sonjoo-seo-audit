@@ -506,9 +506,12 @@ function reportSummary(host, context, entries, fixes) {
     ['Crawl depth limit', run.crawl && Number.isInteger(run.maxDepth) ? run.maxDepth : null],
     ['Crawl time limit', run.maxDuration ? `${run.maxDuration} s` : null],
     ['Page source', typeof run.measureCwv === 'boolean' ? run.measureCwv ? 'Chromium render' : 'HTTP response' : null],
+    ['Evidence scope', run.evidenceScope],
     ['Chromium profile', rendering ? 'Custom settings. Standard lab metrics were not measured.' : null],
     ['Capture time limit', rendering?.timeoutMs ? `${rendering.timeoutMs} ms` : null],
     ['Readiness selector', rendering?.readySelector],
+    ['Isolated JavaScript rules', run.javascriptExtraction?.map(rule => rule.name).join(', ')],
+    ['Authorized browser interactions', rendering?.interactions?.map(action => action.scroll ? 'Scroll ' + action.scroll + ' px' : 'Mouseover ' + action.mouseover).join(', ')],
     ['Wait after readiness', Number.isInteger(rendering?.settleMs) ? `${rendering.settleMs} ms` : null],
     ['Blocked resource types', rendering?.blockedResourceTypes?.join(', ')],
     ['Sitemap discovery', run.discoverSitemaps ? 'Enabled' : null],
@@ -518,6 +521,18 @@ function reportSummary(host, context, entries, fixes) {
   ], 'report-small-facts');
   host.append(overview, body);
   if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
+  const simulation = result.extras?.crawl?.robotsSimulation;
+  if (simulation) {
+    const policy = (name, text, group) => el('section', {}, el('h4', {}, name + ' · group ' + (group ?? 'unknown')),
+      el('pre', {}, text ?? 'Unavailable'));
+    const decision = row => row ? row.state + (row.directive ? ' · ' + row.directive.name + ' ' + row.directive.value : '') : 'unknown';
+    host.append(disclosure('Local robots.txt simulation',
+      el('p', {}, simulation.discovered + ' discovered URLs · ' + (simulation.newlyAllowed ?? 'unknown') + ' newly allowed · ' +
+        (simulation.newlyBlocked ?? 'unknown') + ' newly blocked'),
+      policy(simulation.originalTruncated ? 'Original (truncated)' : 'Original', simulation.original, simulation.originalMatchedGroup),
+      policy('Simulated', simulation.simulated, simulation.simulatedMatchedGroup),
+      el('ul', {}, ...simulation.examples.map(row => el('li', {}, row.url + ' · ' + decision(row.original) + ' → ' + decision(row.simulated))))));
+  }
   const policy = run.effectiveConfig;
   if (policy?.ci) {
     const rules = policy.rules ?? {};

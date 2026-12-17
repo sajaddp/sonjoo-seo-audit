@@ -119,6 +119,15 @@ try {
   await accessibility();
   assert.doesNotMatch(await inspector.textContent(), /\bfalse\b|\[object /);
   await capture('desktop-depth');
+  for (const view of ['Crawl tree', 'Directory tree', 'Force diagram', 'Link distance']) {
+    await Promise.all([page.waitForResponse((response) => response.url().includes('view=architecture')),
+      main.getByRole('button', { name: view, exact: true }).click()]);
+    await graphNode(entry).waitFor();
+    await page.waitForFunction(() => !document.querySelector('.architecture-workspace[aria-busy]'));
+    const rects = await main.locator('.architecture-map-node').evaluateAll((buttons) =>
+      buttons.map((b) => b.style.left + '/' + b.style.top));
+    assert(rects.length && rects.length === new Set(rects).size);
+  }
 
   await main.getByText('Filters', { exact: true }).click();
   await main.getByLabel('URL folder', { exact: true }).selectOption('/architecture-guides');

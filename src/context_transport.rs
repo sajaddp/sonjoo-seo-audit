@@ -345,6 +345,8 @@ type NavigationPolicy = dyn Fn(&Url) -> bool + Send + Sync;
 
 #[derive(Clone)]
 pub struct Fetcher {
+    pub(crate) capture: Option<Arc<crate::captures::Capture>>,
+    pub(crate) capture_policy: Option<Arc<NavigationPolicy>>,
     pub timeout_ms: u64,
     pub(crate) crawl_deadline: Option<Instant>,
     options: TransportOptions,
@@ -357,6 +359,8 @@ pub struct Fetcher {
     allow_hosts: Vec<String>,
     allowed_origins: Option<Vec<url::Origin>>,
     fixture_root: Option<Arc<FixtureAuthority>>,
+    network: Option<Arc<crate::network_profile::NetworkProfile>>,
+    pub(crate) simulated_robots: Option<Arc<str>>,
     entry_host: String,
     entry_origin: Url,
     crawl_navigation: Option<Arc<NavigationPolicy>>,
@@ -496,10 +500,27 @@ impl Fetcher {
             allow_hosts: vec![],
             allowed_origins: None,
             fixture_root: None,
+            network: None,
+            simulated_robots: None,
             entry_host: pin_key(target),
             entry_origin: target.clone(),
             crawl_navigation: None,
+            capture: None,
+            capture_policy: None,
         }
+    }
+    pub(crate) fn with_network_profile(mut self, name: Option<&str>, mcp: bool) -> Result<Self> {
+        if let Some(name) = name {
+            self.network = Some(Arc::new(crate::network_profile::NetworkProfile::load(
+                name,
+                &self.entry_origin,
+                mcp,
+            )?));
+        }
+        Ok(self)
+    }
+    pub(crate) fn network_evidence(&self) -> Option<Value> {
+        self.network.as_ref().map(|n| n.evidence())
     }
     pub(crate) fn with_crawl_navigation(
         mut self,
@@ -576,6 +597,9 @@ impl Fetcher {
     }
 
     pub(crate) fn observe_tls(&self, url: &Url) -> Result<TlsObservation> {
+        if self.network.as_ref().is_some_and(|p| p.proxy.is_some()) {
+            bail!("Direct TLS probe unavailable with SOCKS5 routing");
+        }
         self.check_origin(url)?;
         check_fetch_port(url)?;
         let key = format!(
@@ -597,6 +621,15 @@ impl Fetcher {
     }
 
     fn check_origin(&self, url: &Url) -> Result<()> {
+        if self.simulated_robots.is_some() && self.entry_origin.origin() != url.origin() {
+            bail!("network: robots.txt simulation is restricted to the authorized origin");
+        }
+        if let Some(profile) = &self.network
+            && profile.private()
+            && url.origin() != profile.origin
+        {
+            bail!("network: private request profile disallows cross-origin traffic");
+        }
         if self
             .allowed_origins
             .as_ref()
@@ -691,6 +724,60 @@ impl Fetcher {
         Ok(page)
     }
 
+    pub(crate) fn can_capture(&self, url: &Url) -> bool {
+        self.capture.is_some()
+            && self.network.is_none()
+            && !self.cancelled()
+            && url.origin() == self.entry_origin.origin()
+            && url.query().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && self
+                .capture_policy
+                .as_ref()
+                .is_some_and(|allowed| allowed(url))
+    }
+    pub(crate) fn archive_response(&self, page: &FetchedPage, source: &str, document: &Url) {
+        let Some(set) = self.capture.as_ref().filter(|s| s.warc) else {
+            return;
+        };
+        if !self.can_capture(&page.url)
+            || !self.can_capture(document)
+            || crate::captures::private_response(&page.headers)
+        {
+            set.omit();
+            return;
+        }
+        let mut headers = serde_json::Map::new();
+        for name in [
+            "content-type",
+            "content-language",
+            "last-modified",
+            "date",
+            "vary",
+            "cache-control",
+        ] {
+            if let Some(value) = page
+                .header(name)
+                .filter(|v| v.len() <= 512 && !v.chars().any(char::is_control))
+            {
+                headers.insert(name.into(), json!(value));
+            }
+        }
+        if let Some(location) = page
+            .header("location")
+            .and_then(|v| page.url.join(v).ok())
+            .filter(|u| self.can_capture(u))
+        {
+            headers.insert("location".into(), json!(location.as_str()));
+        }
+        set.record(
+            page.url.as_str(),
+            source,
+            Some(&page.bytes),
+            json!({"status":page.status,"headers":headers,"document":document.as_str()}),
+        );
+    }
     pub(crate) fn fetch_crawl_page(
         &self,
         input: &str,
@@ -699,7 +786,41 @@ impl Fetcher {
     ) -> Result<FetchedPage> {
         // The coordinator only needs HTML. Reuse valid UTF-8 rather than
         // retaining both representations until the page reaches the parser.
-        let mut page = self.page_bytes(input, timeout_ms, deadline)?;
+        let mut page = self
+            .page_bytes(input, timeout_ms, deadline)
+            .inspect_err(|_| {
+                if let Some(set) = self.capture.as_ref().filter(|s| s.warc)
+                    && canonical(input).is_ok_and(|url| self.can_capture(&url))
+                {
+                    set.record(input, "warc-http", None, json!({}));
+                }
+            })?;
+        if self.capture.as_ref().is_some_and(|s| s.warc) {
+            self.archive_response(&page, "warc-http", &canonical(input)?);
+        }
+        if let Some(set) = &self.capture
+            && self.can_capture(&page.url)
+            && self.can_capture(&canonical(input)?)
+            && !crate::captures::private_response(&page.headers)
+            && page.header("content-type").is_some_and(|v| {
+                matches!(
+                    v.split(';')
+                        .next()
+                        .unwrap_or_default()
+                        .trim()
+                        .to_ascii_lowercase()
+                        .as_str(),
+                    "text/html" | "application/xhtml+xml"
+                )
+            })
+        {
+            set.record(
+                input,
+                "http-html",
+                Some(&page.bytes),
+                json!({"url":page.url.as_str(),"status":page.status}),
+            );
+        }
         page.html = String::from_utf8(std::mem::take(&mut page.bytes))
             .unwrap_or_else(|error| String::from_utf8_lossy(error.as_bytes()).into_owned());
         Ok(page)
@@ -1363,9 +1484,12 @@ impl Fetcher {
         }
         let mut tls = self.tls_config()?;
         tls.alpn_protocols = vec![b"http/1.1".to_vec()];
-        let client = Client::builder()
-            .tls_backend_preconfigured(tls)
-            .no_proxy()
+        let mut builder = Client::builder().tls_backend_preconfigured(tls).no_proxy();
+        if let Some(proxy) = self.network.as_ref().and_then(|n| n.proxy.as_ref()) {
+            // socks5 (local resolution) uses the same pinned resolver below.
+            builder = builder.proxy(proxy.clone());
+        }
+        let client = builder
             // Decode only in our bounded reader, preserving wire headers and sizes.
             .no_gzip()
             .no_brotli()
@@ -1445,6 +1569,16 @@ impl Fetcher {
                     reqwest::header::HeaderValue::from_str(v)?,
                 );
             }
+            if let Some(profile) = &self.network
+                && url.origin() == profile.origin
+            {
+                if profile.private() && !matches!(method, Method::GET | Method::HEAD) {
+                    bail!("Private request profiles permit GET and HEAD only");
+                }
+                for (key, value) in &profile.headers {
+                    headers.insert(key, value.clone());
+                }
+            }
             if let Some(n) = options.prefix_bytes {
                 headers.insert(
                     reqwest::header::RANGE,
@@ -1470,6 +1604,9 @@ impl Fetcher {
                 Ok(response) => response,
                 Err(error) => {
                     self.check(options.abandon_deadline)?;
+                    if self.network.as_ref().is_some_and(|n| n.proxy.is_some()) {
+                        bail!("SOCKS5 route failed; direct fallback is disabled");
+                    }
                     let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(&error);
                     while let Some(current) = cause {
                         if current
@@ -1487,6 +1624,13 @@ impl Fetcher {
                 }
             };
             self.check(options.abandon_deadline)?;
+            if let Some(profile) = &self.network
+                && profile.private()
+            {
+                for value in response.headers().values() {
+                    profile.check_response(&String::from_utf8_lossy(value.as_bytes()))?;
+                }
+            }
             let status = response.status().as_u16();
             let mut hop = json!({"url":url.as_str(),"statusCode":status});
             if (300..400).contains(&status)
@@ -1500,6 +1644,25 @@ impl Fetcher {
                 && let Some(location) = response.headers().get("location")
             {
                 let next = canonical(url.join(location.to_str()?)?.as_str())?;
+                if options.bytes_only
+                    && let Some(set) = self.capture.as_ref().filter(|s| s.warc)
+                {
+                    if self.can_capture(input)
+                        && self.can_capture(&url)
+                        && self.can_capture(&next)
+                        && !response.headers().iter().any(|(name, value)| {
+                            crate::captures::private_header(
+                                name.as_str(),
+                                value.to_str().unwrap_or_default(),
+                            )
+                        })
+                    {
+                        // Transport follows the Location without reading the redirect body.
+                        set.record(url.as_str(),"warc-redirect",Some(&[]),json!({"status":status,"document":input.as_str(),"headers":{"location":next.as_str()}}));
+                    } else {
+                        set.omit();
+                    }
+                }
                 if let Some(repeated) = chain.iter().find(|h| h["url"] == next.as_str()) {
                     chain.push(repeated.clone());
                     return Err(RedirectLoop(chain).into());
@@ -1560,6 +1723,11 @@ impl Fetcher {
                     options.prefix_bytes,
                 )
                 .await?;
+                if let Some(profile) = &self.network
+                    && profile.private()
+                {
+                    profile.check_response(&String::from_utf8_lossy(&page.bytes))?;
+                }
                 if !options.bytes_only {
                     page.html = String::from_utf8_lossy(&page.bytes).into_owned();
                 }
@@ -1569,7 +1737,7 @@ impl Fetcher {
         bail!("Too many redirects")
     }
     pub fn pin_entry_redirects(&self, input: &str) -> Result<()> {
-        if self.strict || self.open {
+        if self.strict || self.open || self.simulated_robots.is_some() {
             return Ok(());
         }
         let mut current = canonical(input)?;
@@ -2060,6 +2228,62 @@ fn metadata_address(ip: IpAddr) -> bool {
 mod recovery_regressions {
     use super::*;
     use hickory_resolver::config::{NameServerConfig, ResolverConfig};
+
+    #[test]
+    fn proxy_obeys_origin_checks_and_cancellation_during_handshake() -> Result<()> {
+        use std::{net::TcpListener, thread};
+        let proxy = TcpListener::bind("127.0.0.1:0")?;
+        let url = Url::parse("http://127.0.0.1:8111/")?;
+        let settings = json!({"name":"test","allow_mcp":true,"origin":url.origin().ascii_serialization(),"proxy":format!("socks5://{}",proxy.local_addr()?)});
+        let mut fetcher = Fetcher::new(&url, 5000);
+        fetcher.network = Some(Arc::new(crate::network_profile::NetworkProfile::parse(
+            &settings.to_string(),
+            "test",
+            &url,
+            true,
+        )?));
+        let blocked = fetcher.clone().with_network_mode("strict", vec![]);
+        assert!(
+            blocked
+                .request(url.as_str(), RequestOptions::default())
+                .is_err()
+        );
+        proxy.set_nonblocking(true)?;
+        assert_eq!(
+            proxy.accept().unwrap_err().kind(),
+            std::io::ErrorKind::WouldBlock
+        );
+        let cancel = Arc::new(AtomicBool::new(false));
+        let client = fetcher.with_cancel(cancel.clone());
+        let worker = thread::spawn(move || client.request(url.as_str(), RequestOptions::default()));
+        let start = Instant::now();
+        let _socket = loop {
+            match proxy.accept() {
+                Ok((socket, _)) => break socket,
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::WouldBlock
+                        && start.elapsed() < Duration::from_secs(3) =>
+                {
+                    thread::sleep(Duration::from_millis(10))
+                }
+                Err(error) => return Err(error.into()),
+            }
+        };
+        let start = Instant::now();
+        cancel.store(true, Ordering::Relaxed);
+        assert!(
+            worker
+                .join()
+                .unwrap()
+                .err()
+                .unwrap()
+                .to_string()
+                .to_lowercase()
+                .contains("cancel")
+        );
+        assert!(start.elapsed() < Duration::from_secs(2));
+        Ok(())
+    }
 
     fn local_resolver(address: SocketAddr) -> ResolverBuilder<TokioRuntimeProvider> {
         let mut nameserver = NameServerConfig::udp_and_tcp(address.ip());

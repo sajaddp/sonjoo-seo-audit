@@ -163,11 +163,11 @@ pub(crate) fn read_links(
             continue;
         }
         links.total = db.query_row(
-            &format!("SELECT count(*) FROM native_crawl_edges WHERE audit_id=?2 AND {key}=?1"),
+            &format!("SELECT count(*) FROM native_crawl_edges WHERE audit_id=?2 AND {key}=?1 AND json_extract(data,'$.external') IS NOT 1"),
             [request.url, id],
             |r| r.get(0),
         )?;
-        let mut query=db.prepare(&format!("SELECT source,target,data FROM native_crawl_edges WHERE audit_id=?2 AND {key}=?1 ORDER BY ordinal LIMIT ?3 OFFSET ?4"))?;
+        let mut query=db.prepare(&format!("SELECT source,target,data FROM native_crawl_edges WHERE audit_id=?2 AND {key}=?1 AND json_extract(data,'$.external') IS NOT 1 ORDER BY ordinal LIMIT ?3 OFFSET ?4"))?;
         let mut edges = query.query(params![request.url, id, request.limit, request.offset])?;
         while let Some(edge) = edges.next()? {
             for column in [0, 1] {

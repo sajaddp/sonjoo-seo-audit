@@ -274,7 +274,33 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const pause = numeric(0, 60000, crawler.per_host_delay_ms);
   const agent = el('input', { type: 'text', value: crawler.user_agent ?? '' });
   const ruleFields = auditConfigurationFields(config, current.categories, { ciDefaults: defaults.ci });
-  const extraction = extractionProfile(config.custom?.extract);
+  const network = el('input', { type: 'text', value: crawler.network_profile ?? '', maxlength: 48, pattern: '[A-Za-z0-9_\\-]+', autocomplete: 'off' });
+  const renderSettings = crawler.rendering ?? {};
+  const actions = lineField((renderSettings.interactions ?? []).map(action =>
+    action.scroll ? 'scroll ' + action.scroll : 'mouseover ' + action.mouseover));
+  const consent = checkbox('I authorize these browser interactions on this site', renderSettings.authorize_interactions === true);
+  const original = lineField();
+  const simulated = el('textarea', { rows: 5, spellcheck: 'false' }, crawler.robots_simulation?.text ?? '');
+  const override = checkbox('I authorize this local policy for linked crawls of ' + new URL(site).origin,
+    crawler.robots_simulation?.authorized === true);
+  const testUrl = el('input', { type: 'text', value: address.value, maxlength: 2048 });
+  const result = el('pre', { role: 'status', hidden: true });
+  const compare = action('Compare local policies', async () => {
+    compare.disabled = true;
+    result.hidden = false;
+    try {
+      const evidence = await api('/api/robots/compare', { method: 'POST', headers: json,
+        body: JSON.stringify({ url: testUrl.value.trim(), original: original.value, simulated: simulated.value,
+          agent: agent.value.trim() || undefined }) });
+      const decision = row => [row.state, 'group ' + (row.matchedGroup ?? 'none'),
+        row.directive ? row.directive.name + ' ' + row.directive.value + ' (line ' + row.directive.line + ')' : 'no matching directive'].join(' · ');
+      result.textContent = ['Original · ' + decision(evidence.original), 'Simulated · ' + decision(evidence.simulated)].join('\\n');
+    } catch (error) {
+      result.textContent = error.message;
+    } finally { compare.disabled = false; }
+  });
+  for (const control of [original, simulated, testUrl, agent]) control.addEventListener('input', () => { result.hidden = true; });
+  const extraction = extractionProfile(site, config.custom?.extract, () => network.value.trim());
   const status = el('p', { class: 'profile-error', role: 'alert', tabindex: '-1' });
   const submit = el('button', { type: 'submit', class: 'button primary' }, 'Save profile');
   const title = el('h3', { tabindex: '-1' }, profile ? 'Edit crawl profile' : 'New crawl profile');
@@ -285,8 +311,14 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
     disclose('Fetch and network settings',
       grid(field('Concurrent requests', concurrency), field('Request timeout (milliseconds)', timeout),
         field('Crawl time limit (seconds)', duration), depthField, field('Concurrent requests per host', perHost),
-        field('Wait between requests to a host (milliseconds)', pause), field('User agent', agent)),
+        field('Wait between requests to a host (milliseconds)', pause), field('User agent', agent), field('Local network profile', network, 'Name only. Configure the authorized origin, headers and optional SOCKS5 route in SONJOO_NETWORK_PROFILE on this machine.')),
       el('div', { class: 'profile-toggles' }, save.label, staging.label, external.label)),
+    disclose('Browser interactions', field('Actions in order', actions,
+      'One action per line, up to five. Examples include scroll 600 and mouseover #product. Network requests are blocked once actions start. Standard lab metrics are unavailable.'), consent.label),
+    disclose('Local robots.txt simulation',
+      field('Original policy for comparison', original, 'Paste a local copy. The comparison does not contact the site.'),
+      field('Simulated policy', simulated, 'An empty policy permits all paths. Only an authorized simulation is saved. The live file is never edited.'),
+      field('URL to test', testUrl), compare, result, override.label),
     ...ruleFields.sections, extraction.element,
     status, el('div', { class: 'row profile-actions' }, submit, action('Cancel', onCancel)));
 
@@ -346,6 +378,30 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
     }
     if (agent.value.trim()) nextCrawler.user_agent = agent.value.trim();
     else delete nextCrawler.user_agent;
+    if (network.value.trim()) nextCrawler.network_profile = network.value.trim();
+    else delete nextCrawler.network_profile;
+    const steps = lines(actions);
+    if (steps.length || renderSettings.interactions) {
+      const parsed = steps.map(step => {
+        if (/^scroll [0-9]+$/.test(step)) return { scroll: Number(step.slice(7)) };
+        if (step.startsWith('mouseover ')) return { mouseover: step.slice(10).trim() };
+        return null;
+      });
+      if (steps.length && (!consent.input.checked || !rendering.input.checked || parsed.includes(null))) {
+        status.textContent = 'Enable Chromium, enter scroll or mouseover actions and authorize them.';
+        status.focus();
+        return;
+      }
+      nextCrawler.rendering = { ...renderSettings, interactions: parsed, authorize_interactions: steps.length > 0 };
+    }
+    if (override.input.checked) {
+      if (!linked || staging.input.checked) {
+        status.textContent = 'Local policy simulation requires a website crawl with staging mode off.';
+        status.focus();
+        return;
+      }
+      nextCrawler.robots_simulation = { origin: new URL(site).origin, text: simulated.value, authorized: true };
+    } else delete nextCrawler.robots_simulation;
     const extractionRules = extraction.rules();
     const nextConfig = { ...config, crawler: nextCrawler, rules: nextRules,
       external_links: { ...config.external_links, enabled: external.input.checked } };

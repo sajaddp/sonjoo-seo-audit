@@ -32,6 +32,10 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
 | `GET` | `/api/audits/:id/export` | Download a saved report or an individual issue. |
 | `POST` | `/api/audits/:id/export` | Download a branded PDF for a saved report. |
+| `GET` | `/api/audits/:id/captures` | List private artifacts for an exact `url`, read an `item`, download it with `download=1` or stream the archive with `export=warc`. |
+| `DELETE` | `/api/audits/:id/captures` | Delete all private captures for this audit. |
+| `POST` | `/api/audits/:id/evidence` | Attach a local CSV or URL list to a saved inventory. |
+| `GET` | `/api/audits/:id/evidence` | [Filter, compare and export URL observations](#local-url-evidence). |
 | `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. |
 | `GET` | `/api/audits/:id/validation` | Preview a scoped fix recheck or list recent validations for the original audit. |
 | `POST` | `/api/audits/:id/validation` | Start a fix validation with a recorded `ruleId`, `url`, or both. |
@@ -43,7 +47,8 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/profiles/:id` | Read a saved crawl profile. |
 | `PATCH` | `/api/profiles/:id` | Update a saved crawl profile. |
 | `DELETE` | `/api/profiles/:id` | Remove a saved crawl profile. |
-| `POST` | `/api/extraction/preview` | Test one extraction rule against supplied sample HTML. |
+| `POST` | `/api/robots/compare` | [Compare two local robots.txt policies](#local-robotstxt-comparison) for a URL without fetching it. |
+| `POST` | `/api/extraction/preview` | Test one rule on sample HTML or an authorized same-origin URL. |
 | `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |
 | `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |
 | `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours` or the crawl profile binding. |
@@ -74,6 +79,24 @@ Add `view=architecture` to get a bounded view of the recorded internal link grap
 
 The saved-audit list defaults to `limit=50` and `offset=0`. The audit list, crawl inventory and rule-pages routes accept limit values from 1–200 and offsets from 0–1,000,000. The domain trend route returns the most recent scores in chronological order and accepts `limit` from 1–100, with a default of 10. For report shapes and retained results, see [runs and findings](../runs-and-findings/).
 
+## Local URL evidence
+
+Send JSON to `POST /api/audits/:id/evidence` using `format` set to `csv` or `list`. Supply a source label of up to 120 bytes and the observation date in YYYY-MM-DD format. A successful response returns the numeric `batch` ID. Each request creates a separate import. [Input limits and matching](../../features/dashboard-reports/#import-local-url-evidence)
+
+```json
+{"source":"Local analytics","date":"2026-03-01","format":"csv","input":"url,visits\nhttps://example.com/,42"}
+```
+
+`GET /api/audits/:id/evidence` lists `imports` newest first and returns the selected import's `columns`, `rows` and unfiltered `counts`. Each row follows the column order. Values preserve source text. The following query parameters are optional.
+
+| Parameter | Meaning |
+| --- | --- |
+| `batch` | Import ID from this report. Defaults to the latest import. |
+| `against` | Another import ID from this report. Specify both IDs for a comparison. |
+| `outcome` | `matched`, `duplicate`, `invalid`, `ambiguous`, `unmatched` or `previous-only`. |
+| `q` | Case-insensitive substring in any result cell. |
+| `export=csv` | Download the filtered selection with provenance. Formula-like cells receive a leading apostrophe. |
+
 ## Professional downloads
 
 - Use `GET /api/audits/:id/export?format=xlsx` or `format=pdf` for the whole report. For a retained report use `/api/runs/:runId/export` with the same query. The same routes also support `html`, `markdown`, `json`, `json.gz` and `llm`. The `json.gz` response is gzip-compressed JSON.
@@ -103,7 +126,8 @@ Send a JSON object of up to 2 MiB using `Content-Type: application/json`. The si
 | `categories` | Array of category IDs. Omitting it or supplying an empty array selects all categories. |
 | `question` | Optional question of 1–500 characters for matching a passage on the entry page. |
 | `measureCwv` | Enable supported browser rendering and lab measurements. A website crawl also follows eligible links found through rendering. Defaults to `true`. Explicit `false` disables browser capture. |
-| `mobile`, `simulateInteraction` | Mobile emulation and simulated interaction for rendered single-page audits. Each defaults to `false`. Crawl mode clears both flags. |
+| `mobile`, `simulateInteraction` | Mobile emulation covers up to 25 pages per rendered crawl. Interaction simulation is single-page only. Both default to `false`. |
+| `captureMiB`, `warc` | Set a per-run budget of 1–256 MiB for [private captures](../../features/dashboard-reports/#keep-private-captures). Optionally add `warc: true`. Both are off by default. |
 | `save` | Save the report in history. Defaults to `true`. |
 | `staging` | Mark the run as a staging audit. Defaults to `false`. |
 | `refresh` | Request refresh where supported. Defaults to `false`. |
@@ -117,7 +141,7 @@ Create a profile with `url` and `name`. Set `isDefault: true` to use it automati
 
 Use `config.ci.fail_under` and `config.ci.min_coverage` for thresholds from 0 to 100. Set `config.rules.override.<rule-id>.fail_ci` to a boolean to require or release a rule. The same fields work in a run request. A rule required in CI cannot be excluded. The evidence-only security.txt rule cannot be required. Read `result.gate.exitCode` separately from run completion.
 
-Store extraction definitions in `config.custom.extract`. Definitions use the same fields as [project configuration](../../features/ai-search-extraction/#configure-extraction-and-search-in-the-cli). Profiles evaluate the original `selector` format as a bounded CSS rule, using the same evaluator as preview. An explicit empty array clears inherited extraction rules.
+Store extraction definitions in `config.custom.extract`. Definitions use the same fields as [project configuration](../../features/ai-search-extraction/#configure-extraction-and-search-in-the-cli). A profile supports 100 uniquely named rules and up to 256 KiB of configuration. An explicit empty array clears inherited extraction rules.
 
 Use `config.crawler.rendering` for [bounded Chromium capture controls](../../cli/configuration/#look-up-crawler-link-and-output-settings). The same object is accepted on a run request.
 
@@ -126,6 +150,10 @@ Set `config.crawler.compare_crawler_responses` to `true` in a saved profile or a
 In `POST /api/runs`, set a top-level `profileId` to select a named profile, or `useSiteProfile: false` to opt out. Without either field, the server uses the default matching the target origin. One-off configuration goes in top-level `config`, and run options may be flat or nested under `options`. A `sourceAuditId` selects the immutable options and configuration from a saved audit of the same website. Saved dashboard reports expose these values as `audit.run.effectiveOptions` and `audit.run.effectiveConfig`.
 
 Schedule create and update requests accept `profileMode: "default"`, `"named"` or `"frozen"`. Supply `profileId` in named mode. Linked profiles resolve on each due run. Frozen schedules reuse captured settings from their source report. [Crawl profiles and scheduling guide](../../features/history-scheduling/#save-crawl-profiles-for-a-site)
+
+## Local robots.txt comparison
+
+Send `POST /api/robots/compare` with `url`, `original`, `simulated` and an optional `agent` string. Both policies are supplied as text. No network request is made. The response includes each decision, matched group, directive, delay and whether the permission changed. An authorized [simulation during a crawl](../../cli/configuration/#test-a-local-robotstxt-policy) requires separate profile settings.
 
 ## Extraction preview
 
@@ -140,6 +168,22 @@ Send a JSON body with `rule` and `html`. The latter contains a sample of the rul
     "source": "original"
   },
   "html": "<main><h1>Sample product</h1></main>"
+}
+```
+
+For an explicit network preview, send `site` and `url` in place of `html`. Use absolute HTTP(S) URLs without credentials. Both URLs must have the same origin. The preview checks robots.txt, restricts redirects and browser requests to that origin, and skips link and sitemap discovery. Set `source` to `rendered` to request Chromium. To use a configured local route, include the `networkProfile` name with the URL. Keep credentials on the server. Nothing is added to saved reports.
+
+```json
+{
+  "site": "https://example.com",
+  "url": "https://example.com/products",
+  "rule": {
+    "name": "SKU",
+    "method": "json",
+    "expression": "/products/*/sku",
+    "multiple": true,
+    "max_matches": 30
+  }
 }
 ```
 
@@ -173,3 +217,9 @@ An API error response has an `error` object with `code` and `message`. It may al
 | `422` | A schedule request contains well-formed JSON that does not match the expected fields or types. |
 | `429` | Too many open progress streams. |
 | `500` | Internal processing, persistence, or export failed. |
+
+## Local monitoring
+
+For `POST /api/schedules` or `PATCH /api/schedules/:scheduleId`, include `"alerts":{"scoreDrop":5,"affectedPages":3}` to enable either trigger. Send `"alerts":{}` to turn both off. Omitting the field on update preserves the setting. The schedule list returns each triggered run's `alert`, with thresholds, affected page count and examples, alongside `auditId` and `baselineId`.
+
+For a saved crawl comparison with `against`, pass `urlMap` as a URL-encoded JSON array of up to 16 pairs (4,096 bytes). For example, `[["https://stage.example.org/shop/","https://example.org/catalog/"]]`. See [mapping and alert semantics](../../features/history-scheduling/#map-a-staging-crawl-to-production).

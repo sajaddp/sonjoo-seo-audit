@@ -231,6 +231,7 @@ impl Store {
         c.create_collation("audit_time", |a, b| stored_time(a).cmp(&stored_time(b)))?;
         crate::resource::configure_database(&c)?;
         c.execute_batch(AUDIT_SCHEMA)?;
+        c.execute_batch(crate::captures::SCHEMA)?;
         c.execute_batch(archive::SCHEMA)?;
         c.execute_batch(graph::SCHEMA)?;
         enable_indexed_score_roles(&mut c)?;
@@ -1967,6 +1968,15 @@ CREATE TABLE IF NOT EXISTS native_audits (
       source TEXT NOT NULL,
       result TEXT NOT NULL
     );
+CREATE TABLE IF NOT EXISTS url_evidence_imports (
+      id INTEGER PRIMARY KEY,
+      audit_id TEXT NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE,
+      source TEXT NOT NULL,
+      observed TEXT NOT NULL,
+      imported TEXT NOT NULL,
+      data TEXT NOT NULL
+    );
+CREATE INDEX IF NOT EXISTS evidence_by_audit ON url_evidence_imports(audit_id, id);
 CREATE TABLE IF NOT EXISTS audit_checkpoints (
       token BLOB PRIMARY KEY NOT NULL,
       audit_id TEXT UNIQUE NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE
@@ -2106,6 +2116,9 @@ pub(crate) fn insert_spooled_record(
 ) -> Result<()> {
     let _lease = result.budget.acquire("persistence", 12 * 1024 * 1024)?;
     insert_saved_audit(c, id, AuditSource::Spooled(result), source, project, config)?;
+    if let Some(set) = &result.captures {
+        set.persist(c, id)?;
+    }
     // A public report ID alone cannot distinguish a collision from a crash
     // after publication. Commit a private receipt in the same transaction.
     if let Some(token) = result.checkpoint_token()? {
@@ -2729,6 +2742,9 @@ pub fn compare_run_profiles(previous: &Value, current: &Value) -> Vec<Value> {
     let mut changes = [
         ("measureCwv", "Core Web Vitals", true),
         ("renderingProfile", "Chromium rendering profile", true),
+        ("networkProfile", "Network profile", true),
+        ("robotsSimulation", "Local robots.txt simulation", true),
+        ("javascriptExtraction", "Isolated extraction scripts", true),
         ("crawl", "crawl mode", false),
         ("sitemapOnly", "sitemap-only scope", true),
         ("discoverSitemaps", "sitemap discovery", true),

@@ -14,13 +14,15 @@ use std::{
 };
 mod extraction;
 use extraction::{ExtractionRule, Extractor};
-pub(crate) use extraction::{MAX_EXTRACTION_INPUT_BYTES, MAX_EXTRACTION_RULES, preview_extraction};
+pub(crate) use extraction::{
+    MAX_EXTRACTION_INPUT_BYTES, MAX_EXTRACTION_RULES, preview_extraction, preview_url,
+};
 pub const REGEX_TIME_LIMIT_MS: u64 = 50;
 const LISTED_PAGES: usize = 50;
 const SEARCH_KEYS: &[&str] = &[
     "name", "where", "selector", "text", "match", "expect", "severity", "fail_ci", "scope",
 ];
-const LEGACY_EXTRACT_KEYS: &[&str] = &["name", "selector", "attribute", "multiple"];
+const SELECTOR_KEYS: &[&str] = &["name", "selector", "attribute", "multiple"];
 const EXTRACT_KEYS: &[&str] = &[
     "name",
     "selector",
@@ -31,6 +33,7 @@ const EXTRACT_KEYS: &[&str] = &[
     "output",
     "expression",
     "group",
+    "max_matches",
 ];
 const REGEX_HEAP: usize = 64 * 1024 * 1024;
 const REGEX_STACK: usize = 1024 * 1024;
@@ -44,22 +47,23 @@ fn limited_runtime() -> Result<Runtime> {
 }
 
 /// One reusable extraction runtime can coexist with one short-lived
-/// search runtime. More expressions reuse those same slots.
+/// search or isolated script runtime. These transient calls run sequentially.
 pub(crate) fn reserve_regex(
     config: &Value,
     budget: &crate::resource::MemoryBudget,
 ) -> Result<Option<crate::resource::Reservation>> {
-    let uses = |section: &str, field: &str| {
+    let uses = |section: &str, field: &str, method: &str| {
         config[section]
             .as_array()
-            .is_some_and(|rules| rules.iter().any(|rule| rule[field] == "regex"))
+            .is_some_and(|rules| rules.iter().any(|rule| rule[field] == method))
     };
-    let slots = usize::from(uses("extract", "method")) + usize::from(uses("search", "match"));
+    let slots = usize::from(uses("extract", "method", "regex"))
+        + usize::from(uses("search", "match", "regex") || uses("extract", "method", "javascript"));
     if slots == 0 {
         return Ok(None);
     }
     Ok(Some(budget.acquire(
-        "custom regex runtimes",
+        "custom JavaScript runtimes",
         slots * (REGEX_HEAP + REGEX_STACK),
     )?))
 }
@@ -227,6 +231,10 @@ fn selector_problem(selector: &str) -> Option<String> {
     })
 }
 pub fn custom_config_problems(custom: &Value) -> Vec<ValidationIssue> {
+    validate_custom(custom, &mut Vec::new())
+}
+
+fn validate_custom(custom: &Value, rules: &mut Vec<ExtractionRule>) -> Vec<ValidationIssue> {
     let mut problems = vec![];
     for kind in ["search", "extract"] {
         let Some(entries) = custom[kind].as_array() else {
@@ -236,19 +244,29 @@ pub fn custom_config_problems(custom: &Value) -> Vec<ValidationIssue> {
             continue;
         };
         let mut named = std::collections::HashSet::new();
-        let mut extraction_count = 0;
+        if kind == "extract" && entries.len() > MAX_EXTRACTION_RULES {
+            problems.push(problem(
+                "custom.extract",
+                format!("supports at most {MAX_EXTRACTION_RULES} extraction rules"),
+            ));
+            continue;
+        }
         for (index, entry) in entries.iter().enumerate() {
             let path = label(kind, index, &entry["name"]);
             let keys = if kind == "search" {
                 SEARCH_KEYS
-            } else if extraction::is_extended(entry) {
-                EXTRACT_KEYS
             } else {
-                LEGACY_EXTRACT_KEYS
+                EXTRACT_KEYS
             };
+            let before = problems.len();
             if let Some(entry) = entry.as_object() {
                 for key in entry.keys() {
                     if !keys.contains(&key.as_str()) {
+                        let keys = if kind == "extract" && entry.contains_key("selector") {
+                            SELECTOR_KEYS
+                        } else {
+                            keys
+                        };
                         problems.push(problem(
                             &path,
                             format!(
@@ -334,13 +352,10 @@ pub fn custom_config_problems(custom: &Value) -> Vec<ValidationIssue> {
                         }
                     }
                 }
-            } else if extraction::is_extended(entry) {
-                extraction_count += 1;
-                if extraction_count > MAX_EXTRACTION_RULES {
-                    continue;
-                }
-                if let Err(message) = ExtractionRule::compile(entry) {
-                    problems.push(problem(&path, message.to_string()));
+            } else if problems.len() == before {
+                match ExtractionRule::compile(entry) {
+                    Ok(rule) => rules.push(rule),
+                    Err(message) => problems.push(problem(&path, message.to_string())),
                 }
                 if let Some(name) = entry["name"]
                     .as_str()
@@ -350,26 +365,7 @@ pub fn custom_config_problems(custom: &Value) -> Vec<ValidationIssue> {
                 {
                     problems.push(problem(&path, "extraction rule names must be unique"));
                 }
-            } else if !entry["selector"]
-                .as_str()
-                .is_some_and(|selector| !selector.is_empty())
-            {
-                problems.push(problem(&path, "needs a selector"));
-            } else if let Some(message) = selector_problem(entry["selector"].as_str().unwrap()) {
-                problems.push(problem(
-                    &path,
-                    format!(
-                        "selector \"{}\" is not valid CSS: {message}",
-                        entry["selector"].as_str().unwrap()
-                    ),
-                ));
             }
-        }
-        if extraction_count > MAX_EXTRACTION_RULES {
-            problems.push(problem(
-                "custom.extract",
-                format!("supports at most {MAX_EXTRACTION_RULES} extraction rules"),
-            ));
         }
     }
     problems
@@ -560,14 +556,14 @@ fn compile_selector(selector: &str) -> Result<CompiledSelector> {
     while index < selector.len() {
         let character = selector[index..].chars().next().unwrap();
         let size = character.len_utf8();
-        if let Some(delimiter) = quote {
-            if character == '\\' {
-                index += size;
-                if index < selector.len() {
-                    index += selector[index..].chars().next().unwrap().len_utf8()
-                }
-                continue;
+        if character == '\\' {
+            index += size;
+            if index < selector.len() {
+                index += selector[index..].chars().next().unwrap().len_utf8()
             }
+            continue;
+        }
+        if let Some(delimiter) = quote {
             if character == delimiter {
                 quote = None
             }
@@ -934,13 +930,13 @@ fn collect_selection<'a>(
 #[derive(Clone, Debug)]
 pub struct CustomRunner {
     searches: Vec<Value>,
-    extractions: Vec<Value>,
     extractor: Extractor,
     results: Value,
 }
 impl CustomRunner {
     pub fn new(config: &Value) -> Result<Self> {
-        let problems = custom_config_problems(config);
+        let mut rules = Vec::new();
+        let problems = validate_custom(config, &mut rules);
         if !problems.is_empty() {
             bail!(
                 "{}",
@@ -971,27 +967,19 @@ impl CustomRunner {
                 search
             })
             .collect();
-        let extracts = config["extract"]
-            .as_array()
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let (extended, extractions): (Vec<_>, Vec<_>) =
-            extracts.iter().cloned().partition(extraction::is_extended);
         let search_results:Vec<_>=searches.iter().map(|search|json!({"name":search["name"],"expect":search["expect"],"severity":search["severity"],"failCi":search["fail_ci"],"checked":0,"failing":0,"stopped":0,"failingPages":[],"stoppedPages":[]})).collect();
-        let extract_results: Vec<_> = extractions
+        let extract_results: Vec<_> = rules
             .iter()
-            .map(|entry| json!({"name":entry["name"],"pages":[]}))
+            .map(|rule| json!({"name":rule.name,"pages":[]}))
             .collect();
-        let extractor = Extractor::new(&extended, &extractions)?;
         Ok(Self {
             searches,
-            extractions,
-            extractor,
+            extractor: Extractor::new(rules),
             results: json!({"searches":search_results,"extractions":extract_results}),
         })
     }
     pub fn empty(&self) -> bool {
-        self.searches.is_empty() && self.extractions.is_empty() && self.extractor.empty()
+        self.searches.is_empty() && self.extractor.empty()
     }
     pub(crate) fn into_results(self) -> Option<Value> {
         (!self.empty()).then_some(self.results)
@@ -1000,28 +988,28 @@ impl CustomRunner {
         self.results.clone()
     }
 
-    pub(crate) fn run_page_with_extractions(&mut self, context: &Context) -> Option<Value> {
+    /// Evaluate one collected page in configuration order. The caller owns the
+    /// observations and can persist them before reading the next page.
+    pub fn observe_page(&mut self, context: &Context) -> Vec<Value> {
         self.run_searches(context);
-        let mut observations = self.extractor.run_page(context);
-        self.run_legacy(context, Some(&mut observations));
-        (!observations.is_empty()).then_some(Value::Array(observations))
+        self.extractor.run_page(context)
     }
 
-    pub(crate) fn drain_pages(
-        &mut self,
-        mut write: impl FnMut(usize, &Value) -> Result<()>,
-    ) -> Result<()> {
-        for (index, field) in self.results["extractions"]
-            .as_array_mut()
-            .unwrap()
-            .iter_mut()
+    pub(crate) fn matched_pages<'a>(
+        url: &'a str,
+        observations: &'a [Value],
+    ) -> impl Iterator<Item = (usize, Value)> + 'a {
+        observations
+            .iter()
             .enumerate()
-        {
-            for page in field["pages"].as_array_mut().unwrap().drain(..) {
-                write(index, &page)?;
-            }
-        }
-        Ok(())
+            .filter(|(_, field)| field["status"] == "matched")
+            .map(move |(index, field)| {
+                let mut page = json!({"url":url,"values":field["values"]});
+                if field["truncated"] == true {
+                    page["truncated"] = json!(true);
+                }
+                (index, page)
+            })
     }
 
     pub(crate) fn unavailable_extractions(&self) -> Option<Value> {
@@ -1033,8 +1021,13 @@ impl CustomRunner {
     }
 
     pub fn run_page(&mut self, context: &Context) {
-        self.run_searches(context);
-        self.run_legacy(context, None);
+        let fields = self.observe_page(context);
+        for (index, page) in Self::matched_pages(context.url.as_str(), &fields) {
+            self.results["extractions"][index]["pages"]
+                .as_array_mut()
+                .unwrap()
+                .push(page);
+        }
     }
 
     fn run_searches(&mut self, context: &Context) {
@@ -1072,55 +1065,6 @@ impl CustomRunner {
             } else {
                 increment(result, "stopped");
                 listed_page(result, "stoppedPages", context.url.as_str());
-            }
-        }
-    }
-
-    fn run_legacy(&mut self, context: &Context, mut observations: Option<&mut Vec<Value>>) {
-        for (index, spec) in self.extractions.iter().enumerate() {
-            let multiple = js_truthy(&spec["multiple"]);
-            let mut retained = observations
-                .as_ref()
-                .and_then(|_| self.extractor.legacy_values(index, multiple));
-            let elements =
-                select_custom(&context.document, spec["selector"].as_str().unwrap_or(""));
-            let failed = elements.is_err();
-            let attribute = spec["attribute"].as_str().filter(|name| !name.is_empty());
-            let mut values = Vec::new();
-            for element in
-                elements
-                    .unwrap_or_default()
-                    .into_iter()
-                    .take(if multiple { usize::MAX } else { 1 })
-            {
-                let cleaned = if let Some(attribute) = attribute {
-                    let Some(raw) = element.value().attr(attribute) else {
-                        continue;
-                    };
-                    clean_value(raw)
-                } else {
-                    clean_value(&element.text().collect::<String>())
-                };
-                if let Some(retained) = retained.as_mut().filter(|retained| !retained.finished()) {
-                    retained.store(cleaned.clone());
-                }
-                if !cleaned.is_empty() {
-                    values.push(cleaned);
-                }
-            }
-            if !values.is_empty() {
-                self.results["extractions"][index]["pages"]
-                    .as_array_mut()
-                    .unwrap()
-                    .push(json!({"url":context.url.as_str(),"values":values}));
-            }
-            if let (Some(values), Some(observations)) = (retained, observations.as_deref_mut()) {
-                observations.extend(self.extractor.legacy_observation(
-                    index,
-                    values,
-                    !context.html.is_empty(),
-                    failed,
-                ));
             }
         }
     }

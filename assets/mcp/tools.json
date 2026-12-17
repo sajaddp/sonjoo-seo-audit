@@ -875,5 +875,50 @@
     "execution": {
       "taskSupport": "forbidden"
     }
+  },
+  {
+    "name": "audit_config",
+    "title": "Preview audit settings",
+    "description": "Validate audit_url arguments offline and inspect effective settings, precedence, same-origin profiles and schedule. No report or settings are written.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "manage_profile",
+    "title": "Manage site profile",
+    "description": "Create, replace settings on, or delete a profile. Requires operator permission for the operation and origin, and explicit confirmation.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "manage_schedule",
+    "title": "Manage site schedule",
+    "description": "Schedule a saved audit or update a schedule for its origin. Requires operator permission and explicit confirmation. Runs in the local Dashboard.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false
+    }
   }
 ]

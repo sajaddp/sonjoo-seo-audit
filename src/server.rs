@@ -334,6 +334,38 @@ impl RetainedReport {
         }
     }
 
+    fn visit_findings(
+        &self,
+        store: &Store,
+        visit: &mut dyn FnMut(&Value) -> Result<()>,
+    ) -> Result<bool> {
+        let mut read = |input: &mut dyn Read| -> Result<bool> {
+            let header = reports::agent::read_finding_rows(input, &mut |_, row| visit(row))?;
+            Ok(header["coverage"]["detail"] != "aggregated")
+        };
+        match self {
+            Self::Saved(id) => store.read_agent_report(id, read),
+            Self::Temporary(file) => read(&mut retained_reader(file)),
+            Self::Spooled(report) => {
+                if report.header["coverage"]["detail"] == "aggregated" {
+                    return Ok(false);
+                }
+                for index in 0..report.header["categoryResults"]
+                    .as_array()
+                    .map_or(0, Vec::len)
+                {
+                    let mut rows = report.rows(index)?;
+                    while let Some(row) = rows.next_compact()? {
+                        visit(&row)?;
+                    }
+                }
+                Ok(true)
+            }
+            #[cfg(test)]
+            Self::InMemory(report) => read(&mut serde_json::to_vec(report)?.as_slice()),
+        }
+    }
+
     fn inventory_source(
         &self,
         store: &Store,
@@ -432,10 +464,15 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit or recorded issue as XLSX or PDF, or a full audit in an existing format"},
      {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded PDF for a saved audit"},
      {"method":"GET","path":"/api/audits/:id/crawl","purpose":"Filter crawl URLs, inspect links, export CSV, or compare against another saved crawl"},
+     {"method":"GET","path":"/api/audits/:id/captures","purpose":"Inspect or export private crawl captures"},
+     {"method":"DELETE","path":"/api/audits/:id/captures","purpose":"Delete private captures for this audit"},
+     {"method":"GET","path":"/api/audits/:id/evidence","purpose":"Filter, compare or export local URL evidence for a saved crawl"},
+     {"method":"POST","path":"/api/audits/:id/evidence","purpose":"Join local CSV or URL list evidence to a saved crawl"},
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
-     {"method":"POST","path":"/api/extraction/preview","purpose":"Test one extraction rule against a supplied HTML sample"},
+     {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
+     {"method":"POST","path":"/api/extraction/preview","purpose":"Test an extraction rule on sample HTML or a same-origin URL"},
      {"method":"GET","path":"/api/profiles","purpose":"List saved crawl profiles, optionally for an exact site URL"},
      {"method":"POST","path":"/api/profiles","purpose":"Save a named crawl profile for a website"},
      {"method":"GET","path":"/api/profiles/:id","purpose":"Read a saved crawl profile"},
@@ -871,8 +908,10 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
     if !raw.contains_key("measureCwv") {
         opts.measure_cwv = crate::config::DEFAULT_AUDIT_RENDER;
     }
-    if !opts.measure_cwv || opts.crawl {
+    if !opts.measure_cwv {
         opts.mobile = false;
+    }
+    if !opts.measure_cwv || opts.crawl {
         opts.simulate_interaction = false;
     }
     opts.url = crate::context::validate_url(&opts.url)
@@ -994,6 +1033,16 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
     }
     // A temporary dashboard choice belongs to the run configuration, never
     // to the site's saved crawl profile. Null explicitly clears a replay cap.
+    let capture = overrides.remove("captureMiB");
+    let warc = match overrides.remove("warc") {
+        Some(Value::Bool(true)) if capture.is_some() => true,
+        None | Some(Value::Bool(false)) => false,
+        _ => {
+            return Err(Box::new(option_error(
+                "WARC capture requires an explicit captureMiB budget.",
+            )));
+        }
+    };
     let memory = match overrides.remove("memoryGiB") {
         None => None,
         Some(Value::Null) => Some(None),
@@ -1033,6 +1082,11 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
         overrides.remove(*key);
     }
     let input = |options: &serde_json::Map<String, Value>| json!({"url":object.get("url"), "options":options});
+    if let Some(value) = &capture
+        && !value.as_u64().is_some_and(|n| (1..=256).contains(&n))
+    {
+        return Err(Box::new(option_error("Capture budget must be 1–256 MiB.")));
+    }
     let requested = parse_run_args(&input(&overrides))?;
     let origin = profiles::origin(&requested.url).map_err(option_error)?;
     let single_origin = requested
@@ -1097,6 +1151,10 @@ fn resolve_dashboard_run(store: &Store, body: &Value) -> Result<DashboardRun, Bo
         Ok::<_, Box<Response>>((options, depth))
     };
     let apply_limits = |config: &mut Value, depth: Option<Value>| {
+        if let Some(value) = &capture {
+            config["_runtime"]["captureMiB"] = value.clone();
+            config["_runtime"]["warc"] = json!(warc);
+        }
         match memory {
             Some(Some(bytes)) => config["crawler"]["memory_budget_bytes"] = json!(bytes),
             Some(None) => {
@@ -1395,6 +1453,16 @@ async fn gzip_download(
     id: &str,
     prepare: impl FnOnce() -> Result<(File, u64)> + Send + 'static,
 ) -> Response {
+    archive_download(app, id, "application/gzip", "json.gz", prepare).await
+}
+
+async fn archive_download(
+    app: &App,
+    id: &str,
+    mime: &'static str,
+    extension: &str,
+    prepare: impl FnOnce() -> Result<(File, u64)> + Send + 'static,
+) -> Response {
     let Ok(permit) = app.export_slots.clone().try_acquire_owned() else {
         return fail(
             StatusCode::TOO_MANY_REQUESTS,
@@ -1416,8 +1484,8 @@ async fn gzip_download(
                 });
             export_attachment(
                 (Body::from_stream(stream), Some(length)),
-                "application/gzip",
-                "json.gz",
+                mime,
+                extension,
                 id,
             )
         }
@@ -1429,7 +1497,7 @@ async fn gzip_download(
         _ => fail(
             StatusCode::INTERNAL_SERVER_ERROR,
             "export-error",
-            "The compressed audit export could not be prepared.",
+            "The archive could not be prepared. Check that the selected evidence is available.",
         ),
     }
 }
@@ -1633,6 +1701,9 @@ async fn professional_download(
     } else {
         format!("seo-report-{id}.{ext}")
     };
+    // Dropping the request future must also stop the blocking renderer.
+    let guard = CancelOnDrop(Arc::new(AtomicBool::new(false)));
+    let cancel = guard.0.clone();
     let output = tokio::task::spawn_blocking(move || {
         let _pdf_permit = pdf_permit;
         let inventory = if is_inventory {
@@ -1689,7 +1760,7 @@ async fn professional_download(
                 match format {
                     ProfessionalFormat::Xlsx => professional::xlsx::write(&report, &mut writer)?,
                     ProfessionalFormat::Pdf => {
-                        professional::pdf::write(&report, &branding, &mut writer)?
+                        professional::pdf::write(report, branding, &mut writer, cancel)?
                     }
                 }
                 writer.flush()?;
@@ -1876,6 +1947,81 @@ fn rule_pages(
         ),
     }
 }
+async fn evidence_request(
+    store: Store,
+    id: String,
+    query: Vec<(String, String)>,
+    req: Request,
+) -> Response {
+    use crate::explorer::evidence::{Import, View};
+    let input = if req.method() == "POST" {
+        match Json::<Import>::from_request(req, &()).await {
+            Ok(Json(input)) => Some(input),
+            Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
+        }
+    } else {
+        None
+    };
+    tokio::task::spawn_blocking(move || -> Result<Response> {
+        if let Some(input) = input {
+            let batch = match input.parse() {
+                Ok(batch) => batch,
+                Err(error) => return Ok(option_error(error)),
+            };
+            return Ok(match input.save(&store, &id, batch)? {
+                Some(batch) => good(json!({"batch":batch})),
+                None => crawl_unavailable(),
+            });
+        }
+        let number = |name| field(&query, name).map(str::parse::<i64>).transpose();
+        let (Ok(batch), Ok(against)) = (number("batch"), number("against")) else {
+            return Ok(option_error("Choose valid import IDs."));
+        };
+        let outcome = field(&query, "outcome").unwrap_or_default();
+        if !matches!(
+            outcome,
+            "" | "matched" | "unmatched" | "duplicate" | "ambiguous" | "invalid" | "previous-only"
+        ) || against.is_some() && (batch.is_none() || batch == against)
+        {
+            return Ok(option_error("Choose a valid outcome and distinct imports."));
+        }
+        let Some(view) = View::load(
+            &store,
+            &id,
+            batch,
+            against,
+            outcome,
+            field(&query, "q").unwrap_or_default(),
+        )?
+        else {
+            return Ok(fail(
+                StatusCode::NOT_FOUND,
+                "evidence-not-found",
+                "Saved audit or evidence import not found.",
+            ));
+        };
+        Ok(match field(&query, "export") {
+            Some("csv") => export_attachment(
+                (Body::from(view.csv()?), None),
+                "text/csv; charset=utf-8",
+                "evidence.csv",
+                &id,
+            ),
+            None => Json(view).into_response(),
+            _ => option_error("Use export=csv."),
+        })
+    })
+    .await
+    .unwrap_or_else(|error| Err(error.into()))
+    .unwrap_or_else(|error| {
+        fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            error.to_string(),
+        )
+    })
+}
+
 fn crawl_unavailable() -> Response {
     fail(
         StatusCode::NOT_FOUND,
@@ -2043,6 +2189,53 @@ fn inventory_window(
     }
 }
 
+fn private_evidence(
+    store: &Store,
+    id: &str,
+    query: &[(String, String)],
+    delete: bool,
+) -> Result<Response> {
+    let db = store.connection()?;
+    if delete {
+        db.execute("DELETE FROM capture_sets WHERE audit=?", [id])?;
+        return Ok(good(json!({"deleted":true})));
+    }
+    if let Some(item) = field(query, "item") {
+        let (kind, body) = crate::captures::read(&db, id, item.parse()?)?;
+        let image = kind.ends_with("-png");
+        let mut response = Body::from(body).into_response();
+        let headers = response.headers_mut();
+        headers.insert(
+            header::CONTENT_TYPE,
+            if image {
+                "image/png"
+            } else {
+                "text/plain; charset=utf-8"
+            }
+            .parse()?,
+        );
+        headers.insert(header::CACHE_CONTROL, "no-store".parse()?);
+        headers.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse()?);
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox".parse()?,
+        );
+        if field(query, "download") == Some("1") {
+            let ext = if image { "png" } else { "txt" };
+            headers.insert(
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"capture.{ext}\"").parse()?,
+            );
+        }
+        return Ok(response);
+    }
+    Ok(good(crate::captures::list(
+        &db,
+        id,
+        field(query, "url").unwrap_or(""),
+    )?))
+}
+
 fn crawl_inventory(
     report: &RetainedReport,
     store: &Store,
@@ -2068,12 +2261,68 @@ fn crawl_inventory(
     };
     let kind = field(query, "export");
     let url = field(query, "url");
-    let source =
-        match report.inventory_source(store, url.is_some() || kind == Some("broken-inlinks")) {
-            Ok(Some(source)) => source,
-            Ok(None) => return crawl_unavailable(),
+    let view = field(query, "view").filter(|v| {
+        matches!(
+            *v,
+            "anchors" | "links" | "findings" | "phrases" | "semantic"
+        )
+    });
+    let source = match report.inventory_source(
+        store,
+        url.is_some()
+            || kind == Some("broken-inlinks")
+            || matches!(view, Some("anchors" | "links"))
+            || (view == Some("phrases") && field(query, "textSource") == Some("anchors")),
+    ) {
+        Ok(Some(source)) => source,
+        Ok(None) => return crawl_unavailable(),
+        Err(e) => return error(e),
+    };
+    if let Some(view) = view {
+        use crate::explorer::insights::{Filters, Insights};
+        if url.is_some() || kind.is_some_and(|k| k != "csv") {
+            return option_error("Select a table or its CSV export.");
+        }
+        let selection = match InventoryQuery::parse(|key| field(query, key)) {
+            Ok(v) => v,
+            Err(e) => return option_error(e),
+        };
+        let filters = match Filters::parse(view, |key| field(query, key)) {
+            Ok(v) => v,
+            Err(e) => return option_error(e),
+        };
+        let limit = match bounded(query, "limit", 25, 1, 100) {
+            Ok(v) => v,
+            Err(e) => return *e,
+        };
+        let offset = match bounded(query, "offset", 0, 0, 1_000_000) {
+            Ok(v) => v,
+            Err(e) => return *e,
+        };
+        let data = match Insights::build(&source, &selection, &filters, |visit| {
+            report.visit_findings(store, visit)
+        }) {
+            Ok(data) => data,
             Err(e) => return error(e),
         };
+        if kind.is_none() {
+            return data.page(offset, limit).map(good).unwrap_or_else(error);
+        }
+        return match report_file(|out| data.csv(out)) {
+            Ok(file) => (
+                [
+                    (header::CONTENT_TYPE, "text/csv; charset=utf-8".to_owned()),
+                    (
+                        header::CONTENT_DISPOSITION,
+                        format!("attachment; filename=\"{view}.csv\""),
+                    ),
+                ],
+                Body::from_stream(ReaderStream::new(tokio::fs::File::from_std(file))),
+            )
+                .into_response(),
+            Err(e) => error(e),
+        };
+    }
     if let Some(url) = url {
         let mut page = None;
         let mut retained = crate::resource::OwnedDocument::new(budget);
@@ -2100,6 +2349,9 @@ fn crawl_inventory(
                 write!(out, ",\"{name}\":[")?;
                 let mut first = true;
                 source.related(key, url, |link| {
+                    if link["external"] == true {
+                        return Ok(());
+                    }
                     if !first {
                         out.write_all(b",")?;
                     }
@@ -2191,11 +2443,15 @@ async fn streamed_crawl_comparison(
     store: Store,
     id: String,
     against: String,
+    filters: Vec<(String, String)>,
+    mapping: crate::explorer::history::Mapping,
 ) -> Result<Option<Response>> {
     static COMPARISONS: Semaphore = Semaphore::const_new(1);
     let permit = COMPARISONS.acquire().await?;
     let (result, permit) = tokio::task::spawn_blocking(move || {
-        crate::explorer::history::spool(&store, &id, &against).map(|result| (result, permit))
+        let selection = crate::explorer::InventoryQuery::parse(|key| field(&filters, key))?;
+        crate::explorer::history::spool(&store, &id, &against, mapping, &selection)
+            .map(|result| (result, permit))
     })
     .await??;
     let Some((file, length)) = result else {
@@ -2303,10 +2559,26 @@ async fn dispatch_profiles(
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ExtractionPreview {
-    rule: Value,
-    html: String,
+#[serde(untagged, deny_unknown_fields)]
+enum ExtractionPreview {
+    Sample {
+        rule: Value,
+        html: String,
+    },
+    Url {
+        rule: Value,
+        url: String,
+        site: String,
+        #[serde(rename = "networkProfile")]
+        network_profile: Option<String>,
+    },
+}
+
+struct CancelOnDrop(Arc<AtomicBool>);
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
 }
 
 async fn extraction_preview(app: &App, req: Request) -> Response {
@@ -2356,23 +2628,56 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
             );
         }
     };
-    let Ok(ExtractionPreview { rule, html }) = serde_json::from_slice(&bytes) else {
-        return option_error("Send a JSON object with one extraction rule and an HTML sample.");
+    let Ok(input) = serde_json::from_slice::<ExtractionPreview>(&bytes) else {
+        return option_error("Send a rule with either sample HTML or a URL and its site.");
     };
-    if html.len() > MAX_EXTRACTION_INPUT_BYTES {
-        return fail(
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "payload-too-large",
-            "The HTML sample must be at most 2 MiB.",
-        );
-    }
+    let guard = CancelOnDrop(Arc::new(AtomicBool::new(false)));
+    let cancel = guard.0.clone();
     match tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        preview_extraction(&rule, &html)
+        match input {
+            ExtractionPreview::Sample { rule, html } => {
+                if html.len() > MAX_EXTRACTION_INPUT_BYTES {
+                    return Err(fail(
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "payload-too-large",
+                        "The HTML sample must be at most 2 MiB.",
+                    ));
+                }
+                Ok(preview_extraction(&rule, &html))
+            }
+            ExtractionPreview::Url {
+                rule,
+                url,
+                site,
+                network_profile,
+            } => {
+                let Ok(mut target) = crate::context::validate_url(&url) else {
+                    return Err(option_error(
+                        "Enter an absolute HTTP(S) URL without credentials.",
+                    ));
+                };
+                if url.contains(char::is_control)
+                    || profiles::origin(&site).ok() != Some(target.origin().ascii_serialization())
+                {
+                    return Err(option_error(
+                        "Use the profile site's scheme, host and port.",
+                    ));
+                }
+                target.set_fragment(None);
+                Ok(crate::custom::preview_url(
+                    &rule,
+                    &target,
+                    cancel,
+                    network_profile.as_deref(),
+                ))
+            }
+        }
     })
     .await
     {
-        Ok(values) => {
+        Ok(Err(response)) => response,
+        Ok(Ok(values)) => {
             let mut response = good(values);
             response.headers_mut().insert(
                 header::CACHE_CONTROL,
@@ -2480,6 +2785,25 @@ async fn dispatch_validation(
 
 fn start_manual_run(app: App, job: DashboardRun) -> Result<Value, Box<Response>> {
     let opts = &job.options;
+    if job.config["_runtime"]["captureMiB"].is_number() {
+        let crawler = &job.config["crawler"];
+        let origin = profiles::origin(&opts.url).map_err(option_error)?;
+        if !opts.save
+            || !opts.crawl
+            || opts.staging
+            || crawler["respect_robots"] == false
+            || !crawler["network_profile"].is_null()
+            || !crawler["robots_simulation"].is_null()
+            || opts
+                .seed_urls
+                .iter()
+                .any(|url| !profiles::origin(url).is_ok_and(|value| value == origin))
+        {
+            return Err(Box::new(option_error(
+                "Capture requires a saved, single-origin crawl with live robots policy and no staging or network profile.",
+            )));
+        }
+    }
     if !opts.categories.is_empty() {
         let valid = engine::categories();
         let ids = valid
@@ -2900,6 +3224,39 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             );
             return r;
         }
+        if path == "/api/robots/compare" {
+            let Ok(slot) = app.extraction_preview_slots.clone().try_acquire_owned() else {
+                return fail(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "preview-busy",
+                    "Local policy previews are busy.",
+                );
+            };
+            let Json(input) = match Json::<crate::crawler::robots_store::PolicyTest>::from_request(
+                req,
+                &(),
+            )
+            .await
+            {
+                Ok(input) => input,
+                Err(_) => return option_error("Send a URL and both local robots.txt policies."),
+            };
+            return tokio::task::spawn_blocking(move || {
+                let _slot = slot;
+                match input.compare() {
+                    Ok(value) => good(value),
+                    Err(error) => option_error(error),
+                }
+            })
+            .await
+            .unwrap_or_else(|_| {
+                fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Cannot compare policies.",
+                )
+            });
+        }
         if path == "/api/extraction/preview" {
             return extraction_preview(&app, req).await;
         }
@@ -3036,7 +3393,8 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 Ok(update) => update,
                 Err(error) => return fail(error.status(), "invalid-option", error.body_text()),
             };
-            if (update.enabled.is_none()
+            if (update.alerts.is_none()
+                && update.enabled.is_none()
                 && update.interval_hours.is_none()
                 && update.profile_mode.is_none()
                 && update.profile_id.is_none())
@@ -3276,7 +3634,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return rule_pages(report, &app.store, seg[4], &query);
             }
             if seg.get(3) == Some(&"crawl") {
-                return crawl_inventory(report, &app.store, id, &query);
+                let report = report.clone();
+                drop(s);
+                return crawl_inventory(&report, &app.store, id, &query);
             }
             if seg.get(3) == Some(&"export") && method == "GET" {
                 return invalid_export(export_format);
@@ -3334,6 +3694,25 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     None,
                 );
             }
+            if seg.len() == 4 && seg[3] == "captures" && matches!(method.as_str(), "GET" | "DELETE")
+            {
+                if method == "GET" && field(&query, "export") == Some("warc") {
+                    let store = app.store.clone();
+                    let audit = id.to_owned();
+                    return archive_download(&app, id, "application/warc", "warc", move || {
+                        let db = store.connection()?;
+                        let file = report_file(|out| crate::captures::export(&db, &audit, out))?;
+                        let length = file.metadata()?.len();
+                        Ok((file, length))
+                    })
+                    .await;
+                }
+                return private_evidence(&app.store, id, &query, method == "DELETE")
+                    .unwrap_or_else(option_error);
+            }
+            if seg.len() == 4 && seg[3] == "evidence" {
+                return evidence_request(app.store.clone(), id.into(), query, req).await;
+            }
             if seg.len() == 4 && seg[3] == "validation" && matches!(method.as_str(), "GET" | "POST")
             {
                 return dispatch_validation(app, id, &query, req).await;
@@ -3360,10 +3739,21 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     if !valid_id(against) || against == id {
                         return option_error("Choose a different saved crawl to compare.");
                     }
+                    if let Err(e) = crate::explorer::InventoryQuery::parse(|key| field(&query, key))
+                    {
+                        return option_error(e);
+                    }
+                    let mapping =
+                        match crate::explorer::history::Mapping::parse(field(&query, "urlMap")) {
+                            Ok(v) => v,
+                            Err(e) => return option_error(e),
+                        };
                     return match streamed_crawl_comparison(
                         app.store.clone(),
                         id.into(),
                         against.into(),
+                        query.clone(),
+                        mapping,
                     )
                     .await
                     {
@@ -3932,12 +4322,12 @@ mod tests {
             let run = resolve_dashboard_run(&store, &request).unwrap();
             assert_eq!(run.config["custom"]["extract"], json!([]));
         }
-        let legacy = json!([{"name":"Heading","selector":"h1","multiple":true}]);
+        let shorthand = json!([{"name":"Heading","selector":"h1","multiple":true}]);
         let other = profiles::create(
             &store,
             serde_json::from_value(json!({
-                "url":"https://example.test/","name":"Legacy CSS",
-                "config":{"custom":{"extract":legacy}}
+                "url":"https://example.test/","name":"CSS shorthand",
+                "config":{"custom":{"extract":shorthand}}
             }))
             .unwrap(),
         )
@@ -3947,7 +4337,7 @@ mod tests {
             &json!({"url":"https://example.test/catalog","profileId":other.id}),
         )
         .unwrap();
-        assert_eq!(other.config["custom"]["extract"], legacy);
+        assert_eq!(other.config["custom"]["extract"], shorthand);
         assert_eq!(bounded.config["custom"]["extract"][0]["method"], "css");
         assert_eq!(bounded.config["custom"]["extract"][0]["selector"], "h1");
         let audit_id = store
@@ -4441,6 +4831,119 @@ mod interface_tests {
     }
 
     #[tokio::test]
+    async fn local_evidence_joins_only_unambiguous_saved_urls_and_preserves_audits() -> Result<()> {
+        let app = app();
+        let report = json!({
+            "url":"https://example.test/","timestamp":engine::now(),"overallScore":65,
+            "crawledPages":3,"categoryResults":[],
+            "run":{"crawlFilters":{"allowQueryParams":["lang"]}},
+            "extras":{"crawlIndex":{"scope":{"mode":"linked","entry":"https://example.test/"},"links":[],"rows":[
+                {"url":"https://example.test/a?lang=en","status":200,"indexability":"indexable"},
+                {"url":"https://example.test/b?id=1","status":404},
+                {"url":"https://example.test/b?id=2","status":200}
+            ]}}
+        });
+        let saved = app.store.save(&report, "cli")?;
+        let other = app.store.save(&report, "cli")?;
+        let path = format!("/api/audits/{saved}/evidence");
+        let post = |body: Value| {
+            let mut req = request(&path);
+            *req.method_mut() = axum::http::Method::POST;
+            req.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/json"),
+            );
+            *req.body_mut() = Body::from(body.to_string());
+            dispatch_inner(app.clone(), req)
+        };
+        async fn read(response: Response) -> Result<Value> {
+            assert_eq!(response.status(), 200);
+            Ok(serde_json::from_slice(
+                &to_bytes(response.into_body(), 65536).await?,
+            )?)
+        }
+        let mut input = json!({"source":"=Sales","date":"2026-02-28","format":"csv",
+            "input":concat!("clicks,URL,note\n",
+              "9,https://EXAMPLE.test:443/a?ref=1&lang=en#x,\"a,b\"\n",
+              "5,https://example.test/a?lang=en,duplicate\n",
+              "8,https://example.test/b?id=1,=formula\n",
+              "2,https://example.test/b?id=3,ambiguous\n",
+              "0,https://other.test/a?lang=en,external\n",
+              "1,https://user:secret@example.test/a,credentials\n",
+              "4,https://example.test/a\n",
+              "6,https://example.test/a?lang=fr,language")});
+        let first = read(post(input.clone()).await).await?["batch"]
+            .as_i64()
+            .unwrap();
+        let view = read(dispatch_inner(app.clone(), request(&path)).await).await?;
+        assert_eq!(
+            view["counts"],
+            json!({"matched":2,"ambiguous":1,"duplicate":1,"unmatched":2,"invalid":2})
+        );
+        assert_eq!(
+            view["rows"][0],
+            json!([
+                "matched",
+                "https://example.test/a?lang=en",
+                "200",
+                "indexable",
+                "2",
+                "https://EXAMPLE.test:443/a?ref=1&lang=en#x",
+                "9",
+                "a,b"
+            ])
+        );
+        assert!(!view.to_string().contains("secret"));
+        assert_eq!(view["imports"][0]["date"], "2026-02-28");
+        let cross = format!("/api/audits/{other}/evidence?batch={first}");
+        assert_eq!(
+            dispatch_inner(app.clone(), request(&cross)).await.status(),
+            404
+        );
+        let second = read(post(json!({"source":"QA","date":"2026-03-01","format":"list","input":"https://example.test/a?lang=en"})).await).await?["batch"].as_i64().unwrap();
+        let query = format!("{path}?batch={second}&against={first}");
+        let compared = read(dispatch_inner(app.clone(), request(&query)).await).await?;
+        assert_eq!(compared["counts"], json!({"matched":1,"previous-only":1}));
+        assert_eq!(compared["rows"][0][8], "9");
+        let export = dispatch_inner(
+            app.clone(),
+            request(&format!(
+                "{query}&export=csv&outcome=previous-only&q=FORMULA"
+            )),
+        )
+        .await;
+        assert_eq!(export.status(), 200);
+        let bytes = to_bytes(export.into_body(), 65536).await?;
+        let mut csv = csv::Reader::from_reader(&bytes[..]);
+        let records = csv.records().collect::<csv::Result<Vec<_>>>()?;
+        assert_eq!(records.len(), 1);
+        assert_eq!(&records[0][3], "'=Sales");
+        assert_eq!(records[0].iter().next_back(), Some("'=formula"));
+        input["date"] = json!("2026-02-29");
+        assert_eq!(post(input.clone()).await.status(), 400);
+        input["date"] = json!("2026-03-01");
+        for bad in [
+            "missing,header\nx,y".into(),
+            "url,URL\nx,y".into(),
+            format!("url\n{}", "https://example.test/\n".repeat(1001)),
+        ] {
+            input["input"] = json!(bad);
+            assert_eq!(post(input.clone()).await.status(), 400);
+        }
+        assert_eq!(app.store.raw(&saved)?, report);
+        let db = app.store.connection()?;
+        let count = || {
+            db.query_row("SELECT count(*) FROM url_evidence_imports", [], |row| {
+                row.get::<_, usize>(0)
+            })
+        };
+        assert_eq!(count()?, 2);
+        assert!(app.store.delete(&saved)?);
+        assert_eq!(count()?, 0);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn architecture_routes_match_saved_archived_and_retained_evidence() {
         let app = app();
         let entry = "https://example.test/";
@@ -4755,6 +5258,32 @@ mod interface_tests {
             } else {
                 &saved_endpoint
             };
+            let findings = get(
+                &app,
+                &format!("{endpoint}?view=findings&urlRegex=1%24"),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(findings["coverage"]["members"], 2);
+            assert_eq!(findings["coverage"]["population"], 3);
+            assert_eq!(findings["coverage"]["exact"], true);
+            assert!(
+                findings["rows"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r[0] == "core-title-present" && r[3] == 2)
+            );
+            assert!(!findings.to_string().contains("never send this"));
+            let anchors = get(
+                &app,
+                &format!("{endpoint}?view=links&urlRegex=11%24&limit=1"),
+                StatusCode::OK,
+            )
+            .await;
+            assert_eq!(anchors["total"], 3);
+            assert_eq!(anchors["coverage"]["members"], 1);
+            assert_eq!(anchors["rows"][0][0], "First");
             let detail = get(
                 &app,
                 &format!("{endpoint}?{query}&view=detail&limit=1"),
@@ -4868,6 +5397,14 @@ mod interface_tests {
         )
         .await;
         assert!(legacy["evidence"].is_null());
+        let counts = get(
+            &app,
+            &format!("/api/audits/{aggregate}/crawl?view=findings"),
+            StatusCode::OK,
+        )
+        .await;
+        assert_eq!(counts["coverage"]["exact"], false);
+        assert_eq!(counts["total"], 0);
         assert_eq!(legacy["findings"]["state"], "unavailable");
         assert_eq!(legacy["findings"]["total"], 0);
     }

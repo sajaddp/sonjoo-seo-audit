@@ -13,7 +13,9 @@ use unicode_segmentation::UnicodeSegmentation;
 
 pub(crate) mod architecture;
 mod detail;
+pub(crate) mod evidence;
 pub(crate) mod history;
+pub(crate) mod insights;
 pub(crate) mod staged;
 
 /// Keep the saved SQLite snapshot open across both sections. Staged and
@@ -163,47 +165,69 @@ fn text<'a>(value: &'a Value, key: &str) -> &'a str {
     value[key].as_str().unwrap_or("")
 }
 
-pub(crate) fn parse_seeds(input: &str, csv: bool) -> Result<(Vec<String>, Vec<Value>)> {
-    let mut entries = Vec::new();
+struct UrlRows {
+    header: Option<csv::StringRecord>,
+    column: usize,
+    records: Vec<(usize, csv::StringRecord)>,
+}
+
+fn url_rows(input: &str, csv: bool) -> Result<UrlRows> {
+    let mut rows = UrlRows {
+        header: None,
+        column: 0,
+        records: Vec::new(),
+    };
+    let mut push = |line, record| -> Result<()> {
+        anyhow::ensure!(rows.records.len() < 1000, "Enter at most 1,000 URL rows.");
+        rows.records.push((line, record));
+        Ok(())
+    };
     if csv {
         let mut reader = csv::ReaderBuilder::new()
             .has_headers(false)
             .flexible(true)
             .from_reader(input.as_bytes());
-        let mut column = 0;
         for (index, record) in reader.records().enumerate() {
             let record = record?;
             if index == 0
-                && let Some(url_column) = record
+                && let Some(column) = record
                     .iter()
                     .position(|name| name.trim().eq_ignore_ascii_case("url"))
             {
-                column = url_column;
+                rows.column = column;
+                rows.header = Some(record);
                 continue;
             }
-            entries.push((index + 1, record.get(column).unwrap_or("").to_owned()));
+            push(index + 1, record)?;
         }
     } else {
-        entries.extend(
-            input
-                .lines()
-                .enumerate()
-                .filter(|(_, line)| !line.trim().is_empty())
-                .map(|(index, line)| (index + 1, line.to_owned())),
-        );
+        for (index, line) in input
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| !line.trim().is_empty())
+        {
+            push(index + 1, csv::StringRecord::from(vec![line]))?;
+        }
     }
-    if entries.len() > 1000 {
-        bail!("Enter at most 1,000 URL rows.");
-    }
+    Ok(rows)
+}
+
+fn input_url(raw: &str) -> Result<String> {
+    let mut url = crate::context::validate_url(raw)?;
+    url.set_fragment(None);
+    Ok(url.into())
+}
+
+pub(crate) fn parse_seeds(input: &str, csv: bool) -> Result<(Vec<String>, Vec<Value>)> {
+    let entries = url_rows(input, csv)?;
     let mut seen = BTreeSet::new();
     let mut valid = Vec::new();
     let mut invalid = Vec::new();
-    for (line, raw) in entries {
+    for (line, record) in entries.records {
+        let raw = record.get(entries.column).unwrap_or("");
         let raw = raw.trim().trim_start_matches('\u{feff}');
-        match crate::context::validate_url(raw) {
-            Ok(mut url) => {
-                url.set_fragment(None);
-                let url = url.to_string();
+        match input_url(raw) {
+            Ok(url) => {
                 if seen.insert(url.clone()) {
                     valid.push(url);
                 }
@@ -269,36 +293,57 @@ pub(crate) fn capture_from_source(
     for index in 0..pages.len() {
         let source = pages.url(index)?;
         pages.with_context(index, |page| -> Result<()> {
-        let source_key = normalize(&source);
-        let final_key = normalize(page.document_url().as_str());
-        if !discover_sitemaps {
-            last_inventory.visit_changes(page, |url| staged::candidate(&db, &normalize(url), "sitemap"))?;
-        }
-        let add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool| -> Result<()> {
-            // Self and fragment links do not establish discovery by another page.
-            if target != source_key && target != final_key {
-                db.prepare_cached("INSERT OR IGNORE INTO parents VALUES(?1,?2)")?.execute([&target,&final_key])?;
+            let source_key = normalize(&source);
+            let final_key = normalize(page.document_url().as_str());
+            if !discover_sitemaps {
+                last_inventory.visit_changes(page, |url| staged::candidate(&db, &normalize(url), "sitemap"))?;
             }
-            let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"}});
-            if rendered {
-                edge["source"] = json!("javascript");
+            let english = crate::context::english_document(&page.document);
+            let add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool, external: bool, rel: &str| -> Result<()> {
+                if !external && target != source_key && target != final_key {
+                    db.prepare_cached("INSERT OR IGNORE INTO parents VALUES(?1,?2)")?.execute([&target,&final_key])?;
+                }
+                let quality = if anchor.trim().is_empty() {
+                    "empty"
+                } else if crate::rules::group3::anchor_generic(anchor, english) {
+                    "generic"
+                } else if english {
+                    "other"
+                } else {
+                    "unassessed"
+                };
+                let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"},
+                    "quality":quality,"external":external});
+                if !rel.is_empty() {
+                    edge["rel"] = json!(rel.chars().take(128).collect::<String>());
+                }
+                if rendered {
+                    edge["source"] = json!("javascript");
+                }
+                db.prepare_cached("INSERT INTO edges VALUES(?1,?2,?3)")?.execute(rusqlite::params![source,target,serde_json::to_string(&edge)?])?;
+                Ok(())
+            };
+            let document = page.document_url();
+            for (target, element) in crate::context::discovery_links(&page.document, page.original_document_base()) {
+                if crate::context::validate_url(target.as_str()).is_err() {
+                    continue;
+                }
+                let external = target.host_str() != document.host_str();
+                let rel = element.value().attr("rel").unwrap_or_default();
+                let label = crate::context::anchor_text(element);
+                let anchor = label.chars().take(200).collect::<String>();
+                let href = if external { target.into() } else { normalize(target.as_str()) };
+                let nofollow = crate::context::has_link_rel(element, "nofollow");
+                add_link(href, &anchor, nofollow, false, external, rel)?;
             }
-            db.prepare_cached("INSERT INTO edges VALUES(?1,?2,?3)")?.execute(rusqlite::params![source,target,serde_json::to_string(&edge)?])?;
+            if discover_javascript {
+                for link in page.crawl_rendered_links.iter().flatten() {
+                    add_link(link.href.clone(), &link.text, link.is_no_follow, true, false, "")?;
+                }
+            }
+            if let Some(peers)=&page.peers{peers.check()?;}
+            if let Some(bodies)=&page.crawl_bodies{bodies.check()?;}
             Ok(())
-        };
-        for link in page.raw_discovery_anchors() {
-            if crate::context::validate_url(&link.href).is_ok() {
-                add_link(normalize(&link.href), &link.text, link.is_no_follow, false)?;
-            }
-        }
-        if discover_javascript {
-            for link in page.crawl_rendered_links.iter().flatten() {
-                add_link(link.href.clone(), &link.text, link.is_no_follow, true)?;
-            }
-        }
-        if let Some(peers)=&page.peers{peers.check()?;}
-        if let Some(bodies)=&page.crawl_bodies{bodies.check()?;}
-        Ok(())
         })??;
     }
     for url in &opts.seed_urls {
@@ -373,7 +418,7 @@ pub(crate) fn capture_from_source(
                 captured
                     .filter(|_| final_status.is_some())
                     .map(|(page, has_links)| {
-                        page_observations(
+                        let mut fields=page_observations(
                             &db,
                             page,
                             stored,
@@ -381,7 +426,11 @@ pub(crate) fn capture_from_source(
                             robots_directives.as_deref().unwrap_or_default(),
                             discover_javascript,
                             has_links,
-                        )
+                        )?;
+                        if coverage["textAnalysis"]==true && has_links && fields.contains_key("title") && !crate::captures::private_response(&page.headers){
+                            fields.insert("analysisText".into(), analysis_text(page));
+                        }
+                        Ok::<_,anyhow::Error>(fields)
                     }).transpose()?;
             if let Some(final_url) = final_url.as_ref().map(|url|normalize(url.as_str())).filter(|dest|dest!=url)
                 && records.get(MEASUREMENT,&final_url)?=="measured" {
@@ -407,7 +456,7 @@ pub(crate) fn capture_from_source(
                             .filter(|(key, _)| {
                                 !matches!(
                                     key.as_str(),
-                                    "responseTimeMs"
+                                    "analysisText" | "responseTimeMs"
                                         | "redirectCount"
                                         | "lcpMs"
                                         | "cls"
@@ -619,11 +668,16 @@ pub(crate) fn capture_from_source(
     let mut result = json!({
         "rows":null, "links":null, "invalidRows":opts.invalid_seeds,
         "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.sitemap_only{"sitemap"}else if opts.seed_urls.is_empty(){"linked"}else{"list"}},
-        "coverage":{"attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
+        "coverage":{"anchorScope":"http-links","attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
     });
     if opts.sitemap_only {
         result["coverage"]["unclassifiedMembers"] = membership["unknown"].clone();
         result["sitemapAudit"] = membership;
+    }
+    for key in ["mobilePageLimit", "privateCaptures", "textAnalysis"] {
+        if let Some(value) = coverage.get(key) {
+            result["coverage"][key] = value.clone();
+        }
     }
     if let Some(discovery) = coverage.get("discovery") {
         result["coverage"]["discovery"] = discovery.clone();
@@ -643,6 +697,27 @@ fn media_type(value: &str) -> Option<&str> {
             })
         }))
     .then_some(media)
+}
+
+fn analysis_text(page: &Context) -> Value {
+    let mut body = page.body_text();
+    let clipped = body.len() > 16384;
+    if clipped {
+        body.truncate(body.floor_char_boundary(16384));
+    }
+    let nodes = page.select("h1,h2,h3,h4,h5,h6");
+    let mut limited = nodes.len() > 64;
+    let headings: Vec<_> = nodes
+        .into_iter()
+        .take(64)
+        .map(|node| {
+            let text = crate::context::trimmed_text(node);
+            limited |= text.chars().nth(256).is_some();
+            compact_text(&text, 256)
+        })
+        .collect();
+    json!({"body":body,"bodyLimited":clipped,"headings":headings,"headingsLimited":limited,
+        "lang":page.attr("html","lang").map(|tag|compact_text(&tag,48))})
 }
 
 fn page_observations(
@@ -754,6 +829,9 @@ fn page_observations(
             .take(32)
             .collect::<Vec<_>>();
         fields.insert("robotsDirectives".into(), json!(tokens));
+    }
+    if let Some(layout) = page.trusted_mobile_layout() {
+        fields.insert("mobileLayout".into(),json!({"viewportWidth":layout["viewportWidth"],"documentWidth":layout["documentWidth"]}));
     }
     let rendered = page.rendered_html.is_some() || page.crawl_rendered_links.is_some();
     if rendered || discover_javascript {
@@ -874,6 +952,8 @@ fn page_indexability(
 
 pub(crate) struct InventoryQuery<'a> {
     search: Option<String>,
+    url_regex: Option<regex::Regex>,
+    extraction: Option<(&'a str, &'a str)>,
     status: Option<&'a str>,
     status_class: Option<&'a str>,
     indexability: Option<&'a str>,
@@ -894,6 +974,8 @@ pub(crate) struct InventoryQuery<'a> {
 impl<'a> InventoryQuery<'a> {
     fn has_filters(&self) -> bool {
         self.search.is_some()
+            || self.url_regex.is_some()
+            || self.extraction.is_some()
             || self.status.is_some()
             || self.status_class.is_some()
             || self.indexability.is_some()
@@ -915,6 +997,23 @@ impl<'a> InventoryQuery<'a> {
         if search.is_some_and(|value| value.chars().count() > 300) {
             bail!("Search must contain at most 300 characters.");
         }
+        let url_regex = get("urlRegex")
+            .map(|pattern| -> Result<_> {
+                anyhow::ensure!(pattern.len() <= 512, "URL regex must be at most 512 bytes.");
+                regex::RegexBuilder::new(pattern)
+                    .size_limit(1024 * 1024)
+                    .dfa_size_limit(1024 * 1024)
+                    .build()
+                    .map_err(|_| anyhow::anyhow!("Invalid or overly complex URL regex."))
+            })
+            .transpose()?;
+        let extraction = match (get("extractionName"), get("extractionValue")) {
+            (None, None) => None,
+            (Some(name), Some(value)) if name.len() <= 256 && value.len() <= 512 => {
+                Some((name, value))
+            }
+            _ => bail!("Supply an extraction name and exact value (up to 256 and 512 bytes)."),
+        };
         let sort = get("sort");
         if sort.is_some_and(|field| {
             field != "customExtraction" && !columns(true).any(|column| column == field)
@@ -938,6 +1037,8 @@ impl<'a> InventoryQuery<'a> {
             ("h1", choice("h1State", get("h1State"), TEXT_STATES)?),
         ];
         Ok(Self {
+            url_regex,
+            extraction,
             search: search.map(str::to_lowercase),
             status: get("status"),
             status_class: choice(
@@ -966,7 +1067,7 @@ impl<'a> InventoryQuery<'a> {
     }
 
     pub(crate) fn matches(&self, row: &Value) -> bool {
-        let status = row["status"].as_u64();
+        let status = recorded_status(&row["status"]);
         self.status
             .is_none_or(|wanted| status.is_some_and(|code| code.to_string() == wanted))
             && self
@@ -981,6 +1082,15 @@ impl<'a> InventoryQuery<'a> {
                 .is_none_or(|wanted| text(row, "canonical").to_lowercase().contains(wanted))
             && self.canonical_state.is_none_or(|wanted| {
                 row["canonicalState"].as_str().unwrap_or("unmeasured") == wanted
+            })
+            && self
+                .url_regex
+                .as_ref()
+                .is_none_or(|pattern| pattern.is_match(text(row, "url")))
+            && self.extraction.is_none_or(|(name, value)| {
+                extraction_entries(row).iter().any(|entry| {
+                    entry["name"] == name && rows(&entry["values"]).iter().any(|v| v == value)
+                })
             })
             && self.path.is_none_or(|wanted| {
                 url::Url::parse(text(row, "url")).is_ok_and(|url| url.path().contains(wanted))
@@ -1033,6 +1143,8 @@ impl<'a> InventoryQuery<'a> {
     ) -> Result<Option<Value>> {
         let mut selected = Vec::new();
         let mut total = 0;
+        let mut population = 0usize;
+        let mut measured = 0usize;
         let mut sources = BTreeSet::<String>::new();
         let db = if self.sort.is_some() {
             let db = crate::resource::scratch()?;
@@ -1046,6 +1158,7 @@ impl<'a> InventoryQuery<'a> {
             .map(|db| db.prepare("INSERT INTO ordered VALUES(?1,?2,?3)"))
             .transpose()?;
         let Some(header) = scan(&mut |row| {
+            population += 1;
             for source in rows(&row["sources"]).iter().filter_map(Value::as_str) {
                 if !sources.contains(source) {
                     serde_json::to_writer(&mut *retained, &[source])?;
@@ -1055,6 +1168,7 @@ impl<'a> InventoryQuery<'a> {
             if !self.matches(row) {
                 return Ok(());
             }
+            measured += usize::from(measurement(row) == "measured");
             if let (Some(field), Some(stmt)) = (self.sort, &mut insert) {
                 let key = sort_key(row, field).map(SortKey::sqlite);
                 stmt.execute(rusqlite::params![
@@ -1087,7 +1201,7 @@ impl<'a> InventoryQuery<'a> {
                 selected.push(crate::engine::parse_preserved_row(bytes)?);
             }
         }
-        let mut listing = json!({"total":total,"sources":sources,"scope":header["scope"],
+        let mut listing = json!({"total":total,"population":population,"measured":measured,"sources":sources,"scope":header["scope"],
             "coverage":header["coverage"],"invalidRows":header["invalidRows"]});
         listing["rows"] = Value::Array(selected);
         Ok(Some(listing))
@@ -1147,7 +1261,13 @@ fn text_state(value: Option<&str>) -> &'static str {
     }
 }
 
-fn status_class(status: Option<u64>) -> &'static str {
+// Saved JSON can encode an HTTP code as either 200 or 200.0.
+fn recorded_status(value: &Value) -> Option<u16> {
+    let code = value.as_f64()?;
+    (code.fract() == 0. && (100.0..600.0).contains(&code)).then_some(code as u16)
+}
+
+fn status_class(status: Option<u16>) -> &'static str {
     match status {
         Some(100..=199) => "1xx",
         Some(200..=299) => "2xx",
@@ -1161,10 +1281,8 @@ fn status_class(status: Option<u64>) -> &'static str {
 
 pub(crate) fn measurement(row: &Value) -> &str {
     row["measurement"].as_str().unwrap_or_else(|| {
-        if [row["finalStatus"].as_u64(), row["status"].as_u64()]
-            .into_iter()
-            .flatten()
-            .any(|status| status != 0)
+        if recorded_status(&row["finalStatus"]).is_some()
+            || recorded_status(&row["status"]).is_some()
         {
             "measured"
         } else if row["indexability"] == "robots-blocked" {
@@ -1255,11 +1373,11 @@ pub(crate) fn page(inventory: &Value, url: &str) -> Option<Value> {
         .find(|row| row["url"] == url)?;
     let inlinks = rows(&inventory["links"])
         .iter()
-        .filter(|link| link["targetUrl"] == url)
+        .filter(|link| link["external"] != true && link["targetUrl"] == url)
         .collect::<Vec<_>>();
     let outlinks = rows(&inventory["links"])
         .iter()
-        .filter(|link| link["sourceUrl"] == url)
+        .filter(|link| link["external"] != true && link["sourceUrl"] == url)
         .collect::<Vec<_>>();
     Some(json!({"row":inventory_row(row),"inlinks":inlinks,"outlinks":outlinks}))
 }
@@ -1267,6 +1385,7 @@ pub(crate) fn page(inventory: &Value, url: &str) -> Option<Value> {
 pub(crate) fn inventory_row(row: &Value) -> Value {
     let mut result = row.clone();
     if let Some(fields) = result.as_object_mut() {
+        fields.remove("analysisText");
         fields.insert("measurement".to_owned(), json!(measurement(row)));
     }
     result
@@ -1284,7 +1403,12 @@ pub(crate) fn inventory_listing_row(row: &Value) -> Value {
         .as_object()
         .into_iter()
         .flatten()
-        .filter(|(key, _)| !matches!(key.as_str(), "customExtraction" | "sitemapEvidence"))
+        .filter(|(key, _)| {
+            !matches!(
+                key.as_str(),
+                "analysisText" | "customExtraction" | "sitemapEvidence"
+            )
+        })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect();
     let entries = entries
@@ -1480,6 +1604,17 @@ pub(crate) fn write_csv(
     write_csv_rows(inventory, &selected, export, &extraction_columns, output)
 }
 
+fn safe_cell(value: Cow<'_, str>) -> Cow<'_, str> {
+    if value.starts_with(['\t', '\r', '\n'])
+        || value
+            .trim_start()
+            .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
+    {
+        return format!("'{value}").into();
+    }
+    value
+}
+
 fn write_csv_rows(
     inventory: &Source<'_>,
     selected: &Selected,
@@ -1494,16 +1629,6 @@ fn write_csv_rows(
         }
     }
 
-    fn safe_cell(value: Cow<'_, str>) -> Cow<'_, str> {
-        if value.starts_with(['\t', '\r', '\n'])
-            || value
-                .trim_start()
-                .starts_with(['=', '+', '-', '@', '＝', '＋', '－', '＠'])
-        {
-            return format!("'{value}").into();
-        }
-        value
-    }
     fn field(value: &Value) -> String {
         let value = match value {
             Value::Null => String::new(),
@@ -1523,7 +1648,7 @@ fn write_csv_rows(
         writer.write_record(columns)?;
         let mut targets = selected.db.prepare("SELECT 1 FROM broken WHERE url=?1")?;
         inventory.visit("links", |link| {
-            if targets.exists([text(link, "targetUrl")])? {
+            if link["external"] != true && targets.exists([text(link, "targetUrl")])? {
                 writer.write_record(columns.map(|key| field(&link[key])))?;
             }
             Ok(())
@@ -1602,12 +1727,20 @@ fn write_csv_rows(
     Ok(())
 }
 
-const COMPARED_PAGE_FIELDS: [&str; 5] = [
+const COMPARED_PAGE_FIELDS: [&str; 13] = [
     "status",
     "finalStatus",
     "finalUrl",
     "canonical",
     "indexability",
+    "title",
+    "metaDescription",
+    "h1",
+    "h1Count",
+    "depth",
+    "linkDistance",
+    "reachability",
+    "internalOutlinkCount",
 ];
 
 #[cfg(test)]
@@ -1842,9 +1975,15 @@ mod tests {
         assert_eq!(row["indexability"], "canonical-elsewhere");
         assert_eq!(row["internalOutlinkCount"], 1);
         assert_eq!(row["externalOutlinkCount"], 1);
-        assert_eq!(rows(&inventory["links"]).len(), 1);
+        assert_eq!(rows(&inventory["links"]).len(), 2);
+        assert_eq!(inventory["links"][0]["external"], true);
         assert_eq!(
             inventory["links"][0]["targetUrl"],
+            "https://other.test/guides/intro"
+        );
+        assert_eq!(inventory["links"][1]["external"], false);
+        assert_eq!(
+            inventory["links"][1]["targetUrl"],
             "https://example.test/page"
         );
     }
@@ -2149,6 +2288,23 @@ mod tests {
         assert_eq!(report["settings"][0]["option"], "page limit");
     }
 }
+#[test]
+fn inventory_status_filters_match_recorded_http_codes() {
+    let query = InventoryQuery::parse(|key| match key {
+        "status" => Some("200"),
+        "statusClass" => Some("2xx"),
+        "measurement" => Some("measured"),
+        _ => None,
+    })
+    .unwrap();
+    for code in [json!(200), json!(200.0)] {
+        assert!(query.matches(&json!({"status":code})));
+    }
+    for code in [json!(200.1), json!(0), json!(600), Value::Null] {
+        assert!(recorded_status(&code).is_none());
+    }
+}
+
 #[test]
 fn inventory_measurement_matches_filters_and_details_for_legacy_rows() {
     let inventory = json!({"rows":[

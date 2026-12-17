@@ -15,6 +15,9 @@ The local server supports the `2026-07-28` protocol and legacy handshakes for `2
 
 | Tool | What it does | Inputs and scope |
 | --- | --- | --- |
+| `audit_config` | Validates and previews the effective run offline. | Same arguments as `audit_url`. |
+| `manage_profile` | Creates, updates or deletes a site profile. | Requires an operator grant for the action and origin plus confirmation. |
+| `manage_schedule` | Creates or updates a local schedule. | Requires a schedule grant for the origin plus confirmation. |
 | `audit_url` | Queues a page audit or bounded crawl and returns its run ID. | Supply `url`. Optional fields include `crawl`, `discoverSitemaps`, `maxPages`, `maxDepth`, `maxDurationS`, `categories`, `respectCrawlDelay`, `render`, `save`, and `waitS` (up to 25 seconds). |
 | `audit_status` | Reports run state, errors, and the summary on completion. | Supply `runId` and poll with a delay and a client-side deadline. |
 | `cancel_run` | Requests cancellation of the specified active run. | Supply `runId` and read the subsequent state to confirm the outcome. |

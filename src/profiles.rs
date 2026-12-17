@@ -26,7 +26,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS crawl_profiles_default_origin
 ";
 
 const COLUMNS: &str = "id, origin, url, name, is_default, options, config, updated_at";
-const MAX_CONFIG_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_CONFIG_BYTES: usize = 256 * 1024;
 const MAX_LIST_BYTES: usize = 2 * 1024 * 1024 - 4096;
 
 #[derive(Debug, Deserialize)]
@@ -206,18 +206,20 @@ pub(crate) fn apply_options(base: &AuditOptions, patch: &Value) -> Result<AuditO
         merged["measureCwv"] = json!(true);
     }
     let mut options = serde_json::from_value::<AuditOptions>(merged)?;
-    if !options.measure_cwv || options.crawl {
+    if !options.measure_cwv {
         options.mobile = false;
+    }
+    if !options.measure_cwv || options.crawl {
         options.simulate_interaction = false;
     }
     options.validate()?;
     Ok(options)
 }
 
-fn validate_patch(patch: &Value) -> Result<()> {
+fn validate_patch(patch: &Value, temporary: bool) -> Result<()> {
     ensure!(
         serde_json::to_vec(patch)?.len() <= MAX_CONFIG_BYTES,
-        "Profile configuration must be at most 64 KiB."
+        "Profile configuration must be at most 256 KiB."
     );
     let fields = patch
         .as_object()
@@ -234,7 +236,10 @@ fn validate_patch(patch: &Value) -> Result<()> {
                 "per_host_delay_ms",
                 "per_host_concurrency",
                 "max_retry_after_ms",
+                "record_text",
                 "user_agent",
+                "network_profile",
+                "robots_simulation",
                 "rendering",
                 "compare_crawler_responses",
             ],
@@ -242,6 +247,7 @@ fn validate_patch(patch: &Value) -> Result<()> {
             "rules" => &["enable", "disable", "override"],
             "external_links" => &["enabled", "cache_ttl_days", "timeout_ms", "concurrency"],
             "rule_options" => &[],
+            "custom" if temporary => &["extract", "search"],
             "custom" => &["extract"],
             _ => bail!("The configuration section {section} is unavailable in crawl profiles."),
         };
@@ -298,8 +304,8 @@ pub(crate) fn merge_config(
     temporary: &Value,
     categories: &[String],
 ) -> Result<Value> {
-    validate_patch(profile)?;
-    validate_patch(temporary)?;
+    validate_patch(profile, false)?;
+    validate_patch(temporary, true)?;
     let mut merged = config::merge_configs(&config::merge_configs(base, profile), temporary);
     let configured = [profile, temporary]
         .iter()
@@ -309,8 +315,7 @@ pub(crate) fn merge_config(
         .and_then(Value::as_array_mut)
         .filter(|_| configured)
     {
-        // Profile rules use the same bounded evaluator as preview, including
-        // saved rules written with the original selector field.
+        // Freeze the effective method in the saved run configuration.
         for rule in rules.iter_mut().filter_map(Value::as_object_mut) {
             rule.entry("method").or_insert_with(|| json!("css"));
         }

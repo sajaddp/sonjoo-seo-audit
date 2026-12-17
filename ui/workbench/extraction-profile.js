@@ -1,9 +1,10 @@
 import { api, el } from './core.js';
 import { extractionStatus } from './extraction-results.js';
 
-const methods = [['css', 'CSS selector'], ['xpath', 'XPath'], ['regex', 'Regular expression']];
-const maxRules = 16;
-const examples = { css: 'h1, .product-name', xpath: '//h1', regex: 'SKU: ([A-Z0-9-]+)' };
+const methods = [['css', 'CSS selector'], ['xpath', 'XPath'], ['regex', 'Regular expression'],
+  ['json', 'JSON path'], ['json-ld', 'JSON-LD path'], ['javascript', 'Isolated JavaScript']];
+const maxRules = 100;
+const examples = { javascript: 'return html.match(/SKU-[0-9]+/g)', css: 'h1, .product-name', xpath: '//h1', regex: 'SKU: ([A-Z0-9-]+)', json: '/products/*/sku', 'json-ld': '/@graph/*/name' };
 
 const field = (label, input) => el('label', { class: 'field profile-field' },
   el('span', { class: 'label' }, label), input);
@@ -18,35 +19,43 @@ function select(options, selected) {
   return control;
 }
 
-function ruleEditor(rule, remove) {
-  const legacy = !rule.method && typeof rule.selector === 'string';
+function ruleEditor(rule, site, network, remove) {
   const name = text(rule.name ?? '', { required: true, maxlength: 100 });
   const method = select(methods, rule.method ?? 'css');
   const expression = text(rule.expression ?? rule.selector ?? '', {
-    required: true, maxlength: legacy ? undefined : 1024, spellcheck: 'false',
+    required: true, maxlength: 1024, spellcheck: 'false',
   });
   const source = select([['original', 'Original HTML'], ['rendered', 'Rendered HTML']], rule.source);
-  const output = select([['text', 'Text'], ['attribute', 'Attribute'], ['html', 'HTML fragment']],
+  const output = select([['text', 'Text'], ['attribute', 'Attribute'], ['html', 'HTML fragment'], ['json', 'JSON value']],
     rule.output ?? (rule.attribute ? 'attribute' : 'text'));
-  const attribute = text(rule.attribute ?? '', { maxlength: legacy ? undefined : 128, spellcheck: 'false' });
+  const attribute = text(rule.attribute ?? '', { maxlength: 128, spellcheck: 'false' });
   const attributeField = field('Attribute name', attribute);
   const outputField = field('Extract', output);
   const group = el('input', { type: 'number', min: 0, step: 1, value: rule.group ?? 0 });
   const groupField = field('Capture group (0 for the full match)', group);
   const multiple = el('input', { type: 'checkbox' });
   multiple.checked = Boolean(rule.multiple);
+  const maxMatches = el('input', { type: 'number', min: 2, max: 100, step: 1, value: rule.max_matches ?? 20, required: true });
+  const maxField = field('Maximum matches (2–100)', maxMatches);
+  const dataHint = el('p', { class: 'muted' });
   const advanced = disclosure('Advanced options',
     el('div', { class: 'profile-grid' }, field('HTML source', source), outputField, attributeField, groupField),
-    el('label', { class: 'run-toggle' }, multiple, el('strong', {}, 'Keep multiple matches')),
+    el('label', { class: 'run-toggle' }, multiple, el('strong', {}, 'Keep multiple matches')), maxField,
     el('p', { class: 'muted' }, 'Rendered HTML is available when Chromium rendering is enabled and succeeds.'));
   const sample = el('textarea', { rows: 4, maxlength: 2 * 1024 * 1024, spellcheck: 'false', autocomplete: 'off',
     placeholder: '<h1>Sample product</h1>' });
   const status = el('p', { class: 'profile-extraction-status', role: 'status' });
   const values = el('ol', { class: 'profile-extraction-values', hidden: true });
-  const test = action('Run test', runTest);
+  const test = action('Run test', () => runTest(false));
+  const origin = new URL(site).origin;
+  const target = text('', { placeholder: origin + '/page', spellcheck: 'false', autocomplete: 'off' });
+  const fetchPage = action('Preview URL', () => runTest(true));
   const sampleHint = el('p', { class: 'muted' });
   const preview = disclosure('Test rule', field('Sample HTML', sample),
-    sampleHint, el('div', { class: 'row' }, test), status, values);
+    sampleHint, el('div', { class: 'row' }, test),
+    field('Page URL', target),
+    el('p', { class: 'muted' }, 'Preview URL contacts this site and checks robots.txt. Only preview pages you are authorized to access.'),
+    el('div', { class: 'row' }, fetchPage), status, values);
   const removeButton = action('Remove rule', () => {
     pending?.abort();
     remove();
@@ -57,16 +66,13 @@ function ruleEditor(rule, remove) {
     el('summary', {}, el('span', { class: 'profile-extraction-label' }, label, kind)),
     el('div', { class: 'run-disclosure-body profile-section' },
       el('div', { class: 'profile-grid' }, field('Rule name', name), field('Match using', method)),
-      field('Expression', expression), advanced, preview, el('div', { class: 'row' }, removeButton)));
+      field('Expression', expression), dataHint, advanced, preview, el('div', { class: 'row' }, removeButton)));
   let pending;
 
   function value() {
-    const shared = { name: name.value.trim(), multiple: multiple.checked };
-    if (legacy && method.value === 'css' && source.value === 'original' && output.value !== 'html') {
-      return { ...shared, selector: expression.value.trim(),
-        ...(output.value === 'attribute' ? { attribute: attribute.value.trim() } : {}) };
-    }
-    return { ...shared, method: method.value, expression: expression.value, source: source.value,
+    return { name: name.value.trim(), multiple: multiple.checked,
+      ...(multiple.checked ? { max_matches: Number(maxMatches.value) } : {}),
+      method: method.value, expression: expression.value, source: source.value,
       ...(method.value === 'regex' ? { group: Number(group.value) } : {
         output: output.value, ...(output.value === 'attribute' ? { attribute: attribute.value.trim() } : {}),
       }) };
@@ -74,8 +80,19 @@ function ruleEditor(rule, remove) {
 
   function sync() {
     const regex = method.value === 'regex';
+    const script = method.value === 'javascript';
+    const structured = method.value === 'json' || method.value === 'json-ld';
+    dataHint.hidden = !structured && !script;
+    dataHint.textContent = script ? 'Runs in isolation on the html string. Return a string, an array of strings or null. Script text is recorded in reports. Never include secrets.' : 'Enter a JSON Pointer for ' + (method.value === 'json-ld' ? 'application/ld+json' : 'application/json')
+      + ' scripts. Use /* for each item in an array.';
+    for (const option of output.options) {
+      option.disabled = option.value !== 'text' && (structured !== (option.value === 'json'));
+    }
+    if (output.selectedOptions[0]?.disabled) output.value = 'text';
+    maxField.hidden = maxMatches.disabled = !multiple.checked;
+    if (script) output.value = 'text';
     const takesAttribute = !regex && output.value === 'attribute';
-    outputField.hidden = output.disabled = regex;
+    outputField.hidden = output.disabled = regex || script;
     groupField.hidden = group.disabled = !regex;
     attributeField.hidden = attribute.disabled = !takesAttribute;
     attribute.required = takesAttribute;
@@ -92,6 +109,7 @@ function ruleEditor(rule, remove) {
     pending?.abort();
     pending = undefined;
     test.removeAttribute('aria-disabled');
+    fetchPage.removeAttribute('aria-disabled');
     values.replaceChildren();
     values.hidden = true;
     status.textContent = '';
@@ -102,28 +120,35 @@ function ruleEditor(rule, remove) {
     if (advanced.contains(event.currentTarget)) advanced.open = true;
   }
 
-  async function runTest() {
+  async function runTest(remote) {
     if (pending) return;
-    for (const control of [name, expression, attribute, group]) if (!control.reportValidity()) return;
-    if (!sample.value.trim()) {
+    for (const control of [name, expression, attribute, group, maxMatches]) if (!control.reportValidity()) return;
+    if (remote && !target.value.trim()) {
+      status.textContent = 'Enter a page URL on this site.';
+      target.focus();
+      return;
+    }
+    if (!remote && !sample.value.trim()) {
       status.textContent = 'Paste sample HTML to test this rule.';
       sample.focus();
       return;
     }
+    clearTest();
     const request = new AbortController();
     pending = request;
     test.setAttribute('aria-disabled', 'true');
+    fetchPage.setAttribute('aria-disabled', 'true');
     status.textContent = 'Testing extraction rule…';
     try {
       const result = await api('/api/extraction/preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rule: value(), html: sample.value }), signal: request.signal,
+        body: JSON.stringify({ rule: value(), ...(remote ? { url: target.value.trim(), site: origin, networkProfile: network() || undefined } : { html: sample.value }) }), signal: request.signal,
       });
       if (pending !== request) return;
       const matches = Array.isArray(result.values) ? result.values : [];
       status.textContent = [
         result.status === 'matched' ? `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}` : extractionStatus(result.status),
-        result.message, result.truncated ? 'The result reached a size limit.' : '',
+        result.source === 'rendered' ? 'Rendered HTML' : 'Original HTML', result.message, result.truncated ? 'The result reached a size limit.' : '',
       ].filter(Boolean).join('. ');
       values.replaceChildren(...matches.map((match) => el('li', {}, el('pre', {}, match === '' ? '(empty value)' : String(match)))));
       values.hidden = !matches.length;
@@ -133,20 +158,22 @@ function ruleEditor(rule, remove) {
       if (pending === request) {
         pending = undefined;
         test.removeAttribute('aria-disabled');
+        fetchPage.removeAttribute('aria-disabled');
       }
     }
   }
 
-  for (const control of [name, method, expression, source, output, attribute, group, multiple]) {
+  for (const control of [name, method, expression, source, output, attribute, group, multiple, maxMatches]) {
     control.addEventListener('input', () => { sync(); clearTest(); });
     control.addEventListener('invalid', reveal);
   }
+  target.addEventListener('input', clearTest);
   sample.addEventListener('input', clearTest);
   sync();
   return { element, value, focus: () => { element.open = true; name.focus(); } };
 }
 
-export function extractionProfile(initial = []) {
+export function extractionProfile(site, initial = [], network) {
   const rows = [];
   const list = el('div', { class: 'profile-extraction-rules' });
   const add = action('Add extraction rule', () => append({}, true));
@@ -164,7 +191,7 @@ export function extractionProfile(initial = []) {
   }
 
   function append(rule, focus = false) {
-    const editor = ruleEditor(rule, () => {
+    const editor = ruleEditor(rule, site, network, () => {
       const index = rows.indexOf(editor);
       rows.splice(index, 1);
       editor.element.remove();

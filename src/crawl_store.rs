@@ -26,7 +26,7 @@ use std::{
 #[path = "crawl_journal.rs"]
 mod journal;
 pub use journal::CrawlJournal;
-pub(crate) use journal::RETRY_SCHEMA;
+pub(crate) use journal::{MobileSlots, RETRY_SCHEMA};
 
 fn directories() -> Vec<PathBuf> {
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -821,6 +821,7 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                         | "nativeOptions"
                         | "maxDepth"
                         | "renderingProfile"
+                        | "networkProfile"
                         | "options"
                         | "config"
                         | "robotsTxtContent"

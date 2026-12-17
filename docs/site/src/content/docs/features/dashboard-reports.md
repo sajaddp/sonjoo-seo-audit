@@ -51,13 +51,70 @@ When the audit collected [custom extraction](../ai-search-extraction/#save-extra
 
 A missing field was checked on a usable page and found absent. An unavailable value may reflect an unfetched URL, unavailable evidence, or an older report. **Page inventory CSV** exports all available inventory columns in the current filtered order. **URL rows CSV** and **Broken-link inlinks CSV** keep their existing formats. [Crawl inventory API](../../api/runs-and-findings/#query-the-page-inventory)
 
+### Reuse a segment or view
+
+In **Filter URLs**, combine a path or URL regular expression with inventory fields. To select a recorded extraction value, enter its name and the exact value. Each URL must pass every active filter. **Apply filters** shows how many URLs matched out of the full inventory and how many matches were measured.
+
+Open **Saved segments and views**, name the selection and choose **Save segment**. Include columns and page size to restore a layout with the filters. This browser can store up to 50 selections per site origin. When the report records a saved profile, you can limit the selection to that profile. Avoid storing sensitive search terms on shared computers.
+
+Segments may overlap. The same URL can count in several segments, so their totals cannot be added. Opening a report still shows the full inventory. Applying a segment leaves the recorded audit score unchanged. Exports follow the selection. **Compare crawls** evaluates membership separately for each crawl. A URL may enter or leave a segment because its status or extracted value changed.
+
+### Review anchor text and findings
+
+Expand **Anchor text and segment findings**. **Anchor totals** groups recorded text by assessment and counts occurrences, distinct sources, destinations and nofollow links. **Link occurrences** includes the source URL, destination, relationship, scope and discovery method. Filter by text, URL, assessment or link type. Download the matching rows as CSV.
+
+The segment selects source pages. A destination can be outside the segment or the site. Counts cover recorded HTTP(S) anchors and any recorded JavaScript links. Earlier reports may lack external links or language evidence. Text includes image alternatives when used as labels and is limited to 200 characters. The generic-label check uses the existing English rule. Empty text is reported for all languages.
+
+**Findings by rule** counts distinct selected URLs with each recorded warning or failure, separating advisory evidence. Aggregate reports without exact page results cannot supply these counts.
+
+### Analyze content in a segment
+
+**Phrase frequencies** counts one to five consecutive words in stored titles (300 characters), internal link labels (200 characters), body text or headings. A phrase cannot cross two headings or links. The CSV gives total occurrences and distinct source URLs. Missing input and recorded samples with zero matches are separate. Unicode word boundaries and lowercase matching can split compounds and perform poorly in languages without spaces. There is no stemming or language-specific tokenizer.
+
+For body or heading analysis, enable **Save text for content analysis** before crawling. This adds the first 16 KiB of extracted visible body text and up to 64 headings of 256 characters each to the report. CSS visibility and dynamically inserted text can differ from this HTTP sample. Treat exported reports as sensitive. Deleting separate private captures leaves these report samples intact.
+
+**Semantic similarity** uses a local word-vector model. Prepare a trusted UTF-8 word2vec text file with a vocabulary-size and dimension header, lowercase words and up to 512 dimensions. Index it once and start the dashboard with the index path.
+
+```sh
+python3 scripts/index_embeddings.py model.vec model.db --languages en
+SONJOO_EMBEDDINGS="$PWD/model.db" sonjoo serve
+```
+
+Declare only languages sharing the model’s vector space. Sonjoo matches the primary HTML language tag, sums matched word vectors and normalizes the result. A sample passage is chosen from the 40-word blocks closest to the page vector. The results show vocabulary coverage, language gaps, the model SHA-256 and the cosine threshold. Enter a selected reference URL to sort by similarity.
+
+Topics use the nearest qualifying seed in URL order. A page below the threshold starts a new topic. Focus compares each page with the normalized mean of the selected page vectors. It needs at least two usable vectors and a nonzero mean. Narrow the selection when it exceeds 64 topics, two million input words for embeddings or two million phrase occurrences. Frequency, topic and focus results are diagnostics. They do not establish duplication or affect the score.
+
+### Import local URL evidence
+
+In a saved report, open **Crawl → Local URL evidence**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+
+```csv
+url,visits,orders
+https://example.com/products,420,12
+https://example.com/cart,115,8
+```
+
+**Import evidence** matches URLs against this saved inventory without contacting the site or a provider. Fragments are ignored. Exact matches take priority, followed by a unique match under the saved crawl's query settings when available. Redirects and canonical declarations do not move observations to another URL. The first match for a page wins. Review duplicate, ambiguous, invalid and unmatched inputs by row number.
+
+Choose **Compare with** to view two imports side by side. Only matched inventory URLs join. A blank comparison cell indicates missing data. Select a result or search for a URL or value, then choose **Apply selection**. **Evidence CSV** includes all filtered rows with their source, observation date and import time. Imports stay local, leave the original audit and scores unchanged, and are deleted with the report. [Local evidence API](../../api/reference/#local-url-evidence)
+
 ## Explore site architecture
 
 Open **Architecture** in a crawl report or from the URL inventory. The depth view uses the shortest observed internal-link path from the entry when that evidence is recorded. Older reports can show the recorded scheduling depth. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or use the URL list and its buttons to explore without using the graph. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
 
 Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in the **Fix queue** when one was recorded. **Orphan candidates** have no recorded incoming links from the pages checked. A group can have internal links while no path connects it to the entry in the recorded graph. Exclusions, limits, and gaps in measurements affect which relationships Sonjoo can verify. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
 
+Choose **Crawl tree** to follow observed links from the preceding scheduling depth. A page can appear as a root when its parent is outside the window. **Directory tree** groups URL path prefixes into virtual folders. **Force diagram** positions linked pages together. Use a saved segment alongside depth, indexability and issue filters. Missing edges can reflect filters, incomplete collection or pagination.
+
 Large audits show one bounded slice at a time. Search and filters can reach the entire recorded inventory even when the map draws only part of it. Zoom changes the map view. Use pagination, filters, or a new focus to bring more URLs into view. Select a URL to see its status and recorded relationships and open the same report’s URL details. [Architecture API](../../api/runs-and-findings/#explore-site-architecture)
+
+## Keep private captures
+
+For authorized public content, select **Keep private page evidence** on a saved, single-origin crawl and choose a budget of 1–256 MiB. Keep live robots enforcement enabled. Staging, simulated policies and network profiles are incompatible with capture. Query-bearing URLs are excluded. Responses with Set-Cookie, WWW-Authenticate, private or no-store directives are skipped. A sensitive browser request can suppress DOM and screenshot capture for that viewport. Content can still contain secrets. Enable Chromium for viewport screenshots and rendered DOM, and mobile parity for the second viewport.
+
+Open **Private captures** in the URL inspector to view inert text and PNGs, download individual files or delete the entire capture set. Files stay in the local audit database until the set or audit is deleted. Ordinary report exports exclude these files. Each item is limited to 2 MiB. Budget, item and 10,000-record limits can leave gaps. Previously completed pages restored from a checkpoint may lack artifacts. Unlisted sources have no retained evidence.
+
+**Include HTTP responses for WARC export** also records observed HTTP and Chromium GET responses within the same budget. **Export crawl WARC** writes a WARC 1.1 file. It includes decoded bodies, selected response headers, source and document provenance, and SHA-256 digests. Redirects followed without reading the body are marked truncated. Missing bodies have metadata records where space permits. WARC excludes DOM snapshots, credentials and request headers. Inspect untrusted archives offline with networking and active content disabled. Keep exported copies private and delete them separately.
 
 ## Inspect a URL
 

@@ -18,7 +18,7 @@ clap = { version = "4.6.10", features = ["derive"] }
 hex = "0.4.3"
 rand = "0.10.5"
 regex = "1.13.2"
-reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls", "json", "stream"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["blocking", "rustls", "json", "stream", "socks"] }
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rusqlite = { version = "0.44.0", default-features = false, features = ["blob", "bundled", "cache", "collation", "fallible_uint"] }
 scraper = { version = "0.29.0", default-features = false, features = ["errors"] }

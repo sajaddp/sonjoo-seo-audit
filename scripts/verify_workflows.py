@@ -372,6 +372,10 @@ def main():
                 )
                 checks.append('Browser page inventory: saved evidence, search and filters, sort and pagination, column preferences and resize, CSV, keyboard, mobile, and bounded 10,000-row navigation')
                 subprocess.run(
+                    ['node', 'tests/browser/captures.mjs'], cwd=ROOT, env=pw_env, check=True, timeout=180,
+                )
+                checks.append('Private HTML and viewport captures, mobile layout, local lab evidence and deletion')
+                subprocess.run(
                     ['node', 'tests/browser/url-detail.mjs'], cwd=ROOT,
                     env=dict(pw_env, URL_DETAIL_SCREENSHOTS=str(args.output.resolve())), check=True, timeout=180,
                 )
@@ -450,6 +454,11 @@ def main():
                     check=True, timeout=180,
                 )
                 checks.append('Browser custom extraction: profile editing and reuse, local preview, fetched and rendered sources, per-URL evidence, CSV/XLSX/JSON, keyboard and mobile')
+                subprocess.run(
+                    [sys.executable, '-B', 'scripts/verify_crawl_profiles.py'], cwd=ROOT,
+                    env=dict(pw_env, SONJOO_BIN=str(binary)), check=True, timeout=180,
+                )
+                checks.append('Scoped HTTP and Chromium, proxy authentication, script isolation, authorized interactions and robots simulation')
                 model11_port = port()
                 model11_url = f'http://127.0.0.1:{model11_port}'
                 model11_log = open(args.output / 'model11-fixture.log', 'w')

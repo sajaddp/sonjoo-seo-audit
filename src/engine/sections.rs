@@ -15,6 +15,10 @@ pub(crate) struct Lists {
 }
 impl Lists {
     pub(crate) fn append(&mut self, key: &str, value: &Value, unique: bool) -> Result<()> {
+        self.append_encoded(key, &serde_json::to_string(value)?, unique)
+    }
+
+    pub(crate) fn append_encoded(&mut self, key: &str, data: &str, unique: bool) -> Result<()> {
         if self.db.is_none() {
             let db = crate::resource::scratch()?;
             db.execute_batch("CREATE TABLE entries(name TEXT,data TEXT);
@@ -33,9 +37,7 @@ impl Lists {
         } else {
             "INSERT INTO entries VALUES(?1,?2)"
         };
-        let added = db
-            .prepare_cached(sql)?
-            .execute(params![key, serde_json::to_string(value)?])?;
+        let added = db.prepare_cached(sql)?.execute(params![key, data])?;
         *self.counts.entry(key.to_owned()).or_default() += added;
         Ok(())
     }
@@ -146,5 +148,30 @@ impl Serialize for Pages<'_> {
             })
             .map_err(S::Error::custom)?;
         seq.end()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn failed_extraction_write_does_not_advance_the_page_count() -> Result<()> {
+        let mut lists = Lists::default();
+        let key = "extract:99";
+        lists.append_encoded(key, r#"{"values":["saved"]}"#, false)?;
+        lists
+            .db
+            .as_mut()
+            .unwrap()
+            .get_mut()
+            .unwrap()
+            .execute_batch("PRAGMA query_only=ON")?;
+        assert!(
+            lists
+                .append_encoded(key, r#"{"values":["lost"]}"#, false)
+                .is_err()
+        );
+        assert_eq!(lists.count(key), 1);
+        Ok(())
     }
 }

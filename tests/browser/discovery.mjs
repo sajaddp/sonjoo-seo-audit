@@ -125,6 +125,35 @@ try {
   await main.getByRole('heading', { name: 'Audit report', level: 1 }).waitFor();
   const inventory = await openCrawl();
   await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 4 0', exact: true }).waitFor();
+  const evidence = main.locator('#crawl-evidence');
+  await evidence.locator('summary').click();
+  await evidence.getByText('No evidence imported yet.').waitFor();
+  await evidence.getByLabel('Evidence source').fill('Analytics');
+  await evidence.getByLabel('Observation date').fill('2026-01-02');
+  await evidence.getByLabel('Load local file').setInputFiles({
+    name: 'traffic.csv', mimeType: 'text/csv', buffer: Buffer.from('url,visits\n' + jsUrl + '?utm_source=test,42\nbad,17'),
+  });
+  await evidence.getByText('Review the data before importing.').waitFor();
+  await evidence.getByRole('button', { name: 'Import evidence' }).click();
+  await evidence.getByRole('cell', { name: '42', exact: true }).waitFor();
+  await evidence.getByRole('cell', { name: 'invalid', exact: true }).waitFor();
+  await evidence.getByLabel('Evidence source').fill('Editorial list');
+  await evidence.getByLabel('Observation date').fill('2026-01-03');
+  await evidence.getByLabel('Format', { exact: true }).selectOption('list');
+  await evidence.getByLabel('Paste or review data').fill(jsUrl + '\n' + sitemapUrl);
+  await evidence.getByRole('button', { name: 'Import evidence' }).click();
+  await evidence.getByText('matched (2)', { exact: true }).last().waitFor();
+  const baselineId = await evidence.getByLabel('Compare with').locator('option', { hasText: 'Analytics' }).getAttribute('value');
+  await evidence.getByLabel('Compare with').selectOption(baselineId);
+  await evidence.getByLabel('Search evidence').fill('42');
+  await evidence.getByRole('button', { name: 'Apply selection' }).click();
+  await evidence.getByRole('columnheader', { name: 'Previous Value: visits' }).waitFor();
+  await evidence.getByRole('link', { name: jsUrl, exact: true }).waitFor();
+  assert.equal(await evidence.locator('tbody tr').count(), 1);
+  const joined = await page.request.get(new URL(await evidence.getByRole('link', { name: 'Evidence CSV' }).getAttribute('href'), base).href);
+  assert(joined.ok());
+  assert.match(await joined.text(), /Editorial list,2026-01-03,.*Analytics,2026-01-02,.*matched,.*42/);
+  await evidence.locator('summary').click();
   await main.getByRole('button', { name: 'Filter URLs', exact: true }).click();
   await main.locator('#crawl-source').selectOption('javascript');
   await main.getByRole('button', { name: 'Apply filters' }).click();

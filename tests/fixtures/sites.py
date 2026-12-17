@@ -149,6 +149,10 @@ def inventory_response(path, origin):
     root = '/page-inventory'
     if path == f'{root}/redirect':
         return 302, {'Location': f'{root}/alpha'}, 'Moved'
+    if path == f'{root}/private-redirect':
+        return 302, {'Location': f'{root}/zulu', 'Cache-Control': 'no-store'}, 'Private'
+    if path == f'{root}/cookie-redirect':
+        return 302, {'Location': f'{root}/alpha', 'Set-Cookie': 'example=fixture'}, 'Private'
     pages = {
         root: ('Product inventory', 'Overview of the collection', 'Collection hub'),
         f'{root}/alpha': ('Alpha catalog', 'SKU-482 summer essentials', 'First product collection'),
@@ -317,7 +321,7 @@ class Handler(BaseHTTPRequestHandler):
         if discovery is not None:
             content_type, body = discovery
         elif path == '/robots.txt':
-            content_type='text/plain'; body=f'User-agent: *\nAllow: /\nSitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n'
+            content_type='text/plain'; body=f'User-agent: *\nAllow: /\nDisallow: /custom-extraction/private\nSitemap: http://127.0.0.1:{self.server.server_port}/sitemap.xml\n'
             body += 'User-agent: OAI-SearchBot\nDisallow: /answers\nUser-agent: OAI-SearchBot\nAllow: /%61nswers$\n'
             body += 'User-agent: GPTBot\nDisallow: /answers$\n'
             body += 'User-agent: Googlebot\nDisallow: /answers/plan\n'

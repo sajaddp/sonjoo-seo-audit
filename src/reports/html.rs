@@ -246,6 +246,9 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
                 .map_or_else(|| category_name(id), |item| s(item, "name"))
         })
         .collect::<Vec<_>>();
+    if let Some(scope) = result["run"]["evidenceScope"].as_str() {
+        write!(out, "<p>{}</p>", xml(scope))?;
+    }
     out.write_all(b"</header><main>")?;
     let crawl = &result["extras"]["crawlIndex"];
     let index = staged.and_then(|report| report.inventory.as_ref());

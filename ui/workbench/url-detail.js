@@ -1,4 +1,4 @@
-import { crawlReachability, el, icon, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
+import { api, crawlReachability, el, icon, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
 import { extractionEvidence } from './extraction-results.js';
 import { fixValidationAction } from './validation.js';
 
@@ -326,6 +326,73 @@ function performanceEvidence(row, data, state) {
     pairs(values, 'url-detail-facts-bordered'));
 }
 
+function mobileLab(row) {
+  const output = el('div', { role: 'status' });
+  const input = el('input', { type: 'file', accept: '.json' });
+  input.onchange = async () => {
+    const file = input.files[0];
+    output.replaceChildren();
+    if (!file) return;
+    try {
+      if (file.size > 10 * 1024 * 1024) throw Error('Choose a report up to 10 MiB.');
+      const report = JSON.parse(await file.text());
+      const lab = report.lighthouseResult ?? report;
+      if (!lab.lighthouseVersion || lab.configSettings?.formFactor !== 'mobile' || lab.runtimeError ||
+          ![row.url, row.finalUrl].filter(Boolean).includes(lab.finalDisplayedUrl ?? lab.finalUrl)) {
+        throw Error('Choose a completed Lighthouse mobile report for this URL.');
+      }
+      const diagnostics = ['viewport-insight', 'target-size', 'meta-viewport'].flatMap(id => {
+        const audit = lab.audits?.[id];
+        return audit?.scoreDisplayMode === 'binary' && [0,1].includes(audit.score)
+          ? [[id, audit.score ? 'Pass' : 'Review']] : [];
+      });
+      output.append(el('p', {}, 'Lighthouse ', String(lab.lighthouseVersion), ' · ', String(lab.fetchTime ?? 'time unavailable')),
+        diagnostics.length ? pairs(diagnostics) : 'No applicable mobile diagnostics recorded.');
+    } catch (error) { output.textContent = error.message; }
+  };
+  return el('div', {}, el('p', {}, 'Local lab evidence only. No upload, field data or usability guarantee.'),
+    el('label', {}, 'Open a mobile Lighthouse or PageSpeed Insights JSON report', input), output);
+}
+
+function privateEvidence(base, url) {
+  const root = el('div', { class: 'investigation-stack' }, 'Reading local captures…');
+  const endpoint = base + '/captures';
+  const labels = { 'http-html': 'HTTP HTML', 'desktop-dom': 'Desktop DOM', 'mobile-dom': 'Mobile DOM',
+    'desktop-png': 'Desktop screenshot', 'mobile-png': 'Mobile screenshot' };
+  const status = el('p', { role: 'status' });
+  const preview = el('div');
+  api(endpoint + '?' + new URLSearchParams({ url })).then(data => {
+    if (!data) { root.textContent = 'No private captures retained.'; return; }
+    root.replaceChildren(el('p', {}, data.used + ' of ' + data.budget + ' bytes used. ' + data.omitted +
+      ' records omitted. Files can contain sensitive data. Unlisted sources were not captured.'), status);
+    if (data.warc) root.append(el('a', { href: endpoint + '?export=warc', download: true }, 'Export crawl WARC'));
+    for (const item of data.items) {
+      const file = endpoint + '?item=' + item.id;
+      const name = labels[item.kind] ?? item.kind;
+      const inspect = async () => {
+        try {
+          const response = await fetch(file, { cache: 'no-store' });
+          if (!response.ok) throw Error('This capture is no longer available.');
+          preview.replaceChildren(item.kind.endsWith('-png')
+            ? el('img', { src: file, alt: name, width: '480' })
+            : el('pre', {}, await response.text()));
+        } catch (error) { status.textContent = error.message; }
+      };
+      root.append(el('div', {}, name, ' · ', item.state, ' · ', item.observed, ' ',
+        item.state === 'saved' && [el('button', { type: 'button', onclick: inspect }, 'Inspect ', name), ' ',
+          el('a', { href: file + '&download=1', download: true }, 'Export ', name)]));
+    }
+    root.append(preview, el('button', { type: 'button', onclick: async () => {
+      if (!confirm('Delete all private captures for this audit?')) return;
+      try {
+        await api(endpoint, { method: 'DELETE' });
+        root.textContent = 'Private captures deleted.';
+      } catch (error) { status.textContent = error.message; }
+    } }, 'Delete all captures for this audit'));
+  }).catch(error => { root.textContent = error.message; });
+  return root;
+}
+
 export function renderUrlDetail(host, payload, options = {}) {
   const { evidence } = payload;
   const response = evidence?.response;
@@ -376,6 +443,9 @@ export function renderUrlDetail(host, payload, options = {}) {
     disclosure('Indexability and directives', () => pairs([
       ['Indexability', renderIndexability?.(row)], ['Canonical status', canonicalLabel?.(row.canonicalState)],
       ['Robots directives', Array.isArray(row.robotsDirectives) ? row.robotsDirectives.join(', ') || 'None observed' : null],
+      ...(coverage?.mobilePageLimit ? [['Mobile layout', row.mobileLayout ?
+        'Viewport ' + row.mobileLayout.viewportWidth + ' px · document ' + row.mobileLayout.documentWidth + ' px' :
+        'Unmeasured (up to ' + coverage.mobilePageLimit + ' pages)']] : []),
       ['Rendered HTML', row.rendered ? 'Captured' : browserState === 'unmeasured' ? 'Unmeasured' : null],
     ], 'url-detail-facts-bordered')),
     disclosure('Headings', () => headingEvidence(row, evidence?.headings ?? { state: markupState }), { size: evidence?.headings?.total }),
@@ -390,6 +460,9 @@ export function renderUrlDetail(host, payload, options = {}) {
         recordedTable(external ?? { state: markupState }, ['Target URL', 'Anchor text', 'Type'], (entry) => [
           observedAddress(entry), entry.anchor || null, entry.nofollow ? 'Nofollow' : 'Follow',
         ], 'External links', 'No external links were recorded.')), { size: external?.total })),
+    coverage?.privateCaptures && options.context?.base?.startsWith('/api/audits/') &&
+      disclosure('Private captures', () => privateEvidence(options.context.base, row.url)),
+    disclosure('Mobile lab diagnostics', () => mobileLab(row)),
     disclosure('Page resources', () => resourcesEvidence(evidence?.resources, markupState, browserState)),
     disclosure('Performance', () => performanceEvidence(row, evidence?.performance, browserState)));
   host.replaceChildren(

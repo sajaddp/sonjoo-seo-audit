@@ -7,7 +7,7 @@ Sonjoo runs HTML and response checks in a standard audit. Enable Chromium to obs
 
 ## Enable Chromium and choose a profile
 
-In **New audit**, turn on **Render with Chromium** when the dashboard detects a browser. For a rendered single-page audit, **Checks and collection** also offers **Mobile parity** and **Simulate interaction**. In the CLI, check browser availability with `sonjoo self doctor` and select the browser options for the audit.
+In **New audit**, turn on **Render with Chromium** when the dashboard detects a browser. Choose **Mobile parity** for a single page, URL list or linked crawl. **Simulate interaction** requires a single page. In the CLI, check browser availability with `sonjoo self doctor` and select the browser options for the audit.
 
 ~~~sh
 sonjoo self doctor
@@ -15,7 +15,7 @@ sonjoo audit 'https://example.com/' --render --mobile --no-save --format json
 sonjoo audit 'https://example.com/' --render --simulate-interaction --no-save --format json
 ~~~
 
-Install an available Chromium-based browser or point `SONJOO_CHROMIUM` at its executable. The CLI `--render` and `--cwv` enable the same rendering and measurement path. For the [HTTP API](../../api/reference/#start-request-options), use `measureCwv`, and set `mobile` or `simulateInteraction` for the optional single-page measurements. A rendered linked crawl runs desktop measurements with bounded concurrency; mobile parity and interaction simulation are single-page features.
+Install an available Chromium-based browser or point `SONJOO_CHROMIUM` at its executable. The CLI `--render` and `--cwv` enable the same rendering and measurement path. For the [HTTP API](../../api/reference/#start-request-options), use `measureCwv`, and set `mobile` or `simulateInteraction` as appropriate for the audit mode. A rendered linked crawl runs desktop measurements with bounded concurrency; mobile parity and interaction simulation are single-page features.
 
 Browser-required rules can be unmeasured when rendering is disabled, fails, or produces no usable evidence. Sonjoo retains supported HTML checks and reports browser coverage gaps. Check the [installation guide](../../start/install/) and [troubleshooting](../../resources/troubleshooting/) when a browser feature is unavailable.
 
@@ -26,6 +26,8 @@ For pages that populate content asynchronously, set a CSS readiness selector and
 Chromium executes page scripts and captures the rendered DOM separately from the original response. Rules can detect changes to titles, descriptions, H1s, canonicals, and indexing directives, and report rendered-only text and links. Primary-content comparisons can show additions, removals, and reordering. Matching samples without an observed readiness condition leave final content unresolved. Text present in the original response does not establish how the server produced it. JavaScript-added content can be an observation without being an SEO defect. For up to ten frames, Sonjoo compares primary text samples when a captured HTML response and a readable document match by frame, navigation, URL and position. Each HTML input is limited to 64 KiB and each sample to 160 characters. The original DOM excerpt describes rendered content only. A separate `comparison` records the paired response and rendered samples. Unmatched excerpts stay rendered-only. Inaccessible frames remain unmeasured.
 
 A rendered crawl can discover additional links from the Chromium-rendered page alongside links and canonical declarations from the fetched HTML. Use a [fixed URL list](../crawling/#choose-the-crawl-input) to inspect pages that require user actions to reveal their links. See [rendered content rules](../rules/js/), [rendered links](../rules/js/#js-rendered-links), and [canonical mismatch](../rules/js/#js-canonical-mismatch).
+
+Each crawl allows up to 25 mobile attempts in addition to the desktop renders. Each viewport has its own timeout within the overall crawl deadline. The inspector reports missing mobile layout evidence as unmeasured. Use **Mobile lab diagnostics** to open a matching mobile Lighthouse or PageSpeed Insights JSON file up to 10 MiB locally. Only applicable binary viewport and target-size checks are shown. These lab diagnostics provide no field measurements or guarantee of usability.
 
 **Mobile parity** compares desktop and emulated mobile content, titles, canonicals, structured data, and links. This can reveal a mobile rendering or template discrepancy. Other [mobile layout rules](../rules/mobile/) look at viewport declarations, likely horizontal overflow, small fonts, and interstitial patterns. The emulated run covers one browser configuration. Verify device-specific and interactive scenarios on representative devices when they matter.
 

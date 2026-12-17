@@ -163,11 +163,21 @@ export function renderSetup(main, { url }) {
   const browserHelp = el('p', { class: 'run-hint', role: 'status' }, 'Checking Chromium availability…');
   chromium.input.disabled = true;
   chromium.input.checked = wantsChromium;
-  const mobile = toggle('Mobile parity', 'audit-mobile', 'Compare the rendered mobile page with desktop.');
+  const mobile = toggle('Mobile parity', 'audit-mobile', 'Compare mobile with desktop on up to 25 rendered pages per run. Each viewport has a separate timeout.');
   const interaction = toggle('Simulate interaction', 'audit-interaction', 'Collect interaction measurements for this page.');
   mobile.input.checked = query.get('mobile') === 'true';
   interaction.input.checked = query.get('simulateInteraction') === 'true';
   const extras = el('div', { class: 'run-browser-options' }, mobile.label, interaction.label);
+  const capture = toggle('Keep private page evidence', 'audit-capture',
+    'Only for authorized public URLs. HTML, rendered DOM and screenshots may contain secrets. Stored locally until deleted. Requires a saved crawl.');
+  const warc = toggle('Include HTTP responses for WARC export', 'audit-warc',
+    'Saves same-origin GET responses, redirects and rendered resources within the same budget. Treat archives as sensitive.');
+  warc.label.hidden = true;
+  const storage = rangeInput('capture-mib', 1, 256, 32);
+  const storageLabel = el('label', { hidden: true }, 'Evidence budget (MiB)', storage);
+  capture.input.onchange = () => { warc.label.hidden = storageLabel.hidden = !capture.input.checked; };
+  const recordText = toggle('Save text for content analysis', 'audit-text',
+    'Retain body and heading samples in the crawl report. Only use on authorized, non-sensitive pages.');
   const sitemaps = toggle('Discover URLs from XML sitemaps', 'audit-discover-sitemaps',
     'Include eligible URLs listed in the site’s sitemaps.');
   sitemaps.input.checked = query.get('discoverSitemaps') === 'true';
@@ -215,7 +225,7 @@ export function renderSetup(main, { url }) {
   const options = el('details', { class: 'panel run-panel run-options run-disclosure',
     open: matchMedia('(min-width: 821px)').matches || questionSection.open || networkSection.open || wantsChromium || sitemaps.input.checked },
     el('summary', {}, el('span', {}, 'Checks and collection')),
-    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label), questionSection, networkSection, memorySection, advancedSlot);
+    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label, recordText.label, capture.label, storageLabel, warc.label), questionSection, networkSection, memorySection, advancedSlot);
 
   const save = toggle('Save report to history', 'audit-save', 'Saved reports support comparisons and recurring crawls.');
   save.input.checked = query.get('save') !== 'false';
@@ -396,11 +406,13 @@ export function renderSetup(main, { url }) {
     crawlControls.hidden = !crawling;
     depthField.hidden = !discoverLinks;
     maxDepth.disabled = !discoverLinks;
-    mobile.label.hidden = crawling || capabilities?.mobileParity !== true;
+    mobile.label.hidden = capabilities?.mobileParity !== true;
     interaction.label.hidden = crawling || capabilities?.simulateInteraction !== true;
     extras.hidden = !rendering || (mobile.label.hidden && interaction.label.hidden);
     chromiumHint.textContent = discoverLinks ? 'Follow links added by JavaScript and collect browser measurements.'
       : 'Include JavaScript-rendered content and browser measurements.';
+    capture.label.hidden = recordText.label.hidden = !crawling;
+    warc.label.hidden = storageLabel.hidden = !crawling || !capture.input.checked;
     sitemaps.label.hidden = !discoverLinks;
     sitemaps.input.disabled = !discoverLinks;
     const lines = textarea.value.split(/\r?\n/).filter((line) => line.trim()).length;
@@ -548,11 +560,17 @@ export function renderSetup(main, { url }) {
       settings.concurrency = concurrency.valueAsNumber || 3;
       if (maxDuration.value) settings.maxDuration = maxDuration.valueAsNumber;
       else if (selectedProfile?.options.maxDuration) settings.maxDuration = null;
-    } else if (measureCwv) {
+      if (capture.input.checked) {
+        settings.captureMiB = storage.valueAsNumber;
+        settings.warc = warc.input.checked;
+      }
+    }
+    if (measureCwv) {
       if (!mobile.label.hidden) settings.mobile = mobile.input.checked;
       if (!interaction.label.hidden) settings.simulateInteraction = interaction.input.checked;
     }
     const configPatch = configuration.changed();
+    if (settings.crawl && recordText.input.checked) (configPatch.crawler ??= {}).record_text = true;
     if (Object.keys(configPatch).length) settings.config = configPatch;
     const categories = configuration.categories();
     if (categories.length || selectedProfile?.options.categories?.length) settings.categories = categories;

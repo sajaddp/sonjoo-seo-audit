@@ -44,7 +44,7 @@ fn robots(context: &Context) -> Option<&str> {
     }
 }
 
-fn permission(matcher: &RobotsMatcher, url: &Url) -> Value {
+pub(super) fn permission(matcher: &RobotsMatcher, url: &Url) -> Value {
     let rule = matcher.deciding_rule(url.as_str());
     let state = if rule.is_some_and(|rule| !rule.allow) {
         "disallowed"

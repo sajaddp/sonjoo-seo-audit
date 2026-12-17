@@ -23,7 +23,7 @@ sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --f
 | `--max-duration SECONDS` | Set a crawl collection budget of 1–86,400 seconds. The default CLI configuration has no duration limit. |
 | `--categories ID,ID` | Select categories by comma-separated ID. If omitted, select all categories, subject to the effective rule configuration. |
 | `--render`, `--cwv`, `--no-render` | Chromium rendering and lab measurements are requested by default. Linked crawls also discover additional anchors after JavaScript runs. Use `--no-render` for HTTP-only collection. |
-| `--mobile`, `--simulate-interaction` | Enable rendering. The mobile profile and interaction simulation apply to single-page audits. |
+| `--mobile`, `--simulate-interaction` | Enable rendering. Mobile parity covers up to 25 pages per crawl. Interaction simulation requires a single page. |
 | `--question TEXT` | Look for an answer passage on the entry page with local text matching. The CLI trims leading and trailing whitespace and requires 1–500 characters. |
 | `--format FORMAT`, `--json`, `--output FILE` | Select and write an [export](../exports/). |
 | `--summary` | Print a compact JSON summary and write the full report to a new `--output` file. Supports JSON or gzip JSON and cannot be combined with `--verbose`. |

@@ -1,4 +1,4 @@
-import { api, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, savedSegments, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
 
 const indexabilityNames = {
@@ -46,6 +46,8 @@ const ruleOutcomes = {
 };
 
 const crawlFields = {
+  title: 'Title', metaDescription: 'Meta description', h1: 'First H1', h1Count: 'H1 count',
+  depth: 'Scheduling depth', linkDistance: 'Link distance', reachability: 'Reachability', internalOutlinkCount: 'Internal outlinks',
   status: 'HTTP status',
   finalStatus: 'Final HTTP status',
   finalUrl: 'Final URL',
@@ -184,6 +186,197 @@ function inventoryUrl(url) {
     dataset: { crawlUrl: url } }, url);
 }
 
+function localEvidence(endpoint) {
+  const source = el('input', { id: 'evidence-source', required: true, maxlength: 120, placeholder: 'e.g. Sales export' });
+  const date = el('input', { id: 'evidence-date', type: 'date', required: true });
+  const format = el('select', { id: 'evidence-format' }, options([['csv', 'CSV with URL column'], ['list', 'One URL per line']]));
+  const input = el('textarea', { id: 'evidence-input', required: true, rows: 4, spellcheck: false,
+    placeholder: 'url,visits\nhttps://example.com/,42' });
+  const file = el('input', { id: 'evidence-file', type: 'file', accept: '.csv,.txt' });
+  const batch = el('select', { id: 'evidence-batch' });
+  const against = el('select', { id: 'evidence-against' });
+  const outcome = el('select', { id: 'evidence-outcome' });
+  const search = el('input', { id: 'evidence-search', type: 'search', placeholder: 'URL or value' });
+  const message = el('p', { class: 'investigation-result-status', role: 'status' });
+  const results = el('div', { class: 'investigation-stack' });
+  const download = el('a', { class: 'investigation-download' }, icon('download', 16), 'Evidence CSV');
+  const controls = (...children) => el('div', { class: 'evidence-controls' }, children);
+  const upload = el('form', { class: 'investigation-stack' },
+    el('p', { class: 'muted' }, 'Join up to 1,000 rows (1 MiB) to this saved crawl. No requests to the site or changes to scores.'),
+    controls(field('Evidence source', source), field('Observation date', date), field('Format', format), field('Load local file', file)),
+    field('Paste or review data', input), controls(button('Import evidence', null, { type: 'submit' })));
+  const filters = el('form', { class: 'investigation-stack', hidden: true },
+    controls(field('Current import', batch), field('Compare with', against), field('Result', outcome), field('Search evidence', search)),
+    controls(button('Apply selection', null, { type: 'submit' }), download));
+  const root = el('div', { class: 'investigation-filter-form' }, upload, filters, message, results);
+
+  file.onchange = async () => {
+    const selected = file.files[0];
+    if (!selected) return;
+    input.value = '';
+    try {
+      if (selected.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
+      input.value = new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
+      format.value = /\.csv$/i.test(selected.name) ? 'csv' : 'list';
+      message.textContent = 'Review the data before importing.';
+    } catch (error) { message.textContent = error.message; }
+  };
+  function render(data, start = 0) {
+    const end = Math.min(start + pageSize, data.rows.length);
+    const rows = data.rows.slice(start, end).map(([label, url, ...values]) =>
+      [label, url ? inventoryUrl(url) : null, ...values.map(display)]);
+    results.replaceChildren(rows.length ? table(data.columns, rows, { label: 'Local URL observations' }) :
+      el('p', {}, 'No matching evidence.'));
+    if (data.rows.length > pageSize) results.append(controls(
+      button('Previous rows', () => render(data, start - pageSize), { disabled: !start }),
+      el('span', {}, [start + 1, end].join('–') + ' of ' + data.rows.length),
+      button('Next rows', () => render(data, end), { disabled: end === data.rows.length })));
+  }
+
+  async function load(importing = false) {
+    root.inert = true;
+    message.textContent = importing ? 'Matching URLs…' : 'Loading evidence…';
+    try {
+      const params = new URLSearchParams();
+      if (importing) {
+        const saved = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: source.value, date: date.value, format: format.value, input: input.value }) });
+        upload.reset();
+        filters.reset();
+        params.set('batch', saved.batch);
+      } else {
+        for (const [key, control] of Object.entries({ batch, against, outcome, q: search })) {
+          if (control.value) params.set(key, control.value);
+        }
+      }
+      const data = await api(endpoint + '?' + params);
+      filters.hidden = !data.batch;
+      if (!data.batch) { message.textContent = 'No evidence imported yet.'; return; }
+      const choices = data.imports.map((item) => [item.id, item.source + ' · ' + item.date + ' (#' + item.id + ')']);
+      batch.replaceChildren(...options(choices));
+      batch.value = data.batch;
+      against.replaceChildren(...options([['', 'No comparison'], ...choices]));
+      against.value = data.against ?? '';
+      against.options[batch.selectedIndex + 1].disabled = true;
+      const counts = Object.entries(data.counts).map(([label, n]) => [label, label + ' (' + n + ')']);
+      outcome.replaceChildren(...options([['', 'All results'], ...counts]));
+      outcome.value = params.get('outcome') ?? '';
+      message.textContent = counts.map(([, text]) => text).join(' · ');
+      params.set('batch', data.batch);
+      params.set('export', 'csv');
+      download.href = endpoint + '?' + params;
+      download.hidden = false;
+      render(data);
+    } catch (error) {
+      message.textContent = error.message;
+    } finally { root.inert = false; }
+  }
+  filters.oninput = () => { results.replaceChildren(); download.hidden = true; message.textContent = 'Apply selection to update the results.'; };
+  batch.onchange = () => {
+    if (against.value === batch.value) against.value = '';
+    for (const option of against.options) option.disabled = option.value === batch.value;
+    outcome.value = '';
+  };
+  against.onchange = () => { outcome.value = ''; };
+  upload.onsubmit = (event) => { event.preventDefault(); load(true); };
+  filters.onsubmit = (event) => { event.preventDefault(); load(); };
+  load();
+  return root;
+}
+
+function selectionEvidence(endpoint, selection) {
+  const view = el('select', { id: 'selection-view' }, options([
+    ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['findings', 'Findings by rule'], ['phrases', 'Phrase frequencies'], ['semantic', 'Semantic similarity'],
+  ]));
+  const source = el('select', { id: 'phrase-source' }, options([
+    ['body', 'Visible body sample'], ['title', 'Title'], ['headings', 'Headings'], ['anchors', 'Internal link anchors'],
+  ]));
+  const size = el('select', { id: 'phrase-length' }, options(['1','2','3','4','5'].map(n => [n,n])));
+  size.value = '2';
+  const reference = el('input', { type: 'url', placeholder: 'Optional selected URL', id: 'topic-url' });
+  const threshold = el('input', { type: 'number', min: 0, max: 1, step: 0.01, value: '0.7', required: true, id: 'topic-threshold' });
+  const semantic = el('form', { class: 'investigation-filter-fields' }, field('Compare with', reference), field('Cosine threshold', threshold),
+    el('button', { type: 'submit' }, 'Analyze selection'));
+  const phrases = el('div', { class: 'investigation-filter-fields' }, field('Text source', source), field('Words per phrase', size));
+  const search = el('input', { type: 'search', id: 'selection-search', maxlength: 200 });
+  const quality = el('select', { id: 'selection-quality' }, options([
+    ['', 'Any assessment'], ['empty', 'Empty'], ['generic', 'Generic'], ['other', 'Other'], ['unassessed', 'Unassessed'],
+  ]));
+  const kind = el('select', { id: 'selection-type' }, options([['', 'All links'], ['follow', 'Follow'], ['nofollow', 'Nofollow']]));
+  const controls = el('form', { class: 'investigation-filter-fields' },
+    field('Anchor or URL contains', search), field('Assessment', quality), field('Link type', kind),
+    el('button', { type: 'submit' }, 'Filter links'));
+  const status = el('p', { role: 'status', class: 'muted' });
+  const results = el('div');
+  const root = disclosure('Anchor text and segment findings', el('div', { class: 'investigation-stack' },
+    field('Evidence for selected URLs', view), controls, phrases, semantic, status, results), { id: 'selection-evidence' });
+  let active;
+  const limit = 25;
+  async function load(offset = 0) {
+    active?.abort();
+    if (!root.open) return;
+    const request = new AbortController();
+    active = request;
+    const query = new URLSearchParams(selection());
+    query.set('view', view.value);
+    phrases.hidden = view.value !== 'phrases';
+    if (!phrases.hidden) {
+      query.set('textSource', source.value);
+      query.set('n', size.value);
+    }
+    semantic.hidden = view.value !== 'semantic';
+    if (!semantic.hidden) {
+      query.set('threshold', threshold.value);
+      if (reference.value) query.set('reference', reference.value);
+    }
+    controls.hidden = !semantic.hidden || !phrases.hidden || view.value === 'findings';
+    if (!controls.hidden) {
+      if (quality.value) query.set('quality', quality.value);
+      if (kind.value) query.set('linkType', kind.value);
+      if (search.value) query.set('anchorSearch', search.value);
+    }
+    status.textContent = 'Loading selected evidence…';
+    results.replaceChildren();
+    try {
+      const data = await api(endpoint + '?' + query + '&limit=' + limit + '&offset=' + offset, { signal: request.signal });
+      if (active !== request) return;
+      const c = data.coverage;
+      const count = quantity(c.members) + ' of ' + quantity(c.population) + ' URLs selected. ';
+      if (c.exact === false) {
+        status.textContent = count + 'This aggregate report has no exact page findings.';
+        return;
+      }
+      status.textContent = count + (!semantic.hidden ?
+        c.measured + ' embedded, ' + c.missing + ' missing text, ' + c.unsupported + ' unsupported or unknown language, ' + c.unmatched +
+        ' without a usable vector, ' + c.limited + ' clipped. Local model SHA-256 ' + c.model + ' (' + c.languages + '). ' +
+        'Cosine threshold ' + c.threshold + '. Focus uses the selected centroid. Topic numbers group similar samples and do not establish duplication or rank. ' :
+        !phrases.hidden ?
+        c.measured + ' recorded, ' + c.missing + ' missing, ' + c.zero + ' with zero phrases, ' + c.limited + ' sample limits reached. ' +
+        'Titles and anchors use stored excerpts. Enable text capture for body and headings. Lowercased Unicode words without stemming or language-specific segmentation. Diagnostic only. ' :
+        controls.hidden ? 'Exact page failures and warnings only. ' :
+        quantity(c.matched) + ' of ' + quantity(c.recorded) + ' recorded links from selected URLs. ' +
+        (c.externalRecorded ? 'HTML links and recorded JavaScript links. ' : 'External link coverage unavailable. ') +
+        'Text is limited to 200 characters. Generic wording is assessed on English pages. ') +
+        quantity(data.total) + ' rows.';
+      if (!data.total) return;
+      query.set('export', 'csv');
+      const rows = data.rows.map((row) => row.map((cell, index) => !index && !cell ? '(empty)' : cell));
+      results.append(table(data.columns, rows, { label: view.selectedOptions[0].textContent }),
+        el('div', { class: 'investigation-filter-actions' },
+          button('Previous evidence', () => load(offset - limit), { disabled: !offset }),
+          button('Next evidence', () => load(offset + limit), { disabled: offset + limit >= data.total }),
+          el('a', { class: 'investigation-download', href: endpoint + '?' + query }, 'Download evidence CSV')));
+    } catch (error) {
+      if (active === request && !request.signal.aborted) status.textContent = error.message;
+    }
+  }
+  const refresh = () => load();
+  root.addEventListener('toggle', refresh);
+  source.onchange = size.onchange = view.onchange = refresh;
+  semantic.onsubmit = controls.onsubmit = (event) => { event.preventDefault(); refresh(); };
+  return { root, refresh };
+}
+
 export function renderInventory(host, context) {
   const endpoint = context.base + '/crawl';
   const section = el('div', { class: 'investigation-crawl' });
@@ -200,6 +393,9 @@ export function renderInventory(host, context) {
   const advanced = [
     ['Indexability', index], ['HTTP status class', select('statusClass', 'crawl-status-class', 'All status classes', statusClasses)],
     ['HTTP status', status], ['Discovery source', source],
+    ['URL regular expression', textFilter('urlRegex', 'crawl-url-regex', '/products/[0-9]+')],
+    ['Extraction name', textFilter('extractionName', 'crawl-extraction-name', 'Color')],
+    ['Exact extraction value', textFilter('extractionValue', 'crawl-extraction-value', 'Blue')],
     ['Path contains', textFilter('path', 'crawl-path', 'e.g. /products')],
     ['Canonical contains', textFilter('canonical', 'crawl-canonical', 'e.g. example.com')],
     ['Canonical state', select('canonicalState', 'crawl-canonical-state', 'Any state', canonicalStates)],
@@ -237,6 +433,7 @@ export function renderInventory(host, context) {
       focusItem(filterToggle);
     }
   });
+  const membership = el('p', { id: 'crawl-membership', class: 'investigation-result-status', hidden: true });
   const notice = el('p', { id: 'crawl-notice', class: 'investigation-result-status', role: 'status' });
   const retry = button('Retry loading URLs', null, { id: 'crawl-retry', hidden: true });
   const rowsArea = el('div', { id: 'crawl-table-wrap', class: 'investigation-table' });
@@ -293,7 +490,7 @@ export function renderInventory(host, context) {
     el('div', { class: 'inventory-actions' }, filterToggle, grid.controls));
   const tablePanel = el('section', { class: 'panel investigation-results', 'aria-labelledby': 'crawl-results-title' },
     el('div', { class: 'investigation-results-head' },
-      el('div', {}, el('h3', { id: 'crawl-results-title', tabindex: '-1' }, 'URL inventory'), notice, retry), exports),
+      el('div', {}, el('h3', { id: 'crawl-results-title', tabindex: '-1' }, 'URL inventory'), notice, membership, retry), exports),
     toolbar, grid.settings, filters, activeFilters, rowsArea, pager);
   const invalid = disclosure('Invalid input rows', null, { id: 'crawl-invalid' });
   invalid.hidden = true;
@@ -301,10 +498,12 @@ export function renderInventory(host, context) {
     icon('chevron', 16), el('span', {}, 'Back to URL list'));
   const evidence = el('div', { class: 'panel investigation-inspector-content' });
   const inspector = el('div', { id: 'crawl-url-view', class: 'investigation-inspector', hidden: true }, back, evidence);
-  const comparison = !context.retained && createComparison(context, true);
+  const comparison = !context.retained && createComparison(context, true, () => applied);
+  const insights = selectionEvidence(endpoint, () => applied);
   const crawlHeading = heading('Crawl Explorer');
   if (context.architectureAvailable) crawlHeading.append(el('a', { class: 'button', href: siteArchitectureHref() }, 'Open Site Architecture'));
-  roster.append(crawlHeading, tablePanel, dimensions, discoveryCoverage);
+  roster.append(crawlHeading, tablePanel, insights.root, dimensions, discoveryCoverage);
+  if (!context.retained) roster.append(disclosure('Local URL evidence', () => localEvidence(context.base + '/evidence'), { id: 'crawl-evidence' }));
   if (comparison) {
     comparison.root.addEventListener('toggle', () => {
       if (comparison.root.open) comparison.start();
@@ -330,6 +529,64 @@ export function renderInventory(host, context) {
   let detailOrigin;
   let opener;
   let renderedTitle;
+
+  const segmentStatus = el('p', { class: 'muted', role: 'status' });
+  const segmentName = el('input', { id: 'segment-name', maxlength: 60, type: 'text' });
+  const segmentList = el('select', { id: 'segment-list' });
+  const withLayout = el('input', { type: 'checkbox' });
+  const profile = context.result.run?.siteProfile;
+  const bind = el('input', { type: 'checkbox' });
+  const site = safeAddress(context.result.url ?? context.audit?.startUrl);
+  const key = site && 'sonjoo.inventory.segments.' + new URL(site).origin;
+  const segments = () => savedSegments(key);
+  const allowed = new Set(['q', 'sort', 'order', orphan.name, ...advanced.map(([, control]) => control.name)]);
+  function refreshSegments(selected = '') {
+    const choices = segments().filter((entry) => !entry.profile || entry.profile === profile?.id);
+    segmentList.replaceChildren(...options([['', 'Choose a segment'], ...choices.map((entry) =>
+      [entry.name, entry.name + (entry.profile ? ' · ' + profile.name : '') + (entry.columns ? ' · view' : '')])]));
+    segmentList.value = selected;
+  }
+  function storeSegments(entries, selected) {
+    try {
+      localStorage.setItem(key, JSON.stringify(entries));
+      refreshSegments(selected);
+      segmentStatus.textContent = selected ? 'Saved on this browser.' : 'Segment removed.';
+    } catch { segmentStatus.textContent = 'Browser storage unavailable. The current filters still work.'; }
+  }
+  function saveSegment() {
+    const name = segmentName.value.trim();
+    const entries = segments();
+    if (!name || entries.some((entry) => entry.name === name)) {
+      segmentStatus.textContent = 'Enter a unique segment name for this site.';
+      return;
+    }
+    if (entries.length >= 50) {
+      segmentStatus.textContent = 'Remove a segment before saving more than 50 for this site.';
+      return;
+    }
+    entries.push({ name, query: applied.toString(), profile: bind.checked ? profile?.id : null,
+      columns: withLayout.checked ? grid.preferences() : null, size: withLayout.checked ? limit : null });
+    storeSegments(entries, name);
+  }
+  function useSegment() {
+    const entry = segments().find((item) => item.name === segmentList.value && (!item.profile || item.profile === profile?.id));
+    if (!entry) return;
+    const query = new URLSearchParams();
+    for (const [key, value] of new URLSearchParams(entry.query)) if (allowed.has(key)) query.set(key, value);
+    loadFiltersFrom(query);
+    loadList(query, 0, pageSizes.includes(entry.size) ? entry.size : limit, entry.columns);
+  }
+  if (site) refreshSegments();
+  if (site) filters.append(disclosure('Saved segments and views', el('div', { class: 'investigation-stack' },
+    el('p', { class: 'muted' }, 'Save applied filters for this site in this browser. Segments may overlap. Apply filters before saving.'),
+    el('div', { class: 'investigation-filter-fields' }, field('Segment name', segmentName),
+      el('label', {}, withLayout, ' Include columns and page size'),
+      profile && el('label', {}, bind, ' Only for profile ' + profile.name),
+      button('Save segment', saveSegment)),
+    el('div', { class: 'investigation-filter-fields' }, field('Saved segment', segmentList),
+      button('Apply segment', useSegment), button('Remove segment', () => {
+        if (segmentList.value) storeSegments(segments().filter((entry) => entry.name !== segmentList.value), '');
+      })), segmentStatus)));
 
   function readPageSize() {
     try {
@@ -383,6 +640,9 @@ export function renderInventory(host, context) {
       contentType: (value) => `Content type contains ${value}`,
       maxDepth: (value) => `Crawl scheduling depth ≤ ${value}`,
       minInlinks: (value) => `Inlinking pages ≥ ${value}`,
+      urlRegex: (value) => 'URL regex · ' + value,
+      extractionName: (value) => 'Extraction · ' + value,
+      extractionValue: (value) => 'Value · ' + value,
       orphans: () => 'Orphan candidates',
     };
     activeFilters.replaceChildren(...[...applied].filter(([key]) => Object.hasOwn(tags, key)).map(([key, value]) => {
@@ -390,6 +650,10 @@ export function renderInventory(host, context) {
       const remove = button(label, () => {
         const query = withSearch(desired);
         query.delete(key);
+        if (key.startsWith('extraction')) {
+          query.delete('extractionName');
+          query.delete('extractionValue');
+        }
         loadFiltersFrom(query);
         loadList(query);
       }, { 'aria-label': `Remove filter: ${label}`, class: 'investigation-filter-tag' });
@@ -415,6 +679,9 @@ export function renderInventory(host, context) {
     const first = offset + 1;
     const range = first === end ? quantity(first) : `${quantity(first)}–${quantity(end)}`;
     notice.textContent = total ? `Showing ${range} of ${quantity(total)} ${total === 1 ? 'URL' : 'URLs'}` : '0 URLs';
+    membership.hidden = data.population == null || ![...applied.keys()].some((key) => key !== 'sort' && key !== 'order');
+    membership.textContent = membership.hidden ? '' :
+      quantity(total) + ' of ' + quantity(data.population) + ' inventory URLs selected, ' + quantity(data.measured) + ' measured';
     const pages = Math.ceil(total / limit);
     sizeSelect.value = String(limit);
     pageNumber.value = String(offset / limit + 1);
@@ -443,7 +710,7 @@ export function renderInventory(host, context) {
     renderActiveFilters();
   }
 
-  async function loadList(query = applied, pageOffset = 0, pageLimit = Number(sizeSelect.value)) {
+  async function loadList(query = applied, pageOffset = 0, pageLimit = Number(sizeSelect.value), layout = null) {
     if (!section.isConnected) return;
     clearTimeout(searchTimer);
     listController?.abort();
@@ -498,8 +765,14 @@ export function renderInventory(host, context) {
           invalid.hidden = false;
         }
       }
+      const changed = applied.toString() !== query.toString();
+      if (layout) grid.restore(layout);
       [applied, offset, total, limit] = [query, pageOffset, data.total, pageLimit];
       renderRoster(data);
+      if (changed) {
+        insights.refresh();
+        if (comparison) comparison.refresh();
+      }
       const resultsTitle = byIdIn(host, 'crawl-results-title');
       if ([previous, next].includes(previouslyFocused)) {
         updateFocus(previouslyFocused, previouslyFocused.disabled ? resultsTitle : previouslyFocused);
@@ -512,7 +785,7 @@ export function renderInventory(host, context) {
       notice.textContent = previousAvailable
         ? `Could not update the URL list. Previous results are shown. ${error.message}` : error.message;
       retry.textContent = 'Retry loading URLs';
-      retry.onclick = () => loadList(query, pageOffset, pageLimit);
+      retry.onclick = () => loadList(query, pageOffset, pageLimit, layout);
       retry.hidden = false;
       previous.disabled = offset === 0;
       next.disabled = !previousAvailable || offset + limit >= total;
@@ -686,12 +959,14 @@ function changedInlinks({ before, after }) {
       ], label), { size: links.length })));
 }
 
-function crawlDifference(row) {
+function crawlDifference(row, baselineId) {
   const fields = Object.entries(row.fields ?? {});
   const url = crawlDiffAddress(row.url);
   const fieldRows = fields.filter(([key]) => key !== 'inlinks');
   const links = fields.find(([key]) => key === 'inlinks');
   return el('div', { class: 'investigation-changed-url' }, url,
+    row.baselineUrl && el('p', {}, 'Baseline · ', crawlDiffAddress(row.baselineUrl, baselineId)),
+    row.incomplete && el('p', {}, 'Measurement missing on one or both sides. Changes are unconfirmed.'),
     fieldRows.length > 0 && table(['Property', 'Previous', 'Current'], fieldRows.map(([key, { before, after }]) => [
       crawlFields[key] ?? key, crawlFieldValue(key, before), crawlFieldValue(key, after),
     ]), { label: 'Changed URL properties' }),
@@ -706,11 +981,22 @@ function crawlComparison(data, baselineId) {
     definitionList([
       ['Added URLs', quantity(added.length)], ['Removed URLs', quantity(removed.length)], ['Changed URLs', quantity(changed.length)],
     ], 'investigation-count-strip'),
+    data.coverage?.after?.segment && el('p', { class: 'muted' },
+      'Matching URLs (baseline → current) · ' + ['before', 'after'].map((side) => {
+        const { members, population } = data.coverage[side].segment;
+        return quantity(members) + ' of ' + quantity(population);
+      }).join(' → ') + '. Membership is evaluated separately in each crawl.'),
+    data.mapping && el('p', { class: 'muted' },
+      'Only saved URLs are compared. Added and removed mean unmatched after mapping. Missing observations cannot confirm a regression. ',
+      data.comparable ? 'Mapped scope and recorded settings agree.' : 'Scope or scoring settings differ or are unknown. Treat differences as observations.'),
+    data.ambiguous?.length > 0 && disclosure('Ambiguous baseline URLs', () =>
+      pagedTable(['URL'], data.ambiguous, url => [crawlDiffAddress(url, baselineId)], 'Ambiguous baseline URLs'),
+      { size: data.ambiguous.length }),
     data.scopeChanged && el('p', { class: 'investigation-notice' },
       'Crawl scope differs. Added and removed URLs can reflect what each crawl covered.'),
     coverageComparison(data.coverage?.before, data.coverage?.after), profileDifferences(data.settings),
     el('div', { class: 'investigation-findings' },
-      disclosure('Changed URLs', () => pagedTable(['URL and recorded differences'], changed, (row) => [crawlDifference(row)],
+      disclosure('Changed URLs', () => pagedTable(['URL and recorded differences'], changed, (row) => [crawlDifference(row, baselineId)],
         'Changed URLs'), { size: changed.length, open: changed.length > 0 }),
       disclosure('Added URLs', () => pagedTable(['URL'], added, (url) => [crawlDiffAddress(url)], 'Added URLs'),
         { size: added.length, open: !changed.length && added.length > 0 }),
@@ -810,7 +1096,7 @@ function auditComparison(data) {
       table(['Category', 'Previous', 'Current', 'Difference'], categoryRows, { label: 'Category score changes' })));
 }
 
-function createComparison(context, crawl) {
+function createComparison(context, crawl, selection = () => []) {
   const kind = crawl ? 'crawl' : 'compare';
   const selectorId = crawl ? 'crawl-against' : 'audit-against';
   const outputId = crawl ? 'crawl-changes' : 'audit-changes';
@@ -821,6 +1107,12 @@ function createComparison(context, crawl) {
     same: el('optgroup', { label: 'Same domain' }),
     other: el('optgroup', { label: currentDomain ? 'Other domains' : 'Saved reports' }),
   };
+  const mapping = el('textarea', { id: 'crawl-url-map', rows: 2, maxlength: 4096,
+    placeholder: 'https://staging.example.org/test/ https://example.org/' });
+  const mapPanel = crawl && disclosure('Map authorized staging and production URLs', () =>
+    el('div', {}, field('Baseline and current URL pairs', mapping),
+      el('p', {}, 'One space-separated pair per line, up to 16. Use trailing slashes for directories. Leave empty for exact URLs. No sites are contacted.'),
+      button('Apply URL mapping', loadSelected)));
   const selectField = field(crawl ? 'Baseline crawl' : 'Baseline audit', select);
   const more = button('Load more reports', loadArchive, { hidden: true });
   const listStatus = el('p', { class: 'investigation-result-status', role: 'status' });
@@ -829,7 +1121,7 @@ function createComparison(context, crawl) {
   const output = el('div', { id: outputId, class: 'investigation-comparison-output' });
   const content = el('div', { class: 'investigation-stack' },
     el('div', { class: 'investigation-baseline-controls' }, el('div', { class: 'investigation-picker' }, selectField, more),
-      listStatus, defaultFeedback), comparisonStatus, output);
+      listStatus, defaultFeedback), mapPanel, comparisonStatus, output);
   const root = crawl
     ? disclosure('Compare crawls', content, { id: 'crawl-comparison' })
     : el('div', { class: 'investigation-audit-comparison' }, content);
@@ -898,7 +1190,14 @@ function createComparison(context, crawl) {
       comparisonStatus.textContent));
     output.setAttribute('aria-busy', 'true');
     try {
-      const data = await api(`${context.base}/${kind}?${new URLSearchParams({ against })}`);
+      const params = new URLSearchParams(selection());
+      params.set('against', against);
+      if (crawl && mapping.value.trim()) {
+        const pairs = mapping.value.trim().split(/\n+/).map(line => line.trim().split(/\s+/));
+        if (pairs.some(pair => pair.length !== 2)) throw Error('Provide two absolute URLs on each line.');
+        params.set('urlMap', JSON.stringify(pairs));
+      }
+      const data = await api(context.base + '/' + kind + '?' + params);
       if (request !== comparisonRequest) return;
       showResult(data);
       if (active?.dataset.comparisonRetry) updateFocus(active, select);
@@ -954,7 +1253,7 @@ function createComparison(context, crawl) {
     started ??= Promise.all([loadArchive(), loadDefault()]);
     return started;
   }
-  return { root, start };
+  return { root, start, refresh() { if (select.value) loadSelected(); } };
 }
 
 export async function renderComparison(host, context) {

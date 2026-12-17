@@ -54,6 +54,15 @@ pub(crate) struct RenderingProfile {
     ready_selector: Option<String>,
     settle_ms: Option<u64>,
     block_resources: Vec<String>,
+    authorize_interactions: bool,
+    interactions: Vec<Interaction>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+enum Interaction {
+    Scroll(u16),
+    Mouseover(String),
 }
 
 impl RenderingProfile {
@@ -91,6 +100,21 @@ impl RenderingProfile {
                 "block_resources may only contain image, font, media, stylesheet, script, fetch or xhr"
             );
         }
+        if !profile.interactions.is_empty() && !profile.authorize_interactions {
+            bail!("Interactions require authorize_interactions = true");
+        }
+        if profile.interactions.len() > 5
+            || profile.interactions.iter().any(|action| match action {
+                Interaction::Scroll(n) => !(1..=2000).contains(n),
+                Interaction::Mouseover(s) => {
+                    s.trim().is_empty() || s.len() > 256 || s.chars().any(char::is_control)
+                }
+            })
+        {
+            bail!(
+                "Use up to five actions with scroll (1–2000 pixels) or mouseover (CSS selector up to 256 bytes)"
+            );
+        }
         profile.block_resources.sort_unstable();
         profile.block_resources.dedup();
         if let Some(selector) = &mut profile.ready_selector
@@ -112,16 +136,22 @@ impl RenderingProfile {
         (timeout != request_timeout.saturating_add(22_000)
             || self.ready_selector.is_some()
             || self.settle_ms.is_some()
-            || !self.block_resources.is_empty())
+            || !self.block_resources.is_empty()
+            || !self.interactions.is_empty())
         .then(|| {
-            json!({
+            let mut evidence = json!({
                 "timeoutMs": timeout,
                 "navigationTimeoutMs": request_timeout.min(timeout),
                 "readySelector": self.ready_selector,
                 "settleMs": self.settle_ms,
                 "blockedResourceTypes": self.block_resources,
                 "comparableLabMetrics": false
-            })
+            });
+            if !self.interactions.is_empty() {
+                evidence["interactions"] = json!(self.interactions);
+                evidence["interactionNetwork"] = json!("blocked");
+            }
+            evidence
         })
     }
 }
@@ -429,6 +459,7 @@ impl Chrome {
             remaining_render_time(deadline)?;
         }
         let mut command = Command::new(&executable);
+        command.env_remove(crate::network_profile::VARIABLE);
         #[cfg(target_os = "linux")]
         command.env("TMPDIR", scratch.path());
         let child = command
@@ -740,9 +771,12 @@ struct Cdp<'a> {
     loaded: bool,
     last_network: Instant,
     status: u16,
+    interacting: bool,
     main_frame: Option<String>,
     user_agent: String,
     private_origin: Option<url::Url>,
+    mobile_viewport: bool,
+    private_content: bool,
     blocked_resource_types: &'a [String],
     blocked_requests: HashSet<(String, String)>,
 }
@@ -811,10 +845,13 @@ impl<'a> Cdp<'a> {
             loaded: false,
             last_network: Instant::now(),
             status: 0,
+            interacting: false,
             main_frame: None,
             frames: HashMap::new(),
             user_agent: DEFAULT_UA.into(),
             private_origin: None,
+            mobile_viewport: false,
+            private_content: false,
             blocked_resource_types: &[],
             blocked_requests: HashSet::new(),
         })
@@ -1265,11 +1302,12 @@ impl<'a> Cdp<'a> {
             .as_str()
             .filter(|kind| *kind != "Other")
             .unwrap_or(&resource_type);
-        if !main_document
-            && self
-                .blocked_resource_types
-                .iter()
-                .any(|blocked| blocked.eq_ignore_ascii_case(blocked_type))
+        if self.interacting
+            || !main_document
+                && self
+                    .blocked_resource_types
+                    .iter()
+                    .any(|blocked| blocked.eq_ignore_ascii_case(blocked_type))
         {
             let count = self.diagnostics["blockedRequestCount"]
                 .as_u64()
@@ -1372,7 +1410,41 @@ impl<'a> Cdp<'a> {
             abandon_deadline: Some(self.deadline),
             ..RequestOptions::default()
         };
-        match fetcher.request(url, opts) {
+        let sensitive = fetcher.capture.is_some()
+            && (method != "GET"
+                || opts.body.is_some()
+                || opts.headers.iter().any(|(name, _)| {
+                    matches!(
+                        name.to_ascii_lowercase().as_str(),
+                        "cookie" | "authorization" | "proxy-authorization"
+                    )
+                }));
+        let response = fetcher.request(url, opts);
+        if let Some(set) = &fetcher.capture {
+            self.private_content |= sensitive
+                || response
+                    .as_ref()
+                    .is_ok_and(|page| crate::captures::private_response(&page.headers));
+            if set.warc {
+                if !sensitive
+                    && let Ok(page) = &response
+                    && let Some(document) = &self.private_origin
+                {
+                    fetcher.archive_response(
+                        page,
+                        if self.mobile_viewport {
+                            "warc-mobile"
+                        } else {
+                            "warc-desktop"
+                        },
+                        document,
+                    );
+                } else {
+                    set.omit();
+                }
+            }
+        }
+        match response {
             Ok(response) => {
                 let status = response.status;
                 if resource_type == "other"
@@ -1656,10 +1728,14 @@ pub fn probe() -> Result<()> {
 }
 
 /// Print a Sonjoo-authored document from a private file, without an audit transport.
-pub(crate) fn print_local_html(path: &Path, mut output: impl Write) -> Result<()> {
+pub(crate) fn print_local_html(
+    path: &Path,
+    mut output: impl Write,
+    cancel: Arc<AtomicBool>,
+) -> Result<()> {
+    cancelled(&cancel)?;
     let url = url::Url::from_file_path(path)
         .map_err(|_| anyhow!("Could not open the temporary PDF report document"))?;
-    let cancel = Arc::new(AtomicBool::new(false));
     let executable = discover_executable().map_err(|_| {
         anyhow!("PDF export requires local Chromium. Install Chromium or set SONJOO_CHROMIUM.")
     })?;
@@ -1712,12 +1788,16 @@ pub(crate) fn print_local_html(path: &Path, mut output: impl Write) -> Result<()
         .as_str()
         .ok_or_else(|| anyhow!("Chromium did not return a PDF stream"))?;
     loop {
-        let chunk = c.page("IO.read", json!({"handle":handle,"size":256*1024}))?;
+        // Keep the CDP frame and its JSON string small. Decode directly into the writer.
+        let chunk = c.page("IO.read", json!({"handle":handle,"size":48*1024}))?;
         let data = chunk["data"]
             .as_str()
             .ok_or_else(|| anyhow!("Chromium returned invalid PDF data"))?;
         if chunk["base64Encoded"] == true {
-            output.write_all(&STANDARD.decode(data)?)?;
+            std::io::copy(
+                &mut DecoderReader::new(data.as_bytes(), &STANDARD),
+                &mut output,
+            )?;
         } else {
             output.write_all(data.as_bytes())?;
         }
@@ -1750,6 +1830,7 @@ fn capture(
     )
     .map_err(|error| capture_failure(error, json!({}), "connection"))?;
     c.private_origin = Some(validate_url(url)?);
+    c.mobile_viewport = mobile;
     c.blocked_resource_types = &profile.block_resources;
     let modified = if let Some(evidence) = profile.evidence(options.timeout_ms) {
         c.diagnostics["renderingProfile"] = evidence;
@@ -1876,6 +1957,39 @@ fn capture(
                     );
                 }
                 Err(error) => return Err(error),
+            }
+        }
+        if !profile.interactions.is_empty() {
+            phase = "interaction";
+            // Fail closed on all network activity from the first action until teardown.
+            c.interacting = true;
+            let frame = c
+                .main_frame
+                .clone()
+                .context("No main frame for browser interaction")?;
+            let world = c.page("Page.createIsolatedWorld", json!({"frameId":frame}))?;
+            let context_id = world["executionContextId"]
+                .as_u64()
+                .context("No isolated interaction context")?;
+            for (index, action) in profile.interactions.iter().enumerate() {
+                let expression = match action {
+                    Interaction::Scroll(pixels) => {
+                        format!("window.scrollBy({{top:{pixels},behavior:'instant'}}); true")
+                    }
+                    Interaction::Mouseover(selector) => format!(
+                        "document.querySelector({})?.dispatchEvent(new MouseEvent('mouseover',{{bubbles:true}}))",
+                        serde_json::to_string(selector)?
+                    ),
+                };
+                let response=c.page("Runtime.evaluate",json!({"contextId":context_id,"expression":expression,"returnByValue":true,"timeout":500,"userGesture":false}))?;
+                if response["result"]["value"] != true {
+                    bail!(
+                        "Browser interaction {} failed or its target was absent",
+                        index + 1
+                    );
+                }
+                c.diagnostics["completedInteractions"] = json!(index + 1);
+                c.wait(100)?;
             }
         }
         phase = "settling";
@@ -2058,6 +2172,36 @@ fn capture(
             }
         };
         c.check()?;
+        if let Some(set) = &fetcher.capture
+            && !c.private_content
+            && fetcher.can_capture(&validate_url(url)?)
+            && c.diagnostics["documentUrl"]
+                .as_str()
+                .and_then(|u| validate_url(u).ok())
+                .is_some_and(|u| fetcher.can_capture(&u))
+        {
+            let device = if mobile { "mobile" } else { "desktop" };
+            let meta = json!({"url":c.diagnostics["documentUrl"],"status":c.status});
+            set.record(
+                url,
+                &format!("{device}-dom"),
+                Some(html.as_bytes()),
+                meta.clone(),
+            );
+            let png = c
+                .page(
+                    "Page.captureScreenshot",
+                    json!({"format":"png","captureBeyondViewport":false,"fromSurface":true}),
+                )
+                .ok()
+                .and_then(|r| STANDARD.decode(r["data"].as_str()?).ok());
+            c.check()?;
+            if !c.private_content {
+                set.record(url, &format!("{device}-png"), png.as_deref(), meta);
+            }
+        } else if let Some(set) = &fetcher.capture {
+            set.omit();
+        }
         c.diagnostics["captureState"] = json!("complete");
         Ok(BrowserResult {
             html,
@@ -2397,6 +2541,10 @@ mod tests {
         for invalid in [
             json!({"timeout_ms":999}),
             json!({"settle_ms":5001}),
+            json!({"interactions":[{"scroll":100}]}),
+            json!({"authorize_interactions":true,"interactions":[{"mouseover":""}]}),
+            json!({"authorize_interactions":true,"interactions":[{"scroll":2001}]}),
+            json!({"authorize_interactions":true,"interactions":[{"click":"button"}]}),
             json!({"ready_selector":"  "}),
             json!({"block_resources":["document"]}),
             json!({"unexpected":true}),
@@ -2512,6 +2660,35 @@ mod tests {
 
     #[test]
     #[ignore = "requires a Chromium executable"]
+    fn pdf_stops_on_write_failure_and_cancellation() {
+        struct Sink(Option<Arc<AtomicBool>>);
+        impl Write for Sink {
+            fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+                let Some(cancel) = &self.0 else {
+                    return Err(ErrorKind::BrokenPipe.into());
+                };
+                cancel.store(true, Ordering::Relaxed);
+                Ok(data.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let directory = tempfile::tempdir().unwrap();
+        let document = directory.path().join("print.html");
+        fs::write(&document, "<h1>Local report</h1>").unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let error = print_local_html(&document, Sink(None), cancel.clone()).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            ErrorKind::BrokenPipe
+        );
+        let error = print_local_html(&document, Sink(Some(cancel.clone())), cancel).unwrap_err();
+        assert!(error.to_string().contains("cancelled"), "{error}");
+    }
+
+    #[test]
+    #[ignore = "requires a Chromium executable"]
     fn pdf_stream_prints_local_html_without_network_requests() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -2529,7 +2706,8 @@ mod tests {
         )
         .unwrap();
         let mut bytes = Vec::new();
-        print_local_html(&document, &mut bytes).unwrap();
+        let cancel = Arc::new(AtomicBool::new(false));
+        print_local_html(&document, &mut bytes, cancel.clone()).unwrap();
         assert!(bytes.starts_with(b"%PDF-"));
         assert!(bytes.windows(5).any(|window| window == b"%%EOF"));
         assert!(

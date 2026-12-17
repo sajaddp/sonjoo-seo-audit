@@ -68,10 +68,92 @@ function addLane(layout, label, nodes, start, options = {}) {
   return columns * column;
 }
 
+// Build a forest from this window only. Directory labels are virtual, never URLs.
+function treeLayout(layout, nodes, edges, directory) {
+  const parent = new Map();
+  const labels = new Map();
+  const byUrl = new Map(nodes.map((n) => [n.url, n]));
+  if (directory) {
+    for (const { url } of nodes) {
+      const address = new URL(url);
+      const parts = address.pathname.split('/').slice(1, -1).filter(Boolean).slice(0, 6);
+      let folder = address.origin + '/';
+      labels.set(folder, address.host);
+      for (const part of parts) {
+        const child = folder + part + '/';
+        labels.set(child, part + '/');
+        parent.set('folder:' + child, { sourceUrl: 'folder:' + folder, targetUrl: 'folder:' + child });
+        folder = child;
+      }
+      parent.set(url, { sourceUrl: 'folder:' + folder, targetUrl: url });
+    }
+  } else {
+    for (const edge of edges) {
+      const from = byUrl.get(edge.sourceUrl)?.depth;
+      const to = byUrl.get(edge.targetUrl)?.depth;
+      if (Number.isInteger(from) && to === from + 1 && !parent.has(edge.targetUrl)) parent.set(edge.targetUrl, edge);
+    }
+  }
+  const children = new Map();
+  for (const { sourceUrl, targetUrl } of parent.values()) {
+    if (!children.has(sourceUrl)) children.set(sourceUrl, []);
+    children.get(sourceUrl).push(targetUrl);
+  }
+  let row = 0;
+  function place(id, level) {
+    const start = row;
+    const branch = children.get(id) ?? [];
+    for (const child of branch) place(child, level + 1);
+    if (!branch.length) row++;
+    const x = margin + level * column;
+    const y = header + (start + row - 1) * spacing / 2;
+    layout.points.set(id, { x, y });
+    if (!byUrl.has(id)) layout.lanes.push({ x, y: y + 18, width, label: labels.get(id.slice(7)) });
+  }
+  for (const key of labels.keys()) if (!parent.has('folder:' + key)) place('folder:' + key, 0);
+  for (const { url } of nodes) if (!parent.has(url)) place(url, 0);
+  layout.edges = [...parent.values()];
+}
+
+// Deterministic spring relaxation in card units. Snap to free cells to prevent overlapping controls.
+function forceLayout(layout, nodes, edges) {
+  const points = nodes.map(({ url }, i) => ({
+    url, x: Math.cos(i * 2.4) * Math.sqrt(i), y: Math.sin(i * 2.4) * Math.sqrt(i),
+  }));
+  const index = new Map(points.map((p) => [p.url, p]));
+  const springs = edges.map((e) => [index.get(e.sourceUrl), index.get(e.targetUrl)]);
+  function move(a, b, spring) {
+    const dx = a.x - b.x, dy = a.y - b.y;
+    const d = Math.max(.1, Math.hypot(dx, dy));
+    const k = spring ? (1.3 - d) * .06 / d : .085 / (d * d);
+    a.x += dx * k; a.y += dy * k;
+    b.x -= dx * k; b.y -= dy * k;
+  }
+  for (let step = 0; step < 48; step++) {
+    for (const [i, a] of points.entries()) {
+      a.x *= .976; a.y *= .976;
+      for (let j = 0; j < i; j++) move(a, points[j], false);
+    }
+    for (const [a, b] of springs) if (a && b) move(a, b, true);
+  }
+  const left = Math.min(...points.map((p) => p.x));
+  const top = Math.min(...points.map((p) => p.y));
+  const used = new Set();
+  for (const p of points) {
+    const x = Math.round(p.x - left);
+    let y = Math.round(p.y - top);
+    while (used.has(x + ',' + y)) y++;
+    used.add(x + ',' + y);
+    layout.points.set(p.url, { x: margin + x * column, y: margin + y * spacing });
+  }
+}
+
 // In hierarchy mode, group by observed distance or the scheduling depth of an older report.
 export function architectureLayout(mode, nodes, edges, focusUrl) {
   const layout = { points: new Map(), lanes: [] };
-  if (mode === 'network' && nodes.some((node) => node.url === focusUrl)) {
+  if (mode === 'force') forceLayout(layout, nodes, edges);
+  else if (mode === 'crawl' || mode === 'directory') treeLayout(layout, nodes, edges, mode === 'directory');
+  else if (mode === 'network' && nodes.some((node) => node.url === focusUrl)) {
     const incoming = new Set();
     const outgoing = new Set();
     for (const edge of edges) {
@@ -299,6 +381,7 @@ export function createArchitectureGraph({ onSelect }) {
     anchor = focusUrl;
     graph = architectureLayout(mode, nodes, edges, focusUrl);
     element.hidden = nodes.length === 0;
+    edges = graph.edges ?? edges;
     const edgeKeys = new Set(edges.map((edge) => JSON.stringify([edge.sourceUrl, edge.targetUrl])));
     connections = [];
     for (const edge of edges) {
@@ -355,6 +438,7 @@ export function createArchitectureGraph({ onSelect }) {
     const horizontal = key === 'ArrowRight' || key === 'ArrowLeft';
     const direction = key === 'ArrowRight' || key === 'ArrowDown' ? 1 : -1;
     for (const [candidate, point] of graph.points) {
+      if (!nodeButtons.has(candidate)) continue;
       const dx = point.x - origin.x;
       const dy = point.y - origin.y;
       const delta = (horizontal ? dx : dy) * direction;

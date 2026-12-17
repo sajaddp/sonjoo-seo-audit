@@ -499,6 +499,9 @@ mod tests {
         let expected = [
             // Starting a run also discards any previously retained unsaved report.
             ("audit_url", false, true, false, true),
+            ("audit_config", true, false, true, false),
+            ("manage_profile", false, true, false, false),
+            ("manage_schedule", false, true, false, false),
             ("cancel_run", false, true, true, false),
             ("audit_status", true, false, true, false),
             ("list_audits", true, false, true, false),

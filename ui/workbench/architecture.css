@@ -50,7 +50,7 @@
 
 .architecture-controls {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) max-content;
+  grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
   align-items: end;
   gap: 10px 16px;
   padding: 13px;

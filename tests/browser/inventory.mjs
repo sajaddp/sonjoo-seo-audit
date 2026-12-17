@@ -48,7 +48,7 @@ try {
   await page.goto(base);
   await main.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
   const start = await page.request.post(base + '/api/runs', {
-    data: { url: fixture(), crawl: true, maxPages: 12, categories: ['core'], save: true },
+    data: { url: fixture(), crawl: true, maxPages: 12, categories: ['core'], config: { crawler: { record_text: true } }, save: true },
   });
   assert.equal(start.status(), 202, await start.text());
   const { runId } = await start.json();
@@ -111,6 +111,47 @@ try {
   assert.equal(rows.get(redirected).status, 302);
   assert.equal(rows.get(redirected).finalStatus, 200);
   assert.equal(rows.get(redirected).finalUrl, alpha);
+
+  assert.equal(inventory.population, 68);
+  await filters.click();
+  await main.locator('#crawl-url-regex').fill('/alpha$');
+  await apply.click();
+  await main.locator('#crawl-membership').filter({ hasText: '1 of 68 inventory URLs selected' }).waitFor();
+  await main.getByText('Saved segments and views', { exact: true }).click();
+  await main.locator('#segment-name').fill('Alpha products');
+  await main.getByLabel('Include columns and page size').check();
+  await main.getByRole('button', { name: 'Save segment' }).click();
+  await main.getByText('Saved on this browser.').waitFor();
+  await navigate();
+  await matchResult('Showing 1–25 of 68 URLs');
+  await filters.click();
+  await main.getByText('Saved segments and views', { exact: true }).click();
+  await main.locator('#segment-list').selectOption('Alpha products');
+  await main.getByRole('button', { name: 'Apply segment' }).click();
+  await main.locator('#crawl-membership').filter({ hasText: '1 of 68 inventory URLs selected' }).waitFor();
+  await row(alpha).waitFor();
+  await main.getByRole('button', { name: 'Remove segment' }).click();
+  await main.getByRole('button', { name: 'Clear filters' }).click();
+  await matchResult('Showing 1–25 of 68 URLs');
+  await filters.click();
+  const evidence = main.locator('#selection-evidence');
+  await evidence.locator('summary').click();
+  await evidence.getByRole('region', { name: 'Anchor totals' }).waitFor();
+  await evidence.locator('#selection-view').selectOption('links');
+  await evidence.getByRole('region', { name: 'Link occurrences' }).waitFor();
+  const exportUrl = await evidence.getByRole('link', { name: 'Download evidence CSV' }).getAttribute('href');
+  const links = await page.request.get(new URL(exportUrl, base).href);
+  assert(links.ok());
+  assert((await links.text()).includes(alpha));
+  await evidence.locator('#selection-view').selectOption('phrases');
+  await evidence.getByRole('region', { name: 'Phrase frequencies' }).waitFor();
+  await evidence.locator('#phrase-source').selectOption('title');
+  await evidence.locator('#phrase-length').selectOption('1');
+  await evidence.getByRole('region', { name: 'Phrase frequencies' }).waitFor();
+  await evidence.locator('#selection-view').selectOption('findings');
+  await evidence.getByText(/Exact page failures and warnings/).waitFor();
+  await checkAccessibility('selection evidence');
+  await evidence.locator('summary').click();
 
   await search.fill('SKU-482');
   await matchResult('Showing 1–3 of 3 URLs');

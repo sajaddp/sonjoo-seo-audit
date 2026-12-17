@@ -1,4 +1,4 @@
-import { api, crawlReachability, el, recordedCrawlDepth, table, urlDetailHref } from './core.js';
+import { api, safeAddress, savedSegments, crawlReachability, el, recordedCrawlDepth, table, urlDetailHref } from './core.js';
 import { createArchitectureGraph } from './architecture-graph.js';
 
 const pageSize = 36;
@@ -94,10 +94,17 @@ export function renderArchitecture(host, context) {
   const [depth, depthField] = select('architecture-depth', 'Link distance', [['', 'Any distance']]);
   const extraDepth = el('input', { id: 'architecture-other-depth', type: 'number', min: 0, step: 1, inputmode: 'numeric' });
   const extraDepthField = el('div', { class: 'field', hidden: true }, el('label', { for: extraDepth.id }, 'Enter another distance'), extraDepth);
+  const site = safeAddress(context.result.url ?? context.audit?.startUrl);
+  const segments = site ? savedSegments('sonjoo.inventory.segments.' + new URL(site).origin)
+    .filter((entry) => !entry.profile || entry.profile === context.result.run?.siteProfile?.id) : [];
+  const [segment, segmentField] = select('architecture-segment', 'Saved segment',
+    [['', 'All URLs'], ...segments.map((entry, index) => [String(index), entry.name])]);
+  const schedulingDepth = el('input', { id: 'architecture-crawl-depth', type: 'number', min: 0, max: 10000, step: 1 });
   const filterHint = el('p', { class: 'muted', hidden: true });
   const filters = el('details', { class: 'architecture-filters' }, el('summary', {}, 'Filters'),
     el('div', { class: 'architecture-filter-fields' }, groupField, depthField, extraDepthField,
-      httpField, indexField, issueField,
+      httpField, indexField, issueField, segmentField,
+      el('div', { class: 'field' }, el('label', { for: schedulingDepth.id }, 'Scheduling depth'), schedulingDepth),
       button('Clear filters', () => {
         for (const control of Object.values(fields)) control.value = '';
         extraDepth.value = '';
@@ -105,9 +112,13 @@ export function renderArchitecture(host, context) {
       })), filterHint);
   const hierarchy = button('Link distance', () => changeMode('hierarchy'), { 'aria-pressed': 'true' });
   const network = button('Link network', () => changeMode('network'), { 'aria-pressed': 'false', disabled: true });
-  const modes = el('div', { class: 'architecture-mode', role: 'group', 'aria-label': 'View by' }, hierarchy, network);
+  const layouts = new Map([['hierarchy', hierarchy], ['network', network]]);
+  for (const [id, label] of [['crawl', 'Crawl tree'], ['directory', 'Directory tree'], ['force', 'Force diagram']]) {
+    layouts.set(id, button(label, () => changeMode(id), { 'aria-pressed': 'false' }));
+  }
+  const modes = el('div', { class: 'architecture-mode', role: 'group', 'aria-label': 'View by' }, [...layouts.values()]);
   const controls = el('div', { class: 'architecture-controls panel' }, searchBox, modes, filters);
-  const fields = { statusClass: httpClass, indexability, issue, group, depth };
+  const fields = { statusClass: httpClass, indexability, issue, group, depth, schedulingDepth, segment };
   const coverage = el('p', { class: 'architecture-note' });
   const progress = el('p', { class: 'architecture-status', role: 'status' }, 'Loading site architecture…');
   const error = el('div', { class: 'architecture-note', hidden: true });
@@ -153,22 +164,22 @@ export function renderArchitecture(host, context) {
 
   function setMode(value) {
     mode = value;
-    hierarchy.setAttribute('aria-pressed', String(mode === 'hierarchy'));
-    network.setAttribute('aria-pressed', String(mode === 'network'));
+    for (const [id, control] of layouts) control.setAttribute('aria-pressed', String(mode === id));
   }
 
   function changeMode(value) {
     if (value === mode) return;
     clearTimeout(searchTimer);
+    const wasLens = mode === 'network';
     setMode(value);
     focusedUrl = value === 'network' ? selectedUrl : undefined;
-    offset = 0;
+    if (wasLens || focusedUrl) offset = 0;
     load();
   }
 
   function refreshView() {
     clearTimeout(searchTimer);
-    setMode('hierarchy');
+    if (mode === 'network') setMode('hierarchy');
     focusedUrl = undefined;
     offset = 0;
     load();
@@ -220,7 +231,8 @@ export function renderArchitecture(host, context) {
     }
     overview.hidden = false;
     network.disabled = unknown || nodes.size === 0;
-    if (unknown && mode === 'network') setMode('hierarchy');
+    for (const id of ['force', 'crawl']) layouts.get(id).disabled = unknown;
+    if (unknown && ['network', 'force', 'crawl'].includes(mode)) setMode('hierarchy');
     replaceOptions(group, 'All folders', data.groups.map(({ key, label, count }) => [key, `${label} (${quantity(count)})`]));
     const distance = observedDistances;
     const distances = distance ? data.linkDistances ?? [] : data.depths;
@@ -236,6 +248,9 @@ export function renderArchitecture(host, context) {
       filterHint.textContent = `Showing ${quantity(data.groups.length)} of ${quantity(data.groupCount)} folders. Search for a folder path to find other URLs.`;
     }
     const notes = [];
+    if (mode === 'crawl') notes.push('One observed incoming link per URL from the preceding scheduling depth. Separate roots have no such parent in this window. This does not establish discovery order.');
+    if (mode === 'directory') notes.push('Folders group visible URLs by path up to six levels. Branches show containment only.');
+    if (mode === 'force') notes.push('Spacing reflects the visible links only. It is not a measure of page importance.');
     if (unknown) notes.push('No internal-link graph was recorded for this audit. Recorded URL and HTTP data are still available.');
     else if (data.coverage.limited) notes.push('Crawl coverage is incomplete. Orphan candidates and missing connections reflect only the pages that were checked.');
     else notes.push('Link relationships and orphan candidates reflect the pages checked in this audit.');
@@ -340,7 +355,12 @@ export function renderArchitecture(host, context) {
     if (query) params.set('q', query);
     for (const [key, control] of Object.entries(fields)) {
       if (!control.value) continue;
-      if (key === 'depth' && observedDistances !== false) params.set('linkDistance', control.value);
+      if (key === 'segment') {
+        for (const [name, value] of new URLSearchParams(segments[segment.value].query)) {
+          if (!['order', 'sort'].includes(name)) params.set('segment.' + name, value);
+        }
+      } else if (key === 'schedulingDepth') params.set('depth', control.value);
+      else if (key === 'depth' && observedDistances !== false) params.set('linkDistance', control.value);
       else if (key === 'issue' && control.value === 'deep' && observedDistances !== false) params.set(key, 'deep-links');
       else params.set(key, control.value);
     }
