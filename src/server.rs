@@ -577,7 +577,29 @@ fn constant_token(a: &str, b: &str) -> bool {
         .fold(0u8, |acc, (a, b)| acc | (a ^ b))
         == 0
 }
-fn guard(app: &App, h: &HeaderMap) -> Result<(), Box<Response>> {
+fn workbench_title(path: &str) -> Option<&'static str> {
+    match path {
+        "/" => Some("Overview"),
+        "/run" => Some("New audit"),
+        "/sites" => Some("Sites"),
+        "/history" => Some("Reports"),
+        "/schedules" => Some("Schedules"),
+        "/activity" => Some("Activity"),
+        "/logs" => Some("Log File Analyser"),
+        "/settings" => Some("Settings"),
+        "/donate" => Some("Support Sonjoo"),
+        _ => {
+            let mut segments = path.trim_start_matches('/').split('/');
+            match (segments.next(), segments.next(), segments.next()) {
+                (Some("audits" | "runs"), Some(id), None) if valid_id(id) => Some("Audit report"),
+                _ => None,
+            }
+        }
+    }
+}
+
+fn guard(app: &App, req: &Request) -> Result<(), Box<Response>> {
+    let h = req.headers();
     let hosts = ["127.0.0.1", "localhost", "[::1]", "::1"];
     let host = h.get("host").and_then(|v| v.to_str().ok()).unwrap_or("");
     let suffix = regex::Regex::new(r":\d+$").unwrap();
@@ -601,10 +623,16 @@ fn guard(app: &App, h: &HeaderMap) -> Result<(), Box<Response>> {
         None
     };
     let details = details.or_else(|| {
-        h.get("sec-fetch-site")
-            .and_then(|v| v.to_str().ok())
-            .filter(|v| *v != "same-origin" && *v != "none")
-            .map(|v| json!({"rejectedSecFetchSite":v}))
+        let site = h.get("sec-fetch-site")?.to_str().ok()?;
+        // External links can open the dashboard shell in a top-level tab.
+        // API calls, assets and embedded documents still require local requests.
+        let navigation = matches!(site, "cross-site" | "same-site")
+            && req.method() == "GET"
+            && h.get("sec-fetch-mode").is_some_and(|v| v == "navigate")
+            && h.get("sec-fetch-dest").is_some_and(|v| v == "document")
+            && workbench_title(req.uri().path()).is_some();
+        (!matches!(site, "same-origin" | "none") && !navigation)
+            .then(|| json!({"rejectedSecFetchSite":site}))
     });
     if let Some(details) = details {
         return Err(Box::new(api_error(
@@ -3195,7 +3223,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         };
     }
-    if let Err(r) = guard(&app, req.headers()) {
+    if let Err(r) = guard(&app, &req) {
         return *r;
     }
     let path = req.uri().path().to_string();
@@ -4078,25 +4106,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             .get(header::ACCEPT)
             .and_then(|h| h.to_str().ok())
             .is_some_and(|accept| accept.split(',').any(|entry| entry.trim() == "text/html"));
-    let page_title = match path.as_str() {
-        "/" => Some("Overview"),
-        "/run" => Some("New audit"),
-        "/sites" => Some("Sites"),
-        "/history" => Some("Reports"),
-        "/schedules" => Some("Schedules"),
-        "/activity" => Some("Activity"),
-        "/logs" => Some("Log File Analyser"),
-        "/settings" => Some("Settings"),
-        "/donate" => Some("Support Sonjoo"),
-        "/license" if read_document => Some("MIT License"),
-        _ => {
-            let mut segments = path.trim_start_matches('/').split('/');
-            match (segments.next(), segments.next(), segments.next()) {
-                (Some("audits" | "runs"), Some(id), None) if valid_id(id) => Some("Audit report"),
-                _ => None,
-            }
-        }
-    };
+    let page_title = workbench_title(&path).or(read_document.then_some("MIT License"));
     let (body, mime) = if let Some(title) = page_title {
         let content = match path.as_str() {
             "/license" => license_content(include_str!("../LICENSE")),
@@ -4778,6 +4788,64 @@ mod interface_tests {
             .header("x-sonjoo-token", "testing-token")
             .body(Body::empty())
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn external_links_only_open_top_level_dashboard_pages() {
+        let app = app();
+        let navigation = |path: &str| {
+            Request::builder()
+                .uri(path)
+                .header(header::HOST, "127.0.0.1:7360")
+                .header("sec-fetch-site", "cross-site")
+                .header("sec-fetch-mode", "navigate")
+                .header("sec-fetch-dest", "document")
+        };
+        for path in ["/", "/settings", "/audits/2026-12-17-abc123"] {
+            let response =
+                dispatch_inner(app.clone(), navigation(path).body(Body::empty()).unwrap()).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["x-frame-options"], "DENY");
+            assert!(
+                response.headers()[header::SET_COOKIE]
+                    .to_str()
+                    .unwrap()
+                    .contains("HttpOnly; SameSite=Strict")
+            );
+        }
+        for path in ["/api", "/api/info", "/api/events", "/workbench/app.js"] {
+            let req = navigation(path)
+                .header("x-sonjoo-token", "testing-token")
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(
+                dispatch_inner(app.clone(), req).await.status(),
+                StatusCode::FORBIDDEN,
+                "{path}"
+            );
+        }
+        for (name, value) in [
+            ("sec-fetch-mode", "cors"),
+            ("sec-fetch-dest", "iframe"),
+            ("sec-fetch-dest", "empty"),
+            ("host", "localhost:1234"),
+            ("host", "external.example"),
+            ("origin", "https://external.example"),
+        ] {
+            let mut req = navigation("/").body(Body::empty()).unwrap();
+            req.headers_mut()
+                .insert(name, HeaderValue::from_static(value));
+            assert_eq!(
+                dispatch_inner(app.clone(), req).await.status(),
+                StatusCode::FORBIDDEN,
+                "{name}={value}"
+            );
+        }
+        let post = navigation("/").method("POST").body(Body::empty()).unwrap();
+        assert_eq!(
+            dispatch_inner(app, post).await.status(),
+            StatusCode::FORBIDDEN
+        );
     }
 
     #[tokio::test]

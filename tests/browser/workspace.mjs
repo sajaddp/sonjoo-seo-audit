@@ -60,7 +60,15 @@ try {
     return report(!save);
   }
 
-  await open('/', 'Overview');
+  // A link from another site must start a usable local dashboard session.
+  await page.goto(alternate.href);
+  await page.setContent(`<a href="${base}/">Open Sonjoo</a>`);
+  const dashboard = page.waitForResponse(base + '/');
+  await page.getByRole('link', { name: 'Open Sonjoo' }).click();
+  const entry = await dashboard;
+  assert.equal(await entry.request().headerValue('sec-fetch-site'), 'cross-site');
+  assert.equal(entry.status(), 200);
+  await main.getByRole('heading', { name: 'Overview', level: 1 }).waitFor();
   assert.equal(await page.getByText('Local workspace', { exact: true }).count(), 0);
   await main.getByRole('heading', { name: 'Audit your first site' }).waitFor();
   await main.getByRole('heading', { name: 'What happens next?' }).waitFor();
