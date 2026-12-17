@@ -49,6 +49,45 @@ fn save(name: &str, url: &str, r: &sonjoo::browser::BrowserResult) {
 }
 #[test]
 #[ignore = "requires a Chromium executable"]
+fn single_page_navigation_bounds_slow_resources_after_http_success() {
+    let (_fixture, port) = fixture();
+    let options = sonjoo::engine::AuditOptions {
+        url: format!("http://127.0.0.1:{port}/slow-navigation"),
+        timeout: 2000,
+        measure_cwv: true,
+        categories: vec!["js".into()],
+        ..Default::default()
+    };
+    let mut started = None;
+    let mut navigation = None;
+    let mut timeout = None;
+    sonjoo::engine::audit(&options, Arc::new(AtomicBool::new(false)), |update| {
+        match update["activity"].as_str() {
+            Some("Starting Chromium…") => started = Some(Instant::now()),
+            Some("Loading the page and its resources in Chromium…") => {
+                navigation = Some(Instant::now())
+            }
+            _ => {}
+        }
+        let details = &update["diagnostics"];
+        if details["samples"]["browser"]["observed"]["timeoutPhase"] == "navigation" {
+            assert_eq!(details["httpStatus"], 200);
+            timeout = Some(Instant::now());
+        }
+    })
+    .unwrap();
+    let navigation = navigation.expect("Chromium navigation progress");
+    assert!(started.unwrap() <= navigation);
+    // Allow a second for cleanup, but not another full resource fetch.
+    let elapsed = timeout.expect("navigation timeout after HTTP 200") - navigation;
+    assert!(
+        (Duration::from_secs(2)..Duration::from_secs(3)).contains(&elapsed),
+        "{elapsed:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires a Chromium executable"]
 fn configured_rendering_blocks_resources_and_checks_readiness() {
     let (_fixture, port) = fixture();
     let url = url::Url::parse(&format!("http://127.0.0.1:{port}/render-controls")).unwrap();

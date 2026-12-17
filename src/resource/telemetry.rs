@@ -110,7 +110,16 @@ fn counters(browser: Option<u32>) -> Counters {
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos::counters;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows::counters;
+
+#[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
 fn counters(browser: Option<u32>) -> Counters {
     Counters {
         browser: browser.is_none().then_some(0.),
@@ -161,7 +170,11 @@ pub(crate) fn monitor<T>(progress: &(impl Fn(Value) + Sync), audit: impl FnOnce(
                     let mut mem = memory(&budget);
                     mem["processBytes"] = json!(current.rss);
                     mem["peakSampledBytes"] = json!(peak);
-                    mem["accounting"] = json!(current.rss.map(|_| "RSS"));
+                    mem["accounting"] = json!(current.rss.map(|_| if cfg!(windows) {
+                        "working set"
+                    } else {
+                        "RSS"
+                    }));
                     let sonjoo = usage(previous.process, current.process, elapsed);
                     let browser = usage(previous.browser, current.browser, elapsed);
                     let combined = sonjoo
@@ -191,6 +204,17 @@ pub(crate) fn monitor<T>(progress: &(impl Fn(Value) + Sync), audit: impl FnOnce(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(any(target_os = "linux", target_os = "macos", windows))]
+    #[test]
+    fn native_sampler_reads_this_process_and_a_registered_tree() {
+        let initial = counters(None);
+        assert!(initial.rss.is_some_and(|n| n > 0));
+        assert_eq!(initial.browser, Some(0.));
+        let current = counters(Some(std::process::id()));
+        assert!(current.process.unwrap() >= initial.process.unwrap());
+        assert!(current.browser.unwrap() >= current.process.unwrap());
+    }
+
     #[test]
     fn live_samples_keep_pending_reservations_separate_from_limits() {
         let budget = MemoryBudget::new(false, super::super::MIN_BYTES).unwrap();

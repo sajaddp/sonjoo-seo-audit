@@ -710,6 +710,27 @@ export function renderSetup(main, { url }) {
 
 const preparingReport = 'Preparing the report…';
 
+function resourceLines(sample) {
+  if (!sample) return [];
+  const { cpu, memory: mem } = sample;
+  const lines = [];
+  if (Number.isFinite(cpu.sonjooPercent)) {
+    const readings = [['Sonjoo', cpu.sonjooPercent], ['Browser', cpu.browserPercent], ['Combined', cpu.combinedPercent]]
+      .filter(([, value]) => Number.isFinite(value)).map(([name, value]) => name + ' ' + value + '%');
+    lines.push('CPU · ' + readings.join(' · ') + ' · 100% per core');
+  }
+  if (Number.isFinite(mem.processBytes)) {
+    const size = n => (n / 2 ** 20).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB';
+    const policy = mem.policy === 'custom' ? 'Custom maximum ' + mem.maximumBytes / 2 ** 30 + ' GiB' : 'Automatic';
+    const peak = Number.isFinite(mem.peakSampledBytes) ? ' · Sampled peak ' + size(mem.peakSampledBytes) : '';
+    lines.push('Sonjoo ' + mem.accounting + ' ' + size(mem.processBytes) + peak + ' · Browser memory excluded',
+      'Memory budget · ' + policy + ' · ' + size(mem.reservedBytes) + ' reserved of ' + size(mem.effectiveBytes)
+      + (mem.reductionPending ? ' · Target ' + size(mem.targetBytes) : ''));
+    if (mem.reductionPending) lines.push('Budget reduction pending until live reservations fit the target.');
+  }
+  return lines;
+}
+
 function displayProgress(run) {
   if (run.activity) return run.activity;
   if (run.phase === 'crawling') {
@@ -834,19 +855,9 @@ export function renderActivity(main, { url }) {
     if (tag.textContent !== name[1]) tag.textContent = name[1];
     if (address.textContent !== (run.url ?? '')) address.textContent = run.url ?? '';
     if (message.textContent !== messageText) message.textContent = messageText;
-    const sample = run.resources;
-    resources.hidden = !sample;
-    if (sample) {
-      const { cpu, memory: mem } = sample;
-      const percent = n => Number.isFinite(n) ? n + '%' : 'unavailable';
-      const size = n => Number.isFinite(n) ? (n / 2 ** 20).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB' : 'unavailable';
-      const policy = mem.policy === 'custom' ? 'Custom maximum ' + mem.maximumBytes / 2 ** 30 + ' GiB' : 'Automatic';
-      resources.replaceChildren(
-        el('p', {}, `CPU over ${cpu.intervalMs} ms · 100% per core · Sonjoo ${percent(cpu.sonjooPercent)} · Browser ${percent(cpu.browserPercent)} · Combined ${percent(cpu.combinedPercent)}`),
-        el('p', {}, `Memory · ${policy} · Target ${size(mem.targetBytes)} · Effective budget ${size(mem.effectiveBytes)} · Reserved ${size(mem.reservedBytes)}`),
-        el('p', {}, `Sonjoo ${mem.accounting ?? 'memory'} ${size(mem.processBytes)} · Sampled peak ${size(mem.peakSampledBytes)} · Browser memory excluded`),
-        ...(mem.reductionPending ? [el('p', {}, 'Budget reduction pending until live reservations fit the target.')] : []));
-    }
+    const lines = resourceLines(run.resources);
+    resources.hidden = !lines.length;
+    resources.replaceChildren(...lines.map(line => el('p', {}, line)));
     const evidence = run.diagnostics;
     diagnostics.hidden = !evidence;
     const signature = JSON.stringify(evidence);
@@ -891,7 +902,9 @@ export function renderActivity(main, { url }) {
     counts.hidden = !active || (collecting ? !run.crawl : !total);
     counts.textContent = collecting
       ? `${run.crawl?.discovered ?? 0} URLs found · ${run.crawl?.crawled ?? 0} pages fetched`
-      : `${completed} of ${total} pages checked${run.lastCheckedCategory ? ` · Last checked: ${run.lastCheckedCategory}` : ''}`;
+      : !run.args?.crawl && !completed && evidence?.httpStatus && !run.lastCheckedCategory
+        ? `Page received (HTTP ${evidence.httpStatus}) · Checks pending`
+        : `${completed} of ${total} pages checked${run.lastCheckedCategory ? ` · Last checked: ${run.lastCheckedCategory}` : ''}`;
     targetValue.textContent = validation ? 'Fix validation' : run.source === 'schedule' ? 'Scheduled crawl' : 'Manual audit';
     seenValue.textContent = run.crawl?.discovered ?? '—';
     checkedValue.textContent = run.pages?.completed ?? '—';

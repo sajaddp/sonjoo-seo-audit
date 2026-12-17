@@ -46,6 +46,10 @@ class Site(http.server.BaseHTTPRequestHandler):
             content_type='text/plain';cookies=self.headers.get('Cookie','');ok=all(v in cookies for v in ['stage=redirect','alpha=one','beta=two'])
             status=200 if ok else 401;body=b'Cookie authenticated initialization' if ok else b'Missing initialization cookies'
         elif self.path.startswith('/crawl-render'):body=b'<!doctype html><html lang="en"><head><title>Slow rendered crawl</title></head><body><main><h1>Slow rendered crawl</h1><a href="/crawl-render-a">A</a><a href="/crawl-render-b">B</a><script src="/slow-script.js"></script></main></body></html>'
+        elif self.path=='/slow-navigation':
+            body=b'<!doctype html><title>Slow resources</title><script src="/delay-1.js"></script><script src="/delay-2.js"></script>'
+        elif self.path in ('/delay-1.js', '/delay-2.js'):
+            time.sleep(1.8);content_type='application/javascript';body=b'window.loaded=true'
         elif self.path=='/slow-script.js':time.sleep(.7);content_type='application/javascript';body=b'window.slowRenderComplete=true;'
         elif self.path=='/script.js':content_type='application/javascript';body=b"window.loadedScript=true; function neverCalled(){return 'unused code'.repeat(1000)};new Worker('/worker.js').onmessage=e=>document.body.dataset.worker=e.data;fetch('/graphql',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:'fixture'})}).then(r=>r.json()).then(v=>document.body.dataset.post=v.message);"
         elif self.path=='/worker.js':content_type='application/javascript';body=b"postMessage('worker-running');"

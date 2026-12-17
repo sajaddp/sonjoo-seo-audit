@@ -320,11 +320,32 @@ try {
   await main.locator('.activity-scan').waitFor();
   const firstElapsed = await main.locator('.activity-elapsed').textContent();
   await page.waitForFunction((initial) => document.querySelector('.activity-elapsed')?.textContent !== initial, firstElapsed);
+  await main.getByText(/CPU · Sonjoo [0-9.]+%/).waitFor();
+  await main.getByText(/Sonjoo (RSS|working set) .+ MiB.*Sampled peak/).waitFor();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await main.locator('.activity-scan').evaluate((node) => getComputedStyle(node, '::before').animationName), 'none');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const activeRunId = new URL(page.url()).searchParams.get('run');
-  assert.equal((await api(`/api/runs/${activeRunId}`)).status, 'running');
+  const liveRun = await api(`/api/runs/${activeRunId}`);
+  assert.equal(liveRun.status, 'running');
+  const samples = await page.evaluate(async run => {
+    const { announceRun } = await import('/workbench/live.js');
+    const reading = (sonjooPercent, processBytes) => {
+      announceRun({ ...run, resources: {
+        cpu: { sonjooPercent, browserPercent: null, combinedPercent: null },
+        memory: { ...run.resources.memory, processBytes, peakSampledBytes: null },
+      } });
+      return document.querySelector('.activity-card').innerText;
+    };
+    const results = [reading(null, null), reading(0, null), reading(null, 1048576)];
+    announceRun(run);
+    return results;
+  }, liveRun);
+  assert.doesNotMatch(samples[0], /CPU|memory|MiB|unavailable/i);
+  assert.match(samples[1], /CPU · Sonjoo 0% · 100% per core/);
+  assert.doesNotMatch(samples[1], /memory|MiB|unavailable/i);
+  assert.match(samples[2], /Sonjoo (RSS|working set) 1 MiB/);
+  assert.doesNotMatch(samples[2], /CPU|Sampled peak|unavailable/);
   const blockedClear = await page.request.post(base + '/api/database/clear', { data: { confirm: true } });
   assert.equal(blockedClear.status(), 409);
   await main.getByRole('button', { name: 'Cancel audit', exact: true }).click();

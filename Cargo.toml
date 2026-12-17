@@ -64,4 +64,9 @@ libc = "0.2.191"
 mach2 = "0.8.1"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101.0", features = ["Win32_System_SystemInformation"] }
+windows-sys = { version = "0.101.0", features = [
+    "Win32_System_SystemInformation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+] }

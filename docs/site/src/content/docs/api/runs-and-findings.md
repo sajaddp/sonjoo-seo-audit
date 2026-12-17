@@ -14,9 +14,9 @@ A run tracks one execution. Its `runId` is available as soon as the server accep
 
 Sonjoo runs one audit at a time. A second start request returns HTTP `409` while a run is active. `DELETE /api/runs/current` requests cancellation. The run status records when cancellation completes.
 
-During an audit, `resources` contains the latest local sample, normally updated once a second. In `cpu`, read `intervalMs` with `sonjooPercent`, `browserPercent` and `combinedPercent`. Each logical CPU counts as 100%. Very short intervals and unavailable counters have null values. On Linux, browser CPU includes the registered browser and its descendants. OS counters are unavailable on unsupported platforms.
+During an audit, `resources` contains the latest local sample, normally updated once a second. In `cpu`, read `intervalMs` with `sonjooPercent`, `browserPercent` and `combinedPercent`. Each logical CPU counts as 100%. Very short intervals and unavailable counters have null values. On Linux, macOS and Windows, browser CPU covers the registered browser and its descendants. A missing or decreasing counter can leave a sample empty when a process exits.
 
-In `resources.memory`, `policy` is `automatic` or `custom`. The custom `maximumBytes` is a ceiling. Compare `targetBytes`, `effectiveBytes` and `reservedBytes` to see why a reduction is pending. While reservations exceed the target, `reductionPending` stays true. Linux `processBytes` and `peakSampledBytes` measure Sonjoo RSS including in-process workers, buffers and evidence. Both exclude external browsers. The peak covers samples during this run. Samples do not enter the audit evidence or score.
+In `resources.memory`, `policy` is `automatic` or `custom`. The custom `maximumBytes` is a ceiling. Compare `targetBytes`, `effectiveBytes` and `reservedBytes` to see why a reduction is pending. While reservations exceed the target, `reductionPending` stays true. `processBytes` and `peakSampledBytes` measure Sonjoo resident memory (RSS on Linux and macOS, working set on Windows) including in-process workers, buffers and evidence. Both exclude external browsers. The peak covers samples during this run. Samples do not enter the audit evidence or score.
 
 Check `diagnostics.pacing` for the latest host concurrency change and reason.
 
