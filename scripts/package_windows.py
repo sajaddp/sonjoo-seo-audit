@@ -61,6 +61,27 @@ def create_icon(output):
     output.write_bytes(header + icon)
 
 
+def set_arm64_template(installer):
+    # wixl 0.106 emits the same 64-bit components for both targets. Use Windows
+    # Installer to persist PID_TEMPLATE (7, VT_LPSTR) before verifying the MSI.
+    import ctypes
+
+    msi = ctypes.WinDLL("msi")
+    handle = ctypes.c_uint()
+    status = msi.MsiGetSummaryInformationW(0, str(installer), 1, ctypes.byref(handle))
+    if status:
+        raise ctypes.WinError(status)
+    try:
+        status = msi.MsiSummaryInfoSetPropertyW(handle, 7, 30, 0, None, "Arm64;1033")
+        if status:
+            raise ctypes.WinError(status)
+        status = msi.MsiSummaryInfoPersist(handle)
+        if status:
+            raise ctypes.WinError(status)
+    finally:
+        msi.MsiCloseHandle(handle)
+
+
 def build_installer(target, version, binary, launcher, metadata, directory, mcpb_dir=None):
     if not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", version):
         raise ValueError("Windows installer version must be X.Y.Z")
@@ -86,14 +107,11 @@ def build_installer(target, version, binary, launcher, metadata, directory, mcpb
              "-o", installer.name, str(SOURCE / "Sonjoo.wxs")],
             cwd=staging, check=True,
         )
-        # wixl 0.106 uses x64 for 64-bit components. This per-user MSI has no
-        # custom actions. Set its platform explicitly for the verified ARM64 PEs.
         if arch == "arm64":
-            subprocess.run(["msibuild", installer.name, "-s", "Sonjoo", "Sonjoo", "Arm64;1033"],
-                           cwd=staging, check=True)
+            set_arm64_template(installer)
         summary = subprocess.check_output(["msiinfo", "suminfo", installer.name], cwd=staging, text=True)
         if not re.search(rf"^Template:\s*{arch};", summary, re.I | re.M):
-            raise ValueError(f"Expected an {arch} MSI template")
+            raise ValueError(f"Expected {arch} MSI template, got {summary}")
         # Removing the old version after InstallInitialize leaves it eligible for rollback.
         rows = subprocess.check_output(
             ["msiinfo", "export", installer.name, "InstallExecuteSequence"], cwd=staging, text=True,
