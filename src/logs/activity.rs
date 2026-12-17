@@ -145,6 +145,7 @@ pub(super) fn bound(value: &Option<String>) -> Result<Option<i64>> {
     value
         .as_ref()
         .map(|s| {
+            ensure!(!s.contains('['), "Use a timestamp without annotations");
             let t = s
                 .parse::<Timestamp>()
                 .context("Expected a timestamp with UTC offset")?;
@@ -157,6 +158,34 @@ pub(super) fn bound(value: &Option<String>) -> Result<Option<i64>> {
         .transpose()
 }
 
+// Reject impossible selections before they can turn an inventory into false gaps.
+pub(super) fn selection(
+    db: &Connection,
+    source: Option<i64>,
+    bot: Option<&str>,
+    bots_only: bool,
+) -> Result<Option<&'static str>> {
+    if let Some(id) = source {
+        ensure!(
+            db.query_row(
+                "SELECT EXISTS(SELECT 1 FROM sources WHERE id=?)",
+                [id],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "Unknown log source"
+        );
+    }
+    bot.map(|name| {
+        let product = identify(name);
+        ensure!(
+            product.eq_ignore_ascii_case(name) && !(bots_only && product == "Unknown"),
+            "Choose a crawler name from the report or Unknown without the bots-only filter"
+        );
+        Ok(product)
+    })
+    .transpose()
+}
+
 fn directory(url: &str) -> &str {
     url.rfind('/').map_or(url, |i| &url[..=i])
 }
@@ -166,12 +195,11 @@ impl Project {
         ensure!(self.path.is_file(), "Unknown log project");
         let (from, until) = (bound(&q.from)?, bound(&q.until)?);
         ensure!(
-            [&q.bot, &q.client, &q.after, &q.url, &q.requests_for]
+            [&q.client, &q.after, &q.url, &q.requests_for]
                 .into_iter()
                 .flatten()
                 .all(|v| v.len() <= 64)
                 && q.status.is_none_or(|s| (100..=599).contains(&s))
-                && q.source.is_none_or(|s| s > 0)
                 && from.zip(until).is_none_or(|(a, b)| a < b),
             "Invalid log filter or interval"
         );
@@ -196,6 +224,7 @@ impl Project {
         let mut db = Connection::open(&self.path)?;
         crate::resource::configure_database(&db)?;
         schema(&db)?;
+        let selected_bot = selection(&db, q.source, q.bot.as_deref(), q.bots_only)?;
         let (salt, state): (Vec<u8>, String) =
             db.query_row("SELECT salt,state FROM project", [], |row| {
                 Ok((row.get(0)?, row.get(1)?))
@@ -244,9 +273,7 @@ impl Project {
                 continue;
             }
             let bot = identify(row.get_ref(0)?.as_str_or_null()?.unwrap_or_default());
-            if (q.bots_only && bot == "Unknown")
-                || q.bot.as_ref().is_some_and(|s| !bot.eq_ignore_ascii_case(s))
-            {
+            if (q.bots_only && bot == "Unknown") || selected_bot.is_some_and(|s| s != bot) {
                 continue;
             }
             let at = row.get::<_, i64>(1)?;
@@ -349,7 +376,7 @@ impl Project {
             "observation": observation, "rows": page, "next": next,
             "scope": {
                 "group": q.group, "sort": q.sort, "requestsFor": confirmed(&q.requests_for),
-                "bot": confirmed(&q.bot), "botsOnly": q.bots_only, "status": q.status,
+                "bot": selected_bot, "botsOnly": q.bots_only, "status": q.status,
                 "outcome": q.outcome, "identity": q.identity, "source": q.source,
                 "url": confirmed(&q.url), "variant": confirmed(&q.variant), "client": confirmed(&q.client)
             },
@@ -549,7 +576,8 @@ fn details(
         item["bot"] = json!(row.get_ref(1)?.as_str()?);
         item["source"] = json!(row.get::<_, i64>(2)?);
         item["line"] = json!(row.get::<_, i64>(3)?);
-        item["offset"] = json!(row.get_ref(4)?.as_str()?);
+        let zone = row.get_ref(4)?.as_str()?;
+        item["offset"] = json!((!zone.contains(['[', ']'])).then_some(zone));
         item["variant"] = json!(row.get_ref(10)?.as_blob_or_null()?.map(variant_key));
         item["status"] = json!(row.get::<_, Option<u16>>(11)?);
         if let Some(value) = row.get_ref(8)?.as_str_or_null()? {

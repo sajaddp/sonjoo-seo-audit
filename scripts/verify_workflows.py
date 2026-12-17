@@ -228,6 +228,21 @@ def main():
             request('/api/logs', 'POST', {'project':'fixture','action':'import','files':['../serve.json']}, status=400)
             request('/api/logs', 'POST', {'project':'fixture','action':'delete'}, status=400)
             checks.append('Log imports require authentication, inbox filenames and explicit deletion confirmation')
+            # Finish an HTTP import, then change the project before the first HTTP poll.
+            request('/api/logs', 'POST', {'project':'shared','action':'import','files':['access.log']})
+            log_cli = [ROOT / 'target/debug/sonjoo', 'logs']
+            deadline = time.monotonic() + 10
+            while True:
+                result = subprocess.run([*log_cli, 'status', 'shared'], env=env, capture_output=True, timeout=10)
+                if result.returncode == 0:
+                    assert json.loads(result.stdout)['events'] == 1
+                    break
+                assert time.monotonic() < deadline, result.stderr
+                time.sleep(.05)
+            subprocess.run([*log_cli, 'delete', 'shared', '--confirm'], env=env, check=True, capture_output=True, timeout=10)
+            error,_ = request('/api/logs', 'POST', {'project':'shared','action':'status'}, status=400)
+            assert 'Unknown log project' in error['error']['message'], error
+            checks.append('HTTP status reflects CLI deletion after a completed import')
             request('/api/info',status=401,auth=False);checks.append('API rejects missing token')
             request('/api/info',headers={'X-Sonjoo-Token':'wrong'},status=401);checks.append('API rejects wrong token')
             request('/api/info',headers={'Origin':'https://attacker.example'},status=403);request('/api/info',headers={'Host':'attacker.example'},status=403);request('/',headers={'Sec-Fetch-Dest':'iframe'},status=403);checks.append('Origin, Host and frame guards reject cross-origin requests')

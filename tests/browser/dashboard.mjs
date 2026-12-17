@@ -42,8 +42,16 @@ try {
   }
 
   await page.goto(base + '/logs');
-  await page.getByLabel('Project', { exact: true }).fill('fixture');
+  const logProject = page.getByLabel('Project', { exact: true });
+  await logProject.fill('other');
   await page.getByText('Log format and resource limits').click();
+  await page.getByLabel('Access log filenames').fill('other.log');
+  await page.getByLabel('Fallback host').fill('other.test');
+  await page.getByLabel('Trusted proxy CIDRs').fill('10.0.0.0/8');
+  await logProject.fill('fixture');
+  for (const field of ['Access log filenames', 'Fallback host', 'Trusted proxy CIDRs']) {
+    assert.equal(await page.getByLabel(field).inputValue(), '');
+  }
   await page.getByLabel('Fallback host').fill('site.test');
   await page.getByLabel('Access log filenames').fill('access.log');
   await page.getByRole('button', { name: 'Import logs' }).click();
@@ -105,6 +113,7 @@ try {
   await page.getByLabel('Show private paths').check();
   await page.getByRole('button', { name: 'Compare coverage' }).click();
   const coverage = page.getByRole('region', { name: 'Coverage results' });
+  await page.getByText('Import complete', { exact: true }).waitFor();
   await coverage.getByText('links · 7', { exact: true }).waitFor();
   await coverage.getByText('unobserved', { exact: true }).waitFor();
   const redacted = page.waitForEvent('download');
@@ -117,6 +126,8 @@ try {
   await coverage.getByRole('button', { name: '1 requests' }).click();
   await page.getByText(/File 1 · line 1 · Googlebot/).waitFor();
   await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByLabel('Show private IP').check();
+  await page.getByLabel('Allow downloading official IP lists').check();
   await logView('Data Import');
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Remove links' }).click();
@@ -124,6 +135,9 @@ try {
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Delete project' }).click();
   await page.getByText('fixture · deleted').waitFor();
+  assert.equal(await page.getByLabel('Access log filenames').inputValue(), '');
+  assert.equal(await page.getByLabel('Show private IP').isChecked(), false);
+  assert.equal(await page.getByLabel('Allow downloading official IP lists').isChecked(), false);
 
   await page.goto(base);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });

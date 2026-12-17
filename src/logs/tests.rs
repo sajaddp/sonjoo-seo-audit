@@ -593,3 +593,97 @@ fn log_subcommands_have_distinct_arguments() {
     use clap::Subcommand;
     Command::augment_subcommands(clap::Command::new("logs")).debug_assert();
 }
+
+#[test]
+fn dataset_writes_respect_the_import_budget_and_rollback_on_full() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let p = Project::acquire(dir.path(), "site")?;
+    let files = [dir.path().join("input")];
+    fs::write(&files[0], COMMON)?;
+    let mut options = Options {
+        storage_mib: 1,
+        ..Default::default()
+    };
+    run(&p, &files, &options)?;
+    let file = dir.path().join("list");
+    let prefix = "a".repeat(1050);
+    fs::write(
+        &file,
+        (0..900)
+            .map(|i| format!("https://example.test/{prefix}/{i}\n"))
+            .collect::<String>(),
+    )?;
+    let add = || {
+        p.dataset(
+            serde_json::from_value(json!({"name":"urls","file":file,"date":"2026-03-01"}))?,
+            &AtomicBool::new(false),
+        )
+    };
+    let err = add().unwrap_err();
+    assert_eq!(
+        err.downcast_ref::<rusqlite::Error>()
+            .and_then(|e| e.sqlite_error_code()),
+        Some(rusqlite::ErrorCode::DiskFull)
+    );
+    let status = p.status()?;
+    assert_eq!(status["datasets"], json!([]));
+    assert_eq!(status["events"], 1);
+    assert!(p.path.metadata()?.len() <= MIB);
+    options.storage_mib = 8;
+    assert_eq!(run(&p, &files, &options)?["duplicateFiles"], 1);
+    assert_eq!(add()?["dataset"]["urls"], 900);
+    Ok(())
+}
+
+#[test]
+fn matching_normalizes_hosts_and_rejects_misleading_filters_and_offsets() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let p = Project::acquire(dir.path(), "site")?;
+    let files = [dir.path().join("input")];
+    fs::write(
+        &files[0],
+        concat!(
+            "2026-03-01T10:00:00Z EXAMPLE.test /A?k=X Googlebot\n",
+            "2026-03-01T10:00:00Z example.test /A?k=X Googlebot\n",
+            "2026-03-01T10:00:00Z example.test /a?k=x Googlebot\n",
+            "2026-03-01T10:00:00Z[private=SECRET] example.test /A?k=X Googlebot\n",
+        ),
+    )?;
+    let options = Options {
+        fields: "time,host,target,agent".into(),
+        ..Default::default()
+    };
+    assert_eq!(run(&p, &files, &options)?["malformed"], 1);
+    let list = dir.path().join("urls");
+    fs::write(&list, "https://Example.test/A?k=X\n")?;
+    p.dataset(
+        serde_json::from_value(json!({"name":"urls","file":list,"date":"2026-03-01"}))?,
+        &AtomicBool::new(false),
+    )?;
+    let result = coverage(
+        &p,
+        json!({"dataset":"urls","bot":"googlebot","filter":"observed"}),
+    )?;
+    assert_eq!(result["scope"]["bot"], "Googlebot");
+    assert_eq!(result["counts"], json!({"observed":1,"log-only":1}));
+    assert_eq!(result["rows"][0]["events"], 2);
+    assert_eq!(report(&p, json!({}))?["overview"]["distinctUrls"], 2);
+    for mut filter in [
+        json!({"bot":"Googlebot/2.1"}),
+        json!({"bot":"Unknown","botsOnly":true}),
+        json!({"source":2}),
+        json!({"from":"2026-03-01T01:00Z[private=SECRET]"}),
+    ] {
+        assert!(report(&p, filter.clone()).is_err());
+        filter["dataset"] = json!("urls");
+        assert!(coverage(&p, filter).is_err());
+    }
+    Connection::open(&p.path)?.execute(
+        "UPDATE events SET zone='Z[private=SECRET]' WHERE line=1",
+        [],
+    )?;
+    let events = report(&p, json!({"group":"event"}))?;
+    assert!(!events.to_string().contains("SECRET"));
+    assert_eq!(events["rows"][1]["offset"], "Z");
+    Ok(())
+}

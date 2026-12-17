@@ -164,6 +164,21 @@ impl Project {
         })
     }
 
+    fn limit_storage(&self, db: &Connection, mib: u64) -> Result<()> {
+        ensure!(
+            (1..=1_048_576).contains(&mib),
+            "Invalid project storage budget"
+        );
+        let bytes = mib * MIB;
+        ensure!(
+            self.path.metadata()?.len() <= bytes,
+            "Project already exceeds storage budget"
+        );
+        let page_size: u64 = db.pragma_query_value(None, "page_size", |r| r.get(0))?;
+        db.pragma_update(None, "max_page_count", bytes / page_size)?;
+        Ok(())
+    }
+
     fn open(&self, options: &Options) -> Result<Connection> {
         let db = Connection::open(&self.path)?;
         #[cfg(unix)]
@@ -172,16 +187,12 @@ impl Project {
             fs::set_permissions(&self.path, fs::Permissions::from_mode(0o600))?;
         }
         crate::resource::configure_database(&db)?;
-        let pages = options.storage_mib * MIB / 4096;
         db.execute_batch(&format!(
             "PRAGMA page_size=4096; PRAGMA journal_mode=DELETE;
-            PRAGMA synchronous=FULL; PRAGMA cache_size=-{}; PRAGMA max_page_count={pages};",
+            PRAGMA synchronous=FULL; PRAGMA cache_size=-{};",
             options.cache_mib * 1024
         ))?;
-        ensure!(
-            self.path.metadata()?.len() <= options.storage_mib * MIB,
-            "Project already exceeds storage budget"
-        );
+        self.limit_storage(&db, options.storage_mib)?;
         db.execute_batch("
             CREATE TABLE IF NOT EXISTS project(id INTEGER PRIMARY KEY, salt BLOB NOT NULL, state TEXT NOT NULL, outcome TEXT NOT NULL);
             INSERT OR IGNORE INTO project VALUES(1,randomblob(32),'incomplete','{}');
@@ -551,15 +562,22 @@ fn import_file(
             ]) {
                 *counter += u64::from(absent);
             }
-            let variant = row
-                .query
-                .map(|query| variant_hash(&salt, row.host.unwrap_or_default(), row.target, query));
+            // URL inventories normalize host case. Keep the path and query case-sensitive.
+            let host = row.host.map(str::to_ascii_lowercase);
+            let variant = row.query.map(|query| {
+                variant_hash(
+                    &salt,
+                    host.as_deref().unwrap_or_default(),
+                    row.target,
+                    query,
+                )
+            });
             insert.execute(params![
                 source,
                 valid + bad,
                 row.time,
                 row.zone,
-                row.host,
+                host,
                 row.target,
                 row.status,
                 row.agent,
@@ -620,7 +638,11 @@ impl Project {
                 ..Progress::default()
             },
         };
-        db.execute("UPDATE project SET state='incomplete',outcome='{}'", [])?;
+        let mut report = json!({"storageMib":opt.storage_mib});
+        db.execute(
+            "UPDATE project SET state='incomplete',outcome=?",
+            [report.to_string()],
+        )?;
         let mut failure = None;
         let mut file_start = 0;
         for (i, path) in paths.iter().enumerate() {
@@ -649,7 +671,8 @@ impl Project {
         } else {
             "incomplete"
         };
-        let mut report = json!({"duplicateFiles":budget.progress.duplicates,"decodedBytes":budget.progress.decoded_bytes});
+        report["duplicateFiles"] = json!(budget.progress.duplicates);
+        report["decodedBytes"] = json!(budget.progress.decoded_bytes);
         if let Some(reason) = failure {
             report["reason"] = json!(reason);
             report["stoppedAtFile"] = json!(budget.progress.file);

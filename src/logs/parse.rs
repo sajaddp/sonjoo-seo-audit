@@ -113,7 +113,11 @@ impl<'a> Format<'a> {
                             value.rsplit_once(' ')?.1,
                         )
                     } else {
-                        let i = value.rfind(['+', '-', 'Z'])?;
+                        // Only an offset may cross the redaction boundary.
+                        if value.contains('[') {
+                            return None;
+                        }
+                        let i = value.rfind(['+', '-', 'Z', 'z'])?;
                         if i < 10 {
                             return None;
                         }

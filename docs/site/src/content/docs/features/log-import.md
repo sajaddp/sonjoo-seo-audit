@@ -26,7 +26,7 @@ Whitespace separates columns. Quoted and bracketed values each count as one colu
 sonjoo logs import shop --fields 'ip,-,-,time,request,status,bytes,-,agent,seconds' access.log
 ~~~
 
-Use `time` with an Apache numeric offset or an ISO timestamp with an explicit offset. Choose either `request` for a quoted request line or `target` for just the request target. Optional columns include `ip`, `host`, `status`, `agent`, `bytes` and either `seconds` or `micros` for duration. Source offsets are retained. The summary shows the earliest and latest recorded instants in UTC. Missing values are counted separately from recorded zeros. Status `000` means unavailable.
+Use `time` with an Apache numeric offset or an ISO timestamp with an explicit offset and no bracketed annotations. Choose either `request` for a quoted request line or `target` for just the request target. Optional columns include `ip`, `host`, `status`, `agent`, `bytes` and either `seconds` or `micros` for duration. Source offsets are retained. The summary shows the earliest and latest recorded instants in UTC. Missing values are counted separately from recorded zeros. Status `000` means unavailable.
 
 Invalid records and lines longer than 64 KiB including the line ending count as malformed. Review the counts even when the import completes. A file with no usable events stays incomplete. Correct its mapping and retry.
 
@@ -79,7 +79,7 @@ sonjoo logs crawlers shop --group directory --sort most --source 1
 
 `--from` is inclusive and `--until` exclusive. Use timestamps with an explicit UTC offset and at most six fractional digits. Hour and day groups use UTC. Missing days refer to the selected interval, falling back to the earliest and latest matching records for unspecified bounds. The overview lists the first 12 missing ranges. A gap may reflect incomplete logs, filters or inactivity. It cannot establish that no requests occurred.
 
-Totals include unknown agents by default. `botEvents` counts recognized claims regardless of verification. Use `--bots-only` to apply that restriction to every metric. Combine `--bot`, `--identity` and `--source` to narrow the selection. The `event` group includes individual requests. Use `--group hour` for hourly totals and `--group day` for daily totals.
+Totals include unknown agents by default. `botEvents` counts recognized claims regardless of verification. Use `--bots-only` to apply that restriction to every metric. Combine `--bot`, `--identity` and `--source` to narrow the selection. Use the crawler name without a version and an existing source number. The `Unknown` group cannot be combined with `--bots-only`. The `event` group includes individual requests. Use `--group hour` for hourly totals and `--group day` for daily totals.
 
 ### HTTP outcomes and separate observations
 
@@ -133,7 +133,7 @@ sonjoo logs remove-dataset shop metrics --confirm
 
 Replace the sample ID and filenames with your own. For sitemap or directives data use exported URLs, optionally with columns for directives or external metrics. The URL evidence reader accepts up to 1 MiB, 1,000 records and 32 extra columns per file. Each saved row allows 8 KiB of field data. Keep sensitive data out of dataset names and additional columns. You can keep up to 32 datasets per project. Dataset removal leaves the original audit, input files and log events intact. Project deletion also removes its snapshots.
 
-Coverage matches the recorded host, path and exact query fingerprint. Provide a host during log import if your format omits it. Keep case and encoding consistent. URL fragments are ignored. A scheme conflict, or conflicting rows for the same key within one dataset, makes the match ambiguous. Duplicate rows cannot multiply requests. Dataset summaries count rejected rows and list the first 20 rejected row numbers.
+Coverage matches the recorded host, path and exact query fingerprint. Provide a host during log import if your format omits it. Hostnames are case-insensitive. Path and query matching preserves case and encoding. URL fragments are ignored. A scheme conflict, or conflicting rows for the same key within one dataset, makes the match ambiguous. Duplicate rows cannot multiply requests. Dataset summaries count rejected rows and list the first 20 rejected row numbers.
 
 | Result | Interpretation |
 | --- | --- |
@@ -151,7 +151,7 @@ Coverage matches the recorded host, path and exact query fingerprint. Provide a 
 | CLI flag | JSON option | Default | Scope |
 | --- | --- | ---: | --- |
 | `--max-events` | `maxEvents` | 1,000,000 | Saved events across the project |
-| `--storage-mib` | `storageMib` | 1024 | SQLite database limit in MiB |
+| `--storage-mib` | `storageMib` | 1024 | SQLite database limit in MiB, also used for subsequent URL dataset imports |
 | `--input-mib` | `inputMib` | 1024 | Total decoded input per request, also limits each source file on disk |
 | `--cache-mib` | `cacheMib` | 4 | SQLite page cache target in MiB |
 | `--seconds` | `seconds` | 3600 | Elapsed time budget per import |

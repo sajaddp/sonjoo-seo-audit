@@ -65,9 +65,15 @@ export function renderLogs(main) {
     if (!activity.form.hidden) activity.open(label, ...optionsByPage[label], load);
   }
   show('Data Import');
+  function resetProject() {
+    form.reset();
+    activity.form.reset();
+    evidence.reset();
+    show('Data Import');
+  }
   project.addEventListener('input', () => {
     output.replaceChildren();
-    show('Data Import');
+    resetProject();
   });
 
   let cancelling = false;
@@ -95,8 +101,7 @@ export function renderLogs(main) {
         if (result.state !== 'running') {
           output.replaceChildren(el('h2', {}, `${request.project} · ${result.state}`));
           if (result.state === 'deleted') {
-            show('Data Import');
-            evidence.reset();
+            resetProject();
             break;
           }
           evidence.update(result.datasets);
@@ -170,10 +175,6 @@ function crawlerActivity(project, field) {
   el('label', {}, verify, ' Allow downloading official IP lists from Google, Bing and OpenAI'),
   el('label', {}, reveal, ' Show private IP addresses, request paths, destinations and filenames on this device'),
   el('div', { class: 'row' }, submit), output);
-  project.addEventListener('input', () => {
-    output.replaceChildren();
-    form.reset();
-  });
   form.addEventListener('input', event => {
     if (!output.contains(event.target)) output.replaceChildren();
   });
@@ -403,7 +404,6 @@ function evidenceViews(project, field, drill) {
     message.replaceChildren();
     update();
   }
-  project.addEventListener('input', reset);
   async function change(action, data) {
     if (!project.reportValidity() || project.disabled || add.disabled) return;
     const pending = el('p', {}, 'Updating datasets…');
@@ -449,7 +449,8 @@ function evidenceViews(project, field, drill) {
           el('td', {}, row.events && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: () => drill(row, query) }, row.events + ' requests') : String(row.events)),
           el('td', {}, row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
-      output.replaceChildren(el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),
+      output.replaceChildren(el('p', {}, 'Import ' + data.importState),
+        el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),
         el('p', {}, Object.entries(data.counts).map(([k, n]) => k + ' · ' + n).join(' / ')),
         el('p', { class: 'muted' }, data.matching + ' ' + data.advisory),
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Coverage results' }, table),

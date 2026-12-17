@@ -88,7 +88,15 @@ impl Project {
             "Import access logs before adding URL evidence"
         );
         ensure!(valid_name(&input.name), "Invalid dataset name");
-        let mut db = self.open(&Options::default())?;
+        let mut db = Connection::open(&self.path)?;
+        crate::resource::configure_database(&db)?;
+        // SQLite's max_page_count is connection-local. Reapply the import limit.
+        let limit: Option<u64> = db.query_row(
+            "SELECT json_extract(outcome,'$.storageMib') FROM project",
+            [],
+            |r| r.get(0),
+        )?;
+        self.limit_storage(&db, limit.unwrap_or(Options::default().storage_mib))?;
         let tx = db.transaction()?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS datasets(name TEXT PRIMARY KEY,metadata TEXT NOT NULL);
@@ -109,11 +117,15 @@ impl Project {
         let start = Instant::now();
         let (mut count, mut invalid, mut duplicates) = (0u64, 0u64, 0u64);
         let mut rejected = Vec::new();
-        let mut save = |line: usize, raw: &str, data: Value, orphan: bool| -> Result<()> {
+        let check = || -> Result<()> {
             ensure!(
                 !cancel.load(Ordering::Relaxed) && start.elapsed() < Duration::from_secs(60),
                 "Evidence import cancelled or timed out"
             );
+            Ok(())
+        };
+        let mut save = |line: usize, raw: &str, data: Value, orphan: bool| -> Result<()> {
+            check()?;
             let url = crate::context::validate_url(raw).ok();
             let Some(url) = url.filter(|_| !data.is_null()) else {
                 invalid += 1;
@@ -200,6 +212,7 @@ impl Project {
             "UPDATE datasets SET metadata=? WHERE name=?",
             params![metadata.to_string(), name],
         )?;
+        check()?;
         tx.commit()?;
         Ok(json!({"state":"complete","dataset":metadata}))
     }
@@ -233,8 +246,6 @@ impl Project {
         };
         ensure!(
             from < until
-                && q.source.is_none_or(|s| s > 0)
-                && q.bot.as_ref().is_none_or(|s| s.len() <= 64)
                 && q.after.as_ref().is_none_or(|s| s.len() <= 64)
                 && q.compare.as_ref() != Some(&q.dataset),
             "Invalid coverage filters"
@@ -253,6 +264,7 @@ impl Project {
         let mut db = Connection::open(&self.path)?;
         crate::resource::configure_database(&db)?;
         schema(&db)?;
+        let selected_bot = activity::selection(&db, q.source, q.bot.as_deref(), q.bots_only)?;
         let catalog = datasets(&db)?;
         let find = |id: &str| {
             catalog
@@ -306,9 +318,7 @@ impl Project {
                     continue;
                 }
                 let bot = identity::identify(row.get_ref(5)?.as_str_or_null()?.unwrap_or_default());
-                if (q.bots_only && bot == "Unknown")
-                    || q.bot.as_ref().is_some_and(|s| !bot.eq_ignore_ascii_case(s))
-                {
+                if (q.bots_only && bot == "Unknown") || selected_bot.is_some_and(|s| s != bot) {
                     continue;
                 }
                 let host = row.get_ref(1)?.as_str_or_null()?;
@@ -404,11 +414,12 @@ impl Project {
             }
             page.push(item);
         }
+        check()?;
         Ok(
             json!({"state":"complete","importState":state,"dataset":base,"comparison":other,
             "counts":counts,"rows":page,"next":next,"provenance":self.provenance(&db)?,
             "scope":{"from":q.from,"until":q.until,"previousFrom":q.previous_from,"previousUntil":q.previous_until,
-                "bot":q.bot.as_deref().map(identity::identify),"botsOnly":q.bots_only,"source":q.source,"filter":q.filter},
+                "bot":selected_bot,"botsOnly":q.bots_only,"source":q.source,"filter":q.filter},
             "matching":"Host, path and exact query fingerprint. Scheme is unavailable in access logs.",
             "advisory":"Missing observations apply only to this selection. Log-only URLs do not establish orphan status."}),
         )

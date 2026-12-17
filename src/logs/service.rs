@@ -175,7 +175,8 @@ pub(crate) fn request(value: Value) -> Result<Value> {
             .join()
             .map_err(|_| anyhow::anyhow!("Log worker interrupted"))?;
         if job.project == project && matches!(action.as_str(), "status" | "cancel") {
-            return result;
+            // The CLI may have changed or deleted the project since the worker exited.
+            result?;
         }
     }
     let store = Project::acquire(&root(), &project)?;
