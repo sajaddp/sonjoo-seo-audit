@@ -47,6 +47,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/profiles/:id` | Read a saved crawl profile. |
 | `PATCH` | `/api/profiles/:id` | Update a saved crawl profile. |
 | `DELETE` | `/api/profiles/:id` | Remove a saved crawl profile. |
+| `POST` | `/api/robots/compare` | [Compare two local robots.txt policies](#local-robotstxt-comparison) for a URL without fetching it. |
 | `POST` | `/api/extraction/preview` | Test one rule on sample HTML or an authorized same-origin URL. |
 | `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |
 | `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |
