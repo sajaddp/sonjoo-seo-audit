@@ -1,3 +1,4 @@
+import { renderSearchConsole } from './search-console.js';
 import { api, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, pageHeader, provisionalScore, repairName, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
@@ -1205,6 +1206,7 @@ function reportSection(hash) {
   if (hash.startsWith('finding-')) return ['report-findings', hash.slice(8)];
   if (['crawl-explorer', 'crawl-comparison'].includes(hash) || hash.startsWith('crawl-url=')) return ['crawl-explorer', ''];
   if (hash === 'site-architecture' || hash.startsWith('site-architecture?')) return ['site-architecture', ''];
+  if (hash === 'search-console') return [hash, ''];
   if (hash === 'audit-comparison') return ['audit-comparison', ''];
   return [null, ''];
 }
@@ -1217,8 +1219,12 @@ export async function renderReport(main, route) {
   main.setAttribute('aria-busy', 'true');
   let payload;
   let info;
+  let searchConsole;
   try {
-    [payload, info] = await Promise.all([api(retained ? base + '/result' : base), getInfo().catch(() => null)]);
+    [payload, info, searchConsole] = await Promise.all([
+      api(retained ? base + '/result' : base), getInfo().catch(() => null),
+      api(base + '/search-console').catch(error => ({ error: error.message })),
+    ]);
   } catch (error) {
     main.removeAttribute('aria-busy');
     const missing = error.status === 404;
@@ -1294,6 +1300,7 @@ export async function renderReport(main, route) {
     ['fix-validation', 'Validation', null, !validation],
     ['fix-queue', 'Fix queue', fixes.length],
     ['report-findings', 'Findings'],
+    ['search-console', 'Search Console', null, !searchConsole.performance && !searchConsole.inspection && !searchConsole.error],
     ['crawl-explorer', 'Crawl', null, !context.result.extras?.crawlIndex?.available],
     ['site-architecture', 'Architecture', null, !context.architectureAvailable],
     ['audit-comparison', 'Compare', null, retained],
@@ -1361,6 +1368,7 @@ export async function renderReport(main, route) {
     if (!target.mounted) {
       target.mounted = true;
       if (key === 'report') reportSummary(target.host, context, entries, fixes);
+      else if (key === 'search-console') renderSearchConsole(target.host, searchConsole);
       else if (key === 'fix-validation') renderFixValidation(target.host, context);
       else if (['fix-queue', 'report-findings'].includes(key)) {
         target.select = issueWorkspace(target.host, context, entries, fixes, key === 'fix-queue');

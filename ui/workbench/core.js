@@ -5,6 +5,7 @@ export async function api(path, options) {
   if (response.ok) return data;
   const error = new Error(data.error?.message ?? `Request failed (HTTP ${response.status}).`);
   error.status = response.status;
+  error.code = data.error?.code;
   error.details = data.error?.details;
   throw error;
 }

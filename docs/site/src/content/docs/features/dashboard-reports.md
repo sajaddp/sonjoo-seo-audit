@@ -86,7 +86,7 @@ Topics use the nearest qualifying seed in URL order. A page below the threshold 
 
 ### Import local URL evidence
 
-In a saved report, open **Crawl → URL evidence → Import another CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+In a saved report, open **Crawl → URL evidence → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
 
 ```csv
 url,visits,orders
@@ -100,31 +100,33 @@ Choose **Compare with** to view two imports side by side. Only matched inventory
 
 ### Google Search Console
 
-Open **Crawl → URL evidence** in a saved report. Choose one of two ways to add search data.
+Choose how to include search performance in **New audit** before you select **Run audit**. The default, **Without Search Console**, runs the audit without contacting Google for search data. Choose **Import CSV** for a local file or **Connect Google Search Console** to use a Google account.
 
-#### Import Pages.csv without signing in to Sonjoo
+Open **Search Console** in the resulting report to review clicks, impressions, click-through rate (CTR) and average position by page. Totals use matched pages only. This works for a single page or a crawl, including temporary reports. Saving a temporary report also saves its search data. The data stays separate from audit scores and report downloads. Each new audit starts without search data, even when you repeat an audit.
+
+#### Import Pages.csv without signing in
 
 1. In Google Search Console open **Performance → Search results**, select your date range and choose **Export → Download CSV**.
-2. Unzip the download. Choose **Pages.csv** in Sonjoo and select **Import pages**. You can skip Google Cloud setup.
+2. Unzip the download. In **New audit**, select **Import CSV** and choose **Pages.csv**. You can skip Google Cloud setup.
 
-Use the standard English export with Top pages, Clicks, Impressions, CTR and Position. The file stays on your computer. Sonjoo accepts up to 1,000 rows and 1 MiB. It converts CTR percentages to ratios for comparison with connected results. Pages.csv omits the property and reporting dates, so Sonjoo labels the import date and compares the file with the entire saved crawl. Keep the export period in mind when comparing results.
+Use the standard English export with Top pages, Clicks, Impressions, CTR and Position. The file stays on your computer. Sonjoo accepts up to 1,000 rows and 1 MiB. It converts CTR percentages to ratios for comparison with connected results. Pages.csv omits the property and reporting dates, so Sonjoo records the import date and compares the file with all URLs in this audit. Keep the export period in mind when comparing results.
 
 #### Connect to Google Search Console
 
 Choose this option to request a period directly from Google or inspect an individual URL.
 
 1. Enable the Search Console API in a Google Cloud project. Create a [Desktop app OAuth client](https://developers.google.com/identity/protocols/oauth2/native-app) and download the JSON file. Keep it private.
-2. Select **Connect to Google Search Console** and choose the JSON file. Select **Sign in with Google**. Use a browser on the computer running Sonjoo so the loopback redirect can complete.
-3. Grant read-only access and return to the dashboard. Select **Load properties**, then choose a verified URL prefix or domain. Accounts without access cannot load data.
-4. Choose inclusive dates in Pacific time and select **Import Search Analytics**. Sonjoo sends Google the property and period. It matches the returned URLs locally using the same rules as file imports.
+2. Open **Settings → Google Search Console → Connect to Google** and choose the JSON file. You can also connect from **New audit**. Select **Sign in with Google**. Use a browser on the computer running Sonjoo so the loopback redirect can complete.
+3. Grant read-only access and return to the dashboard. In **New audit**, select **Connect Google Search Console** and choose a verified URL prefix or domain covering the audit URL. Accounts without access cannot load data.
+4. Choose inclusive dates in Pacific time and select **Run audit**. Sonjoo sends Google the property and period. It matches the returned URLs locally using the same rules as file imports.
 
 [Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics) returns up to 1,000 top pages here, with final Web search clicks, impressions, CTR as a ratio and average position. Google can omit rows. **Missing** means the inventory URL has no confirmed match in these results. The summary counts all such URLs in scope and lists up to 1,000 with blank metrics. **Unmatched** means Google returned a URL outside the inventory. Use these URLs to plan further discovery. Sonjoo does not automatically crawl them.
 
-For **URL Inspection**, select an exact URL from the current inventory page. Use the inventory search or filters to find another page. Check for private query parameters before you select **Inspect selected URL**. That action sends the selected property and full URL to Google. It costs one [URL Inspection request](https://developers.google.com/webmaster-tools/limits). Sonjoo performs no bulk inspections or automatic retries.
+For **URL Inspection**, open **Settings → Google Search Console**. If needed, select **Refresh properties**. Open **Inspect a URL from a saved crawl**, choose a property and a saved crawl, then paste an exact URL from its inventory. Check for private query parameters before you select **Inspect URL**. That action sends the selected property and full URL to Google. It costs one [URL Inspection request](https://developers.google.com/webmaster-tools/limits). Sonjoo performs no bulk inspections or automatic retries.
 
 The response describes Google's recorded index data. A live page may differ. Compare the Google verdict, coverage, indexing state and Google-selected canonical with the saved crawl. The last Google crawl and the lookup time are separate timestamps. Missing fields show **Unavailable**. If Google returns no index status, Sonjoo reports that without inferring that the page is unindexed.
 
-Each successful lookup creates a dated local snapshot. Check its saved time before comparing or exporting. Refresh by requesting new data. Quota, permission and network errors leave the crawl and scores unchanged. The dashboard holds credentials in memory for this session only, with no refresh token. Choose **Disconnect and revoke access** to request revocation and clear local access. If Google cannot confirm revocation, remove the grant in your Google Account. Saved evidence remains until you delete the report.
+Each successful lookup creates a dated local snapshot. **View inspection results** opens the latest lookup in the report. Check its saved time before comparing or exporting. Refresh by requesting new data. Quota, permission and network errors leave the crawl and scores unchanged. The dashboard holds credentials in memory for this session only, with no refresh token. Choose **Disconnect and revoke access** to request revocation and clear local access. If Google cannot confirm revocation, remove the grant in your Google Account. Saved evidence remains until you delete the report.
 
 ## Explore site architecture
 

@@ -186,91 +186,7 @@ function inventoryUrl(url) {
     dataset: { crawlUrl: url } }, url);
 }
 
-function searchConsole(endpoint, inspectionUrl, showBatch) {
-  const file = el('input', { id: 'google-client', type: 'file', accept: '.json' });
-  const authorize = el('a', { class: 'button', target: '_blank', rel: 'noopener noreferrer', hidden: true }, 'Sign in with Google');
-  const status = el('p', { class: 'investigation-result-status', role: 'status' });
-  const property = el('select', { id: 'google-property', required: true });
-  const start = el('input', { id: 'google-start', type: 'date', required: true });
-  const end = el('input', { id: 'google-end', type: 'date', required: true });
-  const setup = el('div', { class: 'investigation-stack' },
-    el('p', {}, 'Choose the JSON file for your Google Cloud Desktop app, then sign in for read-only access for up to one hour. ',
-      el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/#google-search-console',
-        target: '_blank', rel: 'noopener noreferrer' }, 'How to set up Google access')),
-    field('Desktop app JSON', file), authorize);
-  const refresh = button('Load properties', () => run({ action: 'properties' }));
-  const disconnect = button('Disconnect and revoke access', () => run({ action: 'disconnect' }));
-  const analytics = el('form', { class: 'investigation-stack' },
-    el('p', { class: 'muted' }, 'Request up to 1,000 top pages for Web search. Google receives the property and dates in Pacific time. URL matching stays local.'),
-    el('div', { class: 'evidence-controls' }, field('Start date', start), field('End date', end),
-      button('Import Search Analytics', null, { type: 'submit' })));
-  const selectedUrl = el('output', { class: 'investigation-address', for: inspectionUrl.id });
-  inspectionUrl.onchange = () => { selectedUrl.textContent = inspectionUrl.value; };
-  const inspection = el('form', { class: 'investigation-stack' },
-    el('p', { class: 'muted' }, 'URL Inspection retrieves Google’s recorded index data without a live test. Choose a URL from the current inventory page. Google will receive the full URL, including query parameters.'),
-    field('URL to send to Google', inspectionUrl), selectedUrl,
-    button('Inspect selected URL', null, { type: 'submit' }));
-  const tools = el('div', { class: 'investigation-stack', hidden: true }, field('Search Console property', property), analytics, inspection);
-  const panel = el('div', { class: 'investigation-stack' }, setup, el('div', { class: 'evidence-controls' }, refresh, disconnect), status, tools);
-
-  function update(data) {
-    setup.hidden = Boolean(data.connected);
-    refresh.hidden = disconnect.hidden = !data.connected && !data.pending;
-    disconnect.textContent = data.connected ? 'Disconnect and revoke access' : 'Cancel connection';
-    if (!data.pending) { authorize.hidden = true; authorize.removeAttribute('href'); }
-    tools.hidden = !data.properties?.length;
-    property.replaceChildren(...options([['', 'Select a property'], ...(data.properties ?? []).map(site => [site, site])]));
-  }
-
-  async function run(body) {
-    panel.inert = true;
-    status.textContent = 'Working…';
-    try {
-      const data = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-      if (data.batch) {
-        status.textContent = 'Saved to URL evidence below.';
-        await showBatch(data.batch);
-        return;
-      }
-      update(data.authorizationUrl ? { pending: true } : data);
-      if (data.authorizationUrl) {
-        authorize.href = data.authorizationUrl;
-        authorize.hidden = false;
-      }
-      status.textContent = data.pending || data.authorizationUrl ? 'After signing in, return here and load properties.' :
-        data.connected ? (data.properties.length ? 'Choose the property for this crawl.' :
-          body.action === 'properties' ? 'No verified properties available for this account.' : 'Connected. Load your properties to continue.') :
-        body.action === 'disconnect' ? 'Disconnected. Saved evidence remains on this computer.' : '';
-    } catch (error) {
-      status.textContent = error.message;
-      if (error.status === 401 || (body.action === 'disconnect' && error.status === 400)) update({});
-    } finally { panel.inert = false; }
-  }
-
-  file.onchange = async () => {
-    const selected = file.files[0];
-    if (!selected) return;
-    file.value = '';
-    try {
-      if (selected.size > 16384) throw new Error();
-      const { installed } = JSON.parse(await selected.text());
-      if (!installed?.client_id || !installed.client_secret) throw new Error();
-      await run({ action: 'connect', installed: { client_id: installed.client_id, client_secret: installed.client_secret } });
-    } catch { status.textContent = 'Choose a Desktop app OAuth JSON file up to 16 KiB.'; }
-  };
-  analytics.onsubmit = (event) => {
-    event.preventDefault();
-    if (property.reportValidity()) run({ action: 'analytics', property: property.value, start: start.value, end: end.value });
-  };
-  inspection.onsubmit = (event) => {
-    event.preventDefault();
-    if (property.reportValidity()) run({ action: 'inspect', property: property.value, url: inspectionUrl.value });
-  };
-  run({ action: 'status' });
-  return panel;
-}
-
-function localEvidence(base, inspectionUrl) {
+function localEvidence(base) {
   const endpoint = base + '/evidence';
   const source = el('input', { id: 'evidence-source', required: true, maxlength: 120, placeholder: 'e.g. Sales export' });
   const date = el('input', { id: 'evidence-date', type: 'date', required: true });
@@ -294,58 +210,8 @@ function localEvidence(base, inspectionUrl) {
     controls(field('Current import', batch), field('Compare with', against), field('Result', outcome), field('Search evidence', search)),
     controls(button('Apply selection', null, { type: 'submit' }), download));
   const snapshot = el('small', { class: 'muted' });
-  const csvError = el('p', { id: 'pages-error', role: 'alert' });
-  const pages = el('input', { id: 'google-pages', type: 'file', accept: '.csv', required: true,
-    'aria-describedby': 'pages-help pages-error' });
-  const importPages = button('Import pages', null, { type: 'submit', class: 'primary', disabled: true });
-  const csv = el('form', { class: 'investigation-stack' },
-    el('p', {}, 'In Search Console, open Performance → Search results. Choose your dates, then Export → Download CSV. Unzip the download and choose Pages.csv.'),
-    el('div', { class: 'pages-file' }, field('Pages.csv', pages), importPages),
-    csvError, el('small', { id: 'pages-help', class: 'muted' }, 'Use the English export, up to 1,000 rows and 1 MiB. The file stays on this computer.'));
-  pages.onchange = () => {
-    csvError.textContent = '';
-    pages.removeAttribute('aria-invalid');
-    importPages.disabled = !pages.files.length;
-  };
-  csv.onsubmit = async (event) => {
-    event.preventDefault();
-    const file = pages.files[0];
-    if (!file) return;
-    csvError.textContent = '';
-    pages.removeAttribute('aria-invalid');
-    importPages.disabled = pages.disabled = method.disabled = true;
-    importPages.textContent = 'Importing…';
-    try {
-      const saved = await save({ format: 'search-console', input: await readFile(file) });
-      csv.reset();
-      await load(saved);
-    } catch (error) {
-      pages.setAttribute('aria-invalid', 'true');
-      csvError.textContent = error.message;
-    } finally {
-      method.disabled = pages.disabled = false;
-      importPages.textContent = 'Import pages';
-      importPages.disabled = !pages.files.length;
-      if (csvError.textContent) pages.focus();
-    }
-  };
-
-  const connection = el('div', { id: 'search-console', hidden: true });
-  const method = el('fieldset', { class: 'google-method' },
-    el('legend', {}, 'How would you like to add Google Search Console data?'),
-    el('label', {}, el('input', { type: 'radio', name: 'google-method', value: 'csv', checked: true }),
-      'Import Pages.csv', el('small', {}, 'Use a saved export without signing in.')),
-    el('label', {}, el('input', { type: 'radio', name: 'google-method', value: 'connect' }),
-      'Connect to Google Search Console', el('small', {}, 'Choose dates and inspect URLs. Requires Google Cloud setup.')));
-  method.onchange = (event) => {
-    csv.hidden = event.target.value !== 'csv';
-    connection.hidden = !csv.hidden;
-    if (!connection.hidden && !connection.childElementCount) {
-      connection.append(searchConsole(base + '/search-console', inspectionUrl, load));
-    }
-  };
-  const other = el('details', { class: 'other-evidence' }, el('summary', {}, 'Import another CSV or URL list'), upload);
-  const root = el('div', { class: 'investigation-filter-form' }, method, csv, connection, other, filters, message, snapshot, results);
+  const other = el('details', { class: 'other-evidence' }, el('summary', {}, 'Import a CSV or URL list'), upload);
+  const root = el('div', { class: 'investigation-filter-form' }, other, filters, message, snapshot, results);
 
   async function readFile(selected) {
     if (selected.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
@@ -683,9 +549,8 @@ export function renderInventory(host, context) {
   const crawlHeading = heading('Crawl Explorer');
   if (context.architectureAvailable) crawlHeading.append(el('a', { class: 'button', href: siteArchitectureHref() }, 'Open Site Architecture'));
   roster.append(crawlHeading, tablePanel, insights.root, dimensions, discoveryCoverage);
-  const inspectionUrl = el('select', { id: 'google-url', required: true });
-  if (!context.retained) roster.append(disclosure('URL evidence · Local files and Search Console',
-    () => localEvidence(context.base, inspectionUrl), { id: 'crawl-evidence' }));
+  if (!context.retained) roster.append(disclosure('URL evidence · Local files',
+    () => localEvidence(context.base), { id: 'crawl-evidence' }));
   if (comparison) {
     comparison.root.addEventListener('toggle', () => {
       if (comparison.root.open) comparison.start();
@@ -847,10 +712,6 @@ export function renderInventory(host, context) {
 
   function renderRoster(data) {
     const rows = items(data.rows);
-    if (!context.retained) {
-      inspectionUrl.replaceChildren(...options([['', 'Select an inventory URL'], ...rows.map(row => [row.url, row.url])]));
-      inspectionUrl.onchange?.();
-    }
     const tableElement = grid.render(rows, { sort: applied.get('sort') ?? 'url', direction: applied.get('order') ?? 'asc' });
     if (rowsArea.firstElementChild !== tableElement) rowsArea.replaceChildren(tableElement);
     const empty = rowsArea.querySelector('.inventory-empty');

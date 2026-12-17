@@ -1,3 +1,4 @@
+import { searchConsoleOptions } from './search-console.js';
 import { api, collectionDetails, el, emptyState, formatDate, getInfo, icon, pageHeader, reportHref, table } from './core.js';
 import { announceRun, subscribeRun } from './live.js';
 import { auditConfigurationFields, loadCrawlProfiles, normalizeWebsiteAddress, profileHref, profileLabel, profileRendering, profileScope } from './profiles.js';
@@ -146,6 +147,7 @@ export function renderSetup(main, { url }) {
     el('label', { for: maxPages.id, class: 'label' }, 'Page limit'),
     el('div', { class: 'run-limit-control' }, decrease, maxPages, increase),
     el('span', { class: 'run-hint', id: 'audit-page-limit-hint' }, 'The crawl stops collecting pages at this limit.'));
+  const searchConsole = searchConsoleOptions();
   const targetPanel = el('section', { class: 'panel run-panel run-target', 'aria-labelledby': 'audit-target-title' },
     el('h2', { id: 'audit-target-title' }, 'Audit scope'),
     el('fieldset', { class: 'run-modes' }, el('legend', { class: 'run-sr-only' }, 'Audit mode'),
@@ -156,7 +158,7 @@ export function renderSetup(main, { url }) {
         return el('label', { class: 'run-mode' }, radio, icon(`scope-${id}`, 34), el('strong', {}, name),
           el('small', { id: `audit-mode-${id}-hint` }, description));
       })),
-    targetField, profileControls, listFields, limitField,
+    targetField, listFields, searchConsole.panel, profileControls, limitField,
     el('a', { class: 'run-jump', href: '#audit-review-title' }, 'Review and run', icon('arrow', 16)));
 
   const chromium = toggle('Render with Chromium', 'audit-render', 'Include JavaScript-rendered content and browser measurements.');
@@ -245,6 +247,7 @@ export function renderSetup(main, { url }) {
   const review = el('aside', { class: 'panel run-review', 'aria-labelledby': 'audit-review-title' },
     el('h2', { id: 'audit-review-title', tabindex: -1 }, 'Run plan'),
     el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary),
+      term('Search Console', searchConsole.summary),
       term('Rules', ruleSummary), term('Crawl profile', profileSummary), memoryPlan, extractionPlan),
     save.label, el('p', { class: 'run-temporary run-hint' }, 'An unsaved report stays available for up to 15 minutes or until another audit starts.'),
     fieldError, submit);
@@ -448,7 +451,7 @@ export function renderSetup(main, { url }) {
       else invalidInput.removeAttribute('aria-describedby');
     }
     invalidInput = input;
-    const adjacent = input?.closest('.run-field, .run-toggle');
+    const adjacent = input?.closest('.run-field, .run-toggle, .run-google');
     if (input === memory) memoryField.after(fieldError);
     else (adjacent ?? submit).before(fieldError);
     setMessage(fieldError, message);
@@ -580,15 +583,22 @@ export function renderSetup(main, { url }) {
         settings.urlList = upload ? await upload.text() : textarea.value;
         settings.listFormat = upload ? 'csv' : 'text';
       } else settings.url = normalized;
+      try { settings.searchConsole = await searchConsole.input(); }
+      catch (error) { showError(error.message, searchConsole.field); return; }
       const body = JSON.stringify(settings);
       if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
-        showError('Use a smaller URL list. The request must fit within 2 MiB.', upload ? file : textarea);
+        showError('Use smaller files. The request must fit within 2 MiB.', settings.searchConsole ? searchConsole.field : upload ? file : textarea);
         return;
       }
       const { runId, run } = await api('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
       if (run) announceRun(run);
       location.assign(activityHref(runId, true));
     } catch (failure) {
+      if (failure.code === 'search-console') {
+        if (failure.status === 401) searchConsole.refresh();
+        showError(failure.message, searchConsole.field);
+        return;
+      }
       if (failure.status === 409 && failure.details?.currentRun?.runId) {
         showError('An audit is already running. View it in Activity before starting another audit.');
         setMessage(activeNotice, 'An audit is already running.',

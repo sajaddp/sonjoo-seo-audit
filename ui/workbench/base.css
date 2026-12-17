@@ -318,3 +318,9 @@ td a { font-weight: 650; }
   }
   .overview-reports table, table.lib-archive-table { table-layout: fixed; display: block; width: 100%; }
 }
+
+.settings-google { max-inline-size: 41rem; padding: clamp(17px, 3vw, 26px); margin-block-end: 18px; }
+.settings-google, .google-connection, .google-connection .stack { grid-template-columns: minmax(0, 1fr); }
+.google-connection p:empty { display: none; }
+.google-connection [role="alert"] { color: var(--danger); }
+.google-connection summary { font-weight: 650; color: var(--accent); margin-block-end: 12px; }

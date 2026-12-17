@@ -1,4 +1,4 @@
-//! Optional post-crawl evidence. Only the running dashboard holds OAuth credentials.
+//! Optional audit evidence. Only the running dashboard holds OAuth credentials.
 use super::{Batch, Observation, Outcome, Page};
 use crate::storage::Store;
 use anyhow::{Context, Result, ensure};
@@ -24,6 +24,104 @@ const INVALID: &str = "Google returned incomplete or invalid Search Console data
 const EXPIRED: &str = "Search Console access expired or was revoked. Reconnect to Google.";
 const QUOTA: &str =
     "Search Console quota reached. Try again later or after the daily quota resets.";
+
+pub(super) const CSV_SOURCE: &str = "Search Console · Pages.csv · Imported";
+
+#[derive(Deserialize)]
+#[serde(tag = "method", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) enum Input {
+    Csv {
+        input: String,
+    },
+    Google {
+        property: String,
+        start: String,
+        end: String,
+    },
+}
+
+// Kept separate from reusable audit options, scores and exported reports.
+pub(crate) struct Snapshot {
+    batch: Batch,
+    source: String,
+    date: String,
+    property: Option<String>,
+}
+
+impl Snapshot {
+    pub(crate) fn csv(input: &str) -> Result<Self> {
+        ensure!(
+            input.len() <= 1024 * 1024 && !input.contains('\0'),
+            "Use a Pages.csv file up to 1 MiB without NUL characters."
+        );
+        Ok(Self {
+            batch: pages_csv(input)?,
+            source: CSV_SOURCE.into(),
+            date: crate::engine::now()[..10].into(),
+            property: None,
+        })
+    }
+
+    pub(crate) fn attach(mut self, report: &mut crate::engine::SpooledAudit) {
+        use crate::explorer::{Source, SourceRows};
+        let single;
+        let mut inventory = if let Some(index) = &report.inventory {
+            Source {
+                header: index.header.clone(),
+                run: Value::Null,
+                rows: SourceRows::Staged(index, &report.budget),
+            }
+        } else {
+            single = json!({"rows":[{"url":report.header["url"],"status":report.header["page"]["responseStatus"]}]});
+            Source::borrowed(&single).expect("single page row")
+        };
+        inventory.run = json!({"crawlFilters":report.header["run"]["crawlFilters"]});
+        let scope = self
+            .property
+            .as_deref()
+            .map_or(super::Scope::PagesCsv, super::Scope::Property);
+        // A failed optional match must not discard a completed audit or expose partial totals.
+        if let Err(error) = self.batch.join(&inventory, scope) {
+            self.batch.rows.clear();
+            self.batch.note = Some(format!("Could not match Search Console pages. {error}"));
+        }
+        report.search_console = Some(Box::new(self));
+    }
+
+    pub(crate) fn insert(&self, db: &rusqlite::Connection, id: &str) -> Result<()> {
+        self.batch.insert(db, id, &self.source, &self.date)?;
+        Ok(())
+    }
+
+    pub(crate) fn results(&self) -> Value {
+        json!({"performance": results(&self.source, &self.date, &self.batch)})
+    }
+}
+
+fn results(source: &str, date: &str, batch: &Batch) -> Value {
+    let mut view = super::View::default();
+    view.compare(batch, None, "", "");
+    json!({"source":source,"date":date,"note":batch.note,"fields":batch.fields,"rows":view.rows})
+}
+
+pub(crate) fn saved_results(store: &Store, audit: &str) -> Result<Value> {
+    let db = store.connection()?;
+    let mut latest = db.prepare(
+        "SELECT source,data,observed FROM url_evidence_imports
+        WHERE audit_id=? AND source GLOB ? ORDER BY id DESC LIMIT 1",
+    )?;
+    let mut output = json!({});
+    for (key, pattern) in [
+        ("performance", "Search Console · *"),
+        ("inspection", "URL Inspection · Google index snapshot · *"),
+    ] {
+        if let Some(row) = latest.query([audit, pattern])?.next()? {
+            let batch = serde_json::from_str(row.get_ref(1)?.as_str()?)?;
+            output[key] = results(row.get_ref(0)?.as_str()?, row.get_ref(2)?.as_str()?, &batch);
+        }
+    }
+    Ok(output)
+}
 
 #[derive(Deserialize)]
 pub(crate) struct DesktopClient {
@@ -253,6 +351,38 @@ impl Session {
         Ok(())
     }
 
+    pub(crate) fn performance(
+        &mut self,
+        target: &str,
+        property: &str,
+        start: &str,
+        end: &str,
+    ) -> Result<Snapshot> {
+        self.expire();
+        let Self::Connected {
+            token, properties, ..
+        } = self
+        else {
+            return Err(anyhow::Error::msg(StatusCode::UNAUTHORIZED).context(EXPIRED));
+        };
+        ensure!(
+            properties.iter().any(|p| p == property),
+            "Select a verified Search Console property."
+        );
+        ensure!(
+            contains(property, target),
+            "Choose a Search Console property that covers the audit URL."
+        );
+        let data = send(analytics_request(token, property, start, end)?);
+        if data
+            .as_ref()
+            .is_err_and(|e| e.downcast_ref::<StatusCode>() == Some(&StatusCode::UNAUTHORIZED))
+        {
+            *self = Self::Disconnected;
+        }
+        analytics_snapshot(property, start, end, data?)
+    }
+
     pub(crate) fn run(
         &mut self,
         action: Action,
@@ -480,6 +610,21 @@ fn analytics(
     end: &str,
     data: Value,
 ) -> Result<Value> {
+    let snapshot = analytics_snapshot(property, start, end, data)?;
+    let id = snapshot
+        .batch
+        .save(
+            store,
+            audit,
+            &snapshot.source,
+            end,
+            super::Scope::Property(property),
+        )?
+        .context("Saved crawl not found.")?;
+    Ok(json!({"batch":id}))
+}
+
+fn analytics_snapshot(property: &str, start: &str, end: &str, data: Value) -> Result<Snapshot> {
     let mut rows = Vec::new();
     if let Some(items) = data.get("rows") {
         let items = items
@@ -508,10 +653,12 @@ fn analytics(
     }
     let batch = page_metrics(rows);
     let source = format!("Search Console · {property} · {start} – {end} PT · Web (final)");
-    let id = batch
-        .save(store, audit, &source, end, super::Scope::Property(property))?
-        .context("Saved crawl not found.")?;
-    Ok(json!({"batch":id}))
+    Ok(Snapshot {
+        batch,
+        source,
+        date: end.into(),
+        property: Some(property.into()),
+    })
 }
 
 fn inspection_request(
@@ -591,7 +738,7 @@ fn inspection(
         note: Some("Google URL Inspection shows Google's recorded index data. This lookup does not run a live test. Unavailable fields were not reported.".into()),
     };
     let source = format!("URL Inspection · Google index snapshot · {property}");
-    let id = batch.insert(store, audit, &source, &lookup[..10])?;
+    let id = batch.insert(&store.connection()?, audit, &source, &lookup[..10])?;
     Ok(json!({"batch":id}))
 }
 
@@ -680,6 +827,46 @@ mod tests {
     }
 
     #[test]
+    fn audit_preflight_rejects_unknown_properties_unrelated_sites_and_expired_sessions() {
+        let property = "sc-domain:example.test";
+        let mut session = Session::Connected {
+            token: "private".into(),
+            expires: Instant::now() + Duration::from_secs(60),
+            properties: vec![property.into()],
+        };
+        let mut request = |url, site| {
+            session
+                .performance(url, site, "2026-01-01", "2026-01-31")
+                .err()
+                .unwrap()
+                .to_string()
+        };
+        assert!(request("https://example.test/", "https://example.test/").contains("verified"));
+        assert!(request("https://another.test/", property).contains("covers"));
+        if let Session::Connected { expires, .. } = &mut session {
+            *expires = Instant::now();
+        }
+        assert!(
+            session
+                .performance(
+                    "https://example.test/",
+                    property,
+                    "2026-01-01",
+                    "2026-01-31"
+                )
+                .is_err()
+        );
+        assert!(matches!(session, Session::Disconnected));
+        assert!(Snapshot::csv(&"a".repeat(1024 * 1024 + 1)).is_err());
+        assert!(
+            serde_json::from_value::<Input>(
+                json!({"method":"csv","input":"text","token":"secret"})
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
     fn properties_dates_and_page_query_are_scoped() -> Result<()> {
         let sites = verified_sites(json!({"siteEntry":[
             {"siteUrl":"sc-domain:example.test","permissionLevel":"siteFullUser"},
@@ -763,6 +950,9 @@ mod tests {
         assert_eq!(view.rows[2][0], "duplicate");
         assert_eq!(view.counts["missing"], 2);
         assert!(view.imports[0].source.contains("Pages.csv"));
+        let result = saved_results(&store, &id)?;
+        assert_eq!(result["performance"]["rows"], json!(view.rows));
+        assert!(result.get("inspection").is_none());
         assert_eq!(store.report(&id)?, original);
         Ok(())
     }
@@ -844,6 +1034,10 @@ mod tests {
         save(json!({"verdict":"NEUTRAL","coverageState":"URL is unknown to Google"}))?;
         let v = View::load(&store, &id, None, None, "", "")?.unwrap();
         assert_eq!(v.rows[0][9..11], ["Unavailable", "Unavailable"]);
+        assert_eq!(
+            saved_results(&store, &id)?["inspection"]["rows"][0][6],
+            "NEUTRAL"
+        );
         assert_eq!(v.imports.len(), 2);
         assert_eq!(store.report(&id)?, original);
         Ok(())

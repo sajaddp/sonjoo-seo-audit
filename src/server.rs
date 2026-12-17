@@ -469,6 +469,9 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/captures","purpose":"Inspect or export private crawl captures"},
      {"method":"DELETE","path":"/api/audits/:id/captures","purpose":"Delete private captures for this audit"},
      {"method":"GET","path":"/api/audits/:id/evidence","purpose":"Filter, compare or export local URL evidence for a saved crawl"},
+     {"method":"POST","path":"/api/search-console","purpose":"Manage the read-only Search Console connection"},
+     {"method":"GET","path":"/api/runs/:id/search-console","purpose":"Read Search Console results for the retained run"},
+     {"method":"GET","path":"/api/audits/:id/search-console","purpose":"Read Search Console results for the saved audit"},
      {"method":"POST","path":"/api/audits/:id/search-console","purpose":"Connect read-only Google Search Console and save optional URL evidence"},
      {"method":"POST","path":"/api/audits/:id/evidence","purpose":"Join local CSV or URL list evidence to a saved crawl"},
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
@@ -953,6 +956,7 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
 }
 
 struct DashboardRun {
+    search_console: Option<search_console::Snapshot>,
     options: AuditOptions,
     config: Value,
     site_profile: Option<Value>,
@@ -966,6 +970,7 @@ impl DashboardRun {
         Self {
             options,
             config,
+            search_console: None,
             site_profile: None,
             replayed_from: None,
             scheduled: None,
@@ -2933,6 +2938,7 @@ fn launch_run(
     lock: std::fs::File,
 ) -> Value {
     let DashboardRun {
+        search_console,
         options: opts,
         config,
         site_profile,
@@ -3023,6 +3029,9 @@ fn launch_run(
                 .filter(|_| !cancel.load(Ordering::Relaxed))
             {
                 prepared.finish(&mut report)?;
+            }
+            if let Some(snapshot) = search_console.filter(|_| !cancel.load(Ordering::Relaxed)) {
+                snapshot.attach(&mut report);
             }
             Ok(report)
         });
@@ -3176,6 +3185,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
             (include_bytes!("../ui/workbench/extraction-profile.js"), JS)
         }
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
+        "/workbench/search-console.js" => (include_bytes!("../ui/workbench/search-console.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/architecture.js" => (include_bytes!("../ui/workbench/architecture.js"), JS),
         "/workbench/architecture-graph.js" => {
@@ -3200,6 +3210,34 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/images/sonjoo-mark.png" => (include_bytes!("../ui/images/sonjoo-mark.png"), "image/png"),
         _ => return None,
     })
+}
+
+async fn search_console_request<T: Send + 'static>(
+    app: &App,
+    request: impl FnOnce(&mut search_console::Session) -> Result<T> + Send + 'static,
+) -> Result<T, Response> {
+    let Ok(mut session) = app.search_console.clone().try_lock_owned() else {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "busy",
+            "A Search Console request is in progress.",
+        ));
+    };
+    match tokio::task::spawn_blocking(move || request(&mut session)).await {
+        Ok(Ok(result)) => Ok(result),
+        Ok(Err(error)) => {
+            let status = error
+                .downcast_ref::<StatusCode>()
+                .copied()
+                .unwrap_or(StatusCode::BAD_REQUEST);
+            Err(fail(status, "search-console", error.to_string()))
+        }
+        Err(_) => Err(fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Search Console request interrupted.",
+        )),
+    }
 }
 
 async fn dispatch_inner(app: App, req: Request) -> Response {
@@ -3282,6 +3320,39 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 HeaderValue::from_str(&allowed.join(", ")).expect("static HTTP methods"),
             );
             return r;
+        }
+        if method == "POST"
+            && matches!(
+                seg.as_slice(),
+                ["api", "search-console"] | ["api", "audits", _, "search-console"]
+            )
+        {
+            let Ok(Json(action)) = Json::<search_console::Action>::from_request(req, &()).await
+            else {
+                return option_error("Invalid Search Console action or Desktop app credentials.");
+            };
+            let audit = seg.get(2).copied();
+            if audit.is_some_and(|id| !valid_id(id)) {
+                return fail(StatusCode::BAD_REQUEST, "invalid-id", "Invalid audit ID.");
+            }
+            if audit.is_none()
+                && matches!(
+                    action,
+                    search_console::Action::Analytics { .. }
+                        | search_console::Action::Inspect { .. }
+                )
+            {
+                return option_error("Select a saved audit for this action.");
+            }
+            let audit = audit.unwrap_or_default().to_owned();
+            let store = app.store.clone();
+            let port = app.port;
+            return search_console_request(&app, move |session| {
+                session.run(action, port, &store, &audit)
+            })
+            .await
+            .map(good)
+            .unwrap_or_else(|response| response);
         }
         if path == "/api/logs" {
             let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
@@ -3565,10 +3636,48 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if let Err(error) = check_memory_minimum(&value, &bytes) {
                 return *error;
             }
-            let job = match resolve_dashboard_run(&app.store, &value) {
+            let search_console = value
+                .as_object_mut()
+                .and_then(|o| o.remove("searchConsole"));
+            let mut job = match resolve_dashboard_run(&app.store, &value) {
                 Ok(v) => v,
                 Err(e) => return *e,
             };
+            if let Some(input) = search_console {
+                use search_console::{Input, Snapshot};
+                let Ok(input) = serde_json::from_value::<Input>(input) else {
+                    return option_error(
+                        "Choose a Pages.csv file or a Search Console property and dates.",
+                    );
+                };
+                job.search_console = Some(match input {
+                    Input::Csv { input } => match Snapshot::csv(&input) {
+                        Ok(snapshot) => snapshot,
+                        Err(error) => {
+                            return fail(
+                                StatusCode::BAD_REQUEST,
+                                "search-console",
+                                error.to_string(),
+                            );
+                        }
+                    },
+                    Input::Google {
+                        property,
+                        start,
+                        end,
+                    } => {
+                        let url = job.options.url.clone();
+                        match search_console_request(&app, move |session| {
+                            session.performance(&url, &property, &start, &end)
+                        })
+                        .await
+                        {
+                            Ok(snapshot) => snapshot,
+                            Err(response) => return response,
+                        }
+                    }
+                });
+            }
             return match start_manual_run(app, job) {
                 Ok(v) => accepted_run(v),
                 Err(r) => *r,
@@ -3666,6 +3775,22 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             let Some(report) = s.result.as_ref() else {
                 return missing_result();
             };
+            if seg.get(3) == Some(&"search-console") {
+                let report = report.clone();
+                drop(s);
+                return match &report {
+                    RetainedReport::Saved(id) => search_console::saved_results(&app.store, id)
+                        .map(good)
+                        .unwrap_or_else(option_error),
+                    RetainedReport::Spooled(report) => good(
+                        report
+                            .search_console
+                            .as_ref()
+                            .map_or_else(|| json!({}), |snapshot| snapshot.results()),
+                    ),
+                    _ => good(json!({})),
+                };
+            }
             if seg.get(3) == Some(&"crawl")
                 && method == "GET"
                 && field(&query, "view") == Some("detail")
@@ -3784,39 +3909,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     .unwrap_or_else(option_error);
             }
             if seg.len() == 4 && seg[3] == "search-console" {
-                let Ok(Json(action)) = Json::<search_console::Action>::from_request(req, &()).await
-                else {
-                    return option_error(
-                        "Invalid Search Console action or Desktop app credentials.",
-                    );
-                };
-                let Ok(mut session) = app.search_console.try_lock_owned() else {
-                    return fail(
-                        StatusCode::CONFLICT,
-                        "busy",
-                        "A Search Console request is in progress.",
-                    );
-                };
-                let audit = id.to_owned();
-                return match tokio::task::spawn_blocking(move || {
-                    session.run(action, app.port, &app.store, &audit)
-                })
-                .await
-                {
-                    Ok(Ok(result)) => good(result),
-                    Ok(Err(error)) => {
-                        let status = error
-                            .downcast_ref::<StatusCode>()
-                            .copied()
-                            .unwrap_or(StatusCode::BAD_REQUEST);
-                        fail(status, "search-console", error.to_string())
-                    }
-                    Err(_) => fail(
-                        StatusCode::INTERNAL_SERVER_ERROR,
-                        "internal",
-                        "Search Console request interrupted.",
-                    ),
-                };
+                return search_console::saved_results(&app.store, id)
+                    .map(good)
+                    .unwrap_or_else(option_error);
             }
             if seg.len() == 4 && seg[3] == "evidence" {
                 return evidence_request(app.store.clone(), id.into(), query, req).await;

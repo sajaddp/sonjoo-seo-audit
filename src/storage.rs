@@ -265,6 +265,9 @@ impl Store {
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
         insert_spooled_record(&transaction, &id, result, source, project, config)?;
+        if let Some(snapshot) = &result.search_console {
+            snapshot.insert(&transaction, &id)?;
+        }
         transaction.commit()?;
         result.published()?;
         Ok(id)

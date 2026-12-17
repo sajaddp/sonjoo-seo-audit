@@ -102,6 +102,25 @@ try {
   assert(await render.isChecked(), 'Rerun retains Chromium rendering');
   assert.equal(await limit.inputValue(), '1');
   await limit.fill('5000000');
+  const connection = base + '/api/search-console';
+  const googleRequests = [];
+  page.on('request', request => {
+    if (request.url() === connection || new URL(request.url()).hostname.endsWith('googleapis.com')) googleRequests.push(request.url());
+  });
+  assert(await main.getByRole('radio', { name: 'Without Search Console' }).isChecked());
+  await main.getByRole('radio', { name: 'Import CSV' }).check();
+  await main.getByRole('link', { name: 'CSV file', exact: true }).waitFor();
+  const pages = main.getByLabel('Pages.csv', { exact: true });
+  const submitPages = main.getByRole('button', { name: 'Run audit', exact: true });
+  await pages.setInputFiles({ name: 'Queries.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Top queries,Clicks,Impressions,CTR,Position\nquery,2,8,25%,4') });
+  await submitPages.click();
+  await main.getByText(/Choose Pages.csv from/).waitFor();
+  assert(await pages.evaluate(input => input === document.activeElement));
+  assert.equal(await pages.getAttribute('aria-invalid'), 'true');
+  await pages.setInputFiles({ name: 'Pages.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Top pages,Clicks,Impressions,CTR,Position\n' + jsUrl + ',2,8,25%,4') });
+  assert(await main.locator('#audit-input-error').isHidden());
   const full = await submit({ enabled: true, pageLimit: 5000000 });
   assert.deepEqual(full.result.coverage.pages.sort(), [target, staticUrl, sitemapUrl, jsUrl, sharedUrl].sort());
   assert.deepEqual(full.result.coverage.discovery.bySource.sitemap, counts(3, 3, 0));
@@ -123,45 +142,34 @@ try {
   // Reload the saved report through the normal dashboard route.
   await page.goto(base + full.path);
   await main.getByRole('heading', { name: 'Audit report', level: 1 }).waitFor();
+  assert.deepEqual(googleRequests, []);
+  const tab = main.getByRole('link', { name: 'Search Console', exact: true });
+  await tab.click();
+  const metrics = main.getByRole('region', { name: 'Search performance by page' });
+  await metrics.getByRole('cell', { name: '25%' }).waitFor();
+  assert.equal(await metrics.getByRole('row').filter({ hasText: jsUrl }).count(), 1);
+  assert.equal(await main.locator('#search-console input[type=file], #google-client, #google-pages').count(), 0);
+  assert(!JSON.stringify(full.result).includes('Top pages,Clicks'));
   const inventory = await openCrawl();
   await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 4 0', exact: true }).waitFor();
   const evidence = main.locator('#crawl-evidence');
   await evidence.locator(':scope > summary').click();
-  await evidence.getByText('No evidence imported yet.').waitFor();
-  const connection = base + '/api' + full.path + '/search-console';
-  const googleRequests = [];
-  page.on('request', request => {
-    if (request.url() === connection || new URL(request.url()).hostname.endsWith('googleapis.com')) googleRequests.push(request.url());
-  });
-  assert(await evidence.getByRole('radio', { name: 'Import Pages.csv' }).isChecked());
-  const pages = evidence.getByLabel('Pages.csv', { exact: true });
-  const submitPages = evidence.getByRole('button', { name: 'Import pages' });
-  await pages.setInputFiles({ name: 'Queries.csv', mimeType: 'text/csv',
-    buffer: Buffer.from('Top queries,Clicks,Impressions,CTR,Position\nquery,2,8,25%,4') });
-  await submitPages.click();
-  await evidence.getByText(/Choose Pages.csv from/).waitFor();
-  assert(await pages.evaluate(input => input === document.activeElement));
-  assert.equal(await pages.getAttribute('aria-invalid'), 'true');
-  await pages.setInputFiles({ name: 'Pages.csv', mimeType: 'text/csv',
-    buffer: Buffer.from('Top pages,Clicks,Impressions,CTR,Position\n' + jsUrl + ',2,8,25%,4') });
-  assert(await evidence.getByRole('alert').isHidden());
-  await page.route('**/evidence?batch=*', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
-  await submitPages.click();
-  await evidence.getByText(/was saved, but the results/).waitFor();
-  await evidence.getByRole('button', { name: 'Reload results' }).click();
   await evidence.getByRole('cell', { name: '0.25', exact: true }).waitFor();
   assert.equal(await evidence.locator('#evidence-batch option').count(), 1);
-  assert.match(await page.evaluate(() => document.activeElement.textContent), /^Import #\d+ saved/);
   assert.equal(await evidence.getByRole('row').filter({ hasText: jsUrl }).count(), 1);
-  assert.deepEqual(googleRequests, []);
-  await evidence.getByText('Import another CSV or URL list').click();
+  assert.equal(await evidence.locator('#google-pages, #google-client').count(), 0);
+  await evidence.getByText('Import a CSV or URL list').click();
   await evidence.getByLabel('Evidence source').fill('Analytics');
   await evidence.getByLabel('Observation date').fill('2026-01-02');
   await evidence.getByLabel('Load local file').setInputFiles({
     name: 'traffic.csv', mimeType: 'text/csv', buffer: Buffer.from('url,visits\n' + jsUrl + '?utm_source=test,421789\nbad,17'),
   });
   await evidence.getByText('Review the data before importing.').waitFor();
+  await page.route('**/evidence?batch=*', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await evidence.getByRole('button', { name: 'Import evidence' }).click();
+  await evidence.getByText(/was saved, but the results/).waitFor();
+  await evidence.getByRole('button', { name: 'Reload results' }).click();
+  await page.waitForFunction(() => /^Import #\d+ saved/.test(document.activeElement.textContent));
   await evidence.getByRole('cell', { name: '421789', exact: true }).waitFor();
   await evidence.getByRole('cell', { name: 'invalid', exact: true }).waitFor();
   await evidence.getByLabel('Evidence source').fill('Editorial list');
@@ -181,57 +189,6 @@ try {
   assert(joined.ok());
   assert.match(await joined.text(), /Editorial list,2026-01-03,.*Analytics,2026-01-02,.*matched,.*421789/);
 
-  // Start a real local PKCE flow, then simulate Google denying the grant.
-  await pages.setInputFiles({ name: 'bad.csv', mimeType: 'text/csv', buffer: Buffer.from('wrong') });
-  await submitPages.click();
-  await evidence.getByRole('alert').waitFor();
-  await evidence.getByRole('radio', { name: 'Connect to Google Search Console' }).check();
-  assert(await pages.isHidden());
-  assert(await evidence.getByRole('alert').isHidden());
-  await evidence.getByLabel('Desktop app JSON').setInputFiles({
-    name: 'client.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
-      installed: { client_id: 'test.apps.googleusercontent.com', client_secret: 'fixture-secret' },
-    })),
-  });
-  const authorize = evidence.getByRole('link', { name: 'Sign in with Google' });
-  await authorize.waitFor();
-  const login = new URL(await authorize.getAttribute('href'));
-  assert.equal(login.origin, 'https://accounts.google.com');
-  assert(!login.href.includes('fixture-secret'));
-  const callback = new URL(login.searchParams.get('redirect_uri'));
-  assert.equal(callback.origin, base);
-  callback.searchParams.set('state', login.searchParams.get('state'));
-  callback.searchParams.set('error', 'access_denied');
-  const denied = await page.request.get(callback.href, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
-  assert.equal(denied.status(), 400);
-  assert.match(await denied.text(), /not granted/);
-
-  // No Google account or external requests during tests.
-  const actions = [];
-  const site = new URL(target).origin + '/';
-  await page.route(connection, async route => {
-    const body = route.request().postDataJSON();
-    actions.push(body);
-    if (body.action === 'properties') return route.fulfill({json: { connected: true, properties: [site] }});
-    if (body.action === 'analytics') return route.fulfill({json: { batch: Number(baselineId) }});
-    return route.fulfill({status: 400, json: {error: {message:'Search Console quota reached.'}}});
-  });
-  await evidence.getByRole('button', { name: 'Load properties' }).click();
-  const property = evidence.getByLabel('Search Console property');
-  await property.selectOption(site);
-  await evidence.getByLabel('Start date').fill('2026-01-01');
-  await evidence.getByLabel('End date').fill('2026-01-31');
-  await evidence.getByRole('button', { name: 'Import Search Analytics' }).click();
-  await evidence.getByRole('cell', { name: 'invalid', exact: true }).waitFor();
-  await evidence.getByLabel('URL to send to Google').selectOption(jsUrl);
-  await evidence.getByRole('button', { name: 'Inspect selected URL' }).click();
-  await evidence.getByText('Search Console quota reached.').waitFor();
-  assert.deepEqual(actions, [
-    { action:'properties' },
-    { action:'analytics', property:site, start:'2026-01-01', end:'2026-01-31' },
-    { action:'inspect', property:site, url:jsUrl },
-  ]);
-  await page.unroute(connection);
   await evidence.locator(':scope > summary').click();
   await main.getByRole('button', { name: 'Filter URLs', exact: true }).click();
   await main.locator('#crawl-source').selectOption('javascript');
@@ -291,6 +248,88 @@ try {
   await limit.fill('1');
   const repeated = await submit({ standalone: true, pageLimit: 1 });
   assert.equal(repeated.result.coverage.discovery.bySource.sitemap.unmeasured, 2);
+  // A single page without a saved crawl must work too, including saving later.
+  await options();
+  await main.getByRole('radio', { name: 'Single page', exact: true }).check();
+  await render.uncheck();
+  await main.getByRole('checkbox', { name: 'Save report to history' }).uncheck();
+  await main.getByRole('radio', { name: 'Import CSV' }).check();
+  await pages.setInputFiles({ name: 'Pages.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('Top pages,Clicks,Impressions,CTR,Position\n' + target + ',1,4,25%,4') });
+  await submitPages.click();
+  await page.waitForURL('**/runs/*');
+  await tab.click();
+  await metrics.getByRole('cell', { name: 'matched', exact: true }).waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const retained = new URL(page.url()).pathname;
+  const saved = await page.request.post(base + '/api' + retained + '/save', {data: {}});
+  assert(saved.ok());
+  await page.goto(base + '/audits/' + (await saved.json()).auditId + '#search-console');
+  await metrics.getByRole('cell', { name: '25%' }).waitFor();
+  assert.deepEqual(googleRequests, []);
+
+  // Start a real local PKCE flow, then simulate Google denying the grant.
+  await page.goto(base + '/settings');
+  await main.getByText('Status: Not connected').waitFor();
+  await main.getByRole('button', { name: 'Connect to Google' }).click();
+  await main.getByLabel('Desktop app JSON').setInputFiles({
+    name: 'client.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      installed: { client_id: 'test.apps.googleusercontent.com', client_secret: 'fixture-secret' },
+    })),
+  });
+  const authorize = main.getByRole('link', { name: 'Sign in with Google' });
+  await authorize.waitFor();
+  const login = new URL(await authorize.getAttribute('href'));
+  assert.equal(login.origin, 'https://accounts.google.com');
+  assert(!login.href.includes('fixture-secret'));
+  const callback = new URL(login.searchParams.get('redirect_uri'));
+  assert.equal(callback.origin, base);
+  callback.searchParams.set('state', login.searchParams.get('state'));
+  callback.searchParams.set('error', 'access_denied');
+  const denied = await page.request.get(callback.href, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+  assert.equal(denied.status(), 400);
+  assert.match(await denied.text(), /not granted/);
+
+  const site = new URL(target).origin + '/';
+  await page.route(connection, route => {
+    const { action } = route.request().postDataJSON();
+    assert(['properties', 'status'].includes(action));
+    return route.fulfill({json: {connected: true, properties: action === 'properties' ? [site] : []}});
+  });
+  await page.reload();
+  await main.getByText('Status: Connected', { exact: true }).waitFor();
+  await main.getByText('Inspect a URL from a saved crawl').click();
+  await main.getByLabel('Saved crawl', { exact: true }).selectOption(full.path.split('/').pop());
+  await main.locator('#google-urls option[value="' + jsUrl + '"]').waitFor({ state: 'attached' });
+  await main.getByLabel('Exact crawl URL to send to Google').fill(jsUrl);
+  await page.route(base + '/api' + full.path + '/search-console', async route => {
+    assert.deepEqual(route.request().postDataJSON(), { action:'inspect', property:site, url:jsUrl });
+    await route.fulfill({status: 400, json: {error: {message:'Search Console quota reached.'}}});
+  });
+  await main.getByRole('button', { name: 'Inspect URL' }).click();
+  await main.getByText('Search Console quota reached.').waitFor();
+  await options();
+  await main.getByRole('radio', { name: 'Connect Google Search Console' }).check();
+  await main.getByLabel('Search Console property').waitFor();
+  assert.equal(await main.getByLabel('Search Console property').inputValue(), site);
+  await main.getByLabel('Start date').fill('2026-01-01');
+  await main.getByLabel('End date').fill('2026-01-31');
+  await page.route(base + '/api/runs', async route => {
+    assert.deepEqual(route.request().postDataJSON().searchConsole, {method:'google', property:site, start:'2026-01-01', end:'2026-01-31'});
+    await route.fulfill({status: 400, json: {error: {code:'search-console', message:'Search Console quota reached.'}}});
+  });
+  await submitPages.click();
+  await main.getByText('Search Console quota reached.').waitFor();
+  await main.getByRole('radio', { name: 'Without Search Console' }).check();
+  assert(await main.getByLabel('Start date').isHidden());
+  assert(await main.locator('#audit-input-error').isHidden());
+  await page.unroute(base + '/api/runs');
+  await page.route(base + '/api/runs', async route => {
+    assert(!('searchConsole' in route.request().postDataJSON()));
+    await route.fulfill({status: 400, json: {error: {message:'Default request checked.'}}});
+  });
+  await submitPages.click();
+  await main.getByText('Default request checked.').waitFor();
   assert.deepEqual(errors, [], 'No dashboard JavaScript errors');
   await context.close();
 } finally {

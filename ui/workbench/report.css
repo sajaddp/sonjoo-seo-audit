@@ -1104,3 +1104,9 @@
     font-size: .87rem;
   }
 }
+
+.google-results { padding: 20px; margin-top: 16px; overflow-wrap: anywhere; }
+.google-results, .google-results .stack { grid-template-columns: minmax(0, 1fr); }
+.google-results td:first-child { min-width: 12rem; }
+.google-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 12px; margin: 0; }
+.google-metrics dd { margin: 4px 0 0; font-size: 1.4rem; font-weight: 700; }

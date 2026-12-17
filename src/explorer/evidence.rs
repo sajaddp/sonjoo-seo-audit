@@ -101,6 +101,10 @@ impl Import {
         }
         let source = self.source.trim();
         ensure!(
+            !source.starts_with("Search Console · ") && !source.starts_with("URL Inspection · "),
+            "Choose a different source name. This name is reserved for Google data."
+        );
+        ensure!(
             !source.is_empty() && source.len() <= 120 && !source.contains(char::is_control),
             "Enter a source of up to 120 bytes."
         );
@@ -176,7 +180,7 @@ impl Import {
             return batch.save(
                 store,
                 id,
-                "Search Console · Pages.csv · Imported",
+                search_console::CSV_SOURCE,
                 &crate::engine::now()[..10],
                 Scope::PagesCsv,
             );
@@ -199,11 +203,11 @@ impl Batch {
         };
         self.join(&inventory, scope)?;
         drop(inventory);
-        self.insert(store, id, source, date).map(Some)
+        self.insert(&store.connection()?, id, source, date)
+            .map(Some)
     }
 
-    fn insert(&self, store: &Store, id: &str, source: &str, date: &str) -> Result<i64> {
-        let db = store.connection()?;
+    fn insert(&self, db: &rusqlite::Connection, id: &str, source: &str, date: &str) -> Result<i64> {
         db.execute(
             "INSERT INTO url_evidence_imports(audit_id,source,observed,imported,data) VALUES(?,?,?,?,?)",
             params![
@@ -331,7 +335,7 @@ impl Batch {
         if !matches!(scope, Scope::Local) {
             ensure!(
                 eligible > 0 || matches!(scope, Scope::PagesCsv),
-                "The selected property covers no URLs in this saved crawl."
+                "The selected property covers no URLs in this audit."
             );
             let matched: HashSet<_> = self
                 .rows
@@ -344,16 +348,27 @@ impl Batch {
             let missing = eligible - matched.len();
             sample.retain(|p| !matched.contains(p.url.as_str()));
             sample.truncate(search_console::LIMIT);
-            let origin = if matches!(scope, Scope::PagesCsv) {
-                "Pages.csv has no reporting dates or property. Matching covers this entire crawl."
+            let mut note = String::from(if matches!(scope, Scope::PagesCsv) {
+                "Pages.csv does not include the reporting period or property."
             } else {
                 "Coverage may be incomplete. Google returns up to 1,000 top pages."
-            };
-            self.note = Some(format!(
-                "{origin} {} inventory URLs have no confirmed match, showing {} as missing. Missing does not mean zero. Unmatched Google URLs are discovery leads only.",
-                missing,
-                sample.len()
-            ));
+            });
+            if missing > 0 {
+                note.push_str(&format!(
+                    " Missing pages: {missing} ({} shown). A missing page has no confirmed match, so its metrics are unknown.",
+                    sample.len()
+                ));
+            }
+            if self
+                .rows
+                .iter()
+                .any(|row| matches!(row.outcome, Outcome::Unmatched))
+            {
+                note.push_str(
+                    " Unmatched Google URLs are outside this audit and excluded from totals.",
+                );
+            }
+            self.note = Some(note);
             self.rows.extend(sample.into_iter().map(|page| Observation {
                 row: 0,
                 input: String::new(),

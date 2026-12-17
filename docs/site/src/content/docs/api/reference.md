@@ -34,7 +34,10 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/audits/:id/export` | Download a branded PDF for a saved report. |
 | `GET` | `/api/audits/:id/captures` | List private artifacts for an exact `url`, read an `item`, download it with `download=1` or stream the archive with `export=warc`. |
 | `DELETE` | `/api/audits/:id/captures` | Delete all private captures for this audit. |
-| `POST` | `/api/audits/:id/search-console` | [Connect Google Search Console and save URL evidence](#google-search-console). |
+| `POST` | `/api/search-console` | [Manage the Google Search Console session](#google-search-console). |
+| `GET` | `/api/runs/:runId/search-console` | Read Search Console results for a retained run. |
+| `GET` | `/api/audits/:id/search-console` | Read Search Console results for a saved audit. |
+| `POST` | `/api/audits/:id/search-console` | [Save Search Analytics or URL Inspection evidence](#google-search-console). |
 | `POST` | `/api/audits/:id/evidence` | Attach a local CSV or URL list to a saved inventory. |
 | `GET` | `/api/audits/:id/evidence` | [Filter, compare and export URL observations](#local-url-evidence). |
 | `GET` | `/api/audits/:id/crawl` | Browse or export a saved crawl's URLs, or compare saved crawls. |
@@ -101,15 +104,29 @@ Send JSON to `POST /api/audits/:id/evidence` using `format` set to `csv` or `lis
 
 ## Google Search Console
 
+To include search performance in a single page or crawl, add a top-level `searchConsole` object to `POST /api/runs`. Omit it to skip Search Console. It is excluded from replay options, profiles and exported reports.
+
+```json
+{"url":"https://example.com/","searchConsole":{"method":"csv","input":"Top pages,Clicks,Impressions,CTR,Position\nhttps://example.com/,5,100,5%,2.4"}}
+```
+
+For a connected account, load verified properties first. Use one covering the target URL.
+
+```json
+{"url":"https://example.com/","searchConsole":{"method":"google","property":"sc-domain:example.com","start":"2026-03-01","end":"2026-03-31"}}
+```
+
+The server validates the file or requests the selected period before starting the audit. Read the latest available `performance` and `inspection` from `GET /api/audits/:id/search-console` or `GET /api/runs/:runId/search-console`. Each includes the source, coverage note, field names and URL evidence rows. Missing results are omitted.
+
 To import a local [Pages.csv export](../../features/dashboard-reports/#google-search-console), send its UTF-8 text to `POST /api/audits/:id/evidence`. No Google credentials are needed. Sonjoo records the import date in UTC.
 
 ```json
 {"format":"search-console","input":"Top pages,Clicks,Impressions,CTR,Position\nhttps://example.com/,5,100,5%,2.4"}
 ```
 
-Use the [dashboard connection](../../features/dashboard-reports/#google-search-console) or send JSON to `POST /api/audits/:id/search-console`. For `action` set to `connect`, include the Desktop app JSON's `installed` object. Open the returned `authorizationUrl` in the local browser within five minutes. Never log the request or the authorization URL. The read-only session is shared across this dashboard's saved reports.
+Use the [dashboard connection](../../features/dashboard-reports/#google-search-console) or send JSON to `POST /api/search-console`. For `action` set to `connect`, include the Desktop app JSON's `installed` object. Open the returned `authorizationUrl` in the local browser within five minutes. Never log the request or the authorization URL. The read-only session is shared across this dashboard's saved reports.
 
-Use `status` to check the local session, `properties` to load verified properties from Google and `disconnect` to clear access and request revocation. Use a returned property exactly as listed. A successful import returns a `batch` ID for the [evidence endpoint](#local-url-evidence).
+Use `status` to check the local session, `properties` to load verified properties from Google and `disconnect` to clear access and request revocation. Use a returned property exactly as listed. To add data to an existing saved crawl, send the following actions to `POST /api/audits/:id/search-console`. A successful import returns a `batch` ID for the [evidence endpoint](#local-url-evidence).
 
 ```json
 {"action":"analytics","property":"sc-domain:example.com","start":"2026-03-01","end":"2026-03-31"}

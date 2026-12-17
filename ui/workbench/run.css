@@ -244,3 +244,11 @@ details.run-options > summary { grid-template-columns: minmax(0, 1fr) 9px; min-h
   .run-review .run-toggle { margin-block-start: 9px; }
   .run-submit { margin-block-start: 8px; }
 }
+
+.run-google { margin: 22px 0 0; padding: 0; border: 0; font-size: .91rem; gap: 10px; }
+.run-google legend { padding: 0; font-weight: 700; }
+.google-methods { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.google-methods label { display: flex; align-items: center; gap: 7px; min-height: 42px; cursor: pointer; }
+.google-methods input { margin: 0; width: 16px; height: 16px; flex-shrink: 0; }
+.google-methods label:has(:checked) { color: var(--accent); font-weight: 680; }
+.run-google .stack { grid-template-columns: minmax(0, 1fr); }
