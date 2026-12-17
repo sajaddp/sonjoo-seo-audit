@@ -69,11 +69,8 @@ try {
     }
 
     if ($PreviousInstaller) {
-        $apps = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' |
-            Where-Object DisplayName -eq 'Sonjoo'
-        if (@($apps).Count -ne 1 -or $apps.DisplayVersion -ne $Version) {
-            throw 'Expected only the upgraded Sonjoo version to be registered.'
-        }
+        python "$PSScriptRoot/../../package_windows.py" verify-upgrade --target aarch64-pc-windows-msvc --previous 0.0.1 --version $Version
+        if ($LASTEXITCODE -ne 0) { throw 'MSI upgrade verification failed.' }
     }
     python "$PSScriptRoot/../../smoke_release.py" --installed-binary $cli --version $Version
     if ($LASTEXITCODE -ne 0) { throw 'Installed CLI verification failed.' }

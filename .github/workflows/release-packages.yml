@@ -426,7 +426,8 @@ jobs:
           $options = @{}
           if ('${{ matrix.runner }}' -eq 'windows-11-arm') {
             $options.PreviousInstaller = 'upgrade/sonjoo-v0.0.1-aarch64-pc-windows-msvc.msi'
-            $env:SONJOO_CHROMIUM = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+            $env:SONJOO_CHROMIUM = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe').'(default)'
+            if (-not (Test-Path -LiteralPath $env:SONJOO_CHROMIUM -PathType Leaf)) { throw 'Chrome executable missing' }
           }
           & ./scripts/packaging/windows/smoke.ps1 -Installer "$env:INSTALLER" -Version "$env:VERSION" @options
       - name: Run the portable package and install the app in a stock Linux container
@@ -461,8 +462,10 @@ jobs:
               apt-get install -y -qq --no-install-recommends python3 desktop-file-utils >/dev/null
               python3 /smoke_release.py --archive "$ARCHIVE" --checksum-file release/SHA256SUMS
               python3 /smoke_release.py --archive "$INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
+              # Stock container images may exclude /usr/share/doc at install time.
+              dpkg-deb -R "/$INSTALLER" /tmp/previous
+              test -s /tmp/previous/usr/share/doc/sonjoo/RUST-DEPENDENCIES.txt
               if [ "$ARCH" = arm64 ]; then
-                dpkg-deb -R "/$INSTALLER" /tmp/previous
                 sed -i "s/^Version:.*/Version: 0.0.1/" /tmp/previous/DEBIAN/control
                 dpkg-deb -Zgzip --build /tmp/previous /tmp/previous.deb
                 apt-get install -y -qq --no-install-recommends /tmp/previous.deb >/dev/null
@@ -470,7 +473,6 @@ jobs:
               fi
               apt-get install -y -qq --no-install-recommends "/$INSTALLER" >/dev/null
               test "$(dpkg-query -W -f="\${Version}" sonjoo)" = "$VERSION"
-              test -s /usr/share/doc/sonjoo/RUST-DEPENDENCIES.txt
               if [ "$ARCH" = arm64 ] && grep -q "^ID=debian$" /etc/os-release; then
                 apt-get install -y -qq --no-install-recommends chromium-headless-shell >/dev/null
                 export SONJOO_CHROMIUM=/usr/bin/chromium-headless-shell SONJOO_CHROMIUM_NO_SANDBOX=1
