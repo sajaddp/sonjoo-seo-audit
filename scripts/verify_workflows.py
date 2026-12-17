@@ -218,6 +218,13 @@ def main():
                 try:r=urllib.request.urlopen(req,timeout=120);data=r.read();actual=r.status;rh=r.headers
                 except urllib.error.HTTPError as e:data=e.read();actual=e.code;rh=e.headers
                 assert actual==status,(path,actual,status,data[:500]);return (json.loads(data) if 'application/json' in rh.get('Content-Type','') else data),rh
+            inbox = pathlib.Path(tmp) / 'log-input'
+            inbox.mkdir()
+            (inbox / 'access.log').write_text('192.0.2.1 - - [10/Oct/2000:13:55:36 -0700] "GET / HTTP/1.1" 200 12\n')
+            request('/api/logs', 'POST', {'project':'fixture','action':'status'}, status=401, auth=False)
+            request('/api/logs', 'POST', {'project':'fixture','action':'import','files':['../serve.json']}, status=400)
+            request('/api/logs', 'POST', {'project':'fixture','action':'delete'}, status=400)
+            checks.append('Log imports require authentication, inbox filenames and explicit deletion confirmation')
             request('/api/info',status=401,auth=False);checks.append('API rejects missing token')
             request('/api/info',headers={'X-Sonjoo-Token':'wrong'},status=401);checks.append('API rejects wrong token')
             request('/api/info',headers={'Origin':'https://attacker.example'},status=403);request('/api/info',headers={'Host':'attacker.example'},status=403);request('/',headers={'Sec-Fetch-Dest':'iframe'},status=403);checks.append('Origin, Host and frame guards reject cross-origin requests')

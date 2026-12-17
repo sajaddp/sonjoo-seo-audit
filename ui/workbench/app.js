@@ -137,6 +137,8 @@ async function initializeRoute() {
     render = async () => (await import('./library.js')).renderLibrary(main, context);
   } else if (path === '/schedules') {
     render = async () => (await import('./library.js')).renderSchedules(main, context);
+  } else if (path === '/logs') {
+    render = async () => (await import('./logs.js')).renderLogs(main);
   } else if (path === '/settings') {
     render = async () => (await import('./settings.js')).renderSettings(main);
   } else if (path === '/donate') {

@@ -1,0 +1,161 @@
+use super::*;
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
+
+#[derive(clap::Subcommand)]
+pub enum Command {
+    /// Import or resume a series of local access logs.
+    Import {
+        project: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[command(flatten)]
+        options: Options,
+    },
+    /// Print aggregate project statistics as redacted JSON.
+    Status { project: String },
+    /// Permanently remove a local log project.
+    Delete {
+        project: String,
+        #[arg(long, required = true)]
+        confirm: bool,
+    },
+}
+
+fn root() -> PathBuf {
+    crate::storage::home().join("logs")
+}
+
+pub fn command(action: Command, cancel: &AtomicBool) -> Result<u8> {
+    let result = match action {
+        Command::Import {
+            project,
+            files,
+            options,
+        } => {
+            Project::acquire(&root(), &project)?.import(&files, &options, cancel, &|progress| {
+                eprintln!(
+                    "File {}/{} · {} decoded bytes · {} events · {} malformed",
+                    progress.file,
+                    progress.files,
+                    progress.decoded_bytes,
+                    progress.events,
+                    progress.malformed
+                )
+            })?
+        }
+        Command::Status { project } => Project::acquire(&root(), &project)?.status()?,
+        Command::Delete { project, confirm } => {
+            ensure!(confirm, "Deletion requires --confirm");
+            Project::acquire(&root(), &project)?.delete()?
+        }
+    };
+    println!("{}", serde_json::to_string_pretty(&result)?);
+    Ok(match result["state"].as_str() {
+        Some("complete" | "deleted") => 0,
+        Some("cancelled") => 130,
+        _ => 1,
+    })
+}
+
+struct Job {
+    project: String,
+    progress: Arc<Mutex<Progress>>,
+    cancel: Arc<AtomicBool>,
+    worker: JoinHandle<Result<Value>>,
+}
+static JOB: Mutex<Option<Job>> = Mutex::new(None);
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    action: String,
+    project: String,
+    #[serde(default)]
+    files: Vec<String>,
+    #[serde(default)]
+    options: Options,
+    #[serde(default)]
+    confirm: bool,
+}
+
+// A browser or agent may only select names from a dedicated operator-populated inbox.
+fn input(name: &str) -> Result<PathBuf> {
+    ensure!(
+        !name.is_empty()
+            && !name.starts_with('.')
+            && !name.contains(['/', ':', '\\'])
+            && name.len() <= 255,
+        "Expected an inbox filename"
+    );
+    let inbox = crate::storage::home().join("log-input");
+    ensure!(
+        inbox.symlink_metadata().is_ok_and(|m| m.is_dir()),
+        "Create the log-input directory and add access logs first"
+    );
+    Ok(inbox.join(name))
+}
+
+pub(crate) fn request(value: Value) -> Result<Value> {
+    let Request {
+        action,
+        project,
+        files,
+        options,
+        confirm,
+    } = serde_json::from_value(value).context("Invalid log request")?;
+    let mut slot = JOB
+        .try_lock()
+        .map_err(|_| anyhow::anyhow!("Log operation busy"))?;
+    if let Some(job) = slot.as_ref() {
+        if !job.worker.is_finished() {
+            ensure!(
+                job.project == project && matches!(action.as_str(), "status" | "cancel"),
+                "Log import busy"
+            );
+            if action == "cancel" {
+                job.cancel.store(true, Ordering::Relaxed);
+            }
+            return Ok(json!({"state":"running","progress":job.progress.lock().unwrap().clone()}));
+        }
+        let job = slot.take().unwrap();
+        let result = job
+            .worker
+            .join()
+            .map_err(|_| anyhow::anyhow!("Log worker interrupted"))?;
+        if job.project == project && matches!(action.as_str(), "status" | "cancel") {
+            return result;
+        }
+    }
+    let store = Project::acquire(&root(), &project)?;
+    match action.as_str() {
+        "import" => {
+            options.validate()?;
+            ensure!((1..=MAX_FILES).contains(&files.len()), "Select 1–256 files");
+            let paths = files
+                .iter()
+                .map(|name| input(name))
+                .collect::<Result<Vec<_>>>()?;
+            let progress = Arc::new(Mutex::new(Progress::default()));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let (current, stop) = (progress.clone(), cancel.clone());
+            let worker = std::thread::Builder::new()
+                .name("log-import".into())
+                .spawn(move || {
+                    store.import(&paths, &options, &stop, &|p| {
+                        *current.lock().unwrap() = p.clone()
+                    })
+                })?;
+            *slot = Some(Job {
+                project,
+                progress,
+                cancel,
+                worker,
+            });
+            Ok(json!({"state":"running"}))
+        }
+        "status" | "cancel" => store.status(),
+        "delete" if confirm => store.delete(),
+        _ => bail!("Expected import, status, active cancel or confirmed delete"),
+    }
+}

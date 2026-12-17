@@ -259,3 +259,7 @@
   .lib-schedule-form-fields { grid-template-columns: minmax(0, 1fr); }
   .lib-chart-times { padding-inline: 0; }
 }
+
+.log-panel { padding: clamp(14px, 3vw, 26px); overflow-wrap: anywhere; }
+.log-panel summary { cursor: pointer; font-weight: 650; }
+.log-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 14px; margin-block-start: 14px; }

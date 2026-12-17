@@ -23,7 +23,7 @@ try {
   const report = `/audits/${saved[0].auditId}`;
   const routes = [
     ['/', 'Overview'], ['/run', 'New audit'], ['/sites', 'Sites'], ['/history', 'Reports'],
-    ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/settings', 'Settings'], [report, 'Audit report'],
+    ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/logs', 'Log File Analyser'], ['/settings', 'Settings'], [report, 'Audit report'],
     ['/runs/2026-01-01-404404', 'Report unavailable'], ['/donate', 'Support Sonjoo'], ['/license', 'MIT License'],
   ];
 
@@ -40,9 +40,21 @@ try {
     }
   }
 
+  await page.goto(base + '/logs');
+  await page.getByLabel('Project', { exact: true }).fill('fixture');
+  await page.getByLabel('Access log filenames').fill('access.log');
+  await page.getByRole('button', { name: 'Import logs' }).click();
+  await page.getByText('fixture · complete').waitFor();
+  await page.getByText(/1 saved events/).waitFor();
+  await page.getByRole('button', { name: 'Import logs' }).click();
+  await page.getByText(/1 duplicates skipped/).waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Delete project' }).click();
+  await page.getByText('fixture · deleted').waitFor();
+
   await page.goto(base);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Overview', 'Sites', 'Reports', 'Schedules', 'Activity', 'Settings']);
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Overview', 'Sites', 'Reports', 'Schedules', 'Activity', 'Log File Analyser', 'Settings']);
   assert.equal(await nav.getByRole('link', { name: 'Overview' }).getAttribute('aria-current'), 'page');
   assert.equal(await page.getByRole('link', { name: 'Documentation' }).getAttribute('href'), 'https://sajaddehshiri.ir/sonjoo-seo-audit/');
   assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');

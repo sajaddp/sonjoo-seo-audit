@@ -920,5 +920,45 @@
       "type": "object",
       "additionalProperties": false
     }
+  },
+  {
+    "name": "log_import",
+    "title": "Import local access logs",
+    "description": "Import operator-provided files from the log-input directory into the authorized SONJOO_LOG_PROJECT, poll aggregate status or cancel. Repeat an interrupted request to resume at file boundaries.",
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": ["action", "project"],
+      "additionalProperties": false,
+      "properties": {
+        "action": { "type": "string", "enum": ["import", "status", "cancel"] },
+        "project": { "type": "string" },
+        "files": { "type": "array", "maxItems": 256, "items": { "type": "string" } },
+        "options": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host": { "type": "string" },
+            "fields": { "type": "string" },
+            "stream": { "type": "string" },
+            "maxEvents": { "type": "integer" },
+            "storageMib": { "type": "integer" },
+            "cacheMib": { "type": "integer" },
+            "inputMib": { "type": "integer" },
+            "seconds": { "type": "integer" }
+          }
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": { "state": { "type": "string" } },
+      "required": ["state"]
+    }
   }
 ]

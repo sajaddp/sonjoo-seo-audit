@@ -471,6 +471,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
+     {"method":"POST","path":"/api/logs","purpose":"Import access logs, monitor or cancel an import, or delete a log project"},
      {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
      {"method":"POST","path":"/api/extraction/preview","purpose":"Test an extraction rule on sample HTML or a same-origin URL"},
      {"method":"GET","path":"/api/profiles","purpose":"List saved crawl profiles, optionally for an exact site URL"},
@@ -3128,6 +3129,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/appearance.js" => (include_bytes!("../ui/workbench/appearance.js"), JS),
         "/workbench/app.js" => (include_bytes!("../ui/workbench/app.js"), JS),
         "/workbench/core.js" => (include_bytes!("../ui/workbench/core.js"), JS),
+        "/workbench/logs.js" => (include_bytes!("../ui/workbench/logs.js"), JS),
         "/workbench/home.js" => (include_bytes!("../ui/workbench/home.js"), JS),
         "/workbench/live.js" => (include_bytes!("../ui/workbench/live.js"), JS),
         "/workbench/run.js" => (include_bytes!("../ui/workbench/run.js"), JS),
@@ -3223,6 +3225,20 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 HeaderValue::from_str(&allowed.join(", ")).expect("static HTTP methods"),
             );
             return r;
+        }
+        if path == "/api/logs" {
+            let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+                return option_error("Expected a log project request.");
+            };
+            return match tokio::task::spawn_blocking(move || crate::logs::request(input)).await {
+                Ok(Ok(value)) => good(value),
+                Ok(Err(error)) => option_error(error),
+                Err(_) => fail(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "internal",
+                    "Log operation interrupted",
+                ),
+            };
         }
         if path == "/api/robots/compare" {
             let Ok(slot) = app.extraction_preview_slots.clone().try_acquire_owned() else {
@@ -3981,6 +3997,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         "/history" => Some("Reports"),
         "/schedules" => Some("Schedules"),
         "/activity" => Some("Activity"),
+        "/logs" => Some("Log File Analyser"),
         "/settings" => Some("Settings"),
         "/donate" => Some("Support Sonjoo"),
         "/license" if read_document => Some("MIT License"),

@@ -15,6 +15,7 @@ The local server supports the `2026-07-28` protocol and legacy handshakes for `2
 
 | Tool | What it does | Inputs and scope |
 | --- | --- | --- |
+| `log_import` | [Import local access logs](../log-import/), poll status or cancel. | Requires an operator-selected `SONJOO_LOG_PROJECT` and inbox files. |
 | `audit_config` | Validates and previews the effective run offline. | Same arguments as `audit_url`. |
 | `manage_profile` | Creates, updates or deletes a site profile. | Requires an operator grant for the action and origin plus confirmation. |
 | `manage_schedule` | Creates or updates a local schedule. | Requires a schedule grant for the origin plus confirmation. |

@@ -36,6 +36,7 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
         cwd=workspace,
         env={
             "SONJOO_HOME": str(home),
+            "SONJOO_LOG_PROJECT": "fixture",
             "NO_PROXY": "127.0.0.1",
             "no_proxy": "127.0.0.1",
         },
@@ -64,6 +65,21 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
             text = json.loads(next(block.text for block in result.content if block.type == "text"))
             assert payload == ({"items": text} if isinstance(text, list) else text)
             return payload
+
+        inbox = home / "log-input"
+        inbox.mkdir()
+        (inbox / "access.log").write_text(
+            '192.0.2.1 - - [10/Oct/2000:13:55:36 -0700] "GET /?token=SECRET HTTP/1.1" 200 42\n',
+            encoding="utf-8",
+        )
+        denied = await client.call_tool("log_import", {"project": "other", "action": "status"})
+        assert denied.is_error
+        progress = await call("log_import", {"project": "fixture", "action": "import", "files": ["access.log"]})
+        while progress["state"] == "running":
+            await asyncio.sleep(.05)
+            progress = await call("log_import", {"project": "fixture", "action": "status"})
+        assert progress["events"] == 1 and progress["state"] == "complete", progress
+        assert "SECRET" not in str(progress) and "192.0.2.1" not in str(progress)
 
         url = f"{origin}/healthy?remove-title=1"
         run = await call("audit_url", {"url": url, "categories": ["core"], "save": True})

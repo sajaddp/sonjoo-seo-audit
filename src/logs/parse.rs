@@ -1,0 +1,199 @@
+use anyhow::{Result, ensure};
+use jiff::Timestamp;
+use std::net::IpAddr;
+
+#[derive(Default, Debug)]
+pub(super) struct Event<'a> {
+    pub time: i64,
+    pub zone: &'a str,
+    pub host: Option<&'a str>,
+    pub target: &'a str,
+    pub status: Option<u16>,
+    pub ip: Option<IpAddr>,
+    pub agent: Option<&'a str>,
+    pub bytes: Option<i64>,
+    pub micros: Option<i64>,
+}
+
+pub(super) struct Format<'a> {
+    columns: Vec<&'a str>,
+    host: Option<&'a str>,
+}
+
+const COMBINED: &[&str] = &[
+    "ip", "-", "-", "time", "request", "status", "bytes", "-", "agent",
+];
+
+impl<'a> Format<'a> {
+    pub fn new(fields: &'a str, host: Option<&'a str>) -> Result<Self> {
+        let columns: Vec<_> = fields.split(',').map(str::trim).collect();
+        if fields != "auto" {
+            ensure!(
+                columns.len() <= 64
+                    && columns.contains(&"time")
+                    && columns.contains(&"request") != columns.contains(&"target"),
+                "Mapping needs time and exactly one of request or target (up to 64 fields)"
+            );
+            for (i, key) in columns.iter().enumerate() {
+                ensure!(
+                    matches!(
+                        *key,
+                        "ip" | "host"
+                            | "time"
+                            | "request"
+                            | "target"
+                            | "status"
+                            | "bytes"
+                            | "agent"
+                            | "seconds"
+                            | "micros"
+                            | "-"
+                    ) && (*key == "-" || !columns[..i].contains(key)),
+                    "Unknown or duplicate log column"
+                );
+            }
+            ensure!(
+                !(columns.contains(&"seconds") && columns.contains(&"micros")),
+                "Choose one duration unit"
+            );
+        }
+        ensure!(host.is_none_or(valid_host), "Invalid fallback host");
+        Ok(Self { columns, host })
+    }
+
+    pub fn parse<'b>(&'b self, mut line: &'b str) -> Option<Event<'b>> {
+        let mut row = Event {
+            host: self.host,
+            ..Event::default()
+        };
+        let mut tokens = [""; 64];
+        let mut n = 0;
+        while !line.trim_start().is_empty() {
+            let (field, rest) = token(line.trim_start())?;
+            *tokens.get_mut(n)? = field;
+            n += 1;
+            line = rest;
+        }
+        let mut values = &tokens[..n];
+        let columns = if self.columns == ["auto"] {
+            if matches!(n, 8 | 10) && values[4].contains('/') {
+                row.host = Some(values[0]).filter(|s| valid_host(s));
+                values = &values[1..];
+            }
+            if !matches!(values.len(), 7 | 9) {
+                return None;
+            }
+            &COMBINED[..values.len()]
+        } else {
+            if values.len() != self.columns.len() {
+                return None;
+            }
+            &self.columns
+        };
+        for (&key, &value) in columns.iter().zip(values) {
+            if key == "-" {
+                continue;
+            }
+            if value == "-" || value.is_empty() {
+                if matches!(key, "time" | "request" | "target") {
+                    return None;
+                }
+                continue;
+            }
+            match key {
+                "time" => {
+                    let (stamp, zone) = if value.contains('/') {
+                        (
+                            Timestamp::strptime("%d/%b/%Y:%T %z", value).ok()?,
+                            value.rsplit_once(' ')?.1,
+                        )
+                    } else {
+                        let i = value.rfind(['+', '-', 'Z'])?;
+                        if i < 10 {
+                            return None;
+                        }
+                        (value.parse::<Timestamp>().ok()?, &value[i..])
+                    };
+                    row.time = stamp.as_microsecond();
+                    row.zone = zone;
+                }
+                "ip" => row.ip = Some(value.parse().ok()?),
+                "host" => row.host = Some(value).filter(|v| valid_host(v)),
+                "request" | "target" => {
+                    let target = if key == "request" {
+                        value.split_ascii_whitespace().nth(1)?
+                    } else {
+                        value
+                    };
+                    let mut path = target.split(['?', '#']).next()?;
+                    if let Some((scheme, authority)) = path.split_once("://")
+                        && matches!(scheme, "http" | "https")
+                    {
+                        let at = authority.find('/').unwrap_or(authority.len());
+                        row.host = Some(&authority[..at]).filter(|v| valid_host(v));
+                        path = authority.get(at..).filter(|s| !s.is_empty()).unwrap_or("/");
+                    }
+                    if !(path.starts_with('/') || path == "*") || path.len() > 8192 {
+                        return None;
+                    }
+                    row.target = path;
+                }
+                "status" if value == "000" => {}
+                "status" => {
+                    let code = value.parse().ok()?;
+                    if value.len() != 3 || !(100..=599).contains(&code) {
+                        return None;
+                    }
+                    row.status = Some(code);
+                }
+                "agent" => row.agent = Some(value),
+                "bytes" | "micros" => {
+                    let v = value.parse::<i64>().ok()?;
+                    if v < 0 {
+                        return None;
+                    }
+                    if key == "bytes" {
+                        row.bytes = Some(v)
+                    } else {
+                        row.micros = Some(v)
+                    }
+                }
+                "seconds" => {
+                    let v = value.parse::<f64>().ok()? * 1_000_000.;
+                    if !(0.0..i64::MAX as f64).contains(&v) {
+                        return None;
+                    }
+                    row.micros = Some(v.round() as i64);
+                }
+                _ => return None,
+            }
+        }
+        Some(row)
+    }
+}
+
+fn valid_host(host: &str) -> bool {
+    (1..=255).contains(&host.len())
+        && host
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".-_:[]".contains(&c))
+}
+
+// Retain escaped bytes literally. Quotes and brackets each group a single field.
+fn token(s: &str) -> Option<(&str, &str)> {
+    let end = match s.as_bytes()[0] {
+        b'"' => b'"',
+        b'[' => b']',
+        _ => return Some(s.split_at(s.find(char::is_whitespace).unwrap_or(s.len()))),
+    };
+    let mut escaped = false;
+    for (i, b) in s.bytes().enumerate().skip(1) {
+        if !escaped && b == end {
+            let rest = &s[i + 1..];
+            return (rest.is_empty() || rest.starts_with(char::is_whitespace))
+                .then_some((&s[1..i], rest));
+        }
+        escaped = !escaped && b == b'\\';
+    }
+    None
+}

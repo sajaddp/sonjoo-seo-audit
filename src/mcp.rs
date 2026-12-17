@@ -722,6 +722,21 @@ impl Service {
     }
     fn call(&self, name: &str, args: &Value) -> Result<Value> {
         match name {
+            "log_import" => {
+                if std::env::var("SONJOO_LOG_PROJECT").ok().as_deref()
+                    != Some(string(args, "project"))
+                {
+                    return Ok(fail(
+                        "permission",
+                        "Set SONJOO_LOG_PROJECT to authorize this log project.",
+                        None,
+                    ));
+                }
+                Ok(match crate::logs::request(args.clone()) {
+                    Ok(v) => ok(v),
+                    Err(error) => fail("invalid-option", error.to_string(), None),
+                })
+            }
             "manage_profile" | "manage_schedule" => {
                 Ok(self.manage(name, args).unwrap_or_else(configuration::error))
             }
@@ -1260,7 +1275,7 @@ mod tests {
 
     #[test]
     fn descriptors_and_validation() {
-        assert_eq!(tools().as_array().unwrap().len(), 13);
+        assert_eq!(tools().as_array().unwrap().len(), 14);
         assert!(validate_args("audit_url", &json!({"url":"https://example.com"})).is_ok());
         assert!(validate_args("audit_url", &json!({"url":2})).is_err());
         for enabled in [true, false] {
