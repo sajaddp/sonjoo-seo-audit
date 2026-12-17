@@ -16,7 +16,7 @@ The local server supports the `2026-07-28` protocol and legacy handshakes for `2
 | Tool | What it does | Inputs and scope |
 | --- | --- | --- |
 | `log_import` | [Import local access logs](../log-import/), poll status or cancel. | Requires an operator-selected `SONJOO_LOG_PROJECT` and inbox files. |
-| `log_crawlers` | Read [crawler activity](../log-import/#crawler-activity) by product, IP or URL. | Masked, scoped to `SONJOO_LOG_PROJECT`. Downloads require both `SONJOO_LOG_VERIFY=1` and `query.verify`. |
+| `log_crawlers` | Read [crawler activity](../log-import/#crawler-activity) by product, IP, path, directory, source, status, day, hour or request. | Masked, scoped to `SONJOO_LOG_PROJECT`. Downloads require both `SONJOO_LOG_VERIFY=1` and `query.verify`. |
 | `audit_config` | Validates and previews the effective run offline. | Same arguments as `audit_url`. |
 | `manage_profile` | Creates, updates or deletes a site profile. | Requires an operator grant for the action and origin plus confirmation. |
 | `manage_schedule` | Creates or updates a local schedule. | Requires a schedule grant for the origin plus confirmation. |

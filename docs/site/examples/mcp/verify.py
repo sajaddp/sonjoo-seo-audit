@@ -84,6 +84,14 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
         activity = await call("log_crawlers", {"project": "fixture", "query": {"group": "ip"}})
         assert activity["matched"] == 1 and activity["rows"][0]["key"].startswith("ip-")
         assert "SECRET" not in str(activity) and "192.0.2.1" not in str(activity)
+        daily = await call("log_crawlers", {"project": "fixture", "query": {"group": "day", "sort": "most"}})
+        assert daily["overview"]["distinctUrls"] == 1 and daily["overview"]["botEvents"] == 0
+        requests = await call("log_crawlers", {"project": "fixture", "query": {
+            "group": "day", "requestsFor": daily["rows"][0]["key"],
+        }})
+        event, = requests["rows"]
+        assert event["line"] == 1 and event["bytes"]["average"] == 42 and event["durationUs"]["samples"] == 0
+        assert "SECRET" not in str(requests) and "192.0.2.1" not in str(requests)
         denied = await client.call_tool("log_crawlers", {"project": "fixture", "query": {"verify": True}})
         assert denied.is_error
 

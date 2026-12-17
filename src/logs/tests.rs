@@ -278,6 +278,16 @@ fn activity_paging_preserves_counts_and_keeps_paths_private() -> Result<()> {
     assert_eq!(b["rows"].as_array().unwrap().len(), 13);
     assert!(b["next"].is_null());
     assert!(b["rows"][0]["key"].as_str() > a["next"].as_str());
+    let ranked = report(&p, json!({"group":"url","sort":"most"}))?;
+    let rest = report(
+        &p,
+        json!({"group":"url","sort":"most","after":ranked["next"]}),
+    )?;
+    assert_eq!(ranked["rows"], a["rows"]);
+    assert_eq!(rest["rows"], b["rows"]);
+    let typo = report(&p, json!({"client":"192.0.2.1","url":"/secret"}))?;
+    assert_eq!(typo["matched"], 0);
+    assert!(!typo.to_string().contains("192.0.2.1") && !typo.to_string().contains("/secret"));
     for page in [a, b] {
         assert!(!page.to_string().contains("/secret"));
         assert!(
@@ -288,5 +298,158 @@ fn activity_paging_preserves_counts_and_keeps_paths_private() -> Result<()> {
                 .all(|r| r["events"] == 2)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn log_analytics_keep_time_sources_and_request_evidence_separate() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let p = Project::acquire(dir.path(), "events")?;
+    let files = ["a.log", "b.gz"].map(|s| dir.path().join(s));
+    fs::write(
+        &files[0],
+        concat!(
+            "2026-03-01T02:30:00+03:30 /news/a?x=SECRET Googlebot 301 /new?token=SECRET 0 0\n",
+            "invalid\n",
+            "2026-03-01T01:00:00Z /news/a?x=SECRET Googlebot 307 https://site.test/path#SECRET 1048576 1.5\n",
+            "2026-03-01T01:10:00Z /news/a?x=2 Googlebot 404 /not-a-redirect - -\n",
+        ),
+    )?;
+    fs::write(
+        &files[1],
+        gzip(concat!(
+            "2026-03-03T00:00:00Z /news/b GPTBot 503 - 12 0.000123\n",
+            "2026-03-03T01:00:00Z /other/c - 304 - - -\n",
+            "2026-03-04T00:00:00Z /other/c Googlebot - - 0 -\n",
+        )),
+    )?;
+    let options = Options {
+        fields: "time,target,agent,status,location,bytes,seconds".into(),
+        ..Default::default()
+    };
+    assert_eq!(run(&p, &files, &options)?["events"], 6);
+    let r = report(
+        &p,
+        json!({"group":"day","from":"2026-02-28T00:00:00Z","until":"2026-03-04T00:00:00Z"}),
+    )?;
+    let summary = &r["overview"];
+    assert_eq!(summary["events"], 5);
+    assert_eq!(summary["botEvents"], 4);
+    assert_eq!(summary["distinctPaths"], 3);
+    assert_eq!(summary["distinctUrls"], 4);
+    assert_eq!(summary["sources"], 2);
+    assert_eq!(summary["crawlers"]["Googlebot"], 3);
+    assert_eq!(summary["daysWithoutObservations"], 1);
+    assert_eq!(
+        summary["firstMissingRanges"],
+        json!([{"first":"2026-03-02","last":"2026-03-02"}])
+    );
+    assert_eq!(r["rows"][0]["key"], "2026-02-28");
+    assert_eq!(r["rows"][1]["distinctUrls"], 2);
+    assert_eq!(r["rows"][1]["distinctPaths"], 1);
+    assert_eq!(r["rows"][2]["clientErrors"], 0);
+    assert_eq!(r["rows"][2]["serverErrors"], 1);
+    assert_eq!(r["rows"][2]["temporaryRedirects"], 0);
+    let ranked = report(
+        &p,
+        json!({"group":"directory","sort":"most","botsOnly":true,"reveal":true}),
+    )?;
+    assert_eq!(ranked["rows"][0]["detail"], "/news/");
+    assert_eq!(ranked["rows"][0]["events"], 4);
+    let urls = report(&p, json!({"group":"url","sort":"bytes","source":1}))?;
+    let a = &urls["rows"][0];
+    assert_eq!(a["repeatedRequests"], 1);
+    assert_eq!(a["parameterVariants"], 2);
+    assert_eq!(a["permanentRedirects"], 1);
+    assert_eq!(a["temporaryRedirects"], 1);
+    assert_eq!(a["clientErrors"], 1);
+    assert_eq!(
+        a["bytes"],
+        json!({"samples":2,"min":0,"max":1048576,"average":524288.0,"atOrAbove":1})
+    );
+    assert_eq!(a["durationUs"]["average"], 750000.0);
+    assert_eq!(a["durationUs"]["atOrAbove"], 1);
+    let events = report(&p, json!({"group":"url","requestsFor":a["key"]}))?;
+    assert_eq!(events["matched"], 3);
+    let rows = &events["rows"];
+    assert_eq!(rows[1]["source"], 1);
+    assert_eq!(rows[1]["line"], 3);
+    assert_eq!(rows[0]["offset"], "+03:30");
+    assert_eq!(rows[0]["variant"], rows[1]["variant"]);
+    assert_ne!(rows[0]["variant"], rows[2]["variant"]);
+    assert!(rows[0]["destination"].is_string());
+    assert!(rows[2].get("destination").is_none());
+    assert_eq!(rows[2]["bytes"]["samples"], 0);
+    assert!(rows[2]["durationUs"]["average"].is_null());
+    for v in ["SECRET", "/news", "/new", "site.test", "a.log"] {
+        assert!(!events.to_string().contains(v));
+    }
+    let redirect = report(
+        &p,
+        json!({"group":"event","outcome":"temporary","reveal":true}),
+    )?;
+    assert_eq!(
+        redirect["rows"][0]["destinationDetail"],
+        "https://site.test/path"
+    );
+    assert!(!redirect.to_string().contains("SECRET"));
+    let compared = report(
+        &p,
+        json!({"url":a["key"],"variant":rows[0]["variant"],"observation":"audit",
+        "observedAt":"2026-04-04T01:00:00+01:00","observedStatus":200,"noindex":true}),
+    )?;
+    assert_eq!(compared["matched"], 2);
+    assert_eq!(compared["observation"]["differentStatus"], 2);
+    assert_eq!(compared["observation"]["sameStatus"], 0);
+    assert_eq!(compared["observation"]["at"], "2026-04-04T00:00:00Z");
+    assert_eq!(compared["overview"]["last"], "2026-03-01T01:00:00Z");
+    assert_eq!(
+        report(&p, json!({"group":"source","source":2}))?["rows"][0]["timeField"],
+        "seconds"
+    );
+    assert_eq!(
+        report(&p, json!({"group":"hour","outcome":"missing"}))?["rows"][0]["key"],
+        "2026-03-04T00:00Z"
+    );
+    assert_eq!(
+        report(&p, json!({"group":"status","sort":"least","status":503}))?["rows"][0]["key"],
+        "503"
+    );
+    assert!(!fs::read(&p.path)?.windows(6).any(|s| s == b"SECRET"));
+    for invalid in [
+        json!({"from":"2026-03-04"}),
+        json!({"from":"2026-03-02T00:00:00Z","until":"2026-03-01T00:00:00Z"}),
+        json!({"observation":"browser"}),
+        json!({"variant":"plain"}),
+        json!({"source":0}),
+    ] {
+        assert!(report(&p, invalid).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn log_analytics_preserve_unknown_coverage_and_cancel_scans() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let p = Project::acquire(dir.path(), "site")?;
+    let files = [dir.path().join("input")];
+    fs::write(&files[0], COMMON)?;
+    run(&p, &files, &Options::default())?;
+    Connection::open(&p.path)?.execute_batch(
+        "ALTER TABLE events DROP COLUMN location; ALTER TABLE events DROP COLUMN variant;",
+    )?;
+    let r = report(&p, json!({}))?;
+    assert_eq!(r["overview"]["unknownVariants"], 1);
+    assert!(r["overview"]["distinctUrls"].is_null());
+    let empty = report(
+        &p,
+        json!({"botsOnly":true,"from":"2026-01-01T00:00:00Z","until":"2026-01-03T00:00:00Z"}),
+    )?;
+    assert_eq!(empty["overview"]["daysWithoutObservations"], 2);
+    assert!(empty["rows"].as_array().unwrap().is_empty());
+    assert!(
+        p.crawlers(&Default::default(), &AtomicBool::new(true))
+            .is_err()
+    );
     Ok(())
 }

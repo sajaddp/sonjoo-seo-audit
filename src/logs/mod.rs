@@ -71,6 +71,20 @@ const CLIENTS: &str = "CREATE TABLE IF NOT EXISTS proxy_clients(
     source INTEGER NOT NULL, line INTEGER NOT NULL, client TEXT,
     PRIMARY KEY(source,line)) WITHOUT ROWID";
 
+fn schema(db: &Connection) -> Result<()> {
+    db.execute_batch(CLIENTS)?;
+    // Older imports discarded query strings. NULL means unavailable, never "no query".
+    if !db.column_exists(None, "events", "variant")? {
+        db.execute_batch(
+            "BEGIN;
+            ALTER TABLE events ADD COLUMN variant BLOB;
+            ALTER TABLE events ADD COLUMN location TEXT;
+            COMMIT;",
+        )?;
+    }
+    Ok(())
+}
+
 fn valid_name(s: &str) -> bool {
     (1..=64).contains(&s.len())
         && s.bytes()
@@ -175,11 +189,11 @@ impl Project {
             CREATE TABLE IF NOT EXISTS events(
                 source INTEGER NOT NULL, line INTEGER NOT NULL, at_us INTEGER NOT NULL, zone TEXT NOT NULL,
                 host TEXT, target TEXT NOT NULL, status INTEGER, agent TEXT, ip TEXT,
-                bytes INTEGER, duration_us INTEGER, fingerprint BLOB NOT NULL);
+                bytes INTEGER, duration_us INTEGER, fingerprint BLOB NOT NULL, variant BLOB, location TEXT);
             CREATE INDEX IF NOT EXISTS by_time ON events(at_us);
             CREATE INDEX IF NOT EXISTS by_source ON events(source,line);
             CREATE INDEX IF NOT EXISTS by_request ON events(fingerprint,source);")?;
-        db.execute_batch(CLIENTS)?;
+        schema(&db)?;
         Ok(db)
     }
 
@@ -396,7 +410,7 @@ fn import_file(
     let mut missing = [0u64; 6];
     let (mut first, mut last) = (i64::MAX, i64::MIN);
     {
-        let mut insert = tx.prepare("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")?;
+        let mut insert = tx.prepare("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
         let mut forwarded = tx.prepare("INSERT INTO proxy_clients VALUES(?,?,?)")?;
         let mut exists =
             tx.prepare("SELECT EXISTS(SELECT 1 FROM events WHERE fingerprint=? AND source<?)")?;
@@ -478,6 +492,16 @@ fn import_file(
             ]) {
                 *counter += u64::from(absent);
             }
+            let variant = row.query.map(|query| {
+                Sha256::new()
+                    .chain_update(&salt)
+                    .chain_update(b"query")
+                    .chain_update(row.host.unwrap_or_default())
+                    .chain_update(row.target)
+                    .chain_update(b"?")
+                    .chain_update(query)
+                    .finalize()
+            });
             insert.execute(params![
                 source,
                 valid + bad,
@@ -490,7 +514,13 @@ fn import_file(
                 row.ip.map(|v| v.to_string()),
                 row.bytes,
                 row.micros,
-                hash.as_slice()
+                hash.as_slice(),
+                variant.as_ref().map_or(&[][..], |v| &v[..12]),
+                if matches!(row.status, Some(301 | 302 | 303 | 307 | 308)) {
+                    row.location
+                } else {
+                    None
+                }
             ])?;
         }
     }

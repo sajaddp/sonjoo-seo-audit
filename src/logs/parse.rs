@@ -9,6 +9,8 @@ pub(super) struct Event<'a> {
     pub host: Option<&'a str>,
     pub target: &'a str,
     pub status: Option<u16>,
+    pub location: Option<&'a str>,
+    pub query: Option<&'a str>,
     pub ip: Option<IpAddr>,
     pub forwarded: Option<&'a str>,
     pub agent: Option<&'a str>,
@@ -44,6 +46,7 @@ impl<'a> Format<'a> {
                             | "time"
                             | "request"
                             | "target"
+                            | "location"
                             | "status"
                             | "bytes"
                             | "agent"
@@ -128,7 +131,9 @@ impl<'a> Format<'a> {
                     } else {
                         value
                     };
-                    let mut path = target.split(['?', '#']).next()?;
+                    let target = target.split('#').next()?;
+                    row.query = target.split_once('?').map(|(_, q)| q);
+                    let mut path = target.split('?').next()?;
                     if let Some((scheme, authority)) = path.split_once("://")
                         && matches!(scheme, "http" | "https")
                     {
@@ -140,6 +145,20 @@ impl<'a> Format<'a> {
                         return None;
                     }
                     row.target = path;
+                }
+                "location" => {
+                    let path = value.split(['?', '#']).next()?;
+                    if !path.is_empty()
+                        && path.len() <= 8192
+                        && !path.contains(['@', '\\'])
+                        && !path.contains(char::is_control)
+                        && url::Url::parse("https://example.invalid/")
+                            .ok()?
+                            .join(path)
+                            .is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+                    {
+                        row.location = Some(path);
+                    }
                 }
                 "status" if value == "000" => {}
                 "status" => {

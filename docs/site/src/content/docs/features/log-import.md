@@ -50,7 +50,43 @@ sonjoo logs crawlers shop --bot Googlebot --group ip --verify
 sonjoo logs crawlers shop --group url --client ip-0123456789abcdef01234567 --status 404 > paths.json
 ~~~
 
-Use the address key from the IP report as `--client`. Each page holds up to 50 groups. Pass `next` as `--after` with the same filters to continue. `matched` counts all matching events. The dashboard exports the current page with project-specific pseudonyms for IPs and URLs. The same masking applies to CLI and HTTP results by default. Only enable **Show private IP addresses or request paths**, `--reveal` or HTTP `query.reveal` when you can protect the raw output. Dashboard downloads always omit those details.
+Use the address key from the IP report as `--client`. Each page holds up to 50 groups. Pass `next` as `--after` with the same filters to continue. `matched` counts all matching events. The dashboard exports the current page with project-specific pseudonyms for IPs and URLs. The same masking applies to CLI and HTTP results by default. Only enable **Show private IP addresses, request paths, destinations and filenames**, `--reveal` or HTTP `query.reveal` when you can protect the raw output. Dashboard downloads always omit those details.
+
+### Frequency and coverage
+
+Choose **Group by**, then **View activity**. Switch **Analysis** to view frequency, HTTP outcomes, crawl budget or performance for the same selection. Select **Requests** to see individual records with the source number, original line, UTC time, recorded offset and masked path. Group by **Source file** to inspect source mappings. Enable private details locally to see filenames.
+
+~~~sh
+sonjoo logs crawlers shop --bots-only --group day --from 2026-03-01T00:00:00Z --until 2026-04-01T00:00:00Z
+sonjoo logs crawlers shop --group day --requests-for 2026-03-12 --bot Googlebot
+sonjoo logs crawlers shop --group directory --sort most --source 1
+~~~
+
+`--from` is inclusive and `--until` exclusive. Use timestamps with an explicit UTC offset and at most six fractional digits. Hour and day groups use UTC. Missing days refer to the selected interval, falling back to the earliest and latest matching records for unspecified bounds. The overview lists the first 12 missing ranges. A gap may reflect incomplete logs, filters or inactivity. It cannot establish that no requests occurred.
+
+Totals include unknown agents by default. `botEvents` counts recognized claims regardless of verification. Use `--bots-only` to apply that restriction to every metric. Combine `--bot`, `--identity` and `--source` to narrow the selection. The `event` group includes individual requests. Use `--group hour` for hourly totals and `--group day` for daily totals.
+
+### HTTP outcomes and separate observations
+
+Group by `status` for counts by code. Filter any group by `--status` or `--outcome`. The latter accepts `permanent` (301, 308), `temporary` (302, 303, 307), `client` (4xx), `server` (5xx), `missing` or `other`. An error belongs to the requested URL. A broken source link requires separate link evidence. If the log records a Location header, map its column to `location`. The request view shows the recorded redirect destination without the query or fragment. Relative destinations stay relative. Sonjoo does not follow redirects or infer chains.
+
+~~~sh
+sonjoo logs crawlers shop --bot Googlebot --group url --outcome client --sort most
+sonjoo logs crawlers shop --group event --url url-0123456789abcdef01234567 --variant plain --observation browser --observed-at 2026-04-03T08:30:00Z --observed-status 200
+~~~
+
+Replace the example key with one from your report. **Use URL** on a request selects its path and variant. Enter an independently observed status and time from a browser or Website Audit. The comparison counts matching and differing recorded statuses, excluding missing statuses. It keeps both dates separate. Differences alone cannot demonstrate cloaking. Use `--observation audit --noindex` only with an explicit noindex finding for that observation. Omitting `--variant` compares the whole path, which can include different query variants. No observation establishes past indexability or changes a saved audit.
+
+### Crawl budget and request cost
+
+Sort observed URLs or directories by `most` or `least` requests. A directory is the immediate parent path including the trailing slash and recorded host, when available. `distinctPaths` counts host and path pairs. `distinctUrls` also distinguishes exact query variants. Sonjoo stores only a project-specific fingerprint of the query-bearing target. No query is labeled `plain`. Earlier imports without variant information return an unknown distinct URL count. Repeat counts include only visits beyond the first per known variant in the group. Repeated visits, parameter variants, redirects, errors and separately observed noindex can help prioritize investigation. These counts cannot establish a crawler's budget, indexing decisions or AI citations.
+
+~~~sh
+sonjoo logs crawlers shop --group url --sort duration
+sonjoo logs crawlers shop --group directory --sort bytes
+~~~
+
+Both sorts use descending sample means. Missing samples appear last. Each measurement includes the sample count, minimum, average, maximum and count at or above a review threshold (1 MiB or 1 second). Use these thresholds to prioritize investigation. Zero is a measurement. A missing field or `-` is excluded. Map `bytes` to the recorded byte count and either `seconds` or `micros` to the recorded duration. Durations are reported in microseconds. Check server configuration for what these fields include and filter by source before comparing different definitions. Server timings cannot measure browser page load or Core Web Vitals.
 
 ### Interpret range checks
 
@@ -97,6 +133,12 @@ For a report, send the following body to the same endpoint.
 
 ~~~json
 {"action":"crawlers","project":"shop","query":{"group":"ip","bot":"Googlebot","verify":false}}
+~~~
+
+The same query supports the CLI filters in camel case, including `botsOnly`, `requestsFor`, `observedAt` and `observedStatus`. Return to the recorded requests behind a daily group with the same filters and its key.
+
+~~~json
+{"action":"crawlers","project":"shop","query":{"group":"day","requestsFor":"2026-03-12","botsOnly":true}}
 ~~~
 
 Use the MCP tool `log_crawlers` with the same project and query, omitting `action`. It only reads the authorized project and never returns raw IP or URL details. Online checks require both `SONJOO_LOG_VERIFY=1` in the server environment and `query.verify` set to true.

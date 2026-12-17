@@ -12,7 +12,7 @@ pub enum Command {
         #[command(flatten)]
         options: Options,
     },
-    /// Group crawler claims, IP activity or requested URLs. Offline by default.
+    /// Inspect log frequency, HTTP outcomes, crawl patterns and cost. Offline by default.
     Crawlers {
         project: String,
         #[command(flatten)]
