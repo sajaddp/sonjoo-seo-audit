@@ -10,12 +10,9 @@ and sequencing in the [recommended implementation plan](#recommended-implementat
 Keep only unfinished work in this plan. Remove completed items and their
 resolved dependencies, then update the counts.
 
-Log File Analyser is a separate module within Sonjoo.
-
 | Workstream | Open work items |
 | --- | ---: |
 | Website Audit | 14 |
-| Log File Analyser | 8 |
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
 
@@ -24,28 +21,6 @@ code scope and verification requirements before implementation.
 Issue numbers identify work items. The priority column records their priority
 in the backlog. Board statuses record progress through Backlog, Ready,
 In progress, In review, and Done.
-
-### Phase 3 — Independent Log File Analyser module
-
-| # | Proposed branch | Work that fits in one branch | Priority | Issues |
-| ---: | --- | --- | --- | --- |
-| 16 | `feat/log-ingestion` | Ingest Apache and Nginx logs, including compressed inputs, using streaming storage, explicit resource budgets, and recovery. | P1 | [#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86) |
-| 17 | `feat/log-crawler-verification` | Verify crawler identity from provider IP ranges or DNS where applicable and report per-bot and per-IP activity. | P1 | [#87](https://github.com/sajaddp/sonjoo-seo-audit/issues/87) |
-| 18 | `feat/log-analytics` | Add overview and crawl frequency, HTTP outcomes, crawl-budget diagnostics, and response size and duration analysis. | P2 | [#88](https://github.com/sajaddp/sonjoo-seo-audit/issues/88), [#89](https://github.com/sajaddp/sonjoo-seo-audit/issues/89), [#90](https://github.com/sajaddp/sonjoo-seo-audit/issues/90), [#91](https://github.com/sajaddp/sonjoo-seo-audit/issues/91) |
-| 19 | `feat/log-evidence-correlation` | Join logs to audit inventories and external URL data to identify unobserved URLs and potential orphans. | P2 | [#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92) |
-| 20 | `feat/log-analyser-workspace` | Complete the dedicated Dashboard, CLI, HTTP API, MCP, filters, charts, and reports. Verify results against independent fixtures. | P2 | [#93](https://github.com/sajaddp/sonjoo-seo-audit/issues/93) |
-
-Build this as a separate local-first module with its own Dashboard entry,
-import workflow, saved projects, results, exports, CLI commands, HTTP API
-routes, and MCP tools. Support offline analysis without requiring a website
-audit. Reuse shared storage, resource controls, and safe URL matching where
-appropriate. Keep log data and analysis separate from saved crawl results.
-Let users explicitly join log evidence to saved audit inventories and keep
-that evidence outside built-in SEO, AEO/GEO, and audit-health scores.
-
-Each branch should deliver the user-facing and programmatic interfaces for
-its own capability. The workspace branch completes the integration and
-end-to-end verification.
 
 ### Phase 4 — Distribution and platform support
 
@@ -83,18 +58,12 @@ belong to a separately scoped product.
 
 Start optional P4 work when there is a concrete user need.
 
-### Key dependencies
-
-| Finish first | Enables |
-| --- | --- |
-| Log ingestion ([#86](https://github.com/sajaddp/sonjoo-seo-audit/issues/86)) | Correlate saved inventories and log events ([#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92)). |
-
 ### Plan summary
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 24 |
-| Proposed branches | 17 |
+| Open development issues | 16 |
+| Proposed branches | 12 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification

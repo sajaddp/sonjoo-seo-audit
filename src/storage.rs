@@ -775,9 +775,17 @@ impl Store {
         id: &str,
         links: bool,
     ) -> Result<Option<crate::explorer::Source<'static>>> {
-        use crate::explorer::{Source, SourceRows};
         let db = self.connection()?;
         db.execute_batch("BEGIN")?;
+        Self::inventory_snapshot(db, id, links)
+    }
+
+    pub(crate) fn inventory_snapshot(
+        db: Connection,
+        id: &str,
+        links: bool,
+    ) -> Result<Option<crate::explorer::Source<'static>>> {
+        use crate::explorer::{Source, SourceRows};
         if let Some(counts) = graph::counts(&db, id)? {
             let (header,run):(String,Option<String>)=db.query_row(
                 "SELECT result -> '$.extras.crawlIndex', result -> '$.run' FROM native_audits WHERE audit_id=?1",[id],

@@ -722,6 +722,46 @@ impl Service {
     }
     fn call(&self, name: &str, args: &Value) -> Result<Value> {
         match name {
+            "log_import" | "log_crawlers" | "log_coverage" => {
+                if std::env::var("SONJOO_LOG_PROJECT").ok().as_deref()
+                    != Some(string(args, "project"))
+                {
+                    return Ok(fail(
+                        "permission",
+                        "Set SONJOO_LOG_PROJECT to authorize this log project.",
+                        None,
+                    ));
+                }
+                let mut input = args.clone();
+                if name == "log_coverage" {
+                    input["action"] = json!("coverage");
+                } else if name == "log_import" && args["action"] == "dataset" {
+                    if let Some(id) = args["dataset"]["audit"].as_str()
+                        && std::env::var("SONJOO_LOG_AUDIT").ok().as_deref() != Some(id)
+                    {
+                        return Ok(fail(
+                            "permission",
+                            "Set SONJOO_LOG_AUDIT to authorize this inventory.",
+                            None,
+                        ));
+                    }
+                } else if name == "log_crawlers" {
+                    if args["query"]["verify"] == true
+                        && std::env::var("SONJOO_LOG_VERIFY").as_deref() != Ok("1")
+                    {
+                        return Ok(fail(
+                            "permission",
+                            "Online log verification requires SONJOO_LOG_VERIFY=1.",
+                            None,
+                        ));
+                    }
+                    input["action"] = json!("crawlers");
+                }
+                Ok(match crate::logs::request(input) {
+                    Ok(v) => ok(v),
+                    Err(error) => fail("invalid-option", error.to_string(), None),
+                })
+            }
             "manage_profile" | "manage_schedule" => {
                 Ok(self.manage(name, args).unwrap_or_else(configuration::error))
             }
@@ -1260,7 +1300,14 @@ mod tests {
 
     #[test]
     fn descriptors_and_validation() {
-        assert_eq!(tools().as_array().unwrap().len(), 13);
+        assert_eq!(tools().as_array().unwrap().len(), 16);
+        assert!(
+            validate_args(
+                "log_crawlers",
+                &json!({"project":"fixture","query":{"reveal":true}})
+            )
+            .is_err()
+        );
         assert!(validate_args("audit_url", &json!({"url":"https://example.com"})).is_ok());
         assert!(validate_args("audit_url", &json!({"url":2})).is_err());
         for enabled in [true, false] {

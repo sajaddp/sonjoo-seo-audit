@@ -218,6 +218,33 @@ def main():
                 try:r=urllib.request.urlopen(req,timeout=120);data=r.read();actual=r.status;rh=r.headers
                 except urllib.error.HTTPError as e:data=e.read();actual=e.code;rh=e.headers
                 assert actual==status,(path,actual,status,data[:500]);return (json.loads(data) if 'application/json' in rh.get('Content-Type','') else data),rh
+            inbox = pathlib.Path(tmp) / 'log-input'
+            inbox.mkdir()
+            (inbox / 'access.log').write_text('8.8.8.8 - - [10/Oct/2000:13:55:36 -0700] "GET /private-entry?token=SECRET HTTP/1.1" 200 12 "-" "Googlebot/2.1"\n')
+            (inbox / 'links.csv').write_text('URL,links,note\nhttps://site.test/private-entry?token=SECRET,7,PRIVATE\nhttps://site.test/absent,0,-\n')
+            request('/api/logs', 'POST', {'action':'list'}, status=401, auth=False)
+            assert request('/api/logs', 'POST', {'action':'list'})[0] == {'projects': []}
+            request('/api/logs', 'POST', {'project':'fixture','action':'coverage'}, status=401, auth=False)
+            request('/api/logs', 'POST', {'project':'fixture','action':'dataset','dataset':{'name':'bad','file':'../serve.json'}}, status=400)
+            request('/api/logs', 'POST', {'project':'fixture','action':'status'}, status=401, auth=False)
+            request('/api/logs', 'POST', {'project':'fixture','action':'import','files':['../serve.json']}, status=400)
+            request('/api/logs', 'POST', {'project':'fixture','action':'delete'}, status=400)
+            checks.append('Log imports require authentication, inbox filenames and explicit deletion confirmation')
+            # Finish an HTTP import, then change the project before the first HTTP poll.
+            request('/api/logs', 'POST', {'project':'shared','action':'import','files':['access.log']})
+            log_cli = [ROOT / 'target/debug/sonjoo', 'logs']
+            deadline = time.monotonic() + 10
+            while True:
+                result = subprocess.run([*log_cli, 'status', 'shared'], env=env, capture_output=True, timeout=10)
+                if result.returncode == 0:
+                    assert json.loads(result.stdout)['events'] == 1
+                    break
+                assert time.monotonic() < deadline, result.stderr
+                time.sleep(.05)
+            subprocess.run([*log_cli, 'delete', 'shared', '--confirm'], env=env, check=True, capture_output=True, timeout=10)
+            error,_ = request('/api/logs', 'POST', {'project':'shared','action':'status'}, status=400)
+            assert 'Unknown log project' in error['error']['message'], error
+            checks.append('HTTP status reflects CLI deletion after a completed import')
             request('/api/info',status=401,auth=False);checks.append('API rejects missing token')
             request('/api/info',headers={'X-Sonjoo-Token':'wrong'},status=401);checks.append('API rejects wrong token')
             request('/api/info',headers={'Origin':'https://attacker.example'},status=403);request('/api/info',headers={'Host':'attacker.example'},status=403);request('/',headers={'Sec-Fetch-Dest':'iframe'},status=403);checks.append('Origin, Host and frame guards reject cross-origin requests')

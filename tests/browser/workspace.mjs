@@ -63,7 +63,10 @@ try {
   await open('/', 'Overview');
   assert.equal(await page.getByText('Local workspace', { exact: true }).count(), 0);
   await main.getByRole('heading', { name: 'Audit your first site' }).waitFor();
-  await main.getByRole('heading', { name: 'No saved audits yet' }).waitFor();
+  await main.getByRole('heading', { name: 'What happens next?' }).waitFor();
+  assert(!await main.locator('.overview-counts').isVisible());
+  assert(!await main.locator('.overview-reports').isVisible());
+  assert(!await main.locator('.overview-operations').isVisible());
   await main.getByLabel('Website URL').fill('ftp://example.com');
   await main.getByRole('button', { name: 'Set up audit' }).click();
   await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
@@ -102,6 +105,18 @@ try {
   assert.equal(firstOptions.categories, undefined);
   const first = await report();
   const evidence = await api('/api' + first);
+  const priorities = await api('/api' + first + '?view=priorities');
+  assert.deepEqual(priorities.map(fix => fix.ruleId),
+    evidence.result.reportSummary.repairQueue.slice(0, 3).map(fix => fix.ruleId));
+  await main.locator('.report-metrics').getByText(/scored · .*diagnostic/).first().waitFor();
+  await open('/', 'Overview');
+  const firstFix = main.locator('.overview-priorities ol a').first();
+  await firstFix.waitFor();
+  assert.equal(await firstFix.getAttribute('href'), first + '#fix-' + priorities[0].ruleId);
+  await firstFix.click();
+  await main.locator('.report-issue-details').waitFor();
+  await page.goto(base + first);
+  await main.getByRole('heading', { name: 'Audit report', level: 1 }).waitFor();
   assert.equal(evidence.audit.run.effectiveConfig.crawler.memory_budget_bytes, 2684354560);
   assert(evidence.result.categoryResults.some(({ categoryId }) => categoryId === 'core'));
   await page.goto(`${base}${first}#finding-core-title-present`);
@@ -117,6 +132,13 @@ try {
   assert.equal(await main.getByLabel('Website URL').inputValue(), fixture('/healthy?remove-title=1'));
 
   const otherReport = await audit({ website: alternate.href });
+  await open('/', 'Overview');
+  const sites = main.getByLabel('Filter audits by site');
+  await sites.selectOption(domain);
+  await main.locator('.health-current a[href="' + first + '"]').waitFor();
+  assert.equal(await main.locator('.overview-reports a[href="' + otherReport + '"]').count(), 0);
+  await sites.selectOption(alternate.hostname);
+  await main.locator('.health-current a[href="' + otherReport + '"]').waitFor();
   const crawl = await audit({ website: fixture('/inventory'), crawl: true });
   await main.getByText('Schedule this crawl', { exact: true }).click();
   await main.getByRole('button', { name: 'Create schedule', exact: true }).click();

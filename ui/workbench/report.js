@@ -1,4 +1,4 @@
-import { api, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, pageHeader, provisionalScore, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, pageHeader, provisionalScore, repairName, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
@@ -58,14 +58,6 @@ function severityBreakdown(row, fix) {
   const affected = counts.affectedPages ?? counts.affectedUrls;
   return affected > failedPages
     ? `${counted(failedPages, 'failure')} · ${counted(affected - failedPages, 'additional affected page')}` : null;
-}
-
-function repairName(fix) {
-  if (fix.sharedCause?.kind === 'broken-resource') return 'Restore or replace a missing resource';
-  if (fix.sharedCause?.kind === 'redirect-target') return 'Update references to a redirected URL';
-  if (fix.sharedCause?.kind === 'broken-link-target') return 'Fix links to a broken page';
-  if (fix.ruleId === 'core-title-unique' && fix.status === 'warn') return 'Give pages distinct titles';
-  return fix.ruleName;
 }
 
 function statusChip(status) {
@@ -392,8 +384,11 @@ function reportSummary(host, context, entries, fixes) {
   const warnings = recordedOutcomeCount(result, 'measured', 'warn');
   const metrics = [['Pages checked', pages ?? '—']];
   if (failures != null && warnings != null) {
-    metrics.push(['Failed checks', failures + recordedOutcomeCount(result, 'diagnostic', 'fail')],
-      ['Warnings', warnings + recordedOutcomeCount(result, 'diagnostic', 'warn')]);
+    for (const [label, status, scored] of [['Failed checks', 'fail', failures], ['Warnings', 'warn', warnings]]) {
+      const diagnostic = recordedOutcomeCount(result, 'diagnostic', status);
+      metrics.push([label, [scored + diagnostic,
+        el('small', {}, `${scored} scored · ${diagnostic} diagnostic`)]]);
+    }
   } else {
     metrics.push(['Failed rules', count('fail')], ['Rules with warnings', count('warn')]);
   }
@@ -903,7 +898,7 @@ function issueDetails(context, entry, fix, fixQueue) {
   const metadata = descriptionList(evidenceOnly ? [['Pages with observations', row.measuredPages]] : scoreMetadata,
     'report-small-facts');
   if (metadata.childElementCount) panel.append(metadata);
-  if (fix?.whyItMatters) panel.append(el('section', { class: 'report-recommendation' },
+  if (fix?.whyItMatters && !fix.whyItMatters.startsWith('This condition affects a technical check')) panel.append(el('section', { class: 'report-recommendation' },
     el('h4', {}, 'Why it matters'), el('p', {}, fix.whyItMatters)));
   if (fix?.sharedCause) {
     const cause = fix.sharedCause;

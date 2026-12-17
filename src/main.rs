@@ -163,6 +163,9 @@ impl ReportArgs {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Import and manage independent local access logs.
+    #[command(subcommand)]
+    Logs(sonjoo::logs::Command),
     /// Fetch and store crawl pages without running audit rules
     Crawl {
         #[arg(required_unless_present = "resume", conflicts_with = "resume")]
@@ -655,6 +658,7 @@ fn cli_progress(state: &Value, format: &str, verbose: bool, crawl: bool) {
 }
 fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
     match command {
+        Commands::Logs(action) => sonjoo::logs::command(action, &cancel),
         Commands::Sitemap {
             id,
             output,
@@ -2116,7 +2120,7 @@ fn main() {
     let cancel = Arc::new(AtomicBool::new(false));
     let signals = if matches!(
         &cli.command,
-        Commands::Audit(_) | Commands::Crawl { .. } | Commands::Analyze { .. }
+        Commands::Logs(_) | Commands::Audit(_) | Commands::Crawl { .. } | Commands::Analyze { .. }
     ) {
         match CliSignals::register(cancel.clone()) {
             Ok(guard) => Some(guard),

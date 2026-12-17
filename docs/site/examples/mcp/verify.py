@@ -36,6 +36,7 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
         cwd=workspace,
         env={
             "SONJOO_HOME": str(home),
+            "SONJOO_LOG_PROJECT": "fixture",
             "NO_PROXY": "127.0.0.1",
             "no_proxy": "127.0.0.1",
         },
@@ -64,6 +65,45 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
             text = json.loads(next(block.text for block in result.content if block.type == "text"))
             assert payload == ({"items": text} if isinstance(text, list) else text)
             return payload
+
+        inbox = home / "log-input"
+        inbox.mkdir()
+        (inbox / "access.log").write_text(
+            '192.0.2.1 - - [10/Oct/2000:13:55:36 -0700] "GET /?token=SECRET HTTP/1.1" 200 42\n',
+            encoding="utf-8",
+        )
+        denied = await client.call_tool("log_import", {"project": "other", "action": "status"})
+        assert denied.is_error
+        progress = await call("log_import", {"project": "fixture", "action": "import", "files": ["access.log"]})
+        while progress["state"] == "running":
+            await asyncio.sleep(.05)
+            progress = await call("log_import", {"project": "fixture", "action": "status"})
+        assert progress["events"] == 1 and progress["state"] == "complete", progress
+        assert "SECRET" not in str(progress) and "192.0.2.1" not in str(progress)
+
+        activity = await call("log_crawlers", {"project": "fixture", "query": {"group": "ip"}})
+        assert activity["matched"] == 1 and activity["rows"][0]["key"].startswith("ip-")
+        assert "SECRET" not in str(activity) and "192.0.2.1" not in str(activity)
+        daily = await call("log_crawlers", {"project": "fixture", "query": {"group": "day", "sort": "most"}})
+        assert daily["overview"]["distinctUrls"] == 1 and daily["overview"]["botEvents"] == 0
+        requests = await call("log_crawlers", {"project": "fixture", "query": {
+            "group": "day", "requestsFor": daily["rows"][0]["key"],
+        }})
+        event, = requests["rows"]
+        assert event["line"] == 1 and event["bytes"]["average"] == 42 and event["durationUs"]["samples"] == 0
+        assert "SECRET" not in str(requests) and "192.0.2.1" not in str(requests)
+        (inbox / "urls.csv").write_text("url,links\nhttps://site.test/a,33\n", encoding="utf-8")
+        dataset = {"file": "urls.csv", "name": "links", "csv": True, "date": "2026-03-01"}
+        added = await call("log_import", {"project": "fixture", "action": "dataset", "dataset": dataset})
+        assert added["dataset"]["urls"] == 1
+        coverage = await call("log_coverage", {"project": "fixture", "coverage": {"dataset": "links"}})
+        assert coverage["counts"] == {"unobserved": 1, "unresolved": 1}
+        assert "site.test" not in str(coverage) and "SECRET" not in str(coverage)
+        denied = await client.call_tool("log_import", {"project": "fixture", "action": "dataset",
+                                                        "dataset": {"name": "test", "audit": "other"}})
+        assert denied.is_error
+        denied = await client.call_tool("log_crawlers", {"project": "fixture", "query": {"verify": True}})
+        assert denied.is_error
 
         url = f"{origin}/healthy?remove-title=1"
         run = await call("audit_url", {"url": url, "categories": ["core"], "save": True})

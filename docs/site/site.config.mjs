@@ -107,6 +107,7 @@ export const sidebar = [
     collapsed: true,
     items: [
       { label: 'Feature overview', slug: 'features' },
+      { label: 'Log File Analyser', slug: 'features/log-import' },
       { label: 'Website crawling', slug: 'features/crawling' },
       { label: 'Technical SEO', slug: 'features/technical-seo' },
       { label: 'Content, links and schema', slug: 'features/content-links-schema' },

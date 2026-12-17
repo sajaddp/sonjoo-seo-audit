@@ -8,9 +8,9 @@ Check the exit code and the report together. An audit can finish, write a valid 
 | Exit code | Meaning |
 | --- | --- |
 | `0` | Command succeeded. For an audit, the configured gates passed. Findings can still appear in the report. |
-| `1` | An audit or analysis failed a gate, `compare --fail-on-regression` found a comparable regression, `config <key>` could not find the requested key, or `serve` returned a server error. |
+| `1` | An audit or analysis failed a gate, `compare --fail-on-regression` found a comparable regression, `config <key>` could not find the requested key, a log import was incomplete, or `serve` returned a server error. |
 | `2` | Command usage, configuration, or execution error. Audit examples in JSON mode can return an error object. Parser errors print diagnostics to standard error. |
-| `130` | An audit, analysis, or crawl was interrupted. Use the saved crawl ID to resume a journaled crawl. |
+| `130` | A log import was cancelled or an audit, analysis, or crawl was interrupted. Use the saved crawl ID to resume a journaled crawl. |
 
 ## What does exit code 1 mean?
 

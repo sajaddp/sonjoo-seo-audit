@@ -7,8 +7,8 @@ const RETENTION_MS = 15 * 60 * 1000;
 const runIdPattern = /^\d{4}-\d{2}-\d{2}-[a-z0-9]{1,12}$/;
 const listSourcePattern = /^\/api\/(audits|runs)\/\d{4}-\d{2}-\d{2}-[a-z0-9]{1,12}$/;
 const modes = [
-  ['single', 'Single page', 'Audit a specific URL.'],
-  ['crawl', 'Website crawl', 'Discover linked pages.'],
+  ['single', 'Single page', 'Quick check of one URL.'],
+  ['crawl', 'Website crawl', 'Follow links up to your page limit.'],
   ['sitemap', 'XML sitemap', 'Audit only listed pages.'],
   ['list', 'URL list', 'Paste URLs or import CSV.'],
 ];
@@ -156,7 +156,8 @@ export function renderSetup(main, { url }) {
         return el('label', { class: 'run-mode' }, radio, icon(`scope-${id}`, 34), el('strong', {}, name),
           el('small', { id: `audit-mode-${id}-hint` }, description));
       })),
-    targetField, profileControls, listFields, limitField);
+    targetField, profileControls, listFields, limitField,
+    el('a', { class: 'run-jump', href: '#audit-review-title' }, 'Review and run', icon('arrow', 16)));
 
   const chromium = toggle('Render with Chromium', 'audit-render', 'Include JavaScript-rendered content and browser measurements.');
   const chromiumHint = chromium.label.querySelector('small');
@@ -242,14 +243,14 @@ export function renderSetup(main, { url }) {
   const restoreError = statusMessage('run-feedback run-notice', 'status');
   const activeNotice = statusMessage('run-feedback run-notice', 'status');
   const review = el('aside', { class: 'panel run-review', 'aria-labelledby': 'audit-review-title' },
-    el('h2', { id: 'audit-review-title' }, 'Run plan'),
+    el('h2', { id: 'audit-review-title', tabindex: -1 }, 'Run plan'),
     el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary),
       term('Rules', ruleSummary), term('Crawl profile', profileSummary), memoryPlan, extractionPlan),
     save.label, el('p', { class: 'run-temporary run-hint' }, 'An unsaved report stays available for up to 15 minutes or until another audit starts.'),
     fieldError, submit);
   const form = el('form', { class: 'run-setup', id: 'audit-setup' }, targetPanel, options, review);
   form.noValidate = true;
-  main.append(pageHeader({ title: 'New audit', description: 'Set the scope and choose the evidence to collect.' }),
+  main.append(pageHeader({ title: 'New audit', description: 'For a quick first check, choose Single page. Use Website crawl to explore linked pages.' }),
     activeNotice, infoError, restoreError, form);
 
   const controls = new Map([

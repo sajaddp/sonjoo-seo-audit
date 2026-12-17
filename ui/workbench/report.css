@@ -329,6 +329,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+.report-metrics dd small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font: 500 .78rem/1.45 "DM Sans", system-ui, sans-serif;
+  text-wrap: balance;
+}
+
 .report-metrics > div:nth-child(2) dd {
   color: var(--danger);
 }
@@ -1061,6 +1069,18 @@
   .report-issue-details {
     padding: 13px;
   }
+}
+
+@media (max-width: 540px) {
+  .report-nav:has(a:nth-child(5)) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .report-nav:has(a:nth-child(5)) a { justify-content: center; white-space: normal; text-align: center; }
+  .report-nav:has(a:nth-child(5)) + .report-body :is(a, button, input, select, summary, [tabindex='-1']) {
+    scroll-margin-block-start: 8rem;
+  }
+  .report-metrics { align-items: start; }
 }
 
 @media (max-width: 380px) {

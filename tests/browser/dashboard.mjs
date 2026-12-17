@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
@@ -23,7 +24,7 @@ try {
   const report = `/audits/${saved[0].auditId}`;
   const routes = [
     ['/', 'Overview'], ['/run', 'New audit'], ['/sites', 'Sites'], ['/history', 'Reports'],
-    ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/settings', 'Settings'], [report, 'Audit report'],
+    ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/logs', 'Log File Analyser'], ['/settings', 'Settings'], [report, 'Audit report'],
     ['/runs/2026-01-01-404404', 'Report unavailable'], ['/donate', 'Support Sonjoo'], ['/license', 'MIT License'],
   ];
 
@@ -40,9 +41,147 @@ try {
     }
   }
 
+  await page.goto(base + '/logs');
+  const logProject = page.getByLabel('Project', { exact: true });
+  await logProject.fill('fixtur');
+  await page.getByText('Log format and resource limits').click();
+  await page.getByLabel('Access log filenames').fill('access.log');
+  await page.getByLabel('Fallback host').fill('site.test');
+  await page.getByLabel('Trusted proxy CIDRs').fill('10.0.0.0/8');
+  await logProject.fill('fixture');
+  assert.equal(await page.getByLabel('Access log filenames').inputValue(), 'access.log');
+  assert.equal(await page.getByLabel('Fallback host').inputValue(), 'site.test');
+  assert.equal(await page.getByLabel('Trusted proxy CIDRs').inputValue(), '10.0.0.0/8');
+  await page.getByLabel('Trusted proxy CIDRs').fill('');
+  await page.getByRole('button', { name: 'Import logs' }).click();
+  await page.getByText('fixture · complete').waitFor();
+  await page.getByText(/1 saved event · 1 file/).waitFor();
+  await page.getByRole('button', { name: 'Import logs' }).click();
+  await page.getByText(/1 duplicates skipped/).waitFor();
+  const picker = page.getByLabel('Saved projects');
+  assert.equal(await picker.inputValue(), 'fixture');
+  await page.getByLabel('Trusted proxy CIDRs').fill('10.0.0.0/8');
+  page.once('dialog', dialog => dialog.dismiss());
+  await picker.selectOption('');
+  assert.equal(await picker.inputValue(), 'fixture');
+  assert.equal(await page.getByLabel('Access log filenames').inputValue(), 'access.log');
+  page.once('dialog', dialog => dialog.accept());
+  await picker.selectOption('');
+  for (const field of ['Access log filenames', 'Fallback host', 'Trusted proxy CIDRs']) {
+    assert.equal(await page.getByLabel(field).inputValue(), '');
+  }
+  await page.reload();
+  await picker.selectOption('fixture');
+  await page.getByText('fixture · complete').waitFor();
+  const view = page.getByRole('button', { name: 'View activity' });
+  const filters = page.getByText('Filters and privacy', { exact: true });
+  const logView = name => page.getByRole('group', { name: 'Log views' }).getByRole('button', { name, exact: true }).click();
+  const activity = page.getByRole('region', { name: 'Crawler activity results' });
+  const day = page.getByRole('figure').getByRole('button', { name: /2000-10-10/ });
+  await day.waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await page.locator('.log-summary').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
+  assert(await day.locator('span').evaluate(node => node.scrollWidth <= node.clientWidth));
+  assert.doesNotMatch(await page.locator('main').innerText(), /undefined|null|falsefalse/);
+  await activity.evaluate(node => { node.scrollLeft = 250; });
+  assert(await activity.evaluate(node => Math.abs(node.querySelector('td').getBoundingClientRect().left - node.getBoundingClientRect().left) < 2));
+  await day.press('Enter');
+  await page.getByText(/File 1 · line 1 · Googlebot/).waitFor();
+  assert.doesNotMatch(await page.locator('main').innerText(), /undefined|null|falsefalse/);
+  await page.getByRole('button', { name: 'Back to groups' }).press('Enter');
+  assert(await day.evaluate(node => document.activeElement === node));
+  await page.getByLabel('Log view', { exact: true }).selectOption('Crawlers');
+  await activity.getByRole('button', { name: 'Googlebot' }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await logView('Overview');
+  await day.click();
+  await page.getByText(/File 1 · line 1 · Googlebot/).waitFor();
+  await logView('Crawlers');
+  await activity.getByRole('button', { name: 'Googlebot' }).click();
+  await activity.getByRole('button', { name: /^ip-/ }).click();
+  await activity.getByText(/^url-/).waitFor();
+  await logView('URLs');
+  await activity.getByText(/^url-/).waitFor();
+  assert.doesNotMatch(await page.locator('main').innerText(), /private-entry|SECRET|8\.8\.8\.8/);
+  await filters.click();
+  await page.getByLabel('Show private IP').check();
+  await view.click();
+  await activity.getByText('site.test/private-entry', { exact: true }).waitFor();
+  const exported = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export redacted page' }).click();
+  const body = await readFile(await (await exported).path(), 'utf8');
+  assert.equal(JSON.parse(body).matched, 1);
+  assert.equal(JSON.parse(body).provenance.projectSources[0].first, '2000-10-10T20:55:36Z');
+  assert.doesNotMatch(body, /detail|private-entry|SECRET|8\.8\.8\.8/);
+  await filters.click();
+  await page.getByLabel('Group by').selectOption('day');
+  await page.getByLabel('From (UTC)').fill('2000-10-10T00:00');
+  await page.getByLabel('Until (UTC, exclusive)').fill('2000-10-12T00:00');
+  await page.getByLabel('Recognized crawlers only').check();
+  await view.click();
+  await page.getByRole('cell', { name: /^2000-10-10.*Requests/ }).waitFor();
+  await page.getByText(/1 day without matching records/).waitFor();
+  await logView('Response Codes');
+  await page.getByRole('columnheader', { name: 'Permanent' }).waitFor();
+  await logView('Crawl Budget');
+  await page.getByRole('columnheader', { name: 'Repeat visits' }).waitFor();
+  await logView('Performance');
+  await page.getByRole('columnheader', { name: 'Mean bytes' }).waitFor();
+  await page.getByRole('button', { name: 'Requests', exact: true }).click();
+  await page.getByText(/File 1 · line 1 · Googlebot/).waitFor();
+  await page.getByRole('button', { name: 'Use URL' }).click();
+  await page.getByLabel('Observation source').selectOption('browser');
+  await page.getByLabel('Observed at (UTC)').fill('2001-01-02T10:00');
+  await page.getByLabel('Observed status').fill('404');
+  await view.click();
+  await page.getByText(/browser · 2001-01-02T10:00:00Z · HTTP 404/).waitFor();
+  await logView('Data Import');
+  await page.getByLabel('Dataset name').fill('links');
+  await page.getByLabel('Input type').selectOption('CSV');
+  await page.getByLabel('Inbox filename').fill('links.csv');
+  await page.getByLabel('Observation date').fill('2026-03-01');
+  await page.getByRole('button', { name: 'Save dataset' }).click();
+  await page.getByText('links saved', { exact: true }).waitFor();
+  await logView('Coverage');
+  await page.getByLabel('Show private paths').check();
+  await page.getByRole('button', { name: 'Compare coverage' }).click();
+  const coverage = page.getByRole('region', { name: 'Coverage results' });
+  await page.getByText('Import complete', { exact: true }).waitFor();
+  await coverage.getByText('links · 7', { exact: true }).waitFor();
+  await coverage.getByText('unobserved', { exact: true }).waitFor();
+  const redacted = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export redacted page' }).click();
+  const reportJson = await readFile(await (await redacted).path(), 'utf8');
+  assert.deepEqual(JSON.parse(reportJson).counts, { observed: 1, unobserved: 1 });
+  assert.doesNotMatch(reportJson, /detail|private-entry|SECRET|PRIVATE|site\.test/);
+  await page.setViewportSize({ width: 320, height: 900 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Coverage fits on mobile');
+  await coverage.getByRole('button', { name: '1 request' }).click();
+  await page.getByText(/File 1 · line 1 · Googlebot/).waitFor();
+  await page.getByRole('button', { name: 'Back to coverage' }).click();
+  const requests = coverage.getByRole('button', { name: '1 request' });
+  assert(await requests.evaluate(node => document.activeElement === node));
+  await requests.click();
+  await page.getByText(/File 1 · line 1 · Googlebot/).waitFor();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await filters.click();
+  await page.getByLabel('Show private IP').check();
+  await page.getByLabel('Allow downloading official IP lists').check();
+  await logView('Data Import');
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByRole('button', { name: 'Remove links' }).click();
+  await page.getByText('links removed', { exact: true }).waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await page.getByText('Manage project', { exact: true }).click();
+  await page.getByRole('button', { name: 'Delete project' }).click();
+  await page.getByText('fixture · deleted').waitFor();
+  assert.equal(await page.getByLabel('Access log filenames').inputValue(), '');
+  assert.equal(await page.getByLabel('Show private IP').isChecked(), false);
+  assert.equal(await page.getByLabel('Allow downloading official IP lists').isChecked(), false);
+
   await page.goto(base);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Overview', 'Sites', 'Reports', 'Schedules', 'Activity', 'Settings']);
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Overview', 'Sites', 'Reports', 'Schedules', 'Activity', 'Log File Analyser', 'Settings']);
   assert.equal(await nav.getByRole('link', { name: 'Overview' }).getAttribute('aria-current'), 'page');
   assert.equal(await page.getByRole('link', { name: 'Documentation' }).getAttribute('href'), 'https://sajaddehshiri.ir/sonjoo-seo-audit/');
   assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');

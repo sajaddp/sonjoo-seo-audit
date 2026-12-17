@@ -2331,6 +2331,7 @@ dependencies = [
  "icu_collator",
  "icu_locale",
  "icu_normalizer",
+ "ipnet",
  "jiff",
  "libc",
  "mach2",

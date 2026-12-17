@@ -300,6 +300,9 @@ fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
 
 fn repair_impact<'a>(row: &'a Value, rule: &str, category: &str) -> &'a str {
     match rule {
+        "core-title-present" | "js-rendered-title" => {
+            return "A page title helps readers identify a page in search results, browser tabs and bookmarks.";
+        }
         "links-broken-internal" => {
             return "Visitors and crawlers following these links encounter an error instead of reaching the destination.";
         }
