@@ -5,14 +5,21 @@ The [release workflow](../.github/workflows/release.yml) builds with a pinned Ru
 | Platform | Desktop installer | Portable CLI | Release check |
 | --- | --- | --- | --- |
 | macOS on Apple silicon | `aarch64-apple-darwin.dmg` | `aarch64-apple-darwin.tar.gz` | Install and launch the Finder app on macOS 15 |
+| macOS on Intel | `x86_64-apple-darwin.dmg` | `x86_64-apple-darwin.tar.gz` | Install, launch, replace and remove the app on an Intel Mac running macOS 15 |
 | Ubuntu and Debian on x64 | `x86_64-unknown-linux-gnu.deb` | `x86_64-unknown-linux-gnu.tar.gz` | Install, run, and remove Sonjoo on Ubuntu 22.04, 24.04, 26.04, and Debian 12 |
+| Ubuntu and Debian on ARM64 | `aarch64-unknown-linux-gnu.deb` | `aarch64-unknown-linux-gnu.tar.gz` | Install, upgrade, run and remove on native ARM64 with Ubuntu 22.04, 24.04, 26.04 and Debian 12 |
 | Windows on x64 | `x86_64-pc-windows-msvc.msi` (unsigned) | Included in the MSI | Install from MSI, run the Start menu launcher, and uninstall on Windows Server 2022 |
+| Windows 11 on ARM64 | `aarch64-pc-windows-msvc.msi` (unsigned) | Included in the MSI | Install, upgrade, run the Start menu launcher and uninstall on Windows 11 ARM64 |
+
+Choose `aarch64` for ARM64 and `x86_64` for Intel Macs or x64 PCs. The Mac app uses ad hoc signing and has no Apple notarization. The Windows MSI installs per user and includes the MSVC runtime statically. Stop the app before changing versions. Linux packages require glibc 2.35 or newer.
+
+Each new target runs a local audit and checks the stdio MCP server. The ARM64 installer tests use a lower package version of the candidate as an upgrade fixture. The Intel Mac test replaces a stopped copy of the app. These checks exercise package replacement without depending on an earlier public release. The workflow also checks rendering with Chrome on Windows ARM64 and macOS and with Chromium on Debian 12 ARM64. For rendering, install a compatible browser and set `SONJOO_CHROMIUM` to its executable if `sonjoo self doctor` cannot find it. Static audits work without a browser.
 
 The workflow checks `SHA256SUMS` against the final files. The portable checks exercise the embedded version, dashboard HTML and JavaScript, and authenticated API on a system-only `PATH`. The installer checks also exercise the installed binaries and launcher integration.
 
 ## MCP bundle
 
-The package workflow uses Python 3.13 to build `sonjoo-vX.Y.Z.mcpb` once from the two portable CLI archives and the Windows CLI and notices staged for the MSI. It reads the version from `Cargo.toml` and the tools from `assets/mcp/tools.json`. Both the bundle and its `.mcpb.sha256` file appear in `SHA256SUMS`.
+The package workflow uses Python 3.13 to build `sonjoo-vX.Y.Z.mcpb` once from the Apple silicon and Linux x64 archives and the Windows x64 CLI and notices staged for the MSI. On Intel Macs and on ARM64 Windows or Linux, configure your MCP client to run the matching installed CLI with `mcp` over stdio. It reads the version from `Cargo.toml` and the tools from `assets/mcp/tools.json`. Both the bundle and its `.mcpb.sha256` file appear in `SHA256SUMS`.
 
 The workflow validates the manifest and icon with the MCPB CLI. Native runners on macOS, Linux and Windows check the hash, run the packaged server over stdio and compare its version and tool catalog with the manifest. Manual runs leave the verified files in `sonjoo-release-bundle`. The existing tag workflow attaches them to the GitHub Release. MCP Registry submission remains separate.
 
@@ -66,11 +73,11 @@ The MSI installs the CLI at `%LOCALAPPDATA%\Programs\Sonjoo\sonjoo.exe`. In Powe
 
 ### Build the macOS app and DMG from source
 
-Use an Apple-silicon Mac to build the disk image. The release workflow builds and verifies the package on macOS 15. Install Git, [Rustup](https://rustup.rs/), Python 3.11 or newer, and the Xcode command-line tools. Run the commands from the repository root at the release tag you want to build.
+Use the native Terminal on an Intel or Apple silicon Mac to build the matching disk image. The release workflow builds and verifies the package on macOS 15. Install Git, [Rustup](https://rustup.rs/), Python 3.11 or newer, and the Xcode command-line tools. Run the commands from the repository root at the release tag you want to build.
 
 ```sh
 toolchain=1.100.1
-target=aarch64-apple-darwin
+target=$(rustc -vV | awk '/^host:/ {print $2}')
 rustup toolchain install "$toolchain" --profile minimal --target "$target"
 export CARGO_TARGET_DIR=target
 version=$(python3 scripts/package_release.py version)
@@ -84,9 +91,9 @@ rustup run "$toolchain" cargo build --locked --release --target "$target" --bin 
 rustup run "$toolchain" cargo metadata --locked --format-version 1 --filter-platform "$target" > target/cargo-metadata-macos.json
 archive=$(python3 scripts/package_release.py package --target "$target" \
   --binary "$binary" --cargo-metadata target/cargo-metadata-macos.json --output "$output")
-target/dmg-tooling/bin/python scripts/package_macos.py build --version "$version" \
+target/dmg-tooling/bin/python scripts/package_macos.py build --target "$target" --version "$version" \
   --binary "$binary" --cli-archive "$archive" --output-dir "$output"
-python3 scripts/package_macos.py verify \
+python3 scripts/package_macos.py verify --target "$target" \
   --dmg "$output/sonjoo-v$version-$target.dmg" --version "$version"
 ```
 

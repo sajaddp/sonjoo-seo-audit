@@ -1,4 +1,4 @@
-"""Build the amd64 Debian package for Sonjoo."""
+"""Build the Debian package for Sonjoo."""
 
 import argparse
 import hashlib
@@ -13,7 +13,10 @@ from pathlib import Path, PurePosixPath
 from package_release import NOTICES, ROOT, atomic_output
 
 
-TARGET = "x86_64-unknown-linux-gnu"
+TARGETS = {
+    "x86_64-unknown-linux-gnu": ("amd64", 62),
+    "aarch64-unknown-linux-gnu": ("arm64", 183),
+}
 APP_ID = "io.github.sajaddp.sonjoo"
 DESKTOP_ENTRY = f"""\
 [Desktop Entry]
@@ -64,15 +67,16 @@ def install_notices(documentation, cli_archive, binary):
             destination.chmod(0o644)
 
 
-def package(version, binary, output_dir, cli_archive):
+def package(target, version, binary, output_dir, cli_archive):
     if not re.fullmatch(r"(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}", version):
         raise ValueError(f"Expected an X.Y.Z version, got {version!r}")
+    arch, machine = TARGETS[target]
     with binary.open("rb") as file:
         header = file.read(20)
-    if header[:6] != b"\x7fELF\x02\x01" or header[18:20] != b"\x3e\x00":
-        raise ValueError(f"Expected a 64-bit x86 Linux ELF binary: {binary}")
+    if len(header) != 20 or header[:6] != b"\x7fELF\x02\x01" or int.from_bytes(header[18:20], "little") != machine:
+        raise ValueError(f"Expected a 64-bit {arch} Linux ELF binary: {binary}")
 
-    output = output_dir / f"sonjoo-v{version}-{TARGET}.deb"
+    output = output_dir / f"sonjoo-v{version}-{target}.deb"
     if output.resolve() == binary.resolve():
         raise ValueError("The Debian package cannot overwrite its input binary")
     with tempfile.TemporaryDirectory(prefix="sonjoo-deb-") as work, atomic_output(output) as temporary:
@@ -95,7 +99,7 @@ Package: sonjoo
 Version: {version}
 Section: web
 Priority: optional
-Architecture: amd64
+Architecture: {arch}
 Maintainer: Sonjoo Maintainers <sajaddp@users.noreply.github.com>
 Depends: libc6 (>= 2.35), libgcc-s1, xdg-utils
 Homepage: https://github.com/sajaddp/sonjoo-seo-audit
@@ -121,13 +125,14 @@ Description: Local website crawler and technical SEO audit tool
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--target", choices=TARGETS, required=True)
     parser.add_argument("--version", required=True)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--output-dir", required=True, type=Path)
     parser.add_argument("--cli-archive", type=Path, help="Include Rust dependency notices from the CLI archive")
     args = parser.parse_args()
     try:
-        print(package(args.version, args.binary, args.output_dir, args.cli_archive))
+        print(package(args.target, args.version, args.binary, args.output_dir, args.cli_archive))
     except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError) as error:
         parser.error(str(error))
 

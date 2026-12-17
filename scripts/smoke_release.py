@@ -3,24 +3,25 @@
 import argparse
 import hashlib
 import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import platform
 import re
 import shutil
-import stat
 import subprocess
 import tarfile
 import tempfile
+import threading
 import time
-import zipfile
 
 
 PACKAGES = {
     "aarch64-apple-darwin": (".tar.gz", "sonjoo", "Darwin", {"arm64", "aarch64"}),
+    "x86_64-apple-darwin": (".tar.gz", "sonjoo", "Darwin", {"x86_64"}),
     "x86_64-unknown-linux-gnu": (".tar.gz", "sonjoo", "Linux", {"x86_64", "amd64"}),
-    "x86_64-pc-windows-msvc": (".zip", "sonjoo.exe", "Windows", {"x86_64", "amd64"}),
+    "aarch64-unknown-linux-gnu": (".tar.gz", "sonjoo", "Linux", {"aarch64", "arm64"}),
 }
 VERSION = r"\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+)?(?:\+[A-Za-z0-9.-]+)?"
 
@@ -58,20 +59,12 @@ def verify_checksum(archive, manifest):
 def extract_binary(archive, binary):
     # Copy just the expected file to a path we own. Archive paths never set the destination.
     with binary.open("xb") as destination:
-        if archive.suffix == ".zip":
-            with zipfile.ZipFile(archive) as package:
-                matches = [member for member in package.infolist() if member.filename == binary.name]
-                if len(matches) != 1 or stat.S_ISLNK(matches[0].external_attr >> 16):
-                    raise ValueError(f"Expected one regular {binary.name} in {archive.name}")
-                with package.open(matches[0]) as source:
-                    shutil.copyfileobj(source, destination)
-        else:
-            with tarfile.open(archive, "r:gz") as package:
-                matches = [member for member in package.getmembers() if member.name == binary.name]
-                if len(matches) != 1 or not matches[0].isfile() or not matches[0].mode & 0o100:
-                    raise ValueError(f"Expected one executable {binary.name} in {archive.name}")
-                with package.extractfile(matches[0]) as source:
-                    shutil.copyfileobj(source, destination)
+        with tarfile.open(archive, "r:gz") as package:
+            matches = [member for member in package.getmembers() if member.name == binary.name]
+            if len(matches) != 1 or not matches[0].isfile() or not matches[0].mode & 0o100:
+                raise ValueError(f"Expected one executable {binary.name} in {archive.name}")
+            with package.extractfile(matches[0]) as source:
+                shutil.copyfileobj(source, destination)
     if os.name != "nt":
         binary.chmod(0o755)
 
@@ -149,6 +142,61 @@ def stop(process):
             process.wait(timeout=5)
 
 
+def mcp_tools(binary, version, work, env):
+    meta = {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    }
+    requests = [
+        {"jsonrpc": "2.0", "id": i, "method": method, "params": {"_meta": meta}}
+        for i, method in enumerate(("server/discover", "tools/list"), 1)
+    ]
+    data = "".join(json.dumps(request) + "\n" for request in requests)
+    output = subprocess.check_output(
+        [binary, "mcp"], input=data.encode(), env=env, cwd=work, timeout=20,
+    )
+    discovery, catalog = (json.loads(line) for line in output.splitlines())
+    info = discovery["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]
+    if info != {"name": "sonjoo", "version": version}:
+        raise ValueError(f"Unexpected MCP server identity: {info}")
+    tools = [{"name": t["name"], "description": t["description"]} for t in catalog["result"]["tools"]]
+    return tools
+
+
+class AuditPage(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200 if self.path == "/" else 404)
+        self.send_header("Content-Type", "text/html")
+        self.end_headers()
+        if self.path == "/":
+            self.wfile.write(b"<!doctype html><title>Sonjoo fixture</title><h1>Local audit</h1>")
+
+
+def smoke_audit(binary, work, env, timeout):
+    render = bool(os.environ.get("SONJOO_CHROMIUM"))
+    if render:
+        # A browser also needs native OS variables such as LOCALAPPDATA on Windows.
+        env = {**os.environ, **env}
+    with ThreadingHTTPServer(("127.0.0.1", 0), AuditPage) as server:
+        url = f"http://127.0.0.1:{server.server_port}/"
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            report = json.loads(subprocess.check_output(
+                [binary, "audit", url, "--render" if render else "--no-render", "--categories", "js",
+                 "--no-save", "--format", "json", "--fail-under", "0"],
+                cwd=work, env=env, timeout=timeout,
+            ))
+        finally:
+            server.shutdown()
+    if report["page"]["responseStatus"] != 200 or report["page"]["title"] != "Sonjoo fixture":
+        raise ValueError("The packaged CLI did not audit the local fixture")
+    if render and not any(
+        row["ruleId"] == "js-rendered-content" and row["details"].get("renderedDocumentUrl") == url
+        for category in report["categoryResults"] for row in category["results"]
+    ):
+        raise ValueError("Missing Chromium evidence for the local fixture")
+
+
 def smoke_binary(binary, expected_version, work, timeout):
     env, data = clean_environment(work)
     version = subprocess.run(
@@ -160,6 +208,9 @@ def smoke_binary(binary, expected_version, work, timeout):
         raise RuntimeError(f"The executable exited with {version.returncode} on --version{suffix}")
     if version.stdout.strip() != f"sonjoo {expected_version}".encode():
         raise RuntimeError(f"The executable did not report Sonjoo {expected_version}")
+    if not mcp_tools(binary, expected_version, work, env):
+        raise ValueError("The packaged MCP server reported no tools")
+    smoke_audit(binary, work, env, timeout)
     with subprocess.Popen(
         [binary, "serve", "--no-open", "--port", "0"], cwd=work, env=env,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -220,7 +271,7 @@ def main():
             smoke_binary(binary, version, work, args.timeout)
     except (
         OSError, ValueError, RuntimeError, http.client.HTTPException,
-        tarfile.TarError, zipfile.BadZipFile, subprocess.SubprocessError,
+        tarfile.TarError, subprocess.SubprocessError,
     ) as error:
         parser.exit(1, f"Release smoke failed: {error}\n")
     source_name = (args.archive or args.installed_binary).name

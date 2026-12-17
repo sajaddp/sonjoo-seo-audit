@@ -53,7 +53,7 @@ def build(directory, windows):
     tools = json.loads((ROOT / "assets/mcp/tools.json").read_bytes())
     manifest["tools"] = [{"name": t["name"], "description": t["description"]} for t in tools]
 
-    check_executable(windows / "sonjoo.exe")
+    check_executable(windows / "sonjoo.exe", "x86_64-pc-windows-msvc")
     with zipfile.ZipFile(windows / "win32.zip") as notices:
         validate_notices(notices.namelist())
         if notices.testzip() is not None:

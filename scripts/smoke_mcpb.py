@@ -10,7 +10,7 @@ import sys
 import tempfile
 import zipfile
 
-from smoke_release import clean_environment, verify_checksum
+from smoke_release import clean_environment, mcp_tools, verify_checksum
 
 
 def verify(directory, version, work):
@@ -43,23 +43,7 @@ def verify(directory, version, work):
     reported = subprocess.check_output([binary, "--version"], env=env, cwd=work, timeout=15)
     if reported.strip() != f"sonjoo {version}".encode():
         raise ValueError("MCPB executable version mismatch")
-    meta = {
-        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
-        "io.modelcontextprotocol/clientCapabilities": {},
-    }
-    requests = [
-        {"jsonrpc": "2.0", "id": i, "method": method, "params": {"_meta": meta}}
-        for i, method in enumerate(("server/discover", "tools/list"), 1)
-    ]
-    data = "".join(json.dumps(request) + "\n" for request in requests)
-    output = subprocess.check_output(
-        [binary, *config["args"]], input=data.encode(), env=env, cwd=work, timeout=20,
-    )
-    discovery, catalog = (json.loads(line) for line in output.splitlines())
-    info = discovery["result"]["_meta"]["io.modelcontextprotocol/serverInfo"]
-    if info != {"name": "sonjoo", "version": version}:
-        raise ValueError(f"Unexpected MCP server identity: {info}")
-    tools = [{"name": t["name"], "description": t["description"]} for t in catalog["result"]["tools"]]
+    tools = mcp_tools(binary, version, work, env)
     if not tools or tools != manifest["tools"]:
         raise ValueError("MCPB tools do not match tools/list")
     print(f"Verified {bundle.name} on {sys.platform} with {len(tools)} tools")

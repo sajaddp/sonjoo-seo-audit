@@ -24,8 +24,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            binary: sonjoo
           - runner: macos-15
             target: aarch64-apple-darwin
+            binary: sonjoo
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
             binary: sonjoo
           - runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
@@ -80,10 +86,10 @@ jobs:
           archive=$(python scripts/package_release.py package --target "$TARGET" \
             --binary "$binary" --cargo-metadata cargo-metadata.json --output packages)
           if [[ "$RUNNER_OS" == macOS ]]; then
-            python scripts/package_macos.py --version "$VERSION" --binary "$binary" \
+            python scripts/package_macos.py build --target "$TARGET" --version "$VERSION" --binary "$binary" \
               --cli-archive "$archive" --output-dir packages
           else
-            python scripts/package_linux.py --version "$VERSION" --binary "$binary" \
+            python scripts/package_linux.py --target "$TARGET" --version "$VERSION" --binary "$binary" \
               --cli-archive "$archive" --output-dir packages
           fi
       - uses: actions/setup-node@v7.1.0
@@ -108,15 +114,26 @@ jobs:
           overwrite: true
 
   build-windows:
-    name: Build Windows x64 MSI
-    runs-on: windows-2022
+    name: Build MSI (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            target: x86_64-pc-windows-msvc
+            arch: amd64
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
       RUSTUP_TOOLCHAIN: '1.100.1'
       CARGO_TARGET_DIR: target
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
-      TARGET: x86_64-pc-windows-msvc
-      BIN_DIR: target/x86_64-pc-windows-msvc/release
+      CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+      TARGET: ${{ matrix.target }}
+      BIN_DIR: target/${{ matrix.target }}/release
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -140,7 +157,7 @@ jobs:
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-sources-windows-2022-${{ env.TARGET }}
+          key: release-sources-${{ matrix.runner }}-${{ env.TARGET }}
           cache-targets: false
           cache-bin: false
           save-if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag') }}
@@ -155,8 +172,8 @@ jobs:
           $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
           $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
           if (-not $vs) { throw 'Visual Studio C++ build tools were not found' }
-          & (Join-Path $vs 'Common7\Tools\Launch-VsDevShell.ps1') -Arch amd64 -HostArch amd64 -SkipAutomaticLocation
-          python scripts/package_windows.py launcher --output "$env:BIN_DIR/sonjoo-launcher.exe"
+          & (Join-Path $vs 'Common7\Tools\Launch-VsDevShell.ps1') -Arch ${{ matrix.arch }} -HostArch amd64 -SkipAutomaticLocation
+          python scripts/package_windows.py launcher --target $env:TARGET --output "$env:BIN_DIR/sonjoo-launcher.exe"
       - id: msys
         uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
         with:
@@ -175,8 +192,24 @@ jobs:
         run: |
           $binary = Join-Path $env:BIN_DIR 'sonjoo.exe'
           $launcher = Join-Path $env:BIN_DIR 'sonjoo-launcher.exe'
-          python scripts/package_windows.py package --version "$env:VERSION" --binary $binary --launcher $launcher --cargo-metadata cargo-metadata.json --output-dir packages --mcpb-dir mcpb-windows
+          $package = @('scripts/package_windows.py', 'package', '--target', $env:TARGET,
+                       '--binary', $binary, '--launcher', $launcher, '--cargo-metadata', 'cargo-metadata.json')
+          if ('${{ matrix.arch }}' -eq 'arm64') {
+            python @package --version 0.0.1 --output-dir upgrade
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            python @package --version $env:VERSION --output-dir packages
+          } else {
+            python @package --version $env:VERSION --output-dir packages --mcpb-dir mcpb-windows
+          }
       - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'arm64'
+        with:
+          name: sonjoo-upgrade-windows-arm64
+          path: upgrade/*.msi
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'amd64'
         with:
           name: sonjoo-mcpb-windows
           path: mcpb-windows/*
@@ -185,8 +218,8 @@ jobs:
           overwrite: true
       - uses: actions/upload-artifact@v7
         with:
-          name: sonjoo-build-x86_64-pc-windows-msvc
-          path: packages/sonjoo-v${{ steps.version.outputs.value }}-x86_64-pc-windows-msvc.msi
+          name: sonjoo-build-${{ matrix.target }}
+          path: packages/sonjoo-v${{ steps.version.outputs.value }}-${{ matrix.target }}.msi
           compression-level: 0
           if-no-files-found: error
           overwrite: true
@@ -264,12 +297,21 @@ jobs:
             extension: tar.gz
             installer: dmg
             image: ''
+          - name: macOS Intel
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            extension: tar.gz
+            installer: dmg
           - name: Windows x64
             mcpb: true
             runner: windows-2022
             target: x86_64-pc-windows-msvc
             installer: msi
             image: ''
+          - name: Windows 11 ARM64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            installer: msi
           - name: Ubuntu 22.04 x64
             mcpb: true
             runner: ubuntu-22.04
@@ -292,6 +334,30 @@ jobs:
           - name: Debian 12 x64
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
+            extension: tar.gz
+            installer: deb
+            image: debian:bookworm-slim
+          - name: Ubuntu 22.04 ARM64
+            runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            extension: tar.gz
+            installer: deb
+            image: ubuntu:22.04
+          - name: Ubuntu 24.04 ARM64
+            runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            extension: tar.gz
+            installer: deb
+            image: ubuntu:24.04
+          - name: Ubuntu 26.04 ARM64
+            runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            extension: tar.gz
+            installer: deb
+            image: ubuntu:26.04
+          - name: Debian 12 ARM64
+            runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
             extension: tar.gz
             installer: deb
             image: debian:bookworm-slim
@@ -319,7 +385,7 @@ jobs:
           artifact-ids: ${{ needs.assemble.outputs.checksums-id }}
           path: release
       - uses: actions/setup-python@v7.1.0
-        if: matrix.mcpb
+        if: matrix.mcpb || runner.os != 'Linux'
         with:
           python-version: '3.13'
       - name: Verify the packaged native MCP server over stdio
@@ -344,29 +410,48 @@ jobs:
         shell: bash
         run: |
           python scripts/smoke_release.py --archive "$INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
-          python scripts/package_macos.py verify --dmg "$INSTALLER" --version "$VERSION"
+          export SONJOO_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          python scripts/package_macos.py verify --target "${{ matrix.target }}" --dmg "$INSTALLER" --version "$VERSION"
+      - uses: actions/download-artifact@v8
+        if: matrix.runner == 'windows-11-arm'
+        with:
+          name: sonjoo-upgrade-windows-arm64
+          path: upgrade
       - name: Install and run the Windows app from the MSI
         if: matrix.installer == 'msi'
         shell: pwsh
         run: |
           python scripts/smoke_release.py --archive "$env:INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & ./scripts/packaging/windows/smoke.ps1 -Installer "$env:INSTALLER" -Version "$env:VERSION"
+          $options = @{}
+          if ('${{ matrix.runner }}' -eq 'windows-11-arm') {
+            $options.PreviousInstaller = 'upgrade/sonjoo-v0.0.1-aarch64-pc-windows-msvc.msi'
+            $env:SONJOO_CHROMIUM = Join-Path $env:ProgramFiles 'Google\Chrome\Application\chrome.exe'
+          }
+          & ./scripts/packaging/windows/smoke.ps1 -Installer "$env:INSTALLER" -Version "$env:VERSION" @options
       - name: Run the portable package and install the app in a stock Linux container
         if: matrix.image != ''
         env:
           IMAGE: ${{ matrix.image }}
         run: |
-          docker run --rm --platform linux/amd64 \
+          arch=amd64
+          if [[ "${{ matrix.target }}" == aarch64-* ]]; then
+            arch=arm64
+            test "$(uname -m)" = aarch64
+          fi
+          docker run --rm --platform "linux/$arch" -e ARCH="$arch" \
             -v "$GITHUB_WORKSPACE/release:/release:ro" \
             -v "$GITHUB_WORKSPACE/scripts/smoke_release.py:/smoke_release.py:ro" \
             --mount type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/runner-ca-certificates.crt,readonly \
             -w / -e ARCHIVE -e INSTALLER -e VERSION "$IMAGE" sh -ec '
+              test "$(dpkg --print-architecture)" = "$ARCH"
+              test "$(dpkg-deb -f "/$INSTALLER" Architecture)" = "$ARCH"
+              cat /etc/os-release
               if ( . /etc/os-release; [ "$ID" = ubuntu ] ); then
                 # Use the Azure mirror over HTTPS even when the stock image lacks a CA bundle.
                 for source in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
                   [ -f "$source" ] || continue
-                  sed -Ei "s@https?://(archive|security)\.ubuntu\.com/ubuntu@https://azure.archive.ubuntu.com/ubuntu@g" "$source"
+                  sed -Ei "s@https?://(archive|security)\.ubuntu\.com/ubuntu@https://azure.archive.ubuntu.com/ubuntu@g; s@http://ports.ubuntu.com/@https://ports.ubuntu.com/@g" "$source"
                 done
                 printf "%s\n" \
                   "Acquire::https::CAInfo \"/runner-ca-certificates.crt\";" \
@@ -376,7 +461,20 @@ jobs:
               apt-get install -y -qq --no-install-recommends python3 desktop-file-utils >/dev/null
               python3 /smoke_release.py --archive "$ARCHIVE" --checksum-file release/SHA256SUMS
               python3 /smoke_release.py --archive "$INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
+              if [ "$ARCH" = arm64 ]; then
+                dpkg-deb -R "/$INSTALLER" /tmp/previous
+                sed -i "s/^Version:.*/Version: 0.0.1/" /tmp/previous/DEBIAN/control
+                dpkg-deb -Zgzip --build /tmp/previous /tmp/previous.deb
+                apt-get install -y -qq --no-install-recommends /tmp/previous.deb >/dev/null
+                test "$(dpkg-query -W -f="\${Version}" sonjoo)" = 0.0.1
+              fi
               apt-get install -y -qq --no-install-recommends "/$INSTALLER" >/dev/null
+              test "$(dpkg-query -W -f="\${Version}" sonjoo)" = "$VERSION"
+              test -s /usr/share/doc/sonjoo/RUST-DEPENDENCIES.txt
+              if [ "$ARCH" = arm64 ] && grep -q "^ID=debian$" /etc/os-release; then
+                apt-get install -y -qq --no-install-recommends chromium-headless-shell >/dev/null
+                export SONJOO_CHROMIUM=/usr/bin/chromium-headless-shell SONJOO_CHROMIUM_NO_SANDBOX=1
+              fi
               desktop-file-validate /usr/share/applications/io.github.sajaddp.sonjoo.desktop
               python3 /smoke_release.py --installed-binary /usr/bin/sonjoo --version "$VERSION"
               apt-get remove -y -qq sonjoo >/dev/null

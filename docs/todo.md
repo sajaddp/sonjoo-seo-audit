@@ -13,7 +13,6 @@ resolved dependencies, then update the counts.
 | Workstream | Open work items |
 | --- | ---: |
 | Website Audit | 14 |
-| Shared platform | 3 |
 | Release verification | 3 checklist items |
 
 Follow the phases and branch rows in order. Check each branch's prerequisites,
@@ -21,17 +20,6 @@ code scope and verification requirements before implementation.
 Issue numbers identify work items. The priority column records their priority
 in the backlog. Board statuses record progress through Backlog, Ready,
 In progress, In review, and Done.
-
-### Phase 4 — Distribution and platform support
-
-| # | Proposed branch | Work that fits in one branch | Priority | Issues |
-| ---: | --- | --- | --- | --- |
-| 21 | `feat/windows-arm64` | Build the native Windows ARM64 release and MSI and verify them on native Windows ARM64. | P2 | [#94](https://github.com/sajaddp/sonjoo-seo-audit/issues/94) |
-| 22 | `feat/linux-arm64` | Build native Linux ARM64 TAR.GZ and DEB packages and verify them on supported native distributions. | P2 | [#95](https://github.com/sajaddp/sonjoo-seo-audit/issues/95) |
-| 23 | `feat/macos-intel` | Build the macOS x86_64 DMG and portable TAR.GZ and verify both on an Intel Mac. | P2 | [#136](https://github.com/sajaddp/sonjoo-seo-audit/issues/136) |
-
-Keep the three platform changes in separate pull requests so each can be
-verified on its target hardware.
 
 ### Phase 5 — Service integrations and optional capabilities
 
@@ -63,8 +51,8 @@ Start optional P4 work when there is a concrete user need.
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 17 |
-| Proposed branches | 13 |
+| Open development issues | 14 |
+| Proposed branches | 10 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification

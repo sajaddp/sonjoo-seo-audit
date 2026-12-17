@@ -18,12 +18,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 TARGETS = {
     "aarch64-apple-darwin": ("sonjoo", "tar.gz"),
+    "x86_64-apple-darwin": ("sonjoo", "tar.gz"),
     "x86_64-unknown-linux-gnu": ("sonjoo", "tar.gz"),
+    "aarch64-unknown-linux-gnu": ("sonjoo", "tar.gz"),
 }
 INSTALLERS = {
     "aarch64-apple-darwin": "dmg",
+    "x86_64-apple-darwin": "dmg",
     "x86_64-unknown-linux-gnu": "deb",
+    "aarch64-unknown-linux-gnu": "deb",
     "x86_64-pc-windows-msvc": "msi",
+    "aarch64-pc-windows-msvc": "msi",
 }
 NOTICES = (
     "LICENSE",
