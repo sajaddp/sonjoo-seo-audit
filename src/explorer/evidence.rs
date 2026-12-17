@@ -60,6 +60,16 @@ struct Page {
     indexability: String,
 }
 
+impl Page {
+    fn from_record(record: &serde_json::Value) -> Self {
+        Self {
+            url: text(record, "url").into(),
+            status: super::recorded_status(&record["status"]),
+            indexability: text(record, "indexability").into(),
+        }
+    }
+}
+
 impl Import {
     pub(crate) fn for_logs(source: &str, date: &str, csv: bool, input: String) -> Result<Batch> {
         Self {
@@ -167,6 +177,10 @@ impl Batch {
         };
         self.join(&inventory, analytics_property)?;
         drop(inventory);
+        self.insert(store, id, source, date).map(Some)
+    }
+
+    fn insert(&self, store: &Store, id: &str, source: &str, date: &str) -> Result<i64> {
         let db = store.connection()?;
         db.execute(
             "INSERT INTO url_evidence_imports(audit_id,source,observed,imported,data) VALUES(?,?,?,?,?)",
@@ -175,10 +189,10 @@ impl Batch {
                 source,
                 date,
                 crate::engine::now(),
-                serde_json::to_string(&self)?
+                serde_json::to_string(self)?
             ],
         )?;
-        Ok(Some(db.last_insert_rowid()))
+        Ok(db.last_insert_rowid())
     }
 }
 
@@ -246,11 +260,6 @@ impl Batch {
             let Ok(url) = input_url(raw) else {
                 return Ok(());
             };
-            let page = || Page {
-                url: raw.into(),
-                status: super::recorded_status(&record["status"]),
-                indexability: text(record, "indexability").into(),
-            };
             if let Some(property) = analytics_property {
                 if !search_console::contains(property, &url) {
                     return Ok(());
@@ -258,12 +267,12 @@ impl Batch {
                 eligible += 1;
                 // At most one inventory page can match each returned observation.
                 if sample.len() < valid.len() + search_console::LIMIT {
-                    sample.push(page());
+                    sample.push(Page::from_record(record));
                 }
             }
             let add = |slot: &mut Candidate| {
                 *slot = match slot {
-                    Candidate::Missing => Candidate::Unique(page()),
+                    Candidate::Missing => Candidate::Unique(Page::from_record(record)),
                     _ => Candidate::Ambiguous,
                 };
             };

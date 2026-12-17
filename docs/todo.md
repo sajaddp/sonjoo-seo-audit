@@ -12,7 +12,7 @@ resolved dependencies, then update the counts.
 
 | Workstream | Open work items |
 | --- | ---: |
-| Website Audit | 14 |
+| Website Audit | 12 |
 | Release verification | 3 checklist items |
 
 Follow the phases and branch rows in order. Check each branch's prerequisites,
@@ -25,7 +25,6 @@ In progress, In review, and Done.
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 24 | `feat/search-console` | Add Search Console Search Analytics, then build URL Inspection on that connection. | P3 | [#71](https://github.com/sajaddp/sonjoo-seo-audit/issues/71), [#72](https://github.com/sajaddp/sonjoo-seo-audit/issues/72) |
 | 25 | `feat/performance-integrations` | Add Chrome UX Report field measurements and optional PageSpeed Insights lab measurements with clear provenance. | P3 | [#73](https://github.com/sajaddp/sonjoo-seo-audit/issues/73), [#74](https://github.com/sajaddp/sonjoo-seo-audit/issues/74) |
 | 26 | `feat/ga4-integration` | Join authorized GA4 organic landing-page evidence to crawled URLs. | P3 | [#75](https://github.com/sajaddp/sonjoo-seo-audit/issues/75) |
 | 27 | `feat/external-link-metrics` | Import optional backlinks and link metrics using a provider-neutral interface. | P3 | [#76](https://github.com/sajaddp/sonjoo-seo-audit/issues/76) |
@@ -51,8 +50,8 @@ Start optional P4 work when there is a concrete user need.
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 14 |
-| Proposed branches | 10 |
+| Open development issues | 12 |
+| Proposed branches | 9 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification

@@ -153,6 +153,54 @@ try {
   const joined = await page.request.get(new URL(await evidence.getByRole('link', { name: 'Evidence CSV' }).getAttribute('href'), base).href);
   assert(joined.ok());
   assert.match(await joined.text(), /Editorial list,2026-01-03,.*Analytics,2026-01-02,.*matched,.*42/);
+
+  // Start a real local PKCE flow, then simulate Google denying the grant.
+  const connection = base + '/api' + full.path + '/search-console';
+  await evidence.getByRole('button', { name: 'Google Search Console' }).click();
+  await evidence.getByLabel('Desktop app JSON').setInputFiles({
+    name: 'client.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
+      installed: { client_id: 'test.apps.googleusercontent.com', client_secret: 'fixture-secret' },
+    })),
+  });
+  const authorize = evidence.getByRole('link', { name: 'Sign in with Google' });
+  await authorize.waitFor();
+  const login = new URL(await authorize.getAttribute('href'));
+  assert.equal(login.origin, 'https://accounts.google.com');
+  assert(!login.href.includes('fixture-secret'));
+  const callback = new URL(login.searchParams.get('redirect_uri'));
+  assert.equal(callback.origin, base);
+  callback.searchParams.set('state', login.searchParams.get('state'));
+  callback.searchParams.set('error', 'access_denied');
+  const denied = await page.request.get(callback.href, { headers: { 'Sec-Fetch-Site': 'cross-site' } });
+  assert.equal(denied.status(), 400);
+  assert.match(await denied.text(), /not granted/);
+
+  // No Google account or external requests during tests.
+  const actions = [];
+  const site = new URL(target).origin + '/';
+  await page.route(connection, async route => {
+    const body = route.request().postDataJSON();
+    actions.push(body);
+    if (body.action === 'properties') return route.fulfill({json: { connected: true, properties: [site] }});
+    if (body.action === 'analytics') return route.fulfill({json: { batch: Number(baselineId) }});
+    return route.fulfill({status: 400, json: {error: {message:'Search Console quota reached.'}}});
+  });
+  await evidence.getByRole('button', { name: 'Load properties' }).click();
+  const property = evidence.getByLabel('Search Console property');
+  await property.selectOption(site);
+  await evidence.getByLabel('Start date').fill('2026-01-01');
+  await evidence.getByLabel('End date').fill('2026-01-31');
+  await evidence.getByRole('button', { name: 'Import Search Analytics' }).click();
+  await evidence.getByRole('cell', { name: 'invalid', exact: true }).waitFor();
+  await evidence.getByLabel('URL to send to Google').selectOption(jsUrl);
+  await evidence.getByRole('button', { name: 'Inspect selected URL' }).click();
+  await evidence.getByText('Search Console quota reached.').waitFor();
+  assert.deepEqual(actions, [
+    { action:'properties' },
+    { action:'analytics', property:site, start:'2026-01-01', end:'2026-01-31' },
+    { action:'inspect', property:site, url:jsUrl },
+  ]);
+  await page.unroute(connection);
   await evidence.locator('summary').click();
   await main.getByRole('button', { name: 'Filter URLs', exact: true }).click();
   await main.locator('#crawl-source').selectOption('javascript');

@@ -1,9 +1,12 @@
 //! Optional post-crawl evidence. Only the running dashboard holds OAuth credentials.
-use super::{Batch, Observation, Outcome};
+use super::{Batch, Observation, Outcome, Page};
 use crate::storage::Store;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use reqwest::blocking::{Client, RequestBuilder};
+use reqwest::{
+    StatusCode,
+    blocking::{Client, RequestBuilder},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -40,6 +43,10 @@ pub(crate) enum Action {
         property: String,
         start: String,
         end: String,
+    },
+    Inspect {
+        property: String,
+        url: String,
     },
     Disconnect,
 }
@@ -109,34 +116,40 @@ fn send(request: RequestBuilder) -> Result<Value> {
 
 fn decode(status: u16, body: &[u8]) -> Result<Value> {
     let data = serde_json::from_slice::<Value>(body).unwrap_or_default();
-    match status {
-        200 if data.is_object() => Ok(data),
-        200 => bail!(INVALID),
-        401 => bail!(EXPIRED),
-        429 => bail!(QUOTA),
-        403 if data["error"]["status"] == "RESOURCE_EXHAUSTED"
-            || data["error"]["errors"].as_array().is_some_and(|errors| {
-                errors.iter().any(|e| {
-                    matches!(
-                        e["reason"].as_str(),
-                        Some(
-                            "quotaExceeded"
-                                | "dailyLimitExceeded"
-                                | "rateLimitExceeded"
-                                | "userRateLimitExceeded"
-                        )
+    let quota = data["error"]["status"] == "RESOURCE_EXHAUSTED"
+        || data["error"]["errors"].as_array().is_some_and(|errors| {
+            errors.iter().any(|e| {
+                matches!(
+                    e["reason"].as_str(),
+                    Some(
+                        "quotaExceeded"
+                            | "dailyLimitExceeded"
+                            | "rateLimitExceeded"
+                            | "userRateLimitExceeded"
                     )
-                })
-            }) =>
-        {
-            bail!(QUOTA)
-        }
-        403 => bail!(
-            "Google denied permission. Check property access and enable the Search Console API."
+                )
+            })
+        });
+    let (code, message) = match status {
+        200 if data.is_object() => return Ok(data),
+        200 => (StatusCode::BAD_GATEWAY, INVALID),
+        401 => (StatusCode::UNAUTHORIZED, EXPIRED),
+        429 => (StatusCode::TOO_MANY_REQUESTS, QUOTA),
+        403 if quota => (StatusCode::TOO_MANY_REQUESTS, QUOTA),
+        403 => (
+            StatusCode::FORBIDDEN,
+            "Google denied permission. Check property access and enable the Search Console API.",
         ),
-        400 => bail!("Google rejected the request. Check your OAuth client, selection and dates."),
-        _ => bail!("Google data unavailable (HTTP {status}). Try again later."),
-    }
+        400 => (
+            StatusCode::BAD_REQUEST,
+            "Google rejected the request. Check your OAuth client, selection and dates.",
+        ),
+        _ => (
+            StatusCode::BAD_GATEWAY,
+            "Google data unavailable. Try again later.",
+        ),
+    };
+    Err(anyhow::Error::msg(code).context(message))
 }
 
 fn redirect(port: u16) -> String {
@@ -277,8 +290,14 @@ impl Session {
             token, properties, ..
         } = self
         else {
-            bail!(EXPIRED)
+            return Err(anyhow::Error::msg(StatusCode::UNAUTHORIZED).context(EXPIRED));
         };
+        if let Action::Analytics { property, .. } | Action::Inspect { property, .. } = &action {
+            ensure!(
+                properties.contains(property),
+                "Select a verified Search Console property."
+            );
+        }
         let result = match action {
             Action::Properties => {
                 send(client()?.get(SITES).bearer_auth(&*token)).and_then(|data| {
@@ -291,17 +310,21 @@ impl Session {
                 start,
                 end,
             } => {
-                ensure!(
-                    properties.contains(&property),
-                    "Select a verified Search Console property."
-                );
+                ensure!(store.has_native_audit(audit)?, "Saved audit not found.");
                 let request = analytics_request(token, &property, &start, &end)?;
                 send(request)
                     .and_then(|data| analytics(store, audit, &property, &start, &end, data))
             }
+            Action::Inspect { property, url } => {
+                let (page, request) = inspection_request(token, &property, &url, store, audit)?;
+                send(request).and_then(|data| inspection(store, audit, &property, page, data))
+            }
             _ => unreachable!(),
         };
-        if result.as_ref().is_err_and(|e| e.to_string() == EXPIRED) {
+        if result
+            .as_ref()
+            .is_err_and(|e| e.downcast_ref::<StatusCode>() == Some(&StatusCode::UNAUTHORIZED))
+        {
             *self = Self::Disconnected;
         }
         result
@@ -415,6 +438,87 @@ fn analytics(
     let id = batch
         .save(store, audit, &source, end, Some(property))?
         .context("Saved crawl not found.")?;
+    Ok(json!({"batch":id}))
+}
+
+fn inspection_request(
+    token: &str,
+    property: &str,
+    url: &str,
+    store: &Store,
+    audit: &str,
+) -> Result<(Page, RequestBuilder)> {
+    ensure!(
+        contains(property, url) && !url.contains('#'),
+        "Choose a URL within the selected property."
+    );
+    let inventory = store
+        .inventory_source(audit, false)?
+        .context("Saved crawl not found.")?;
+    let mut selected = None;
+    inventory.related("url", url, |record| {
+        ensure!(
+            selected.is_none(),
+            "This URL is ambiguous in the saved crawl."
+        );
+        selected = Some(Page::from_record(record));
+        Ok(())
+    })?;
+    let page = selected.context("Select an exact URL from the saved crawl.")?;
+    let request = client()?
+        .post("https://searchconsole.googleapis.com/v1/urlInspection/index:inspect")
+        .bearer_auth(token)
+        .json(&json!({"inspectionUrl":url,"siteUrl":property,"languageCode":"en-US"}));
+    Ok((page, request))
+}
+
+fn inspection(
+    store: &Store,
+    audit: &str,
+    property: &str,
+    page: Page,
+    data: Value,
+) -> Result<Value> {
+    let status = &data["inspectionResult"]["indexStatusResult"];
+    let field = |key: &str| status[key].as_str().filter(|s| !s.is_empty());
+    let verdict = field("verdict").filter(|s| *s != "VERDICT_UNSPECIFIED");
+    let coverage = field("coverageState");
+    let indexing = field("indexingState").filter(|s| *s != "INDEXING_STATE_UNSPECIFIED");
+    ensure!(
+        verdict.or(coverage).or(indexing).is_some(),
+        "Google has no index status available for this URL."
+    );
+    let canonical = field("googleCanonical").filter(|s| crate::context::validate_url(s).is_ok());
+    let last_crawl = field("lastCrawlTime").filter(|s| s.parse::<jiff::Timestamp>().is_ok());
+    let lookup = crate::engine::now();
+    let values = [
+        verdict,
+        coverage,
+        indexing,
+        canonical,
+        last_crawl,
+        Some(lookup.as_str()),
+    ]
+    .map(|v| v.unwrap_or("Unavailable").to_owned());
+    let batch = Batch {
+        fields: [
+            "Google verdict",
+            "Coverage",
+            "Indexing state",
+            "Google-selected canonical",
+            "Last Google crawl",
+            "Lookup time (UTC)",
+        ].map(String::from).into(),
+        rows: vec![Observation {
+            row: 1,
+            input: page.url.clone(),
+            values: values.into(),
+            outcome: Outcome::Matched(page),
+        }],
+        note: Some("Google URL Inspection shows Google's recorded index data. This lookup does not run a live test. Unavailable fields were not reported.".into()),
+    };
+    let source = format!("URL Inspection · Google index snapshot · {property}");
+    let id = batch.insert(store, audit, &source, &lookup[..10])?;
     Ok(json!({"batch":id}))
 }
 
@@ -568,6 +672,68 @@ mod tests {
     }
 
     #[test]
+    fn inspection_requires_one_exact_in_scope_url_and_stores_only_index_fields() -> Result<()> {
+        let (_tmp, store, id) = fixture()?;
+        let original = store.report(&id)?;
+        let property = "sc-domain:example.test";
+        let request = |url| inspection_request("access-token", property, url, &store, &id);
+        for invalid in [
+            "https://other.test/c",
+            "https://example.test/not-crawled",
+            "https://example.test/a#private",
+            "https://example.test/a?token=x",
+        ] {
+            assert!(request(invalid).is_err());
+        }
+        let (page, builder) = request("https://example.test/a")?;
+        let http = builder.build()?;
+        assert_eq!(
+            http.url().as_str(),
+            "https://searchconsole.googleapis.com/v1/urlInspection/index:inspect"
+        );
+        let body: Value = serde_json::from_slice(http.body().unwrap().as_bytes().unwrap())?;
+        assert_eq!(
+            body,
+            json!({"inspectionUrl":page.url,"siteUrl":property,"languageCode":"en-US"})
+        );
+        let save = |status| {
+            inspection(
+                &store,
+                &id,
+                property,
+                page.clone(),
+                json!({"inspectionResult":{"indexStatusResult":status,"inspectionResultLink":"ignored-secret"}}),
+            )
+        };
+        assert!(save(json!({})).is_err());
+        save(
+            json!({"verdict":"PASS","coverageState":"Indexed","indexingState":"INDEXING_ALLOWED",
+            "googleCanonical":"https://example.test/primary","lastCrawlTime":"2026-01-02T03:04:05Z"}),
+        )?;
+        let v = View::load(&store, &id, None, None, "", "")?.unwrap();
+        assert_eq!(
+            v.rows[0][6..11],
+            [
+                "PASS",
+                "Indexed",
+                "INDEXING_ALLOWED",
+                "https://example.test/primary",
+                "2026-01-02T03:04:05Z"
+            ]
+        );
+        assert!(v.rows[0][11].parse::<jiff::Timestamp>().is_ok());
+        assert!(v.note.as_ref().unwrap().contains("live test"));
+        let csv = String::from_utf8(v.csv()?)?;
+        assert!(!csv.contains("ignored-secret") && !csv.contains("access-token"));
+        save(json!({"verdict":"NEUTRAL","coverageState":"URL is unknown to Google"}))?;
+        let v = View::load(&store, &id, None, None, "", "")?.unwrap();
+        assert_eq!(v.rows[0][9..11], ["Unavailable", "Unavailable"]);
+        assert_eq!(v.imports.len(), 2);
+        assert_eq!(store.report(&id)?, original);
+        Ok(())
+    }
+
+    #[test]
     fn errors_distinguish_quota_and_permission_without_provider_text() {
         assert_eq!(decode(429, b"secret").unwrap_err().to_string(), QUOTA);
         assert_eq!(
@@ -584,6 +750,10 @@ mod tests {
                 .unwrap_err()
                 .to_string()
                 .contains("permission")
+        );
+        assert_eq!(
+            decode(429, b"").unwrap_err().downcast_ref::<StatusCode>(),
+            Some(&StatusCode::TOO_MANY_REQUESTS)
         );
         for status in [200, 400, 401, 403, 429, 503] {
             assert!(

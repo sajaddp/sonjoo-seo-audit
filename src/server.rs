@@ -3777,7 +3777,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 {
                     Ok(Ok(result)) => good(result),
                     Ok(Err(error)) => {
-                        fail(StatusCode::BAD_REQUEST, "search-console", error.to_string())
+                        let status = error
+                            .downcast_ref::<StatusCode>()
+                            .copied()
+                            .unwrap_or(StatusCode::BAD_REQUEST);
+                        fail(status, "search-console", error.to_string())
                     }
                     Err(_) => fail(
                         StatusCode::INTERNAL_SERVER_ERROR,

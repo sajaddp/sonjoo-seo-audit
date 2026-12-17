@@ -186,7 +186,7 @@ function inventoryUrl(url) {
     dataset: { crawlUrl: url } }, url);
 }
 
-function searchConsole(endpoint, showBatch) {
+function searchConsole(endpoint, inspectionUrl, showBatch) {
   const file = el('input', { id: 'google-client', type: 'file', accept: '.json' });
   const authorize = el('a', { class: 'button', target: '_blank', rel: 'noopener noreferrer', hidden: true }, 'Sign in with Google');
   const status = el('p', { class: 'investigation-result-status', role: 'status' });
@@ -202,7 +202,13 @@ function searchConsole(endpoint, showBatch) {
     el('p', { class: 'muted' }, 'Request up to 1,000 top pages for Web search. Google receives the property and dates in Pacific time. URL matching stays local.'),
     el('div', { class: 'evidence-controls' }, field('Start date', start), field('End date', end),
       button('Import Search Analytics', null, { type: 'submit' })));
-  const tools = el('div', { class: 'investigation-stack', hidden: true }, field('Search Console property', property), analytics);
+  const selectedUrl = el('output', { class: 'investigation-address', for: inspectionUrl.id });
+  inspectionUrl.onchange = () => { selectedUrl.textContent = inspectionUrl.value; };
+  const inspection = el('form', { class: 'investigation-stack' },
+    el('p', { class: 'muted' }, 'URL Inspection retrieves Google’s recorded index data without a live test. Choose a URL from the current inventory page. Google will receive the full URL, including query parameters.'),
+    field('URL to send to Google', inspectionUrl), selectedUrl,
+    button('Inspect selected URL', null, { type: 'submit' }));
+  const tools = el('div', { class: 'investigation-stack', hidden: true }, field('Search Console property', property), analytics, inspection);
   const panel = el('div', { class: 'investigation-stack' }, setup, el('div', { class: 'evidence-controls' }, refresh, disconnect), status, tools);
 
   function update(data) {
@@ -235,7 +241,7 @@ function searchConsole(endpoint, showBatch) {
         body.action === 'disconnect' ? 'Disconnected. Saved evidence remains on this computer.' : '';
     } catch (error) {
       status.textContent = error.message;
-      if (body.action === 'disconnect') update({});
+      if (error.status === 401 || (body.action === 'disconnect' && error.status === 400)) update({});
     } finally { panel.inert = false; }
   }
 
@@ -254,11 +260,15 @@ function searchConsole(endpoint, showBatch) {
     event.preventDefault();
     if (property.reportValidity()) run({ action: 'analytics', property: property.value, start: start.value, end: end.value });
   };
+  inspection.onsubmit = (event) => {
+    event.preventDefault();
+    if (property.reportValidity()) run({ action: 'inspect', property: property.value, url: inspectionUrl.value });
+  };
   run({ action: 'status' });
   return panel;
 }
 
-function localEvidence(base) {
+function localEvidence(base, inspectionUrl) {
   const endpoint = base + '/evidence';
   const source = el('input', { id: 'evidence-source', required: true, maxlength: 120, placeholder: 'e.g. Sales export' });
   const date = el('input', { id: 'evidence-date', type: 'date', required: true });
@@ -281,13 +291,14 @@ function localEvidence(base) {
   const filters = el('form', { class: 'investigation-stack', hidden: true },
     controls(field('Current import', batch), field('Compare with', against), field('Result', outcome), field('Search evidence', search)),
     controls(button('Apply selection', null, { type: 'submit' }), download));
+  const snapshot = el('small', { class: 'muted' });
   const google = button('Google Search Console', () => {
-    if (!connection.childElementCount) connection.append(searchConsole(base + '/search-console', id => load(false, id)));
+    if (!connection.childElementCount) connection.append(searchConsole(base + '/search-console', inspectionUrl, id => load(false, id)));
     connection.hidden = !connection.hidden;
     google.setAttribute('aria-expanded', String(!connection.hidden));
   }, { 'aria-expanded': false, 'aria-controls': 'search-console' });
   const connection = el('div', { id: 'search-console', hidden: true });
-  const root = el('div', { class: 'investigation-filter-form' }, google, connection, upload, filters, message, results);
+  const root = el('div', { class: 'investigation-filter-form' }, google, connection, upload, filters, message, snapshot, results);
 
   file.onchange = async () => {
     const selected = file.files[0];
@@ -344,17 +355,19 @@ function localEvidence(base) {
       outcome.replaceChildren(...options([['', 'All results'], ...counts]));
       outcome.value = params.get('outcome') ?? '';
       const current = data.imports.find(item => item.id === data.batch);
-      message.textContent = [counts.map(([, text]) => text).join(' · '), 'Saved ' + formatDate(current.imported), data.note].filter(Boolean).join(' · ');
+      message.textContent = counts.map(([, text]) => text).join(' · ');
+      snapshot.textContent = ['Saved ' + formatDate(current.imported), data.note].filter(Boolean).join(' · ');
       params.set('batch', data.batch);
       params.set('export', 'csv');
       download.href = endpoint + '?' + params;
       download.hidden = false;
       render(data);
+      if (savedBatch) message.scrollIntoView({ block: 'center' });
     } catch (error) {
       message.textContent = error.message;
     } finally { root.inert = false; }
   }
-  filters.oninput = () => { results.replaceChildren(); download.hidden = true; message.textContent = 'Apply selection to update the results.'; };
+  filters.oninput = () => { results.replaceChildren(); snapshot.textContent = ''; download.hidden = true; message.textContent = 'Apply selection to update the results.'; };
   batch.onchange = () => {
     if (against.value === batch.value) against.value = '';
     for (const option of against.options) option.disabled = option.value === batch.value;
@@ -586,7 +599,9 @@ export function renderInventory(host, context) {
   const crawlHeading = heading('Crawl Explorer');
   if (context.architectureAvailable) crawlHeading.append(el('a', { class: 'button', href: siteArchitectureHref() }, 'Open Site Architecture'));
   roster.append(crawlHeading, tablePanel, insights.root, dimensions, discoveryCoverage);
-  if (!context.retained) roster.append(disclosure('URL evidence · Local files and Search Console', () => localEvidence(context.base), { id: 'crawl-evidence' }));
+  const inspectionUrl = el('select', { id: 'google-url', required: true });
+  if (!context.retained) roster.append(disclosure('URL evidence · Local files and Search Console',
+    () => localEvidence(context.base, inspectionUrl), { id: 'crawl-evidence' }));
   if (comparison) {
     comparison.root.addEventListener('toggle', () => {
       if (comparison.root.open) comparison.start();
@@ -748,6 +763,10 @@ export function renderInventory(host, context) {
 
   function renderRoster(data) {
     const rows = items(data.rows);
+    if (!context.retained) {
+      inspectionUrl.replaceChildren(...options([['', 'Select an inventory URL'], ...rows.map(row => [row.url, row.url])]));
+      inspectionUrl.onchange?.();
+    }
     const tableElement = grid.render(rows, { sort: applied.get('sort') ?? 'url', direction: applied.get('order') ?? 'asc' });
     if (rowsArea.firstElementChild !== tableElement) rowsArea.replaceChildren(tableElement);
     const empty = rowsArea.querySelector('.inventory-empty');

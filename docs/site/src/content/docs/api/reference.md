@@ -109,6 +109,12 @@ Use `status` to check the local session, `properties` to load verified propertie
 {"action":"analytics","property":"sc-domain:example.com","start":"2026-03-01","end":"2026-03-31"}
 ```
 
+To request the indexed version of one saved inventory URL, submit its exact address. Google receives the full address, including any query string. The result is a saved snapshot with its own lookup time. The operation does not run a live test.
+
+```json
+{"action":"inspect","property":"sc-domain:example.com","url":"https://example.com/products"}
+```
+
 ## Professional downloads
 
 - Use `GET /api/audits/:id/export?format=xlsx` or `format=pdf` for the whole report. For a retained report use `/api/runs/:runId/export` with the same query. The same routes also support `html`, `markdown`, `json`, `json.gz` and `llm`. The `json.gz` response is gzip-compressed JSON.

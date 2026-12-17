@@ -107,7 +107,11 @@ Choose **Compare with** to view two imports side by side. Only matched inventory
 
 [Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics) returns up to 1,000 top pages here, with final Web search clicks, impressions, CTR as a ratio and average position. Google can omit rows. **Missing** means the inventory URL has no confirmed match in these results. The summary counts all such URLs in scope and lists up to 1,000 with blank metrics. **Unmatched** means Google returned a URL outside the inventory. Use these URLs to plan further discovery. Sonjoo does not automatically crawl them.
 
-Each request creates a dated local snapshot. Check its saved time before comparing or exporting. Refresh by requesting new data. Quota, permission and network errors leave the crawl and scores unchanged. The dashboard holds credentials in memory for this session only, with no refresh token. Choose **Disconnect and revoke access** to request revocation and clear local access. If Google cannot confirm revocation, remove the grant in your Google Account. Saved evidence remains until you delete the report.
+For **URL Inspection**, select an exact URL from the current inventory page. Use the inventory search or filters to find another page. Check for private query parameters before you select **Inspect selected URL**. That action sends the selected property and full URL to Google. It costs one [URL Inspection request](https://developers.google.com/webmaster-tools/limits). Sonjoo performs no bulk inspections or automatic retries.
+
+The response describes Google's recorded index data. A live page may differ. Compare the Google verdict, coverage, indexing state and Google-selected canonical with the saved crawl. The last Google crawl and the lookup time are separate timestamps. Missing fields show **Unavailable**. If Google returns no index status, Sonjoo reports that without inferring that the page is unindexed.
+
+Each successful lookup creates a dated local snapshot. Check its saved time before comparing or exporting. Refresh by requesting new data. Quota, permission and network errors leave the crawl and scores unchanged. The dashboard holds credentials in memory for this session only, with no refresh token. Choose **Disconnect and revoke access** to request revocation and clear local access. If Google cannot confirm revocation, remove the grant in your Google Account. Saved evidence remains until you delete the report.
 
 ## Explore site architecture
 
