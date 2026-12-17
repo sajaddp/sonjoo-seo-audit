@@ -423,9 +423,29 @@ pub fn read_summary(reader: impl Read) -> Result<Value> {
     read_summary_version(reader, SummaryVersion::V1)
 }
 
-pub fn read_summary_version(reader: impl Read, version: SummaryVersion) -> Result<Value> {
+fn summary_header(reader: impl Read) -> Result<Value> {
     let (mut header, scan) = read_report(reader, ReadMode::Summary, &mut |_, _| Ok(()))?;
     scan.finish(&mut header, false)?;
+    Ok(header)
+}
+
+pub(crate) fn read_priorities(reader: &mut dyn Read) -> Result<Value> {
+    let header = summary_header(reader)?;
+    Ok(summary::repair_queue(&header["reportSummary"])
+        .unwrap_or_default()
+        .iter()
+        .take(3)
+        .map(|fix| {
+            json!({
+                "ruleId": fix["ruleId"], "ruleName": fix["ruleName"], "status": fix["status"],
+                "relationship": fix["sharedCause"]["kind"],
+            })
+        })
+        .collect())
+}
+
+pub fn read_summary_version(reader: impl Read, version: SummaryVersion) -> Result<Value> {
+    let header = summary_header(reader)?;
     Ok(version.select(project(&header, &header["reportSummary"], version)))
 }
 

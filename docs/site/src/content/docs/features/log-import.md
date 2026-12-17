@@ -14,7 +14,7 @@ sonjoo logs import shop --host shop.example access.log.2.gz access.log.1 access.
 sonjoo logs status shop > shop-summary.json
 ~~~
 
-For the dashboard, place authorized files in the `log-input` directory under Sonjoo home, normally `~/.sonjoo/log-input`. Create this private directory if needed. Open **Log File Analyser** and select **Data Import**. Enter a project name and one filename per line, then select **Import logs**. Use **Check status** with the same project name to reopen its summary. The dashboard, HTTP and MCP accept plain inbox filenames only. They reject directory traversal and symbolic links.
+For the dashboard, place authorized files in the `log-input` directory under Sonjoo home, normally `~/.sonjoo/log-input`. Create this private directory if needed. Open **Log File Analyser**. For a new project, enter a name and one filename per line, then select **Import logs** and **View results**. For an existing project, choose it under **Saved projects**. Select **Data Import** to add files or **Manage project** to delete the project. The dashboard, HTTP and MCP accept plain inbox filenames only. They reject directory traversal and symbolic links.
 
 Sonjoo accepts UTF-8 text and gzip, including concatenated gzip members. It detects gzip by signature. Automatic parsing recognizes [Apache Common and Combined](https://httpd.apache.org/docs/current/en/logs.html) and the [Nginx combined format](https://nginx.org/en/docs/http/ngx_http_log_module.html), including a leading virtual host. Set a fallback host for single-site logs that omit it.
 
@@ -54,7 +54,7 @@ Use the address key from the IP report as `--client`. Each page holds up to 50 g
 
 ### Frequency and coverage
 
-Use **Check status** to reopen a project, then choose a view. The activity views use the same time and crawler filters. Change **Group by** or **Sort by**, then select **View activity**. The chart shows the first ten rows of the current page. Select a bar to inspect its requests.
+Choose a saved project to open its overview, then choose a view. Open **Filters and privacy** to narrow results by time or crawler. Change **Group by** or **Sort by**, then select **View activity**. The chart shows the first ten rows of the current page. Select a bar to inspect its requests.
 
 | View | Starting point |
 | --- | --- |
@@ -164,7 +164,7 @@ Identical decoded files in a stream count once, even after renaming or recompres
 
 ## HTTP and MCP
 
-Send an [authenticated](../../api/authentication/) `POST /api/logs` request with a JSON body.
+Send an [authenticated](../../api/authentication/) `POST /api/logs` request with a JSON body. Send `{"action":"list"}` to see the saved project names in `projects`. The list excludes file paths and request data.
 
 ~~~json
 {"action":"import","project":"shop","files":["access.log.1.gz","access.log"],"options":{"host":"shop.example","maxEvents":500000}}

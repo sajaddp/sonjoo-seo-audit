@@ -144,7 +144,55 @@ fn input(name: &str) -> Result<PathBuf> {
     Ok(inbox.join(name))
 }
 
+fn projects(root: &Path) -> Result<Vec<String>> {
+    match root.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        meta => ensure!(meta?.is_dir(), "Expected a local directory"),
+    }
+    let mut names = Vec::new();
+    for entry in fs::read_dir(root)? {
+        let entry = entry?;
+        let filename = entry.file_name();
+        if let Some(name) = filename
+            .to_str()
+            .and_then(|s| s.strip_prefix("project-"))
+            .and_then(|s| s.strip_suffix(".db"))
+            && valid_name(name)
+            && entry.file_type()?.is_file()
+        {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort_unstable();
+    Ok(names)
+}
+
+#[test]
+fn list_only_local_project_databases() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path().join("logs");
+    assert!(projects(&root)?.is_empty());
+    fs::create_dir(&root)?;
+    for file in [
+        "project-z.db",
+        "project-a_1.db",
+        "project-B.db",
+        "project-z.db-wal",
+        ".lock",
+    ] {
+        File::create(root.join(file))?;
+    }
+    fs::create_dir(root.join("project-dir.db"))?;
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join("project-z.db"), root.join("project-link.db"))?;
+    assert_eq!(projects(&root)?, ["a_1", "z"]);
+    Ok(())
+}
+
 pub(crate) fn request(value: Value) -> Result<Value> {
+    if value == json!({"action":"list"}) {
+        return Ok(json!({"projects":projects(&root())?}));
+    }
     let Request {
         action,
         project,

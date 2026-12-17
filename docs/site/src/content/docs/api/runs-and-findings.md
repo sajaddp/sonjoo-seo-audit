@@ -22,6 +22,8 @@ Check `diagnostics.pacing` for the latest host concurrency change and reason.
 
 ## Read findings and URL evidence
 
+For the dashboard preview, `GET /api/audits/:id?view=priorities` returns the first three entries of the saved repair queue in order. Each entry contains `ruleId`, `ruleName`, `status` and an optional shared cause in `relationship`. An empty array means no prioritized repairs were recorded.
+
 Both `GET /api/runs/:runId/result` and `GET /api/audits/:id` return a report envelope with `audit`, `result`, `ruleMetadata`, and `categoryWeights`. The envelope can include `saveFailed` for a retained run. `audit` contains summary metadata such as `overallScore` and `scoringVersion`. Find category scores, coverage, and `categoryResults[].results[]` under `result`. For a retained run, the result includes its `run` profile. The saved report view exposes the profile under `audit.run` and the model under `result.scoringVersion`. [Scoring model field paths](../reference/#routes) · [Quickstart example](../quickstart/#expected-evidence)
 
 Report detail routes aggregate results by rule for both single-page and crawl audits and include a bounded `samplePages` array. `result.coverage.detail` is `aggregated` on these routes. Use `/api/audits/:id/rules/:ruleId/pages` for exact stored evidence in a saved report or `/api/runs/:runId/rules/:ruleId/pages` for a retained run. Paginate to collect all recorded rows. The example below shows the response for an ordinary HTTP 200 page when only one page was checked by `geo-pay-per-crawl`.

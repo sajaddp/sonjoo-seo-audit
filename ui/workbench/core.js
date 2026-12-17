@@ -33,6 +33,7 @@ export function el(tag, attributes = {}, ...children) {
 const iconPaths = {
   overview: 'M3 3h7v7H3z M14 3h7v4h-7z M3 14h7v7H3z M14 11h7v10h-7z',
   sites: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M2 12h20 M12 2c3 3 4 6 4 10s-1 7-4 10c-3-3-4-6-4-10s1-7 4-10z',
+  logs: 'M3 4h18v16H3z M7 15v-3 M12 15V8 M17 15v-5',
   reports: 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6',
   schedule: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M14 14h2 M8 17h3',
   activity: 'M2 12h4l3-7 4 14 3-7h6',
@@ -122,12 +123,35 @@ export function conservativeScoreBounds(report) {
   };
 }
 
+export function repairName(fix) {
+  const cause = fix.sharedCause?.kind ?? fix.relationship;
+  if (fix.status === 'fail') {
+    switch (fix.ruleId) {
+      case 'core-title-present': return 'Add a missing page title';
+      case 'js-rendered-title': return 'Add a title to the rendered page';
+      case 'core-description-present': return 'Add a meta description';
+      case 'links-localhost': return 'Replace links that point to localhost';
+      case 'security-https': return 'Serve the page over HTTPS';
+      case 'images-alt-present': return 'Add missing image alternatives';
+    }
+  }
+  if (cause === 'broken-resource') return 'Restore or replace a missing resource';
+  if (cause === 'redirect-target') return 'Update references to a redirected URL';
+  if (cause === 'broken-link-target') return 'Fix links to a broken page';
+  if (fix.ruleId === 'core-title-unique' && fix.status === 'warn') return 'Give pages distinct titles';
+  return fix.ruleName || fix.ruleId;
+}
+
+export function boundLabel(report, bounds) {
+  if (scoreHeadlineWithheld(report) || bounds.uninformative) return 'Insufficient evidence';
+  return provisionalScore(report) ? 'Provisional' : 'Score unavailable';
+}
+
 export function historyScoreNote(report) {
   const bounds = conservativeScoreBounds(report);
   const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
   if (bounds) {
-    return `Conservative lower bound ${bounds.lower} / 100 · ${insufficient ? 'Insufficient evidence'
-      : provisionalScore(report) ? 'Provisional' : 'Score unavailable'}`;
+    return `Conservative lower bound ${bounds.lower} / 100 · ${boundLabel(report, bounds)}`;
   }
   if (insufficient || provisionalScore(report)) return 'Insufficient evidence';
   return null;

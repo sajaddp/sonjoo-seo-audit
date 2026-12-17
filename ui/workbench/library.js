@@ -226,7 +226,7 @@ function reportRows(reports) {
         el('div', {}, localLink(href, row.startUrl || row.domain || row.auditId, 'lib-strong-link'),
           row.projectName && el('div', { class: 'lib-meta' }, row.projectName),
           el('div', { class: 'lib-meta lib-archive-compact' }, `${pages} · ${source}`,
-            el('div', {}, `Results: ${failures}, ${warnings}`)))),
+            el('div', {}, `Scored checks · ${failures}, ${warnings}`)))),
       date(row.startedAt),
       row.source === 'validation' ? el('span', { class: 'muted', title: 'The result covers the selected checks.' }, 'Scoped')
         : el('div', {}, historyScoreNote(row) ?? score(row.overallScore),
@@ -324,9 +324,9 @@ export async function renderLibrary(main, { url }) {
       const next = reports.length > PAGE_SIZE ? pageLink(page + 1, 'Next page') : null;
       const pager = previous || next ? el('nav', { class: 'lib-pagination', 'aria-label': 'Audit pages' },
         el('span', { class: 'muted' }, `Page ${page}`), el('div', { class: 'row' }, previous, next)) : null;
-      archive.replaceChildren(gridTable('Saved audits', [['Audit URL', 'lib-primary-cell'], ['Date and time'], ['Score', 'lib-nowrap'],
-        ['Pages'], ['Recorded results'], ['Source']], reportRows(shown), 'lib-archive-table'),
-      el('p', { class: 'muted lib-archive-note' }, 'Recorded results may include the same rule on multiple pages.'),
+      archive.replaceChildren(gridTable('Saved audits', [['Audit URL', 'lib-primary-cell'], ['Date and time'], ['Score'],
+        ['Pages'], ['Scored checks'], ['Source']], reportRows(shown), 'lib-archive-table'),
+      el('p', { class: 'muted lib-archive-note' }, 'Counts cover scored checks across pages. Open a report to see diagnostic checks as well.'),
       ...(pager ? [pager] : []));
     } catch (error) {
       archive.replaceChildren(errorPanel('Could not load saved audits.', error, loadReports));

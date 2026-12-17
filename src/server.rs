@@ -456,7 +456,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/rules","purpose":"Rule identifiers and names for configuration"},
      {"method":"POST","path":"/api/database/clear","purpose":"Clear the local audit database with confirm=true"},
      {"method":"GET","path":"/api/audits","purpose":"List stored audits, newest first"},
-     {"method":"GET","path":"/api/audits/:id","purpose":"One stored audit, aggregated to one row per rule"},
+     {"method":"GET","path":"/api/audits/:id","purpose":"One stored audit, aggregated to one row per rule, or its first three repairs with ?view=priorities"},
      {"method":"GET","path":"/api/audits/:id/validation","purpose":"List saved fix validations or preview a rule or URL recheck"},
      {"method":"POST","path":"/api/audits/:id/validation","purpose":"Start a scoped fix validation against a saved audit"},
      {"method":"DELETE","path":"/api/audits/:id","purpose":"Delete one stored audit and everything under it"},
@@ -3865,6 +3865,30 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             }
             if seg.len() == 3 {
                 if method == "GET" {
+                    if field(&query, "view") == Some("priorities") {
+                        let Ok(slot) = app.json_slots.clone().acquire_owned().await else {
+                            return fail(
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                "internal",
+                                "History unavailable",
+                            );
+                        };
+                        let store = app.store.clone();
+                        let id = id.to_owned();
+                        return match tokio::task::spawn_blocking(move || {
+                            let _slot = slot;
+                            store.read_agent_report(&id, reports::agent::read_priorities)
+                        })
+                        .await
+                        {
+                            Ok(Ok(value)) => good(value),
+                            _ => fail(
+                                StatusCode::INTERNAL_SERVER_ERROR,
+                                "report-error",
+                                "Could not read the repair queue.",
+                            ),
+                        };
+                    }
                     return match report_file(|out| app.store.write_detail(id, out)) {
                         Ok(file) => detail_body(file),
                         Err(e) => fail(
