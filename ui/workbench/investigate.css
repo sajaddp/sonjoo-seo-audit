@@ -136,13 +136,17 @@ button.investigation-filter-tag:not(.icon-button) {
 }
 .inventory-url-mobile { display: none; }
 .inventory-scroll {
+  max-block-size: 68vh;
+  scroll-padding-block-start: 55px;
   position: relative;
   min-width: 0;
   background: var(--surface);
 }
 .inventory-table { table-layout: fixed; }
 .inventory-table th {
-  position: relative;
+  position: sticky;
+  top: 0;
+  z-index: 1;
   padding: 0;
   padding-inline-end: 24px;
   color: var(--ink);
@@ -574,3 +578,8 @@ button.investigation-filter-tag:not(.icon-button) {
 .other-evidence { min-width: 0; border-block: 1px solid var(--line); }
 .other-evidence summary { padding-block: 10px; color: var(--accent); font-weight: 650; }
 .other-evidence form { padding-block-end: 14px; }
+
+.capture-management { padding-block: 12px; border-top: 1px solid var(--line); }
+.capture-management summary { color: var(--danger); }
+.capture-management p { margin-block: 10px; }
+.inventory-column-settings, #crawl-filter-panel { max-block-size: min(390px, 45vh); overflow: auto; }

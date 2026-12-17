@@ -25,7 +25,7 @@ In **Sitemap audit**, a direct 404 or 410 counts as missing. Redirects, non-inde
 
 ## Generate local sitemaps
 
-Open **Crawl** in a report, filter the inventory and optionally exclude paths such as `/private/**`, one pattern per line. Download **XML sitemap ZIP** or **Image sitemap ZIP**. For a saved audit, use its ID in the CLI.
+Open **Pages** in a report, filter the inventory and optionally exclude paths such as `/private/**`, one pattern per line. Download **XML sitemap ZIP** or **Image sitemap ZIP**. For a saved audit, use its ID in the CLI.
 
 ```sh
 sonjoo sitemap AUDIT_ID --output pages.zip --exclude '/private/**'

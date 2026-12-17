@@ -45,6 +45,7 @@ try {
   async function audit(categories, includeRules) {
     const query = new URLSearchParams({ url: targetUrl.href, mode: 'single', save: 'false' });
     await page.goto(base + '/run?' + query);
+    await exact(main, 'Checks and collection').click();
     await exact(main, 'Rule selection for this audit').click();
     await exact(main, 'Select categories').click();
     for (const name of categories) {
@@ -84,7 +85,8 @@ try {
   for (const label of labels) await exact(focus, label).waitFor();
   assert.equal(await exact(focus, 'Evidence only').count(), 2);
 
-  await tabs.getByRole('link', { name: 'Findings', exact: true }).click();
+  await tabs.getByRole('link', { name: 'Issues', exact: true }).click();
+  await main.getByRole('navigation', { name: 'Issue views' }).getByRole('link', { name: 'All checks' }).click();
   assert.equal(await main.getByRole('combobox', { name: 'Status', exact: true }).inputValue(), 'all');
   await tabs.getByRole('link', { name: 'Summary', exact: true }).click();
   await main.getByRole('link', { name: 'Evidence only. Review E-E-A-T Evidence findings' }).click();
@@ -102,7 +104,7 @@ try {
       assert.match(await evidence.getByLabel('Technical evidence').innerText(), /"elementCounts"/);
     }
   }
-  await tabs.getByRole('link', { name: /^Fix queue/ }).click();
+  await tabs.getByRole('link', { name: /^Issues/ }).click();
   await main.getByRole('heading', { name: 'No prioritized fixes' }).waitFor();
 
   const exported = JSON.parse(await readFile(await download('JSON'), 'utf8'));

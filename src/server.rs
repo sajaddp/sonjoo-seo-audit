@@ -582,13 +582,13 @@ fn constant_token(a: &str, b: &str) -> bool {
 }
 fn workbench_title(path: &str) -> Option<&'static str> {
     match path {
-        "/" => Some("Overview"),
+        "/" => Some("Home"),
         "/run" => Some("New audit"),
         "/sites" => Some("Sites"),
         "/history" => Some("Reports"),
         "/schedules" => Some("Schedules"),
         "/activity" => Some("Activity"),
-        "/logs" => Some("Log File Analyser"),
+        "/logs" => Some("Log analysis"),
         "/settings" => Some("Settings"),
         "/donate" => Some("Support Sonjoo"),
         _ => {
@@ -3199,10 +3199,6 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/validation.js" => (include_bytes!("../ui/workbench/validation.js"), JS),
         "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
         "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
-        "/bricolage-grotesque.woff2" => (
-            include_bytes!("../ui/fonts/bricolage-grotesque.woff2"),
-            "font/woff2",
-        ),
         "/workbench/sonjoo-whiteboard.png" => (
             include_bytes!("../ui/workbench/sonjoo-whiteboard.png"),
             "image/png",

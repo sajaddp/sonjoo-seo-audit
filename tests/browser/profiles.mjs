@@ -98,6 +98,7 @@ try {
     await page.goto(base + newAuditUrl(url));
     await selectedProfile.locator(`option[value="${profile}"]`).waitFor({ state: 'attached' });
     assert.equal(await selectedProfile.inputValue(), String(profile));
+    await section(setup, 'Checks and collection');
   }
 
   async function audit() {

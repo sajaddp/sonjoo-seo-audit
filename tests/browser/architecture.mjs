@@ -112,6 +112,13 @@ try {
   await inspector.getByText('Shortest observed link distance', { exact: true }).waitFor();
   await inspector.getByText('Crawl scheduling depth', { exact: true }).waitFor();
   const zoom = zoomControls.getByLabel('Map zoom');
+  if (await page.evaluate(() => document.fullscreenEnabled)) {
+    await main.getByRole('button', { name: 'Full screen', exact: true }).press('Enter');
+    await page.waitForFunction(() => document.fullscreenElement?.classList.contains('architecture-explorer'));
+    await main.getByRole('button', { name: 'Exit full screen', exact: true }).press('Enter');
+    await page.waitForFunction(() => !document.fullscreenElement);
+    await graphNode(entry).waitFor();
+  }
   const initialZoom = await zoom.textContent();
   await zoomControls.getByRole('button', { name: 'Zoom in', exact: true }).press('Enter');
   assert.notEqual(await zoom.textContent(), initialZoom);

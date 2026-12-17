@@ -32,7 +32,8 @@ export function el(tag, attributes = {}, ...children) {
 }
 
 const iconPaths = {
-  overview: 'M3 3h7v7H3z M14 3h7v4h-7z M3 14h7v7H3z M14 11h7v10h-7z',
+  overview: 'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
+  help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3c-1 .4-1 1-1 2m0 3v.1',
   sites: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M2 12h20 M12 2c3 3 4 6 4 10s-1 7-4 10c-3-3-4-6-4-10s1-7 4-10z',
   logs: 'M3 4h18v16H3z M7 15v-3 M12 15V8 M17 15v-5',
   reports: 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6',
@@ -75,6 +76,12 @@ export function icon(name, size = 20) {
   path.setAttribute('d', iconPaths[name] ?? iconPaths.chevron);
   svg.append(path);
   return svg;
+}
+
+export function siteMark(value) {
+  const host = safeAddress(value) ? new URL(value).hostname : value || '';
+  const color = Array.from(host).reduce((sum, c) => (sum + c.codePointAt(0)) % 4, 0);
+  return el('span', { class: 'site-mark', 'aria-hidden': 'true', dataset: { color } }, host.slice(0, 1).toUpperCase());
 }
 
 export function pageHeader({ title, description, actions, breadcrumb }) {
@@ -128,6 +135,8 @@ export function repairName(fix) {
   const cause = fix.sharedCause?.kind ?? fix.relationship;
   if (fix.status === 'fail') {
     switch (fix.ruleId) {
+      case 'cwv-fcp': return 'Make the first content appear sooner';
+      case 'cwv-lcp': return 'Reduce the time to display the largest content';
       case 'core-title-present': return 'Add a missing page title';
       case 'js-rendered-title': return 'Add a title to the rendered page';
       case 'core-description-present': return 'Add a meta description';
@@ -143,16 +152,31 @@ export function repairName(fix) {
   return fix.ruleName || fix.ruleId;
 }
 
+export function sharedDestination(fix) {
+  const cause = fix.sharedCause;
+  const paths = fix.affectedUrlExamples?.slice(0, 3);
+  if (!cause?.url || !paths?.length) return null;
+  const path = value => safeAddress(value) ? new URL(value).pathname : value;
+  const sources = el('div', { class: 'source-paths' }, paths.map(value =>
+    el('span', { title: value }, icon('reports', 15), el('bdi', {}, path(value)))));
+  return el('div', { class: 'link-map' }, sources,
+    el('div', { class: 'link-target', title: cause.url },
+      el('strong', {}, cause.finalUrl ? 'Redirect' : 'HTTP ' + cause.statusCode), el('bdi', {}, path(cause.url))),
+    el('small', { class: 'muted' }, fix.affectedUrls + ' affected URL' + (fix.affectedUrls === 1 ? '' : 's') +
+      ' · One shared destination'));
+}
+
 export function boundLabel(report, bounds) {
   if (scoreHeadlineWithheld(report) || bounds.uninformative) return 'Insufficient evidence';
   return provisionalScore(report) ? 'Provisional' : 'Score unavailable';
 }
 
-export function historyScoreNote(report) {
+export function historyScoreNote(report, compact = false) {
   const bounds = conservativeScoreBounds(report);
   const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
   if (bounds) {
-    return `Conservative lower bound ${bounds.lower} / 100 · ${boundLabel(report, bounds)}`;
+    if (compact) return boundLabel(report, bounds);
+    return `${boundLabel(report, bounds)} · Conservative lower bound ${bounds.lower} / 100`;
   }
   if (insufficient || provisionalScore(report)) return 'Insufficient evidence';
   return null;

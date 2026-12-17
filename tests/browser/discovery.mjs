@@ -50,7 +50,7 @@ try {
     return { path, result: (await report.json()).result };
   };
   const openCrawl = async () => {
-    await main.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Crawl', exact: true }).click();
+    await main.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Pages', exact: true }).click();
     const region = main.getByRole('region', { name: 'Crawl URL inventory' });
     await region.waitFor();
     return region;
@@ -98,6 +98,7 @@ try {
   await main.getByRole('link', { name: 'Audit again' }).click();
   await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
   assert(await main.getByRole('radio', { name: 'Website crawl', exact: true }).isChecked());
+  if (!await sitemaps.isVisible()) await main.getByText('Checks and collection', { exact: true }).click();
   assert(await sitemaps.isChecked(), 'Rerun retains sitemap discovery');
   assert(await render.isChecked(), 'Rerun retains Chromium rendering');
   assert.equal(await limit.inputValue(), '1');

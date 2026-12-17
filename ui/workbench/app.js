@@ -19,7 +19,7 @@ function initializeShell() {
   const shade = select('.nav-shade');
   const sidebar = select('#sidebar');
   const content = select('.workarea');
-  const phone = matchMedia('(max-width: 760px)');
+  const phone = matchMedia('(max-width: 990px)');
   const setMenu = (open, restore = true) => {
     if (open && !phone.matches) return;
     document.body.classList.toggle('nav-open', open);
@@ -42,7 +42,7 @@ function initializeShell() {
       setMenu(false);
     }
     if (event.key === 'Tab') {
-      const links = [...sidebar.querySelectorAll('a, button')];
+      const links = [...sidebar.querySelectorAll('a, button, summary')].filter(node => node.getClientRects().length);
       const first = links[0];
       const last = links.at(-1);
       if (event.shiftKey && document.activeElement === first) {
@@ -68,6 +68,8 @@ function initializeShell() {
     if (preference === 'system') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme = preference;
     appearance.querySelector(`input[value="${preference}"]`).checked = true;
+    const settings = select('#settings-theme');
+    if (settings) settings.value = preference;
     trigger.replaceChildren(icon({ light: 'sun', dark: 'moon', system: 'system' }[preference], 19));
     trigger.setAttribute('aria-label', `Color theme: ${preference[0].toUpperCase()}${preference.slice(1)}`);
   }
@@ -77,7 +79,8 @@ function initializeShell() {
   }
   applyTheme(document.documentElement.dataset.theme);
   appearance.hidden = false;
-  appearance.addEventListener('change', (event) => {
+  document.addEventListener('change', (event) => {
+    if (!event.target.matches('#settings-theme, .appearance input')) return;
     const { value } = event.target;
     applyTheme(value);
     try { localStorage.setItem('sonjoo-theme', value); } catch { /* The preference still applies to this page. */ }
@@ -136,6 +139,7 @@ async function initializeRoute() {
   } else if (path === '/history') {
     render = async () => (await import('./library.js')).renderLibrary(main, context);
   } else if (path === '/schedules') {
+    tab = '/activity';
     render = async () => (await import('./library.js')).renderSchedules(main, context);
   } else if (path === '/logs') {
     render = async () => (await import('./logs.js')).renderLogs(main);

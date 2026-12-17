@@ -76,7 +76,15 @@ export function renderArchitecture(host, context) {
   const header = el('header', { class: 'report-section-heading architecture-header' },
     el('div', {}, el('h2', { tabindex: '-1' }, 'Site Architecture Explorer'),
       el('p', {}, 'See how pages are connected, which links fail, and where important pages may need more links.')),
-    el('a', { class: 'button', href: '#crawl-explorer' }, 'Browse URL inventory'));
+    el('div', { class: 'row' },
+      el('a', { class: 'button', href: '#crawl-explorer' }, 'Browse URL inventory'),
+      document.fullscreenEnabled && button('Full screen', async event => {
+        const control = event.currentTarget;
+        try {
+          if (document.fullscreenElement === root) await document.exitFullscreen();
+          else await root.requestFullscreen();
+        } catch { control.textContent = 'Full screen unavailable'; }
+      })));
   const overview = el('div', { class: 'architecture-overview', hidden: true });
   const search = el('input', { id: 'architecture-search', type: 'search', autocomplete: 'off', maxlength: 200,
     placeholder: 'URL or page title' });
@@ -134,6 +142,12 @@ export function renderArchitecture(host, context) {
   const results = el('section', { class: 'panel architecture-results', 'aria-labelledby': resultsHeading.id, hidden: true },
     resultsHeading, resultRows, pagination);
   const root = el('div', { class: 'architecture-explorer' }, header, overview, controls, coverage, progress, error, workspace, results);
+  root.addEventListener('fullscreenchange', () => {
+    header.querySelector('button').textContent = document.fullscreenElement === root ? 'Exit full screen' : 'Full screen';
+  });
+  root.addEventListener('click', event => {
+    if (document.fullscreenElement === root && event.target.closest('a[href^="#"]')) document.exitFullscreen();
+  });
   host.replaceChildren(root);
 
   let mode = 'hierarchy';

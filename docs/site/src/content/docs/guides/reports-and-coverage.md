@@ -1,9 +1,9 @@
 ---
 title: Read Sonjoo findings and coverage
-description: Interpret a Sonjoo score, review the fix queue, distinguish page coverage from rule coverage, and find URL evidence.
+description: Interpret a Sonjoo score, review prioritized fixes, distinguish page coverage from rule coverage, and find URL evidence.
 ---
 
-Start with the **Fix queue**, then check **Rule coverage** before drawing conclusions. The queue ranks actionable findings using your preferences, severity, evidence, and scope. Check estimated score impact separately where available. Coverage shows how much Sonjoo could measure.
+Start with **Issues → Prioritized fixes**, then check **Rule coverage** before drawing conclusions. The queue ranks actionable findings using your preferences, severity, evidence, and scope. Check estimated score impact separately where available. Coverage shows how much Sonjoo could measure.
 
 ## Inspect a sample crawl report
 
@@ -38,7 +38,7 @@ Measured outcomes contribute to the score. Diagnostic findings can still warrant
 
 A measured score describes technical audit health within the recorded scope. When measurements are provisional, the report shows the **Conservative lower bound** and the possible range. The lower bound rounds downward to two decimal places. The measured-subset estimate is secondary. Wide ranges still show **Insufficient evidence**. A range of 0–100 establishes a lower bound of 0.00, with no evidence for a useful positive minimum. When the report has no valid numerical basis, no lower bound is shown.
 
-A high measured-subset score can coexist with serious findings outside scoring or gaps in coverage. Review the **Fix queue** and **Findings**, and check any recorded score cap for verified indexing or delivery blockers. In JSON, check `completionState` and any recorded CLI `gate`. Compare scores only across compatible scoring models, crawl scopes, browser settings, and rule selections. [Scoring methodology](../scoring-methodology/) · [Score fields for integrations](../../api/runs-and-findings/#read-findings-and-url-evidence)
+A high measured-subset score can coexist with serious findings outside scoring or gaps in coverage. Review the **Issues → Prioritized fixes** and **Issues → All checks**, and check any recorded score cap for verified indexing or delivery blockers. In JSON, check `completionState` and any recorded CLI `gate`. Compare scores only across compatible scoring models, crawl scopes, browser settings, and rule selections. [Scoring methodology](../scoring-methodology/) · [Score fields for integrations](../../api/runs-and-findings/#read-findings-and-url-evidence)
 
 ## Why was a rule not measured?
 

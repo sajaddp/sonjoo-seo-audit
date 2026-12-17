@@ -28,8 +28,8 @@ That is the Sonjoo workflow: **discover, prioritize, repair, and verify.** Keep 
 
 1. Download a package for your platform and follow the [installation guide](#install).
 2. Open the Sonjoo desktop app or run `sonjoo desktop`.
-3. Select **New audit**, enter a URL you are authorized to inspect, and choose a single page, website crawl, or URL list.
-4. Open **Fix queue** to investigate problems. Review **Rule coverage** to understand what was measured, and validate your repairs.
+3. Use the form on your first visit or select **New audit**. Choose **Single page**, **Website crawl**, **XML sitemap**, or **URL list**. Review **Run plan** and select **Run audit**. Only audit sites you have permission to check.
+4. Open **Issues → Prioritized fixes** to investigate problems. Review **Rule coverage** to understand what was measured, and validate your repairs.
 
 [Run your first audit](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/)
 
@@ -65,7 +65,7 @@ sonjoo desktop
 
 The dashboard opens locally in your browser. Review sites, saved reports, schedules, and running audits without writing code.
 
-- Use **Fix queue** to choose your next repair and **Findings** to inspect rule-level evidence.
+- Use **Issues → Prioritized fixes** to choose your next repair and **Issues → All checks** to inspect rule-level evidence.
 - Use **Crawl Explorer** and Site Architecture to investigate URLs, links, and observed click distance.
 - Adjust reporting priorities, share developer briefs, and validate corrections against affected pages.
 

@@ -41,7 +41,7 @@ Sonjoo looks for a matching passage on the entry page, using rendered HTML if av
 
 ### Save extraction rules in the dashboard
 
-Open **Sites**, choose a website under **Crawl profiles**, and create or edit a profile. Open **Custom extraction** and select **Add extraction rule**. Name the value you want to collect, choose a match method, and enter an expression.
+Open **Sites**, choose **Manage crawl profiles**, enter the website address, and create or edit a profile. Open **Custom extraction** and select **Add extraction rule**. Name the value you want to collect, choose a match method, and enter an expression.
 
 | Match method | Example | What it returns |
 | --- | --- | --- |
@@ -58,7 +58,7 @@ To test a live page you are authorized to access, enter its **Page URL** and sel
 
 Structured rules read script data without running it. Use [JSON Pointer](https://www.rfc-editor.org/rfc/rfc6901) segments such as `/offers/0/price`. Use `~1` for a slash and `~0` for a tilde inside a key. The `*` extension visits array items in order. **Text** preserves whitespace inside strings. **JSON value** keeps JSON quoting and types in each returned string. Missing paths produce no match. A malformed block fails the rules for that script type on the selected source.
 
-Save the profile and select it for an audit. Site defaults and schedules use the same profile settings. Saved reports keep the rules and results from their original audit. In a crawl report, enable **Custom extraction** under **Crawl** → **Columns**, or open a URL’s extraction details. CSV and Excel inventory downloads include recorded values for the current selection. The JSON report includes extraction results. A missing value means the rule ran without a match. Unavailable source data, invalid rules, execution failures, and output limits are reported separately.
+Save the profile and select it for an audit. Site defaults and schedules use the same profile settings. Saved reports keep the rules and results from their original audit. In a crawl report, enable **Custom extraction** under **Pages** → **Columns**, or open a URL’s extraction details. CSV and Excel inventory downloads include recorded values for the current selection. The JSON report includes extraction results. A missing value means the rule ran without a match. Unavailable source data, invalid rules, execution failures, and output limits are reported separately.
 
 A profile accepts 100 uniquely named rules. Each HTML source can contain up to 2 MiB, with up to 128 structured blocks totaling 256 KiB per script type. Paths allow 32 segments. Multiple matches default to 20 and can be set from 2 to 100. Values stay separate in source order, including duplicates. An absent attribute is skipped and an explicitly empty attribute produces an empty value.
 

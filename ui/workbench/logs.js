@@ -68,7 +68,7 @@ export function renderLogs(main) {
   const workspace = el('div', { class: 'log-workspace' }, panels, switcher,
     form, evidence.form, evidence.coverage, activity.form);
   const listError = el('p', { class: 'muted', role: 'status' });
-  main.replaceChildren(pageHeader({ title: 'Log File Analyser',
+  main.replaceChildren(pageHeader({ title: 'Log analysis',
     description: 'See which pages crawlers request, how often they visit and what your server returns.' }),
     el('section', { class: 'panel log-panel log-header' },
       el('div', { class: 'row log-project' }, savedProjects, newProject, status, stop, management),

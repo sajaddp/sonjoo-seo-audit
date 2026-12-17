@@ -25,7 +25,7 @@ try {
   page.setDefaultTimeout(15000);
   await page.goto(base);
   const main = page.locator('main');
-  await main.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await main.getByRole('heading', { name: 'Audit overview', exact: true }).waitFor();
 
   async function json(path) {
     const response = await page.request.get(base + path);
@@ -205,7 +205,7 @@ try {
   await loopResponse.getByText('Final HTTP status', { exact: true }).locator('..').getByText('Unavailable', { exact: true }).waitFor();
   await loopResponse.getByRole('cell', { name: '307', exact: true }).waitFor();
 
-  // Page evidence in Fix queue and URL issue entries link to each other.
+  // Page evidence in prioritized fixes and URL issue entries link to each other.
   const fixHash = '#fix-' + titleRule;
   await page.goto(base + saved + fixHash);
   const rulePanel = main.locator('#fix-queue .report-evidence-pages');
@@ -217,12 +217,12 @@ try {
   await inspect.press('Enter');
   await selected(article).waitFor();
   assert.equal(new URL(page.url()).hash, route(article) + `&from=fix-${titleRule}`);
-  await detail.getByRole('link', { name: 'Back to Fix queue', exact: true }).press('Enter');
+  await detail.getByRole('link', { name: 'Back to prioritized fixes', exact: true }).press('Enter');
   await inspect.waitFor();
-  assert(await focusIs(inspect), 'Returning to Fix queue restores the original evidence link focus');
+  assert(await focusIs(inspect), 'Returning to prioritized fixes restores the original evidence link focus');
   await inspect.press('Enter');
   await selected(article).waitFor();
-  const fixForTitle = detail.locator(`a[href="${fixHash}"]`).filter({ hasText: 'Open in Fix queue' });
+  const fixForTitle = detail.locator(`a[href="${fixHash}"]`).filter({ hasText: 'Open in prioritized fixes' });
   const moreIssues = panel('More issues');
   if (!await fixForTitle.isVisible() && await moreIssues.count()) await openPanel('More issues');
   await fixForTitle.press('Enter');

@@ -18,6 +18,39 @@ export function normalizeWebsiteAddress(value) {
   }
 }
 
+export function settingsSearch() {
+  const search = el('input', { type: 'search', placeholder: 'Find a setting', 'aria-label': 'Find a setting' });
+  const matches = el('div', { class: 'setting-matches' });
+  search.addEventListener('input', () => {
+    matches.replaceChildren();
+    const term = search.value.trim().toLowerCase();
+    if (!term) return;
+    for (const group of search.form.querySelectorAll('details')) {
+      const heading = group.querySelector('summary');
+      if (!heading || group.closest('[hidden]')) continue;
+      const labels = [...group.querySelectorAll('label')].filter(label => label.closest('details') === group);
+      const match = labels.find(label => label.textContent.toLowerCase().includes(term));
+      if (!match && !heading.textContent.toLowerCase().includes(term)) continue;
+      const name = heading.textContent.trim();
+      matches.append(el('button', { type: 'button', onclick: () => {
+        for (let parent = group; parent; parent = parent.parentElement.closest('details')) parent.open = true;
+        const target = match?.control;
+        const focus = target && !target.disabled && target.getClientRects().length ? target : heading;
+        focus.focus();
+        focus.scrollIntoView({ block: 'center' });
+      } }, name));
+    }
+    if (!matches.childElementCount) matches.append('No matching settings.');
+  });
+  search.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      matches.querySelector('button')?.click();
+    }
+  });
+  return el('div', { class: 'setting-search' }, search, matches);
+}
+
 export function profileHref(url) {
   return '/sites?' + new URLSearchParams({ profileSite: url }) + '#crawl-profiles';
 }
@@ -71,7 +104,7 @@ function repairPreferences(overrides = {}, title, change) {
     change();
   });
   const details = disclose(title,
-    el('p', { class: 'muted' }, 'Adjust the fix queue for your site. Text reports list hidden repairs separately. Findings and structured reports retain the full evidence. Rule selection, SEO scoring, and CI policies use their own settings.'),
+    el('p', { class: 'muted' }, 'Choose which fixes to prioritize for this site. Text reports list hidden repairs separately. All checks and structured reports retain the full evidence. Rule selection, SEO scoring, and CI policies use their own settings.'),
     rows,
     grid(field('Rule to prioritize', rule), field('Repair priority', priority)),
     required.label,
@@ -305,6 +338,8 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const submit = el('button', { type: 'submit', class: 'button primary' }, 'Save profile');
   const title = el('h3', { tabindex: '-1' }, profile ? 'Edit crawl profile' : 'New crawl profile');
   const form = el('form', { class: 'profile-editor' }, title,
+    el('p', { class: 'muted' }, 'Saving changes updates this profile and future schedules that follow it. Saved audit settings stay unchanged.'),
+    settingsSearch(),
     grid(field('Profile name', name), field('Starting URL', address), field('Crawl scope', scope),
       field('Page limit', maxPages)), listLabel,
     el('div', { class: 'profile-toggles' }, preferred.label, rendering.label, sitemaps.label, mobile.label, interaction.label),

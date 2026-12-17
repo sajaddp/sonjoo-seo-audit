@@ -544,19 +544,14 @@ export function renderInventory(host, context) {
     icon('chevron', 16), el('span', {}, 'Back to URL list'));
   const evidence = el('div', { class: 'panel investigation-inspector-content' });
   const inspector = el('div', { id: 'crawl-url-view', class: 'investigation-inspector', hidden: true }, back, evidence);
-  const comparison = !context.retained && createComparison(context, true, () => applied);
+
   const insights = selectionEvidence(endpoint, () => applied);
   const crawlHeading = heading('Crawl Explorer');
+  if (!context.retained) crawlHeading.append(el('a', { class: 'button', href: '#crawl-comparison' }, 'Compare crawl URLs'));
   if (context.architectureAvailable) crawlHeading.append(el('a', { class: 'button', href: siteArchitectureHref() }, 'Open Site Architecture'));
   roster.append(crawlHeading, tablePanel, insights.root, dimensions, discoveryCoverage);
   if (!context.retained) roster.append(disclosure('URL evidence · Local files',
     () => localEvidence(context.base), { id: 'crawl-evidence' }));
-  if (comparison) {
-    comparison.root.addEventListener('toggle', () => {
-      if (comparison.root.open) comparison.start();
-    });
-    roster.append(comparison.root);
-  }
   roster.append(invalid);
   section.append(roster, inspector);
   host.replaceChildren(section);
@@ -818,7 +813,8 @@ export function renderInventory(host, context) {
       renderRoster(data);
       if (changed) {
         insights.refresh();
-        if (comparison) comparison.refresh();
+        context.crawlSelection = applied;
+        context.refreshComparison?.();
       }
       const resultsTitle = byIdIn(host, 'crawl-results-title');
       if ([previous, next].includes(previouslyFocused)) {
@@ -895,9 +891,9 @@ export function renderInventory(host, context) {
         }
       }
       back.href = from ? '#' + from : '#crawl-explorer';
-      back.querySelector('span').textContent = from?.startsWith('fix-') ? 'Back to Fix queue'
+      back.querySelector('span').textContent = from?.startsWith('fix-') ? 'Back to prioritized fixes'
         : (from === 'site-architecture' || from?.startsWith('site-architecture?'))
-          ? 'Back to Site Architecture' : from ? 'Back to findings' : 'Back to URL list';
+          ? 'Back to Site Architecture' : from ? 'Back to all checks' : 'Back to URL list';
       if (url === selectedUrl && (renderedTitle || evidence.hasAttribute('aria-busy'))) {
         if (focus) focusItem(renderedTitle ?? byIdIn(evidence, 'crawl-url-title'));
       } else {
@@ -918,7 +914,7 @@ export function renderInventory(host, context) {
       rosterStarted = true;
       loadList();
     }
-    if (returning && hash !== 'crawl-comparison') {
+    if (returning) {
       if (focus) focusItem(opener?.isConnected ? opener : byIdIn(host, 'crawl-results-title'));
       return true;
     }
@@ -1169,9 +1165,7 @@ function createComparison(context, crawl, selection = () => []) {
   const content = el('div', { class: 'investigation-stack' },
     el('div', { class: 'investigation-baseline-controls' }, el('div', { class: 'investigation-picker' }, selectField, more),
       listStatus, defaultFeedback), mapPanel, comparisonStatus, output);
-  const root = crawl
-    ? disclosure('Compare crawls', content, { id: 'crawl-comparison' })
-    : el('div', { class: 'investigation-audit-comparison' }, content);
+  const root = el('div', { class: 'investigation-audit-comparison' }, content);
   const added = new Set();
   let archiveOffset = 0;
   let loading = false;
@@ -1303,8 +1297,11 @@ function createComparison(context, crawl, selection = () => []) {
   return { root, start, refresh() { if (select.value) loadSelected(); } };
 }
 
-export async function renderComparison(host, context) {
-  const compare = createComparison(context, false);
-  host.replaceChildren(heading('Compare audits', 'Compare scores and see which rules changed.'), compare.root);
+export async function renderComparison(host, context, crawl) {
+  const compare = createComparison(context, crawl, () => crawl ? context.crawlSelection : undefined);
+  if (crawl) context.refreshComparison = compare.refresh;
+  const title = crawl ? heading('Compare crawl URLs', 'Uses the current Pages filters. Review unmatched URLs and coverage before drawing conclusions.')
+    : heading('Compare audits', 'Compare scores and see which rules changed.');
+  host.replaceChildren(title, compare.root);
   await compare.start();
 }
