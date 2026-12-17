@@ -13,7 +13,7 @@ resolved dependencies, then update the counts.
 | Workstream | Open work items |
 | --- | ---: |
 | Website Audit | 14 |
-| Shared platform | 2 |
+| Shared platform | 3 |
 | Release verification | 3 checklist items |
 
 Follow the phases and branch rows in order. Check each branch's prerequisites,
@@ -28,24 +28,25 @@ In progress, In review, and Done.
 | ---: | --- | --- | --- | --- |
 | 21 | `feat/windows-arm64` | Build the native Windows ARM64 release and MSI and verify them on native Windows ARM64. | P2 | [#94](https://github.com/sajaddp/sonjoo-seo-audit/issues/94) |
 | 22 | `feat/linux-arm64` | Build native Linux ARM64 TAR.GZ and DEB packages and verify them on supported native distributions. | P2 | [#95](https://github.com/sajaddp/sonjoo-seo-audit/issues/95) |
+| 23 | `feat/macos-intel` | Build the macOS x86_64 DMG and portable TAR.GZ and verify both on an Intel Mac. | P2 | [#136](https://github.com/sajaddp/sonjoo-seo-audit/issues/136) |
 
-Keep the two ARM64 changes in separate pull requests so each can be verified
-on its target platform.
+Keep the three platform changes in separate pull requests so each can be
+verified on its target hardware.
 
 ### Phase 5 — Service integrations and optional capabilities
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 23 | `feat/search-console` | Add Search Console Search Analytics, then build URL Inspection on that connection. | P3 | [#71](https://github.com/sajaddp/sonjoo-seo-audit/issues/71), [#72](https://github.com/sajaddp/sonjoo-seo-audit/issues/72) |
-| 24 | `feat/performance-integrations` | Add Chrome UX Report field measurements and optional PageSpeed Insights lab measurements with clear provenance. | P3 | [#73](https://github.com/sajaddp/sonjoo-seo-audit/issues/73), [#74](https://github.com/sajaddp/sonjoo-seo-audit/issues/74) |
-| 25 | `feat/ga4-integration` | Join authorized GA4 organic landing-page evidence to crawled URLs. | P3 | [#75](https://github.com/sajaddp/sonjoo-seo-audit/issues/75) |
-| 26 | `feat/external-link-metrics` | Import optional backlinks and link metrics using a provider-neutral interface. | P3 | [#76](https://github.com/sajaddp/sonjoo-seo-audit/issues/76) |
-| 27 | `feat/report-notifications` | Add opt-in webhook and email delivery for alerts and scheduled reports. | P4 | [#78](https://github.com/sajaddp/sonjoo-seo-audit/issues/78), [#85](https://github.com/sajaddp/sonjoo-seo-audit/issues/85) |
-| 28 | `feat/external-reporting` | Improve CSV, Excel, and local API interoperability and add the scoped Looker Studio reporting workflow. | P4 | [#79](https://github.com/sajaddp/sonjoo-seo-audit/issues/79), [#80](https://github.com/sajaddp/sonjoo-seo-audit/issues/80) |
-| 29 | `feat/additional-browser-engines` | Evaluate optional Firefox and WebKit rendering while keeping existing audit contracts. | P4 | [#81](https://github.com/sajaddp/sonjoo-seo-audit/issues/81) |
-| 30 | `feat/multilingual-editorial` | Add optional multilingual spelling and grammar diagnostics. | P4 | [#82](https://github.com/sajaddp/sonjoo-seo-audit/issues/82) |
-| 31 | `feat/amp-validation` | Add official AMP validation for observed AMP pages. | P4 | [#83](https://github.com/sajaddp/sonjoo-seo-audit/issues/83) |
-| 32 | `feat/per-page-ai-prompts` | Support optional per-page prompts using local models or explicitly authorized external services. | P4 | [#84](https://github.com/sajaddp/sonjoo-seo-audit/issues/84) |
+| 24 | `feat/search-console` | Add Search Console Search Analytics, then build URL Inspection on that connection. | P3 | [#71](https://github.com/sajaddp/sonjoo-seo-audit/issues/71), [#72](https://github.com/sajaddp/sonjoo-seo-audit/issues/72) |
+| 25 | `feat/performance-integrations` | Add Chrome UX Report field measurements and optional PageSpeed Insights lab measurements with clear provenance. | P3 | [#73](https://github.com/sajaddp/sonjoo-seo-audit/issues/73), [#74](https://github.com/sajaddp/sonjoo-seo-audit/issues/74) |
+| 26 | `feat/ga4-integration` | Join authorized GA4 organic landing-page evidence to crawled URLs. | P3 | [#75](https://github.com/sajaddp/sonjoo-seo-audit/issues/75) |
+| 27 | `feat/external-link-metrics` | Import optional backlinks and link metrics using a provider-neutral interface. | P3 | [#76](https://github.com/sajaddp/sonjoo-seo-audit/issues/76) |
+| 28 | `feat/report-notifications` | Add opt-in webhook and email delivery for alerts and scheduled reports. | P4 | [#78](https://github.com/sajaddp/sonjoo-seo-audit/issues/78), [#85](https://github.com/sajaddp/sonjoo-seo-audit/issues/85) |
+| 29 | `feat/external-reporting` | Improve CSV, Excel, and local API interoperability and add the scoped Looker Studio reporting workflow. | P4 | [#79](https://github.com/sajaddp/sonjoo-seo-audit/issues/79), [#80](https://github.com/sajaddp/sonjoo-seo-audit/issues/80) |
+| 30 | `feat/additional-browser-engines` | Evaluate optional Firefox and WebKit rendering while keeping existing audit contracts. | P4 | [#81](https://github.com/sajaddp/sonjoo-seo-audit/issues/81) |
+| 31 | `feat/multilingual-editorial` | Add optional multilingual spelling and grammar diagnostics. | P4 | [#82](https://github.com/sajaddp/sonjoo-seo-audit/issues/82) |
+| 32 | `feat/amp-validation` | Add official AMP validation for observed AMP pages. | P4 | [#83](https://github.com/sajaddp/sonjoo-seo-audit/issues/83) |
+| 33 | `feat/per-page-ai-prompts` | Support optional per-page prompts using local models or explicitly authorized external services. | P4 | [#84](https://github.com/sajaddp/sonjoo-seo-audit/issues/84) |
 
 Keep external evidence integrations opt-in, read-only by default, and
 independent of core audits. Require explicit property and destination
@@ -62,8 +63,8 @@ Start optional P4 work when there is a concrete user need.
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 16 |
-| Proposed branches | 12 |
+| Open development issues | 17 |
+| Proposed branches | 13 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification
