@@ -175,8 +175,8 @@ class AuditPage(BaseHTTPRequestHandler):
 def smoke_audit(binary, work, env, timeout):
     render = bool(os.environ.get("SONJOO_CHROMIUM"))
     if render:
-        # A browser also needs native OS variables such as LOCALAPPDATA on Windows.
-        env = {**os.environ, **env}
+        # Keep the browser's OS profile and temp directories consistent.
+        env = {**os.environ, "SONJOO_HOME": env["SONJOO_HOME"], "PATH": env["PATH"]}
     with ThreadingHTTPServer(("127.0.0.1", 0), AuditPage) as server:
         url = f"http://127.0.0.1:{server.server_port}/"
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -190,11 +190,13 @@ def smoke_audit(binary, work, env, timeout):
             server.shutdown()
     if report["page"]["responseStatus"] != 200 or report["page"]["title"] != "Sonjoo fixture":
         raise ValueError("The packaged CLI did not audit the local fixture")
-    if render and not any(
-        row["ruleId"] == "js-rendered-content" and row["details"].get("renderedDocumentUrl") == url
-        for category in report["categoryResults"] for row in category["results"]
-    ):
-        raise ValueError("Missing Chromium evidence for the local fixture")
+    if render:
+        details = next((
+            row["details"] for category in report["categoryResults"] for row in category["results"]
+            if row["ruleId"] == "js-rendered-content"
+        ), None)
+        if not details or details.get("renderedDocumentUrl") != url:
+            raise ValueError(f"Missing Chromium evidence for the local fixture: {details}")
 
 
 def smoke_binary(binary, expected_version, work, timeout):

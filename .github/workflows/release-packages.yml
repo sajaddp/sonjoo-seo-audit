@@ -426,8 +426,8 @@ jobs:
           $options = @{}
           if ('${{ matrix.runner }}' -eq 'windows-11-arm') {
             $options.PreviousInstaller = 'upgrade/sonjoo-v0.0.1-aarch64-pc-windows-msvc.msi'
-            $env:SONJOO_CHROMIUM = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe').'(default)'
-            if (-not (Test-Path -LiteralPath $env:SONJOO_CHROMIUM -PathType Leaf)) { throw 'Chrome executable missing' }
+            $env:SONJOO_CHROMIUM = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe').'(default)'
+            if (-not (Test-Path -LiteralPath $env:SONJOO_CHROMIUM -PathType Leaf)) { throw 'Microsoft Edge executable missing' }
           }
           & ./scripts/packaging/windows/smoke.ps1 -Installer "$env:INSTALLER" -Version "$env:VERSION" @options
       - name: Run the portable package and install the app in a stock Linux container
