@@ -56,6 +56,16 @@ struct Page {
 }
 
 impl Import {
+    pub(crate) fn for_logs(source: &str, date: &str, csv: bool, input: String) -> Result<Batch> {
+        Self {
+            source: source.into(),
+            date: date.into(),
+            format: if csv { Format::Csv } else { Format::List },
+            input,
+        }
+        .parse()
+    }
+
     pub(crate) fn parse(&self) -> Result<Batch> {
         let source = self.source.trim();
         ensure!(
@@ -160,6 +170,23 @@ enum Candidate {
 }
 
 impl Batch {
+    pub(crate) fn visit_input(
+        self,
+        mut visit: impl FnMut(usize, &str, Option<BTreeMap<&str, &str>>) -> Result<()>,
+    ) -> Result<()> {
+        for row in &self.rows {
+            let fields = (!matches!(row.outcome, Outcome::Invalid)).then(|| {
+                self.fields
+                    .iter()
+                    .map(String::as_str)
+                    .zip(row.values.iter().map(String::as_str))
+                    .collect()
+            });
+            visit(row.row, &row.input, fields)?;
+        }
+        Ok(())
+    }
+
     fn join(&mut self, inventory: &Source<'_>) -> Result<()> {
         let filters: Option<UrlFilterOptions> =
             serde_json::from_value(inventory.run["crawlFilters"].clone())?;

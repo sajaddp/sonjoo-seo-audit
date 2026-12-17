@@ -44,7 +44,7 @@ Follow [Resume a crawl](../../guides/audit-and-crawl/#resume-a-crawl) for a comp
 
 ## Local access logs
 
-Use `sonjoo logs import <project> <files>...` for a new or interrupted import. Read aggregate JSON with `sonjoo logs status <project>`. Inspect [frequency, HTTP outcomes and performance](../../features/log-import/#frequency-and-coverage) with `sonjoo logs crawlers <project>`. Add `--verify` to allow provider IP list downloads. Delete a project with `sonjoo logs delete <project> --confirm`. See [field mappings, budgets and recovery](../../features/log-import/).
+Use `sonjoo logs import <project> <files>...` for a new or interrupted import. Read aggregate JSON with `sonjoo logs status <project>`. Inspect [frequency, HTTP outcomes and performance](../../features/log-import/#frequency-and-coverage) with `sonjoo logs crawlers <project>`. Add `--verify` to allow provider IP list downloads. Use `sonjoo logs dataset`, `sonjoo logs coverage` and `sonjoo logs remove-dataset` to [compare URL evidence](../../features/log-import/#url-datasets-and-coverage). Delete a project with `sonjoo logs delete <project> --confirm`. See [field mappings, budgets and recovery](../../features/log-import/).
 
 ## Init and config
 

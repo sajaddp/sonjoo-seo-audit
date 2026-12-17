@@ -453,3 +453,143 @@ fn log_analytics_preserve_unknown_coverage_and_cancel_scans() -> Result<()> {
     );
     Ok(())
 }
+
+fn coverage(p: &Project, query: Value) -> Result<Value> {
+    p.coverage(&serde_json::from_value(query)?, &AtomicBool::new(false))
+}
+
+#[test]
+fn log_coverage_preserves_audits_and_counts_only_unambiguous_variants() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = crate::storage::Store::at(dir.path().join("audits.db"))?;
+    let saved=store.save(&json!({
+        "url":"https://example.test/","timestamp":crate::engine::now(),"overallScore":65,
+        "crawledPages":3,"categoryResults":[],"run":{},
+        "extras":{"crawlIndex":{"scope":{"mode":"linked","entry":"https://example.test/"},"links":[],"rows":[
+            {"url":"https://example.test/a?token=SECRET","status":200,"inlinkCount":0,
+                "indexability":"indexable","sources":["sitemap"],"orphanCandidate":true},
+            {"url":"https://example.test/other","status":200,"inlinkCount":2,"indexability":"noindex"},
+            {"url":"https://example.test/b","status":200,"inlinkCount":2,"indexability":"indexable"}
+        ]}}
+    }),"cli")?;
+    let original = store.raw(&saved)?;
+    let p = Project::acquire(&dir.path().join("logs"), "site")?;
+    let paths = [dir.path().join("access.log")];
+    fs::write(
+        &paths[0],
+        concat!(
+            "2026-03-01T10:00:00Z /other Googlebot\n",
+            "2026-03-02T10:00:00Z /a?token=SECRET Googlebot\n",
+            "2026-03-02T12:00:00Z /a?token=SECRET Googlebot\n",
+            "2026-03-02T14:00:00Z /a?token=different Googlebot\n",
+            "2026-03-02T16:00:00Z /b Googlebot\n",
+            "2026-03-02T18:00:00Z /other bingbot\n"
+        ),
+    )?;
+    run(
+        &p,
+        &paths,
+        &Options {
+            fields: "time,target,agent".into(),
+            host: Some("example.test".into()),
+            ..Default::default()
+        },
+    )?;
+    let add = |value| p.dataset(serde_json::from_value(value)?, &AtomicBool::new(false));
+    add(json!({"name":"crawl","audit":saved}))?;
+    let csv = dir.path().join("links.csv");
+    fs::write(
+        &csv,
+        concat!(
+            "links,URL,note\n",
+            "7,https://EXAMPLE.test:443/a?token=SECRET#part,private\n",
+            "7,https://example.test/a?token=SECRET,private\n",
+            "1,http://example.test/b,x\n",
+            "2,https://other.test/x,y\n",
+            "4,bad,z\n"
+        ),
+    )?;
+    let data = json!({"name":"links","date":"2026-03-01","file":csv,"csv":true});
+    let meta = add(data.clone())?;
+    assert_eq!(meta["dataset"]["invalid"], 1);
+    assert_eq!(meta["dataset"]["duplicates"], 1);
+    assert!(add(data).is_err());
+    let mut query = json!({"dataset":"crawl","compare":"links","bot":"Googlebot",
+        "from":"2026-03-02T00:00:00Z","until":"2026-03-03T00:00:00Z",
+        "previousFrom":"2026-03-01T00:00:00Z","previousUntil":"2026-03-02T00:00:00Z"});
+    let report = coverage(&p, query.clone())?;
+    assert_eq!(
+        report["counts"],
+        json!({"observed":1,"unobserved":2,"log-only":1,"ambiguous":1})
+    );
+    for raw in ["example.test", "SECRET", "private", "other.test"] {
+        assert!(!report.to_string().contains(raw));
+    }
+    query["filter"] = json!("orphan");
+    query["reveal"] = json!(true);
+    let joined = coverage(&p, query.clone())?;
+    assert_eq!(joined["rows"].as_array().unwrap().len(), 1);
+    let row = &joined["rows"][0];
+    assert_eq!(row["events"], 2);
+    assert_eq!(row["primary"]["audit"]["inlinks"], 0);
+    assert_eq!(row["detail"]["comparison"]["links"], "7");
+    assert!(!joined.to_string().contains("SECRET"));
+    query["filter"] = json!("removed");
+    let previous = coverage(&p, query.clone())?;
+    assert_eq!(previous["rows"][0]["previous"], 1);
+    assert_eq!(
+        previous["rows"][0]["primary"]["audit"]["indexability"],
+        "noindex"
+    );
+    query["filter"] = json!("log-only");
+    assert_eq!(coverage(&p, query)?["rows"][0]["orphanCandidate"], false);
+    assert_eq!(store.raw(&saved)?, original);
+    p.remove_dataset("links")?;
+    assert_eq!(p.status()?["datasets"].as_array().unwrap().len(), 1);
+    p.delete()?;
+    assert_eq!(store.raw(&saved)?, original);
+    Ok(())
+}
+
+#[test]
+fn coverage_paging_unresolved_hosts_and_atomic_dataset_errors() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let p = Project::acquire(dir.path(), "site")?;
+    let paths = [dir.path().join("access")];
+    fs::write(&paths[0], COMMON)?;
+    run(&p, &paths, &Options::default())?;
+    let path = dir.path().join("list");
+    let input =
+        || serde_json::from_value(json!({"name":"list","file":path,"date":"2026-02-28"})).unwrap();
+    fs::write(&path, "bad\n")?;
+    assert!(p.dataset(input(), &AtomicBool::new(false)).is_err());
+    fs::write(
+        &path,
+        (0..56)
+            .map(|i| format!("https://example.test/{i}\n"))
+            .collect::<String>(),
+    )?;
+    assert!(p.dataset(input(), &AtomicBool::new(true)).is_err());
+    assert_eq!(p.status()?["datasets"], json!([]));
+    p.dataset(input(), &AtomicBool::new(false))?;
+    let first = coverage(&p, json!({"dataset":"list"}))?;
+    assert_eq!(first["counts"]["unresolved"], 1);
+    assert_eq!(first["rows"].as_array().unwrap().len(), 50);
+    let last = coverage(&p, json!({"dataset":"list","after":first["next"]}))?;
+    assert_eq!(last["rows"].as_array().unwrap().len(), 7);
+    assert!(last["next"].is_null());
+    assert!(
+        coverage(
+            &p,
+            json!({"dataset":"list","previousUntil":"2026-02-28T00:00Z"})
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn log_subcommands_have_distinct_arguments() {
+    use clap::Subcommand;
+    Command::augment_subcommands(clap::Command::new("logs")).debug_assert();
+}

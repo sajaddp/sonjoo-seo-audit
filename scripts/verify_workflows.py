@@ -221,6 +221,9 @@ def main():
             inbox = pathlib.Path(tmp) / 'log-input'
             inbox.mkdir()
             (inbox / 'access.log').write_text('8.8.8.8 - - [10/Oct/2000:13:55:36 -0700] "GET /private-entry?token=SECRET HTTP/1.1" 200 12 "-" "Googlebot/2.1"\n')
+            (inbox / 'links.csv').write_text('URL,links,note\nhttps://site.test/private-entry?token=SECRET,7,PRIVATE\nhttps://site.test/absent,0,-\n')
+            request('/api/logs', 'POST', {'project':'fixture','action':'coverage'}, status=401, auth=False)
+            request('/api/logs', 'POST', {'project':'fixture','action':'dataset','dataset':{'name':'bad','file':'../serve.json'}}, status=400)
             request('/api/logs', 'POST', {'project':'fixture','action':'status'}, status=401, auth=False)
             request('/api/logs', 'POST', {'project':'fixture','action':'import','files':['../serve.json']}, status=400)
             request('/api/logs', 'POST', {'project':'fixture','action':'delete'}, status=400)

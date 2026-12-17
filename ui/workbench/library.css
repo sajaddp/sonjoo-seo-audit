@@ -263,3 +263,20 @@
 .log-panel { padding: clamp(14px, 3vw, 26px); overflow-wrap: anywhere; }
 .log-panel summary { cursor: pointer; font-weight: 650; }
 .log-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 14px; margin-block-start: 14px; }
+.log-project { align-items: end; }
+.log-project .field { flex: 1 1 15rem; }
+.log-panel > * { min-width: 0; }
+.log-chart { display: grid; gap: 5px; margin: 0; min-width: 0; }
+.log-chart button:not(.icon-button) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(40px, 2fr) auto;
+  text-align: start;
+  gap: 12px;
+  min-height: 36px;
+  font-variant-numeric: tabular-nums;
+  background: var(--subtle);
+  border-color: transparent;
+}
+.log-chart button:not(.icon-button):hover { border-color: var(--accent); }
+.log-chart button span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.log-chart meter { width: 100%; min-width: 0; accent-color: var(--accent); }

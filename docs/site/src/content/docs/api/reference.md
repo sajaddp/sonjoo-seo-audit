@@ -47,7 +47,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/profiles/:id` | Read a saved crawl profile. |
 | `PATCH` | `/api/profiles/:id` | Update a saved crawl profile. |
 | `DELETE` | `/api/profiles/:id` | Remove a saved crawl profile. |
-| `POST` | `/api/logs` | [Import local access logs](../../features/log-import/), poll status, cancel, inspect [crawler activity](../../features/log-import/#crawler-activity) or delete a log project. |
+| `POST` | `/api/logs` | [Import local access logs](../../features/log-import/), poll status, cancel, inspect [crawler activity](../../features/log-import/#crawler-activity), manage [URL datasets and coverage](../../features/log-import/#url-datasets-and-coverage) or delete a log project. |
 | `POST` | `/api/robots/compare` | [Compare two local robots.txt policies](#local-robotstxt-comparison) for a URL without fetching it. |
 | `POST` | `/api/extraction/preview` | Test one rule on sample HTML or an authorized same-origin URL. |
 | `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |

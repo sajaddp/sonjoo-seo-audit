@@ -1,5 +1,6 @@
 //! Local access logs. One writer, one transaction per input, no audit database.
 mod activity;
+mod coverage;
 mod identity;
 mod parse;
 mod service;
@@ -133,6 +134,7 @@ fn directory(path: &Path) -> Result<()> {
 }
 
 struct Project {
+    name: String,
     _lock: File,
     path: PathBuf,
 }
@@ -155,7 +157,11 @@ impl Project {
         if let Ok(meta) = path.symlink_metadata() {
             ensure!(meta.is_file(), "Invalid log project file");
         }
-        Ok(Self { _lock: lock, path })
+        Ok(Self {
+            name: project.to_owned(),
+            _lock: lock,
+            path,
+        })
     }
 
     fn open(&self, options: &Options) -> Result<Connection> {
@@ -197,6 +203,41 @@ impl Project {
         Ok(db)
     }
 
+    // Describe the input files independently of report filters. Never export
+    // filenames or proxy settings. Source numbers correspond to event rows.
+    fn provenance(&self, db: &Connection) -> Result<Value> {
+        let mut stmt = db
+            .prepare("SELECT id,events,start_us,end_us,fields FROM sources ORDER BY id LIMIT 51")?;
+        let mut rows = stmt.query([])?;
+        let mut sources = Vec::new();
+        let mut more = false;
+        while let Some(row) = rows.next()? {
+            if sources.len() == 50 {
+                more = true;
+                break;
+            }
+            let time = |i: usize| {
+                row.get::<_, Option<i64>>(i)?
+                    .map(activity::timestamp)
+                    .transpose()
+            };
+            let fields = row
+                .get_ref(4)?
+                .as_str()?
+                .split('|')
+                .next()
+                .unwrap_or_default();
+            sources.push(
+                json!({"id":row.get::<_,u64>(0)?,"events":row.get::<_,u64>(1)?,
+                "first":time(2)?,"last":time(3)?,"mapping":fields}),
+            );
+        }
+        Ok(
+            json!({"project":self.name,"generatedAt":crate::engine::now(),
+            "projectSources":sources,"moreSources":more}),
+        )
+    }
+
     // Only aggregates cross the project boundary. Never export paths, agents, client IPs or filenames.
     fn report(&self, db: &Connection) -> Result<Value> {
         let mut result = db.query_row(
@@ -223,6 +264,7 @@ impl Project {
                 }))
             },
         )?;
+        result["datasets"] = coverage::datasets(db)?;
         result["storageBytes"] = json!(self.path.metadata()?.len());
         let (state, outcome): (String, String) =
             db.query_row("SELECT state,outcome FROM project", [], |r| {
@@ -332,13 +374,7 @@ fn fingerprint(file: &mut File, seed: &Sha256, budget: &mut Budget<'_>) -> Resul
     Ok(digest.finalize().into())
 }
 
-fn import_file(
-    db: &mut Connection,
-    path: &Path,
-    format: &parse::Format<'_>,
-    budget: &mut Budget<'_>,
-) -> Result<()> {
-    let opt = budget.options;
+fn regular_file(path: &Path) -> Result<File> {
     ensure!(
         path.symlink_metadata()?.is_file(),
         "Expected a regular log file"
@@ -350,8 +386,31 @@ fn import_file(
         use std::os::unix::fs::OpenOptionsExt;
         source.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
     }
-    let mut file = source.open(path)?;
+    let file = source.open(path)?;
     ensure!(file.metadata()?.is_file(), "Expected a regular log file");
+    Ok(file)
+}
+
+fn variant_hash(salt: &[u8], host: &str, path: &str, query: &str) -> [u8; 12] {
+    let digest = Sha256::new()
+        .chain_update(salt)
+        .chain_update(b"query")
+        .chain_update(host)
+        .chain_update(path)
+        .chain_update(b"?")
+        .chain_update(query)
+        .finalize();
+    digest[..12].try_into().unwrap()
+}
+
+fn import_file(
+    db: &mut Connection,
+    path: &Path,
+    format: &parse::Format<'_>,
+    budget: &mut Budget<'_>,
+) -> Result<()> {
+    let opt = budget.options;
+    let mut file = regular_file(path)?;
     ensure!(
         file.metadata()?.len() <= opt.input_mib * MIB,
         "Source file exceeds input budget"
@@ -492,16 +551,9 @@ fn import_file(
             ]) {
                 *counter += u64::from(absent);
             }
-            let variant = row.query.map(|query| {
-                Sha256::new()
-                    .chain_update(&salt)
-                    .chain_update(b"query")
-                    .chain_update(row.host.unwrap_or_default())
-                    .chain_update(row.target)
-                    .chain_update(b"?")
-                    .chain_update(query)
-                    .finalize()
-            });
+            let variant = row
+                .query
+                .map(|query| variant_hash(&salt, row.host.unwrap_or_default(), row.target, query));
             insert.execute(params![
                 source,
                 valid + bad,
@@ -515,7 +567,7 @@ fn import_file(
                 row.bytes,
                 row.micros,
                 hash.as_slice(),
-                variant.as_ref().map_or(&[][..], |v| &v[..12]),
+                variant.as_ref().map_or(&[][..], |v| v.as_slice()),
                 if matches!(row.status, Some(301 | 302 | 303 | 307 | 308)) {
                     row.location
                 } else {

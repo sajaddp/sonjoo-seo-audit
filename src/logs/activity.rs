@@ -122,7 +122,7 @@ pub struct Query {
     reveal: bool,
 }
 
-fn token(salt: &[u8], kind: &str, value: &str) -> String {
+pub(super) fn token(salt: &[u8], kind: &str, value: &str) -> String {
     let digest = Sha256::new()
         .chain_update(salt)
         .chain_update(kind)
@@ -131,7 +131,7 @@ fn token(salt: &[u8], kind: &str, value: &str) -> String {
     format!("{kind}-{}", hex::encode(&digest[..12]))
 }
 
-fn timestamp(us: i64) -> Result<String> {
+pub(super) fn timestamp(us: i64) -> Result<String> {
     Ok(Timestamp::from_microsecond(us)?.to_string())
 }
 
@@ -141,7 +141,7 @@ fn utc_day(day: i64) -> Result<String> {
         .to_string())
 }
 
-fn bound(value: &Option<String>) -> Result<Option<i64>> {
+pub(super) fn bound(value: &Option<String>) -> Result<Option<i64>> {
     value
         .as_ref()
         .map(|s| {
@@ -353,7 +353,7 @@ impl Project {
                 "outcome": q.outcome, "identity": q.identity, "source": q.source,
                 "url": confirmed(&q.url), "variant": confirmed(&q.variant), "client": confirmed(&q.client)
             },
-            "verification": checks.summary()
+            "verification": checks.summary(), "provenance": self.provenance(&db)?
         }))
     }
 }
@@ -516,7 +516,7 @@ fn page(
     Ok((page, next))
 }
 
-fn variant_key(hash: &[u8]) -> String {
+pub(super) fn variant_key(hash: &[u8]) -> String {
     if hash.is_empty() {
         "plain".into()
     } else {

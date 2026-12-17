@@ -10,12 +10,9 @@ and sequencing in the [recommended implementation plan](#recommended-implementat
 Keep only unfinished work in this plan. Remove completed items and their
 resolved dependencies, then update the counts.
 
-Log File Analyser is a separate module within Sonjoo.
-
 | Workstream | Open work items |
 | --- | ---: |
 | Website Audit | 14 |
-| Log File Analyser | 2 |
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
 
@@ -24,25 +21,6 @@ code scope and verification requirements before implementation.
 Issue numbers identify work items. The priority column records their priority
 in the backlog. Board statuses record progress through Backlog, Ready,
 In progress, In review, and Done.
-
-### Phase 3 — Independent Log File Analyser module
-
-| # | Proposed branch | Work that fits in one branch | Priority | Issues |
-| ---: | --- | --- | --- | --- |
-| 19 | `feat/log-evidence-correlation` | Join logs to audit inventories and external URL data to identify unobserved URLs and potential orphans. | P2 | [#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92) |
-| 20 | `feat/log-analyser-workspace` | Complete the dedicated Dashboard, CLI, HTTP API, MCP, filters, charts, and reports. Verify results against independent fixtures. | P2 | [#93](https://github.com/sajaddp/sonjoo-seo-audit/issues/93) |
-
-Build this as a separate local-first module with its own Dashboard entry,
-import workflow, saved projects, results, exports, CLI commands, HTTP API
-routes, and MCP tools. Support offline analysis without requiring a website
-audit. Reuse shared storage, resource controls, and safe URL matching where
-appropriate. Keep log data and analysis separate from saved crawl results.
-Let users explicitly join log evidence to saved audit inventories and keep
-that evidence outside built-in SEO, AEO/GEO, and audit-health scores.
-
-Each branch should deliver the user-facing and programmatic interfaces for
-its own capability. The workspace branch completes the integration and
-end-to-end verification.
 
 ### Phase 4 — Distribution and platform support
 
@@ -84,8 +62,8 @@ Start optional P4 work when there is a concrete user need.
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 18 |
-| Proposed branches | 14 |
+| Open development issues | 16 |
+| Proposed branches | 12 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification

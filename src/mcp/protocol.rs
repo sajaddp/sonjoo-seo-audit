@@ -504,6 +504,7 @@ mod tests {
             ("manage_schedule", false, true, false, false),
             ("log_import", false, true, false, false),
             ("log_crawlers", true, false, true, true),
+            ("log_coverage", true, false, true, false),
             ("cancel_run", false, true, true, false),
             ("audit_status", true, false, true, false),
             ("list_audits", true, false, true, false),

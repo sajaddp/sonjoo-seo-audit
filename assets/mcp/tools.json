@@ -924,7 +924,7 @@
   {
     "name": "log_import",
     "title": "Import local access logs",
-    "description": "Import operator-provided files from the log-input directory into the authorized SONJOO_LOG_PROJECT, poll aggregate status or cancel. Repeat an interrupted request to resume at file boundaries.",
+    "description": "Import access logs or a dated URL dataset from the log-input directory into the authorized SONJOO_LOG_PROJECT, poll aggregate status or cancel. Repeat an interrupted request to resume at file boundaries.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
@@ -936,8 +936,18 @@
       "required": ["action", "project"],
       "additionalProperties": false,
       "properties": {
-        "action": { "type": "string", "enum": ["import", "status", "cancel"] },
+        "action": { "type": "string", "enum": ["import", "status", "cancel", "dataset"] },
         "project": { "type": "string" },
+        "dataset": {
+          "type": "object", "required": ["name"], "additionalProperties": false,
+          "properties": {
+            "name": { "type": "string" },
+            "audit": { "type": "string", "description": "Saved inventory ID authorized with SONJOO_LOG_AUDIT" },
+            "file": { "type": "string" },
+            "date": { "type": "string" },
+            "csv": { "type": "boolean" }
+          }
+        },
         "files": { "type": "array", "maxItems": 256, "items": { "type": "string" } },
         "options": {
           "type": "object",
@@ -1012,6 +1022,43 @@
         "rows": { "type": "array", "maxItems": 50, "items": { "type": "object" } },
         "matched": { "type": "integer" },
         "verification": { "type": "object" }
+      }
+    }
+  },
+  {
+    "name": "log_coverage",
+    "title": "Compare log coverage",
+    "description": "Compare masked log requests with a saved URL dataset and optional second dataset or time period. Use next as after.",
+    "annotations": {
+      "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false
+    },
+    "inputSchema": {
+      "type": "object", "required": ["project", "coverage"], "additionalProperties": false,
+      "properties": {
+        "project": { "type": "string" },
+        "coverage": {
+          "type": "object", "required": ["dataset"], "additionalProperties": false,
+          "properties": {
+            "dataset": { "type": "string" },
+            "compare": { "type": "string" },
+            "bot": { "type": "string" },
+            "botsOnly": { "type": "boolean" },
+            "source": { "type": "integer", "minimum": 1 },
+            "from": { "type": "string" },
+            "until": { "type": "string" },
+            "previousFrom": { "type": "string" },
+            "previousUntil": { "type": "string" },
+            "filter": { "type": "string", "enum": ["observed", "unobserved", "log-only", "previous-only", "unresolved", "ambiguous", "orphan", "added", "removed"] },
+            "after": { "type": "string" }
+          }
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object", "required": ["state", "counts", "rows"],
+      "properties": {
+        "state": { "type": "string" }, "counts": { "type": "object" },
+        "rows": { "type": "array", "maxItems": 50, "items": { "type": "object" } }
       }
     }
   }

@@ -92,6 +92,16 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
         event, = requests["rows"]
         assert event["line"] == 1 and event["bytes"]["average"] == 42 and event["durationUs"]["samples"] == 0
         assert "SECRET" not in str(requests) and "192.0.2.1" not in str(requests)
+        (inbox / "urls.csv").write_text("url,links\nhttps://site.test/a,33\n", encoding="utf-8")
+        dataset = {"file": "urls.csv", "name": "links", "csv": True, "date": "2026-03-01"}
+        added = await call("log_import", {"project": "fixture", "action": "dataset", "dataset": dataset})
+        assert added["dataset"]["urls"] == 1
+        coverage = await call("log_coverage", {"project": "fixture", "coverage": {"dataset": "links"}})
+        assert coverage["counts"] == {"unobserved": 1, "unresolved": 1}
+        assert "site.test" not in str(coverage) and "SECRET" not in str(coverage)
+        denied = await client.call_tool("log_import", {"project": "fixture", "action": "dataset",
+                                                        "dataset": {"name": "test", "audit": "other"}})
+        assert denied.is_error
         denied = await client.call_tool("log_crawlers", {"project": "fixture", "query": {"verify": True}})
         assert denied.is_error
 

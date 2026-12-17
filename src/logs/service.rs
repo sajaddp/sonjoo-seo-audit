@@ -18,6 +18,25 @@ pub enum Command {
         #[command(flatten)]
         query: activity::Query,
     },
+    /// Save a URL list, CSV or Website Audit inventory in this project.
+    Dataset {
+        project: String,
+        #[command(flatten)]
+        dataset: coverage::DatasetInput,
+    },
+    /// Compare observed requests with a saved URL dataset.
+    Coverage {
+        project: String,
+        #[command(flatten)]
+        coverage: coverage::Query,
+    },
+    /// Remove one dataset without deleting log events or the source audit.
+    RemoveDataset {
+        project: String,
+        name: String,
+        #[arg(long, required = true)]
+        confirm: bool,
+    },
     /// Print aggregate project statistics as redacted JSON.
     Status { project: String },
     /// Permanently remove a local log project.
@@ -52,6 +71,20 @@ pub fn command(action: Command, cancel: &AtomicBool) -> Result<u8> {
         }
         Command::Crawlers { project, query } => {
             Project::acquire(&root(), &project)?.crawlers(&query, cancel)?
+        }
+        Command::Dataset { project, dataset } => {
+            Project::acquire(&root(), &project)?.dataset(dataset, cancel)?
+        }
+        Command::Coverage { project, coverage } => {
+            Project::acquire(&root(), &project)?.coverage(&coverage, cancel)?
+        }
+        Command::RemoveDataset {
+            project,
+            name,
+            confirm,
+        } => {
+            ensure!(confirm, "Deletion requires --confirm");
+            Project::acquire(&root(), &project)?.remove_dataset(&name)?
         }
         Command::Status { project } => Project::acquire(&root(), &project)?.status()?,
         Command::Delete { project, confirm } => {
@@ -88,6 +121,10 @@ struct Request {
     confirm: bool,
     #[serde(default)]
     query: activity::Query,
+    #[serde(default)]
+    dataset: coverage::DatasetInput,
+    #[serde(default)]
+    coverage: coverage::Query,
 }
 
 // A browser or agent may only select names from a dedicated operator-populated inbox.
@@ -114,6 +151,8 @@ pub(crate) fn request(value: Value) -> Result<Value> {
         files,
         options,
         query,
+        mut dataset,
+        coverage,
         confirm,
     } = serde_json::from_value(value).context("Invalid log request")?;
     let mut slot = JOB
@@ -166,9 +205,17 @@ pub(crate) fn request(value: Value) -> Result<Value> {
             });
             Ok(json!({"state":"running"}))
         }
+        "dataset" => {
+            if let Some(path) = dataset.file.as_ref() {
+                dataset.file = Some(input(path.to_str().context("Expected an inbox filename")?)?);
+            }
+            store.dataset(dataset, &AtomicBool::new(false))
+        }
+        "removeDataset" if confirm => store.remove_dataset(&dataset.name),
+        "coverage" => store.coverage(&coverage, &AtomicBool::new(false)),
         "crawlers" => store.crawlers(&query, &AtomicBool::new(false)),
         "status" | "cancel" => store.status(),
         "delete" if confirm => store.delete(),
-        _ => bail!("Expected import, status, cancel, crawlers or confirmed delete"),
+        _ => bail!("Invalid log action or missing deletion confirmation"),
     }
 }
