@@ -722,7 +722,7 @@ impl Service {
     }
     fn call(&self, name: &str, args: &Value) -> Result<Value> {
         match name {
-            "log_import" => {
+            "log_import" | "log_crawlers" => {
                 if std::env::var("SONJOO_LOG_PROJECT").ok().as_deref()
                     != Some(string(args, "project"))
                 {
@@ -732,7 +732,20 @@ impl Service {
                         None,
                     ));
                 }
-                Ok(match crate::logs::request(args.clone()) {
+                let mut input = args.clone();
+                if name == "log_crawlers" {
+                    if args["query"]["verify"] == true
+                        && std::env::var("SONJOO_LOG_VERIFY").as_deref() != Ok("1")
+                    {
+                        return Ok(fail(
+                            "permission",
+                            "Online log verification requires SONJOO_LOG_VERIFY=1.",
+                            None,
+                        ));
+                    }
+                    input["action"] = json!("crawlers");
+                }
+                Ok(match crate::logs::request(input) {
                     Ok(v) => ok(v),
                     Err(error) => fail("invalid-option", error.to_string(), None),
                 })
@@ -1275,7 +1288,14 @@ mod tests {
 
     #[test]
     fn descriptors_and_validation() {
-        assert_eq!(tools().as_array().unwrap().len(), 14);
+        assert_eq!(tools().as_array().unwrap().len(), 15);
+        assert!(
+            validate_args(
+                "log_crawlers",
+                &json!({"project":"fixture","query":{"reveal":true}})
+            )
+            .is_err()
+        );
         assert!(validate_args("audit_url", &json!({"url":"https://example.com"})).is_ok());
         assert!(validate_args("audit_url", &json!({"url":2})).is_err());
         for enabled in [true, false] {

@@ -3,7 +3,7 @@ title: Import server access logs
 description: Import rotated Apache and Nginx access logs into an independent local project, set storage limits and recover after interruption.
 ---
 
-**Log File Analyser** reads local files offline. It does not crawl a site, verify crawler identities or change audit scores. Use closed rotations or stable copies of active files. Only import logs you are authorized to process.
+**Log File Analyser** reads local files offline. Crawler reports can optionally check current IP ranges. Logs stay separate from site crawls and audit scores. Use closed rotations or stable copies of active files. Only import logs you are authorized to process.
 
 ## Start a project
 
@@ -29,6 +29,41 @@ sonjoo logs import shop --fields 'ip,-,-,time,request,status,bytes,-,agent,secon
 Use `time` with an Apache numeric offset or an ISO timestamp with an explicit offset. Choose either `request` for a quoted request line or `target` for just the request target. Optional columns include `ip`, `host`, `status`, `agent`, `bytes` and either `seconds` or `micros` for duration. Source offsets are retained. The summary shows the earliest and latest recorded instants in UTC. Missing values are counted separately from recorded zeros. Status `000` means unavailable.
 
 Invalid records and lines longer than 64 KiB including the line ending count as malformed. Review the counts even when the import completes. A file with no usable events stays incomplete. Correct its mapping and retry.
+
+### Trusted proxies and CDNs
+
+Map `ip` to the actual connection peer. If your proxy appends its observed client to an X-Forwarded-For chain, map that quoted column to `forwarded` and list the proxy networks you control. For example, for a combined log with an extra forwarded column, run
+
+~~~sh
+sonjoo logs import shop --fields 'ip,-,-,time,request,status,bytes,-,agent,forwarded' --trusted-proxy 10.1.0.0/16 access.log
+~~~
+
+Repeat the flag for additional networks, enter comma-separated CIDRs in the dashboard or pass an array in HTTP `options.trustedProxies`. Sonjoo ignores the forwarded field unless the peer is trusted. It reads up to 32 addresses from the right, stopping at the first untrusted IP. A missing, malformed or unresolved chain at a trusted peer leaves the client unknown. Only enable this for proxies that sanitize or append the chain correctly.
+
+## Crawler activity
+
+Enter a project and select **View activity**. Select a crawler to see its addresses, then an address to see requested URLs. Each row gives the request count, first and last times in UTC, HTTP outcomes, address sources and range check results. Check the import state before interpreting totals.
+
+~~~sh
+sonjoo logs crawlers shop
+sonjoo logs crawlers shop --bot Googlebot --group ip --verify
+sonjoo logs crawlers shop --group url --client ip-0123456789abcdef01234567 --status 404 > paths.json
+~~~
+
+Use the address key from the IP report as `--client`. Each page holds up to 50 groups. Pass `next` as `--after` with the same filters to continue. `matched` counts all matching events. The dashboard exports the current page with project-specific pseudonyms for IPs and URLs. The same masking applies to CLI and HTTP results by default. Only enable **Show private IP addresses or request paths**, `--reveal` or HTTP `query.reveal` when you can protect the raw output. Dashboard downloads always omit those details.
+
+### Interpret range checks
+
+The User-Agent is a claim. Use `--identity` to filter by the current network evidence. A range match cannot establish who made a historical request. The report always sets `historicalIdentity` to `unknown`.
+
+| Result | Meaning |
+| --- | --- |
+| `verified` | The address falls within the provider's published ranges. |
+| `contradicted` | The address falls outside the provider's published ranges. |
+| `unverified` | Sonjoo recognizes the product but has no supported range check for it. |
+| `unknown` | The claim is missing, unrecognized or conflicting, the address is unusable, or the required list is unavailable. |
+
+Reports work offline. To allow downloads, select the download checkbox or pass `--verify`. Sonjoo checks [Googlebot and its variants](https://developers.google.com/crawling/docs/crawlers-fetchers/verify-google-requests), [bingbot](https://www.bing.com/toolbox/bingbot.json) and [GPTBot, OAI-SearchBot and ChatGPT-User](https://platform.openai.com/docs/bots). Only the relevant public lists are requested, once per list per report, without sending log data. Each request has a four-second timeout and a 512 KiB size limit. Reports reuse lists cached for less than 24 hours, including offline. The verification record includes the check time, source URL, publication time and retrieval time when available. Expired lists and failed downloads give no evidence.
 
 ## Limits and recovery
 
@@ -57,6 +92,14 @@ Send an [authenticated](../../api/authentication/) `POST /api/logs` request with
 Poll with `{"action":"status","project":"shop"}` on the same server until the state changes from `running` to `complete`, `incomplete` or `cancelled`. To cancel, send `{"action":"cancel","project":"shop"}`. One log operation owns the local workspace at a time.
 
 The MCP tool `log_import` accepts the same three actions after the operator sets `SONJOO_LOG_PROJECT=shop` in the server environment. Keep the MCP session open while polling. Grant access only to trusted clients. An authorized client can select any named file in the inbox for that project.
+
+For a report, send the following body to the same endpoint.
+
+~~~json
+{"action":"crawlers","project":"shop","query":{"group":"ip","bot":"Googlebot","verify":false}}
+~~~
+
+Use the MCP tool `log_crawlers` with the same project and query, omitting `action`. It only reads the authorized project and never returns raw IP or URL details. Online checks require both `SONJOO_LOG_VERIFY=1` in the server environment and `query.verify` set to true.
 
 ## Privacy and deletion
 

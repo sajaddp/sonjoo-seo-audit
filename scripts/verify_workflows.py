@@ -220,7 +220,7 @@ def main():
                 assert actual==status,(path,actual,status,data[:500]);return (json.loads(data) if 'application/json' in rh.get('Content-Type','') else data),rh
             inbox = pathlib.Path(tmp) / 'log-input'
             inbox.mkdir()
-            (inbox / 'access.log').write_text('192.0.2.1 - - [10/Oct/2000:13:55:36 -0700] "GET / HTTP/1.1" 200 12\n')
+            (inbox / 'access.log').write_text('8.8.8.8 - - [10/Oct/2000:13:55:36 -0700] "GET /private-entry?token=SECRET HTTP/1.1" 200 12 "-" "Googlebot/2.1"\n')
             request('/api/logs', 'POST', {'project':'fixture','action':'status'}, status=401, auth=False)
             request('/api/logs', 'POST', {'project':'fixture','action':'import','files':['../serve.json']}, status=400)
             request('/api/logs', 'POST', {'project':'fixture','action':'delete'}, status=400)

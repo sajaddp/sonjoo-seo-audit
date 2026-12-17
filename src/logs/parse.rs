@@ -10,6 +10,7 @@ pub(super) struct Event<'a> {
     pub target: &'a str,
     pub status: Option<u16>,
     pub ip: Option<IpAddr>,
+    pub forwarded: Option<&'a str>,
     pub agent: Option<&'a str>,
     pub bytes: Option<i64>,
     pub micros: Option<i64>,
@@ -38,7 +39,8 @@ impl<'a> Format<'a> {
                 ensure!(
                     matches!(
                         *key,
-                        "ip" | "host"
+                        "ip" | "forwarded"
+                            | "host"
                             | "time"
                             | "request"
                             | "target"
@@ -117,6 +119,7 @@ impl<'a> Format<'a> {
                     row.time = stamp.as_microsecond();
                     row.zone = zone;
                 }
+                "forwarded" => row.forwarded = Some(value),
                 "ip" => row.ip = Some(value.parse().ok()?),
                 "host" => row.host = Some(value).filter(|v| valid_host(v)),
                 "request" | "target" => {
@@ -194,6 +197,18 @@ fn token(s: &str) -> Option<(&str, &str)> {
                 .then_some((&s[1..i], rest));
         }
         escaped = !escaped && b == b'\\';
+    }
+    None
+}
+
+// Called only for a trusted socket peer. Walk the proxy chain from the right
+// and stop at the first untrusted hop, ignoring any client-supplied prefix.
+pub(super) fn forwarded_client(value: Option<&str>, trusted: &[ipnet::IpNet]) -> Option<IpAddr> {
+    for hop in value?.rsplit(',').take(32) {
+        let ip = hop.trim().parse::<IpAddr>().ok()?.to_canonical();
+        if !trusted.iter().any(|net| net.contains(&ip)) {
+            return Some(ip);
+        }
     }
     None
 }

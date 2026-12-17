@@ -81,6 +81,12 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
         assert progress["events"] == 1 and progress["state"] == "complete", progress
         assert "SECRET" not in str(progress) and "192.0.2.1" not in str(progress)
 
+        activity = await call("log_crawlers", {"project": "fixture", "query": {"group": "ip"}})
+        assert activity["matched"] == 1 and activity["rows"][0]["key"].startswith("ip-")
+        assert "SECRET" not in str(activity) and "192.0.2.1" not in str(activity)
+        denied = await client.call_tool("log_crawlers", {"project": "fixture", "query": {"verify": True}})
+        assert denied.is_error
+
         url = f"{origin}/healthy?remove-title=1"
         run = await call("audit_url", {"url": url, "categories": ["core"], "save": True})
         async with asyncio.timeout(20):

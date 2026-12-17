@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
@@ -48,6 +49,20 @@ try {
   await page.getByText(/1 saved events/).waitFor();
   await page.getByRole('button', { name: 'Import logs' }).click();
   await page.getByText(/1 duplicates skipped/).waitFor();
+  const view = page.getByRole('button', { name: 'View activity' });
+  await view.click();
+  await page.getByRole('button', { name: 'Googlebot' }).click();
+  await page.getByRole('button', { name: /^ip-/ }).click();
+  await page.getByText(/^url-/).waitFor();
+  assert.doesNotMatch(await page.locator('main').innerText(), /private-entry|SECRET|8\.8\.8\.8/);
+  await page.getByLabel('Show private IP').check();
+  await view.click();
+  await page.getByText('/private-entry', { exact: true }).waitFor();
+  const exported = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export redacted page' }).click();
+  const body = await readFile(await (await exported).path(), 'utf8');
+  assert.equal(JSON.parse(body).matched, 1);
+  assert.doesNotMatch(body, /detail|private-entry|SECRET|8\.8\.8\.8/);
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Delete project' }).click();
   await page.getByText('fixture · deleted').waitFor();

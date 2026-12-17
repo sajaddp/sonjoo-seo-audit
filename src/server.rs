@@ -471,7 +471,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
-     {"method":"POST","path":"/api/logs","purpose":"Import access logs, monitor or cancel an import, or delete a log project"},
+     {"method":"POST","path":"/api/logs","purpose":"Import access logs, manage log projects or inspect crawler activity"},
      {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
      {"method":"POST","path":"/api/extraction/preview","purpose":"Test an extraction rule on sample HTML or a same-origin URL"},
      {"method":"GET","path":"/api/profiles","purpose":"List saved crawl profiles, optionally for an exact site URL"},

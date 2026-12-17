@@ -960,5 +960,46 @@
       "properties": { "state": { "type": "string" } },
       "required": ["state"]
     }
+  },
+  {
+    "name": "log_crawlers",
+    "title": "Read crawler activity",
+    "description": "Group recorded log activity by crawler, pseudonymous IP or URL. Use next as after. Range checks concern current networks only. Online refresh requires explicit operator permission.",
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": true
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": ["project"],
+      "additionalProperties": false,
+      "properties": {
+        "project": { "type": "string" },
+        "query": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "group": { "type": "string", "enum": ["bot", "ip", "url"] },
+            "bot": { "type": "string" },
+            "client": { "type": "string" },
+            "status": { "type": "integer", "minimum": 100, "maximum": 599 },
+            "identity": { "type": "string", "enum": ["verified", "contradicted", "unverified", "unknown"] },
+            "after": { "type": "string" },
+            "verify": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "required": ["rows", "matched", "verification"],
+      "properties": {
+        "rows": { "type": "array", "maxItems": 50, "items": { "type": "object" } },
+        "matched": { "type": "integer" },
+        "verification": { "type": "object" }
+      }
+    }
   }
 ]

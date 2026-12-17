@@ -15,7 +15,7 @@ Log File Analyser is a separate module within Sonjoo.
 | Workstream | Open work items |
 | --- | ---: |
 | Website Audit | 14 |
-| Log File Analyser | 7 |
+| Log File Analyser | 6 |
 | Shared platform | 2 |
 | Release verification | 3 checklist items |
 
@@ -29,7 +29,6 @@ In progress, In review, and Done.
 
 | # | Proposed branch | Work that fits in one branch | Priority | Issues |
 | ---: | --- | --- | --- | --- |
-| 17 | `feat/log-crawler-verification` | Verify crawler identity from provider IP ranges or DNS where applicable and report per-bot and per-IP activity. | P1 | [#87](https://github.com/sajaddp/sonjoo-seo-audit/issues/87) |
 | 18 | `feat/log-analytics` | Add overview and crawl frequency, HTTP outcomes, crawl-budget diagnostics, and response size and duration analysis. | P2 | [#88](https://github.com/sajaddp/sonjoo-seo-audit/issues/88), [#89](https://github.com/sajaddp/sonjoo-seo-audit/issues/89), [#90](https://github.com/sajaddp/sonjoo-seo-audit/issues/90), [#91](https://github.com/sajaddp/sonjoo-seo-audit/issues/91) |
 | 19 | `feat/log-evidence-correlation` | Join logs to audit inventories and external URL data to identify unobserved URLs and potential orphans. | P2 | [#92](https://github.com/sajaddp/sonjoo-seo-audit/issues/92) |
 | 20 | `feat/log-analyser-workspace` | Complete the dedicated Dashboard, CLI, HTTP API, MCP, filters, charts, and reports. Verify results against independent fixtures. | P2 | [#93](https://github.com/sajaddp/sonjoo-seo-audit/issues/93) |
@@ -86,8 +85,8 @@ Start optional P4 work when there is a concrete user need.
 
 | Measure | Count |
 | --- | ---: |
-| Open development issues | 23 |
-| Proposed branches | 16 |
+| Open development issues | 22 |
+| Proposed branches | 15 |
 | Independent release checks | 3 |
 
 ## Release and distribution verification

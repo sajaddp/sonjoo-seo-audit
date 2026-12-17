@@ -1,4 +1,6 @@
 //! Local access logs. One writer, one transaction per input, no audit database.
+mod activity;
+mod identity;
 mod parse;
 mod service;
 pub(crate) use service::request;
@@ -6,6 +8,7 @@ pub use service::{Command, command};
 
 use anyhow::{Context, Result, bail, ensure};
 use flate2::read::MultiGzDecoder;
+use ipnet::IpNet;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -31,6 +34,9 @@ pub struct Options {
     /// Host when the log does not include one.
     #[arg(long)]
     host: Option<String>,
+    /// Trust a forwarded address only behind these proxy CIDRs (repeatable).
+    #[arg(long = "trusted-proxy")]
+    trusted_proxies: Vec<IpNet>,
     /// Independent stream identifier for identical files from different servers.
     #[arg(long, default_value = "default")]
     stream: String,
@@ -49,6 +55,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             fields: "auto".into(),
+            trusted_proxies: Vec::new(),
             host: None,
             stream: "default".into(),
             max_events: 1_000_000,
@@ -59,6 +66,10 @@ impl Default for Options {
         }
     }
 }
+
+const CLIENTS: &str = "CREATE TABLE IF NOT EXISTS proxy_clients(
+    source INTEGER NOT NULL, line INTEGER NOT NULL, client TEXT,
+    PRIMARY KEY(source,line)) WITHOUT ROWID";
 
 fn valid_name(s: &str) -> bool {
     (1..=64).contains(&s.len())
@@ -77,6 +88,16 @@ impl Options {
                 && (1..=64).contains(&self.cache_mib)
                 && (1..=86400).contains(&self.seconds),
             "Invalid log stream or resource budget"
+        );
+        let has = |key| self.fields.split(',').any(|s| s.trim() == key);
+        ensure!(
+            self.trusted_proxies.len() <= 32
+                && self
+                    .trusted_proxies
+                    .iter()
+                    .all(|n| n.prefix_len() > 0 && n.trunc() == *n)
+                && (self.trusted_proxies.is_empty() || (has("ip") && has("forwarded"))),
+            "Use ip and forwarded columns with up to 32 explicit proxy networks"
         );
         parse::Format::new(&self.fields, self.host.as_deref())
     }
@@ -158,6 +179,7 @@ impl Project {
             CREATE INDEX IF NOT EXISTS by_time ON events(at_us);
             CREATE INDEX IF NOT EXISTS by_source ON events(source,line);
             CREATE INDEX IF NOT EXISTS by_request ON events(fingerprint,source);")?;
+        db.execute_batch(CLIENTS)?;
         Ok(db)
     }
 
@@ -329,10 +351,19 @@ fn import_file(
     let digest = fingerprint(&mut file, &seed, budget)?;
     let size = budget.progress.decoded_bytes - before;
     ensure!(size > 0, "Empty log input");
+    let mapping = if opt.trusted_proxies.is_empty() {
+        opt.fields.clone()
+    } else {
+        format!(
+            "{}|{}",
+            opt.fields,
+            serde_json::to_string(&opt.trusted_proxies)?
+        )
+    };
     if let Some(matches) = db
         .query_row(
             "SELECT fields=? AND host IS ? FROM sources WHERE digest=?",
-            params![opt.fields, opt.host, digest.as_slice()],
+            params![mapping, opt.host, digest.as_slice()],
             |r| r.get::<_, bool>(0),
         )
         .optional()?
@@ -352,7 +383,7 @@ fn import_file(
             digest.as_slice(),
             path.file_name().unwrap_or_default().to_string_lossy(),
             opt.stream,
-            opt.fields,
+            mapping,
             opt.host
         ],
     )?;
@@ -366,6 +397,7 @@ fn import_file(
     let (mut first, mut last) = (i64::MAX, i64::MIN);
     {
         let mut insert = tx.prepare("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?)")?;
+        let mut forwarded = tx.prepare("INSERT INTO proxy_clients VALUES(?,?,?)")?;
         let mut exists =
             tx.prepare("SELECT EXISTS(SELECT 1 FROM events WHERE fingerprint=? AND source<?)")?;
         loop {
@@ -426,8 +458,18 @@ fn import_file(
             budget.progress.events += 1;
             first = first.min(row.time);
             last = last.max(row.time);
+            let mut client = row.ip.map(|v| v.to_canonical());
+            if client.is_some_and(|peer| opt.trusted_proxies.iter().any(|net| net.contains(&peer)))
+            {
+                client = parse::forwarded_client(row.forwarded, &opt.trusted_proxies);
+                forwarded.execute(params![
+                    source,
+                    valid + bad,
+                    client.map(|ip| ip.to_string())
+                ])?;
+            }
             for (counter, absent) in missing.iter_mut().zip([
-                row.ip.is_none(),
+                client.is_none(),
                 row.host.is_none(),
                 row.agent.is_none(),
                 row.status.is_none(),

@@ -196,3 +196,97 @@ fn retry_wrong_mapping_and_explicitly_distinguish_identical_streams() -> Result<
     }
     Ok(())
 }
+
+fn report(project: &Project, query: Value) -> Result<Value> {
+    project.crawlers(&serde_json::from_value(query)?, &AtomicBool::new(false))
+}
+
+#[test]
+fn forwarded_addresses_require_a_trusted_peer_and_right_to_left_chain() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let p = Project::acquire(temp.path(), "test")?;
+    let files = [temp.path().join("access.log")];
+    fs::write(
+        &files[0],
+        concat!(
+            "10.0.0.1 \"1.1.1.1, 66.249.64.5, 10.1.2.3\" 2026-01-02T12:00:00Z /a?secret=token 200 Googlebot/2.1\n",
+            "8.8.8.8 66.249.64.5 2026-01-02T10:00:00Z /a 404 Googlebot/2.1\n",
+            "10.0.0.1 \"1.1.1.1, invalid\" 2026-01-02T09:00:00Z /b 500 Googlebot/2.1\n",
+            "10.0.0.1 - 2026-01-02T11:00:00Z /b - ClaudeBot\n"
+        ),
+    )?;
+    let mut options = Options {
+        fields: "ip,forwarded,time,target,status,agent".into(),
+        trusted_proxies: vec!["10.0.0.0/8".parse()?],
+        ..Default::default()
+    };
+    assert_eq!(run(&p, &files, &options)?["missing"]["ip"], 2);
+    let summary = report(&p, json!({"bot":"googlebot"}))?;
+    assert_eq!(summary["matched"], 3);
+    let google = &summary["rows"][0];
+    assert_eq!(google["first"], "2026-01-02T09:00:00Z");
+    assert_eq!(google["last"], "2026-01-02T12:00:00Z");
+    assert_eq!(google["outcomes"], json!({"200":1,"404":1,"500":1}));
+    assert_eq!(
+        google["addressSources"],
+        json!({"peer":1,"trustedProxy":1,"unresolvedProxy":1})
+    );
+    assert_eq!(google["identities"]["unknown"], 3);
+    let ips = report(&p, json!({"group":"ip"}))?;
+    let detail = report(&p, json!({"group":"ip","reveal":true}))?;
+    assert_eq!(detail["rows"].as_array().unwrap().len(), 3);
+    for addr in ["66.249.64.5", "8.8.8.8"] {
+        assert!(!ips.to_string().contains(addr));
+        assert!(detail.to_string().contains(addr));
+    }
+    assert!(!detail.to_string().contains("1.1.1.1"));
+    let client = detail["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["detail"] == "66.249.64.5")
+        .unwrap()["key"]
+        .clone();
+    let urls = report(
+        &p,
+        json!({"client":client,"group":"url","identity":"unknown","status":200,"reveal":true}),
+    )?;
+    assert_eq!(urls["rows"][0]["detail"], "/a");
+    assert_eq!(urls["matched"], 1);
+    assert!(!urls.to_string().contains("secret"));
+    options.trusted_proxies.clear();
+    assert_eq!(run(&p, &files, &options)?["state"], "incomplete");
+    options.trusted_proxies.push("0.0.0.0/0".parse()?);
+    assert!(options.validate().is_err());
+    Ok(())
+}
+
+#[test]
+fn activity_paging_preserves_counts_and_keeps_paths_private() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let p = Project::acquire(temp.path(), "test")?;
+    let files = [temp.path().join("input")];
+    let lines = (0..63)
+        .map(|i| COMMON.replace("/item", &format!("/secret-{i}")))
+        .collect::<String>();
+    fs::write(&files[0], lines.repeat(2))?;
+    run(&p, &files, &Options::default())?;
+    let a = report(&p, json!({"group":"url"}))?;
+    let b = report(&p, json!({"group":"url","after":a["next"]}))?;
+    assert_eq!(a["matched"], 126);
+    assert_eq!(a["rows"].as_array().unwrap().len(), 50);
+    assert_eq!(b["rows"].as_array().unwrap().len(), 13);
+    assert!(b["next"].is_null());
+    assert!(b["rows"][0]["key"].as_str() > a["next"].as_str());
+    for page in [a, b] {
+        assert!(!page.to_string().contains("/secret"));
+        assert!(
+            page["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|r| r["events"] == 2)
+        );
+    }
+    Ok(())
+}

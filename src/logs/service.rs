@@ -12,6 +12,12 @@ pub enum Command {
         #[command(flatten)]
         options: Options,
     },
+    /// Group crawler claims, IP activity or requested URLs. Offline by default.
+    Crawlers {
+        project: String,
+        #[command(flatten)]
+        query: activity::Query,
+    },
     /// Print aggregate project statistics as redacted JSON.
     Status { project: String },
     /// Permanently remove a local log project.
@@ -43,6 +49,9 @@ pub fn command(action: Command, cancel: &AtomicBool) -> Result<u8> {
                     progress.malformed
                 )
             })?
+        }
+        Command::Crawlers { project, query } => {
+            Project::acquire(&root(), &project)?.crawlers(&query, cancel)?
         }
         Command::Status { project } => Project::acquire(&root(), &project)?.status()?,
         Command::Delete { project, confirm } => {
@@ -77,6 +86,8 @@ struct Request {
     options: Options,
     #[serde(default)]
     confirm: bool,
+    #[serde(default)]
+    query: activity::Query,
 }
 
 // A browser or agent may only select names from a dedicated operator-populated inbox.
@@ -102,6 +113,7 @@ pub(crate) fn request(value: Value) -> Result<Value> {
         project,
         files,
         options,
+        query,
         confirm,
     } = serde_json::from_value(value).context("Invalid log request")?;
     let mut slot = JOB
@@ -154,8 +166,9 @@ pub(crate) fn request(value: Value) -> Result<Value> {
             });
             Ok(json!({"state":"running"}))
         }
+        "crawlers" => store.crawlers(&query, &AtomicBool::new(false)),
         "status" | "cancel" => store.status(),
         "delete" if confirm => store.delete(),
-        _ => bail!("Expected import, status, active cancel or confirmed delete"),
+        _ => bail!("Expected import, status, cancel, crawlers or confirmed delete"),
     }
 }
