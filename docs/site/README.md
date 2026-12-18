@@ -28,7 +28,14 @@ its route-specific stylesheet live in `src/components/home/` and
 `src/content/docs/index.md`. Shared homepage facts are also used in the
 Markdown export and documentation map.
 
-The report preview and fix queue read `../examples/crawl-report.json` at
+The download panel and Markdown links use `src/lib/release.json`, a snapshot
+of published GitHub assets for offline builds. The Pages workflow refreshes
+it before building and runs again after a successful tagged release. Only
+uploaded files with supported package names appear. To refresh the local
+snapshot, run the release metadata step from `.github/workflows/pages.yml`
+at the repository root with an authenticated GitHub CLI.
+
+The sample report and fix queue read `../examples/crawl-report.json` at
 build time. Use the reproduction steps beside that export when refreshing it.
 The dashboard image comes from `../images/sonjoo-overview.webp`, and the social
 JPEG is a 1200 × 630 capture of the homepage hero and its saved finding.

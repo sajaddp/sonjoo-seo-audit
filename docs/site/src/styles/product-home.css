@@ -199,9 +199,9 @@ main:has(.product-home) > .content-panel {
 .product-intro {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: clamp(2rem, 5vw, 5rem);
+  gap: clamp(1.25rem, 4vw, 4rem);
   align-items: center;
-  padding-block: clamp(2.35rem, 7vw, 6.1rem) clamp(2.3rem, 6vw, 4.7rem);
+  padding-block: clamp(1.5rem, 4vw, 3.5rem);
 }
 .product-intro .intro-copy h1 {
   font-size: clamp(2.6rem, 5.2vw, 4.75rem);
@@ -223,11 +223,11 @@ main:has(.product-home) > .content-panel {
   margin-block-start: 1.25rem;
   text-wrap: pretty;
 }
+.product-intro .home-button--primary { margin-block-start: 1rem; }
 .product-intro .intro-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.65rem;
-  margin-block-start: 1.65rem;
 }
 .product-intro .intro-docs {
   display: inline-flex;
@@ -245,7 +245,7 @@ main:has(.product-home) > .content-panel {
 .product-intro .product-facts {
   list-style: none;
   padding: 0;
-  margin: 1.25rem 0 0;
+  margin: 0.5rem 0 0;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -270,63 +270,16 @@ main:has(.product-home) > .content-panel {
   align-self: center;
 }
 .product-intro .product-facts a { display: inline-flex; min-height: 1.5rem; align-items: center; }
-.product-intro .evidence-preview {
-  border: 1px solid #38536c;
-  border-radius: 1rem;
-  background: #132d46;
-  color: #f0f5fa;
-  box-shadow: 0 1.25rem 2.4rem -1.65rem #101f36a1;
-  min-width: 0;
-  max-width: 42rem;
-}
-.product-intro .preview-top {
-  padding: 0.9rem clamp(0.9rem, 2.6vw, 1.45rem);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  column-gap: 0.7rem;
-  border-bottom: 1px solid #405770;
-  font-size: 0.84rem;
-}
-.product-intro .preview-top span:first-child { display: inline-flex; gap: 0.55rem; align-items: center; font-weight: 700; }
-.product-intro .preview-scope { color: #b7cde0; }
-.product-intro .preview-body { padding: clamp(1rem, 3.2vw, 1.7rem) clamp(0.9rem, 2.6vw, 1.45rem); }
-.product-intro .preview-status {
-  display: flex;
-  align-items: center;
-  gap: 0.48rem;
-  color: #ffc9b8;
-  font-size: 0.82rem;
-  font-weight: 680;
-}
-.product-intro .preview-status span { width: 0.42rem; height: 0.42rem; border-radius: 100%; background: currentColor; }
-.product-intro .preview-title {
-  margin-top: 0.32rem;
-  font: 680 clamp(1.45rem, 3vw, 2rem)/1.13 'Bricolage Grotesque', var(--sl-font);
-  letter-spacing: -0.025em;
-}
-.product-intro .preview-rule { color: #bdcfe1; display: block; margin-top: 0.38rem; font-size: 0.8rem; }
-.product-intro .preview-evidence { margin: 1.3rem 0 0; font-size: 0.85rem; }
-.product-intro .preview-evidence div {
-  display: grid;
-  grid-template-columns: 4.45rem minmax(0, 1fr);
-  gap: 0.1rem 0.55rem;
-  align-items: baseline;
-  border-top: 1px solid #405770;
-  padding-block: 0.5rem;
-}
-.product-intro .preview-evidence div:last-child { padding-bottom: 0; }
-.product-intro .preview-evidence dt { color: #bdcfe1; }
-.product-intro .preview-evidence dd { margin: 0; overflow-wrap: anywhere; min-width: 0; }
-.product-intro .preview-evidence dd span {
-  margin-inline-start: 0.6em;
-  color: #ffc9b8;
-  font: 650 0.77rem/1.35 var(--sl-font);
-  white-space: nowrap;
-}
 @media (min-width: 60rem) {
-  .product-intro { grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); }
+  .product-intro {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    grid-template-rows: 1.6fr 1fr;
+    row-gap: 0;
+  }
+  .product-intro .intro-copy { align-self: end; }
+  .product-intro .intro-more { align-self: start; margin-block-start: 1.5rem; }
+  .product-intro .download-panel { grid-column: 2; grid-row: 1 / 3; }
+  .product-intro a.home-button--primary { display: none; }
 }
 
 /* SampleReport */
@@ -787,131 +740,73 @@ main:has(.product-home) > .content-panel {
 
 /* DownloadPanel */
 .download-panel {
-  display: grid;
-  gap: clamp(1.75rem, 5vw, 4.5rem);
-  align-items: start;
-}
-
-.download-panel .download-copy p {
-  max-inline-size: 41ch;
-  margin-block: 0.8rem 1.25rem;
-  color: var(--home-muted);
-}
-
-.download-panel .download-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.35rem 1.1rem;
-}
-
-.download-panel .download-actions a {
-  display: inline-flex;
-  min-block-size: 2.75rem;
-  align-items: center;
-  justify-content: center;
-  gap: 0.45rem;
-  font-weight: 700;
-}
-
-.download-panel .latest-release {
-  padding: 0.45rem 0.85rem;
-  border-radius: 0.55rem;
-  background: var(--home-amber);
-  color: var(--home-deep);
-  text-decoration: none;
-}
-
-.download-panel .download-actions .latest-release:hover {
-  color: var(--home-deep);
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-}
-
-.download-panel .from-source {
-  color: var(--home-link);
-  text-underline-offset: 0.2em;
-}
-
-.download-panel .installers {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  border-block-start: 1px solid var(--home-line);
-}
-
-.download-panel .installer {
-  display: grid;
-  grid-template-columns: 2.75rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.75rem;
-  min-block-size: 4.45rem;
-  padding: 0.6rem 0.65rem;
-  border-block-end: 1px solid var(--home-line);
-  color: var(--home-ink);
-  text-decoration: none;
-}
-
-.download-panel .installer:hover {
-  background: var(--home-soft);
-}
-
-.download-panel .installer:hover strong {
-  color: var(--home-link);
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-}
-
-.download-panel .installer-title {
-  display: flex;
-  align-items: baseline;
-  gap: 0.15rem 0.55rem;
-  flex-wrap: wrap;
-}
-
-.download-panel .installer-title strong {
-  font-size: 1.075rem;
-}
-
-.download-panel .package-type,
-.download-panel .suggestion {
-  width: fit-content;
-  border-radius: 0.35rem;
-  font-weight: 650;
-  font-size: 0.75rem;
+  min-width: 0;
+  padding: clamp(1rem, 2.4vw, 1.75rem);
+  border-radius: 1rem;
+  background: var(--home-deep);
+  color: #f0f5fa;
+  font-size: 0.93rem;
   line-height: 1.45;
 }
 
-.download-panel .package-type {
-  padding: 0.3rem 0.35rem;
-  background: var(--home-soft);
-  color: var(--home-link);
-  font-family: var(--sl-font-mono);
+.download-panel .download-heading,
+.download-panel .installers li,
+.download-panel .portable-downloads,
+.download-panel .download-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 1rem;
 }
 
-.download-panel .suggestion {
-  padding: 0.12rem 0.36rem;
+.download-panel .download-heading,
+.download-panel .installers li { justify-content: space-between; }
+
+.download-panel h2 {
+  color: inherit;
+  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
+  scroll-margin-block-start: 6rem;
+}
+
+.download-panel p {
+  color: #bdd1e4;
+  margin: 0.25rem 0 1rem;
+}
+
+.download-panel a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-block-size: 2.75rem;
+  color: #d6e8fa;
+  font-weight: 600;
+  text-decoration-color: #7798b9;
+}
+.download-panel a:hover { color: white; text-decoration-color: currentColor; }
+.download-panel a:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.download-panel .installers { padding: 0; margin: 0; list-style: none; }
+.download-panel .installers li { border-top: 1px solid #41607c; padding-block: 0.75rem; gap: 0.5rem; }
+.download-panel .installers strong { display: block; font-size: 1.125rem; }
+.download-panel .installers small { display: block; color: #bdd1e4; font-size: 0.8rem; }
+.download-panel .install-help { min-block-size: 1.5rem; font-weight: 450; font-size: 0.85rem; }
+.download-panel .installer-files { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.download-panel .installer-files a {
+  padding: 0.5rem 0.85rem;
   background: var(--home-amber);
   color: var(--home-deep);
+  font-weight: 750;
+  border-radius: 0.5rem;
+  text-decoration: none;
 }
-
-.download-panel .requirements {
-  display: block;
-  color: var(--home-muted);
-  font-size: 0.875rem;
-}
-
-.download-panel .installer > svg {
-  color: var(--home-link);
-}
-
-.download-panel a:focus-visible {
-  outline: 2px solid var(--home-link);
-  outline-offset: 2px;
-}
-
-@media (min-width: 46rem) {
-  .download-panel {
-    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-  }
+.download-panel .installer-files a:hover { background: #ffcf82; }
+.download-panel .installer-files span { font-weight: 500; }
+.download-panel .portable-downloads { padding-block: 0.4rem; }
+.download-panel .portable-downloads,
+.download-panel .download-links { border-top: 1px solid #41607c; font-size: 0.875rem; }
+.download-panel .download-links { padding-top: 0.45rem; }
+@media (max-width: 26rem) {
+  .download-panel .installer-files a { padding-inline: 0.5rem; font-size: 0.84rem; }
+  .download-panel .installers strong { font-size: 1rem; }
+  .download-panel .install-help { font-size: 0.79rem; }
+  .download-panel .portable-downloads strong { width: 100%; }
 }

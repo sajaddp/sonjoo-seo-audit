@@ -1,7 +1,7 @@
 ---
 import StarlightHead from '@astrojs/starlight/components/Head.astro';
 import { pageUrl, repo, trailFor } from '../../site.config.mjs';
-import { licenseUrl, platforms, releasesUrl } from '../lib/home';
+import { licenseUrl, platforms, releasesUrl, version } from '../lib/home';
 import homeStyles from '../styles/product-home.css?url';
 
 const { head, id, isFallback } = Astro.locals.starlightRoute;
@@ -29,6 +29,7 @@ const app = !slug ? {
   operatingSystem: platforms.join(', '),
   isAccessibleForFree: true,
   license: licenseUrl,
+  softwareVersion: version.slice(1),
   downloadUrl: releasesUrl,
   sameAs: repo,
   image: new URL('sonjoo-social-preview.jpg', pageUrl()).href,
