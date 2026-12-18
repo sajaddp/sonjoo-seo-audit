@@ -21,7 +21,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-use tungstenite::{WebSocket, protocol::Message, stream::MaybeTlsStream};
+use tungstenite::{HandshakeError, WebSocket, protocol::Message};
 const DEFAULT_UA: &str = crate::AUDIT_USER_AGENT;
 const MOBILE_UA: &str = concat!(
     "Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 Sonjoo/",
@@ -278,7 +278,11 @@ fn remaining_render_time(deadline: Instant) -> Result<Duration> {
     }
     Ok(remaining)
 }
-fn connect_cdp(endpoint: &str, deadline: Instant) -> Result<WebSocket<MaybeTlsStream<TcpStream>>> {
+fn connect_cdp(
+    endpoint: &str,
+    deadline: Instant,
+    cancel: &AtomicBool,
+) -> Result<WebSocket<TcpStream>> {
     let u = url::Url::parse(endpoint)?;
     let ip: IpAddr = u
         .host_str()
@@ -290,12 +294,23 @@ fn connect_cdp(endpoint: &str, deadline: Instant) -> Result<WebSocket<MaybeTlsSt
     let port = u
         .port()
         .ok_or_else(|| anyhow!("CDP endpoint has no port"))?;
-    let stream =
-        TcpStream::connect_timeout(&SocketAddr::new(ip, port), remaining_render_time(deadline)?)?;
-    let timeout = remaining_render_time(deadline)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout))?;
-    let (socket, _) = tungstenite::client(endpoint, MaybeTlsStream::Plain(stream))?;
+    let timeout = remaining_render_time(deadline)?.min(Duration::from_secs(2));
+    let stream = TcpStream::connect_timeout(&SocketAddr::new(ip, port), timeout)?;
+    // Chromium can expose DevTools before it is ready to answer the upgrade.
+    // Resume the same handshake so partial responses and cancellation are preserved.
+    stream.set_nonblocking(true)?;
+    let mut handshake = tungstenite::client(endpoint, stream);
+    while let Err(HandshakeError::Interrupted(pending)) = handshake {
+        thread::sleep(remaining_render_time(deadline)?.min(Duration::from_millis(5)));
+        cancelled(cancel)?;
+        remaining_render_time(deadline)?;
+        handshake = pending.handshake();
+    }
+    let (socket, _) = handshake?;
+    let remaining = remaining_render_time(deadline)?;
+    socket.get_ref().set_nonblocking(false)?;
+    socket.get_ref().set_read_timeout(Some(remaining))?;
+    socket.get_ref().set_write_timeout(Some(remaining))?;
     Ok(socket)
 }
 struct ProfileCleanup(PathBuf);
@@ -379,7 +394,8 @@ impl Drop for Chrome {
             let timeout =
                 Duration::from_millis(250).min(deadline.saturating_duration_since(Instant::now()));
             if !timeout.is_zero()
-                && let Ok(mut socket) = connect_cdp(&endpoint, Instant::now() + timeout)
+                && let Ok(mut socket) =
+                    connect_cdp(&endpoint, Instant::now() + timeout, &AtomicBool::new(false))
             {
                 let _ = socket.send(Message::Text(
                     json!({"id":1,"method":"Browser.close"}).to_string().into(),
@@ -751,7 +767,7 @@ fn frame_sample(html: &str) -> (String, bool) {
 struct Cdp<'a> {
     frames: HashMap<String, FrameResponse>,
     memory: &'a mut CaptureMemory,
-    socket: WebSocket<MaybeTlsStream<TcpStream>>,
+    socket: WebSocket<TcpStream>,
     next_id: u64,
     responses: HashMap<u64, Value>,
     waiting: HashSet<u64>,
@@ -813,16 +829,14 @@ impl<'a> Cdp<'a> {
         deadline: Instant,
     ) -> Result<Self> {
         cancelled(&cancel)?;
-        let connection_deadline = deadline.min(Instant::now() + Duration::from_secs(2));
-        let mut socket = connect_cdp(endpoint, connection_deadline)
+        let connection_deadline = deadline.min(Instant::now() + Duration::from_secs(10));
+        let socket = connect_cdp(endpoint, connection_deadline, &cancel)
             .map_err(|error| remaining_render_time(deadline).err().unwrap_or(error))?;
         remaining_render_time(deadline)?;
         let read_timeout = Duration::from_millis(50);
         let write_timeout = Duration::from_secs(2);
-        if let MaybeTlsStream::Plain(stream) = socket.get_mut() {
-            stream.set_read_timeout(Some(read_timeout))?;
-            stream.set_write_timeout(Some(write_timeout))?;
-        }
+        socket.get_ref().set_read_timeout(Some(read_timeout))?;
+        socket.get_ref().set_write_timeout(Some(write_timeout))?;
         Ok(Self {
             memory,
             socket,
@@ -864,9 +878,7 @@ impl<'a> Cdp<'a> {
     fn send_message(&mut self, message: Message) -> Result<()> {
         let timeout = remaining_render_time(self.deadline)?.min(Duration::from_secs(2));
         if timeout != self.write_timeout {
-            if let MaybeTlsStream::Plain(stream) = self.socket.get_mut() {
-                stream.set_write_timeout(Some(timeout))?;
-            }
+            self.socket.get_ref().set_write_timeout(Some(timeout))?;
             self.write_timeout = timeout;
         }
         self.socket.send(message).map_err(|error| {
@@ -1029,9 +1041,7 @@ impl<'a> Cdp<'a> {
         cancelled(&self.cancel)?;
         let timeout = remaining_render_time(self.deadline)?.min(Duration::from_millis(50));
         if timeout != self.read_timeout {
-            if let MaybeTlsStream::Plain(stream) = self.socket.get_mut() {
-                stream.set_read_timeout(Some(timeout))?;
-            }
+            self.socket.get_ref().set_read_timeout(Some(timeout))?;
             self.read_timeout = timeout;
         }
         match self.socket.read() {
@@ -2771,6 +2781,54 @@ mod tests {
         );
     }
     #[test]
+    fn slow_debugging_handshake_uses_the_remaining_render_budget() -> Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = format!("ws://{}/devtools/browser/slow", listener.local_addr()?);
+        let server = thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            thread::sleep(Duration::from_millis(2200));
+            tungstenite::accept(stream).is_ok()
+        });
+        let mut memory = CaptureMemory::standalone()?;
+        let connection = Cdp::connect(
+            &endpoint,
+            &mut memory,
+            None,
+            Arc::new(AtomicBool::new(false)),
+            5000,
+        );
+        let accepted = server.join().unwrap();
+        connection?;
+        assert!(accepted);
+        Ok(())
+    }
+
+    #[test]
+    fn cancelled_debugging_handshake_stops_waiting() -> Result<()> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let endpoint = format!("ws://{}/devtools/browser/cancel", listener.local_addr()?);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let signal = cancel.clone();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            stream.read_exact(&mut [0]).unwrap();
+            signal.store(true, Ordering::Relaxed);
+            let _ = std::io::copy(&mut stream, &mut std::io::sink());
+        });
+        let error =
+            connect_cdp(&endpoint, Instant::now() + Duration::from_secs(5), &cancel).unwrap_err();
+        server.join().unwrap();
+        assert!(error.to_string().starts_with("aborted:"), "{error}");
+        Ok(())
+    }
+
+    #[test]
     fn stalled_debugging_handshake_has_a_deadline() {
         let l = TcpListener::bind("127.0.0.1:0").unwrap();
         let endpoint = format!("ws://{}/devtools/browser/stalled", l.local_addr().unwrap());
@@ -2780,7 +2838,14 @@ mod tests {
             let _ = hold.recv_timeout(Duration::from_secs(2));
         });
         let start = Instant::now();
-        assert!(connect_cdp(&endpoint, Instant::now() + Duration::from_millis(50)).is_err());
+        assert!(
+            connect_cdp(
+                &endpoint,
+                Instant::now() + Duration::from_millis(50),
+                &AtomicBool::new(false)
+            )
+            .is_err()
+        );
         assert!(start.elapsed() < Duration::from_secs(1));
         let _ = release.send(());
         server.join().unwrap();
