@@ -126,7 +126,6 @@ export function conservativeScoreBounds(report) {
   if (cents / 100 > lowerBound) cents--;
   return {
     lower: (cents / 100).toFixed(2),
-    upper: (Math.round(upperBound * 100) / 100).toFixed(2),
     uninformative: lowerBound === 0 && upperBound === 100,
   };
 }

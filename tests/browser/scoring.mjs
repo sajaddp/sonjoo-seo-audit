@@ -195,7 +195,8 @@ try {
   assert(acrossModels.categoryDeltas.every(({ delta }) => delta === null));
 
   const scored = await audit([core], 'core-*');
-  const scoredResult = (await json('/api' + scored + '/result')).result;
+  const scoredReport = await json('/api' + scored + '/result');
+  const scoredResult = scoredReport.result;
   assert(Number.isFinite(scoredResult.overallScore));
   assert.equal(mixedResult.overallScore, scoredResult.overallScore);
   assert.deepEqual(mixedResult.reportSummary.fixQueue, scoredResult.reportSummary.fixQueue);
@@ -203,10 +204,24 @@ try {
   assert.equal(scoredResult.scoreHeadlineAvailable, false);
   await exact(main, 'Insufficient evidence').waitFor();
   await exact(main, 'Provisional measured subset').waitFor();
-  await exact(main, 'Conservative lower bound').waitFor();
-  await main.getByText('Possible range: 0.00–100.00 / 100', { exact: false }).waitFor();
+  const snapshot = main.locator('.report-snapshot');
+  assert.equal(await snapshot.locator('.report-score').count(), 0);
+  assert.doesNotMatch(await snapshot.innerText(), /Conservative lower bound|Possible range|Provisional/);
   assert.equal(await main.getByRole('meter', { name: 'Provisional audit score' }).count(), 0);
   assert.equal(await main.getByRole('meter', { name: 'Audit score', exact: true }).count(), 0);
+
+  // An informative interval shows only the lower score, truncated to two decimals.
+  await page.route(base + '/api' + scored + '/result', route => route.fulfill({ json: {
+    ...scoredReport, result: {
+      ...scoredResult, overallScore: 81, overallScoreExact: 81, scoreHeadlineAvailable: true,
+      scoreReliability: { ...scoredResult.scoreReliability, lowerBound: 69.859, upperBound: 92.18 },
+    },
+  } }), { times: 1 });
+  await page.reload();
+  await reportHeading();
+  await exact(snapshot, '69.85 / 100').waitFor();
+  assert.doesNotMatch(await snapshot.innerText(), /Conservative lower bound|Possible range|Provisional|92\.18/);
+  assert.equal(await snapshot.getByRole('meter').count(), 0);
 
   const narrowAudit = await audit(labels, 'geo-semantic-html\ngeo-pay-per-crawl');
   await page.goto(base + '/activity?run=' + narrowAudit.split('/').at(-1));

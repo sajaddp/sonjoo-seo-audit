@@ -368,17 +368,17 @@ function reportSummary(host, context, entries, fixes) {
   const provisional = provisionalScore(result);
   const bounds = conservativeScoreBounds(result);
   const insufficient = withheld || bounds?.uninformative || provisional && !bounds;
-  const measured = !withheld && !provisional && Number.isFinite(score);
+  const measured = !withheld && !provisional && !bounds && Number.isFinite(score);
+  const lowerScore = insufficient ? null : bounds?.lower;
   const scoreLabel = 'Audit score';
   const status = result.completionState === 'completed-with-gaps' ? 'Completed with gaps' : null;
   const overview = el('section', { class: 'report-snapshot panel' }, el('h2', { tabindex: '-1' }, 'Summary'));
   const scoreLine = el('div', { class: 'report-score-main' },
-    el('span', { class: 'report-fact-label' }, scoreLabel),
-    measured && !bounds
-      ? el('div', {}, el('strong', { class: 'report-score' }, score), ' / 100')
-      : el('strong', { class: 'score-state' }, insufficient ? 'Insufficient evidence' : bounds ? 'Provisional' : 'No score'),
-    bounds && el('small', { class: 'muted' }, el('span', {}, 'Conservative lower bound'), ` ${bounds.lower} / 100`));
-  if (measured && !bounds) {
+    el('span', { class: lowerScore != null ? 'sr-only' : 'report-fact-label' }, scoreLabel),
+    measured || lowerScore != null
+      ? el('div', {}, el('strong', { class: 'report-score' }, lowerScore ?? score), ' / 100')
+      : el('strong', { class: 'score-state' }, insufficient ? 'Insufficient evidence' : 'No score'));
+  if (measured) {
     const meter = el('meter', { min: '0', max: '100', value: score, 'aria-label': scoreLabel });
     scoreLine.append(meter);
   }
@@ -395,16 +395,6 @@ function reportSummary(host, context, entries, fixes) {
     metrics.push(['Failed rules', count('fail')], ['Rules with warnings', count('warn')]);
   }
   overview.append(scoreLine, descriptionList(metrics, 'report-metrics'));
-  if (bounds || provisional || withheld) {
-    const note = el('div', { class: 'report-snapshot-note' },
-      el('strong', {}, provisional ? 'Provisional' : 'Score unavailable'),
-      bounds ? ` · Possible range: ${bounds.lower}–${bounds.upper} / 100` : ' · No numerical lower bound is available.');
-    if (bounds?.uninformative) note.append(el('p', {}, 'Available measurements cannot establish a useful positive lower bound.'));
-    else if (provisional && withheld) note.append(el('p', {}, 'Unresolved measurements may change the final result.'));
-    overview.append(note);
-  } else if (reliability?.state === 'unavailable') {
-    overview.append(el('p', { class: 'report-snapshot-note' }, 'No numerical lower bound is available.'));
-  }
   if (status) {
     const attempted = result.coverage?.attempted;
     const gap = result.coverage?.failed ?? result.coverage?.notFetched;
