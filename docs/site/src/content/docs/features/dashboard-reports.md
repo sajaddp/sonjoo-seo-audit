@@ -110,6 +110,10 @@ Choose how to include search performance in **New audit** before you select **Ru
 
 Open **Search Console** in the resulting report to review clicks, impressions, click-through rate (CTR) and average position by page. Totals use matched pages only. This works for a single page or a crawl, including temporary reports. Saving a temporary report also saves its search data. The data stays separate from audit scores and report downloads. Each new audit starts without search data, even when you repeat an audit.
 
+To investigate a page with many impressions and few clicks, filter by its URL. **View issues** opens the findings already recorded for that page. **Back to Search Console** returns to the filtered crawl results. Pages without a recorded HTTP status offer **View details** instead.
+
+**Audit URL** starts a new single-page audit immediately, including for URLs found only in Search Console. It does not request new Google data. Save a temporary report first if you want to keep it, because starting another audit replaces it.
+
 #### Import Pages.csv without signing in
 
 1. In Google Search Console open **Performance → Search results**, select your date range and choose **Export → Download CSV**.

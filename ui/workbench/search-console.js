@@ -1,4 +1,4 @@
-import { api, el, formatDate, reportHref, table } from './core.js';
+import { api, el, formatDate, reportHref, safeAddress, table, urlDetailHref } from './core.js';
 
 const field = (title, input) => el('div', { class: 'field' }, el('label', { class: 'label', for: input.id }, title), input);
 const button = (text, onclick) => el('button', { class: 'button', type: 'button', onclick }, text);
@@ -206,7 +206,7 @@ export function searchConsoleOptions() {
   };
 }
 
-export function renderSearchConsole(host, { performance, inspection, error }) {
+export function renderSearchConsole(host, { performance, inspection, error }, { result, retained }) {
   host.append(el('h2', {}, 'Google Search Console'));
   if (error) host.append(el('p', { role: 'alert' }, error));
   if (performance) {
@@ -220,14 +220,48 @@ export function renderSearchConsole(host, { performance, inspection, error }) {
     const metrics = [['Matched pages', matched.length], ['Clicks', matched.length ? clicks : null],
       ['Impressions', matched.length ? impressions : null], ['CTR', impressions ? percent(clicks / impressions) : null]];
     const search = el('input', { type: 'search', placeholder: 'Filter by URL', 'aria-label': 'Filter by URL' });
-    const list = el('div', { class: 'stack' });
+    const list = el('div', { class: 'stack google-performance' });
+    const labels = ['Page', 'Match', 'Clicks', 'Impressions', 'CTR', 'Avg. position'];
+    let starting = false;
+    function pageCell(status, url, page, httpStatus) {
+      const target = url || page;
+      if (status === 'invalid' || !safeAddress(target)) return target;
+      const inventory = result.extras?.crawlIndex?.available;
+      const issues = url && (inventory ? urlDetailHref(url, 'search-console') : !result.run?.crawl && '#fix-queue');
+      const label = inventory && !httpStatus ? 'View details' : 'View issues';
+      const message = el('span', { role: 'alert', class: 'google-audit-error' });
+      const audit = button('Audit URL', async () => {
+        if (starting) return;
+        starting = true;
+        audit.disabled = true;
+        message.textContent = '';
+        audit.textContent = 'Starting…';
+        try {
+          const { runId } = await post({ url: target, crawl: false, save: !retained }, '/api/runs');
+          location.assign('/activity?' + new URLSearchParams({ run: runId, open: 'report' }));
+        } catch (error) {
+          starting = false;
+          audit.disabled = false;
+          audit.textContent = 'Audit URL';
+          message.textContent = error.message;
+          if (error.status === 409) message.append(' ', el('a', { href: '/activity' }, 'View activity'));
+        }
+      });
+      audit.setAttribute('aria-label', 'Audit URL ' + target);
+      return el('div', { class: 'google-page' }, el('bdi', {}, target),
+        el('div', { class: 'google-actions' },
+          issues && el('a', { href: issues, 'aria-label': label + ' for ' + target }, label), audit), message);
+    }
     function show(start = 0) {
       const query = search.value.trim().toLowerCase();
       const selected = rows.filter(row => [row[1], row[5]].some(url => url.toLowerCase().includes(query)));
       const end = Math.min(start + 50, selected.length);
-      const cells = selected.slice(start, end).map(([status, url, , , , page, clicks, impressions, ctr, position]) =>
-        [url || page, status, count(clicks), count(impressions), ctr ? percent(ctr) : '—', position ? Number(position).toFixed(2) : '—']);
-      list.replaceChildren(cells.length ? table(['Page', 'Match', 'Clicks', 'Impressions', 'CTR', 'Avg. position'], cells,
+      const cells = selected.slice(start, end).map(([status, url, httpStatus, , , page, clicks, impressions, ctr, position]) => {
+        const values = [count(clicks), count(impressions), ctr ? percent(ctr) : '—', position ? Number(position).toFixed(2) : '—'];
+        return [pageCell(status, url, page, httpStatus), status, ...values.map((value, i) =>
+          [el('span', { class: 'google-stat-label', 'aria-hidden': 'true' }, labels[i + 2]), value])];
+      });
+      list.replaceChildren(cells.length ? table(labels, cells,
         { label: 'Search performance by page' }) : el('p', {}, 'No matching pages.'));
       if (selected.length > 50) {
         const previous = button('Previous', () => show(start - 50));
@@ -243,7 +277,10 @@ export function renderSearchConsole(host, { performance, inspection, error }) {
       el('h3', {}, 'Search performance for matched pages'),
       el('dl', { class: 'google-metrics' }, metrics.map(([name, value]) =>
         el('div', {}, el('dt', { class: 'muted' }, name), el('dd', {}, value?.toLocaleString() ?? '—')))),
-      el('p', { class: 'muted' }, note), rows.length > 1 && el('div', { class: 'row' }, search), list));
+      el('p', { class: 'muted' }, note),
+      rows.length > 0 && el('p', {}, 'View issues from this report or select Audit URL to run a new single-page audit.',
+        retained && el('strong', {}, ' A new audit replaces this temporary report. Save it first to keep it.')),
+      rows.length > 1 && el('div', { class: 'row' }, search), list));
     show();
   }
   if (inspection) {

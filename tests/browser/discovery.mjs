@@ -9,6 +9,7 @@ const fixture = (path) => new URL(path, target).href;
 const staticUrl = fixture('/discovery/static?a=1&b=2');
 const sitemapUrl = fixture('/discovery/sitemap-only');
 const jsUrl = fixture('/discovery/javascript');
+const googleOnly = fixture('/discovery/google-only?a=1&b=2');
 const sharedUrl = fixture('/discovery/shared');
 const blockedUrl = fixture('/discovery/robots');
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ['--no-sandbox'] });
@@ -120,7 +121,7 @@ try {
   assert(await pages.evaluate(input => input === document.activeElement));
   assert.equal(await pages.getAttribute('aria-invalid'), 'true');
   await pages.setInputFiles({ name: 'Pages.csv', mimeType: 'text/csv',
-    buffer: Buffer.from('Top pages,Clicks,Impressions,CTR,Position\n' + jsUrl + ',2,8,25%,4') });
+    buffer: Buffer.from('Top pages,Clicks,Impressions,CTR,Position\n' + jsUrl + ',2,8,25%,4\n' + googleOnly + ',1,10,10%,3') });
   assert(await main.locator('#audit-input-error').isHidden());
   const full = await submit({ enabled: true, pageLimit: 5000000 });
   assert.deepEqual(full.result.coverage.pages.sort(), [target, staticUrl, sitemapUrl, jsUrl, sharedUrl].sort());
@@ -149,8 +150,36 @@ try {
   const metrics = main.getByRole('region', { name: 'Search performance by page' });
   await metrics.getByRole('cell', { name: '25%' }).waitFor();
   assert.equal(await metrics.getByRole('row').filter({ hasText: jsUrl }).count(), 1);
+  await metrics.getByRole('link', { name: 'View details for ' + blockedUrl, exact: true }).waitFor();
   assert.equal(await main.locator('#search-console input[type=file], #google-client, #google-pages').count(), 0);
   assert(!JSON.stringify(full.result).includes('Top pages,Clicks'));
+  const filter = main.getByRole('searchbox', { name: 'Filter by URL' });
+  for (const url of [jsUrl, staticUrl]) {
+    await filter.fill(url);
+    const issues = metrics.getByRole('link', { name: 'View issues for ' + url, exact: true });
+    await issues.press('Enter');
+    await main.getByRole('heading', { name: url, exact: true }).waitFor();
+    await page.waitForFunction(() => document.activeElement.id === 'crawl-url-findings-title');
+    await main.getByRole('link', { name: 'Back to Search Console' }).click();
+    await issues.waitFor();
+    assert.equal(await filter.inputValue(), url);
+    assert(await issues.evaluate(link => link === document.activeElement));
+  }
+  await filter.fill(googleOnly);
+  assert.equal(await metrics.getByRole('link').count(), 0);
+  const auditUrl = metrics.getByRole('button', { name: 'Audit URL ' + googleOnly, exact: true });
+  await page.route(base + '/api/runs', route => route.fulfill({
+    status: 409, json: { error: { message: 'An audit is already running.' } },
+  }), { times: 1 });
+  await auditUrl.click();
+  await metrics.getByRole('link', { name: 'View activity' }).waitFor();
+  const single = page.waitForRequest(base + '/api/runs');
+  await auditUrl.click();
+  assert.deepEqual((await single).postDataJSON(), { url: googleOnly, crawl: false, save: true });
+  await page.waitForURL(url => url.pathname.startsWith('/audits/') && url.pathname !== full.path, { timeout: 50000 });
+  const audited = await page.request.get(base + '/api' + new URL(page.url()).pathname);
+  assert.equal((await audited.json()).result.url, googleOnly);
+  await page.goto(base + full.path);
   const inventory = await openCrawl();
   await discoveryCoverage.getByRole('row', { name: 'Unique URLs 4 4 0', exact: true }).waitFor();
   const evidence = main.locator('#crawl-evidence');
@@ -261,6 +290,10 @@ try {
   await page.waitForURL('**/runs/*');
   await tab.click();
   await metrics.getByRole('cell', { name: 'matched', exact: true }).waitFor();
+  assert.equal(await metrics.getByRole('link', { name: 'View issues for ' + target }).getAttribute('href'), '#fix-queue');
+  assert(await metrics.evaluate(region => region.scrollWidth <= region.clientWidth));
+  await metrics.getByRole('button', { name: 'Audit URL ' + target }).waitFor();
+  await main.getByText(/A new audit replaces this temporary report/).waitFor();
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const retained = new URL(page.url()).pathname;
   const saved = await page.request.post(base + '/api' + retained + '/save', {data: {}});

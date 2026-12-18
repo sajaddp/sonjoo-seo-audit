@@ -238,7 +238,7 @@ export function urlDetailHref(url, from) {
 export function urlDetailRoute(fragment) {
   const raw = fragment.replace(/^#/, '');
   if (!raw.startsWith('crawl-url=')) return null;
-  const [, encoded, source] = /^crawl-url=(.+?)(?:&from=((?:fix|finding)-[a-z0-9-]+|site-architecture(?:%3[fF][^&]+)?))?$/.exec(raw) ?? [];
+  const [, encoded, source] = /^crawl-url=(.+?)(?:&from=((?:fix|finding)-[a-z0-9-]+|search-console|site-architecture(?:%3[fF][^&]+)?))?$/.exec(raw) ?? [];
   if (!encoded) return null;
   try {
     return { url: decodeURIComponent(encoded), from: source ? decodeURIComponent(source) : undefined };

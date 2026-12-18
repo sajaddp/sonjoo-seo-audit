@@ -1374,7 +1374,7 @@ export async function renderReport(main, route) {
     if (!target.mounted) {
       target.mounted = true;
       if (key === 'report') reportSummary(target.host, context, entries, fixes);
-      else if (key === 'search-console') renderSearchConsole(target.host, searchConsole);
+      else if (key === 'search-console') renderSearchConsole(target.host, searchConsole, context);
       else if (key === 'fix-validation') renderFixValidation(target.host, context);
       else if (['fix-queue', 'report-findings'].includes(key)) {
         target.select = issueWorkspace(target.host, context, entries, fixes, key === 'fix-queue');
@@ -1390,7 +1390,7 @@ export async function renderReport(main, route) {
       }
       return;
     }
-    if (restoreOpener && key === 'site-architecture') {
+    if (restoreOpener && (key === 'site-architecture' || key === 'search-console')) {
       target.openHash?.(hash, false);
       urlOpener.element.focus({ preventScroll: true });
       urlOpener.element.scrollIntoView({ block: 'center' });
@@ -1413,7 +1413,7 @@ export async function renderReport(main, route) {
     const anchor = event.target.closest('a[href^="#"]');
     const destination = anchor && urlDetailRoute(anchor.hash);
     if (destination?.from && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey
-      && ['fix-queue', 'report-findings', 'site-architecture'].includes(activeSection)) {
+      && ['fix-queue', 'report-findings', 'site-architecture', 'search-console'].includes(activeSection)) {
       urlOpener = { from: destination.from, element: anchor };
     }
     if (anchor?.hash === location.hash) show(decodeHash(), true);

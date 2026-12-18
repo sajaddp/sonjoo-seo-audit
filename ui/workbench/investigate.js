@@ -840,6 +840,19 @@ export function renderInventory(host, context) {
     }
   }
 
+  function focusDetail() {
+    if (detailOrigin === 'search-console') {
+      const issues = byIdIn(evidence, 'crawl-url-findings-title');
+      if (issues) {
+        issues.tabIndex = -1;
+        issues.focus({ preventScroll: true });
+        issues.scrollIntoView({ block: 'center' });
+        return;
+      }
+    }
+    focusItem(renderedTitle ?? byIdIn(evidence, 'crawl-url-title'));
+  }
+
   async function inspect(url, focus) {
     evidenceController?.abort();
     const controller = new AbortController();
@@ -869,7 +882,7 @@ export function renderInventory(host, context) {
         ruleHref: context.ruleHref, urlHref: (next) => urlDetailHref(next, detailOrigin),
         loadSection: (section, offset, limit) => getDetail({ section, offset, limit }),
       });
-      if (shouldFocus) focusItem(renderedTitle);
+      if (shouldFocus) focusDetail();
     } catch (error) {
       if (evidenceController !== controller || controller.signal.aborted) return;
       pending.textContent = 'URL evidence unavailable';
@@ -891,11 +904,12 @@ export function renderInventory(host, context) {
         }
       }
       back.href = from ? '#' + from : '#crawl-explorer';
-      back.querySelector('span').textContent = from?.startsWith('fix-') ? 'Back to prioritized fixes'
+      back.querySelector('span').textContent = from === 'search-console' ? 'Back to Search Console'
+        : from?.startsWith('fix-') ? 'Back to prioritized fixes'
         : (from === 'site-architecture' || from?.startsWith('site-architecture?'))
           ? 'Back to Site Architecture' : from ? 'Back to all checks' : 'Back to URL list';
       if (url === selectedUrl && (renderedTitle || evidence.hasAttribute('aria-busy'))) {
-        if (focus) focusItem(renderedTitle ?? byIdIn(evidence, 'crawl-url-title'));
+        if (focus) focusDetail();
       } else {
         inspect(url, focus);
       }
