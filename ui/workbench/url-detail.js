@@ -182,7 +182,7 @@ function renderIssue(issue, row, ruleHref, context) {
   }
   const actions = el('div', { class: 'url-detail-issue-actions' });
   if (destination) {
-    const label = destination.startsWith('#fix-') ? 'Open in Fix queue' : 'Open rule evidence';
+    const label = destination.startsWith('#fix-') ? 'Open in prioritized fixes' : 'Open rule evidence';
     actions.append(el('a', { class: 'url-detail-inspect', href: destination, 'aria-label': `${label} for ${name}` }, label));
   }
   if (!advisory && context?.base && issue.ruleId && (failed || issue.status === 'warn')) {
@@ -382,13 +382,16 @@ function privateEvidence(base, url) {
         item.state === 'saved' && [el('button', { type: 'button', onclick: inspect }, 'Inspect ', name), ' ',
           el('a', { href: file + '&download=1', download: true }, 'Export ', name)]));
     }
-    root.append(preview, el('button', { type: 'button', onclick: async () => {
+    root.append(preview, el('details', { class: 'capture-management' },
+      el('summary', {}, 'Manage captures for this audit'),
+      el('p', {}, 'Deleting captures removes private files for every page in this audit. Text samples and downloaded exports remain.'),
+      el('button', { type: 'button', class: 'danger', onclick: async () => {
       if (!confirm('Delete all private captures for this audit?')) return;
       try {
         await api(endpoint, { method: 'DELETE' });
         root.textContent = 'Private captures deleted.';
       } catch (error) { status.textContent = error.message; }
-    } }, 'Delete all captures for this audit'));
+    } }, 'Delete all captures for this audit')));
   }).catch(error => { root.textContent = error.message; });
   return root;
 }

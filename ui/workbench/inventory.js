@@ -325,8 +325,15 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
     if (!visible.has(sort)) onSort('url', 'asc');
   });
   settings.tabIndex = -1;
+  const find = el('input', { type: 'search', placeholder: 'Find a column', 'aria-label': 'Find a column',
+    oninput: () => {
+      for (const option of choices) {
+        option.hidden = (option === extractionChoice && !extractionAvailable)
+          || !option.textContent.toLowerCase().includes(find.value.trim().toLowerCase());
+      }
+    } });
   settings.append(
-    el('div', { class: 'inventory-column-heading' }, el('h4', { id: 'inventory-column-title' }, 'Columns'), reset),
+    el('div', { class: 'inventory-column-heading' }, el('h4', { id: 'inventory-column-title' }, 'Columns'), reset), find,
     el('fieldset', { class: 'inventory-column-choices' }, el('legend', {}, 'Visible columns'), choices),
     el('div', { class: 'inventory-width-controls' },
       el('div', { class: 'field' }, el('label', { for: sizeColumn.id }, 'Column to resize'), sizeColumn),

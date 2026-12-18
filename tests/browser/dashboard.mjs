@@ -18,13 +18,13 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto(base);
-  await page.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Audit overview', exact: true }).waitFor();
   const saved = await page.evaluate(async () => (await fetch('/api/audits?limit=1')).json());
   assert(saved.length, 'The workflow should seed the dashboard with a real report');
   const report = `/audits/${saved[0].auditId}`;
   const routes = [
-    ['/', 'Overview'], ['/run', 'New audit'], ['/sites', 'Sites'], ['/history', 'Reports'],
-    ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/logs', 'Log File Analyser'], ['/settings', 'Settings'], [report, 'Audit report'],
+    ['/', 'Audit overview'], ['/run', 'New audit'], ['/sites', 'Sites'], ['/history', 'Reports'],
+    ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/logs', 'Log analysis'], ['/settings', 'Settings'], [report, 'Audit report'],
     ['/runs/2026-01-01-404404', 'Report unavailable'], ['/donate', 'Support Sonjoo'], ['/license', 'MIT License'],
   ];
 
@@ -181,8 +181,10 @@ try {
 
   await page.goto(base);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Overview', 'Sites', 'Reports', 'Schedules', 'Activity', 'Log File Analyser', 'Settings']);
-  assert.equal(await nav.getByRole('link', { name: 'Overview' }).getAttribute('aria-current'), 'page');
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Home', 'Sites', 'Reports', 'Activity', 'Log analysis']);
+  assert.equal(await nav.getByRole('link', { name: 'Home' }).getAttribute('aria-current'), 'page');
+  await page.getByRole('link', { name: 'Settings', exact: true }).waitFor();
+  await page.locator('.sidebar-meta summary').click();
   assert.equal(await page.getByRole('link', { name: 'Documentation' }).getAttribute('href'), 'https://sajaddehshiri.ir/sonjoo-seo-audit/');
   assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');
   const favicon = await page.locator('link[rel="icon"]').getAttribute('href');
@@ -193,6 +195,7 @@ try {
       return new URL(img.currentSrc).pathname === path && img.naturalWidth === 160 && img.naturalHeight === 160;
     }, favicon));
   }
+  await page.reload();
   await page.keyboard.press('Tab');
   const skip = page.getByRole('link', { name: 'Skip to content' });
   assert(await skip.evaluate((element) => document.activeElement === element && element.matches(':focus-visible')));
@@ -209,7 +212,7 @@ try {
   assert(await open.evaluate((button) => document.activeElement === button));
   assert.equal(await open.getAttribute('aria-expanded'), 'false');
   await open.press('Enter');
-  await page.setViewportSize({ width: 980, height: 900 });
+  await page.setViewportSize({ width: 1000, height: 900 });
   await page.waitForFunction(() => document.activeElement?.matches('.sidebar-nav [aria-current="page"]')
     && !document.querySelector('.workarea').inert);
   await page.setViewportSize({ width: 320, height: 770 });
@@ -227,6 +230,13 @@ try {
     await anotherTab.waitForFunction((theme) => document.documentElement.dataset.theme === (theme === 'system' ? undefined : theme), theme);
     assert(await themeToggle.evaluate((toggle) => document.activeElement === toggle));
   }
+  await anotherTab.goto(base + '/settings');
+  const appearance = anotherTab.getByRole('combobox', { name: 'Appearance' });
+  await appearance.selectOption('dark');
+  await page.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+  await themeToggle.click();
+  await page.locator('.appearance label:has(input[value="system"])').click();
+  await anotherTab.waitForFunction(() => document.querySelector('#settings-theme').value === 'system');
   await anotherTab.close();
 
   for (const scheme of ['light', 'dark']) {

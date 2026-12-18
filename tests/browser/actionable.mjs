@@ -143,7 +143,13 @@ try {
   assert(baseline.result.coverage.pages.includes(origin + '/reference'));
   assert(baseline.result.coverage.pages.includes(origin + '/handbook'));
   await capture('audit-summary', report.getByRole('heading', { name: 'Start with these fixes', exact: true }));
-  await report.getByRole('link', { name: 'Open fix queue', exact: true }).press('Enter');
+  await report.getByRole('link', { name: 'All issues', exact: true }).press('Enter');
+  const search = fixQueue.getByRole('searchbox', { name: 'Search prioritized fixes' });
+  await search.fill('no-such-repair');
+  await fixQueue.getByText('No matching fixes', { exact: true }).waitFor();
+  await search.fill('broken page');
+  assert.equal(await fixQueue.locator('.report-issue-row').count(), 1);
+  await search.clear();
   await fixQueue.locator(`a[href="#fix-${diagnosticRule}"]`).press('Enter');
   await fixQueue.getByText('Diagnostic only', { exact: true }).waitFor();
   assert.equal(await fixQueue.getByText('Estimated score impact', { exact: true }).count(), 0);
@@ -153,9 +159,11 @@ try {
   await fixQueue.locator(`a[href="#fix-${linkRule}"]`).press('Enter');
   await fixQueue.getByRole('heading', { name: 'Fix links to a broken page', exact: true }).waitFor();
   await fixQueue.getByRole('heading', { name: 'Verified shared destination', exact: true }).waitFor();
-  for (const name of ['Why it matters', 'Suggested fix', 'How to verify']) {
+  for (const name of ['Why it matters', 'Suggested fix']) {
     await fixQueue.getByRole('heading', { name, exact: true }).waitFor();
   }
+  await fixQueue.locator('.link-map .link-target').getByText('HTTP 410').waitFor();
+  await fixQueue.getByText('Validate fix', { exact: true }).waitFor();
   await checkAccessibility('#fix-queue');
   await capture('repairs');
   await fixQueue.getByRole('button', { name: 'Copy developer brief', exact: true }).press('Enter');
@@ -219,7 +227,7 @@ try {
   assert.deepEqual(repair.affectedRuleIds, ['images-broken', linkRule]);
   assert.equal(repair.affectedUrls, 3);
   assert.equal(repair.estimatedPoints, null);
-  await report.getByRole('link', { name: 'Open fix queue', exact: true }).press('Enter');
+  await report.getByRole('link', { name: 'All issues', exact: true }).press('Enter');
   for (const id of repair.affectedRuleIds) await fixQueue.locator(`a[href="#finding-${id}"]`).first().waitFor();
   await fixQueue.getByRole('button', { name: 'Copy developer brief', exact: true }).press('Enter');
   await brief.waitFor();

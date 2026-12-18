@@ -1,6 +1,7 @@
-import { api, collectionDetails, el, emptyState, formatDate, getInfo, icon, pageHeader, reportHref, table } from './core.js';
+import { searchConsoleOptions } from './search-console.js';
+import { api, collectionDetails, el, emptyState, formatDate, getInfo, icon, siteMark, pageHeader, reportHref, table } from './core.js';
 import { announceRun, subscribeRun } from './live.js';
-import { auditConfigurationFields, loadCrawlProfiles, normalizeWebsiteAddress, profileHref, profileLabel, profileRendering, profileScope } from './profiles.js';
+import { settingsSearch, auditConfigurationFields, loadCrawlProfiles, normalizeWebsiteAddress, profileHref, profileLabel, profileRendering, profileScope } from './profiles.js';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const RETENTION_MS = 15 * 60 * 1000;
@@ -84,7 +85,7 @@ function setMessage(element, message, extra) {
   if (extra) element.append(extra);
 }
 
-export function renderSetup(main, { url }) {
+export function renderSetup(main, { url, welcome = false }) {
   const query = url.searchParams;
   const replayId = query.get('resumeRun');
   const listSource = query.get('fromList');
@@ -146,17 +147,19 @@ export function renderSetup(main, { url }) {
     el('label', { for: maxPages.id, class: 'label' }, 'Page limit'),
     el('div', { class: 'run-limit-control' }, decrease, maxPages, increase),
     el('span', { class: 'run-hint', id: 'audit-page-limit-hint' }, 'The crawl stops collecting pages at this limit.'));
+  const searchConsole = searchConsoleOptions();
   const targetPanel = el('section', { class: 'panel run-panel run-target', 'aria-labelledby': 'audit-target-title' },
+    targetField,
     el('h2', { id: 'audit-target-title' }, 'Audit scope'),
     el('fieldset', { class: 'run-modes' }, el('legend', { class: 'run-sr-only' }, 'Audit mode'),
       ...modes.map(([id, name, description]) => {
         const radio = el('input', { type: 'radio', name: 'audit-mode', value: id,
           'aria-label': name, 'aria-describedby': `audit-mode-${id}-hint` });
         radio.checked = mode === id;
-        return el('label', { class: 'run-mode' }, radio, icon(`scope-${id}`, 34), el('strong', {}, name),
+        return el('label', { class: 'run-mode' }, radio, icon(`scope-${id}`, 21), el('strong', {}, name),
           el('small', { id: `audit-mode-${id}-hint` }, description));
       })),
-    targetField, profileControls, listFields, limitField,
+    listFields, profileControls, searchConsole.panel,
     el('a', { class: 'run-jump', href: '#audit-review-title' }, 'Review and run', icon('arrow', 16)));
 
   const chromium = toggle('Render with Chromium', 'audit-render', 'Include JavaScript-rendered content and browser measurements.');
@@ -222,15 +225,19 @@ export function renderSetup(main, { url }) {
     if (custom) memorySection.open = options.open = true;
   }
 
+  targetPanel.insertBefore(el('div', { class: 'run-basics' }, limitField,
+    el('div', { class: 'run-browser' }, chromium.label, browserHelp)), searchConsole.panel);
   const advancedSlot = el('div', { class: 'run-profile-advanced' });
   const options = el('details', { class: 'panel run-panel run-options run-disclosure',
-    open: matchMedia('(min-width: 821px)').matches || questionSection.open || networkSection.open || wantsChromium || sitemaps.input.checked },
+    open: questionSection.open || networkSection.open || mobile.input.checked || interaction.input.checked },
     el('summary', {}, el('span', {}, 'Checks and collection')),
-    el('div', { class: 'run-browser' }, chromium.label, browserHelp, extras, sitemaps.label, recordText.label, capture.label, storageLabel, warc.label), questionSection, networkSection, memorySection, advancedSlot);
+    settingsSearch(), extras, el('div', { class: 'run-browser' }, sitemaps.label, recordText.label, capture.label, storageLabel, warc.label), questionSection, networkSection, memorySection, advancedSlot);
 
   const save = toggle('Save report to history', 'audit-save', 'Saved reports support comparisons and recurring crawls.');
   save.input.checked = query.get('save') !== 'false';
   const scopeSummary = el('span');
+  const evidenceSummary = el('span');
+  const evidencePlan = term('Keep evidence', evidenceSummary);
   const collectionSummary = el('span');
   const ruleSummary = el('span');
   const profileSummary = el('span');
@@ -245,12 +252,14 @@ export function renderSetup(main, { url }) {
   const review = el('aside', { class: 'panel run-review', 'aria-labelledby': 'audit-review-title' },
     el('h2', { id: 'audit-review-title', tabindex: -1 }, 'Run plan'),
     el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary),
+      term('Search Console', searchConsole.summary), evidencePlan,
       term('Rules', ruleSummary), term('Crawl profile', profileSummary), memoryPlan, extractionPlan),
     save.label, el('p', { class: 'run-temporary run-hint' }, 'An unsaved report stays available for up to 15 minutes or until another audit starts.'),
     fieldError, submit);
   const form = el('form', { class: 'run-setup', id: 'audit-setup' }, targetPanel, options, review);
   form.noValidate = true;
-  main.append(pageHeader({ title: 'New audit', description: 'For a quick first check, choose Single page. Use Website crawl to explore linked pages.' }),
+  main.append(pageHeader({ title: welcome ? 'What would you like to audit?' : 'New audit',
+    description: 'Only audit sites you have permission to check.' }),
     activeNotice, infoError, restoreError, form);
 
   const controls = new Map([
@@ -306,8 +315,7 @@ export function renderSetup(main, { url }) {
       if (!findingInfo) setMessage(infoError, wantsChromium && capabilities?.browserRender === false ? 'Chromium rendering is unavailable. This audit will use HTTP responses.' : '');
     });
     showConfiguration(profile?.config, values.categories);
-    if (profileRendering(values) || sitemaps.input.checked || maxDepth.value !== '') options.open = true;
-    if (maxDepth.value !== '') networkSection.open = true;
+    if (maxDepth.value !== '') options.open = networkSection.open = true;
     sync();
   }
 
@@ -423,6 +431,10 @@ export function renderSetup(main, { url }) {
       scopeSummary.textContent += maxDepth.valueAsNumber === 0 ? ', starting URLs only'
         : `, crawl depth limit ${maxDepth.value}`;
     }
+    const kept = [recordText.input.checked && 'Page text', capture.input.checked && 'Private captures',
+      capture.input.checked && warc.input.checked && 'WARC'].filter(Boolean);
+    evidencePlan.hidden = !crawling;
+    evidenceSummary.textContent = kept.join(', ') || 'Off';
     const collection = rendering ? 'Chromium rendering' : 'HTTP responses';
     collectionSummary.textContent = discoverLinks && sitemaps.input.checked ? `${collection}, XML sitemaps` : collection;
     const categories = configuration?.categories().length ?? 0;
@@ -448,7 +460,7 @@ export function renderSetup(main, { url }) {
       else invalidInput.removeAttribute('aria-describedby');
     }
     invalidInput = input;
-    const adjacent = input?.closest('.run-field, .run-toggle');
+    const adjacent = input?.closest('.run-field, .run-toggle, .run-google');
     if (input === memory) memoryField.after(fieldError);
     else (adjacent ?? submit).before(fieldError);
     setMessage(fieldError, message);
@@ -580,15 +592,22 @@ export function renderSetup(main, { url }) {
         settings.urlList = upload ? await upload.text() : textarea.value;
         settings.listFormat = upload ? 'csv' : 'text';
       } else settings.url = normalized;
+      try { settings.searchConsole = await searchConsole.input(); }
+      catch (error) { showError(error.message, searchConsole.field); return; }
       const body = JSON.stringify(settings);
       if (new TextEncoder().encode(body).length > MAX_BODY_BYTES) {
-        showError('Use a smaller URL list. The request must fit within 2 MiB.', upload ? file : textarea);
+        showError('Use smaller files. The request must fit within 2 MiB.', settings.searchConsole ? searchConsole.field : upload ? file : textarea);
         return;
       }
       const { runId, run } = await api('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
       if (run) announceRun(run);
       location.assign(activityHref(runId, true));
     } catch (failure) {
+      if (failure.code === 'search-console') {
+        if (failure.status === 401) searchConsole.refresh();
+        showError(failure.message, searchConsole.field);
+        return;
+      }
       if (failure.status === 409 && failure.details?.currentRun?.runId) {
         showError('An audit is already running. View it in Activity before starting another audit.');
         setMessage(activeNotice, 'An audit is already running.',
@@ -640,7 +659,6 @@ export function renderSetup(main, { url }) {
     save.input.checked = args.save !== false;
     wantsChromium = args.measureCwv === true;
     sitemaps.input.checked = args.discoverSitemaps === true;
-    if (sitemaps.input.checked) options.open = true;
   }
 
   async function loadOptions() {
@@ -710,6 +728,27 @@ export function renderSetup(main, { url }) {
 
 const preparingReport = 'Preparing the report…';
 
+function resourceLines(sample) {
+  if (!sample) return [];
+  const { cpu, memory: mem } = sample;
+  const lines = [];
+  if (Number.isFinite(cpu.sonjooPercent)) {
+    const readings = [['Sonjoo', cpu.sonjooPercent], ['Browser', cpu.browserPercent], ['Combined', cpu.combinedPercent]]
+      .filter(([, value]) => Number.isFinite(value)).map(([name, value]) => name + ' ' + value + '%');
+    lines.push('CPU · ' + readings.join(' · ') + ' · 100% per core');
+  }
+  if (Number.isFinite(mem.processBytes)) {
+    const size = n => (n / 2 ** 20).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB';
+    const policy = mem.policy === 'custom' ? 'Custom maximum ' + mem.maximumBytes / 2 ** 30 + ' GiB' : 'Automatic';
+    const peak = Number.isFinite(mem.peakSampledBytes) ? ' · Sampled peak ' + size(mem.peakSampledBytes) : '';
+    lines.push('Sonjoo ' + mem.accounting + ' ' + size(mem.processBytes) + peak + ' · Browser memory excluded',
+      'Memory budget · ' + policy + ' · ' + size(mem.reservedBytes) + ' reserved of ' + size(mem.effectiveBytes)
+      + (mem.reductionPending ? ' · Target ' + size(mem.targetBytes) : ''));
+    if (mem.reductionPending) lines.push('Budget reduction pending until live reservations fit the target.');
+  }
+  return lines;
+}
+
 function displayProgress(run) {
   if (run.activity) return run.activity;
   if (run.phase === 'crawling') {
@@ -754,6 +793,7 @@ export function renderActivity(main, { url }) {
   const address = el('p', { class: 'activity-url' });
   const message = el('p', { class: 'activity-message', role: 'status', tabindex: '-1' }, 'Loading audit activity…');
   const elapsed = el('span', { class: 'activity-elapsed', hidden: true });
+  const percentage = el('strong', { hidden: true });
   const currentPage = el('p', { class: 'run-hint activity-page' });
   const counts = el('p', { class: 'run-hint activity-counts' });
   const meter = el('progress', { class: 'activity-meter', 'aria-label': 'Pages checked' });
@@ -779,12 +819,13 @@ export function renderActivity(main, { url }) {
   const diagnostics = el('details', { class: 'activity-counts' });
   const activityCard = el('section', { class: 'panel run-panel activity-card', 'aria-labelledby': 'activity-heading' },
     el('header', {}, heading, tag), address, phaseTrail,
-    el('div', { class: 'activity-stage' }, message, elapsed), currentPage, meter, scan, counts, resources, diagnostics, feedback,
+    el('div', { class: 'activity-stage' }, message, percentage), currentPage, meter, scan,
+    el('div', { class: 'activity-progress' }, counts, elapsed), diagnostics, feedback,
     el('div', { class: 'activity-actions' }, openReport, reopen, cancel));
   const activity = el('div', { class: 'activity-grid' }, activityCard, detailPanel, checks);
   activity.hidden = true;
   const statePanel = el('div', { class: 'activity-empty', role: 'status' }, 'Loading audit activity…');
-  main.append(pageHeader({ title: 'Activity', description: 'Track the current audit and open its results.' }),
+  main.append(pageHeader({ title: 'Activity', actions: el('a', { class: 'button', href: '/schedules' }, icon('schedule'), 'Schedules') }),
     statePanel, activity);
 
   function updateElapsed() {
@@ -832,27 +873,21 @@ export function renderActivity(main, { url }) {
     activity.dataset.runStatus = run.status;
     if (heading.textContent !== name[0]) heading.textContent = name[0];
     if (tag.textContent !== name[1]) tag.textContent = name[1];
-    if (address.textContent !== (run.url ?? '')) address.textContent = run.url ?? '';
-    if (message.textContent !== messageText) message.textContent = messageText;
-    const sample = run.resources;
-    resources.hidden = !sample;
-    if (sample) {
-      const { cpu, memory: mem } = sample;
-      const percent = n => Number.isFinite(n) ? n + '%' : 'unavailable';
-      const size = n => Number.isFinite(n) ? (n / 2 ** 20).toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' MiB' : 'unavailable';
-      const policy = mem.policy === 'custom' ? 'Custom maximum ' + mem.maximumBytes / 2 ** 30 + ' GiB' : 'Automatic';
-      resources.replaceChildren(
-        el('p', {}, `CPU over ${cpu.intervalMs} ms · 100% per core · Sonjoo ${percent(cpu.sonjooPercent)} · Browser ${percent(cpu.browserPercent)} · Combined ${percent(cpu.combinedPercent)}`),
-        el('p', {}, `Memory · ${policy} · Target ${size(mem.targetBytes)} · Effective budget ${size(mem.effectiveBytes)} · Reserved ${size(mem.reservedBytes)}`),
-        el('p', {}, `Sonjoo ${mem.accounting ?? 'memory'} ${size(mem.processBytes)} · Sampled peak ${size(mem.peakSampledBytes)} · Browser memory excluded`),
-        ...(mem.reductionPending ? [el('p', {}, 'Budget reduction pending until live reservations fit the target.')] : []));
+    if (address.dataset.url !== (run.url ?? '')) {
+      address.dataset.url = run.url ?? '';
+      address.hidden = !run.url;
+      address.replaceChildren(siteMark(run.url), el('bdi', {}, run.url));
     }
+    if (message.textContent !== messageText) message.textContent = messageText;
+    const lines = resourceLines(run.resources);
+    resources.hidden = !lines.length;
+    resources.replaceChildren(...lines.map(line => el('p', {}, line)));
     const evidence = run.diagnostics;
-    diagnostics.hidden = !evidence;
+    diagnostics.hidden = !evidence && resources.hidden;
     const signature = JSON.stringify(evidence);
-    if (evidence && latestDiagnostics !== signature) {
+    if (!diagnostics.hasChildNodes() || latestDiagnostics !== signature) {
       latestDiagnostics = signature;
-      diagnostics.replaceChildren(el('summary', {}, 'Collection details'), collectionDetails(evidence));
+      diagnostics.replaceChildren(el('summary', {}, 'Collection details'), resources, ...(evidence ? [collectionDetails(evidence)] : []));
     }
     updateElapsed();
     if (active && elapsedTimer === undefined) elapsedTimer = setInterval(updateElapsed, 1000);
@@ -884,14 +919,18 @@ export function renderActivity(main, { url }) {
     meter.hidden = !active || collecting || cancelling || !(total > 0 && (completed > 0 || run.lastCheckedCategory));
     scan.hidden = !active || !meter.hidden;
     scan.classList.toggle('is-cancelling', !!cancelling);
+    percentage.hidden = meter.hidden;
     if (!meter.hidden) {
+      percentage.textContent = Math.floor(100 * Math.min(completed, total) / total) + '%';
       meter.max = total;
       meter.value = completed;
     }
     counts.hidden = !active || (collecting ? !run.crawl : !total);
     counts.textContent = collecting
       ? `${run.crawl?.discovered ?? 0} URLs found · ${run.crawl?.crawled ?? 0} pages fetched`
-      : `${completed} of ${total} pages checked${run.lastCheckedCategory ? ` · Last checked: ${run.lastCheckedCategory}` : ''}`;
+      : !run.args?.crawl && !completed && evidence?.httpStatus && !run.lastCheckedCategory
+        ? `Page received (HTTP ${evidence.httpStatus}) · Checks pending`
+        : `${completed} of ${total} pages checked${run.lastCheckedCategory ? ` · Last checked: ${run.lastCheckedCategory}` : ''}`;
     targetValue.textContent = validation ? 'Fix validation' : run.source === 'schedule' ? 'Scheduled crawl' : 'Manual audit';
     seenValue.textContent = run.crawl?.discovered ?? '—';
     checkedValue.textContent = run.pages?.completed ?? '—';

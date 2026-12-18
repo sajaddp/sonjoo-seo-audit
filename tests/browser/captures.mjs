@@ -84,6 +84,7 @@ try {
   });
   await page.getByText('target-size', { exact: true }).waitFor();
   page.once('dialog', dialog => dialog.accept());
+  await page.getByText('Manage captures for this audit', { exact: true }).click();
   await page.getByRole('button', { name: 'Delete all captures for this audit' }).click();
   await page.getByText('Private captures deleted.').waitFor();
   assert.equal((await client.get(endpoint + '?item=1')).ok(), false);

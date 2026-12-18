@@ -117,6 +117,18 @@ test('the homepage publishes product metadata and uses only saved sample finding
   }
 });
 
+test('homepage links directly to the published installers, archives, MCP bundle and checksums', () => {
+  const { tag, assets } = JSON.parse(readFileSync(new URL('../src/lib/release.json', import.meta.url), 'utf8'));
+  const $ = page('');
+  const prefix = `${repo}/releases/download/${tag}/`;
+  const files = assets.filter((name) => /\.(dmg|msi|deb|tar\.gz|mcpb)$/.test(name) || name === 'SHA256SUMS');
+  const links = $('.product-intro a[href*="/releases/download/"]').toArray().map((node) => $(node).attr('href'));
+  assert.deepEqual(links.sort(), files.map((name) => prefix + name).sort());
+  const markdown = readBuilt(markdownPath(''));
+  for (const url of links) assert.ok(markdown.includes(url), url);
+  assert.equal(JSON.parse($('script[type="application/ld+json"]').text()).softwareVersion, tag.slice(1));
+});
+
 test('the sitemap and output contain exactly the intended indexable HTML pages', () => {
   const index = load(readBuilt(base + '/sitemap-index.xml'), { xml: true });
   const urls = index('loc').toArray().flatMap((node) => {

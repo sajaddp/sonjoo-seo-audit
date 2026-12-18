@@ -94,6 +94,7 @@
 .lib-score small { color: var(--muted); font-size: .75rem; }
 .lib-score-link { text-decoration: none; }
 .lib-score-link:is(:hover, :focus-visible) strong { text-decoration: underline; text-underline-offset: .2em; }
+.lib-table .lib-pill { overflow-wrap: normal; }
 .lib-state-link { text-decoration: none; }
 .lib-state-link:hover .pill { text-decoration: underline; text-underline-offset: .16em; }
 .lib-pill[data-tone="positive"] { color: var(--ok); }
@@ -285,7 +286,9 @@
   box-shadow: 1px 0 var(--line);
   padding-inline: 12px;
 }
-.log-workspace .lib-table th:first-child { background: var(--subtle); }
+.log-workspace .table-scroll { max-block-size: 65vh; scroll-padding-block-start: 54px; }
+.log-workspace .lib-table th { position: sticky; top: 0; z-index: 1; background: var(--subtle); }
+.log-workspace .lib-table th:first-child { z-index: 2; }
 .log-workspace .lib-table td:not(:first-child) { min-width: 8rem; }
 .log-workspace .log-coverage td:nth-child(2) { min-width: 9.5rem; }
 .log-workspace .log-activity td:nth-child(2) { min-width: 5rem; }
@@ -330,3 +333,8 @@
   .log-workspace .lib-table td:first-child button { margin-block: 3px; }
   .log-workspace .lib-table button:not(.icon-button) { padding-inline: 5px; max-width: 100%; overflow-wrap: anywhere; }
 }
+
+.setting-search { display: grid; gap: 6px; }
+.setting-matches { display: flex; flex-wrap: wrap; gap: 6px; }
+.setting-matches:empty { display: none; }
+.setting-matches button:not(.icon-button) { font-size: .82rem; min-height: 32px; }

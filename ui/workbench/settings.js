@@ -1,3 +1,4 @@
+import { searchConsoleSettings } from './search-console.js';
 import { api, el, pageHeader } from './core.js';
 
 export function renderSettings(main) {
@@ -50,7 +51,12 @@ export function renderSettings(main) {
     }
   });
 
-  main.append(pageHeader({ title: 'Settings' }),
+  const theme = el('select', { id: 'settings-theme' },
+    el('option', { value: 'system' }, 'System'), el('option', { value: 'light' }, 'Light'), el('option', { value: 'dark' }, 'Dark'));
+  theme.value = document.documentElement.dataset.theme || 'system';
+  main.append(pageHeader({ title: 'Settings' }), searchConsoleSettings(),
+    el('section', { class: 'panel row settings-appearance' },
+      el('h2', {}, el('label', { for: theme.id }, 'Appearance')), theme),
     el('section', { class: 'panel stack settings-database', 'aria-labelledby': 'local-database-title' },
       el('h2', { id: 'local-database-title' }, 'Local database'),
       el('p', { class: 'muted' }, 'Delete saved audit reports, comparison history, and crawl schedules on this device.'),

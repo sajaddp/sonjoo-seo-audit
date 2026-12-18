@@ -328,9 +328,13 @@ fn collect_pages_impl(
                     url,
                     fetcher,
                     &browser_options,
-                    &profile,
                     cancel.clone(),
-                    (deadline, memory),
+                    crate::browser::RenderContext {
+                        profile: &profile,
+                        crawl_deadline: deadline,
+                        memory,
+                        activity: &mut |_| {},
+                    },
                 ),
                 Err(error) => Err(anyhow!("{error:#}")),
             }
@@ -578,9 +582,7 @@ fn render_single(
     }
     let options = browser_options(opts, config);
     let profile = crate::browser::RenderingProfile::from_config(config)?;
-    progress(
-        json!({"phase":"auditing","activity":"Starting Chromium and collecting browser measurements"}),
-    );
+    progress(json!({"phase":"auditing","activity":"Starting Chromium…"}));
     let browser = match crate::browser::BrowserSession::new(&options, cancel.clone()) {
         Ok(browser) => browser,
         Err(e) => {
@@ -605,9 +607,13 @@ fn render_single(
             page.url.as_str(),
             &page.fetcher,
             &options,
-            &profile,
             cancel.clone(),
-            (None, &mut memory),
+            crate::browser::RenderContext {
+                profile: &profile,
+                crawl_deadline: None,
+                memory: &mut memory,
+                activity: &mut |activity| progress(json!({"activity":activity})),
+            },
         );
         memory.check()?;
         page.browser_memory = Some(memory);
@@ -768,17 +774,18 @@ fn collect_audit(
     )?;
     render_single(opts, config, &mut collected, cancel, progress)?;
     if let Some(page) = collected.pages.first()
-        && page
-            .render_diagnostics
-            .as_ref()
-            .is_some_and(|d| d["renderError"].is_string())
+        && let Some(render) = &page.render_diagnostics
+        && render["renderError"].is_string()
     {
         let mut observed = json!({"maxPages":1,"renderRequested":opts.measure_cwv,"stopReason":"single-page","httpStatus":page.status,"redirects":page.redirect_chain.len().saturating_sub(1)});
         crate::run_diagnostics::observe(
             &mut observed,
             "browser",
             page.url.as_str(),
-            json!("incomplete"),
+            match render["timeoutPhase"].as_str() {
+                Some(phase) => json!({"timeoutPhase":phase}),
+                None => json!("incomplete"),
+            },
             progress,
         );
     }

@@ -46,7 +46,7 @@ try {
   };
 
   await page.goto(base);
-  await main.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await main.getByRole('heading', { name: 'Audit overview', exact: true }).waitFor();
   const start = await page.request.post(base + '/api/runs', {
     data: { url: fixture(), crawl: true, maxPages: 12, categories: ['core'], config: { crawler: { record_text: true } }, save: true },
   });

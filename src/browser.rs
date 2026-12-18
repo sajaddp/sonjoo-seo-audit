@@ -1616,6 +1616,13 @@ impl<'a> Cdp<'a> {
         Ok(())
     }
 }
+pub(crate) struct RenderContext<'a> {
+    pub profile: &'a RenderingProfile,
+    pub crawl_deadline: Option<Instant>,
+    pub memory: &'a mut CaptureMemory,
+    pub activity: &'a mut dyn FnMut(&str),
+}
+
 /// A shared browser with independent disposable contexts and CDP connections.
 pub struct BrowserSession {
     _chrome: Chrome,
@@ -1647,9 +1654,13 @@ impl BrowserSession {
             url,
             fetcher,
             options,
-            &RenderingProfile::default(),
             cancel,
-            (None, &mut CaptureMemory::standalone()?),
+            RenderContext {
+                profile: &RenderingProfile::default(),
+                crawl_deadline: None,
+                memory: &mut CaptureMemory::standalone()?,
+                activity: &mut |_| {},
+            },
         )
     }
 
@@ -1658,9 +1669,8 @@ impl BrowserSession {
         url: &str,
         fetcher: &Fetcher,
         options: &BrowserOptions,
-        profile: &RenderingProfile,
         cancel: Arc<AtomicBool>,
-        (crawl_deadline, memory): (Option<Instant>, &mut CaptureMemory),
+        mut rendering: RenderContext<'_>,
     ) -> Result<BrowserResult> {
         validate_url(url)?;
         cancelled(&cancel)?;
@@ -1669,7 +1679,7 @@ impl BrowserSession {
             url,
             fetcher,
             options,
-            (profile, crawl_deadline, memory),
+            &mut rendering,
             cancel.clone(),
             false,
         )?;
@@ -1679,7 +1689,7 @@ impl BrowserSession {
                 url,
                 fetcher,
                 options,
-                (profile, crawl_deadline, memory),
+                &mut rendering,
                 cancel.clone(),
                 true,
             ) {
@@ -1695,7 +1705,7 @@ impl BrowserSession {
                 }
                 Err(e) => {
                     cancelled(&cancel)?;
-                    memory.check()?;
+                    rendering.memory.check()?;
                     result.diagnostics["mobileRenderError"] =
                         json!(e.to_string().chars().take(500).collect::<String>());
                     result.diagnostics["mobileCaptureState"] =
@@ -1814,11 +1824,16 @@ fn capture(
     url: &str,
     fetcher: &Fetcher,
     options: &BrowserOptions,
-    rendering: (&RenderingProfile, Option<Instant>, &mut CaptureMemory),
+    rendering: &mut RenderContext<'_>,
     cancel: Arc<AtomicBool>,
     mobile: bool,
 ) -> Result<BrowserResult> {
-    let (profile, crawl_deadline, memory) = rendering;
+    let RenderContext {
+        profile,
+        crawl_deadline,
+        memory,
+        activity,
+    } = rendering;
     let deadline =
         Instant::now() + Duration::from_millis(profile.capture_timeout(options.timeout_ms));
     let mut c = Cdp::connect_until(
@@ -1920,30 +1935,29 @@ fn capture(
         }
         c.loaded = false;
         phase = "navigation";
+        activity(if mobile {
+            "Loading the mobile page and its resources in Chromium…"
+        } else {
+            "Loading the page and its resources in Chromium…"
+        });
         let navigation = Instant::now();
         let capture_deadline = c.deadline;
-        if modified {
-            c.deadline = c
-                .deadline
-                .min(navigation + Duration::from_millis(options.timeout_ms));
-        }
+        // Intercepted resource fetches run inside pump(). Bound them by the
+        // navigation deadline too, including for the default rendering profile.
+        c.deadline = capture_deadline.min(navigation + Duration::from_millis(options.timeout_ms));
         let navigate = c.page("Page.navigate", json!({"url":url}))?;
         if let Some(e) = navigate["errorText"].as_str() {
             bail!("Browser navigation failed: {e}")
         }
         while !c.loaded {
-            if navigation.elapsed() >= Duration::from_millis(options.timeout_ms) {
-                bail!(
-                    "timeout: Chromium did not finish navigation within {} ms",
-                    options.timeout_ms
-                )
-            }
             c.pump()?;
         }
+        c.check()?;
         c.deadline = capture_deadline;
         let response_time_ms = crate::context::response_millis(navigation.elapsed());
         if let Some(selector) = &profile.ready_selector {
             phase = "readiness";
+            activity("Waiting for the configured page element in Chromium…");
             let selector = serde_json::to_string(selector)?;
             let wait = format!(
                 "(() => {{ const selector = {selector}; if (document.querySelector(selector)) return true; return new Promise(resolve => {{ const timer = setInterval(() => {{ if (document.querySelector(selector)) {{ clearInterval(timer); resolve(true); }} }}, 100); }}); }})()"
@@ -1993,6 +2007,7 @@ fn capture(
             }
         }
         phase = "settling";
+        activity("Waiting for the rendered page to settle…");
         if let Some(ms) = profile.settle_ms {
             c.wait(ms)?;
         } else {
@@ -2005,6 +2020,11 @@ fn capture(
             }
         }
         phase = "collection";
+        activity(if mobile {
+            "Collecting mobile browser measurements…"
+        } else {
+            "Collecting browser measurements…"
+        });
         let mut snapshot = c.eval(
             "({
                 html: (document.doctype ? new XMLSerializer().serializeToString(document.doctype) : '')
@@ -2514,11 +2534,12 @@ mod tests {
             url.as_str(),
             &fetcher,
             &options,
-            (
-                &RenderingProfile::default(),
-                Some(expired),
-                &mut CaptureMemory::standalone().unwrap(),
-            ),
+            &mut RenderContext {
+                profile: &RenderingProfile::default(),
+                crawl_deadline: Some(expired),
+                memory: &mut CaptureMemory::standalone().unwrap(),
+                activity: &mut |_| {},
+            },
             cancel,
             false,
         );

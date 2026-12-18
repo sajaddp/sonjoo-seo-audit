@@ -1,17 +1,23 @@
+/* Match the light and dark dashboard colors in ui/workbench/base.css. */
 :root {
-  --color-accent-soft: light-dark(#e0edfc,#253e58);
-  --color-accent: light-dark(#185ba4,#94caff);
-  --color-accent-hover: light-dark(#10467e,#b6dcff);
-  --color-ink: light-dark(#172d44,#eaf2fb);
-  --color-muted: light-dark(#495e73,#afc1d4);
-  --color-control-line: light-dark(#73869a,#7992ab);
-  --color-line: light-dark(#d3dee9,#364c63);
-  --color-soft: light-dark(#edf2f7,#202f43);
-  --color-canvas: light-dark(#f3f6fa,#111c2a);
-  --color-surface: light-dark(#fff,#162335);
-  --color-night-muted: #c1d4e6;
-  --color-gold: #f3c171;
-  --color-night: #142e49;
+  --color-canvas: light-dark(#f7f9fc, #101b2c);
+  --color-surface: light-dark(#fff, #162439);
+  --color-nav: light-dark(#eff3fa, #142135);
+  --color-soft: light-dark(#f5f8fc, #1c2d45);
+  --color-ink: light-dark(#132644, #f1f6ff);
+  --color-muted: light-dark(#51637b, #b5c6de);
+  --color-line: light-dark(#dae2ed, #34455d);
+  --color-control-line: light-dark(#8496ae, #7d94b5);
+  --color-accent: light-dark(#1656cc, #94beff);
+  --color-accent-hover: light-dark(#1245ab, #b6d4ff);
+  --color-accent-soft: light-dark(#e1ebff, #203e6d);
+  --color-primary: light-dark(#1557d5, #255fda);
+  --color-primary-hover: light-dark(#1245ab, #1550ca);
+  --color-accent-ink: #fff;
+  --color-warning: light-dark(#8a5109, #ffce82);
+  --color-warning-soft: light-dark(#fff4d9, #433422);
+  --color-danger: light-dark(#b22c37, #ffa6a9);
+  --color-danger-soft: light-dark(#fff0ef, #46252f);
 }
 
 @font-face {
@@ -35,19 +41,21 @@
   --sl-color-accent-high: var(--color-accent-hover);
   --sl-color-white: var(--color-ink);
   --sl-color-gray-1: var(--color-ink);
-  /* Use stronger muted text and links for the docs' 7:1 reading contrast. */
-  --sl-color-gray-2: light-dark(#374c61, var(--color-muted));
-  --sl-color-gray-3: var(--sl-color-gray-2);
+  --sl-color-gray-2: var(--color-ink);
+  --sl-color-gray-3: var(--color-muted);
   --sl-color-gray-4: var(--color-control-line);
   --sl-color-gray-5: var(--color-line);
   --sl-color-gray-6: var(--color-soft);
-  --sl-color-gray-7: var(--color-canvas);
+  --sl-color-gray-7: var(--color-soft);
   --sl-color-black: var(--color-surface);
+  --sl-color-bg: var(--color-canvas);
   --sl-color-bg-nav: var(--color-surface);
-  --sl-color-bg-sidebar: var(--color-canvas);
+  --sl-color-bg-sidebar: var(--color-nav);
+  /* Use the stronger dashboard blue for 7:1 reading contrast. */
   --sl-color-text-accent: var(--sl-color-accent-high);
   --sl-color-bg-accent: var(--sl-color-accent);
-  --sl-color-text-invert: light-dark(white, var(--color-canvas));
+  --sl-color-text-invert: light-dark(var(--color-accent-ink), var(--color-canvas));
+  --sl-color-hairline: var(--color-line);
   --sl-color-hairline-light: var(--color-line);
   --sl-content-width: 46rem;
   --sl-sidebar-width: 16.5rem;
@@ -56,7 +64,7 @@
   --docs-line: var(--color-line);
   --docs-control-line: var(--color-control-line);
   --docs-focus: var(--color-accent);
-  --docs-mark-bg: light-dark(transparent, var(--color-night-muted));
+  --docs-mark-bg: light-dark(transparent, var(--color-muted));
   --docs-search-surface: var(--color-surface);
   --docs-code-bg: var(--color-soft);
   --docs-code-ink: var(--color-ink);
@@ -76,6 +84,15 @@
   object-fit: contain;
   border-radius: 0.5rem;
   background-color: var(--docs-mark-bg);
+}
+
+#starlight__sidebar a {
+  color: var(--color-muted);
+}
+
+#starlight__sidebar a:hover {
+  background-color: var(--color-soft);
+  color: var(--color-ink);
 }
 
 #starlight__sidebar a[aria-current='page'] {
@@ -100,6 +117,7 @@ starlight-theme-select select {
 }
 
 site-search button[data-open-modal] {
+  background-color: var(--color-surface);
   border-color: var(--docs-control-line);
 }
 
@@ -288,13 +306,13 @@ main:has([data-docs-kind='landing']) .sl-markdown-content > p:first-child {
 .docs-primary-actions a:first-child {
   padding-inline: 1rem;
   border-radius: 0.5rem;
-  background: var(--color-gold);
-  color: var(--color-night);
+  background: var(--color-primary);
+  color: var(--color-accent-ink);
   text-decoration: none;
 }
 
 .docs-primary-actions a:first-child:hover {
-  text-decoration: underline;
+  background: var(--color-primary-hover);
 }
 
 .sl-heading-wrapper:has(#choose-a-workflow) + ul {

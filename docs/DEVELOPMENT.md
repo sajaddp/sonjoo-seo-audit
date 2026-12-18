@@ -8,12 +8,18 @@ without the application running.
 
 ## Dashboard design
 
-The local dashboard keeps **Sites**, **Reports**, **Schedules**, and
-**Activity** accessible throughout an audit. Use normal route links for
-workspaces and stable report fragments for sections and findings. Keep a direct
-path from audit setup to progress and from progress to the saved or retained
-result. On narrow screens, expose navigation through a labeled control with
-keyboard focus and dismissal.
+**Home** reuses the **New audit** form until there is saved history. For
+returning users it links to the latest repair and recent reports. Load the
+bounded priority summary here so opening Home does not require the full report.
+Use **Sites** for crawl profiles and **Activity** for live runs and schedules.
+The schedules view has its own route at `/schedules`.
+
+Use normal route links between workspaces. Keep report fragments stable so
+links to specific fixes, checks and URLs can be shared locally. **Issues** groups
+prioritized fixes and all checks. **Pages** opens the crawl inventory. The
+**Compare** views distinguish whole audits from changes to crawl URLs. On
+narrow screens, keep navigation keyboard accessible and return focus to the
+originating control when closing a menu or detail view.
 
 Use the shared palette and typography in `ui/workbench/base.css`. Use text and
 semantic color together for findings, tabular numerals for time and counts, and

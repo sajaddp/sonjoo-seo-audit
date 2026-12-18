@@ -110,7 +110,7 @@ function siteRows(domains, schedules) {
       { 'aria-label': `Crawl profiles for ${domain}` }) : null;
     const scoreNote = historyScoreNote(latest);
     const scoreText = scoreNote ?? (Number.isFinite(latest?.overallScore) ? `${latest.overallScore} / 100` : 'No score');
-    const latestScore = report ? localLink(report, scoreNote ?? score(latest.overallScore), 'lib-score-link',
+    const latestScore = report ? localLink(report, historyScoreNote(latest, true) ?? score(latest.overallScore), 'lib-score-link',
       { 'aria-label': `${scoreText}, latest report for ${domain}` }) : '—';
     return [
       siteName(domain, [
@@ -130,6 +130,11 @@ function siteRows(domains, schedules) {
 }
 
 export async function renderSites(main, { url }) {
+  if (url.hash === '#crawl-profiles' || url.searchParams.has('profileSite')) {
+    main.append(pageHeader({ title: 'Sites', actions: localLink('/sites', 'All sites', 'button') }),
+      renderCrawlProfiles(url.searchParams.get('profileSite') || ''));
+    return;
+  }
   const search = el('input', { type: 'search', placeholder: 'Search domains', value: url.searchParams.get('q') || '', 'aria-label': 'Search domains' });
   const order = options('Sort sites', [['recent', 'Most recent'], ['domain', 'Domain A–Z'], ['score', 'Lowest score'], ['change', 'Lowest score difference']], url.searchParams.get('sort'));
   const filter = options('Schedule state', [['', 'All schedules'], ['active', 'Active'], ['paused', 'Paused'], ['none', 'Unscheduled']], url.searchParams.get('state'));
@@ -139,10 +144,10 @@ export async function renderSites(main, { url }) {
   const state = el('p', { role: 'status', class: 'lib-results-count muted' });
   const scheduleStatus = el('div');
   main.append(pageHeader({ title: 'Sites', description: 'Track the domains you audit, compare their latest results and manage recurring crawls.',
-    actions: [localLink('#crawl-profiles', 'Manage crawl profiles', 'button'), localLink('/run', 'Audit a site', 'button primary')] }), summary,
+    actions: [localLink('/sites?profileSite=#crawl-profiles', 'Manage crawl profiles', 'button'), localLink('/run', 'Audit a site', 'button primary')] }), summary,
   el('section', { class: 'panel lib-panel', 'aria-labelledby': 'portfolio-title' },
     el('div', { class: 'lib-panel-head' }, el('h2', { id: 'portfolio-title' }, 'Site portfolio'), state),
-    controls, scheduleStatus, tableSlot), renderCrawlProfiles(url.searchParams.get('profileSite') || ''));
+    controls, scheduleStatus, tableSlot));
 
   let domains;
   let schedules;
@@ -181,7 +186,7 @@ export async function renderSites(main, { url }) {
 
   function applyFilters() {
     const next = pathFor('/sites', { q: search.value.trim(), sort: order.value === 'recent' ? '' : order.value,
-      state: filter.value, profileSite: url.searchParams.get('profileSite') }) + location.hash;
+      state: filter.value }) + location.hash;
     window.history.replaceState(null, '', next);
     update();
   }
@@ -229,7 +234,7 @@ function reportRows(reports) {
             el('div', {}, `Scored checks · ${failures}, ${warnings}`)))),
       date(row.startedAt),
       row.source === 'validation' ? el('span', { class: 'muted', title: 'The result covers the selected checks.' }, 'Scoped')
-        : el('div', {}, historyScoreNote(row) ?? score(row.overallScore),
+        : el('div', {}, historyScoreNote(row, true) ?? score(row.overallScore),
           el('span', { class: 'lib-meta' }, scoringModelLabel(row.scoringVersion))),
       Number.isFinite(row.pagesAudited) ? el('span', { class: 'lib-number' }, row.pagesAudited) : '—',
       el('div', { class: 'lib-rule-counts' },
@@ -277,7 +282,6 @@ export async function renderLibrary(main, { url }) {
   const range = el('p', { class: 'lib-results-count muted', role: 'status' });
   const archive = el('div', { 'aria-busy': 'true' }, loading('Loading saved audits…'));
   const trend = el('div', {}, loading('Loading score history…'));
-  const issues = el('div');
   const domainRetry = el('div');
   const filter = el('div', { class: 'lib-toolbar' }, labeled('Domain', picker),
     domain ? localLink(pathFor('/schedules', { domain }), 'Schedules for this domain', 'button lib-small-button') : null);
@@ -287,7 +291,7 @@ export async function renderLibrary(main, { url }) {
     el('div', { class: 'lib-panel-head' }, el('h2', { id: 'history-trend-title' }, 'Score history'),
       localLink(pathFor('/history'), 'All audit reports', 'lib-subtle-link')), trend));
   main.append(el('section', { class: 'panel lib-panel', 'aria-labelledby': 'saved-audits-title' },
-    el('div', { class: 'lib-panel-head' }, el('h2', { id: 'saved-audits-title' }, 'Saved audits'), range), filter, domainRetry, archive), issues);
+    el('div', { class: 'lib-panel-head' }, el('h2', { id: 'saved-audits-title' }, 'Saved audits'), range), filter, domainRetry, archive));
 
   picker.addEventListener('change', () => location.assign(pathFor('/history', { domain: picker.value })));
   async function loadDomains() {
@@ -380,19 +384,7 @@ export async function renderLibrary(main, { url }) {
     }
   }
 
-  function showLegacySchedules() {
-    if (location.hash !== '#crawl-schedules' || issues.childElementCount) return;
-    const title = el('h2', { id: 'crawl-schedules-title', tabindex: '-1' }, 'Scheduled crawls');
-    const body = el('div');
-    issues.replaceChildren(el('section', { id: 'crawl-schedules', class: 'panel lib-panel lib-legacy-schedules', 'aria-labelledby': title.id },
-      el('div', { class: 'lib-panel-head' }, title, localLink(pathFor('/schedules', { domain }), 'Open monitoring')), body));
-    renderScheduleManager(body, { domain, state: '', form: false });
-    title.focus({ preventScroll: true });
-    issues.scrollIntoView({ block: 'start' });
-  }
-  window.addEventListener('hashchange', showLegacySchedules);
   await Promise.all([loadDomains(), loadReports(), ...(domain ? [loadTrend()] : [])]);
-  showLegacySchedules();
 }
 
 function scheduleOutcome(run) {
@@ -568,16 +560,14 @@ function scheduleForm(available, initialDomain, scheduledOrigins, created) {
   return form;
 }
 
-function renderScheduleManager(host, { domain, state, form }) {
+function renderScheduleManager(host, { domain, state }) {
   const summary = el('p', { class: 'muted lib-monitor-summary', role: 'status' });
   const status = el('p', { class: 'lib-form-notice muted', role: 'status' });
   const issue = el('div');
   const list = el('div', { class: 'lib-schedule-list', 'aria-busy': 'true' }, loading('Loading scheduled crawls…'));
-  const create = form ? el('details', { class: 'lib-new-schedule', id: 'new-schedule' }, el('summary', {}, 'Create a schedule')) : null;
-  const createBody = create ? el('div') : null;
-  if (create) create.append(createBody);
-  host.append(summary, status, issue, list);
-  if (create) host.append(create);
+  const createBody = el('div');
+  const create = el('details', { class: 'lib-new-schedule', id: 'new-schedule' }, el('summary', {}, 'Create a schedule'), createBody);
+  host.append(summary, status, issue, list, create);
   let snapshot = '';
   let rows = [];
   let pending = false;
@@ -674,7 +664,7 @@ function renderScheduleManager(host, { domain, state, form }) {
     const visible = scoped.filter((item) => state === 'active' ? item.enabled : state === 'paused' ? !item.enabled : true);
     summary.textContent = `${scoped.filter(({ enabled }) => enabled).length} active · ${scoped.filter(({ enabled }) => !enabled).length} paused`;
     if (!visible.length) {
-      const canAdd = !scoped.length && Boolean(create);
+      const canAdd = !scoped.length;
       const action = canAdd ? localLink('#new-schedule', 'Create a schedule', 'button primary',
         { onClick: () => { create.open = true; } }) : localLink(pathFor('/history', { domain }), 'Browse saved audits', 'button');
       list.replaceChildren(emptyState(scoped.length ? `No ${state} schedules` : 'No scheduled crawls',
@@ -765,10 +755,8 @@ function renderScheduleManager(host, { domain, state, form }) {
       createBody.replaceChildren(errorPanel('Could not load available domains.', error, prepareForm));
     }
   }
-  if (create) {
-    create.addEventListener('toggle', prepareForm);
-    if (location.hash === '#new-schedule') create.open = true;
-  }
+  create.addEventListener('toggle', prepareForm);
+  if (location.hash === '#new-schedule') create.open = true;
   subscribeRun((state) => {
     const now = state?.source === 'schedule' && state.status === 'running' ? state : null;
     const current = now?.runId;
@@ -793,7 +781,7 @@ export async function renderSchedules(main, { url }) {
     const form = manager.querySelector('#new-schedule');
     if (form) form.open = true;
   } });
-  main.append(pageHeader({ title: 'Schedules', description: 'Schedule recurring website crawls and inspect the outcome of previous runs.', actions: openNew }),
+  main.append(pageHeader({ title: 'Schedules', description: 'Schedule recurring website crawls and inspect the outcome of previous runs.', actions: [localLink('/activity', 'Activity', 'button'), openNew] }),
     el('section', { class: 'panel lib-panel', 'aria-labelledby': 'monitoring-title' },
       el('div', { class: 'lib-panel-head' }, el('h2', { id: 'monitoring-title', tabindex: '-1' }, 'Scheduled crawls'),
         localLink(pathFor('/history', { domain }), 'Browse reports')),
@@ -817,5 +805,5 @@ export async function renderSchedules(main, { url }) {
       pickerError.replaceChildren(errorPanel('Could not load domains.', error, loadDomains));
     }
   }
-  await Promise.all([loadDomains(), renderScheduleManager(manager, { domain, state: status.value, form: true })]);
+  await Promise.all([loadDomains(), renderScheduleManager(manager, { domain, state: status.value })]);
 }

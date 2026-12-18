@@ -60,16 +60,40 @@ try {
     return report(!save);
   }
 
-  await open('/', 'Overview');
-  assert.equal(await page.getByText('Local workspace', { exact: true }).count(), 0);
-  await main.getByRole('heading', { name: 'Audit your first site' }).waitFor();
-  await main.getByRole('heading', { name: 'What happens next?' }).waitFor();
+  // A link from another site must start a usable local dashboard session.
+  await page.goto(alternate.href);
+  await page.setContent(`<a href="${base}/">Open Sonjoo</a>`);
+  const dashboard = page.waitForResponse(base + '/');
+  await page.getByRole('link', { name: 'Open Sonjoo' }).click();
+  const entry = await dashboard;
+  assert.equal(await entry.request().headerValue('sec-fetch-site'), 'cross-site');
+  assert.equal(entry.status(), 200);
+  await main.getByRole('heading', { name: 'What would you like to audit?', level: 1 }).waitFor();
+  assert.match(await page.locator('.sidebar-foot').innerText(), /Local workspace/);
+  await main.getByRole('heading', { name: 'Audit scope' }).waitFor();
+  await main.getByRole('heading', { name: 'Run plan' }).waitFor();
+  assert(await main.getByRole('radio', { name: 'Without Search Console' }).isChecked());
   assert(!await main.locator('.overview-counts').isVisible());
   assert(!await main.locator('.overview-reports').isVisible());
   assert(!await main.locator('.overview-operations').isVisible());
+  assert(!await main.locator('#audit-capture').isVisible());
+  await main.getByText('Checks and collection', { exact: true }).click();
+  const findSetting = main.getByRole('searchbox', { name: 'Find a setting' });
+  await findSetting.fill('Request timeout');
+  await main.getByRole('button', { name: 'Fetch and crawl settings', exact: true }).click();
+  assert(await main.locator('#audit-timeout').evaluate(input => input === document.activeElement));
+  await findSetting.clear();
+  await main.locator('#audit-capture').check();
+  await main.locator('#audit-warc').check();
+  await main.locator('#audit-text').check();
+  await main.locator('.run-review').getByText('Page text, Private captures, WARC').waitFor();
+  await main.locator('#audit-capture').uncheck();
+  await main.locator('#audit-text').uncheck();
+  await main.locator('.run-review .run-plan > div').filter({ hasText: 'Keep evidence' }).getByText('Off', { exact: true }).waitFor();
   await main.getByLabel('Website URL').fill('ftp://example.com');
-  await main.getByRole('button', { name: 'Set up audit' }).click();
-  await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
+  await main.getByRole('button', { name: 'Run audit' }).click();
+  await main.locator('#audit-input-error').waitFor();
+  assert.equal(page.url(), base + '/');
   const websiteField = main.getByLabel('Website URL');
   assert.equal(await websiteField.inputValue(), 'ftp://example.com');
   const limit = main.getByRole('spinbutton', { name: 'Page limit', exact: true });
@@ -109,8 +133,8 @@ try {
   assert.deepEqual(priorities.map(fix => fix.ruleId),
     evidence.result.reportSummary.repairQueue.slice(0, 3).map(fix => fix.ruleId));
   await main.locator('.report-metrics').getByText(/scored · .*diagnostic/).first().waitFor();
-  await open('/', 'Overview');
-  const firstFix = main.locator('.overview-priorities ol a').first();
+  await open('/', 'Audit overview');
+  const firstFix = main.locator('.overview-priorities .primary').first();
   await firstFix.waitFor();
   assert.equal(await firstFix.getAttribute('href'), first + '#fix-' + priorities[0].ruleId);
   await firstFix.click();
@@ -121,7 +145,7 @@ try {
   assert(evidence.result.categoryResults.some(({ categoryId }) => categoryId === 'core'));
   await page.goto(`${base}${first}#finding-core-title-present`);
   await page.waitForFunction(() => document.activeElement.textContent.toLowerCase().includes('title'));
-  assert(await tab('Findings').getAttribute('aria-current'));
+  assert(await main.getByRole('navigation', { name: 'Issue views' }).getByRole('link', { name: 'All checks' }).getAttribute('aria-current'));
   await page.getByRole('link', { name: 'Skip to content' }).focus();
   await page.keyboard.press('Enter');
   assert.equal(new URL(page.url()).hash, '#finding-core-title-present');
@@ -132,7 +156,7 @@ try {
   assert.equal(await main.getByLabel('Website URL').inputValue(), fixture('/healthy?remove-title=1'));
 
   const otherReport = await audit({ website: alternate.href });
-  await open('/', 'Overview');
+  await open('/', 'Audit overview');
   const sites = main.getByLabel('Filter audits by site');
   await sites.selectOption(domain);
   await main.locator('.health-current a[href="' + first + '"]').waitFor();
@@ -165,7 +189,9 @@ try {
   await main.getByRole('button', { name: /Switch to daily/ }).waitFor();
   await resume.click();
   await main.getByRole('button', { name: /Pause schedule/ }).waitFor();
-  await open(`/history?domain=${encodeURIComponent(domain)}#crawl-schedules`, 'Reports');
+  await open(`/history?domain=${encodeURIComponent(domain)}`, 'Reports');
+  await main.getByRole('link', { name: 'Schedules for this domain' }).click();
+  await page.waitForURL(base + '/schedules?domain=' + encodeURIComponent(domain));
   await main.getByRole('button', { name: /Pause schedule/ }).waitFor();
 
   await open(crawl, 'Audit report');
@@ -185,7 +211,7 @@ try {
   assert(!crawlResult.reportSummary.fixQueue.some(({ ruleId }) => ruleId === 'schema-present'));
   const brokenLinkFix = crawlResult.reportSummary.fixQueue.find(({ ruleId }) => ruleId === 'links-broken-internal');
   assert.equal(brokenLinkFix?.status, 'fail');
-  await tab('Fix queue').click();
+  await tab('Issues').click();
   await page.waitForURL(/#fix-queue$/);
   await main.locator('#fix-queue a[href="#fix-links-broken-internal"]').click();
   await page.waitForFunction(() => document.activeElement?.id === 'fix-links-broken-internal');
@@ -214,12 +240,12 @@ try {
   const brokenTargets = main.locator('.report-broken-targets:visible').first();
   await brokenTargets.getByRole('link', { name: fixture('/inventory/missing'), exact: true }).waitFor();
   await brokenTargets.getByText('HTTP 404', { exact: true }).waitFor();
-  await tab('Findings').click();
+  await main.getByRole('navigation', { name: 'Issue views' }).getByRole('link', { name: 'All checks' }).click();
   await main.getByRole('searchbox', { name: 'Search findings' }).fill('does not match any real finding');
   await main.getByRole('heading', { name: 'No findings match these filters' }).waitFor();
   await main.getByRole('button', { name: 'Reset filters', exact: true }).first().click();
 
-  await tab('Crawl').click();
+  await tab('Pages').click();
   const inventory = main.getByRole('region', { name: 'Crawl URL inventory' });
   await inventory.waitFor();
   await main.getByRole('button', { name: 'Next URLs' }).click();
@@ -320,11 +346,35 @@ try {
   await main.locator('.activity-scan').waitFor();
   const firstElapsed = await main.locator('.activity-elapsed').textContent();
   await page.waitForFunction((initial) => document.querySelector('.activity-elapsed')?.textContent !== initial, firstElapsed);
+  const details = main.locator('.activity-card details');
+  assert(!await details.evaluate(node => node.open));
+  await details.locator('summary').click();
+  await main.getByText(/CPU · Sonjoo [0-9.]+%/).waitFor();
+  await main.getByText(/Sonjoo (RSS|working set) .+ MiB.*Sampled peak/).waitFor();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(await main.locator('.activity-scan').evaluate((node) => getComputedStyle(node, '::before').animationName), 'none');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   const activeRunId = new URL(page.url()).searchParams.get('run');
-  assert.equal((await api(`/api/runs/${activeRunId}`)).status, 'running');
+  const liveRun = await api(`/api/runs/${activeRunId}`);
+  assert.equal(liveRun.status, 'running');
+  const samples = await page.evaluate(async run => {
+    const { announceRun } = await import('/workbench/live.js');
+    const reading = (sonjooPercent, processBytes) => {
+      announceRun({ ...run, resources: {
+        cpu: { sonjooPercent, browserPercent: null, combinedPercent: null },
+        memory: { ...run.resources.memory, processBytes, peakSampledBytes: null },
+      } });
+      return document.querySelector('.activity-card details > .activity-counts').innerText;
+    };
+    const results = [reading(null, null), reading(0, null), reading(null, 1048576)];
+    announceRun(run);
+    return results;
+  }, liveRun);
+  assert.doesNotMatch(samples[0], /CPU|memory|MiB|unavailable/i);
+  assert.match(samples[1], /CPU · Sonjoo 0% · 100% per core/);
+  assert.doesNotMatch(samples[1], /memory|MiB|unavailable/i);
+  assert.match(samples[2], /Sonjoo (RSS|working set) 1 MiB/);
+  assert.doesNotMatch(samples[2], /CPU|Sampled peak|unavailable/);
   const blockedClear = await page.request.post(base + '/api/database/clear', { data: { confirm: true } });
   assert.equal(blockedClear.status(), 409);
   await main.getByRole('button', { name: 'Cancel audit', exact: true }).click();
@@ -378,7 +428,7 @@ try {
   const reconnected = page.waitForRequest((request) => new URL(request.url()).pathname === '/api/events' && ++streams === 2,
     { timeout: 12000 });
   await page.route('**/api/events', (route) => route.abort('connectionreset'), { times: 1 });
-  await open('/', 'Overview');
+  await open('/', 'Audit overview');
   await reconnected;
   const otherTab = await context.newPage();
   await otherTab.goto(base + '/run');
@@ -402,7 +452,7 @@ try {
     assert(await table.evaluate((element) => element.parentElement.scrollWidth <= element.parentElement.clientWidth),
       `${selector} fits without horizontal scrolling`);
   }
-  await open('/', 'Overview');
+  await open('/', 'Audit overview');
   await compactTable('.overview-reports table');
   await open('/sites', 'Sites');
   await compactTable('.lib-sites-table');
@@ -438,7 +488,7 @@ try {
 
   for (const scheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme: scheme });
-    for (const [hash, heading] of [['fix-queue', 'Fix queue'], ['report-findings', 'Findings'],
+    for (const [hash, heading] of [['fix-queue', 'Prioritized fixes'], ['report-findings', 'All checks'],
       ['crawl-explorer', 'Crawl Explorer'], ['audit-comparison', 'Compare audits']]) {
       await page.goto(`${base}${newer}#${hash}`);
       await main.getByRole('heading', { name: heading, exact: true }).waitFor();

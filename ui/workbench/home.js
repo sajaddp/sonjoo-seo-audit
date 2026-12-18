@@ -1,4 +1,4 @@
-import { api, boundLabel, conservativeScoreBounds, domainTrendPath, el, formatDate, historyScoreNote, icon, latestModelHistory, pageHeader, provisionalScore, repairName, reportHref, scoringModelLabel, table } from './core.js';
+import { api, sharedDestination, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, latestModelHistory, pageHeader, provisionalScore, repairName, reportHref, scoringModelLabel, table } from './core.js';
 import { subscribeRun } from './live.js';
 
 const addAudit = () => el('a', { class: 'button primary', href: '/run' }, icon('plus', 17), 'New audit');
@@ -9,58 +9,45 @@ function renderTable(rows) {
   return table(['Website', 'Date', 'Pages', 'Score'], rows.map((audit) => {
     const time = el('time', { datetime: audit.startedAt }, formatDate(audit.startedAt));
     const validation = audit.source === 'validation';
+    const note = !validation && historyScoreNote(audit);
     return [
       el('div', {},
-        el('a', { href: reportHref(audit.auditId) + (validation ? '#fix-validation' : '') }, reportTitle(audit)),
+        el('a', { href: reportHref(audit.auditId) + (validation ? '#fix-validation' : '') }, siteMark(reportTitle(audit)), el('span', {}, reportTitle(audit))),
         el('small', { class: 'overview-pages muted' }, audit.pagesAudited + (audit.pagesAudited === 1 ? ' page' : ' pages')),
         (validation || audit.source === 'schedule') && el('span', { class: 'overview-origin muted' }, validation ? 'Fix validation' : 'Scheduled crawl')),
       time,
       audit.pagesAudited,
-      el('div', {}, el('strong', { class: 'overview-result' }, validation ? 'Scoped'
-        : historyScoreNote(audit) ?? (audit.overallScore == null ? 'No score' : `${audit.overallScore} / 100`)),
-      !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion))),
+      el('div', {}, el('strong', { class: 'overview-result' + (note ? ' uncertain' : ''), title: note || null },
+        validation ? 'Scoped' : note ? historyScoreNote(audit, true) : audit.overallScore == null ? 'No score' : `${audit.overallScore} / 100`),
+        !validation && el('small', { class: 'overview-origin muted' }, scoringModelLabel(audit.scoringVersion))),
     ];
   }), { label: 'Recent audit reports' });
-}
-
-function quickStart() {
-  return el('div', { class: 'health-empty' },
-    el('div', { class: 'empty-icon', 'aria-hidden': 'true' }, icon('sites', 26)),
-    el('h2', {}, 'Audit your first site'),
-    el('p', {}, 'Enter a website you have permission to check. You can review the settings before the audit starts.'),
-    el('form', { class: 'health-first-form', method: 'get', action: '/run' },
-      el('label', { class: 'field' }, el('span', { class: 'label' }, 'Website URL'),
-        el('input', { name: 'url', type: 'text', placeholder: 'example.com', inputmode: 'url', autocomplete: 'url', required: true })),
-      el('button', { type: 'submit' }, 'Set up audit', icon('arrow', 17))),
-    detailLink('/run?mode=list', 'Use a URL list instead'));
-}
-
-function firstSteps() {
-  return el('div', { class: 'overview-guide' },
-    el('h2', {}, 'What happens next?'),
-    el('ol', {},
-      el('li', {}, 'Choose Single page for a quick check or crawl the site to follow its links.'),
-      el('li', {}, 'Run the audit to find issues.'),
-      el('li', {}, 'Open a fix to see what happened and how to check your changes.')));
 }
 
 async function priorities(host, audit) {
   const href = reportHref(audit.auditId);
   const items = el('div', { role: 'status' }, 'Looking for fixes…');
-  host.replaceChildren(el('h2', {}, 'Start with these fixes'), items, detailLink(href + '#fix-queue', 'Review fixes'));
+  host.replaceChildren(items);
   try {
     const fixes = await api('/api' + href + '?view=priorities');
     if (!host.isConnected) return;
     if (fixes.length) {
-      items.replaceChildren(el('ol', {}, fixes.map(fix => el('li', {},
-        el('a', { href: href + '#fix-' + encodeURIComponent(fix.ruleId) }, repairName(fix))))));
+      const [first] = fixes;
+      const action = fix => href + '#fix-' + encodeURIComponent(fix.ruleId);
+      const main = el('div', { class: 'stack' }, el('h2', {}, repairName(first)),
+        first.recommendation && el('p', { class: 'muted' }, first.recommendation),
+        el('div', { class: 'row' }, el('a', { href: action(first), class: 'button primary' }, 'Review fix', icon('arrow', 17)),
+          detailLink(href + '#fix-queue', 'All issues')));
+      host.replaceChildren(main, sharedDestination(first) ?? (fixes.length > 1
+        ? el('div', { class: 'more-fixes' }, el('h3', {}, 'Next priorities'),
+          fixes.slice(1).map(fix => detailLink(action(fix), repairName(fix))))
+        : el('p', { class: 'muted' }, first.affectedUrls ? first.affectedUrls + ' affected URLs' : 'Review the recorded evidence.')));
     } else {
-      host.replaceChildren(el('h2', {}, 'Review your findings'),
-        el('p', { class: 'muted' }, 'No fixes were prioritized. Check what the audit measured and which checks it skipped.'),
-        detailLink(href + '#report-findings', 'Open findings'));
+      host.replaceChildren(el('h2', {}, 'No prioritized fixes'),
+        detailLink(href + '#report-findings', 'Review all checks'));
     }
   } catch {
-    items.textContent = 'Could not load suggestions. Open the fix queue to review the report.';
+    items.textContent = 'Could not load suggestions. Open Issues to review the report.';
   }
 }
 
@@ -150,18 +137,21 @@ export function renderHome(main) {
     loadReports();
   } });
   const allReports = detailLink('/history', 'All reports');
-  const suggestions = el('aside', { class: 'panel overview-suggestions' });
+  const suggestions = el('aside', { class: 'overview-suggestions' });
   const counts = el('dl', { class: 'overview-counts', 'aria-label': 'All sites', hidden: true },
     el('div', {}, el('dt', {}, icon('sites', 19), 'Audited sites'), activeSites),
     el('div', {}, el('dt', {}, icon('reports', 19), 'Saved audits'), savedReports),
     el('div', {}, el('dt', {}, icon('schedule', 19), 'Active schedules'), activeSchedules));
-  const recent = el('section', { class: 'panel overview-reports', 'aria-labelledby': 'recent-audits-title', hidden: true },
-    el('header', {}, el('h2', { id: 'recent-audits-title' }, 'Recent audits'), allReports), reports);
+  const recent = el('section', { class: 'overview-reports', 'aria-labelledby': 'recent-audits-title', hidden: true },
+    el('header', {}, el('h2', { id: 'recent-audits-title' }, 'Recent reports'), allReports), reports);
   const operations = el('aside', { class: 'panel overview-operations', 'aria-label': 'Operations' },
     el('section', { hidden: true }, el('h2', {}, 'Latest activity'), activity),
     el('section', { hidden: true }, el('h2', {}, 'Next scheduled crawl'), next, detailLink('/schedules', 'Manage schedules')));
-  main.replaceChildren(pageHeader({ title: 'Overview', actions: [site, el('div', { class: 'overview-mobile-action' }, addAudit())] }),
-    el('div', { class: 'overview-board' }, health, suggestions), counts, recent, operations);
+  const heading = pageHeader({ title: 'Audit overview', actions: [site, el('div', { class: 'overview-mobile-action' }, addAudit())] });
+  const board = el('div', { class: 'panel overview-board' }, health, suggestions);
+  const setup = el('div', { hidden: true });
+  const trend = el('div', { class: 'health-plot' });
+  main.replaceChildren(heading, setup, board, recent, counts, trend, operations);
 
   let generation = 0;
   let latest;
@@ -231,40 +221,33 @@ export function renderHome(main) {
       if (rows.length) reports.replaceChildren(renderTable(rows));
       else reports.replaceChildren();
       if (focus) [...reports.querySelectorAll('a')].find((item) => item.getAttribute('href') === focus)?.focus({ preventScroll: true });
+      const welcome = !audit && !rows.length && !domain;
+      board.hidden = !audit;
+      heading.hidden = welcome;
+      setup.hidden = !welcome;
+      trend.replaceChildren();
+      if (welcome && !setup.hasChildNodes()) {
+        const { renderSetup } = await import('./run.js');
+        if (!setup.hasChildNodes()) renderSetup(setup, { url: new URL(location.href), welcome: true });
+      }
       if (!audit) {
-        health.replaceChildren(quickStart());
-        suggestions.replaceChildren(firstSteps());
         return;
       }
-      const trend = el('div', { class: 'health-plot' });
-      const scoreNote = historyScoreNote(audit);
-      const bounds = conservativeScoreBounds(audit);
-      const measured = !scoreNote && Number.isFinite(audit.overallScore);
-      const score = measured || bounds ? el('div', {},
-        el('p', { class: 'health-score' },
-          bounds && el('span', { class: 'health-label' }, 'Conservative lower bound'),
-          el('strong', {}, bounds?.lower ?? audit.overallScore), el('span', {}, ' / 100')),
-        bounds && el('p', { class: 'health-range' },
-          boundLabel(audit, bounds), ` · Possible range ${bounds.lower}–${bounds.upper}`))
-        : el('p', {}, scoreNote ?? 'No score');
       const fixes = el('div', { class: 'overview-priorities' });
       suggestions.replaceChildren(fixes);
       priorities(fixes, audit);
       const compare = detailLink(reportHref(audit.auditId) + '#audit-comparison', 'Compare audits');
       compare.hidden = true;
       health.replaceChildren(el('div', { class: 'health-current' },
-        el('h2', {}, 'Latest saved audit'),
-        el('p', { class: 'health-domain' }, audit.startUrl || audit.domain),
-        score,
-        el('p', { class: 'health-date' }, formatDate(audit.startedAt),
-          Number.isFinite(audit.pagesAudited) && ` · ${audit.pagesAudited} ${audit.pagesAudited === 1 ? 'page' : 'pages'}`,
-          ' · ' + scoringModelLabel(audit.scoringVersion)),
-        el('div', { class: 'row health-actions' },
-          el('a', { class: 'button health-action', href: reportHref(audit.auditId) }, 'Open report', icon('arrow', 17)),
-          compare)), trend);
+        siteMark(reportTitle(audit)),
+        el('div', { class: 'health-site' }, el('h2', {}, audit.domain || reportTitle(audit)),
+          el('p', { class: 'health-date muted' }, formatDate(audit.startedAt),
+            Number.isFinite(audit.pagesAudited) && ` · ${audit.pagesAudited} ${audit.pagesAudited === 1 ? 'page' : 'pages'}`)),
+        el('div', { class: 'row health-actions' }, compare,
+          el('a', { class: 'button', href: reportHref(audit.auditId) }, 'Open report', icon('chevron', 16)))));
       try {
         const points = await api(domainTrendPath(audit.domain, 8));
-        if (!trend.isConnected) return;
+        if (request !== generation) return;
         compare.hidden = points.length < 2;
         const eligible = latestModelHistory(points).filter(point => !historyScoreNote(point) && Number.isFinite(point.score));
         if (eligible.length > 1) trend.replaceChildren(healthChart(eligible));
@@ -272,11 +255,12 @@ export function renderHome(main) {
           ? 'This score is provisional. The trend needs two comparable scores from the same model.'
           : 'The trend appears after two comparable scores for this site using the same scoring model.'));
       } catch {
-        if (trend.isConnected) trend.replaceChildren(el('p', {}, 'Score history is unavailable.'));
+        if (request === generation) trend.replaceChildren(el('p', {}, 'Score history is unavailable.'));
       }
     } catch {
       if (request !== generation || latest) return;
       suggestions.replaceChildren();
+      board.hidden = false;
       showError(health, 'Could not open the latest report.', loadReports);
     }
   }
@@ -289,6 +273,9 @@ export function renderHome(main) {
       activityKey = key;
       const retainFocus = activity.contains(document.activeElement);
       activity.parentElement.hidden = !run?.runId;
+      const urgent = run?.status === 'running' || (run?.status === 'complete' && !run.auditId);
+      if (urgent && heading.nextSibling !== operations) heading.after(operations);
+      else if (!urgent && operations.nextSibling) main.append(operations);
       runCard(activity, run);
       if (retainFocus) {
         const updatedLink = activity.querySelector('a');

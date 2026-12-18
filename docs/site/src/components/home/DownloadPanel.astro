@@ -1,68 +1,51 @@
 ---
 import { Icon } from '@astrojs/starlight/components';
-import { pageUrl } from '../../../site.config.mjs';
-import { homeSections, releasesUrl } from '../../lib/home';
+import { pageUrl, repo } from '../../../site.config.mjs';
+import { archives, checksums, homeSections, installers, mcpb, platforms, releasesUrl, version } from '../../lib/home';
 
 const install = pageUrl('start/install').pathname;
-const platforms = [
-  { id: 'macos', name: 'macOS', packageType: 'DMG', requirements: 'Apple silicon or Intel' },
-  { id: 'windows', name: 'Windows', packageType: 'MSI', requirements: 'x64 or ARM64, unsigned' },
-  { id: 'linux', name: 'Linux', packageType: 'DEB', requirements: 'Ubuntu and Debian, x64 or ARM64' },
-];
 ---
 
 <section class="download-panel" aria-labelledby={homeSections.download.id}>
-  <div class="download-copy">
+  <div class="download-heading">
     <h2 id={homeSections.download.id}>{homeSections.download.title}</h2>
-    <p>Choose your operating system for installation instructions. Each desktop installer includes the CLI and local MCP server.</p>
-    <div class="download-actions">
-      <a class="latest-release" href={releasesUrl}>
-        Latest release on GitHub <Icon name="external" size="1.1rem" />
-      </a>
-      <a class="from-source" href={install + '#build-and-verify-the-cli'}>Build from source</a>
-    </div>
+    <a href={releasesUrl} aria-label={`Latest release on GitHub, ${version}`}>{version} <Icon name="external" size="0.95rem" /></a>
   </div>
-  <ul class="installers" aria-label="Platform installation instructions" role="list">
-    {platforms.map(({ id, name, packageType, requirements }) => (
-      <li>
-        <a
-          class="installer"
-          href={install + '#' + id}
-          data-install-platform={id}
-        >
-          <span class="package-type">{packageType}</span>
-          <span>
-            <span class="installer-title">
-              <strong>{name}</strong>
-              <span class="suggestion" hidden>Suggested OS</span>
-            </span>
-            <span class="requirements">{requirements}</span>
-          </span>
-          <Icon name="right-arrow" size="1.2rem" />
-        </a>
-      </li>
-    ))}
+  <p>Desktop installers include the CLI and local MCP server.</p>
+  <ul class="installers" role="list">
+    {platforms.map((os) => {
+      const files = installers.filter((file) => file.os === os);
+      return files.length > 0 && (
+        <li>
+          <div>
+            <strong>{os}</strong>
+            {os === 'Linux' && <small>Debian / Ubuntu</small>}
+            {os === 'Windows' && <small>Unsigned MSI</small>}
+            <a class="install-help" href={install + '#' + os.toLowerCase()} aria-label={`${os} install guide`}>Install guide</a>
+          </div>
+          <div class="installer-files">
+            {files.map(({ cpu, format, url }) => (
+              <a href={url} aria-label={`Download ${os} for ${cpu} .${format}`}>
+                <Icon name="download" size="1.05rem" />{cpu} <span>.{format}</span>
+              </a>
+            ))}
+          </div>
+        </li>
+      );
+    })}
   </ul>
+  {archives.length > 0 && (
+    <div class="portable-downloads">
+      <strong>Portable CLI</strong>
+      {archives.map(({ os, cpu, url }) => (
+        <a href={url} aria-label={`Download ${os} ${cpu} portable CLI (.tar.gz)`}>{os} {cpu}</a>
+      ))}
+    </div>
+  )}
+  <div class="download-links">
+    {mcpb && <a href={mcpb}>MCP bundle (.mcpb)</a>}
+    <a href={checksums}>SHA256SUMS</a>
+    <a href={install + '#build-and-verify-the-cli'}>Build from source</a>
+    <a href={repo + '/releases'}>All releases</a>
+  </div>
 </section>
-
-<script>
-  const { userAgentData, userAgent, platform, maxTouchPoints } = navigator as Navigator & {
-    userAgentData?: { mobile: boolean; platform: string };
-  };
-  const reportedOS = userAgentData?.platform || platform;
-  const isMobileOrChromebook = userAgentData?.mobile
-    || /Android|iPhone|iPad|iPod|CrOS/i.test(userAgent)
-    || (platform === 'MacIntel' && maxTouchPoints > 1);
-  if (!isMobileOrChromebook) {
-    const desktopOS = [
-      { pattern: /^Mac/i, id: 'macos' },
-      { pattern: /^Win/i, id: 'windows' },
-      { pattern: /^Linux/i, id: 'linux' },
-    ].find(({ pattern }) => pattern.test(reportedOS));
-    if (desktopOS) {
-      const installer = document.querySelector(`[data-install-platform="${desktopOS.id}"]`);
-      const suggestion = installer?.querySelector<HTMLElement>('.suggestion');
-      if (suggestion) suggestion.hidden = false;
-    }
-  }
-</script>

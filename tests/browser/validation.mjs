@@ -26,7 +26,7 @@ try {
   page.on('pageerror', (error) => errors.push(error.message));
   const main = page.locator('main');
   await page.goto(base);
-  await main.getByRole('heading', { name: 'Overview', exact: true }).waitFor();
+  await main.getByRole('heading', { name: 'Audit overview', exact: true }).waitFor();
 
   async function json(path) {
     const response = await page.request.get(base + path);

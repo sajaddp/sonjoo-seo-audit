@@ -230,6 +230,7 @@ impl serde::Serialize for Covered {
 
 /// Audit metadata and per-category results kept in private temporary files.
 pub struct SpooledAudit {
+    pub(crate) search_console: Option<Box<crate::explorer::evidence::search_console::Snapshot>>,
     pub(crate) captures: Option<Arc<crate::captures::Capture>>,
     pub(super) checkpoint: Option<Mutex<Option<crate::crawl_store::CrawlJournal>>>,
     pub(crate) lists: Box<super::sections::Lists>,
@@ -731,6 +732,7 @@ impl DiskRows {
         let mut metadata = crate::resource::OwnedDocument::new(self.budget.clone());
         serde_json::to_writer(&mut metadata, &(&header, &report_summary))?;
         Ok(SpooledAudit {
+            search_console: None,
             captures: None,
             checkpoint: None,
             _metadata: Box::new(metadata),

@@ -3,6 +3,9 @@ name: Publish documentation to GitHub Pages
 on:
   push:
     branches: [main]
+  workflow_run:
+    workflows: [Sonjoo release packages]
+    types: [completed]
   workflow_dispatch:
 
 permissions: {}
@@ -15,7 +18,10 @@ concurrency:
 jobs:
   changes:
     name: Select site changes
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'workflow_run' ||
+        (github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -56,6 +62,13 @@ jobs:
           cache: npm
           cache-dependency-path: docs/site/package-lock.json
       - run: npm ci --prefix docs/site
+      - name: Read published installers from the latest stable release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/sajaddp/sonjoo-seo-audit/releases/latest \
+            --jq '{tag: .tag_name, assets: [.assets[] | select(.state == "uploaded") | .name]}' \
+            > docs/site/src/lib/release.json
       - run: npm run build --prefix docs/site
       - name: Check the static site
         run: node --test docs/site/tests/site.test.mjs

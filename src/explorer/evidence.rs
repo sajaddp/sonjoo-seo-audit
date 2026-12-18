@@ -1,4 +1,6 @@
 //! Supplemental data belongs to one saved inventory, outside its immutable audit report.
+pub(crate) mod search_console;
+
 use super::{Source, input_url, safe_cell, text, url_rows};
 use crate::{
     storage::Store,
@@ -12,7 +14,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Import {
+    #[serde(default)]
     source: String,
+    #[serde(default)]
     date: String,
     format: Format,
     input: String,
@@ -23,12 +27,22 @@ pub(crate) struct Import {
 enum Format {
     Csv,
     List,
+    #[serde(rename = "search-console")]
+    SearchConsole,
+}
+
+enum Scope<'a> {
+    Local,
+    PagesCsv,
+    Property(&'a str),
 }
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Batch {
     fields: Vec<String>,
     rows: Vec<Observation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -42,6 +56,7 @@ struct Observation {
 #[derive(Serialize, Deserialize)]
 enum Outcome {
     Matched(Page),
+    Missing(Page),
     Invalid,
     Ambiguous,
     Unmatched,
@@ -53,6 +68,16 @@ struct Page {
     url: String,
     status: Option<u16>,
     indexability: String,
+}
+
+impl Page {
+    fn from_record(record: &serde_json::Value) -> Self {
+        Self {
+            url: text(record, "url").into(),
+            status: super::recorded_status(&record["status"]),
+            indexability: text(record, "indexability").into(),
+        }
+    }
 }
 
 impl Import {
@@ -67,7 +92,18 @@ impl Import {
     }
 
     pub(crate) fn parse(&self) -> Result<Batch> {
+        ensure!(
+            self.input.len() <= 1024 * 1024 && !self.input.contains('\0'),
+            "Use at most 1 MiB of text without NUL characters."
+        );
+        if matches!(self.format, Format::SearchConsole) {
+            return search_console::pages_csv(&self.input);
+        }
         let source = self.source.trim();
+        ensure!(
+            !source.starts_with("Search Console · ") && !source.starts_with("URL Inspection · "),
+            "Choose a different source name. This name is reserved for Google data."
+        );
         ensure!(
             !source.is_empty() && source.len() <= 120 && !source.contains(char::is_control),
             "Enter a source of up to 120 bytes."
@@ -75,10 +111,6 @@ impl Import {
         ensure!(
             self.date.len() == 10 && self.date.parse::<jiff::civil::Date>().is_ok(),
             "Use a valid observation date (YYYY-MM-DD)."
-        );
-        ensure!(
-            self.input.len() <= 1024 * 1024 && !self.input.contains('\0'),
-            "Use at most 1 MiB of text without NUL characters."
         );
         let csv = matches!(self.format, Format::Csv);
         let entries = url_rows(&self.input, csv)?;
@@ -136,27 +168,57 @@ impl Import {
                 }
             })
             .collect();
-        Ok(Batch { fields, rows })
+        Ok(Batch {
+            fields,
+            rows,
+            note: None,
+        })
     }
 
-    pub(crate) fn save(&self, store: &Store, id: &str, mut batch: Batch) -> Result<Option<i64>> {
+    pub(crate) fn save(&self, store: &Store, id: &str, batch: Batch) -> Result<Option<i64>> {
+        if matches!(self.format, Format::SearchConsole) {
+            return batch.save(
+                store,
+                id,
+                search_console::CSV_SOURCE,
+                &crate::engine::now()[..10],
+                Scope::PagesCsv,
+            );
+        }
+        batch.save(store, id, self.source.trim(), &self.date, Scope::Local)
+    }
+}
+
+impl Batch {
+    fn save(
+        mut self,
+        store: &Store,
+        id: &str,
+        source: &str,
+        date: &str,
+        scope: Scope<'_>,
+    ) -> Result<Option<i64>> {
         let Some(inventory) = store.inventory_source(id, false)? else {
             return Ok(None);
         };
-        batch.join(&inventory)?;
+        self.join(&inventory, scope)?;
         drop(inventory);
-        let db = store.connection()?;
+        self.insert(&store.connection()?, id, source, date)
+            .map(Some)
+    }
+
+    fn insert(&self, db: &rusqlite::Connection, id: &str, source: &str, date: &str) -> Result<i64> {
         db.execute(
             "INSERT INTO url_evidence_imports(audit_id,source,observed,imported,data) VALUES(?,?,?,?,?)",
             params![
                 id,
-                self.source.trim(),
-                self.date,
+                source,
+                date,
                 crate::engine::now(),
-                serde_json::to_string(&batch)?
+                serde_json::to_string(self)?
             ],
         )?;
-        Ok(Some(db.last_insert_rowid()))
+        Ok(db.last_insert_rowid())
     }
 }
 
@@ -187,7 +249,7 @@ impl Batch {
         Ok(())
     }
 
-    fn join(&mut self, inventory: &Source<'_>) -> Result<()> {
+    fn join(&mut self, inventory: &Source<'_>, scope: Scope<'_>) -> Result<()> {
         let filters: Option<UrlFilterOptions> =
             serde_json::from_value(inventory.run["crawlFilters"].clone())?;
         let normalized = |url: &str| {
@@ -214,21 +276,31 @@ impl Batch {
             exact.entry(url.clone()).or_default();
             valid.push((row, url));
         }
-        if valid.is_empty() {
+        if valid.is_empty() && matches!(scope, Scope::Local) {
             return Ok(());
         }
+        let mut eligible = 0;
+        let mut sample = Vec::new();
         inventory.visit("rows", |record| {
             let raw = text(record, "url");
             let Ok(url) = input_url(raw) else {
                 return Ok(());
             };
+            if !matches!(scope, Scope::Local) {
+                if let Scope::Property(property) = scope
+                    && !search_console::contains(property, &url)
+                {
+                    return Ok(());
+                }
+                eligible += 1;
+                // At most one inventory page can match each returned observation.
+                if sample.len() < valid.len() + search_console::LIMIT {
+                    sample.push(Page::from_record(record));
+                }
+            }
             let add = |slot: &mut Candidate| {
                 *slot = match slot {
-                    Candidate::Missing => Candidate::Unique(Page {
-                        url: raw.into(),
-                        status: super::recorded_status(&record["status"]),
-                        indexability: text(record, "indexability").into(),
-                    }),
+                    Candidate::Missing => Candidate::Unique(Page::from_record(record)),
                     _ => Candidate::Ambiguous,
                 };
             };
@@ -260,6 +332,50 @@ impl Batch {
                 Candidate::Missing => Outcome::Duplicate,
             };
         }
+        if !matches!(scope, Scope::Local) {
+            ensure!(
+                eligible > 0 || matches!(scope, Scope::PagesCsv),
+                "The selected property covers no URLs in this audit."
+            );
+            let matched: HashSet<_> = self
+                .rows
+                .iter()
+                .filter_map(|r| match &r.outcome {
+                    Outcome::Matched(page) => Some(page.url.as_str()),
+                    _ => None,
+                })
+                .collect();
+            let missing = eligible - matched.len();
+            sample.retain(|p| !matched.contains(p.url.as_str()));
+            sample.truncate(search_console::LIMIT);
+            let mut note = String::from(if matches!(scope, Scope::PagesCsv) {
+                "Pages.csv does not include the reporting period or property."
+            } else {
+                "Coverage may be incomplete. Google returns up to 1,000 top pages."
+            });
+            if missing > 0 {
+                note.push_str(&format!(
+                    " Missing pages: {missing} ({} shown). A missing page has no confirmed match, so its metrics are unknown.",
+                    sample.len()
+                ));
+            }
+            if self
+                .rows
+                .iter()
+                .any(|row| matches!(row.outcome, Outcome::Unmatched))
+            {
+                note.push_str(
+                    " Unmatched Google URLs are outside this audit and excluded from totals.",
+                );
+            }
+            self.note = Some(note);
+            self.rows.extend(sample.into_iter().map(|page| Observation {
+                row: 0,
+                input: String::new(),
+                values: Vec::new(),
+                outcome: Outcome::Missing(page),
+            }));
+        }
         Ok(())
     }
 }
@@ -277,6 +393,8 @@ pub(crate) struct View {
     imports: Vec<Provenance>,
     batch: Option<i64>,
     against: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
     columns: Vec<String>,
     counts: BTreeMap<&'static str, usize>,
     rows: Vec<Vec<String>>,
@@ -338,8 +456,9 @@ impl View {
             )?;
             Ok(serde_json::from_str(&raw)?)
         };
-        let current = load(id)?;
+        let mut current = load(id)?;
         let previous = against.map(load).transpose()?;
+        view.note = current.note.take();
         view.compare(&current, previous.as_ref(), outcome, search);
         Ok(Some(view))
     }
@@ -407,6 +526,12 @@ impl View {
                     "matched",
                     Some(page),
                     Some(row),
+                    remaining.remove(&page.url).map(|(_, r)| r),
+                ),
+                Outcome::Missing(page) => push(
+                    "missing",
+                    Some(page),
+                    None,
                     remaining.remove(&page.url).map(|(_, r)| r),
                 ),
                 Outcome::Duplicate => push("duplicate", None, Some(row), None),

@@ -439,6 +439,9 @@ pub(crate) fn read_priorities(reader: &mut dyn Read) -> Result<Value> {
             json!({
                 "ruleId": fix["ruleId"], "ruleName": fix["ruleName"], "status": fix["status"],
                 "relationship": fix["sharedCause"]["kind"],
+                "sharedCause": fix["sharedCause"], "affectedUrls": fix["affectedUrls"],
+                "affectedUrlExamples": fix["affectedUrlExamples"],
+                "recommendation": fix["recommendation"],
             })
         })
         .collect())

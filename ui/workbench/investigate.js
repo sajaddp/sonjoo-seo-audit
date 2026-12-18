@@ -186,7 +186,8 @@ function inventoryUrl(url) {
     dataset: { crawlUrl: url } }, url);
 }
 
-function localEvidence(endpoint) {
+function localEvidence(base) {
+  const endpoint = base + '/evidence';
   const source = el('input', { id: 'evidence-source', required: true, maxlength: 120, placeholder: 'e.g. Sales export' });
   const date = el('input', { id: 'evidence-date', type: 'date', required: true });
   const format = el('select', { id: 'evidence-format' }, options([['csv', 'CSV with URL column'], ['list', 'One URL per line']]));
@@ -208,42 +209,61 @@ function localEvidence(endpoint) {
   const filters = el('form', { class: 'investigation-stack', hidden: true },
     controls(field('Current import', batch), field('Compare with', against), field('Result', outcome), field('Search evidence', search)),
     controls(button('Apply selection', null, { type: 'submit' }), download));
-  const root = el('div', { class: 'investigation-filter-form' }, upload, filters, message, results);
+  const snapshot = el('small', { class: 'muted' });
+  const other = el('details', { class: 'other-evidence' }, el('summary', {}, 'Import a CSV or URL list'), upload);
+  const root = el('div', { class: 'investigation-filter-form' }, other, filters, message, snapshot, results);
+
+  async function readFile(selected) {
+    if (selected.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
+    } catch { throw new Error('Choose a UTF-8 text file. Unzip the download first.'); }
+  }
 
   file.onchange = async () => {
     const selected = file.files[0];
     if (!selected) return;
     input.value = '';
     try {
-      if (selected.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
-      input.value = new TextDecoder('utf-8', { fatal: true }).decode(await selected.arrayBuffer());
+      input.value = await readFile(selected);
       format.value = /\.csv$/i.test(selected.name) ? 'csv' : 'list';
       message.textContent = 'Review the data before importing.';
     } catch (error) { message.textContent = error.message; }
   };
   function render(data, start = 0) {
     const end = Math.min(start + pageSize, data.rows.length);
+    // Lead with the address and measurements, even when the page wasn't crawled.
+    const columns = [...data.columns];
+    columns[1] = 'Page URL';
+    const order = ([result, url, http, indexability, row, inputUrl, ...metrics]) =>
+      [result, url, ...metrics, http, indexability, row, inputUrl];
     const rows = data.rows.slice(start, end).map(([label, url, ...values]) =>
-      [label, url ? inventoryUrl(url) : null, ...values.map(display)]);
-    results.replaceChildren(rows.length ? table(data.columns, rows, { label: 'Local URL observations' }) :
-      el('p', {}, 'No matching evidence.'));
+      order([label, url ? inventoryUrl(url) : display(values[3]), ...values.map(display)]));
+    const grid = table(order(columns), rows, { label: 'Local URL observations' });
+    results.replaceChildren(rows.length ? grid : el('p', {}, 'No matching evidence.'));
+    if (grid.scrollWidth > grid.clientWidth) {
+      results.prepend(el('small', { class: 'muted' }, 'Scroll sideways to see all columns.'));
+    }
     if (data.rows.length > pageSize) results.append(controls(
       button('Previous rows', () => render(data, start - pageSize), { disabled: !start }),
       el('span', {}, [start + 1, end].join('–') + ' of ' + data.rows.length),
       button('Next rows', () => render(data, end), { disabled: end === data.rows.length })));
   }
 
-  async function load(importing = false) {
-    root.inert = true;
-    message.textContent = importing ? 'Matching URLs…' : 'Loading evidence…';
+  async function save(payload) {
+    const saved = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload) });
+    return saved.batch;
+  }
+
+  async function load(savedBatch) {
+    filters.inert = true;
+    message.textContent = 'Loading evidence…';
     try {
       const params = new URLSearchParams();
-      if (importing) {
-        const saved = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source: source.value, date: date.value, format: format.value, input: input.value }) });
-        upload.reset();
+      if (savedBatch) {
         filters.reset();
-        params.set('batch', saved.batch);
+        params.set('batch', savedBatch);
       } else {
         for (const [key, control] of Object.entries({ batch, against, outcome, q: search })) {
           if (control.value) params.set(key, control.value);
@@ -252,7 +272,7 @@ function localEvidence(endpoint) {
       const data = await api(endpoint + '?' + params);
       filters.hidden = !data.batch;
       if (!data.batch) { message.textContent = 'No evidence imported yet.'; return; }
-      const choices = data.imports.map((item) => [item.id, item.source + ' · ' + item.date + ' (#' + item.id + ')']);
+      const choices = data.imports.map((item) => [item.id, '#' + item.id + ' · ' + item.date + ' · ' + item.source]);
       batch.replaceChildren(...options(choices));
       batch.value = data.batch;
       against.replaceChildren(...options([['', 'No comparison'], ...choices]));
@@ -261,24 +281,50 @@ function localEvidence(endpoint) {
       const counts = Object.entries(data.counts).map(([label, n]) => [label, label + ' (' + n + ')']);
       outcome.replaceChildren(...options([['', 'All results'], ...counts]));
       outcome.value = params.get('outcome') ?? '';
-      message.textContent = counts.map(([, text]) => text).join(' · ');
+      const current = data.imports.find(item => item.id === data.batch);
+      message.replaceChildren(el('span', {}, counts.map(([, text]) => text).join(' · ')));
+      snapshot.textContent = ['Saved ' + formatDate(current.imported), data.note].filter(Boolean).join(' · ');
       params.set('batch', data.batch);
       params.set('export', 'csv');
       download.href = endpoint + '?' + params;
       download.hidden = false;
       render(data);
+      if (savedBatch) message.prepend(el('strong', {}, 'Import #' + savedBatch + ' saved. '));
     } catch (error) {
-      message.textContent = error.message;
-    } finally { root.inert = false; }
+      message.textContent = savedBatch ? 'Import #' + savedBatch + ' was saved, but the results could not be loaded. ' : error.message;
+      if (savedBatch) {
+        filters.hidden = true;
+        results.replaceChildren();
+        snapshot.textContent = '';
+        message.append(button('Reload results', () => load(savedBatch)));
+      }
+    } finally {
+      filters.inert = false;
+      if (savedBatch) {
+        message.tabIndex = -1;
+        message.focus({ preventScroll: true });
+        message.scrollIntoView({ block: 'center' });
+      }
+    }
   }
-  filters.oninput = () => { results.replaceChildren(); download.hidden = true; message.textContent = 'Apply selection to update the results.'; };
+  filters.oninput = () => { results.replaceChildren(); snapshot.textContent = ''; download.hidden = true; message.textContent = 'Apply selection to update the results.'; };
   batch.onchange = () => {
     if (against.value === batch.value) against.value = '';
     for (const option of against.options) option.disabled = option.value === batch.value;
     outcome.value = '';
   };
   against.onchange = () => { outcome.value = ''; };
-  upload.onsubmit = (event) => { event.preventDefault(); load(true); };
+  upload.onsubmit = async (event) => {
+    event.preventDefault();
+    upload.inert = true;
+    message.textContent = 'Matching URLs…';
+    try {
+      const saved = await save({ source: source.value, date: date.value, format: format.value, input: input.value });
+      upload.reset();
+      await load(saved);
+    } catch (error) { message.textContent = error.message; }
+    finally { upload.inert = false; }
+  };
   filters.onsubmit = (event) => { event.preventDefault(); load(); };
   load();
   return root;
@@ -498,18 +544,14 @@ export function renderInventory(host, context) {
     icon('chevron', 16), el('span', {}, 'Back to URL list'));
   const evidence = el('div', { class: 'panel investigation-inspector-content' });
   const inspector = el('div', { id: 'crawl-url-view', class: 'investigation-inspector', hidden: true }, back, evidence);
-  const comparison = !context.retained && createComparison(context, true, () => applied);
+
   const insights = selectionEvidence(endpoint, () => applied);
   const crawlHeading = heading('Crawl Explorer');
+  if (!context.retained) crawlHeading.append(el('a', { class: 'button', href: '#crawl-comparison' }, 'Compare crawl URLs'));
   if (context.architectureAvailable) crawlHeading.append(el('a', { class: 'button', href: siteArchitectureHref() }, 'Open Site Architecture'));
   roster.append(crawlHeading, tablePanel, insights.root, dimensions, discoveryCoverage);
-  if (!context.retained) roster.append(disclosure('Local URL evidence', () => localEvidence(context.base + '/evidence'), { id: 'crawl-evidence' }));
-  if (comparison) {
-    comparison.root.addEventListener('toggle', () => {
-      if (comparison.root.open) comparison.start();
-    });
-    roster.append(comparison.root);
-  }
+  if (!context.retained) roster.append(disclosure('URL evidence · Local files',
+    () => localEvidence(context.base), { id: 'crawl-evidence' }));
   roster.append(invalid);
   section.append(roster, inspector);
   host.replaceChildren(section);
@@ -771,7 +813,8 @@ export function renderInventory(host, context) {
       renderRoster(data);
       if (changed) {
         insights.refresh();
-        if (comparison) comparison.refresh();
+        context.crawlSelection = applied;
+        context.refreshComparison?.();
       }
       const resultsTitle = byIdIn(host, 'crawl-results-title');
       if ([previous, next].includes(previouslyFocused)) {
@@ -795,6 +838,19 @@ export function renderInventory(host, context) {
     } finally {
       if (listController === controller) rowsArea.removeAttribute('aria-busy');
     }
+  }
+
+  function focusDetail() {
+    if (detailOrigin === 'search-console') {
+      const issues = byIdIn(evidence, 'crawl-url-findings-title');
+      if (issues) {
+        issues.tabIndex = -1;
+        issues.focus({ preventScroll: true });
+        issues.scrollIntoView({ block: 'center' });
+        return;
+      }
+    }
+    focusItem(renderedTitle ?? byIdIn(evidence, 'crawl-url-title'));
   }
 
   async function inspect(url, focus) {
@@ -826,7 +882,7 @@ export function renderInventory(host, context) {
         ruleHref: context.ruleHref, urlHref: (next) => urlDetailHref(next, detailOrigin),
         loadSection: (section, offset, limit) => getDetail({ section, offset, limit }),
       });
-      if (shouldFocus) focusItem(renderedTitle);
+      if (shouldFocus) focusDetail();
     } catch (error) {
       if (evidenceController !== controller || controller.signal.aborted) return;
       pending.textContent = 'URL evidence unavailable';
@@ -848,11 +904,12 @@ export function renderInventory(host, context) {
         }
       }
       back.href = from ? '#' + from : '#crawl-explorer';
-      back.querySelector('span').textContent = from?.startsWith('fix-') ? 'Back to Fix queue'
+      back.querySelector('span').textContent = from === 'search-console' ? 'Back to Search Console'
+        : from?.startsWith('fix-') ? 'Back to prioritized fixes'
         : (from === 'site-architecture' || from?.startsWith('site-architecture?'))
-          ? 'Back to Site Architecture' : from ? 'Back to findings' : 'Back to URL list';
+          ? 'Back to Site Architecture' : from ? 'Back to all checks' : 'Back to URL list';
       if (url === selectedUrl && (renderedTitle || evidence.hasAttribute('aria-busy'))) {
-        if (focus) focusItem(renderedTitle ?? byIdIn(evidence, 'crawl-url-title'));
+        if (focus) focusDetail();
       } else {
         inspect(url, focus);
       }
@@ -871,7 +928,7 @@ export function renderInventory(host, context) {
       rosterStarted = true;
       loadList();
     }
-    if (returning && hash !== 'crawl-comparison') {
+    if (returning) {
       if (focus) focusItem(opener?.isConnected ? opener : byIdIn(host, 'crawl-results-title'));
       return true;
     }
@@ -1122,9 +1179,7 @@ function createComparison(context, crawl, selection = () => []) {
   const content = el('div', { class: 'investigation-stack' },
     el('div', { class: 'investigation-baseline-controls' }, el('div', { class: 'investigation-picker' }, selectField, more),
       listStatus, defaultFeedback), mapPanel, comparisonStatus, output);
-  const root = crawl
-    ? disclosure('Compare crawls', content, { id: 'crawl-comparison' })
-    : el('div', { class: 'investigation-audit-comparison' }, content);
+  const root = el('div', { class: 'investigation-audit-comparison' }, content);
   const added = new Set();
   let archiveOffset = 0;
   let loading = false;
@@ -1256,8 +1311,11 @@ function createComparison(context, crawl, selection = () => []) {
   return { root, start, refresh() { if (select.value) loadSelected(); } };
 }
 
-export async function renderComparison(host, context) {
-  const compare = createComparison(context, false);
-  host.replaceChildren(heading('Compare audits', 'Compare scores and see which rules changed.'), compare.root);
+export async function renderComparison(host, context, crawl) {
+  const compare = createComparison(context, crawl, () => crawl ? context.crawlSelection : undefined);
+  if (crawl) context.refreshComparison = compare.refresh;
+  const title = crawl ? heading('Compare crawl URLs', 'Uses the current Pages filters. Review unmatched URLs and coverage before drawing conclusions.')
+    : heading('Compare audits', 'Compare scores and see which rules changed.');
+  host.replaceChildren(title, compare.root);
   await compare.start();
 }

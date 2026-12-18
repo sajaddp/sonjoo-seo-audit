@@ -219,6 +219,10 @@ test('homepage installation actions and API use descriptions fit even at 320 CSS
     assert.ok(callToAction.height >= 44);
     await download.click();
     await page.waitForURL((url) => url.hash === '#download-sonjoo');
+    for (const installer of await page.locator('.installer-files a').all()) {
+      const box = await installer.boundingBox();
+      assert.ok(box && box.y >= 0 && box.y + box.height <= 700 && box.height >= 44);
+    }
     assert.equal(await page.getByRole('navigation', { name: 'On this page' }).count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth));
     await intro.getByRole('link', { name: /^run your first audit$/i }).click();
@@ -355,11 +359,14 @@ test('the homepage keeps audit evidence and all manual installation paths availa
     assert.match(await report.locator('details[data-finding][open]').innerText(), /core-description-present.*http:\/\/127\.0\.0\.1:18765\/broken/s);
     const download = page.getByRole('region', { name: 'Download Sonjoo', exact: true });
     for (const [label, slug] of [['macOS', 'macos'], ['Windows', 'windows'], ['Linux', 'linux']]) {
-      const link = download.getByRole('link', { name: new RegExp(label) });
+      const file = download.getByRole('link', { name: new RegExp('^Download ' + label + ' for ') }).first();
+      assert.ok(await file.isVisible(), label);
+      assert.match(await file.getAttribute('href'), /\/releases\/download\/v.+\.(dmg|msi|deb)$/);
+      const link = download.getByRole('link', { name: label + ' install guide', exact: true });
       assert.ok(await link.isVisible(), label);
       assert.equal(await link.getAttribute('href'), base + '/start/install/#' + slug);
     }
-    await download.getByRole('link', { name: /Windows/ }).click();
+    await download.getByRole('link', { name: 'Windows install guide', exact: true }).click();
     await page.waitForURL(docs('start/install/#windows'));
     assert.ok(await page.locator('#windows').count());
   } finally {

@@ -8,8 +8,8 @@ Start with one URL you want to inspect. Sonjoo checks the fetched page and repor
 ## Audit a page in the dashboard
 
 1. Start `sonjoo serve --no-open` and open `http://127.0.0.1:7360/`.
-2. Select **New audit**. Choose **Single page** and enter the target URL. To audit a fixed set of pages, select **URL list** and paste URLs or import a CSV.
-3. Select **Run audit**. Follow the run in **Activity**. Its report opens when the audit finishes. Open **Fix queue** to see what to address first and **Rule coverage** to see what Sonjoo measured.
+2. Use the form on **Home** or select **New audit**. Choose **Single page** and enter the target URL. To audit a fixed set of pages, select **URL list** and paste URLs or import a CSV.
+3. Leave **Without Search Console** selected for a standalone audit. Review **Run plan** and select **Run audit**. Follow the run in **Activity**. Its report opens when the audit finishes. Open **Issues → Prioritized fixes** to see what to address first and **Rule coverage** to see what Sonjoo measured.
 
 ## Audit a page from the terminal
 

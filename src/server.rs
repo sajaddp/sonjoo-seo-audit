@@ -3,6 +3,7 @@ use crate::{
     desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
     engine::{self, AuditOptions},
     explorer::architecture::{Architecture, Query as ArchitectureQuery},
+    explorer::evidence::search_console,
     profiles, reports, schedule,
     storage::{self, Store},
     validation::{PrepareError, Prepared, Target},
@@ -137,6 +138,7 @@ struct App {
     pdf_slot: Arc<Semaphore>,
     extraction_preview_slots: Arc<Semaphore>,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
+    search_console: Arc<tokio::sync::Mutex<search_console::Session>>,
     stream_shutdown: watch::Sender<bool>,
     verbose: bool,
     desktop: bool,
@@ -467,6 +469,10 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/captures","purpose":"Inspect or export private crawl captures"},
      {"method":"DELETE","path":"/api/audits/:id/captures","purpose":"Delete private captures for this audit"},
      {"method":"GET","path":"/api/audits/:id/evidence","purpose":"Filter, compare or export local URL evidence for a saved crawl"},
+     {"method":"POST","path":"/api/search-console","purpose":"Manage the read-only Search Console connection"},
+     {"method":"GET","path":"/api/runs/:runId/search-console","purpose":"Read Search Console results for the retained run"},
+     {"method":"GET","path":"/api/audits/:id/search-console","purpose":"Read Search Console results for the saved audit"},
+     {"method":"POST","path":"/api/audits/:id/search-console","purpose":"Connect read-only Google Search Console and save optional URL evidence"},
      {"method":"POST","path":"/api/audits/:id/evidence","purpose":"Join local CSV or URL list evidence to a saved crawl"},
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
@@ -574,7 +580,29 @@ fn constant_token(a: &str, b: &str) -> bool {
         .fold(0u8, |acc, (a, b)| acc | (a ^ b))
         == 0
 }
-fn guard(app: &App, h: &HeaderMap) -> Result<(), Box<Response>> {
+fn workbench_title(path: &str) -> Option<&'static str> {
+    match path {
+        "/" => Some("Home"),
+        "/run" => Some("New audit"),
+        "/sites" => Some("Sites"),
+        "/history" => Some("Reports"),
+        "/schedules" => Some("Schedules"),
+        "/activity" => Some("Activity"),
+        "/logs" => Some("Log analysis"),
+        "/settings" => Some("Settings"),
+        "/donate" => Some("Support Sonjoo"),
+        _ => {
+            let mut segments = path.trim_start_matches('/').split('/');
+            match (segments.next(), segments.next(), segments.next()) {
+                (Some("audits" | "runs"), Some(id), None) if valid_id(id) => Some("Audit report"),
+                _ => None,
+            }
+        }
+    }
+}
+
+fn guard(app: &App, req: &Request) -> Result<(), Box<Response>> {
+    let h = req.headers();
     let hosts = ["127.0.0.1", "localhost", "[::1]", "::1"];
     let host = h.get("host").and_then(|v| v.to_str().ok()).unwrap_or("");
     let suffix = regex::Regex::new(r":\d+$").unwrap();
@@ -598,10 +626,16 @@ fn guard(app: &App, h: &HeaderMap) -> Result<(), Box<Response>> {
         None
     };
     let details = details.or_else(|| {
-        h.get("sec-fetch-site")
-            .and_then(|v| v.to_str().ok())
-            .filter(|v| *v != "same-origin" && *v != "none")
-            .map(|v| json!({"rejectedSecFetchSite":v}))
+        let site = h.get("sec-fetch-site")?.to_str().ok()?;
+        // External links can open the dashboard shell in a top-level tab.
+        // API calls, assets and embedded documents still require local requests.
+        let navigation = matches!(site, "cross-site" | "same-site")
+            && req.method() == "GET"
+            && h.get("sec-fetch-mode").is_some_and(|v| v == "navigate")
+            && h.get("sec-fetch-dest").is_some_and(|v| v == "document")
+            && workbench_title(req.uri().path()).is_some();
+        (!matches!(site, "same-origin" | "none") && !navigation)
+            .then(|| json!({"rejectedSecFetchSite":site}))
     });
     if let Some(details) = details {
         return Err(Box::new(api_error(
@@ -922,6 +956,7 @@ fn parse_run_args(body: &Value) -> Result<AuditOptions, Box<Response>> {
 }
 
 struct DashboardRun {
+    search_console: Option<search_console::Snapshot>,
     options: AuditOptions,
     config: Value,
     site_profile: Option<Value>,
@@ -935,6 +970,7 @@ impl DashboardRun {
         Self {
             options,
             config,
+            search_console: None,
             site_profile: None,
             replayed_from: None,
             scheduled: None,
@@ -1981,7 +2017,13 @@ async fn evidence_request(
         let outcome = field(&query, "outcome").unwrap_or_default();
         if !matches!(
             outcome,
-            "" | "matched" | "unmatched" | "duplicate" | "ambiguous" | "invalid" | "previous-only"
+            "" | "matched"
+                | "missing"
+                | "unmatched"
+                | "duplicate"
+                | "ambiguous"
+                | "invalid"
+                | "previous-only"
         ) || against.is_some() && (batch.is_none() || batch == against)
         {
             return Ok(option_error("Choose a valid outcome and distinct imports."));
@@ -2896,6 +2938,7 @@ fn launch_run(
     lock: std::fs::File,
 ) -> Value {
     let DashboardRun {
+        search_console,
         options: opts,
         config,
         site_profile,
@@ -2986,6 +3029,9 @@ fn launch_run(
                 .filter(|_| !cancel.load(Ordering::Relaxed))
             {
                 prepared.finish(&mut report)?;
+            }
+            if let Some(snapshot) = search_console.filter(|_| !cancel.load(Ordering::Relaxed)) {
+                snapshot.attach(&mut report);
             }
             Ok(report)
         });
@@ -3085,7 +3131,7 @@ fn launch_run(
 async fn dispatch(State(app): State<App>, req: Request) -> Response {
     let verbose = app.verbose;
     let method = req.method().to_string();
-    let path = req.uri().to_string();
+    let path = req.uri().path().to_string();
     let started = Instant::now();
     let response = dispatch_inner(app, req).await;
     if verbose {
@@ -3139,6 +3185,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
             (include_bytes!("../ui/workbench/extraction-profile.js"), JS)
         }
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
+        "/workbench/search-console.js" => (include_bytes!("../ui/workbench/search-console.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/architecture.js" => (include_bytes!("../ui/workbench/architecture.js"), JS),
         "/workbench/architecture-graph.js" => {
@@ -3152,10 +3199,6 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/validation.js" => (include_bytes!("../ui/workbench/validation.js"), JS),
         "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
         "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
-        "/bricolage-grotesque.woff2" => (
-            include_bytes!("../ui/fonts/bricolage-grotesque.woff2"),
-            "font/woff2",
-        ),
         "/workbench/sonjoo-whiteboard.png" => (
             include_bytes!("../ui/workbench/sonjoo-whiteboard.png"),
             "image/png",
@@ -3165,8 +3208,56 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
     })
 }
 
+async fn search_console_request<T: Send + 'static>(
+    app: &App,
+    request: impl FnOnce(&mut search_console::Session) -> Result<T> + Send + 'static,
+) -> Result<T, Response> {
+    let Ok(mut session) = app.search_console.clone().try_lock_owned() else {
+        return Err(fail(
+            StatusCode::CONFLICT,
+            "busy",
+            "A Search Console request is in progress.",
+        ));
+    };
+    match tokio::task::spawn_blocking(move || request(&mut session)).await {
+        Ok(Ok(result)) => Ok(result),
+        Ok(Err(error)) => {
+            let status = error
+                .downcast_ref::<StatusCode>()
+                .copied()
+                .unwrap_or(StatusCode::BAD_REQUEST);
+            Err(fail(status, "search-console", error.to_string()))
+        }
+        Err(_) => Err(fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "internal",
+            "Search Console request interrupted.",
+        )),
+    }
+}
+
 async fn dispatch_inner(app: App, req: Request) -> Response {
-    if let Err(r) = guard(&app, req.headers()) {
+    // Google returns by cross-site navigation. Only this one-use, state-bound
+    // loopback callback may run without the dashboard cookie and origin guard.
+    if req.method() == "GET"
+        && req.uri().path() == search_console::CALLBACK
+        && req
+            .headers()
+            .get(header::HOST)
+            .is_some_and(|h| *h == format!("127.0.0.1:{}", app.port))
+    {
+        let Ok(mut session) = app.search_console.try_lock_owned() else {
+            return StatusCode::CONFLICT.into_response();
+        };
+        let query = req.uri().query().unwrap_or_default().to_owned();
+        return match tokio::task::spawn_blocking(move || session.callback(&query, app.port)).await {
+            Ok(Ok(())) => "Connected. Close this tab and return to Sonjoo to select a property."
+                .into_response(),
+            Ok(Err(error)) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        };
+    }
+    if let Err(r) = guard(&app, &req) {
         return *r;
     }
     let path = req.uri().path().to_string();
@@ -3225,6 +3316,39 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 HeaderValue::from_str(&allowed.join(", ")).expect("static HTTP methods"),
             );
             return r;
+        }
+        if method == "POST"
+            && matches!(
+                seg.as_slice(),
+                ["api", "search-console"] | ["api", "audits", _, "search-console"]
+            )
+        {
+            let Ok(Json(action)) = Json::<search_console::Action>::from_request(req, &()).await
+            else {
+                return option_error("Invalid Search Console action or Desktop app credentials.");
+            };
+            let audit = seg.get(2).copied();
+            if audit.is_some_and(|id| !valid_id(id)) {
+                return fail(StatusCode::BAD_REQUEST, "invalid-id", "Invalid audit ID.");
+            }
+            if audit.is_none()
+                && matches!(
+                    action,
+                    search_console::Action::Analytics { .. }
+                        | search_console::Action::Inspect { .. }
+                )
+            {
+                return option_error("Select a saved audit for this action.");
+            }
+            let audit = audit.unwrap_or_default().to_owned();
+            let store = app.store.clone();
+            let port = app.port;
+            return search_console_request(&app, move |session| {
+                session.run(action, port, &store, &audit)
+            })
+            .await
+            .map(good)
+            .unwrap_or_else(|response| response);
         }
         if path == "/api/logs" {
             let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
@@ -3508,10 +3632,48 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             if let Err(error) = check_memory_minimum(&value, &bytes) {
                 return *error;
             }
-            let job = match resolve_dashboard_run(&app.store, &value) {
+            let search_console = value
+                .as_object_mut()
+                .and_then(|o| o.remove("searchConsole"));
+            let mut job = match resolve_dashboard_run(&app.store, &value) {
                 Ok(v) => v,
                 Err(e) => return *e,
             };
+            if let Some(input) = search_console {
+                use search_console::{Input, Snapshot};
+                let Ok(input) = serde_json::from_value::<Input>(input) else {
+                    return option_error(
+                        "Choose a Pages.csv file or a Search Console property and dates.",
+                    );
+                };
+                job.search_console = Some(match input {
+                    Input::Csv { input } => match Snapshot::csv(&input) {
+                        Ok(snapshot) => snapshot,
+                        Err(error) => {
+                            return fail(
+                                StatusCode::BAD_REQUEST,
+                                "search-console",
+                                error.to_string(),
+                            );
+                        }
+                    },
+                    Input::Google {
+                        property,
+                        start,
+                        end,
+                    } => {
+                        let url = job.options.url.clone();
+                        match search_console_request(&app, move |session| {
+                            session.performance(&url, &property, &start, &end)
+                        })
+                        .await
+                        {
+                            Ok(snapshot) => snapshot,
+                            Err(response) => return response,
+                        }
+                    }
+                });
+            }
             return match start_manual_run(app, job) {
                 Ok(v) => accepted_run(v),
                 Err(r) => *r,
@@ -3609,6 +3771,22 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             let Some(report) = s.result.as_ref() else {
                 return missing_result();
             };
+            if seg.get(3) == Some(&"search-console") {
+                let report = report.clone();
+                drop(s);
+                return match &report {
+                    RetainedReport::Saved(id) => search_console::saved_results(&app.store, id)
+                        .map(good)
+                        .unwrap_or_else(option_error),
+                    RetainedReport::Spooled(report) => good(
+                        report
+                            .search_console
+                            .as_ref()
+                            .map_or_else(|| json!({}), |snapshot| snapshot.results()),
+                    ),
+                    _ => good(json!({})),
+                };
+            }
             if seg.get(3) == Some(&"crawl")
                 && method == "GET"
                 && field(&query, "view") == Some("detail")
@@ -3724,6 +3902,11 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     .await;
                 }
                 return private_evidence(&app.store, id, &query, method == "DELETE")
+                    .unwrap_or_else(option_error);
+            }
+            if seg.len() == 4 && seg[3] == "search-console" {
+                return search_console::saved_results(&app.store, id)
+                    .map(good)
                     .unwrap_or_else(option_error);
             }
             if seg.len() == 4 && seg[3] == "evidence" {
@@ -4014,25 +4197,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             .get(header::ACCEPT)
             .and_then(|h| h.to_str().ok())
             .is_some_and(|accept| accept.split(',').any(|entry| entry.trim() == "text/html"));
-    let page_title = match path.as_str() {
-        "/" => Some("Overview"),
-        "/run" => Some("New audit"),
-        "/sites" => Some("Sites"),
-        "/history" => Some("Reports"),
-        "/schedules" => Some("Schedules"),
-        "/activity" => Some("Activity"),
-        "/logs" => Some("Log File Analyser"),
-        "/settings" => Some("Settings"),
-        "/donate" => Some("Support Sonjoo"),
-        "/license" if read_document => Some("MIT License"),
-        _ => {
-            let mut segments = path.trim_start_matches('/').split('/');
-            match (segments.next(), segments.next(), segments.next()) {
-                (Some("audits" | "runs"), Some(id), None) if valid_id(id) => Some("Audit report"),
-                _ => None,
-            }
-        }
-    };
+    let page_title = workbench_title(&path).or(read_document.then_some("MIT License"));
     let (body, mime) = if let Some(title) = page_title {
         let content = match path.as_str() {
             "/license" => license_content(include_str!("../LICENSE")),
@@ -4151,6 +4316,7 @@ async fn serve_dashboard(
         pdf_slot: Arc::new(Semaphore::new(1)),
         extraction_preview_slots: Arc::new(Semaphore::new(2)),
         architecture: Arc::new(Mutex::new(None)),
+        search_console: Arc::default(),
         stream_shutdown: watch::channel(false).0,
         verbose,
         desktop,
@@ -4700,6 +4866,7 @@ mod interface_tests {
             pdf_slot: Arc::new(Semaphore::new(1)),
             extraction_preview_slots: Arc::new(Semaphore::new(2)),
             architecture: Arc::new(Mutex::new(None)),
+            search_console: Arc::default(),
             stream_shutdown: watch::channel(false).0,
             verbose: false,
             desktop: false,
@@ -4712,6 +4879,64 @@ mod interface_tests {
             .header("x-sonjoo-token", "testing-token")
             .body(Body::empty())
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn external_links_only_open_top_level_dashboard_pages() {
+        let app = app();
+        let navigation = |path: &str| {
+            Request::builder()
+                .uri(path)
+                .header(header::HOST, "127.0.0.1:7360")
+                .header("sec-fetch-site", "cross-site")
+                .header("sec-fetch-mode", "navigate")
+                .header("sec-fetch-dest", "document")
+        };
+        for path in ["/", "/settings", "/audits/2026-12-17-abc123"] {
+            let response =
+                dispatch_inner(app.clone(), navigation(path).body(Body::empty()).unwrap()).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(response.headers()["x-frame-options"], "DENY");
+            assert!(
+                response.headers()[header::SET_COOKIE]
+                    .to_str()
+                    .unwrap()
+                    .contains("HttpOnly; SameSite=Strict")
+            );
+        }
+        for path in ["/api", "/api/info", "/api/events", "/workbench/app.js"] {
+            let req = navigation(path)
+                .header("x-sonjoo-token", "testing-token")
+                .body(Body::empty())
+                .unwrap();
+            assert_eq!(
+                dispatch_inner(app.clone(), req).await.status(),
+                StatusCode::FORBIDDEN,
+                "{path}"
+            );
+        }
+        for (name, value) in [
+            ("sec-fetch-mode", "cors"),
+            ("sec-fetch-dest", "iframe"),
+            ("sec-fetch-dest", "empty"),
+            ("host", "localhost:1234"),
+            ("host", "external.example"),
+            ("origin", "https://external.example"),
+        ] {
+            let mut req = navigation("/").body(Body::empty()).unwrap();
+            req.headers_mut()
+                .insert(name, HeaderValue::from_static(value));
+            assert_eq!(
+                dispatch_inner(app.clone(), req).await.status(),
+                StatusCode::FORBIDDEN,
+                "{name}={value}"
+            );
+        }
+        let post = navigation("/").method("POST").body(Body::empty()).unwrap();
+        assert_eq!(
+            dispatch_inner(app, post).await.status(),
+            StatusCode::FORBIDDEN
+        );
     }
 
     #[tokio::test]
