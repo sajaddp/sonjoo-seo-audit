@@ -12,7 +12,7 @@ Sonjoo is a free, open-source technical SEO audit tool and website crawler for w
 
 **[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · [Quick start](#quick-start) · [See a sample report](#sample-reports) · [Capabilities](#what-sonjoo-measures) · [AI agents](#use-audit-reports-with-an-ai-assistant) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
 
-![Sonjoo dashboard showing audit history, website health, and scheduled audits.](docs/images/sonjoo-overview.webp)
+![Sonjoo dashboard showing three pages linking to the same broken URL and a list of recent audits.](docs/images/sonjoo-overview.webp)
 
 ## Why Sonjoo?
 
@@ -67,6 +67,7 @@ The dashboard opens locally in your browser. Review sites, saved reports, schedu
 
 - Use **Issues → Prioritized fixes** to choose your next repair and **Issues → All checks** to inspect rule-level evidence.
 - Use **Crawl Explorer** and Site Architecture to investigate URLs, links, and observed click distance.
+- Optionally connect [Google Search Console (GSC)](https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/#google-search-console) with read-only access or import `Pages.csv` to see clicks, impressions, CTR, and average position for matching pages.
 - Adjust reporting priorities, share developer briefs, and validate corrections against affected pages.
 
 When multiple pages link to the same verified broken destination, Sonjoo can present them as one repair. Orphan candidates describe observed crawl evidence, not proof that a page has no links anywhere on the website.
