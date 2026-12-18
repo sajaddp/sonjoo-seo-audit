@@ -21,7 +21,7 @@ export default defineConfig({
         minSyntaxHighlightingColorContrast: 7.25,
         styleOverrides: {
           // Match the dashboard's soft surface so syntax contrast is computed at build time.
-          codeBackground: ({ theme }) => theme.type === 'dark' ? '#202f43' : '#edf2f7',
+          codeBackground: ({ theme }) => theme.type === 'dark' ? '#1c2d45' : '#f5f8fc',
         },
       },
       social: [{ icon: 'github', label: 'Sonjoo on GitHub', href: repo }],
