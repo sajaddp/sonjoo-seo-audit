@@ -403,7 +403,6 @@ function reportSummary(host, context, entries, fixes) {
         : Number.isFinite(gap) ? `${gap} pages could not be checked.` : status));
   }
 
-  const body = el('div', { class: 'report-summary-columns' });
   const priorities = el('section', { class: 'report-summary-block' }, el('h3', {}, 'Start with these fixes', fixes.length > 0 && el('span', { class: 'pill info', 'aria-hidden': 'true' }, fixes.length)));
   if (fixes.length) {
     const list = el('ol', { class: 'report-priority-list' });
@@ -417,14 +416,11 @@ function reportSummary(host, context, entries, fixes) {
     }
     priorities.append(list, link('#fix-queue', 'All issues', 'button'));
   } else priorities.append(el('p', { class: 'muted' }, 'No fixes are prioritized for this audit. Review All checks for recorded results.'));
-  body.append(priorities);
-
-  const components = el('div', { class: 'report-summary-side' });
-  const coverage = coverageBlock(context);
-  if (coverage) components.append(coverage);
+  const findings = el('div', { class: 'stack' }, priorities);
+  const coverage = el('div', { class: 'stack' }, coverageBlock(context));
   if (failures != null && warnings != null) {
     const breakdown = (role) => `${counted(recordedOutcomeCount(result, role, 'fail'), 'failure')} · ${counted(recordedOutcomeCount(result, role, 'warn'), 'warning')}`;
-    components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Recorded outcomes'),
+    findings.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Recorded outcomes'),
       (result.run?.scoringVersion ?? result.scoringVersion) >= 11
         ? el('p', { class: 'muted' }, 'These counts show finding severity. Scoring uses the evidence verified for each criterion.') : null,
       descriptionList([['Scored checks', breakdown('measured')], ['Diagnostic checks', breakdown('diagnostic')]], 'report-small-facts')));
@@ -439,7 +435,7 @@ function reportSummary(host, context, entries, fixes) {
     const categoryCoverage = (result.categoryResults ?? []).filter(({ scoreCoverage }) => Number.isFinite(scoreCoverage?.categoryWeight))
       .map(({ categoryName, categoryId, scoreCoverage }) =>
         [categoryName ?? context.categoryNames.get(categoryId) ?? categoryId, `Weight ${scoreCoverage.categoryWeight} · measured ${scoreCoverage.measuredWeight} of ${scoreCoverage.applicableWeight} applicable criterion weight (${scoreCoverage.nominalWeight} nominal)`]);
-    components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Score coverage'),
+    coverage.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Score coverage'),
       qualifier ? el('p', { class: 'muted' }, qualifier) : null,
       reliability.crawlScopeLimited === true
         ? el('p', { class: 'muted' }, 'Coverage is limited to the recorded crawl.') : null,
@@ -472,12 +468,12 @@ function reportSummary(host, context, entries, fixes) {
         ? el('a', { href: findingHash(finding.id), 'aria-label': `Evidence only. Review ${area.name} findings` }, 'Evidence only')
         : 'Evidence only'];
     });
-    components.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Focus areas'),
+    findings.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Focus areas'),
       descriptionList(focus, 'report-small-facts')));
   }
   const cap = capBlock(context);
-  if (cap) components.append(cap);
-  if (components.childElementCount) body.append(components);
+  if (cap) coverage.append(cap);
+  const body = el('div', { class: 'report-summary-columns' }, findings, coverage.childElementCount > 0 && coverage);
 
   const scope = result.extras?.crawlIndex?.scope?.mode;
   const run = { ...audit?.run, ...result.run };

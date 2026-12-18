@@ -213,7 +213,7 @@
 
 .report-snapshot {
   display: grid;
-  grid-template-columns: minmax(0, .8fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
   gap: 13px 25px;
   padding: 18px 22px;
 }
@@ -316,15 +316,9 @@
 
 .report-summary-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-}
-
-.report-summary-side {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
   align-items: start;
-  gap: 15px;
+  gap: 14px;
 }
 
 .report-summary-block {
@@ -989,12 +983,8 @@
     display: none;
   }
 
-  .report-snapshot,
-  .report-summary-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .report-snapshot {
+    grid-template-columns: minmax(0, 1fr);
     padding: 14px;
   }
 

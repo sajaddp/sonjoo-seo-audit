@@ -85,6 +85,14 @@ try {
   for (const label of labels) await exact(focus, label).waitFor();
   assert.equal(await exact(focus, 'Evidence only').count(), 2);
 
+  // Expanding coverage on desktop must not push findings down the page.
+  await page.evaluate(() => document.fonts.ready);
+  const focusTop = () => focus.evaluate(card => card.getBoundingClientRect().top + window.scrollY);
+  const beforeExpansion = await focusTop();
+  await exact(main, 'Coverage details').click();
+  await exact(main, 'Rules in catalog').waitFor();
+  assert.equal(await focusTop(), beforeExpansion);
+
   await tabs.getByRole('link', { name: 'Issues', exact: true }).click();
   await main.getByRole('navigation', { name: 'Issue views' }).getByRole('link', { name: 'All checks' }).click();
   assert.equal(await main.getByRole('combobox', { name: 'Status', exact: true }).inputValue(), 'all');
