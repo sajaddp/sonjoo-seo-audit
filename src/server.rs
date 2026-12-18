@@ -470,7 +470,7 @@ fn routes() -> Value {
      {"method":"DELETE","path":"/api/audits/:id/captures","purpose":"Delete private captures for this audit"},
      {"method":"GET","path":"/api/audits/:id/evidence","purpose":"Filter, compare or export local URL evidence for a saved crawl"},
      {"method":"POST","path":"/api/search-console","purpose":"Manage the read-only Search Console connection"},
-     {"method":"GET","path":"/api/runs/:id/search-console","purpose":"Read Search Console results for the retained run"},
+     {"method":"GET","path":"/api/runs/:runId/search-console","purpose":"Read Search Console results for the retained run"},
      {"method":"GET","path":"/api/audits/:id/search-console","purpose":"Read Search Console results for the saved audit"},
      {"method":"POST","path":"/api/audits/:id/search-console","purpose":"Connect read-only Google Search Console and save optional URL evidence"},
      {"method":"POST","path":"/api/audits/:id/evidence","purpose":"Join local CSV or URL list evidence to a saved crawl"},
