@@ -119,6 +119,9 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     if header["scoringVersion"].is_number() {
         table.metric("Scoring model", (&header["scoringVersion"]).into(), "")?;
     }
+    if let Some(notice) = super::super::browser_notice(header) {
+        table.metric("Browser coverage", notice.into(), "")?;
+    }
     for line in super::super::summary::score_reliability_lines(header) {
         table.metric("Score reliability", line.as_str().into(), "")?;
     }

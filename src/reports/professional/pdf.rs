@@ -433,6 +433,9 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
             xml(s(&metadata["scoreCap"]["caps"][0], "reason"))
         )?;
     }
+    if let Some(notice) = super::super::browser_notice(metadata) {
+        write!(out, "<p class=\"note\">{}</p>", xml(notice))?;
+    }
     for line in summary::score_reliability_lines(metadata) {
         write!(out, "<p class=\"note\">{}</p>", xml(&line))?;
     }

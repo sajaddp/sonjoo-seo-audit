@@ -395,6 +395,10 @@ function reportSummary(host, context, entries, fixes) {
     metrics.push(['Failed rules', count('fail')], ['Rules with warnings', count('warn')]);
   }
   overview.append(scoreLine, descriptionList(metrics, 'report-metrics'));
+  const browser = result.coverage?.browser;
+  if (browser?.notice) {
+    overview.append(el('p', { class: 'report-snapshot-note' }, browser.notice));
+  }
   if (status) {
     const attempted = result.coverage?.attempted;
     const gap = result.coverage?.failed ?? result.coverage?.notFetched;
@@ -485,7 +489,9 @@ function reportSummary(host, context, entries, fixes) {
     ['Page limit', run.crawl ? run.maxPages : null], ['Request timeout', run.timeout ? `${run.timeout} ms` : null],
     ['Crawl depth limit', run.crawl && Number.isInteger(run.maxDepth) ? run.maxDepth : null],
     ['Crawl time limit', run.maxDuration ? `${run.maxDuration} s` : null],
-    ['Page source', typeof run.measureCwv === 'boolean' ? run.measureCwv ? 'Chromium render' : 'HTTP response' : null],
+    ['Browser rendering', browser?.state === 'disabled' ? 'Off' : browser
+      ? `${browser.measured} pages rendered · ${browser.attempted} attempted`
+      : typeof run.measureCwv === 'boolean' ? run.measureCwv ? 'Requested' : 'Off' : null],
     ['Evidence scope', run.evidenceScope],
     ['Chromium profile', rendering ? 'Custom settings. Standard lab metrics were not measured.' : null],
     ['Capture time limit', rendering?.timeoutMs ? `${rendering.timeoutMs} ms` : null],

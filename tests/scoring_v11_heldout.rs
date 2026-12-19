@@ -669,3 +669,93 @@ fn historical_v10_values_and_findings_survive_the_model_boundary() {
             .all(|row| row["delta"].is_null())
     );
 }
+
+#[test]
+fn browser_coverage_is_independent_of_tls_and_survives_reopening() {
+    for (url, tls) in [
+        ("http://example.test/", "not-applicable"),
+        (ENTRY, "could-not-verify"),
+    ] {
+        let rules = &["js-rendered-title", "security-ssl-expiry"];
+        let home = || page(url, true, "", "<h1>Home</h1>");
+        let (disabled, _) = audit(vec![home()], rules, false);
+        assert_eq!(disabled["coverage"]["browser"]["state"], "disabled");
+        let rendered = || {
+            let mut entry = home();
+            entry.rendered_html = Some(entry.html.clone());
+            entry
+        };
+        let (complete, _) = audit(vec![rendered()], rules, true);
+        assert_eq!(complete["coverage"]["browser"]["state"], "complete");
+        assert!(complete["coverage"]["browser"]["notice"].is_null());
+        let mut failed = page(&format!("{url}other"), true, "", "<h1>Other</h1>");
+        failed.render_diagnostics =
+            Some(json!({"captureState":"timeout","renderError":"timeout: fixture"}));
+        let (partial, _) = audit(vec![rendered(), failed], rules, true);
+        let browser = &partial["coverage"]["browser"];
+        assert_eq!(browser["state"], "partial");
+        assert_eq!(browser["attempted"], 2);
+        assert_eq!(browser["measured"], 1);
+        assert_eq!(
+            row(&partial, "security", "security-ssl-expiry", url)["reason"],
+            tls
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("audits.db")).unwrap();
+        let id = store.save(&partial, "cli").unwrap();
+        assert_eq!(
+            store.detail(&id).unwrap()["result"]["coverage"]["browser"],
+            *browser
+        );
+        for format in ["console", "markdown", "html"] {
+            assert!(
+                reports::render(&store.raw(&id).unwrap(), format)
+                    .unwrap()
+                    .contains("Rendered 1 of 2 pages"),
+                "{format}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unavailable_chromium_keeps_cli_json_clean_and_gate_reason_separate() {
+    let site = Server::new(|_| Response::html("<title>Fixture</title><h1>Home</h1>"));
+    let dir = tempfile::tempdir().unwrap();
+    for format in ["json", "console"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_sonjoo"))
+            .current_dir(dir.path())
+            .env("SONJOO_HOME", dir.path())
+            .env("SONJOO_CHROMIUM", dir.path().join("missing"))
+            .args([
+                "audit",
+                &site.url("/"),
+                "--categories",
+                "js",
+                "--render",
+                "--no-save",
+                "--format",
+                format,
+                "--fail-under",
+                "100",
+            ])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("Exit 1:"), "{stderr}");
+        if format == "json" {
+            let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(doc["coverage"]["browser"]["state"], "unavailable");
+            assert_eq!(doc["coverage"]["browser"]["measured"], 0);
+            assert!(stderr.contains(doc["gate"]["reason"].as_str().unwrap()));
+        } else {
+            let console = String::from_utf8(output.stdout).unwrap();
+            assert!(
+                console.contains("Chromium could not start")
+                    && console.contains("sonjoo self doctor"),
+                "{console}"
+            );
+        }
+    }
+}

@@ -461,6 +461,10 @@ fn severity(status: &str) -> u8 {
         _ => 3,
     }
 }
+fn browser_notice(result: &Value) -> Option<&str> {
+    result["coverage"]["browser"]["notice"].as_str()
+}
+
 fn coverage(result: &Value) -> Option<String> {
     let c = result.get("coverage")?;
     let attempted = n(c, "attempted");
@@ -794,6 +798,12 @@ fn write_markdown(
         lines.push(format!("**Pages Audited:** {}", n(result, "crawledPages")));
     }
     lines.extend([String::new(), "## Overall Score".into(), String::new()]);
+    if let Some(notice) = browser_notice(result) {
+        lines.extend([
+            format!("**Browser coverage** — {}", markdown(notice)),
+            String::new(),
+        ]);
+    }
     if conservative_bounds(result).is_some() {
         lines.push(format!(
             "**{}:** {}",
@@ -1525,6 +1535,11 @@ fn write_console(
         lines.push(format!(
             "Measured-subset estimate: {estimate}/100 (provisional)."
         ));
+    }
+    if let Some(notice) = browser_notice(result) {
+        lines.push(format!("Browser coverage: {notice}"));
+    } else if result["coverage"]["browser"]["state"] == "disabled" {
+        lines.push("Browser rendering was turned off.".into());
     }
     if let Some(version) = scoring_version(result) {
         lines.push(format!("Scoring model {version}"));

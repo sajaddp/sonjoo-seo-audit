@@ -382,6 +382,7 @@ fn coverage(source: &Value) -> Value {
             "rateLimited",
             "detail",
             "sitemapComplete",
+            "browser",
         ],
     );
     let discovery = &source["discovery"];
