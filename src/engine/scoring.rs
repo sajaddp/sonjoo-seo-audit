@@ -339,6 +339,7 @@ pub(super) struct PageScope {
     document: bool,
     search_representation: bool,
     access: Access,
+    source_noindex: bool,
     rendered: bool,
     render_blocked: bool,
     mobile_rendered: bool,
@@ -458,6 +459,11 @@ impl AuditScore {
             // representation checks here prevents that blocker diluting defects.
             search_representation: document && access != Access::Excluded,
             access,
+            source_noindex: access == Access::Blocked(Blocker::Noindex)
+                && (!rendered_block
+                    || google_directives(context)
+                        .iter()
+                        .any(|d| d == "noindex" || d == "none")),
             rendered: trusted_render,
             render_blocked,
             mobile_rendered: self.mobile_requested
@@ -576,7 +582,7 @@ impl AuditScore {
             && let Access::Blocked(blocker) = page.access
             && match blocker {
                 Blocker::Noindex => {
-                    rule.id == "core-robots-meta"
+                    (rule.id == "core-robots-meta" && page.source_noindex)
                         || (rule.id == "js-noindex-mismatch"
                             && row["details"]["renderedHasNoindex"] == true)
                 }
@@ -588,7 +594,7 @@ impl AuditScore {
                 ),
             }
         {
-            row["details"]["accessBlocker"] = json!(blocker.name());
+            row["accessBlocker"] = json!(blocker.name());
         }
         row["weight"] = json!(weight);
         row["score"] = json!(score);
@@ -608,6 +614,7 @@ impl AuditScore {
                 document: false,
                 search_representation: false,
                 access: Access::Unmeasured,
+                source_noindex: false,
                 rendered: false,
                 render_blocked: false,
                 mobile_rendered: false,
@@ -1346,6 +1353,10 @@ mod tests {
             scoring.end_page().unwrap();
             assert_eq!(row["status"], "fail");
             assert_eq!(row["details"], evidence);
+            assert_eq!(
+                row["accessBlocker"].as_str(),
+                intended.then_some("httpStatus")
+            );
             assert_eq!(
                 scoring.access.blocked[Blocker::Http as usize],
                 u64::from(intended)

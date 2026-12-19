@@ -485,7 +485,15 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
         }
         write!(out, "</p>")?;
         text_paragraph(out, "Recorded observation", s(finding, "evidence"))?;
-        text_paragraph(out, "Recommended fix", s(finding, "recommendation"))?;
+        if let Some(reason) = finding["priorityReason"].as_str() {
+            text_paragraph(out, "Priority", reason)?;
+        }
+        let label = if finding["reviewState"] == "needs-verification" {
+            "What to check"
+        } else {
+            "Recommended fix"
+        };
+        text_paragraph(out, label, s(finding, "recommendation"))?;
         write!(out, "</article>")?;
     }
     write!(out, "</section>")?;
@@ -660,7 +668,9 @@ fn write_inventory(
 fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> Result<()> {
     let finding = &issue.summary;
     let advisory = issue.advisory();
-    let instruction = if advisory {
+    let instruction = if finding["reviewState"] == "needs-verification" {
+        "What to check"
+    } else if advisory {
         "Guidance"
     } else {
         "Recommended fix"
@@ -711,6 +721,9 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
     }
     write!(out, "</dl>")?;
     text_paragraph(out, "Recorded observation", s(finding, "evidence"))?;
+    if let Some(reason) = finding["priorityReason"].as_str() {
+        text_paragraph(out, "Priority", reason)?;
+    }
     text_paragraph(out, instruction, s(finding, "recommendation"))?;
     match issue.coverage {
         "samples" if advisory => write!(

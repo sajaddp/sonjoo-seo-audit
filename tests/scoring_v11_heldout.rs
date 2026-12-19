@@ -688,6 +688,12 @@ fn browser_coverage_is_independent_of_tls_and_survives_reopening() {
         let (complete, _) = audit(vec![rendered()], rules, true);
         assert_eq!(complete["coverage"]["browser"]["state"], "complete");
         assert!(complete["coverage"]["browser"]["notice"].is_null());
+        let mut gone = page(&format!("{url}removed"), true, "", "<h1>Gone</h1>");
+        gone.status = 410;
+        gone.rendered_html = Some(gone.html.clone());
+        let (errors, _) = audit(vec![rendered(), gone], rules, true);
+        let notice = errors["coverage"]["browser"]["notice"].as_str().unwrap();
+        assert!(notice.contains("non-2xx") && !notice.contains("retry"));
         let mut failed = page(&format!("{url}other"), true, "", "<h1>Other</h1>");
         failed.render_diagnostics =
             Some(json!({"captureState":"timeout","renderError":"timeout: fixture"}));
@@ -711,7 +717,7 @@ fn browser_coverage_is_independent_of_tls_and_survives_reopening() {
             assert!(
                 reports::render(&store.raw(&id).unwrap(), format)
                     .unwrap()
-                    .contains("Rendered 1 of 2 pages"),
+                    .contains("Usable browser evidence for 1 of 2 pages"),
                 "{format}"
             );
         }

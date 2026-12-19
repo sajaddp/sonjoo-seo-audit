@@ -661,6 +661,9 @@ fn role_label(row: &Value) -> Option<&'static str> {
     Some(match s(row, "scoringRole") {
         "measured" => "Scored",
         "mixed" => "Scored and diagnostic evidence",
+        "diagnostic" if row["reviewState"] == "needs-verification" => {
+            "Diagnostic · Needs verification"
+        }
         "diagnostic" => "Diagnostic",
         "advisory" => "Advisory",
         "unmeasured" => "Unavailable measurement",

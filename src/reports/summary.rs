@@ -273,7 +273,7 @@ impl Cause {
 
 fn priority_reason(row: &Value) -> Option<&'static str> {
     let details = &row["details"];
-    match s(details, "accessBlocker") {
+    match s(row, "accessBlocker") {
         "noindex" => Some("A page intended for search tells crawlers not to index it."),
         "robots" => Some("Robots.txt blocks crawling of a page intended for search."),
         "emptyHtml" => Some("A public page returned an empty HTML response."),
@@ -309,7 +309,7 @@ fn verification_step(rule: &str) -> Option<&'static str> {
 
 fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
     let details = &row["details"];
-    if details["accessBlocker"].is_string() {
+    if row["accessBlocker"].is_string() {
         return true;
     }
     // Length targets and optional absences are observations without a
@@ -1127,7 +1127,6 @@ pub(super) fn sections_from(
             line.push_str(&format!(" · {reason}"));
         }
         if row["reviewState"] == "needs-verification" {
-            line.push_str(" · Needs verification");
             if let Some(url) = row["evidencePageUrl"].as_str() {
                 line.push_str(&format!(" · {url}"));
             }

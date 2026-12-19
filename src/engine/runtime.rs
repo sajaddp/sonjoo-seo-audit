@@ -17,6 +17,7 @@ struct BrowserCoverage {
     measured: usize,
     unavailable: bool,
     timed_out: bool,
+    error_responses: usize,
 }
 
 impl BrowserCoverage {
@@ -28,18 +29,47 @@ impl BrowserCoverage {
         self.attempted += 1;
         if trusted_render && !diagnostics["renderError"].is_string() {
             self.measured += 1;
+        } else if page.rendered_html.is_some()
+            && !diagnostics["renderError"].is_string()
+            && !(200..300).contains(
+                &diagnostics["documentStatus"]
+                    .as_u64()
+                    .unwrap_or(u64::from(page.status)),
+            )
+        {
+            self.error_responses += 1;
         }
         self.unavailable |= diagnostics["browserUnavailable"] == true;
         self.timed_out |= diagnostics["captureState"] == "timeout";
     }
 
     fn report(&self, requested: bool, pages: usize) -> Value {
+        let only_http_errors =
+            self.error_responses > 0 && self.error_responses + self.measured == pages;
         let (state, reason) = if !requested && self.attempted == 0 {
             ("disabled", "")
         } else if self.measured == pages && pages > 0 {
             ("complete", "")
+        } else if only_http_errors {
+            (
+                if self.measured > 0 {
+                    "partial"
+                } else {
+                    "failed"
+                },
+                "The browser captured HTML, but non-2xx responses cannot verify page content.",
+            )
         } else if self.measured > 0 {
-            ("partial", "Some pages lack rendered evidence.")
+            (
+                "partial",
+                if self.timed_out {
+                    "Browser rendering timed out on some pages."
+                } else if self.unavailable {
+                    "Chromium was unavailable for some pages."
+                } else {
+                    "Some pages lack usable rendered evidence."
+                },
+            )
         } else if self.unavailable {
             ("unavailable", "Chromium could not start.")
         } else if self.timed_out {
@@ -50,13 +80,15 @@ impl BrowserCoverage {
         let mut coverage =
             json!({"state":state,"attempted":self.attempted,"measured":self.measured});
         if !reason.is_empty() {
-            let action = if self.unavailable {
+            let action = if only_http_errors {
+                "Check whether the HTTP responses were expected."
+            } else if self.unavailable {
                 "Run sonjoo self doctor to check Chromium, then rerun the audit."
             } else {
-                "Check the affected pages and retry rendering."
+                "Review the missing measurements before rerunning the audit."
             };
             coverage["notice"] = json!(format!(
-                "{reason} Rendered {} of {} pages. JavaScript and page speed checks may be incomplete. {action}",
+                "{reason} Usable browser evidence for {} of {} pages. JavaScript and page speed checks may be incomplete. {action}",
                 self.measured, pages
             ));
         }

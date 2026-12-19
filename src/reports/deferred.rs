@@ -29,7 +29,6 @@ impl Deferred {
                 | "canonical"
                 | "redirects"
                 | "statusCode"
-                | "accessBlocker"
                 | "passwordInputCount"
                 | "isHttps"
                 | "hasActiveMixed"

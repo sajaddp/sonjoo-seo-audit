@@ -282,6 +282,9 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     if let Some(issue) = &report.issue {
         let finding = &issue.summary;
         let advisory = issue.advisory();
+        if let Some(reason) = finding["priorityReason"].as_str() {
+            table.metric("Priority", reason.into(), "")?;
+        }
         for (label, key) in [
             (
                 if advisory {
@@ -303,7 +306,9 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
             ),
             ("Recorded observation", "evidence"),
             (
-                if advisory {
+                if finding["reviewState"] == "needs-verification" {
+                    "Needs verification"
+                } else if advisory {
                     "Guidance"
                 } else {
                     "Recommended fix"
@@ -485,6 +490,9 @@ fn issues(workbook: &mut Workbook, source: &[Value]) -> Result<()> {
         }
         if let Some(role) = super::super::role_label(finding) {
             outcome.push_str(&format!(" · {role}"));
+        }
+        if let Some(reason) = finding["priorityReason"].as_str() {
+            outcome.push_str(&format!(" · {reason}"));
         }
         table.write([
             (position + 1).into(),

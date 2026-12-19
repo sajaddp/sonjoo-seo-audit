@@ -254,6 +254,10 @@ try {
   assert.equal(reviews.length, 2, JSON.stringify(reviews));
   assert.equal(await report.getByText('Needs verification', { exact: true }).count(), 2);
   await report.getByRole('link', { name: 'All issues', exact: true }).press('Enter');
+  const issueSearch = fixQueue.getByRole('searchbox', { name: 'Search prioritized issues' });
+  await issueSearch.fill('Needs verification');
+  assert.equal(await fixQueue.locator('.report-issue-row').count(), 2);
+  await issueSearch.clear();
   for (const id of reviewRules) {
     const item = fixQueue.locator(`a[href="#fix-${id}"]`);
     await item.getByText('Needs verification').waitFor();
@@ -262,6 +266,11 @@ try {
     await detail.getByText('What to check', { exact: true }).waitFor();
     assert((await detail.innerText()).includes(reviews.find(row => row.ruleId === id).recommendation));
     assert.equal(await detail.getByText('Estimated score impact').count(), 0);
+    await detail.getByRole('link', { name: 'Review finding evidence' }).press('Enter');
+    const finding = main.locator('#report-findings .report-issue-details');
+    await finding.getByText('What to check', { exact: true }).waitFor();
+    assert((await finding.innerText()).includes(reviews.find(row => row.ruleId === id).recommendation));
+    await report.getByRole('link', { name: 'Prioritized issues', exact: true }).press('Enter');
   }
   await capture('review', fixQueue.getByText('What to check'));
   await checkAccessibility('#fix-queue');
