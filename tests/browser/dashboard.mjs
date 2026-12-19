@@ -252,17 +252,23 @@ try {
     }
   }
 
-  await page.goto(base + '/donate');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('navigation', { name: 'Resources' }).getByRole('link', { name: 'Donate to Sonjoo' }).click();
+  await page.waitForURL(base + '/donate');
+  const confirmations = page.locator('.wallet [role="status"]:not(:empty)');
   for (const [name, id] of [['USDT', 'recipient'], ['Bitcoin', 'bitcoin-recipient']]) {
     const wallet = page.locator(`#${id}`);
     await page.getByRole('button', { name: `Copy ${name} address` }).click();
+    await page.getByText(name + ' address copied.', { exact: true }).waitFor();
+    assert.equal(await confirmations.count(), 1);
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await wallet.textContent());
   }
   await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', {
     configurable: true, value: () => Promise.reject(new Error('Clipboard unavailable')),
   }));
   await page.getByRole('button', { name: 'Copy USDT address' }).click();
-  await page.getByText('Address selected. Use your device’s copy command.').waitFor();
+  await page.getByText('USDT address selected. Use your device’s copy command.').waitFor();
+  assert.equal(await confirmations.count(), 1);
   assert.equal(await page.evaluate(() => getSelection().toString()), await page.locator('#recipient').textContent());
   assert.deepEqual(errors, [], 'No shell page errors');
   await context.close();

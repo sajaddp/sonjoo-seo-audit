@@ -1,5 +1,5 @@
 import { renderSearchConsole } from './search-console.js';
-import { api, siteMark, sharedDestination, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, pageHeader, provisionalScore, repairName, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, siteMark, sharedDestination, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, icon, pageHeader, provisionalScore, repairName, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
@@ -360,6 +360,45 @@ function answerBlock(aeo) {
   return section;
 }
 
+function offerSupport(host, pages, priorities) {
+  const key = 'sonjoo-donation-prompt';
+  const cooldown = 30 * 24 * 60 * 60 * 1000;
+  try {
+    const next = localStorage.getItem(key);
+    if (next === 'never' || Number(next) > Date.now()) return;
+    localStorage.setItem(key, String(Date.now() + cooldown));
+  } catch {
+    return;
+  }
+
+  function dismiss() {
+    prompt.remove();
+    priorities.querySelector('h3').focus();
+  }
+
+  function optOut() {
+    try {
+      localStorage.setItem(key, 'never');
+    } catch {
+      if (!prompt.querySelector('[role="alert"]')) {
+        showError(prompt, 'Could not save this preference. Choose “Maybe later” to dismiss this message.');
+      }
+      return;
+    }
+    dismiss();
+  }
+
+  const prompt = el('aside', { class: 'report-support', 'aria-labelledby': 'support-title' },
+    el('div', {},
+      el('h2', { id: 'support-title' }, `You just audited ${counted(pages, 'page')} for free!`),
+      el('p', {}, 'Professional SEO crawlers can cost over $200 a year. Help keep Sonjoo free and open source.'),
+      el('p', {}, 'Join other supporters and ', el('strong', {}, 'donate $1 today'), ' from your USDT or Bitcoin wallet.')),
+    el('div', { class: 'support-actions' },
+      link('/donate', [icon('heart', 18), 'Donate to Sonjoo'], 'button primary'),
+      el('div', {}, button('Maybe later', dismiss), button('Don’t show again', optOut))));
+  host.append(prompt);
+}
+
 function reportSummary(host, context, entries, fixes) {
   const { result, audit } = context;
   const pages = result.coverage?.measured ?? result.crawledPages ?? audit?.pagesAudited;
@@ -411,7 +450,7 @@ function reportSummary(host, context, entries, fixes) {
         : Number.isFinite(gap) ? `${gap} pages could not be checked.` : status));
   }
 
-  const priorities = el('section', { class: 'report-summary-block' }, el('h3', {}, fixes.slice(0, 3).some(needsReview) ? 'Start here' : 'Start with these fixes', fixes.length > 0 && el('span', { class: 'pill info', 'aria-hidden': 'true' }, fixes.length)));
+  const priorities = el('section', { class: 'report-summary-block' }, el('h3', { tabindex: '-1' }, fixes.slice(0, 3).some(needsReview) ? 'Start here' : 'Start with these fixes', fixes.length > 0 && el('span', { class: 'pill info', 'aria-hidden': 'true' }, fixes.length)));
   if (fixes.length) {
     const list = el('ol', { class: 'report-priority-list' });
     const rows = new Map(entries.map(({ id, row }) => [id, row]));
@@ -509,7 +548,12 @@ function reportSummary(host, context, entries, fixes) {
     ['Mobile parity', run.mobile ? 'Enabled' : null], ['Interaction simulation', run.simulateInteraction ? 'Enabled' : null],
     ['Staging mode', run.staging ? 'Enabled' : null], ['Categories', categories],
   ], 'report-small-facts');
-  host.append(overview, body);
+  host.append(overview);
+  if (context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
+      && !browser?.notice && (measured || lowerScore != null) && Number.isSafeInteger(pages) && pages > 0) {
+    offerSupport(host, pages, priorities);
+  }
+  host.append(body);
   if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
   const simulation = result.extras?.crawl?.robotsSimulation;
   if (simulation) {
@@ -607,11 +651,6 @@ function reportSummary(host, context, entries, fixes) {
   const answer = answerBlock(result.extras?.aeo);
   if (answer) host.append(answer);
   if (!context.retained && scope !== 'list' && context.id && !result.extras?.fixValidation) host.append(scheduleControl(context));
-  if (context.justCompleted && !context.saveFailed && result.completionState !== 'completed-with-gaps' && !result.extras?.fixValidation) {
-    host.append(el('aside', { class: 'report-support muted', 'aria-label': 'Voluntary support' },
-      'If Sonjoo saved you time on an audit for your site or a client, you can ',
-      link('/donate', 'make a voluntary donation'), ' to support its development.'));
-  }
 }
 
 function searchable(value) {

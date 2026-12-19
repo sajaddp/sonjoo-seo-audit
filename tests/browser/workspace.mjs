@@ -128,6 +128,14 @@ try {
   assert.equal(firstOptions.crawl, false);
   assert.equal(firstOptions.categories, undefined);
   const first = await report();
+  const support = main.locator('.report-snapshot + .report-support');
+  await support.getByRole('heading', { name: 'You just audited 1 page for free!' }).waitFor();
+  assert.equal(await support.getByRole('link', { name: 'Donate to Sonjoo' }).getAttribute('href'), '/donate');
+  await support.getByRole('button', { name: 'Maybe later' }).press('Enter');
+  assert.equal(await support.count(), 0);
+  assert(await main.locator('.report-summary-block h3:focus').count());
+  const cooldown = await page.evaluate(() => Number(localStorage.getItem('sonjoo-donation-prompt')) - Date.now());
+  assert(Math.abs(cooldown - 30 * 86400000) < 60000);
   const evidence = await api('/api' + first);
   const priorities = await api('/api' + first + '?view=priorities');
   assert.deepEqual(priorities.map(fix => fix.ruleId),
@@ -156,6 +164,15 @@ try {
   assert.equal(await main.getByLabel('Website URL').inputValue(), fixture('/healthy?remove-title=1'));
 
   const otherReport = await audit({ website: alternate.href });
+  assert.equal(await support.count(), 0, 'Another completed audit respects the cooldown');
+  await page.evaluate(() => localStorage.setItem('sonjoo-donation-prompt', '0'));
+  await open(first, 'Audit report');
+  assert.equal(await support.count(), 0, 'Reopening a saved report does not ask for support');
+  await page.evaluate(() => sessionStorage.setItem('sonjoo-completed-report', location.pathname));
+  await page.reload();
+  await support.getByRole('button', { name: 'Don’t show again' }).press('Enter');
+  assert.equal(await support.count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('sonjoo-donation-prompt')), 'never');
   await open('/', 'Audit overview');
   const sites = main.getByLabel('Filter audits by site');
   await sites.selectOption(domain);

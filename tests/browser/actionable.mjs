@@ -138,6 +138,9 @@ try {
   await capture('audit-setup');
   await capture('audit-depth-settings', setup.getByRole('spinbutton', { name: 'Crawl depth limit', exact: true }));
   const baseline = await audit();
+  assert.equal(baseline.result.coverage.browser.state, 'partial');
+  assert.equal(await report.locator('.report-support').count(), 0, 'Skip the prompt when browser evidence is incomplete');
+  assert.equal(await page.evaluate(() => localStorage.getItem('sonjoo-donation-prompt')), null);
   const queue = baseline.result.reportSummary.repairQueue;
   const diagnostic = queue.find(({ ruleId }) => ruleId === diagnosticRule);
   const brokenLink = queue.find(({ ruleId }) => ruleId === linkRule);

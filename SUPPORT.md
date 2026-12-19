@@ -6,7 +6,7 @@ everyone under the [MIT License](LICENSE). Donations are always optional.
 Consider giving the equivalent of **$5** in USDT or BTC. **Even $1 matters.**
 
 Open the [Sonjoo dashboard](docs/RELEASING.md#install-the-dashboard) and choose
-**Support Sonjoo** to copy either address. Check the network and recipient in
+**Donate to Sonjoo** in the sidebar to copy either address. Check the network and recipient in
 your wallet before sending.
 
 ## Tether (USDT)
