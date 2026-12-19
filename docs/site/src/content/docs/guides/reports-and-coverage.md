@@ -36,6 +36,8 @@ In JSON, `coverage.browser` records the state, attempted pages and usable render
 
 A crawl can reach its requested page or depth limit and still have a measurable score for that scope. A limited crawl describes the URLs it recorded. Check for gaps within that scope separately, such as unfinished collection or missing requested browser measurements.
 
+**Needs verification** means the audit found evidence but cannot determine what you intended. For a possible soft 404, open the URL and check whether the expected content loads. For a sitemap URL with `noindex`, first decide whether it belongs in search. These items appear once in the repair list with `reviewState: "needs-verification"`. They have no rule weight or estimated point gain. Open the issue to check the original evidence for each URL.
+
 Measured outcomes contribute to the score. Diagnostic findings can still warrant repairs, and advisory observations are available for review. A not-measured result lacks required evidence. Not applicable means the check does not apply, and unknown applicability means the evidence could not establish whether it applies.
 
 ## Understand score reliability

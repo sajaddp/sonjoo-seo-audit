@@ -263,11 +263,29 @@ impl Cause {
     }
 }
 
+fn verification_step(rule: &str) -> Option<&'static str> {
+    match rule {
+        "technical-soft-404" => Some(
+            "Open the page and check whether the expected content is missing. Restore it if needed. If the page is gone, return HTTP 404 or 410.",
+        ),
+        "crawl-noindex-in-sitemap" => Some(
+            "Should this URL appear in search? If yes, check the noindex directive before removing it. If no, remove the URL from the sitemap.",
+        ),
+        _ => None,
+    }
+}
+
 fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
     let details = &row["details"];
     // Length targets and optional absences are observations without a
     // verified repair. Keep them in Findings and the recorded evidence.
     match rule {
+        "technical-soft-404" => {
+            return details["statusCode"] == 200 && !array(details, "indicators").is_empty();
+        }
+        "crawl-noindex-in-sitemap" => {
+            return details["isNoindexed"] == true && details["isInSitemap"] == true;
+        }
         "content-word-count"
         | "content-reading-level"
         | "content-keyword-stuffing"
@@ -300,6 +318,12 @@ fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
 
 fn repair_impact<'a>(row: &'a Value, rule: &str, category: &str) -> &'a str {
     match rule {
+        "technical-soft-404" => {
+            return "The page returns HTTP 200 but looks like an error page. The wording alone cannot confirm that the content is missing.";
+        }
+        "crawl-noindex-in-sitemap" => {
+            return "The sitemap lists this URL, but noindex asks search engines to exclude it. The intended behavior is unknown.";
+        }
         "core-title-present" | "js-rendered-title" => {
             return "A page title helps readers identify a page in search results, browser tabs and bookmarks.";
         }
@@ -688,6 +712,10 @@ impl ReportSummary {
                     "whyItMatters":repair_impact(row, &rule, id),
                     "recommendation":super::suggested_fix(row,&rule,rule_name),
                 });
+                if let Some(step) = verification_step(&rule) {
+                    action["reviewState"] = json!("needs-verification");
+                    action["recommendation"] = json!(step);
+                }
                 repair
                     .fix
                     .pages
@@ -1054,6 +1082,17 @@ pub(super) fn sections_from(
             line.push_str(" · ");
             line.push_str(&related);
         }
+        if row["reviewState"] == "needs-verification" {
+            line.push_str(" · Needs verification");
+            if let Some(url) = row["evidencePageUrl"].as_str() {
+                line.push_str(&format!(" · {url}"));
+            }
+            line.push_str(&format!(
+                " · {}. {}",
+                s(row, "evidence"),
+                s(row, "recommendation")
+            ));
+        }
         queue.push(line);
     }
     if fixes.len() > limit {
@@ -1340,7 +1379,11 @@ pub(super) fn brief_head(row: &Value) -> String {
         format!("{} ({})", s(row, "ruleName"), s(row, "ruleId")),
         finding,
         format!("Evidence: {}", s(row, "evidence")),
-        format!("Suggested fix: {}", s(row, "recommendation")),
+        if row["reviewState"] == "needs-verification" {
+            format!("Needs verification · {}", s(row, "recommendation"))
+        } else {
+            format!("Suggested fix: {}", s(row, "recommendation"))
+        },
         "Affected URLs and evidence".into(),
     ]
     .join("\n")
@@ -1426,6 +1469,24 @@ mod tests {
             assert_eq!(action["sharedCause"]["url"], target);
             assert!(action["estimatedPoints"].is_null());
         }
+    }
+
+    #[test]
+    fn verification_requires_evidence_and_counts_each_url_once() {
+        let mut summary = ReportSummary::default();
+        let mut row = json!({"ruleId":"technical-soft-404","status":"warn","weight":0,
+            "scoringRole":"diagnostic","details":{"pageUrl":"https://example.test/a","statusCode":200}});
+        summary.record_optional_url(0, &row, None);
+        row["details"]["indicators"] = json!(["Page not found"]);
+        row["details"]["pageUrl"] = json!("https://example.test/b");
+        for _ in 0..2 {
+            summary.record_optional_url(0, &row, None);
+        }
+        let view = summary.try_finish(&report(&["technical"]), |_| 3).unwrap();
+        let items = array(&view, "repairQueue");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["affectedUrls"], 1);
+        assert_eq!(items[0]["evidencePageUrl"], "https://example.test/b");
     }
 
     #[test]

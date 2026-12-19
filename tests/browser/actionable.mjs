@@ -12,9 +12,18 @@ const linkRule = 'links-broken-internal';
 const diagnosticRule = 'core-canonical-to-homepage';
 const titleRule = 'core-title-unique';
 let restored = false;
+let review = false;
 let origin;
 const fixture = createServer((req, res) => {
   const { pathname } = new URL(req.url, origin);
+  if (review) {
+    if (pathname === '/sitemap.xml') return res.writeHead(200, { 'Content-Type': 'application/xml' })
+      .end(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin}/other</loc></url></urlset>`);
+    if (pathname === '/other') return res.writeHead(200, { 'Content-Type': 'text/html' })
+      .end('<html lang="en"><title>Account</title><meta name="robots" content="noindex"><main>Sign in</main></html>');
+    if (pathname === '/reference') return res.writeHead(200, { 'Content-Type': 'text/html' })
+      .end('<html lang="en"><title>404 | Brand</title><main><h1>Not found</h1><p>This page does not exist.</p></main></html>');
+  }
   const pages = {
     '/': '<a href="/reference">Reference</a><a href="/handbook">Handbook</a><a href="/other">Other</a>',
     '/other': '<img src="/removed" alt="Glossary">',
@@ -233,6 +242,26 @@ try {
   await brief.waitFor();
   const shared = await brief.textContent();
   for (const part of [...repair.affectedRuleIds, '/other', '/reference', '/handbook']) assert(shared.includes(part));
+  review = true;
+  await prepareAudit();
+  await disclosure(setup, 'Rule selection for this audit').press('Enter');
+  const reviewRules = ['technical-soft-404', 'crawl-noindex-in-sitemap'];
+  await setup.getByLabel('Include rule patterns').fill(reviewRules.join('\n'));
+  const reviews = (await audit()).result.reportSummary.repairQueue;
+  assert.equal(reviews.length, 2, JSON.stringify(reviews));
+  assert.equal(await report.getByText('Needs verification', { exact: true }).count(), 2);
+  await report.getByRole('link', { name: 'All issues', exact: true }).press('Enter');
+  for (const id of reviewRules) {
+    const item = fixQueue.locator(`a[href="#fix-${id}"]`);
+    await item.getByText('Needs verification').waitFor();
+    await item.press('Enter');
+    const detail = fixQueue.locator('.report-issue-details');
+    await detail.getByText('What to check', { exact: true }).waitFor();
+    assert((await detail.innerText()).includes(reviews.find(row => row.ruleId === id).recommendation));
+    assert.equal(await detail.getByText('Estimated score impact').count(), 0);
+  }
+  await capture('review', fixQueue.getByText('What to check'));
+  await checkAccessibility('#fix-queue');
   assert.deepEqual(errors, [], 'No uncaught errors across the repair workflow');
   console.log('Repair queue: profile priorities, diagnostic scope, shared evidence, developer brief, validation, mobile and axe');
 } finally {

@@ -790,3 +790,83 @@ fn homepage_slug_is_neutral_even_with_a_query() {
         }
     }
 }
+
+#[test]
+fn diagnostic_reviews_keep_the_original_evidence_and_score() {
+    let pages = || {
+        let mut private = page(
+            SIGN_IN,
+            true,
+            "<meta name=robots content=noindex>",
+            "Sign in",
+        );
+        private.sitemap_urls = Arc::new(vec![SIGN_IN.to_owned()]);
+        vec![
+            document(
+                ENTRY,
+                "<html lang=en><title>404 | Brand</title><main><h1>Not found</h1><p>This page does not exist.</p></main></html>",
+            ),
+            private,
+            document(
+                HOURS,
+                "<html lang=en><title>Page not found</title><h1>Opening hours</h1></html>",
+            ),
+        ]
+    };
+    let rules = [
+        "core-title-present",
+        "technical-soft-404",
+        "crawl-noindex-in-sitemap",
+    ];
+    let (report, mut config) = audit(pages(), &rules, false);
+    let report: Value = serde_json::from_str(&reports::render(&report, "json").unwrap()).unwrap();
+    let queue = report["reportSummary"]["repairQueue"].as_array().unwrap();
+    assert_eq!(queue.len(), 2, "{queue:?}");
+    for (category, id, url, step) in [
+        ("technical", rules[1], ENTRY, "Open the page"),
+        (
+            "crawl",
+            rules[2],
+            SIGN_IN,
+            "Should this URL appear in search?",
+        ),
+    ] {
+        let original = row(&report, category, id, url);
+        let item = queue.iter().find(|item| item["ruleId"] == id).unwrap();
+        assert_eq!(original["status"], "fail");
+        assert_eq!(item["reviewState"], "needs-verification");
+        assert_eq!(item["scoringRole"], "diagnostic");
+        assert_eq!(item["affectedUrls"], 1);
+        assert_eq!(item["evidencePageUrl"], url);
+        assert_eq!(item["evidence"], original["message"]);
+        assert!(item["estimatedPoints"].is_null());
+        assert!(item["recommendation"].as_str().unwrap().contains(step));
+        for format in ["console", "html", "markdown"] {
+            let text = reports::render(&report, format).unwrap();
+            assert!(
+                text.contains("Needs verification") && text.contains(step),
+                "{format}"
+            );
+        }
+    }
+    assert_eq!(
+        row(&report, "technical", rules[1], HOURS)["status"],
+        "not-measured"
+    );
+    assert_eq!(report["reportSummary"]["fixQueue"], json!([]));
+    config["rules"]["override"][rules[1]] = json!({"priority":"ignore"});
+    let ignored = analyze(ENTRY, pages(), false, &config);
+    let ignored: Value = serde_json::from_str(&reports::render(&ignored, "json").unwrap()).unwrap();
+    assert_eq!(
+        ignored["reportSummary"]["repairQueue"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(ignored["overallScoreExact"], report["overallScoreExact"]);
+    assert_eq!(
+        audit(pages(), &rules[..1], false).0["overallScoreExact"],
+        report["overallScoreExact"]
+    );
+}

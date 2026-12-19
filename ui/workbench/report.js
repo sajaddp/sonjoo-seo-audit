@@ -44,6 +44,7 @@ const architectureIssues = {
   'crawl-sitemap-orphan-urls': 'orphan',
   'links-depth': 'deep',
 };
+const needsReview = fix => fix?.reviewState === 'needs-verification';
 const priorityLabels = { high: 'Higher priority', low: 'Lower priority' };
 const countFormat = new Intl.NumberFormat();
 const counted = (count, label) => Number.isFinite(count)
@@ -407,15 +408,15 @@ function reportSummary(host, context, entries, fixes) {
         : Number.isFinite(gap) ? `${gap} pages could not be checked.` : status));
   }
 
-  const priorities = el('section', { class: 'report-summary-block' }, el('h3', {}, 'Start with these fixes', fixes.length > 0 && el('span', { class: 'pill info', 'aria-hidden': 'true' }, fixes.length)));
+  const priorities = el('section', { class: 'report-summary-block' }, el('h3', {}, fixes.slice(0, 3).some(needsReview) ? 'Start here' : 'Start with these fixes', fixes.length > 0 && el('span', { class: 'pill info', 'aria-hidden': 'true' }, fixes.length)));
   if (fixes.length) {
     const list = el('ol', { class: 'report-priority-list' });
     const rows = new Map(entries.map(({ id, row }) => [id, row]));
     for (const [index, fix] of fixes.slice(0, 3).entries()) {
       const distribution = severityBreakdown(rows.get(fix.ruleId) ?? {}, fix);
       list.append(el('li', {}, link(fixHash(fix.ruleId), `${index + 1}. ${repairName(fix)}`),
-        el('span', { class: 'muted' }, fix.categoryName || ''),
-        distribution ? el('span', { class: 'report-issue-distribution' }, distribution) : statusChip(fix.status),
+        el('span', { class: 'muted' }, needsReview(fix) ? 'Needs verification' : fix.categoryName || ''),
+        !needsReview(fix) && (distribution ? el('span', { class: 'report-issue-distribution' }, distribution) : statusChip(fix.status)),
         el('span', { class: 'report-priority-count' }, counted(fix.affectedUrls, 'observed URL'))));
     }
     priorities.append(list, link('#fix-queue', 'All issues', 'button'));
@@ -825,7 +826,7 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
         fix.hypothesis && 'Hypothesis · ' + fix.hypothesis,
         rules.length > 1 && 'Affected rules · ' + rules.join(', '),
         fix.evidence && (examplePage ? `Example from ${examplePage} · ` : 'Evidence · ') + fix.evidence,
-        recommendation && 'Suggested fix · ' + recommendation,
+        recommendation && (needsReview(fix) ? 'Needs verification · ' : 'Suggested fix · ') + recommendation,
         rules.length > 1 ? 'How to verify · Rerun the audit and check every affected rule against its original evidence.'
           : 'How to verify · Use Validate fix to rerun this rule against the recorded scope and compare the findings.',
         'Affected URLs and evidence',
@@ -864,7 +865,7 @@ function issueDetails(context, entry, fix, fixQueue) {
   }, entry.name);
   const panel = el('div', { class: 'report-issue-details' }, heading,
     el('div', { class: 'row report-issue-meta' },
-      distribution ? el('span', {}, distribution) : statusChip(entry.status),
+      needsReview(fix) ? el('strong', {}, 'Needs verification') : distribution ? el('span', {}, distribution) : statusChip(entry.status),
       el('span', { class: 'muted' }, entry.categoryName), el('code', {}, entry.id),
       fix && entry.name !== fix.ruleName && el('span', { class: 'muted' }, fix.ruleName),
       fix && priorityLabels[fix.priority] && el('span', { class: 'muted' }, priorityLabels[fix.priority]),
@@ -877,7 +878,7 @@ function issueDetails(context, entry, fix, fixQueue) {
     if (row.details?.pageUrl) architectureFilter = { url: row.details.pageUrl };
     else if (entry.status === 'fail') architectureFilter = { issue: 'orphan' };
   }
-  const examplePage = (row.measuredPages ?? row.totalPages) > 1 ? row.details?.pageUrl : null;
+  const examplePage = needsReview(fix) ? fix.evidencePageUrl : (row.measuredPages ?? row.totalPages) > 1 ? row.details?.pageUrl : null;
   const message = row.message ?? fix?.evidence ?? entry.metadata?.description;
   const brokenLinkFix = entry.id === 'links-broken-internal' && entry.status === 'fail'
     ? 'Update each source link to a working internal URL, or restore the missing target. Rerun the same audit to verify the fix.' : '';
@@ -885,7 +886,7 @@ function issueDetails(context, entry, fix, fixQueue) {
     'cwv-fcp': 'Review the initial HTML response time and render-blocking stylesheets. Compare First Contentful Paint again with the same browser settings.',
     'cwv-lcp': 'Identify the largest visible element and check when its resource starts loading. Compare Largest Contentful Paint with the same browser settings.',
   };
-  const recommendation = (fix?.sharedCause && fix.recommendation) || row.details?.recommendation || row.details?.suggestion
+  const recommendation = ((fix?.sharedCause || needsReview(fix)) && fix.recommendation) || row.details?.recommendation || row.details?.suggestion
     || brokenLinkFix || (['warn', 'fail'].includes(entry.status) && performanceAdvice[entry.id]) || fix?.recommendation || (!evidenceOnly && entry.metadata?.fix);
   const scoreMetadata = [
     [fixQueue ? 'Observed affected URLs' : 'Affected pages', fix?.affectedUrls ?? row.affectedPages], ['Pages measured', row.measuredPages],
@@ -927,10 +928,10 @@ function issueDetails(context, entry, fix, fixQueue) {
     });
     observation.append(technical);
   }
-  if (observation !== panel && !fixQueue) panel.append(observation);
+  if (observation !== panel && (!fixQueue || needsReview(fix))) panel.append(observation);
   if (recommendation && entry.status !== 'pass' && (!evidenceOnly || row.reason !== 'not-applicable')) {
     panel.append(el('section', { class: 'report-recommendation' },
-      el('h4', {}, evidenceOnly ? 'Guidance' : 'Suggested fix'), el('p', {}, recommendation)));
+      el('h4', {}, needsReview(fix) ? 'What to check' : evidenceOnly ? 'Guidance' : 'Suggested fix'), el('p', {}, recommendation)));
   }
   const actions = el('div', { class: 'row issue-actions' });
   const diagnosticIssue = row.scoringRole === 'diagnostic' && ['fail', 'warn'].includes(entry.status);
@@ -945,7 +946,7 @@ function issueDetails(context, entry, fix, fixQueue) {
     }
   }
   panel.append(actions);
-  if (observation !== panel && fixQueue) panel.append(observation);
+  if (observation !== panel && fixQueue && !needsReview(fix)) panel.append(observation);
   if (row.advisory || ['fail', 'warn'].includes(entry.status)) {
     const downloadIssue = (title, format) => link(`${context.base}/export?${new URLSearchParams({ format, ruleId: entry.id })}`, title);
     const type = row.advisory ? 'Evidence' : 'Issue';
@@ -1067,9 +1068,10 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
         anchor.setAttribute('aria-current', 'true');
       }
       const details = el('span', { class: 'report-issue-row-main' }, el('strong', {}, entry.name),
-        el('small', {}, entry.categoryName));
+        el('small', {}, needsReview(fix) ? 'Needs verification' : entry.categoryName));
       const distribution = severityBreakdown(entry.row, fixQueue ? fix : null);
-      anchor.append(details, distribution
+      anchor.append(details);
+      if (!needsReview(fix)) anchor.append(distribution
         ? el('small', { class: 'report-issue-distribution' }, distribution) : statusChip(entry.status));
       if (fixQueue && fix) {
         const rank = el('span', { class: 'report-issue-rank', 'aria-label': 'Priority ' + (offset + position + 1) },
