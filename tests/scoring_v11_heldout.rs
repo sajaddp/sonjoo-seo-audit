@@ -669,3 +669,277 @@ fn historical_v10_values_and_findings_survive_the_model_boundary() {
             .all(|row| row["delta"].is_null())
     );
 }
+
+#[test]
+fn browser_coverage_is_independent_of_tls_and_survives_reopening() {
+    for (url, tls) in [
+        ("http://example.test/", "not-applicable"),
+        (ENTRY, "could-not-verify"),
+    ] {
+        let rules = &["js-rendered-title", "security-ssl-expiry"];
+        let home = || page(url, true, "", "<h1>Home</h1>");
+        let (disabled, _) = audit(vec![home()], rules, false);
+        assert_eq!(disabled["coverage"]["browser"]["state"], "disabled");
+        let rendered = || {
+            let mut entry = home();
+            entry.rendered_html = Some(entry.html.clone());
+            entry
+        };
+        let (complete, _) = audit(vec![rendered()], rules, true);
+        assert_eq!(complete["coverage"]["browser"]["state"], "complete");
+        assert!(complete["coverage"]["browser"]["notice"].is_null());
+        let mut gone = page(&format!("{url}removed"), true, "", "<h1>Gone</h1>");
+        gone.status = 410;
+        gone.rendered_html = Some(gone.html.clone());
+        let (errors, _) = audit(vec![rendered(), gone], rules, true);
+        let notice = errors["coverage"]["browser"]["notice"].as_str().unwrap();
+        assert!(notice.contains("non-2xx") && !notice.contains("retry"));
+        let mut failed = page(&format!("{url}other"), true, "", "<h1>Other</h1>");
+        failed.render_diagnostics =
+            Some(json!({"captureState":"timeout","renderError":"timeout: fixture"}));
+        let (partial, _) = audit(vec![rendered(), failed], rules, true);
+        let browser = &partial["coverage"]["browser"];
+        assert_eq!(browser["state"], "partial");
+        assert_eq!(browser["attempted"], 2);
+        assert_eq!(browser["measured"], 1);
+        assert_eq!(
+            row(&partial, "security", "security-ssl-expiry", url)["reason"],
+            tls
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::at(dir.path().join("audits.db")).unwrap();
+        let id = store.save(&partial, "cli").unwrap();
+        assert_eq!(
+            store.detail(&id).unwrap()["result"]["coverage"]["browser"],
+            *browser
+        );
+        for format in ["console", "markdown", "html"] {
+            assert!(
+                reports::render(&store.raw(&id).unwrap(), format)
+                    .unwrap()
+                    .contains("Usable browser evidence for 1 of 2 pages"),
+                "{format}"
+            );
+        }
+    }
+}
+
+#[test]
+fn unavailable_chromium_keeps_cli_json_clean_and_gate_reason_separate() {
+    let site = Server::new(|_| Response::html("<title>Fixture</title><h1>Home</h1>"));
+    let dir = tempfile::tempdir().unwrap();
+    for format in ["json", "console"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_sonjoo"))
+            .current_dir(dir.path())
+            .env("SONJOO_HOME", dir.path())
+            .env("SONJOO_CHROMIUM", dir.path().join("missing"))
+            .args([
+                "audit",
+                &site.url("/"),
+                "--categories",
+                "js",
+                "--render",
+                "--no-save",
+                "--format",
+                format,
+                "--fail-under",
+                "100",
+            ])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("Exit 1:"), "{stderr}");
+        if format == "json" {
+            let doc: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(doc["coverage"]["browser"]["state"], "unavailable");
+            assert_eq!(doc["coverage"]["browser"]["measured"], 0);
+            assert!(stderr.contains(doc["gate"]["reason"].as_str().unwrap()));
+        } else {
+            let console = String::from_utf8(output.stdout).unwrap();
+            assert!(
+                console.contains("Chromium could not start")
+                    && console.contains("sonjoo self doctor"),
+                "{console}"
+            );
+        }
+    }
+}
+
+#[test]
+fn homepage_slug_is_neutral_even_with_a_query() {
+    for path in ["/", "/?p=123", "/roof-repair"] {
+        let url = format!("https://example.test{path}");
+        let (report, _) = audit(
+            vec![document(&url, "<title>Repairs</title>")],
+            &["url-slug-keywords"],
+            false,
+        );
+        let finding = row(&report, "url", "url-slug-keywords", &url);
+        assert_eq!(finding["status"], "pass");
+        assert_eq!(finding["scoringRole"], "diagnostic");
+        assert!(finding["score"].is_null());
+        let descriptive = path == "/roof-repair";
+        assert_eq!(finding["details"]["hasDescriptiveSlug"], descriptive);
+        if descriptive {
+            assert_eq!(finding["details"]["slugSegments"], json!(["roof-repair"]));
+            assert_eq!(
+                finding["message"],
+                "URL contains descriptive keywords: roof-repair"
+            );
+        } else {
+            assert_eq!(finding["details"]["slugSegments"], json!([]));
+            assert_eq!(
+                finding["message"],
+                "The homepage does not need a descriptive slug"
+            );
+        }
+    }
+}
+
+#[test]
+fn diagnostic_reviews_keep_the_original_evidence_and_score() {
+    let pages = || {
+        let mut private = page(
+            SIGN_IN,
+            true,
+            "<meta name=robots content=noindex>",
+            "Sign in",
+        );
+        private.sitemap_urls = Arc::new(vec![SIGN_IN.to_owned()]);
+        vec![
+            document(
+                ENTRY,
+                "<html lang=en><title>404 | Brand</title><main><h1>Not found</h1><p>This page does not exist.</p></main></html>",
+            ),
+            private,
+            document(
+                HOURS,
+                "<html lang=en><title>Page not found</title><h1>Opening hours</h1></html>",
+            ),
+        ]
+    };
+    let rules = [
+        "core-title-present",
+        "technical-soft-404",
+        "crawl-noindex-in-sitemap",
+    ];
+    let (report, mut config) = audit(pages(), &rules, false);
+    let report: Value = serde_json::from_str(&reports::render(&report, "json").unwrap()).unwrap();
+    let queue = report["reportSummary"]["repairQueue"].as_array().unwrap();
+    assert_eq!(queue.len(), 2, "{queue:?}");
+    for (category, id, url, step) in [
+        ("technical", rules[1], ENTRY, "Open the page"),
+        (
+            "crawl",
+            rules[2],
+            SIGN_IN,
+            "Should this URL appear in search?",
+        ),
+    ] {
+        let original = row(&report, category, id, url);
+        let item = queue.iter().find(|item| item["ruleId"] == id).unwrap();
+        assert_eq!(original["status"], "fail");
+        assert_eq!(item["reviewState"], "needs-verification");
+        assert_eq!(item["scoringRole"], "diagnostic");
+        assert_eq!(item["affectedUrls"], 1);
+        assert_eq!(item["evidencePageUrl"], url);
+        assert_eq!(item["evidence"], original["message"]);
+        assert!(item["estimatedPoints"].is_null());
+        assert!(item["recommendation"].as_str().unwrap().contains(step));
+        for format in ["console", "html", "markdown"] {
+            let text = reports::render(&report, format).unwrap();
+            assert!(
+                text.contains("Needs verification") && text.contains(step),
+                "{format}"
+            );
+        }
+    }
+    assert_eq!(
+        row(&report, "technical", rules[1], HOURS)["status"],
+        "not-measured"
+    );
+    assert_eq!(report["reportSummary"]["fixQueue"], json!([]));
+    config["rules"]["override"][rules[1]] = json!({"priority":"ignore"});
+    let ignored = analyze(ENTRY, pages(), false, &config);
+    let ignored: Value = serde_json::from_str(&reports::render(&ignored, "json").unwrap()).unwrap();
+    assert_eq!(
+        ignored["reportSummary"]["repairQueue"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(ignored["overallScoreExact"], report["overallScoreExact"]);
+    assert_eq!(
+        audit(pages(), &rules[..1], false).0["overallScoreExact"],
+        report["overallScoreExact"]
+    );
+}
+
+#[test]
+fn public_blockers_outrank_widespread_headers_without_changing_scores() {
+    let rules = [
+        "core-robots-meta",
+        "technical-empty-html",
+        "security-x-frame-options",
+        "security-x-content-type-options",
+        "security-hsts",
+    ];
+    let pages = || {
+        let noindex = "<meta name=robots content=noindex>";
+        let mut empty = document(HOURS, "");
+        empty.sitemap_urls = Arc::new(vec![HOURS.to_owned()]);
+        let mut pages = vec![
+            page(ENTRY, true, noindex, "Timetable"),
+            empty,
+            page(SIGN_IN, true, noindex, "Sign in"),
+        ];
+        for i in 1..=5 {
+            let mut p = page(&format!("{ENTRY}article/{i}"), true, "", "Timetable");
+            p.headers.remove("x-frame-options");
+            p.headers.remove("x-content-type-options");
+            p.headers
+                .insert("strict-transport-security".into(), "max-age=100".into());
+            pages.push(p);
+        }
+        pages
+    };
+    let (report, mut config) = audit(pages(), &rules, false);
+    let structured = |r: &Value| -> Value {
+        serde_json::from_str(&reports::render(r, "json").unwrap()).unwrap()
+    };
+    let data = structured(&report);
+    let queue = data["reportSummary"]["repairQueue"].as_array().unwrap();
+    assert_eq!(queue.len(), 5, "{queue:?}");
+    for (index, id, url) in [(0, rules[1], HOURS), (1, rules[0], ENTRY)] {
+        assert_eq!(queue[index]["ruleId"], id, "{queue:?}");
+        assert_eq!(queue[index]["affectedUrls"], 1);
+        assert_eq!(queue[index]["evidencePageUrl"], url);
+        assert!(queue[index]["priorityReason"].is_string());
+        assert!(queue[index]["estimatedPoints"].is_null());
+    }
+    assert!(
+        queue[2..]
+            .iter()
+            .all(|r| r["affectedUrls"].as_u64().unwrap() >= 5)
+    );
+    assert_eq!(queue[3]["ruleId"], rules[3]);
+    assert_eq!(queue[4]["ruleId"], rules[2]);
+    let text = reports::render(&report, "console").unwrap();
+    for (index, item) in queue.iter().enumerate() {
+        assert!(text.contains(&format!(
+            "{}. {}",
+            index + 1,
+            item["ruleName"].as_str().unwrap()
+        )));
+    }
+    config["rules"]["override"] = json!({(rules[0]):{"priority":"ignore"},(rules[1]):{"priority":"low"},(rules[2]):{"priority":"high"}});
+    let custom = structured(&analyze(ENTRY, pages(), false, &config));
+    let reordered = custom["reportSummary"]["repairQueue"].as_array().unwrap();
+    assert_eq!(reordered.len(), 4);
+    assert_eq!(reordered[0]["ruleId"], rules[2]);
+    assert_eq!(reordered[3]["ruleId"], rules[1]);
+    assert_eq!(custom["overallScoreExact"], report["overallScoreExact"]);
+    assert_eq!(custom["scoreReliability"], report["scoreReliability"]);
+}

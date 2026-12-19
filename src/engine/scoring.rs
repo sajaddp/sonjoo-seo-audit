@@ -338,7 +338,8 @@ impl AccessCounts {
 pub(super) struct PageScope {
     document: bool,
     search_representation: bool,
-    delivery_blocked: bool,
+    access: Access,
+    source_noindex: bool,
     rendered: bool,
     render_blocked: bool,
     mobile_rendered: bool,
@@ -457,7 +458,12 @@ impl AuditScore {
             // A confirmed blocker is scored via access. Keeping independent
             // representation checks here prevents that blocker diluting defects.
             search_representation: document && access != Access::Excluded,
-            delivery_blocked: access == Access::Blocked(Blocker::Http),
+            access,
+            source_noindex: access == Access::Blocked(Blocker::Noindex)
+                && (!rendered_block
+                    || google_directives(context)
+                        .iter()
+                        .any(|d| d == "noindex" || d == "none")),
             rendered: trusted_render,
             render_blocked,
             mobile_rendered: self.mobile_requested
@@ -474,7 +480,8 @@ impl AuditScore {
         let mut weight = 0;
         let mut score = None;
         let role = if let Some(policy) = rule.scoring {
-            let observation = if page.delivery_blocked && rule.id == "redirect-broken" {
+            let delivery_blocked = page.access == Access::Blocked(Blocker::Http);
+            let observation = if delivery_blocked && rule.id == "redirect-broken" {
                 // The same terminal response already contributes to the public
                 // delivery blocker prevalence. Keep its exact redirect evidence.
                 Observation::Diagnostic
@@ -569,6 +576,26 @@ impl AuditScore {
         } else {
             Role::Diagnostic
         };
+        // Reuse the same public-page decision for repair ordering. Only attach
+        // it to findings that actually describe this page's access barrier.
+        if matches!(row["status"].as_str(), Some("warn" | "fail"))
+            && let Access::Blocked(blocker) = page.access
+            && match blocker {
+                Blocker::Noindex => {
+                    (rule.id == "core-robots-meta" && page.source_noindex)
+                        || (rule.id == "js-noindex-mismatch"
+                            && row["details"]["renderedHasNoindex"] == true)
+                }
+                Blocker::Robots => rule.id == "crawl-indexability-conflict",
+                Blocker::EmptyHtml => rule.id == "technical-empty-html",
+                Blocker::Http => matches!(
+                    rule.id,
+                    "technical-server-error" | "technical-4xx-non-404" | "redirect-broken"
+                ),
+            }
+        {
+            row["accessBlocker"] = json!(blocker.name());
+        }
         row["weight"] = json!(weight);
         row["score"] = json!(score);
         row["scoringRole"] = json!(role.name());
@@ -586,7 +613,8 @@ impl AuditScore {
             PageScope {
                 document: false,
                 search_representation: false,
-                delivery_blocked: false,
+                access: Access::Unmeasured,
+                source_noindex: false,
                 rendered: false,
                 render_blocked: false,
                 mobile_rendered: false,
@@ -1325,6 +1353,10 @@ mod tests {
             scoring.end_page().unwrap();
             assert_eq!(row["status"], "fail");
             assert_eq!(row["details"], evidence);
+            assert_eq!(
+                row["accessBlocker"].as_str(),
+                intended.then_some("httpStatus")
+            );
             assert_eq!(
                 scoring.access.blocked[Blocker::Http as usize],
                 u64::from(intended)

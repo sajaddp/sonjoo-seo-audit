@@ -527,6 +527,11 @@
           "http://fixture.test/missing-type-html"
         ],
         "detail": "per-page",
+        "browser": {
+          "state": "disabled",
+          "attempted": 0,
+          "measured": 0
+        },
         "sitemapComplete": false
       },
       "gate": {
@@ -704,6 +709,11 @@
           "http://fixture.test/missing-type-nonascii-tag-boundary"
         ],
         "detail": "per-page",
+        "browser": {
+          "state": "disabled",
+          "attempted": 0,
+          "measured": 0
+        },
         "sitemapComplete": false
       },
       "gate": {
@@ -909,6 +919,11 @@
           "http://fixture.test/missing-type-uppercase-html"
         ],
         "detail": "per-page",
+        "browser": {
+          "state": "disabled",
+          "attempted": 0,
+          "measured": 0
+        },
         "sitemapComplete": false
       },
       "gate": {
@@ -1086,6 +1101,11 @@
           "http://fixture.test/recover-429-missing-retry-after"
         ],
         "detail": "per-page",
+        "browser": {
+          "state": "disabled",
+          "attempted": 0,
+          "measured": 0
+        },
         "sitemapComplete": false
       },
       "gate": {
@@ -1263,6 +1283,11 @@
           "http://fixture.test/recover-429-zero-retry-after"
         ],
         "detail": "per-page",
+        "browser": {
+          "state": "disabled",
+          "attempted": 0,
+          "measured": 0
+        },
         "sitemapComplete": false
       },
       "gate": {
@@ -1440,6 +1465,11 @@
           "http://fixture.test/recover-503-missing-retry-after"
         ],
         "detail": "per-page",
+        "browser": {
+          "state": "disabled",
+          "attempted": 0,
+          "measured": 0
+        },
         "sitemapComplete": false
       },
       "gate": {
@@ -1617,6 +1647,11 @@
           "http://fixture.test/recover-503-zero-retry-after"
         ],
         "detail": "per-page",
+        "browser": {
+          "state": "disabled",
+          "attempted": 0,
+          "measured": 0
+        },
         "sitemapComplete": false
       },
       "gate": {
@@ -1868,6 +1903,11 @@
           "http://fixture.test/uppercase-html-type"
         ],
         "detail": "per-page",
+        "browser": {
+          "state": "disabled",
+          "attempted": 0,
+          "measured": 0
+        },
         "sitemapComplete": false
       },
       "gate": {

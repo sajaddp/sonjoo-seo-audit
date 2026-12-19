@@ -193,6 +193,9 @@ fn describe_failure(diagnostics: &mut Value, error: &anyhow::Error) {
     } else {
         "incomplete"
     });
+    if message.starts_with("Chromium unavailable:") {
+        diagnostics["browserUnavailable"] = json!(true);
+    }
     diagnostics["renderError"] = json!(message);
 }
 
