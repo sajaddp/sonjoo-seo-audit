@@ -13,9 +13,12 @@ const diagnosticRule = 'core-canonical-to-homepage';
 const titleRule = 'core-title-unique';
 let restored = false;
 let review = false;
+let blocked = false;
 let origin;
 const fixture = createServer((req, res) => {
   const { pathname } = new URL(req.url, origin);
+  if (blocked && pathname === '/') return res.writeHead(200, { 'Content-Type': 'text/html' })
+    .end('<html lang="en"><title>Guides</title><meta name="robots" content="noindex"><main><a href="/reference">Articles</a><a href="/handbook">Handbook</a></main></html>');
   if (review) {
     if (pathname === '/sitemap.xml') return res.writeHead(200, { 'Content-Type': 'application/xml' })
       .end(`<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${origin}/other</loc></url></urlset>`);
@@ -262,6 +265,19 @@ try {
   }
   await capture('review', fixQueue.getByText('What to check'));
   await checkAccessibility('#fix-queue');
+  review = false;
+  blocked = true;
+  await prepareAudit();
+  await disclosure(setup, 'Rule selection for this audit').press('Enter');
+  await setup.getByLabel('Include rule patterns').fill('core-robots-meta\nsecurity-x-frame-options\nsecurity-x-content-type-options');
+  const ordered = (await audit()).result.reportSummary.repairQueue;
+  assert.equal(ordered[0].ruleId, 'core-robots-meta');
+  assert(ordered[1].affectedUrls > ordered[0].affectedUrls);
+  await report.getByText(ordered[0].priorityReason, { exact: true }).waitFor();
+  await report.getByRole('link', { name: 'All issues', exact: true }).press('Enter');
+  assert.deepEqual(await fixQueue.locator('.report-issue-row').evaluateAll(rows => rows.map(row => row.hash)),
+    ordered.map(item => '#fix-' + item.ruleId));
+  await capture('priority', fixQueue.locator('.report-issue-details'));
   assert.deepEqual(errors, [], 'No uncaught errors across the repair workflow');
   console.log('Repair queue: profile priorities, diagnostic scope, shared evidence, developer brief, validation, mobile and axe');
 } finally {

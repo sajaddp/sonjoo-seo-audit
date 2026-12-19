@@ -134,6 +134,7 @@ impl AffectedPages {
 struct Repair {
     fix: Fix,
     direct_evidence: bool,
+    priority_reason: Option<&'static str>,
     cause: Option<Cause>,
     has_scored: bool,
     has_diagnostic: bool,
@@ -152,17 +153,23 @@ impl Repair {
                 )
             })
         });
+        let reason = priority_reason(row);
         let first = self.fix.example.is_none();
         if first
-            || (rank, !direct_evidence, s(details, "pageUrl"))
-                < (
-                    self.fix.severity,
-                    !self.direct_evidence,
-                    self.fix
-                        .example
-                        .as_ref()
-                        .map_or("", |example| s(&example["details"], "pageUrl")),
-                )
+            || (
+                reason.is_none(),
+                rank,
+                !direct_evidence,
+                s(details, "pageUrl"),
+            ) < (
+                self.priority_reason.is_none(),
+                self.fix.severity,
+                !self.direct_evidence,
+                self.fix
+                    .example
+                    .as_ref()
+                    .map_or("", |example| s(&example["details"], "pageUrl")),
+            )
         {
             self.fix.example = Some(json!({
                 "status":row["status"],"message":row["message"],"scoringRole":row["scoringRole"],
@@ -172,6 +179,7 @@ impl Repair {
             }));
             self.fix.severity = rank;
             self.direct_evidence = direct_evidence;
+            self.priority_reason = reason;
         }
         if first {
             self.cause = Cause::from_row(row);
@@ -263,6 +271,30 @@ impl Cause {
     }
 }
 
+fn priority_reason(row: &Value) -> Option<&'static str> {
+    let details = &row["details"];
+    match s(details, "accessBlocker") {
+        "noindex" => Some("A page intended for search tells crawlers not to index it."),
+        "robots" => Some("Robots.txt blocks crawling of a page intended for search."),
+        "emptyHtml" => Some("A public page returned an empty HTML response."),
+        "httpStatus" => Some("An HTTP error prevented access to a public page."),
+        _ => match s(row, "ruleId") {
+            "security-password-http"
+                if details["isHttps"] == false
+                    && details["passwordInputCount"]
+                        .as_u64()
+                        .is_some_and(|count| count > 0) =>
+            {
+                Some("A password field is exposed on an unsecured HTTP page.")
+            }
+            "security-mixed-content" if details["hasActiveMixed"] == true => {
+                Some("An HTTPS page references active content over HTTP.")
+            }
+            _ => None,
+        },
+    }
+}
+
 fn verification_step(rule: &str) -> Option<&'static str> {
     match rule {
         "technical-soft-404" => Some(
@@ -277,9 +309,13 @@ fn verification_step(rule: &str) -> Option<&'static str> {
 
 fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
     let details = &row["details"];
+    if details["accessBlocker"].is_string() {
+        return true;
+    }
     // Length targets and optional absences are observations without a
     // verified repair. Keep them in Findings and the recorded evidence.
     match rule {
+        "core-robots-meta" | "crawl-indexability-conflict" => return false,
         "technical-soft-404" => {
             return details["statusCode"] == 200 && !array(details, "indicators").is_empty();
         }
@@ -712,6 +748,9 @@ impl ReportSummary {
                     "whyItMatters":repair_impact(row, &rule, id),
                     "recommendation":super::suggested_fix(row,&rule,rule_name),
                 });
+                if let Some(reason) = repair.priority_reason {
+                    action["priorityReason"] = json!(reason);
+                }
                 if let Some(step) = verification_step(&rule) {
                     action["reviewState"] = json!("needs-verification");
                     action["recommendation"] = json!(step);
@@ -728,8 +767,10 @@ impl ReportSummary {
                 repairs.push((
                     (
                         preference_rank,
+                        repair.priority_reason.is_none(),
                         repair.fix.severity,
                         !repair.direct_evidence,
+                        action["reviewState"] == "needs-verification",
                         !blocks_access,
                         std::cmp::Reverse(affected),
                     ),
@@ -1053,7 +1094,7 @@ pub(super) fn sections_from(
         .collect();
     let has_repairs = summary["repairQueue"].is_array();
     let mut queue = vec![if has_repairs {
-        "Ordered by repair priority, severity, evidence, and scope. Estimated points refer to scored checks.".into()
+        "Your preferences come first, then verified access, delivery and safety issues. Severity, evidence and affected URLs break ties. Estimated points refer to scored checks.".into()
     } else {
         "Ordered by severity, affected URLs, then estimated score impact.".into()
     }];
@@ -1081,6 +1122,9 @@ pub(super) fn sections_from(
         if let Some(related) = group_description(row) {
             line.push_str(" · ");
             line.push_str(&related);
+        }
+        if let Some(reason) = row["priorityReason"].as_str() {
+            line.push_str(&format!(" · {reason}"));
         }
         if row["reviewState"] == "needs-verification" {
             line.push_str(" · Needs verification");

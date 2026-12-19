@@ -415,7 +415,7 @@ function reportSummary(host, context, entries, fixes) {
     for (const [index, fix] of fixes.slice(0, 3).entries()) {
       const distribution = severityBreakdown(rows.get(fix.ruleId) ?? {}, fix);
       list.append(el('li', {}, link(fixHash(fix.ruleId), `${index + 1}. ${repairName(fix)}`),
-        el('span', { class: 'muted' }, needsReview(fix) ? 'Needs verification' : fix.categoryName || ''),
+        el('span', { class: 'muted' }, needsReview(fix) ? 'Needs verification' : fix.priorityReason || fix.categoryName || ''),
         !needsReview(fix) && (distribution ? el('span', { class: 'report-issue-distribution' }, distribution) : statusChip(fix.status)),
         el('span', { class: 'report-priority-count' }, counted(fix.affectedUrls, 'observed URL'))));
     }
@@ -821,6 +821,7 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
         `${fix.ruleName} (${fix.ruleId})`,
         `${distribution ?? statusLabels[fix.status]} · ${counted(fix.affectedUrls, 'observed affected URL')}`
           + (Number.isFinite(fix.estimatedPoints) ? ` · ${fix.estimatedPoints} estimated points` : ''),
+        fix.priorityReason && 'Priority · ' + fix.priorityReason,
         fix.whyItMatters && 'Why it matters · ' + fix.whyItMatters,
         shared && `Verified shared destination · ${shared.url} ${shared.finalUrl ? '→ ' + shared.finalUrl : '(HTTP ' + shared.statusCode + ')'}`,
         fix.hypothesis && 'Hypothesis · ' + fix.hypothesis,
@@ -894,6 +895,7 @@ function issueDetails(context, entry, fix, fixQueue) {
   const metadata = descriptionList(evidenceOnly ? [['Pages with observations', row.measuredPages]] : scoreMetadata,
     'report-small-facts');
   if (metadata.childElementCount) panel.append(metadata);
+  if (fix?.priorityReason) panel.append(el('p', {}, fix.priorityReason));
   if (fix?.whyItMatters && !fix.whyItMatters.startsWith('This condition affects a technical check')) panel.append(el('section', { class: 'report-recommendation' },
     el('h4', {}, 'Why it matters'), el('p', {}, fix.whyItMatters)));
   if (fix?.sharedCause) {

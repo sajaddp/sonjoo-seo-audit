@@ -870,3 +870,70 @@ fn diagnostic_reviews_keep_the_original_evidence_and_score() {
         report["overallScoreExact"]
     );
 }
+
+#[test]
+fn public_blockers_outrank_widespread_headers_without_changing_scores() {
+    let rules = [
+        "core-robots-meta",
+        "technical-empty-html",
+        "security-x-frame-options",
+        "security-x-content-type-options",
+        "security-hsts",
+    ];
+    let pages = || {
+        let noindex = "<meta name=robots content=noindex>";
+        let mut empty = document(HOURS, "");
+        empty.sitemap_urls = Arc::new(vec![HOURS.to_owned()]);
+        let mut pages = vec![
+            page(ENTRY, true, noindex, "Timetable"),
+            empty,
+            page(SIGN_IN, true, noindex, "Sign in"),
+        ];
+        for i in 1..=5 {
+            let mut p = page(&format!("{ENTRY}article/{i}"), true, "", "Timetable");
+            p.headers.remove("x-frame-options");
+            p.headers.remove("x-content-type-options");
+            p.headers
+                .insert("strict-transport-security".into(), "max-age=100".into());
+            pages.push(p);
+        }
+        pages
+    };
+    let (report, mut config) = audit(pages(), &rules, false);
+    let structured = |r: &Value| -> Value {
+        serde_json::from_str(&reports::render(r, "json").unwrap()).unwrap()
+    };
+    let data = structured(&report);
+    let queue = data["reportSummary"]["repairQueue"].as_array().unwrap();
+    assert_eq!(queue.len(), 5, "{queue:?}");
+    for (index, id, url) in [(0, rules[1], HOURS), (1, rules[0], ENTRY)] {
+        assert_eq!(queue[index]["ruleId"], id, "{queue:?}");
+        assert_eq!(queue[index]["affectedUrls"], 1);
+        assert_eq!(queue[index]["evidencePageUrl"], url);
+        assert!(queue[index]["priorityReason"].is_string());
+        assert!(queue[index]["estimatedPoints"].is_null());
+    }
+    assert!(
+        queue[2..]
+            .iter()
+            .all(|r| r["affectedUrls"].as_u64().unwrap() >= 5)
+    );
+    assert_eq!(queue[3]["ruleId"], rules[3]);
+    assert_eq!(queue[4]["ruleId"], rules[2]);
+    let text = reports::render(&report, "console").unwrap();
+    for (index, item) in queue.iter().enumerate() {
+        assert!(text.contains(&format!(
+            "{}. {}",
+            index + 1,
+            item["ruleName"].as_str().unwrap()
+        )));
+    }
+    config["rules"]["override"] = json!({(rules[0]):{"priority":"ignore"},(rules[1]):{"priority":"low"},(rules[2]):{"priority":"high"}});
+    let custom = structured(&analyze(ENTRY, pages(), false, &config));
+    let reordered = custom["reportSummary"]["repairQueue"].as_array().unwrap();
+    assert_eq!(reordered.len(), 4);
+    assert_eq!(reordered[0]["ruleId"], rules[2]);
+    assert_eq!(reordered[3]["ruleId"], rules[1]);
+    assert_eq!(custom["overallScoreExact"], report["overallScoreExact"]);
+    assert_eq!(custom["scoreReliability"], report["scoreReliability"]);
+}

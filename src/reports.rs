@@ -414,6 +414,12 @@ pub(crate) fn fix(id: &str) -> &str {
         "links-depth" => {
             "Add a relevant link to the affected page from a useful page closer to the entry point, then rerun the crawl to verify the shorter path."
         }
+        "technical-empty-html" => {
+            "Check the response body and restore the HTML if this page should be available."
+        }
+        "technical-server-error" | "technical-4xx-non-404" => {
+            "Check the response and server logs. Restore access if this page should be public."
+        }
         "security-https" => {
             "Serve the page over HTTPS with a valid certificate and update internal links to use its HTTPS URL."
         }
