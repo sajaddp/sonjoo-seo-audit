@@ -3288,3 +3288,62 @@ fn product_alternatives_must_be_supported_and_cannot_borrow_a_foreign_offer() {
         );
     }
 }
+
+#[test]
+fn canonical_declarations_are_independent_of_http_redirects() {
+    use serde_json::json;
+    use sonjoo::{context::Context, rules::group1};
+
+    let site = Server::new(|req| match req.path.as_str() {
+        "/old" => Response::new(301, "").header("Location", "/about"),
+        "/about" => Response::html("<link rel=canonical href='/old'>"),
+        "/middle" => Response::html("<link rel=canonical href='/direct'>"),
+        _ => Response::html("<link rel=canonical href='/direct'>"),
+    });
+    for target in ["/old", "/direct", "/middle"] {
+        let declared = site.url(target);
+        let mut c = Context::from_html(
+            &site.url("/about"),
+            &format!("<link rel=canonical href='{target}'>"),
+        );
+        c.fetcher = fetcher(&site);
+        let peer = c.fetch_url(&declared).unwrap();
+        c.site_pages = Arc::new(vec![
+            json!({"url":declared, "statusCode":peer.status, "redirectChain":peer.redirect_chain, "html":peer.html}),
+            json!({"url":site.url("/direct"), "html":"<title>Direct</title>"}),
+        ]);
+        let results = group1::run_filtered(&c, &["crawl".into()]);
+        let rule = |id: &str| results.iter().find(|r| r["ruleId"] == id).unwrap();
+        let redirect = rule("crawl-canonical-redirect");
+        let chain = rule("crawl-canonical-chain");
+        assert_eq!(chain["details"]["canonical"], declared);
+        assert_eq!(redirect["details"]["canonical"], declared);
+        assert_eq!(rule("crawl-canonical-loop")["status"], "pass");
+        if target == "/old" {
+            assert_eq!(redirect["status"], "warn");
+            let d = &redirect["details"];
+            assert_eq!(d["statusCode"], 301);
+            assert_eq!(d["chainLength"], 1);
+            assert_eq!(d["finalUrl"], site.url("/about"));
+            assert!(
+                d["recommendation"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&site.url("/about"))
+            );
+        } else {
+            assert_eq!(redirect["status"], "pass");
+            assert_eq!(redirect["details"]["redirects"], false);
+        }
+        if target == "/middle" {
+            assert_eq!(chain["status"], "warn");
+            assert_eq!(chain["details"]["targetCanonical"], site.url("/direct"));
+        } else {
+            assert_eq!(chain["status"], "pass");
+            assert_eq!(
+                chain["message"],
+                "No further canonical declaration was observed"
+            );
+        }
+    }
+}
