@@ -262,12 +262,12 @@ try {
     const item = fixQueue.locator(`a[href="#fix-${id}"]`);
     await item.getByText('Needs verification').waitFor();
     await item.press('Enter');
-    const detail = fixQueue.locator('.report-issue-details');
+    const detail = fixQueue.locator(`.report-issue-details:has(h3#fix-${id})`);
     await detail.getByText('What to check', { exact: true }).waitFor();
     assert((await detail.innerText()).includes(reviews.find(row => row.ruleId === id).recommendation));
     assert.equal(await detail.getByText('Estimated score impact').count(), 0);
     await detail.getByRole('link', { name: 'Review finding evidence' }).press('Enter');
-    const finding = main.locator('#report-findings .report-issue-details');
+    const finding = main.locator(`#report-findings .report-issue-details:has(h3#finding-${id})`);
     await finding.getByText('What to check', { exact: true }).waitFor();
     assert((await finding.innerText()).includes(reviews.find(row => row.ruleId === id).recommendation));
     await report.getByRole('link', { name: 'Prioritized issues', exact: true }).press('Enter');
@@ -284,6 +284,7 @@ try {
   assert(ordered[1].affectedUrls > ordered[0].affectedUrls);
   await report.getByText(ordered[0].priorityReason, { exact: true }).waitFor();
   await report.getByRole('link', { name: 'All issues', exact: true }).press('Enter');
+  await fixQueue.locator('.report-issue-row').first().waitFor();
   assert.deepEqual(await fixQueue.locator('.report-issue-row').evaluateAll(rows => rows.map(row => row.hash)),
     ordered.map(item => '#fix-' + item.ruleId));
   await capture('priority', fixQueue.locator('.report-issue-details'));
