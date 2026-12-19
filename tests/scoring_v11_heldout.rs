@@ -759,3 +759,34 @@ fn unavailable_chromium_keeps_cli_json_clean_and_gate_reason_separate() {
         }
     }
 }
+
+#[test]
+fn homepage_slug_is_neutral_even_with_a_query() {
+    for path in ["/", "/?p=123", "/roof-repair"] {
+        let url = format!("https://example.test{path}");
+        let (report, _) = audit(
+            vec![document(&url, "<title>Repairs</title>")],
+            &["url-slug-keywords"],
+            false,
+        );
+        let finding = row(&report, "url", "url-slug-keywords", &url);
+        assert_eq!(finding["status"], "pass");
+        assert_eq!(finding["scoringRole"], "diagnostic");
+        assert!(finding["score"].is_null());
+        let descriptive = path == "/roof-repair";
+        assert_eq!(finding["details"]["hasDescriptiveSlug"], descriptive);
+        if descriptive {
+            assert_eq!(finding["details"]["slugSegments"], json!(["roof-repair"]));
+            assert_eq!(
+                finding["message"],
+                "URL contains descriptive keywords: roof-repair"
+            );
+        } else {
+            assert_eq!(finding["details"]["slugSegments"], json!([]));
+            assert_eq!(
+                finding["message"],
+                "The homepage does not need a descriptive slug"
+            );
+        }
+    }
+}

@@ -1507,23 +1507,28 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
     };
     let descriptive = !dynamic
         && !generic
-        && (slugs.is_empty()
-            || slugs.iter().any(|segment| {
-                let Some(segment) = percent_decode(segment) else {
-                    return false;
-                };
-                (segment.chars().count() >= 3
-                    || (!segment.is_ascii() && segment.chars().any(char::is_alphabetic)))
-                    && !re(r"^\d+$").is_match(&segment)
-                    && !re(r"(?i)^[0-9a-f]{8,}$").is_match(&segment)
-                    && (if segment.is_ascii() {
-                        re(r"\p{L}{2,}").is_match(&segment)
-                    } else {
-                        segment.chars().any(char::is_alphabetic)
-                    })
-            }));
+        && slugs.iter().any(|segment| {
+            let Some(segment) = percent_decode(segment) else {
+                return false;
+            };
+            (segment.chars().count() >= 3
+                || (!segment.is_ascii() && segment.chars().any(char::is_alphabetic)))
+                && !re(r"^\d+$").is_match(&segment)
+                && !re(r"(?i)^[0-9a-f]{8,}$").is_match(&segment)
+                && (if segment.is_ascii() {
+                    re(r"\p{L}{2,}").is_match(&segment)
+                } else {
+                    segment.chars().any(char::is_alphabetic)
+                })
+        });
     let d = json!({"url":url,"path":path,"slugSegments":slugs,"hasDescriptiveSlug":descriptive,"isGeneric":generic,"isDynamic":dynamic});
-    o.push(if dynamic {
+    o.push(if path == "/" {
+        pass(
+            "url-slug-keywords",
+            "The homepage does not need a descriptive slug",
+            d,
+        )
+    } else if dynamic {
         fail(
             "url-slug-keywords",
             "URL uses dynamic parameters instead of descriptive slugs",
