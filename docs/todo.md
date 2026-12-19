@@ -6,12 +6,12 @@ Sonjoo's development roadmap follows a **user pain point first** approach. Devel
 
 | Phase | Focus | Issues |
 |---:|---|---:|
-| 1 | Audit Accuracy, Trust and Actionability | 7 |
+| 1 | Audit Accuracy, Trust and Actionability | 2 |
 | 2 | Audit Coverage and Ease of Use | 6 |
 | 3 | Log File Analyser Accuracy and Scalability | 9 |
 | 4 | Professional Workflows and Software Reliability | 5 |
 | 5 | Advanced Capabilities and Product Differentiation | 6 |
-| | **Total** | **33** |
+| | **Total** | **28** |
 
 ## Development principles
 
@@ -40,11 +40,6 @@ Improve diagnostic accuracy, scoring transparency, repair prioritization, and re
 
 | Order | Issue | Scope |
 |---:|---|---|
-| 1 | [#113](https://github.com/sajaddp/sonjoo-seo-audit/issues/113) | Explain score reliability and audit coverage when Chromium is unavailable. |
-| 2 | [#134](https://github.com/sajaddp/sonjoo-seo-audit/issues/134) | Prevent contradictory findings for redirecting canonical URLs. |
-| 3 | [#133](https://github.com/sajaddp/sonjoo-seo-audit/issues/133) | Prevent incorrect descriptive keyword findings for root URLs. |
-| 4 | [#111](https://github.com/sajaddp/sonjoo-seo-audit/issues/111) | Surface actionable zero-weight findings in the repair queue with a clear verification state. |
-| 5 | [#114](https://github.com/sajaddp/sonjoo-seo-audit/issues/114) | Prioritize verified SEO impact in the default repair queue. |
 | 6 | [#110](https://github.com/sajaddp/sonjoo-seo-audit/issues/110) | Make numeric score thresholds opt-in for CLI audits and analysis. |
 | 7 | [#79](https://github.com/sajaddp/sonjoo-seo-audit/issues/79) | Improve CSV, Excel, and local HTTP API interoperability. |
 
