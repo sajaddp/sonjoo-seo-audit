@@ -2201,6 +2201,31 @@ mod tests {
     }
 
     #[test]
+    fn contract_fixture_report_metadata_and_finding_status() {
+        for malformed in [
+            json!({}),
+            json!({"overallScore":null}),
+            json!({"overallScore":"0","scoringVersion":[]}),
+        ] {
+            assert_eq!(headline_score(&malformed), None);
+            assert_eq!(scoring_version(&malformed), None);
+        }
+        let current = json!({"overallScore":0,"scoringVersion":9,"run":{"scoringVersion":11},"scoreReliability":{"state":"measured"}});
+        assert_eq!(headline_score(&current), Some(0));
+        assert_eq!(scoring_version(&current), Some(11));
+        assert_eq!(
+            headline_score(&json!({"overallScore":45,"scoreState":"incomplete"})),
+            None
+        );
+        assert_eq!(status(&json!({"status":"warn","weight":0})), "not-measured");
+        assert_eq!(
+            status(&json!({"status":"warn","weight":0,"scoringRole":"advisory"})),
+            "warn"
+        );
+        assert_eq!(status(&json!({"status":false})), "");
+    }
+
+    #[test]
     fn stored_finding_projection_checks_archive_shape() {
         let archive = br#"{"categoryResults":[{"results":[{"ruleId":"core-title-present","status":"fail"}],"categoryId":"core"}]}"#;
         assert_eq!(

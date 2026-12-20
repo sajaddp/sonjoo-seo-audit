@@ -6036,6 +6036,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn contract_fixture_dispatch_preserves_category_order_and_evidence() {
+        let c = Context::from_html(
+            "https://example.test/Some-Page",
+            "<title>Sample</title><h1>Sample</h1>",
+        );
+        let names = ["core", "url", "redirect"];
+        let expected: Vec<_> = names
+            .into_iter()
+            .flat_map(|name| run_filtered(&c, &[name.into()]))
+            .collect();
+        assert!(!expected.is_empty());
+        assert_eq!(
+            run_filtered(&c, &["redirect".into(), "url".into(), "core".into()]),
+            expected
+        );
+        assert_eq!(
+            fail("sample", "Issue", json!({"url":"https://example.test/"})),
+            json!({"ruleId":"sample","status":"fail","message":"Issue","score":0,"details":{"url":"https://example.test/"}})
+        );
+        assert_eq!(
+            not_measured("sample", "Gap", Value::Null, "missing"),
+            json!({"ruleId":"sample","status":"not-measured","message":"Gap","score":50,"weight":0,"reason":"missing"})
+        );
+    }
+
+    #[test]
     fn robots_syntax_reports_invalid_product_tokens_with_values_and_lines() {
         let row = robots_file_valid(
             "https://example.test/robots.txt",

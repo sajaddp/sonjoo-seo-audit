@@ -3005,6 +3005,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn contract_fixture_history_distinguishes_zero_from_no_score() {
+        let mut row = json!({"scoringVersion":9,"passedCount":0,"warningCount":0,"failedCount":0,"overallScore":0});
+        assert_eq!(observed_history_score(&row), None);
+        row["failedCount"] = json!(1);
+        assert_eq!(observed_history_score(&row), Some(0));
+        row["failedCount"] = json!(0);
+        row["scoringVersion"] = json!(11);
+        assert_eq!(observed_history_score(&row), Some(0));
+        for score in [Value::Null, json!("0"), json!([])] {
+            row["overallScore"] = score;
+            assert_eq!(observed_history_score(&row), None);
+        }
+    }
+
+    #[test]
     fn doctor_reads_history_without_initializing_or_leaving_sidecars() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("history #1.db");

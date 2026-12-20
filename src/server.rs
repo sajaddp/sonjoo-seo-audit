@@ -5022,6 +5022,20 @@ mod interface_tests {
         );
     }
     #[test]
+    fn contract_fixture_dashboard_bounds_and_options() {
+        assert_eq!(bounded(&[], "limit", 10, 1, 100).unwrap(), 10);
+        assert_eq!(
+            bounded(&[("limit".into(), "0x10".into())], "limit", 10, 1, 100).unwrap(),
+            16
+        );
+        assert!(bounded(&[("limit".into(), "1.5".into())], "limit", 10, 1, 100).is_err());
+        assert!(
+            parse_run_args(&json!({"url":"https://example.test","options":{"maxPages":false}}))
+                .is_err()
+        );
+    }
+
+    #[test]
     fn nested_run_args_retain_top_level_url_and_types() {
         let opts=parse_run_args(&json!({"url":"https://example.com","ignored":"top-level ignored when nested","options":{"crawl":true,"maxPages":3,"discoverSitemaps":true}})).unwrap();
         assert_eq!(opts.url, "https://example.com/");
