@@ -1,6 +1,8 @@
 //! Persistence for audit measurements, history and comparisons.
 use crate::engine;
 use crate::explorer::architecture::Architecture;
+use crate::report_fields::ScoreMetadata;
+pub(crate) use crate::report_fields::is_unmeasured_zero;
 use crate::reports::Deferred;
 use crate::reports::professional::{ExportInventory, ExportReport};
 use crate::reports::url_detail::{self, Findings, Inventory, Request, Section};
@@ -66,25 +68,11 @@ fn stored_score(score: i64) -> Option<i64> {
 }
 
 fn observed_history_score(row: &Value) -> Option<i64> {
-    let score = row["overallScore"].as_i64()?;
-    let no_scored_results = ["passedCount", "warningCount", "failedCount"]
-        .into_iter()
-        .all(|key| row[key].as_u64() == Some(0));
-    (!is_unmeasured_zero(score, row["scoringVersion"].as_u64(), no_scored_results)).then_some(score)
-}
-
-pub(crate) fn is_unmeasured_zero(
-    score: i64,
-    scoring_version: Option<u64>,
-    no_scored_results: bool,
-) -> bool {
-    // Older implementations emitted zero when a selected scoring rule yielded
-    // no outcome. Keep that value in the saved audit, outside derived history.
-    score == 0 && no_scored_results && matches!(scoring_version, Some(8..=9))
+    ScoreMetadata::observed_history(row)
 }
 
 pub(crate) fn has_comparable_score_scope(report: &Value) -> bool {
-    crate::reports::scoring_version(report).is_none_or(|version| version < 10)
+    ScoreMetadata::version(report).is_none_or(|version| version < 10)
         || (report["scoreReliability"]["state"] == "measured"
             && report["scoreReliability"]["notApplicablePages"] == 0)
 }

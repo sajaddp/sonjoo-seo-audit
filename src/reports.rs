@@ -1,5 +1,6 @@
 //! Audit report rendering.
 //! Standalone HTML, Markdown, JSON, terminal and structured text output.
+use crate::report_fields::{FindingFields, ScoreMetadata};
 use anyhow::{Result, bail};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -176,9 +177,7 @@ pub(crate) fn report_category_weight(result: &Value, id: &str) -> f64 {
     }
 }
 pub(crate) fn scoring_version(result: &Value) -> Option<u64> {
-    result["run"]["scoringVersion"]
-        .as_u64()
-        .or_else(|| result["scoringVersion"].as_u64())
+    ScoreMetadata::version(result)
 }
 
 fn uses_model_11(result: &Value) -> bool {
@@ -228,14 +227,7 @@ fn score_label(result: &Value) -> &'static str {
 }
 
 fn provisional_score(result: &Value) -> bool {
-    match result["scoreReliability"]["state"]
-        .as_str()
-        .or(result["scoreState"].as_str())
-    {
-        Some("incomplete") => true,
-        Some("measured" | "unavailable") => false,
-        _ => result["completionState"] == "completed-with-gaps",
-    }
+    ScoreMetadata::provisional(result)
 }
 
 fn score_heading(result: &Value) -> &'static str {
@@ -247,12 +239,11 @@ fn score_heading(result: &Value) -> &'static str {
 }
 
 pub(crate) fn score_is_withheld(result: &Value) -> bool {
-    result["scoreHeadlineAvailable"] == false
+    ScoreMetadata::withheld(result)
 }
-
 fn headline_score(result: &Value) -> Option<u64> {
-    result["overallScore"]
-        .as_u64()
+    ScoreMetadata::read(result)
+        .overall
         .filter(|_| !score_is_withheld(result) && !provisional_score(result))
 }
 
@@ -432,16 +423,9 @@ fn suggested_fix(row: &Value, rule: &str, rule_name: &str) -> String {
     })
 }
 pub(crate) fn status(v: &Value) -> &str {
-    if s(v, "status") == "not-measured"
-        || (v.get("scoringRole").is_none()
-            && v["advisory"] != true
-            && v.get("weight").and_then(Value::as_f64) == Some(0.))
-    {
-        "not-measured"
-    } else {
-        s(v, "status")
-    }
+    FindingFields::report_status(v)
 }
+
 fn severity(status: &str) -> u8 {
     match status {
         "fail" => 0,

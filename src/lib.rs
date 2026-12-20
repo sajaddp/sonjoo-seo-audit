@@ -10,6 +10,7 @@ mod explorer;
 pub mod logs;
 mod network_profile;
 mod profiles;
+mod report_fields;
 pub mod reports;
 mod resource;
 pub mod rules;
