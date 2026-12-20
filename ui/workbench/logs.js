@@ -1,5 +1,29 @@
 import { api, el, pageHeader } from './core.js';
 
+function counting(value) {
+  return value.raw + ' raw project requests · ' + value.adjusted + ' counted. ' +
+    (value.rotations.length ? 'Review possible overlaps in Data Import.' : '');
+}
+
+function evidenceSources(verification) {
+  return [
+    ...verification.feeds.map(feed => [feed.source, feed.state, feed.fetchedAt ?? 'Evidence unavailable']),
+    ...(verification.dnsLimited ? [['DNS limit reached. Additional addresses have unknown identity.']] : []),
+    ...verification.dns.map(item => [item.source, item.method, item.state, item.checkedAt]),
+    ...verification.static.map(item => [item.bot, item.method, item.source]),
+    ...verification.ownership.map(item => ['AS' + item.asn, item.method, item.events + ' requests checked']),
+  ].map(parts => el('p', { class: 'muted' }, parts.join(' · ')));
+}
+
+function importScope(data) {
+  const sources = data.provenance.projectSources.filter(s => s.policy && s.policy !== 'default');
+  if (!sources.length && !data.provenance.mixedPolicies) return null;
+  return el('details', { open: data.provenance.mixedPolicies },
+    el('summary', {}, data.provenance.mixedPolicies ? 'Different import filters apply. Compare periods with care.' : 'Import filters applied'),
+    sources.map(s => el('p', {}, ['Source ' + s.id, s.bot, s.excluded + ' excluded', s.ignoreQueryKeys && 'Grouped without ' + s.ignoreQueryKeys.join(', '), s.policy].filter(Boolean).join(' · '))),
+    el('p', {}, 'URL coverage uses exact requests. To change grouping or restore excluded events, reimport the original files into a new project.'));
+}
+
 function logRequest(body) {
   return api('/api/logs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
@@ -20,11 +44,15 @@ export function renderLogs(main) {
   const options = [
     ['host', 'Fallback host', ''], ['fields', 'Field mapping', 'auto'], ['stream', 'Stream', 'default'],
     ['trustedProxies', 'Trusted proxy CIDRs (comma-separated)', ''],
+    ['bot', 'Keep crawlers (names or @groups)', ''], ['includeUrl', 'Include paths and queries (regex)', ''],
+    ['excludeUrl', 'Exclude matches first (regex)', ''], ['ignoreQueryKeys', 'Ignore query keys in groups (comma-separated)', ''],
     ['maxEvents', 'Project event limit', 1000000], ['storageMib', 'Database limit (MiB)', 1024],
     ['inputMib', 'Decoded input limit (MiB)', 1024], ['cacheMib', 'SQLite cache (MiB)', 4],
     ['seconds', 'Time limit (seconds)', 3600],
   ].map(([name, label, value]) => field(label, el('input', { name, value,
     ...(typeof value === 'number' ? { type: 'number', min: 1, required: true } : {}) })));
+  const format = el('select', { name: 'format' }, ...['auto', 'common', 'w3c', 'elb', 'haproxy', 'json', 'csv', 'tsv'].map(value => el('option', { value }, value)));
+  const header = el('input', { type: 'checkbox', name: 'header' });
   const start = el('button', { type: 'submit', class: 'button primary' }, 'Import logs');
   const status = el('button', { type: 'button', class: 'button', onclick: () => run('status') }, 'Check status');
   const stop = el('button', { type: 'button', class: 'button', hidden: true, onclick: () => {
@@ -39,14 +67,15 @@ export function renderLogs(main) {
     event.preventDefault();
     run('import');
   } }, el('h2', {}, 'Access logs'),
-  el('p', { class: 'muted' }, 'Place your access logs in ', el('code', {}, '~/.sonjoo/log-input'), ' (or log-input in your custom Sonjoo home). Enter one filename per line, oldest first.'),
+  el('p', { class: 'muted' }, 'Place your access logs in ', el('code', {}, '~/.sonjoo/log-input'), ' (or log-input in your custom Sonjoo home). Enter one file, ZIP or folder name per line, oldest first.'),
   field('Access log filenames', files),
   el('details', {}, el('summary', {}, 'Log format and resource limits'),
     el('p', { class: 'muted' }, 'If your log omits the site name, enter its domain in Fallback host, for example shop.example.'),
-    el('div', { class: 'log-options' }, options)),
-  el('div', { class: 'row' }, start));
+    el('div', { class: 'log-options' }, field('Access log format', format), options, field('HAProxy UTC offset', el('input', { name: 'timezone', value: '+00:00' }))),
+    el('label', {}, header, ' Skip header with manual CSV or TSV mapping')),
+  el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => form.reportValidity() && run('preview') }, 'Preview files'), start));
   const optionsByPage = {
-    Overview: ['day', 'key', 'frequency'], Crawlers: ['bot', 'key', 'frequency'], URLs: ['url', 'most', 'frequency'],
+    Overview: ['day', 'key', 'frequency'], Crawlers: ['bot', 'key', 'frequency'], URLs: ['variant', 'most', 'frequency'],
     'Response Codes': ['status', 'most', 'responses'], 'Crawl Budget': ['url', 'most', 'budget'],
     Performance: ['url', 'duration', 'cost'],
   };
@@ -140,7 +169,7 @@ export function renderLogs(main) {
 
   resetProject('');
   let cancelling = false;
-  async function run(action, open = false) {
+  async function run(action, open = false, change = {}) {
     if (!project.reportValidity()) return;
     const discard = action === 'status' && !picker.value && dirty;
     if (discard && !window.confirm('Opening a saved project will clear the import settings and file entries. Continue?')) return;
@@ -149,18 +178,19 @@ export function renderLogs(main) {
       project.focus();
       return;
     }
-    const request = { project: project.value, action };
-    if (action === 'import') {
+    const request = { project: project.value, action, ...change };
+    if (action === 'import' || action === 'preview') {
       request.files = files.value.split('\n').map(s => s.trim()).filter(Boolean);
       request.options = {};
       for (const [key, value] of new FormData(form)) {
-        if (key === 'trustedProxies') request.options[key] = value.split(',').map(s => s.trim()).filter(Boolean);
+        if (key === 'header') request.options.header = true;
+        else if (key === 'trustedProxies' || key === 'ignoreQueryKeys') request.options[key] = value.split(',').map(s => s.trim()).filter(Boolean);
         else if (value) request.options[key] = form.elements[key].type === 'number' ? Number(value) : value;
       }
     }
     if (action === 'delete') request.confirm = true;
     activity.clear();
-    evidence.update();
+    if (action !== 'preview') evidence.update();
     cancelling = false;
     const trigger = document.activeElement;
     workspace.inert = true;
@@ -172,6 +202,19 @@ export function renderLogs(main) {
         const result = await logRequest(body);
         if (result.state !== 'running') {
           output.replaceChildren(el('h2', {}, `${request.project} · ${result.state}`));
+          if (action === 'preview') {
+            output.replaceChildren(el('h2', {}, 'File preview'), el('p', {}, 'First 128 lines or 128 KiB per file. Nothing saved. Adjust the mapping below and preview again if needed.'));
+            for (const [i, file] of result.files.entries()) {
+              const sample = file.sample;
+              output.append(el('div', {}, el('strong', {}, [i + 1, file.name, file.state].join(' · ')),
+                file.format && el('p', {}, [file.format, file.mapping, file.zone, file.kept + ' kept', file.excluded + ' excluded', file.rejected + ' rejected',
+                  file.firstRejectedLine && 'First rejection on line ' + file.firstRejectedLine].filter(Boolean).join(' · ')),
+                sample && el('p', {}, [sample.target, sample.timestamp, sample.offset, 'HTTP ' + (sample.status ?? 'unknown'),
+                  sample.bytes != null && sample.bytes + ' bytes', sample.timeField && sample.timeField + ' → ' + sample.durationUs + ' µs'].filter(Boolean).join(' · '))));
+            }
+            output.scrollIntoView({ block: 'start' });
+            break;
+          }
           if (result.state === 'deleted') {
             names.delete(request.project);
             picker.selectedOptions[0].remove();
@@ -188,11 +231,23 @@ export function renderLogs(main) {
           if (result.reason) output.append(el('p', { role: 'alert' }, `File ${result.stoppedAtFile} · ${result.reason}`));
           const details = el('details', { open: action === 'import' }, el('summary', {},
             `${result.events.toLocaleString()} saved event${result.events === 1 ? '' : 's'} · ${result.sources} file${result.sources === 1 ? '' : 's'} · ${result.storageBytes.toLocaleString()} bytes on disk`),
-            el('p', {}, `${result.malformed} malformed · ${result.possibleOverlaps} possible overlaps retained · ${result.duplicateFiles ?? 0} duplicates skipped this time`),
+            el('p', {}, `${result.malformed} malformed · ${result.possibleOverlaps} matching records · ${result.duplicateFiles ?? 0} duplicates skipped this time`),
             result.first && el('p', {}, `${result.first} – ${result.last}`),
             el('p', { class: 'muted' }, 'Missing fields · ', Object.entries(result.missing).map(([k, v]) => `${k} · ${v}`).join(', ')));
           resultLink.hidden = switcher.value !== 'Data Import';
-          output.append(details, resultLink);
+          result.files?.forEach((file, i) => details.append(el('p', {}, ['File ' + (i + 1), file.state, file.source && 'Source ' + file.source,
+            file.kept != null && file.kept + ' kept', file.excluded != null && file.excluded + ' excluded', file.rejected != null && file.rejected + ' rejected'].filter(Boolean).join(' · '))));
+          output.append(details, el('p', {}, counting(result.counting)));
+          for (const match of result.counting.rotations) {
+            output.append(el('div', { class: 'row' },
+              'Source ' + match.source + (match.previous ? ' · Matches source ' + match.previous : '') + ' · ' + match.otherMatches + ' other matches retained',
+              match.boundary > 0 && el('button', { type: 'button', onclick: () => {
+                if (window.confirm('Change counting for this rotation? Original events stay on disk.'))
+                  run('overlap', false, { source: match.source, exclude: !match.excluded, confirm: true });
+              } }, (match.excluded ? 'Restore ' : 'Exclude ') + match.boundary + ' boundary requests')));
+          }
+          if (result.counting.rotationSources > 256) output.append(el('p', {}, 'Showing the latest 256 files with matches.'));
+          output.append(resultLink);
           if (action === 'import' && result.state === 'complete') dirty = false;
           break;
         }
@@ -222,7 +277,7 @@ export function renderLogs(main) {
 
 function crawlerActivity(project, field) {
   const select = options => el('select', {}, Object.entries(options).map(([value, name]) => el('option', { value }, name)));
-  const groups = { bot: 'Crawler', ip: 'IP address', url: 'URL path', directory: 'Directory',
+  const groups = { bot: 'Crawler', agent: 'Unrecognized agents', device: 'Googlebot device', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
     day: 'Day (UTC)', hour: 'Hour (UTC)', status: 'Status code', source: 'Source file', event: 'Request' };
   const group = select(groups);
   const sort = select({ key: 'Group key', most: 'Most requests', least: 'Fewest requests',
@@ -244,7 +299,7 @@ function crawlerActivity(project, field) {
     el('div', { class: 'log-options' }, field('URL key', url), field('Variant key', variant), field('Observation source', observation),
       field('Observed at (UTC)', observedAt), field('Observed status', observedStatus)),
     el('label', {}, noindex, ' Website Audit recorded noindex'));
-  const bot = el('input', { placeholder: 'All crawlers', maxlength: 64 });
+  const bot = el('input', { placeholder: 'Googlebot, @search', maxlength: 1024 });
   const client = el('input', { placeholder: 'All addresses', maxlength: 64 });
   const identity = el('select', {}, el('option', { value: '' }, 'All results'),
     ...['verified', 'contradicted', 'unverified', 'unknown'].map(value => el('option', { value }, value)));
@@ -261,8 +316,9 @@ function crawlerActivity(project, field) {
         field('IP identifier', client), field('Current range check', identity), field('HTTP status', status),
         field('Outcome', outcome), field('Source number', source)),
       comparison,
+      el('p', { class: 'muted' }, 'Combine names with @search, @training or @retrieval using commas.'),
       el('label', {}, botsOnly, ' Recognized crawlers only'),
-      el('label', {}, verify, ' Allow downloading official IP lists from Google, Bing and OpenAI'),
+      el('label', {}, verify, ' Allow downloading official IP lists, configured feeds and DNS checks of public crawler IPs'),
       el('label', {}, reveal, ' Show private IP addresses, request paths, destinations and filenames on this device'),
       el('div', { class: 'row' }, submit, el('button', { type: 'button', onclick: () => {
         const by = group.value;
@@ -320,8 +376,9 @@ function crawlerActivity(project, field) {
       const label = row => {
         if (data.group === 'event') {
           return [`File ${row.source} · line ${row.line} · ${row.bot}`, el('br'), row.url,
-            el('div', {}, 'Variant · ' + (row.variant ?? 'Unknown')),
+            row.device && el('div', {}, 'Device · ' + row.device), el('div', {}, 'Variant · ' + (row.variant ?? 'Unknown')),
             row.detail && el('div', {}, row.detail),
+            row.upstreamStatus && el('div', {}, 'Upstream HTTP ' + row.upstreamStatus),
             row.destination && el('div', {}, 'Location · ' + (row.destinationDetail ?? row.destination)),
             action('Use URL', () => {
               url.value = row.url;
@@ -338,7 +395,11 @@ function crawlerActivity(project, field) {
             else { client.value = row.key; group.value = 'url'; }
           }));
         }
-        return [key, row.detail && el('div', {}, row.detail),
+        return [key, row.inconsistent && el('strong', { class: 'badge' }, 'Mixed HTTP statuses'),
+          data.group === 'variant' && el('div', {}, 'Latest HTTP ' + (row.latestStatus ?? 'unknown') +
+            (row.latestStatusAt ? ' · ' + row.latestStatusAt : '') + ' · Last crawl ' + row.daysSinceLastCrawl + ' days before ' + row.referenceDate),
+          el('div', {}, row.totalBytes == null ? 'Bytes unavailable' : row.totalBytes.toLocaleString() + ' bytes · ' + row.bytes.samples + ' samples'),
+          row.detail && el('div', {}, row.detail),
           el('div', {}, action('Requests', event => explore(event.currentTarget, row.key)))];
       };
       const chart = activityChart(data, view, explore);
@@ -367,14 +428,17 @@ function crawlerActivity(project, field) {
       const active = [query.bot, query.client, query.identity, query.status && 'HTTP ' + query.status,
         query.outcome, query.source && 'File ' + query.source, query.url, query.variant,
         query.from && 'From ' + query.from, query.until && 'Until (exclusive) ' + query.until,
-        query.botsOnly && 'Recognized crawlers only', query.verify && 'Downloading IP lists',
+        query.botsOnly && 'Recognized crawlers only', query.verify && 'Online verification enabled',
         query.reveal && 'Private details visible', requestsFor].filter(Boolean);
       const summary = el('div', { class: 'log-summary', role: 'status' },
         el('strong', {}, data.matched.toLocaleString() + (data.matched === 1 ? ' matching event' : ' matching events')),
+        importScope(data),
+        data.group === 'agent' && el('p', {}, 'Show private details to review product names. Add a reviewed name to logs/crawlers.json in Sonjoo home, then run this report again.'),
         el('span', {}, `Crawler claims · ${info.botEvents.toLocaleString()} / Distinct URLs · ${info.distinctUrls ?? 'Unknown'} / Paths · ${info.distinctPaths}`),
         info.events > 0 && el('span', {}, info.first + ' — ' + info.last),
         el('span', {}, `${info.observedDays} observed day${info.observedDays === 1 ? '' : 's'} · ${info.daysWithoutObservations ?? 'Unknown'} day${info.daysWithoutObservations === 1 ? '' : 's'} without matching records. Log coverage may be incomplete.`));
       const notes = el('details', {}, el('summary', {}, 'Coverage and verification details'),
+        el('p', {}, counting(data.provenance.counting)),
         el('p', {}, `Import ${data.importState} · ${info.sources} source files`),
         info.events > 0 && el('p', {}, counts(info.crawlers)),
         el('p', {}, 'A user agent is a claim. Range checks describe current IP ownership and cannot prove who made an earlier request.'),
@@ -386,7 +450,7 @@ function crawlerActivity(project, field) {
           (data.observation.reportedNoindex ? ' · noindex reported separately' : '')),
         el('p', { class: 'muted' }, data.advisory),
         el('p', { class: 'muted' }, 'Checked ' + data.verification.checkedAt),
-        ...data.verification.feeds.map(feed => el('p', { class: 'muted' }, [feed.source, feed.state, feed.fetchedAt].filter(Boolean).join(' · '))));
+        ...evidenceSources(data.verification));
       notes.open = !!data.observation || info.firstMissingRanges.length > 0 || info.unknownVariants > 0;
       output.replaceChildren(...[
         back && el('div', { class: 'row' }, back),
@@ -412,6 +476,9 @@ function crawlerActivity(project, field) {
     variant.value = row.variant;
     bot.value = query.bot ?? '';
     botsOnly.checked = query.botsOnly;
+    identity.value = query.identity ?? '';
+    // Reuse the evidence from the comparison, including unavailable results.
+    verify.checked = false;
     source.value = query.source ?? '';
     from.value = query.from?.slice(0, -1) ?? '';
     until.value = query.until?.slice(0, -1) ?? '';
@@ -474,6 +541,7 @@ function evidenceViews(project, field, drill) {
   const inputField = field('Inbox filename', file);
   const message = el('div', { 'aria-live': 'polite' });
   const saved = el('div', { class: 'stack' });
+  const limits = ['maxRows', 'inputMib', 'storageMib'].map(name => el('input', { type: 'number', name, min: 1 }));
   const add = el('button', { type: 'submit', class: 'button primary' }, 'Save dataset');
   function chooseKind() {
     const audit = kind.value === 'Website Audit';
@@ -486,12 +554,15 @@ function evidenceViews(project, field, drill) {
   const form = el('form', { class: 'panel stack log-panel', onsubmit: event => {
     event.preventDefault();
     const dataset = { name: name.value };
+    for (const limit of limits) if (limit.value) dataset[limit.name] = Number(limit.value);
     if (kind.value === 'Website Audit') dataset.audit = file.value.trim();
     else Object.assign(dataset, { file: file.value.trim(), csv: kind.value === 'CSV', date: date.value });
     change('dataset', dataset);
   } }, el('h2', {}, 'URL datasets'),
   el('p', { class: 'muted' }, 'Use a file in log-input with one URL per line or a CSV with a URL column. A saved audit provides a read-only inventory snapshot.'),
   el('div', { class: 'log-options' }, field('Dataset name', name), field('Input type', kind), inputField, dateField),
+  el('details', {}, el('summary', {}, 'Dataset limits'), el('div', { class: 'log-options' },
+    field('Rows (default 1,000,000)', limits[0]), field('Input MiB (default 1024)', limits[1]), field('Storage MiB (up to project limit)', limits[2]))),
   el('small', { class: 'muted', id: 'dataset-hint' }, 'Dataset name · ' + nameHint),
   el('div', { class: 'row' }, add), message, saved);
 
@@ -504,7 +575,10 @@ function evidenceViews(project, field, drill) {
       ambiguous: 'Ambiguous', unresolved: 'Unresolved', 'previous-only': 'Previous period only',
       added: 'New since previous period', removed: 'Absent since previous period' })
       .map(([value, label]) => el('option', { value }, label)));
-  const controls = { dataset, compare, filter, bot: el('input', { maxlength: 64 }), source: el('input', { type: 'number', min: 1 }) };
+  const verify = el('input', { type: 'checkbox' });
+  const identity = el('select', {}, el('option', { value: '' }, 'All claims · unfiltered'),
+    ...['verified', 'contradicted', 'unverified', 'unknown'].map(value => el('option', { value }, value)));
+  const controls = { identity, dataset, compare, filter, bot: el('input', { placeholder: 'GPTBot, @retrieval', maxlength: 1024 }), source: el('input', { type: 'number', min: 1 }) };
   const timeFields = ['From', 'Until (exclusive)', 'Previous from', 'Previous until (exclusive)'].map((label, i) => {
     const input = el('input', { type: 'datetime-local', step: 1 });
     controls[['from', 'until', 'previousFrom', 'previousUntil'][i]] = input;
@@ -521,8 +595,8 @@ function evidenceViews(project, field, drill) {
   el('p', { class: 'muted' }, 'Save a URL dataset in Data Import, or check project status to load saved datasets. Compare the host, path and exact query across selected periods.'),
   el('div', { class: 'log-options' }, field('Primary dataset', dataset), field('Compare with', compare), field('Coverage filter', filter)),
   el('details', {}, el('summary', {}, 'Time range and crawler filters'),
-    el('div', { class: 'log-options' }, field('Crawler', controls.bot), field('Source file number', controls.source), timeFields),
-    el('label', {}, bots, ' Only recognized crawler claims')),
+    el('div', { class: 'log-options' }, field('Crawler', controls.bot), field('Current identity', identity), field('Source file number', controls.source), timeFields),
+    el('label', {}, bots, ' Only recognized crawler claims'), el('label', {}, verify, ' Allow online verification (HTTPS feeds and DNS checks of public crawler IPs)')),
   el('label', {}, reveal, ' Show private paths and imported columns on this device'),
   el('div', { class: 'row' }, submit), output);
 
@@ -556,8 +630,16 @@ function evidenceViews(project, field, drill) {
     add.disabled = true;
     try {
       const current = project.value;
-      await logRequest({ project: current, action, dataset: data, confirm: action === 'removeDataset' });
-      const result = await logRequest({ project: current, action: 'status' });
+      let result = await logRequest({ project: current, action, background: true, dataset: data, confirm: action === 'removeDataset' });
+      let cancel = false;
+      const stop = el('button', { type: 'button', onclick: () => { cancel = true; stop.disabled = true; } }, 'Cancel dataset import');
+      while (result.state === 'running') {
+        pending.replaceChildren(((result.progress?.events ?? 0).toLocaleString()) + ' rows processed ', stop);
+        await new Promise(resolve => setTimeout(resolve, 400));
+        result = await logRequest({ project: current, action: cancel ? 'cancel' : 'status' });
+      }
+      if (!result.datasets) result = await logRequest({ project: current, action: 'status' });
+      if (action === 'dataset' && !result.datasets?.some(item => item.name === data.name)) throw new Error('Dataset import did not complete.');
       if (!pending.isConnected) return;
       update(result.datasets);
       if (action === 'dataset') {
@@ -572,7 +654,7 @@ function evidenceViews(project, field, drill) {
 
   async function load(after) {
     if (!project.reportValidity() || project.disabled) return;
-    const query = { after, reveal: reveal.checked, botsOnly: bots.checked };
+    const query = { after, verify: verify.checked, reveal: reveal.checked, botsOnly: bots.checked };
     for (const [k, input] of Object.entries(controls)) {
       if (input.value.trim()) query[k] = input.type === 'number' ? Number(input.value) :
         input.type === 'datetime-local' ? input.value + 'Z' : input.value.trim();
@@ -596,8 +678,11 @@ function evidenceViews(project, field, drill) {
           el('td', {}, row.state, row.orphanCandidate && el('div', {}, 'Potential orphan')),
           el('td', {}, row.events && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: event => drill(row, query, event.currentTarget) }, row.events === 1 ? '1 request' : row.events + ' requests') : String(row.events)),
-          el('td', {}, row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
-      output.replaceChildren(el('p', {}, 'Import ' + data.importState),
+          el('td', {}, row.previous && row.variant !== 'unknown' ?
+            el('button', { type: 'button', onclick: event => drill(row, { ...query, from: query.previousFrom, until: query.previousUntil }, event.currentTarget) }, row.previous + ' previous') : row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
+      output.replaceChildren(importScope(data) ?? '', el('p', {}, 'Import ' + data.importState), el('p', {}, counting(data.provenance.counting)),
+        el('p', {}, (query.identity || 'All claims · unfiltered') + ' · Checked ' + data.verification.checkedAt + '. Current evidence cannot prove historical identity.'),
+        ...evidenceSources(data.verification),
         el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),
         el('p', {}, Object.entries(data.counts).map(([k, n]) => k + ' · ' + n).join(' / ')),
         el('p', { class: 'muted' }, data.matching + ' ' + data.advisory),

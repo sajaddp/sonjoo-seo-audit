@@ -14,9 +14,39 @@ sonjoo logs import shop --host shop.example access.log.2.gz access.log.1 access.
 sonjoo logs status shop > shop-summary.json
 ~~~
 
-For the dashboard, place authorized files in the `log-input` directory under Sonjoo home, normally `~/.sonjoo/log-input`. Create this private directory if needed. Open **Log analysis**. For a new project, enter a name and one filename per line, then select **Import logs** and **View results**. For an existing project, choose it under **Saved projects**. Select **Data Import** to add files or **Manage project** to delete the project. The dashboard, HTTP and MCP accept plain inbox filenames only. They reject directory traversal and symbolic links.
+For the dashboard, place authorized files in the `log-input` directory under Sonjoo home, normally `~/.sonjoo/log-input`. Create this private directory if needed. Open **Log analysis**. For a new project, enter a name and one filename per line, then select **Import logs** and **View results**. For an existing project, choose it under **Saved projects**. Select **Data Import** to add files or **Manage project** to delete the project. The dashboard, HTTP and MCP accept top-level inbox names only. They reject directory traversal and symbolic links.
 
 Sonjoo accepts UTF-8 text and gzip, including concatenated gzip members. It detects gzip by signature. Automatic parsing recognizes [Apache Common and Combined](https://httpd.apache.org/docs/current/en/logs.html) and the [Nginx combined format](https://nginx.org/en/docs/http/ngx_http_log_module.html), including a leading virtual host. Set a fallback host for single-site logs that omit it.
+
+## Preview files
+
+Use **Preview files** or `sonjoo logs preview shop rotations access.zip` before importing. Adjust the field mapping and preview again. The preview checks at most 128 physical lines or 128 KiB per file and masks request details. It saves no events. Import reports use the same file numbers.
+
+Folders and ZIP members are processed in lexical order within each selection. Use sortable names or supply individual files oldest first. Hidden entries, macOS metadata in ZIPs and nested ZIPs are skipped. The batch limit is 256 entries including subdirectories, with at most 16 folder levels. Unsafe member names, links, duplicate paths and encrypted archives are rejected. Sonjoo reads members in place and shares the decoded input budget across files.
+
+## Limit the import
+
+~~~sh
+sonjoo logs preview shop access.log --bot Googlebot,@training --include-url '^/shop' --exclude-url '^/shop/private' --ignore-query-keys utm_source,utm_campaign
+~~~
+
+Change `preview` to `import` to save the selected rows. Parsing comes first. Malformed records count separately. A request must match the crawler selection and the include expression when supplied. Exclusion wins. Expressions match the recorded path and optional query, without the hostname. By default all valid rows are kept.
+
+Ignored keys are case-sensitive and matched without decoding. The remaining order, repeated parameters, encoding and pagination values stay significant. Grouped activity uses a separate fingerprint. Request details and inventory coverage retain the exact fingerprint. Neither stores query values. Import settings stay in the local database. Reports identify each scope without exporting regex text. When policies differ, check the selected sources before comparing periods. Existing fingerprints cannot reconstruct discarded information. Reimport the original logs into a new project to revise the policy.
+
+## Structured access logs
+
+The format selector accepts `auto`, `common`, `w3c`, `elb`, `haproxy`, `json`, `csv` and `tsv`. Use one format per file. A URL evidence CSV belongs under **URL datasets**.
+
+| Format | Interpretation |
+|---|---|
+| IIS W3C | Follow each `#Fields:` directive. UTC date and time, cs-host, cs-uri-stem and query, c-ip, cs(User-Agent), sc-status, sc-bytes and time-taken in milliseconds. Use a fallback host if needed. |
+| Amazon ELB | Classic HTTP and Application Load Balancer HTTP, HTTPS and HTTP/2 access logs. Record sent bytes, target processing seconds and separate client and upstream HTTP codes. Missing target timing stays unknown. |
+| HAProxy | Standard httplog, optionally with syslog prefix. Use the final total timer in milliseconds. Assume UTC or specify a fixed offset with `--timezone +03:30`. Custom capture blocks do not establish agent identity. |
+| JSON | One flat object per physical line, including NDJSON. Use time or timestamp, target or request, host, ip, forwarded, status, upstream_status, bytes, agent and seconds, millis or micros. |
+| CSV and TSV | Quoted fields with a header using the JSON names. To correct column order use `--format csv --fields time,target,status,bytes --header`. Omit `--header` for headerless files. |
+
+Use an explicit time offset except for W3C and HAProxy. Nested JSON, arrays, multiline access records and binary or non-HTTP load balancer logs are unsupported. Check malformed counts and missing fields. A changed mapping is labelled mixed in the source report.
 
 ## Map a custom format
 
@@ -52,6 +82,10 @@ sonjoo logs crawlers shop --group url --client ip-0123456789abcdef01234567 --sta
 
 Use the address key from the IP report as `--client`. Each page holds up to 50 groups. Pass `next` as `--after` with the same filters to continue. `matched` counts all matching events. The dashboard exports the current page with project-specific pseudonyms for IPs and URLs. The same masking applies to CLI and HTTP results by default. Only enable **Show private IP addresses, request paths, destinations and filenames**, `--reveal` or HTTP `query.reveal` when you can protect the raw output. Dashboard downloads always omit those details.
 
+### URL response history
+
+Open **URLs** or use `sonjoo logs crawlers shop --group variant`. Mixed HTTP statuses flag distinct recorded codes on the same host, path and query fingerprint. Select **Requests** to inspect the events. Latest status ignores missing codes and breaks timestamp ties by later imported source and line. Days since the last request use UTC calendar days through the day before an exclusive midnight end, or the latest selected event when no end is set. Byte totals include zeroes and report sample counts. Missing bytes stay unknown. Totals above the JavaScript safe integer range use exact decimal strings. Browser and audit observations remain separate.
+
 ### Frequency and coverage
 
 Choose a saved project to open its overview, then choose a view. Open **Filters and privacy** to narrow results by time or crawler. Change **Group by** or **Sort by**, then select **View activity**. The chart shows the first ten rows of the current page. Select a bar to inspect its requests.
@@ -81,6 +115,18 @@ sonjoo logs crawlers shop --group directory --sort most --source 1
 
 Totals include unknown agents by default. `botEvents` counts recognized claims regardless of verification. Use `--bots-only` to apply that restriction to every metric. Combine `--bot`, `--identity` and `--source` to narrow the selection. Use the crawler name without a version and an existing source number. The `Unknown` group cannot be combined with `--bots-only`. The `event` group includes individual requests. Use `--group hour` for hourly totals and `--group day` for daily totals.
 
+### Crawler names and groups
+
+Enter a comma-separated selection such as `Googlebot,@training,@retrieval` in either crawler filter or use `--bot Googlebot,@training,@retrieval`. Each request counts once, even when groups overlap. Built-in groups are `@search`, `@training` and `@retrieval` (user-triggered). Conflicting product claims are `Ambiguous`. The Googlebot device view (`--group device`) requires specific mobile or desktop evidence. A lone Googlebot token leaves the device unknown.
+
+Select **Unrecognized agents** or run `sonjoo logs crawlers shop --group agent --sort most`. Identifiers are private to the project. Use `--reveal` locally to review candidate product names. To recognize a reviewed product, add its exact name without a version to `logs/crawlers.json` in Sonjoo home.
+
+~~~json
+[{"name":"ExampleBot","groups":["search","training"]}]
+~~~
+
+Edit the file to change groups, set `"disabled":true` on an entry to disable it, or use `[]` to reset. Names must be unique across built-ins and custom entries, ignoring case. Activity and coverage reports apply the file to saved requests on each run and include the definitions in the report scope. A name match alone never verifies a crawler.
+
 ### HTTP outcomes and separate observations
 
 Group by `status` for counts by code. Filter any group by `--status` or `--outcome`. The latter accepts `permanent` (301, 308), `temporary` (302, 303, 307), `client` (4xx), `server` (5xx), `missing` or `other`. An error belongs to the requested URL. A broken source link requires separate link evidence. If the log records a Location header, map its column to `location`. The request view shows the recorded redirect destination without the query or fragment. Relative destinations stay relative. Sonjoo does not follow redirects or infer chains.
@@ -94,7 +140,7 @@ Replace the example key with one from your report. **Use URL** on a request sele
 
 ### Crawl budget and request cost
 
-Sort observed URLs or directories by `most` or `least` requests. A directory is the immediate parent path including the trailing slash and recorded host, when available. `distinctPaths` counts host and path pairs. `distinctUrls` also distinguishes exact query variants. Sonjoo stores only a project-specific fingerprint of the query-bearing target. No query is labeled `plain`. Earlier imports without variant information return an unknown distinct URL count. Repeat counts include only visits beyond the first per known variant in the group. Repeated visits, parameter variants, redirects, errors and separately observed noindex can help prioritize investigation. These counts cannot establish a crawler's budget, indexing decisions or AI citations.
+Sort observed URLs or directories by `most` or `least` requests. A directory is the immediate parent path including the trailing slash and recorded host, when available. `distinctPaths` counts host and path pairs. `distinctUrls` also distinguishes query variants after applying the selected grouping policy. Sonjoo stores only a project-specific fingerprint of the query-bearing target. No query is labeled `plain`. Earlier imports without variant information return an unknown distinct URL count. Repeat counts include only visits beyond the first per known variant in the group. Repeated visits, parameter variants, redirects, errors and separately observed noindex can help prioritize investigation. These counts cannot establish a crawler's budget, indexing decisions or AI citations.
 
 ~~~sh
 sonjoo logs crawlers shop --group url --sort duration
@@ -109,12 +155,28 @@ The User-Agent is a claim. Use `--identity` to filter by the current network evi
 
 | Result | Meaning |
 | --- | --- |
-| `verified` | The address falls within the provider's published ranges. |
-| `contradicted` | The address falls outside the provider's published ranges. |
-| `unverified` | Sonjoo recognizes the product but has no supported range check for it. |
+| `verified` | The address matches the applicable provider, DNS or administrator rule. |
+| `contradicted` | Current evidence conflicts with the claim. |
+| `unverified` | Sonjoo recognizes the product but has no configured verification method for it. |
 | `unknown` | The claim is missing, unrecognized or conflicting, the address is unusable, or the required list is unavailable. |
 
-Reports work offline. To allow downloads, select the download checkbox or pass `--verify`. Sonjoo checks [Googlebot and its variants](https://developers.google.com/crawling/docs/crawlers-fetchers/verify-google-requests), [bingbot](https://www.bing.com/toolbox/bingbot.json) and [GPTBot, OAI-SearchBot and ChatGPT-User](https://platform.openai.com/docs/bots). Only the relevant public lists are requested, once per list per report, without sending log data. Each request has a four-second timeout and a 512 KiB size limit. Reports reuse lists cached for less than 24 hours, including offline. The verification record includes the check time, source URL, publication time and retrieval time when available. Expired lists and failed downloads give no evidence.
+Reports work offline by default. To allow HTTPS requests and DNS lookups, enable online verification or pass `--verify`. Sonjoo checks [Googlebot and its variants](https://developers.google.com/crawling/docs/crawlers-fetchers/verify-google-requests), [bingbot](https://www.bing.com/toolbox/bingbot.json), [PerplexityBot](https://www.perplexity.ai/perplexitybot.json) and [GPTBot, OAI-SearchBot and ChatGPT-User](https://platform.openai.com/docs/bots). The client resolves a public hostname, pins the destination, rejects redirects and limits each download to four seconds and 512 KiB. Lists are reused for up to 24 hours, including offline. Invalid or expired data gives no evidence.
+
+For YandexBot and Baiduspider, Sonjoo asks the DNS resolver for the public client IP's reverse name. A match requires an approved domain suffix and a forward lookup containing the original address. DNS checks are limited to eight distinct bot and address pairs per report, with a two-second timeout per pair. The process reuses results for five minutes. Missing evidence stays unknown. No raw log files are sent.
+
+### Local verification sources
+
+Administrators can create `logs/verification.json` in Sonjoo home. For a recognized product without a built-in check, provide either its complete CIDR list or an HTTPS feed. Use the exact product name. An ASN rule maps administrator-maintained ranges to network ownership only. An ASN match never verifies a crawler.
+
+~~~json
+[
+  {"bot":"ClaudeBot","feed":"https://example.org/crawler.json"},
+  {"bot":"DuckDuckBot","cidrs":["192.0.2.0/24"]},
+  {"asn":64496,"cidrs":["2001:db8::/32"]}
+]
+~~~
+
+Replace these illustrative values with trusted public sources. Private and documentation IPs are excluded. Use a public hostname on port 443 without credentials, query or fragment. A feed contains a `creationTime` string and a `prefixes` array with one `ipv4Prefix` or `ipv6Prefix` per object. Reports show the method, source and check time. Count ownership separately for the selected requests.
 
 ## URL datasets and coverage
 
@@ -131,7 +193,9 @@ sonjoo logs coverage shop crawl --from 2026-03-01T00:00Z --until 2026-04-01T00:0
 sonjoo logs remove-dataset shop metrics --confirm
 ~~~
 
-Replace the sample ID and filenames with your own. For sitemap or directives data use exported URLs, optionally with columns for directives or external metrics. The URL evidence reader accepts up to 1 MiB, 1,000 records and 32 extra columns per file. Each saved row allows 8 KiB of field data. Keep sensitive data out of dataset names and additional columns. You can keep up to 32 datasets per project. Dataset removal leaves the original audit, input files and log events intact. Project deletion also removes its snapshots.
+Replace the sample ID and filenames with your own. For sitemap or directives data use exported URLs, optionally with columns for directives or external metrics. Log inventories stream into a single transaction. Defaults are 1,024 MiB, 1,000,000 rows and 3,600 seconds. Use `--input-mib`, `--max-rows`, `--seconds` and `--storage-mib` (capped by project storage). Keep each record within 64 KiB and use up to 32 extra columns. API and MCP accept `inputMib`, `maxRows`, `seconds` and `storageMib` under `dataset`. Set top-level `background: true` and poll `status` for processed rows or use `cancel`. Cancellation or a budget error rolls back the dataset. Retry with the same name. Each saved row allows 8 KiB of field data. Keep sensitive data out of dataset names and additional columns. You can keep up to 32 datasets per project. Dataset removal leaves the original audit, input files and log events intact. Project deletion also removes its snapshots.
+
+Coverage includes all claims by default. Select an identity in both periods with `--identity verified` (or `contradicted`, `unverified`, `unknown`). Add `--verify` to permit online checks. API and MCP use `coverage.identity` and `coverage.verify`. MCP also requires `SONJOO_LOG_VERIFY=1`. Missing evidence stays unknown. Current checks cannot prove historical identity.
 
 Coverage matches the recorded host, path and exact query fingerprint. Provide a host during log import if your format omits it. Hostnames are case-insensitive. Path and query matching preserves case and encoding. URL fragments are ignored. A scheme conflict, or conflicting rows for the same key within one dataset, makes the match ambiguous. Duplicate rows cannot multiply requests. Dataset summaries count rejected rows and list the first 20 rejected row numbers.
 
@@ -160,7 +224,7 @@ One worker processes up to 256 files sequentially. Sonjoo reads each new file tw
 
 Use Ctrl+C or **Cancel import** to stop. Each completed file commits independently. After a failure or interruption, inspect `state` and retry the same command with the same settings, raising an exhausted budget if appropriate. Sonjoo rereads the interrupted file from the beginning. Progress can include uncommitted rows. The final event count includes only committed data. `stoppedAtFile` counts from one. `uncommittedMalformed` covers rejected records in the rolled-back file.
 
-Identical decoded files in a stream count once, even after renaming or recompression. Use a distinct `--stream` for independent sources whose identical files should count separately. A different host or mapping on an already imported file requires a new stream or project. Repeated requests within files are retained. `possibleOverlaps` counts records matching a line in an earlier file, ignoring line endings. These records remain in the totals. Avoid combining overlapping snapshots of active logs when computing traffic totals.
+Identical decoded files in a stream count once, even after renaming or recompression. Use a distinct `--stream` for independent sources whose identical files should count separately. A different host or mapping on an already imported file requires a new stream or project. Repeated requests within files are retained. `possibleOverlaps` counts records matching a line in an earlier file, ignoring line endings. Review Data Import for the matching suffix and prefix of consecutive files within a stream. The comparison uses accepted events in import order, oldest file first. Confirm only known copies, especially for single-line matches. Use `sonjoo logs overlap shop 2 --exclude true` to exclude that prefix from source 2, or `--exclude false` to restore it. The API accepts `{"action":"overlap","project":"shop","source":2,"exclude":true,"confirm":true}`. Reports include raw and adjusted project counts. Other matches remain counted.
 
 ## HTTP and MCP
 
@@ -172,7 +236,7 @@ Send an [authenticated](../../api/authentication/) `POST /api/logs` request with
 
 Poll with `{"action":"status","project":"shop"}` on the same server until the state changes from `running` to `complete`, `incomplete` or `cancelled`. To cancel, send `{"action":"cancel","project":"shop"}`. One log operation owns the local workspace at a time.
 
-The MCP tool `log_import` accepts the same three actions after the operator sets `SONJOO_LOG_PROJECT=shop` in the server environment. Keep the MCP session open while polling. Grant access only to trusted clients. An authorized client can select any named file in the inbox for that project.
+The MCP tool `log_import` accepts `preview`, `import`, `status`, `cancel` and `dataset` after the operator sets `SONJOO_LOG_PROJECT=shop` in the server environment. Keep the MCP session open while polling. Grant access only to trusted clients. An authorized client can select any named file, ZIP or folder in the inbox for that project. Preview returns masked samples by file number and omits filenames.
 
 For a report, send the following body to the same endpoint.
 
@@ -212,7 +276,9 @@ Use **Delete project**, `sonjoo logs delete shop --confirm` or `{"action":"delet
 
 ## Verify reports offline
 
-Run `python3 scripts/verify_log_analysis.py` after building the debug binary. It creates a temporary project and checks overlapping gzip and plain files, custom columns, redirects, missing measurements, spoofed crawler claims, URL joins, privacy and deletion. It uses synthetic cached ranges and makes no live requests.
+Run `python3 scripts/verify_log_counts.py` for the 100,000-row inventory, `python3 scripts/verify_log_formats.py` for mixed formats and archives, and `python3 scripts/verify_log_identity.py` for local rules, import filters and verification. Run `python3 scripts/verify_log_analysis.py` after building the debug binary. It creates a temporary project and checks overlapping gzip and plain files, custom columns, redirects, missing measurements, spoofed crawler claims, URL joins, privacy and deletion. It uses synthetic cached ranges and makes no live requests.
+
+In one Linux debug run of the 100,000-row CSV test, Sonjoo retained 99,996 unique URLs, rejected two rows and counted two duplicates. One match was ambiguous. Sampling every 10 ms observed peaks of 34,184 KiB resident memory and 12,498,432 bytes for the project database and journal, excluding the input CSV. These measurements depend on the machine and input.
 
 ## Reproduce the capacity check
 

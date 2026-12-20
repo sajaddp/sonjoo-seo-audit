@@ -687,3 +687,121 @@ fn matching_normalizes_hosts_and_rejects_misleading_filters_and_offsets() -> Res
     assert_eq!(events["rows"][1]["offset"], "Z");
     Ok(())
 }
+
+#[test]
+fn coverage_checks_trusted_clients_before_either_period() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let p = Project::acquire(dir.path(), "identity")?;
+    let file = dir.path().join("requests");
+    fs::write(
+        &file,
+        "2026-03-01T10:00Z /a Googlebot 10.1.1.1 66.249.64.5\n2026-02-01T10:00Z /b Googlebot 10.1.1.1 8.8.8.8\n",
+    )?;
+    run(
+        &p,
+        &[file],
+        &Options {
+            fields: "time,target,agent,ip,forwarded".into(),
+            trusted_proxies: vec!["10.0.0.0/8".parse()?],
+            host: Some("example.test".into()),
+            ..Default::default()
+        },
+    )?;
+    let list = dir.path().join("urls");
+    fs::write(&list, "https://example.test/a\nhttps://example.test/b")?;
+    p.dataset(
+        serde_json::from_value(json!({"file":list,"name":"list","date":"2026-03-02"}))?,
+        &AtomicBool::new(false),
+    )?;
+    let mut q = json!({"dataset":"list","identity":"verified","from":"2026-03-01T00:00Z","until":"2026-04-01T00:00Z","previousFrom":"2026-02-01T00:00Z","previousUntil":"2026-03-01T00:00Z"});
+    assert_eq!(coverage(&p, q.clone())?["counts"]["unobserved"], 2);
+    fs::write(dir.path().join("common-crawlers.json"),json!({"source":"https://developers.google.com/static/crawling/ipranges/common-crawlers.json","published":"2026-01-01","fetched":jiff::Timestamp::now().as_second(),"ranges":["66.249.64.0/27"]}).to_string())?;
+    for (state, n) in [("verified", 1), ("contradicted", 0)] {
+        q["identity"] = json!(state);
+        let r = coverage(&p, q.clone())?;
+        assert_eq!(r["verification"]["feeds"][0]["state"], "cached");
+        let sum = |k: &str| {
+            r["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|row| row[k].as_u64().unwrap())
+                .sum::<u64>()
+        };
+        assert_eq!(sum("events"), n);
+        assert_eq!(
+            sum("events") + sum("previous"),
+            report(&p, json!({"identity":state}))?["matched"]
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn ordered_overlap_is_reversible_and_stream_local() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let p = Project::acquire(d.path(), "boundary")?;
+    let a = d.path().join("first");
+    let b = d.path().join("second");
+    fs::write(&a, format!("{COMMON}{COMMON}{COMBINED}"))?;
+    fs::write(&b, gzip(&format!("{COMMON}{COMBINED}{COMMON}{COMMON}")))?;
+    let o = Options::default();
+    let r = run(&p, &[a, b.clone()], &o)?;
+    assert_eq!(r["counting"]["rotations"][0]["boundary"], 2);
+    for _ in 0..2 {
+        assert_eq!(p.overlap(2, true)?["counting"]["adjusted"], 5);
+    }
+    assert_eq!(run(&p, std::slice::from_ref(&b), &o)?["duplicateFiles"], 1);
+    assert_eq!(report(&p, json!({}))?["matched"], 5);
+    assert_eq!(p.overlap(2, false)?["counting"]["adjusted"], 7);
+    assert_eq!(
+        run(
+            &p,
+            &[b],
+            &Options {
+                stream: "other".into(),
+                ..o
+            }
+        )?["counting"]["adjusted"],
+        11
+    );
+    assert!(p.overlap(3, true).is_err());
+    Ok(())
+}
+
+#[test]
+fn status_history_uses_exact_variants_and_recorded_observations() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let p = Project::acquire(d.path(), "responses")?;
+    let f = d.path().join("log");
+    fs::write(
+        &f,
+        "2026-03-02T00:00Z /p?k=1 403 0\n2026-03-01T00:00Z /p?k=1 200 11\n2026-03-02T00:00Z /p?k=1 200 -\n2026-03-03T00:00Z /p?k=1 - -\n2026-03-01T00:00Z /p?k=2 404 -\n",
+    )?;
+    run(
+        &p,
+        &[f],
+        &Options {
+            fields: "time,target,status,bytes".into(),
+            ..Default::default()
+        },
+    )?;
+    let r = report(
+        &p,
+        json!({"group":"variant","sort":"most","until":"2026-03-06T00:00Z"}),
+    )?;
+    let a = &r["rows"][0];
+    assert_eq!(a["latestStatus"], 200);
+    assert_eq!(a["latestStatusAt"], "2026-03-02T00:00:00Z");
+    assert_eq!(a["daysSinceLastCrawl"], 2);
+    assert_eq!(a["inconsistent"], true);
+    assert_eq!(a["totalBytes"], 11);
+    assert_eq!(a["bytes"]["samples"], 2);
+    assert!(r["rows"][1]["totalBytes"].is_null());
+    assert_eq!(r["rows"][1]["inconsistent"], false);
+    assert_eq!(
+        report(&p, json!({"group":"variant","requestsFor":a["key"]}))?["matched"],
+        4
+    );
+    Ok(())
+}

@@ -188,6 +188,9 @@ jobs:
           SONJOO_CHROMIUM="$CHROMIUM_PATH" cargo test --locked --test browser_live -- --ignored --test-threads=1
           python3 scripts/verify_entry_responses.py
           python3 scripts/verify_log_analysis.py
+          python3 scripts/verify_log_counts.py
+          python3 scripts/verify_log_formats.py
+          python3 scripts/verify_log_identity.py
           python3 scripts/verify_workflows.py --playwright
           export SONJOO_CHROMIUM="$CHROMIUM_PATH"
           cargo test --locked --lib browser::tests -- --ignored --skip hundred_page

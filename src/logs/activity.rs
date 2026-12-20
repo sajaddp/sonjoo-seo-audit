@@ -1,4 +1,4 @@
-use super::identity::{Checks, Identity, identify};
+use super::identity::{Checks, Identity};
 use super::*;
 use clap::ValueEnum;
 use jiff::Timestamp;
@@ -12,8 +12,11 @@ const DAY: i64 = 86_400_000_000;
 pub enum Group {
     #[default]
     Bot,
+    Agent,
+    Device,
     Ip,
     Url,
+    Variant,
     Directory,
     Day,
     Hour,
@@ -67,7 +70,7 @@ enum Observation {
 pub struct Query {
     #[arg(long, value_enum, default_value = "bot")]
     group: Group,
-    /// Exact crawler product (or Unknown).
+    /// Crawler names or @groups, comma-separated.
     #[arg(long)]
     bot: Option<String>,
     /// Restrict totals to recognized crawler claims.
@@ -114,7 +117,7 @@ pub struct Query {
     /// Continue with the previous page's next token and identical filters.
     #[arg(long)]
     after: Option<String>,
-    /// Allow downloads of supported provider IP lists.
+    /// Allow HTTPS range downloads and public crawler IP lookups through DNS.
     #[arg(long)]
     verify: bool,
     /// Include private addresses or host and path in local results.
@@ -159,12 +162,7 @@ pub(super) fn bound(value: &Option<String>) -> Result<Option<i64>> {
 }
 
 // Reject impossible selections before they can turn an inventory into false gaps.
-pub(super) fn selection(
-    db: &Connection,
-    source: Option<i64>,
-    bot: Option<&str>,
-    bots_only: bool,
-) -> Result<Option<&'static str>> {
+pub(super) fn selection(db: &Connection, source: Option<i64>) -> Result<()> {
     if let Some(id) = source {
         ensure!(
             db.query_row(
@@ -175,15 +173,7 @@ pub(super) fn selection(
             "Unknown log source"
         );
     }
-    bot.map(|name| {
-        let product = identify(name);
-        ensure!(
-            product.eq_ignore_ascii_case(name) && !(bots_only && product == "Unknown"),
-            "Choose a crawler name from the report or Unknown without the bots-only filter"
-        );
-        Ok(product)
-    })
-    .transpose()
+    Ok(())
 }
 
 fn directory(url: &str) -> &str {
@@ -224,7 +214,9 @@ impl Project {
         let mut db = Connection::open(&self.path)?;
         crate::resource::configure_database(&db)?;
         schema(&db)?;
-        let selected_bot = selection(&db, q.source, q.bot.as_deref(), q.bots_only)?;
+        selection(&db, q.source)?;
+        let catalog = crawlers::Catalog::load(self.path.parent().unwrap())?;
+        let selected_bot = catalog.select(q.bot.as_deref(), q.bots_only)?;
         let (salt, state): (Vec<u8>, String) =
             db.query_row("SELECT salt,state FROM project", [], |row| {
                 Ok((row.get(0)?, row.get(1)?))
@@ -232,7 +224,7 @@ impl Project {
         let mut checks = Checks::new(
             self.path.parent().context("Missing log directory")?,
             q.verify,
-        );
+        )?;
         let start = Instant::now();
         let check = || -> Result<()> {
             ensure!(!cancel.load(Ordering::Relaxed), "Log analysis cancelled");
@@ -257,8 +249,8 @@ impl Project {
         let mut stmt = tx.prepare(
             "SELECT agent,at_us,status,host,target,
                 CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, p.source IS NOT NULL,
-                e.rowid,e.source,e.line,bytes,duration_us,variant
-            FROM events e LEFT JOIN proxy_clients p USING(source,line)
+                e.event_id,e.source,e.line,bytes,duration_us,variant,coalesce(grouped_variant,variant)
+            FROM counted e LEFT JOIN proxy_clients p USING(source,line)
             WHERE at_us>=? AND at_us<?",
         )?;
         let mut rows = stmt.query([from.unwrap_or(i64::MIN), until.unwrap_or(i64::MAX)])?;
@@ -272,8 +264,12 @@ impl Project {
             {
                 continue;
             }
-            let bot = identify(row.get_ref(0)?.as_str_or_null()?.unwrap_or_default());
-            if (q.bots_only && bot == "Unknown") || selected_bot.is_some_and(|s| s != bot) {
+            let agent = row.get_ref(0)?.as_str_or_null()?.unwrap_or_default();
+            let bot = catalog.identify(agent);
+            if !selected_bot.matches(bot)
+                || (q.group == Group::Agent && bot != "Unknown")
+                || (q.group == Group::Device && bot != "Googlebot")
+            {
                 continue;
             }
             let at = row.get::<_, i64>(1)?;
@@ -291,6 +287,7 @@ impl Project {
             {
                 continue;
             }
+            let variant = row.get_ref(13)?.as_blob_or_null()?;
             let ip = row
                 .get_ref(5)?
                 .as_str_or_null()?
@@ -305,8 +302,15 @@ impl Project {
             let event_key = || format!("{source:010}:{line:010}");
             let key = match q.group {
                 Group::Bot => bot.into(),
+                Group::Device => crawlers::device(agent).into(),
+                Group::Agent => token(&salt, "agent", agent),
                 Group::Ip => client(),
                 Group::Url => url_key.clone(),
+                Group::Variant => format!(
+                    "{}:{}",
+                    url_key,
+                    variant.map_or_else(|| "unknown".into(), variant_key)
+                ),
                 Group::Directory => token(&salt, "dir", directory(&url)),
                 Group::Day => utc_day(day)?,
                 Group::Hour => Timestamp::from_microsecond(at)?
@@ -323,6 +327,7 @@ impl Project {
             if q.identity.is_some_and(|s| s != identity) {
                 continue;
             }
+            checks.record_owner(ip);
             let provenance = match (row.get::<_, bool>(6)?, ip.is_some()) {
                 (true, true) => "trustedProxy",
                 (true, false) => "unresolvedProxy",
@@ -376,7 +381,7 @@ impl Project {
             "observation": observation, "rows": page, "next": next,
             "scope": {
                 "group": q.group, "sort": q.sort, "requestsFor": confirmed(&q.requests_for),
-                "bot": selected_bot, "botsOnly": q.bots_only, "status": q.status,
+                "definitions":catalog.summary(),"bot":selected_bot.names(), "botsOnly": q.bots_only, "status": q.status,
                 "outcome": q.outcome, "identity": q.identity, "source": q.source,
                 "url": confirmed(&q.url), "variant": confirmed(&q.variant), "client": confirmed(&q.client)
             },
@@ -394,6 +399,19 @@ const METRICS: &str = "count(*) n, min(at_us),max(at_us),count(DISTINCT url),
     count(*) FILTER(WHERE status BETWEEN 400 AND 499),count(*) FILTER(WHERE status BETWEEN 500 AND 599),
     count(bytes),min(bytes),avg(bytes),max(bytes),count(*) FILTER(WHERE bytes>=1048576),
     count(micros),min(micros),avg(micros),max(micros),count(*) FILTER(WHERE micros>=1000000)";
+
+// At most a billion events. Each limb fits the SQLite signed accumulator.
+fn total_bytes(row: &rusqlite::Row<'_>) -> Result<Value> {
+    let Some(high) = row.get::<_, Option<u64>>(24)? else {
+        return Ok(Value::Null);
+    };
+    let total = (u128::from(high) << 32) + u128::from(row.get::<_, u64>(25)?);
+    Ok(if total > (1 << 53) - 1 {
+        json!(total.to_string())
+    } else {
+        json!(total as u64)
+    })
+}
 
 fn metrics(row: &rusqlite::Row<'_>) -> Result<Value> {
     let count = |i: usize| row.get::<_, u64>(i);
@@ -417,7 +435,7 @@ fn metrics(row: &rusqlite::Row<'_>) -> Result<Value> {
 
 fn overview(db: &Connection, from: Option<i64>, until: Option<i64>) -> Result<Value> {
     let mut stmt = db.prepare(&format!(
-        "SELECT {METRICS},count(DISTINCT source),count(DISTINCT day) FROM scope"
+        "SELECT {METRICS},count(DISTINCT source),count(DISTINCT day),sum(bytes >> 32), sum(bytes & 4294967295) FROM scope"
     ))?;
     let mut rows = stmt.query([])?;
     let row = rows.next()?.context("Missing log totals")?;
@@ -456,10 +474,11 @@ fn overview(db: &Connection, from: Option<i64>, until: Option<i64>) -> Result<Va
     totals["botEvents"] = json!(
         breakdown
             .iter()
-            .filter(|(k, _)| *k != "Unknown")
+            .filter(|(k, _)| !matches!(k.as_str(), "Unknown" | "Ambiguous"))
             .map(|(_, n)| n)
             .sum::<u64>()
     );
+    totals["totalBytes"] = total_bytes(row)?;
     totals["sources"] = json!(row.get::<_, u64>(22)?);
     totals["crawlers"] = json!(breakdown);
     totals["from"] = json!(from.map(timestamp).transpose()?);
@@ -490,7 +509,7 @@ fn page(
         _ => ("", 0),
     };
     let mut stmt = db.prepare(&format!(
-        "SELECT {METRICS},k,min(id)
+        "SELECT {METRICS},k,min(id),sum(bytes >> 32), sum(bytes & 4294967295)
         FROM scope WHERE k>? GROUP BY k ORDER BY {order} LIMIT ? OFFSET ?"
     ))?;
     let mut rows = stmt.query(params![after, PAGE + 1, offset])?;
@@ -509,6 +528,7 @@ fn page(
         }
         let key = row.get::<_, String>(22)?;
         let mut item = metrics(row)?;
+        item["totalBytes"] = total_bytes(row)?;
         item["key"] = json!(key);
         item["outcomes"] = json!({});
         item["identities"] = json!({});
@@ -540,6 +560,50 @@ fn page(
             *count = json!(count.as_u64().unwrap_or_default() + row.get::<_, u64>(4)?);
         }
     }
+    if group == Group::Variant {
+        let reference = bound(&q.until)?.map(|t| t - 1).or(db.query_row(
+            "SELECT max(at_us) FROM scope",
+            [],
+            |row| row.get(0),
+        )?);
+        if let Some(end) = reference {
+            let day = end.div_euclid(DAY);
+            for item in &mut page {
+                let statuses = item["outcomes"]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .filter(|s| *s != "missing")
+                    .count();
+                item["inconsistent"] = json!(
+                    (!item["key"].as_str().unwrap().ends_with(":unknown")).then_some(statuses > 1)
+                );
+                item["referenceDate"] = json!(utc_day(day)?);
+                item["daysSinceLastCrawl"] = json!(
+                    day - item["last"]
+                        .as_str()
+                        .unwrap()
+                        .parse::<Timestamp>()?
+                        .as_microsecond()
+                        .div_euclid(DAY)
+                );
+                item["latestStatus"] = Value::Null;
+                item["latestStatusAt"] = Value::Null;
+            }
+            let mut last=db.prepare("SELECT k,status,at_us FROM (
+              SELECT k,status,at_us,row_number() OVER(PARTITION BY k ORDER BY at_us DESC,source DESC,id DESC) pos
+              FROM scope WHERE status IS NOT NULL AND k IN (SELECT value FROM json_each(?))) WHERE pos=1")?;
+            let mut records = last.query([serde_json::to_string(
+                &positions.keys().collect::<Vec<_>>(),
+            )?])?;
+            while let Some(row) = records.next()? {
+                check()?;
+                let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
+                item["latestStatus"] = json!(row.get::<_, u16>(1)?);
+                item["latestStatusAt"] = json!(timestamp(row.get(2)?)?);
+            }
+        }
+    }
     Ok((page, next))
 }
 
@@ -560,10 +624,10 @@ fn details(
     item: &mut Value,
 ) -> Result<()> {
     let mut stmt = db.prepare_cached("SELECT s.url,s.bot,e.source,e.line,e.zone,e.host,e.target,
-        CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, e.location,f.name,e.variant,e.status,f.fields
+        CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, e.location,f.name,e.variant,e.status,f.fields,e.upstream_status,m.columns,m.format,e.duration_unit,e.bytes,e.agent,coalesce(e.grouped_variant,e.variant)
         FROM scope s JOIN events e ON e.rowid=s.id
         LEFT JOIN proxy_clients p ON p.source=e.source AND p.line=e.line
-        JOIN sources f ON f.id=e.source WHERE s.id=?")?;
+        JOIN sources f ON f.id=e.source LEFT JOIN mappings m ON m.source=e.source WHERE s.id=?")?;
     let mut rows = stmt.query([id])?;
     let row = rows.next()?.context("Missing recorded event")?;
     let url = format!(
@@ -574,11 +638,18 @@ fn details(
     if group == Group::Event {
         item["url"] = json!(row.get_ref(0)?.as_str()?);
         item["bot"] = json!(row.get_ref(1)?.as_str()?);
+        if item["bot"] == "Googlebot" {
+            item["device"] = json!(crawlers::device(
+                row.get_ref(18)?.as_str_or_null()?.unwrap_or_default()
+            ));
+        }
         item["source"] = json!(row.get::<_, i64>(2)?);
         item["line"] = json!(row.get::<_, i64>(3)?);
         let zone = row.get_ref(4)?.as_str()?;
         item["offset"] = json!((!zone.contains(['[', ']'])).then_some(zone));
         item["variant"] = json!(row.get_ref(10)?.as_blob_or_null()?.map(variant_key));
+        item["groupedVariant"] = json!(row.get_ref(19)?.as_blob_or_null()?.map(variant_key));
+        item["upstreamStatus"] = json!(row.get::<_, Option<u16>>(13)?);
         item["status"] = json!(row.get::<_, Option<u16>>(11)?);
         if let Some(value) = row.get_ref(8)?.as_str_or_null()? {
             item["destination"] = json!(token(salt, "location", value));
@@ -588,9 +659,11 @@ fn details(
         }
     }
     if matches!(group, Group::Event | Group::Source) {
+        item["format"] = json!(row.get_ref(15)?.as_str_or_null()?);
         let mapping = row
-            .get_ref(12)?
-            .as_str()?
+            .get_ref(14)?
+            .as_str_or_null()?
+            .unwrap_or(row.get_ref(12)?.as_str()?)
             .split('|')
             .next()
             .unwrap_or_default();
@@ -602,8 +675,17 @@ fn details(
         } else {
             None
         });
-        item["timeField"] = json!(if has("seconds") {
+        if group == Group::Event && mapping == "mixed" {
+            item["byteField"] = json!(row.get::<_, Option<i64>>(17)?.map(|_| "bytes"));
+        }
+        item["timeField"] = json!(if group == Group::Event
+            && row.get_ref(15)?.as_str_or_null()?.is_some()
+        {
+            row.get_ref(16)?.as_str_or_null()?
+        } else if has("seconds") {
             Some("seconds")
+        } else if has("millis") {
+            Some("millis")
         } else if has("micros") {
             Some("micros")
         } else {
@@ -612,12 +694,16 @@ fn details(
     }
     if reveal {
         let detail = match group {
+            Group::Agent => Some(
+                crawlers::candidates(row.get_ref(18)?.as_str_or_null()?.unwrap_or_default())
+                    .join(", "),
+            ),
             Group::Ip => row
                 .get_ref(7)?
                 .as_str_or_null()?
                 .and_then(|v| v.parse::<std::net::IpAddr>().ok())
                 .map(|v| v.to_canonical().to_string()),
-            Group::Url | Group::Event => Some(url),
+            Group::Url | Group::Variant | Group::Event => Some(url),
             Group::Directory => Some(directory(&url).to_owned()),
             Group::Source => Some(row.get::<_, String>(9)?),
             _ => None,

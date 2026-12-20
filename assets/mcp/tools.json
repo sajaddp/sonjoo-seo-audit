@@ -900,8 +900,9 @@
       "required": ["action", "project"],
       "additionalProperties": false,
       "properties": {
-        "action": { "type": "string", "enum": ["import", "status", "cancel", "dataset"] },
+        "action": { "type": "string", "enum": ["preview", "import", "status", "cancel", "dataset"] },
         "project": { "type": "string" },
+        "background": { "type": "boolean" },
         "dataset": {
           "type": "object", "required": ["name"], "additionalProperties": false,
           "properties": {
@@ -909,7 +910,11 @@
             "audit": { "type": "string", "description": "Saved inventory ID authorized with SONJOO_LOG_AUDIT" },
             "file": { "type": "string" },
             "date": { "type": "string" },
-            "csv": { "type": "boolean" }
+            "csv": { "type": "boolean" },
+            "inputMib": { "type": "integer" },
+            "storageMib": { "type": "integer" },
+            "maxRows": { "type": "integer" },
+            "seconds": { "type": "integer" }
           }
         },
         "files": { "type": "array", "maxItems": 256, "items": { "type": "string" } },
@@ -919,6 +924,13 @@
           "properties": {
             "host": { "type": "string" },
             "fields": { "type": "string" },
+            "format": { "type": "string", "enum": ["auto","common","w3c","elb","haproxy","json","csv","tsv"] },
+            "timezone": { "type": "string" },
+            "header": { "type": "boolean" },
+            "bot": { "type": "string", "description": "Comma-separated products or @groups" },
+            "includeUrl": { "type": "string" },
+            "excludeUrl": { "type": "string" },
+            "ignoreQueryKeys": { "type": "array", "items": { "type": "string" } },
             "stream": { "type": "string" },
             "maxEvents": { "type": "integer" },
             "storageMib": { "type": "integer" },
@@ -955,7 +967,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "group": { "type": "string", "enum": ["bot", "ip", "url", "directory", "day", "hour", "source", "status", "event"] },
+            "group": { "type": "string", "enum": ["bot", "agent", "device", "ip", "url", "variant", "directory", "day", "hour", "source", "status", "event"] },
             "sort": { "type": "string", "enum": ["key", "most", "least", "bytes", "duration"] },
             "botsOnly": { "type": "boolean" },
             "from": { "type": "string", "description": "Inclusive timestamp with UTC offset" },
@@ -969,12 +981,12 @@
             "observedAt": { "type": "string" },
             "observedStatus": { "type": "integer", "minimum": 100, "maximum": 599 },
             "noindex": { "type": "boolean" },
-            "bot": { "type": "string" },
+            "bot": { "type": "string", "description": "Comma-separated products or @groups, e.g. Googlebot,@training" },
             "client": { "type": "string" },
             "status": { "type": "integer", "minimum": 100, "maximum": 599 },
             "identity": { "type": "string", "enum": ["verified", "contradicted", "unverified", "unknown"] },
             "after": { "type": "string" },
-            "verify": { "type": "boolean" }
+            "verify": { "type": "boolean", "description": "Allow HTTPS feeds and DNS queries for public crawler IPs with operator permission" }
           }
         }
       }
@@ -994,7 +1006,7 @@
     "title": "Compare log coverage",
     "description": "Compare masked log requests with a saved URL dataset and optional second dataset or time period. Use next as after.",
     "annotations": {
-      "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false
+      "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true
     },
     "inputSchema": {
       "type": "object", "required": ["project", "coverage"], "additionalProperties": false,
@@ -1005,11 +1017,13 @@
           "properties": {
             "dataset": { "type": "string" },
             "compare": { "type": "string" },
-            "bot": { "type": "string" },
+            "bot": { "type": "string", "description": "Comma-separated products or @groups, e.g. Googlebot,@training" },
             "botsOnly": { "type": "boolean" },
             "source": { "type": "integer", "minimum": 1 },
             "from": { "type": "string" },
             "until": { "type": "string" },
+            "identity": { "type": "string", "enum": ["verified", "contradicted", "unverified", "unknown"] },
+            "verify": { "type": "boolean", "description": "Allow HTTPS feeds and DNS queries for public crawler IPs with operator permission" },
             "previousFrom": { "type": "string" },
             "previousUntil": { "type": "string" },
             "filter": { "type": "string", "enum": ["observed", "unobserved", "log-only", "previous-only", "unresolved", "ambiguous", "orphan", "added", "removed"] },

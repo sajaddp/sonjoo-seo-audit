@@ -596,6 +596,15 @@ impl Service {
                 }
                 let mut input = args.clone();
                 if name == "log_coverage" {
+                    if args["coverage"]["verify"] == true
+                        && std::env::var("SONJOO_LOG_VERIFY").as_deref() != Ok("1")
+                    {
+                        return Ok(fail(
+                            "permission",
+                            "Online log verification requires SONJOO_LOG_VERIFY=1.",
+                            None,
+                        ));
+                    }
                     input["action"] = json!("coverage");
                 } else if name == "log_import" && args["action"] == "dataset" {
                     if let Some(id) = args["dataset"]["audit"].as_str()
@@ -620,7 +629,16 @@ impl Service {
                     input["action"] = json!("crawlers");
                 }
                 Ok(match crate::logs::request(input) {
-                    Ok(v) => ok(v),
+                    Ok(mut v) => {
+                        if args["action"] == "preview"
+                            && let Some(files) = v["files"].as_array_mut()
+                        {
+                            for file in files {
+                                file.as_object_mut().unwrap().remove("name");
+                            }
+                        }
+                        ok(v)
+                    }
                     Err(error) => fail("invalid-option", error.to_string(), None),
                 })
             }

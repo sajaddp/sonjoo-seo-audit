@@ -6,10 +6,9 @@ Sonjoo's development roadmap follows a **user pain point first** approach. Devel
 
 | Phase | Focus | Issues |
 |---:|---|---:|
-| 3 | Log File Analyser Accuracy and Scalability | 9 |
 | 4 | Professional Workflows and Software Reliability | 5 |
 | 5 | Advanced Capabilities and Product Differentiation | 6 |
-| | **Total** | **20** |
+| | **Total** | **11** |
 
 ## Development principles
 
@@ -25,32 +24,6 @@ Sonjoo's development roadmap follows a **user pain point first** approach. Devel
 - Remove completed issues from this roadmap and update the counts without renumbering the remaining phases.
 
 The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks development progress. Individual [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) define implementation scope, technical requirements, prerequisites, and acceptance criteria.
-
-## Phase 3 — Log File Analyser Accuracy and Scalability
-
-**User problem**
-
-SEO professionals need reliable evidence of crawler activity, accurate request counts, support for diverse server environments, and the ability to analyze large datasets without extensive manual preparation.
-
-**Objective**
-
-Improve the accuracy, scalability, compatibility, and reliability of the Log File Analyser.
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 1 | [#118](https://github.com/sajaddp/sonjoo-seo-audit/issues/118) | Apply crawler verification filters to URL coverage and period comparisons. |
-| 2 | [#120](https://github.com/sajaddp/sonjoo-seo-audit/issues/120) | Detect overlapping log rotations and prevent accidental double counting. |
-| 3 | [#121](https://github.com/sajaddp/sonjoo-seo-audit/issues/121) | Identify inconsistent HTTP responses and summarize the latest crawl per URL. |
-| 4 | [#119](https://github.com/sajaddp/sonjoo-seo-audit/issues/119) | Stream large URL inventories and CSV datasets into log coverage analysis. |
-| 5 | [#122](https://github.com/sajaddp/sonjoo-seo-audit/issues/122) | Support IIS/W3C, Amazon ELB, HAProxy, JSON, CSV, and TSV access logs. |
-| 6 | [#123](https://github.com/sajaddp/sonjoo-seo-audit/issues/123) | Import log folders and ZIP archives with field mapping previews. |
-| 7 | [#125](https://github.com/sajaddp/sonjoo-seo-audit/issues/125) | Configure crawler identities, discover unknown agents, and filter by multiple bots. |
-| 8 | [#124](https://github.com/sajaddp/sonjoo-seo-audit/issues/124) | Filter imports by crawler and URL and normalize selected query parameters. |
-| 9 | [#126](https://github.com/sajaddp/sonjoo-seo-audit/issues/126) | Extend crawler verification through provider feeds, DNS, ASN, and local IP ranges. |
-
-**Expected outcome**
-
-Users can investigate crawler behavior across large and diverse log datasets while maintaining trustworthy counts, traceable evidence, and explicit verification states.
 
 ## Phase 4 — Professional Workflows and Software Reliability
 

@@ -1,8 +1,14 @@
 //! Local access logs. One writer, one transaction per input, no audit database.
 mod activity;
 mod coverage;
+mod crawlers;
+mod formats;
 mod identity;
+mod inputs;
+mod network;
 mod parse;
+mod policy;
+mod rotations;
 mod service;
 pub(crate) use service::request;
 pub use service::{Command, command};
@@ -32,12 +38,33 @@ pub struct Options {
     /// Comma-separated field names, or auto for Common and Combined.
     #[arg(long, default_value = "auto")]
     fields: String,
+    /// Access log format. Set fields for positional overrides.
+    #[arg(long, value_enum, default_value = "auto")]
+    format: formats::Kind,
+    /// Skip a header when supplying CSV or TSV columns manually.
+    #[arg(long)]
+    header: bool,
+    /// Fixed offset for HAProxy timestamps.
+    #[arg(long, default_value = "+00:00", allow_hyphen_values = true)]
+    timezone: String,
     /// Host when the log does not include one.
     #[arg(long)]
     host: Option<String>,
     /// Trust a forwarded address only behind these proxy CIDRs (repeatable).
     #[arg(long = "trusted-proxy")]
     trusted_proxies: Vec<IpNet>,
+    /// Import only these crawler products or @groups (comma-separated).
+    #[arg(long)]
+    bot: Option<String>,
+    /// Include paths and queries matching this regular expression.
+    #[arg(long)]
+    include_url: Option<String>,
+    /// Exclude matches even if included above.
+    #[arg(long)]
+    exclude_url: Option<String>,
+    /// Ignore exact query keys in grouped activity only.
+    #[arg(long, value_delimiter = ',')]
+    ignore_query_keys: Vec<String>,
     /// Independent stream identifier for identical files from different servers.
     #[arg(long, default_value = "default")]
     stream: String,
@@ -56,8 +83,15 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             fields: "auto".into(),
+            format: Default::default(),
+            header: false,
+            timezone: "+00:00".into(),
             trusted_proxies: Vec::new(),
             host: None,
+            bot: None,
+            include_url: None,
+            exclude_url: None,
+            ignore_query_keys: Vec::new(),
             stream: "default".into(),
             max_events: 1_000_000,
             storage_mib: 1024,
@@ -74,6 +108,18 @@ const CLIENTS: &str = "CREATE TABLE IF NOT EXISTS proxy_clients(
 
 fn schema(db: &Connection) -> Result<()> {
     db.execute_batch(CLIENTS)?;
+    if !db.column_exists(None, "events", "upstream_status")? {
+        db.execute_batch("ALTER TABLE events ADD COLUMN upstream_status INTEGER")?;
+    }
+    if !db.column_exists(None, "events", "duration_unit")? {
+        db.execute_batch("ALTER TABLE events ADD COLUMN duration_unit TEXT")?;
+    }
+    db.execute_batch("CREATE TABLE IF NOT EXISTS mappings(source INTEGER PRIMARY KEY, format TEXT, columns TEXT, zone TEXT)")?;
+    if !db.column_exists(None, "events", "grouped_variant")? {
+        db.execute_batch("ALTER TABLE events ADD COLUMN grouped_variant BLOB")?;
+    }
+    db.execute_batch("CREATE TABLE IF NOT EXISTS policies(source INTEGER PRIMARY KEY, policy_id TEXT NOT NULL, settings TEXT NOT NULL, excluded INTEGER NOT NULL)")?;
+    db.execute_batch(rotations::SCHEMA)?;
     // Older imports discarded query strings. NULL means unavailable, never "no query".
     if !db.column_exists(None, "events", "variant")? {
         db.execute_batch(
@@ -104,6 +150,30 @@ impl Options {
                 && (1..=86400).contains(&self.seconds),
             "Invalid log stream or resource budget"
         );
+        ensure!(
+            self.timezone.len() == 6
+                && format!("2000-01-01T00:00:00{}", self.timezone)
+                    .parse::<jiff::Timestamp>()
+                    .is_ok(),
+            "Expected a fixed timezone offset"
+        );
+        ensure!(
+            !self.header
+                || self.fields != "auto"
+                    && matches!(self.format, formats::Kind::Csv | formats::Kind::Tsv),
+            "Use header only with manual CSV or TSV fields"
+        );
+        ensure!(
+            self.fields == "auto"
+                || matches!(
+                    self.format,
+                    formats::Kind::Auto
+                        | formats::Kind::Common
+                        | formats::Kind::Csv
+                        | formats::Kind::Tsv
+                ),
+            "Use positional mappings only with Common, CSV or TSV"
+        );
         let has = |key| self.fields.split(',').any(|s| s.trim() == key);
         ensure!(
             self.trusted_proxies.len() <= 32
@@ -111,7 +181,9 @@ impl Options {
                     .trusted_proxies
                     .iter()
                     .all(|n| n.prefix_len() > 0 && n.trunc() == *n)
-                && (self.trusted_proxies.is_empty() || (has("ip") && has("forwarded"))),
+                && (self.trusted_proxies.is_empty()
+                    || self.fields == "auto"
+                    || (has("ip") && has("forwarded"))),
             "Use ip and forwarded columns with up to 32 explicit proxy networks"
         );
         parse::Format::new(&self.fields, self.host.as_deref())
@@ -218,7 +290,7 @@ impl Project {
     // filenames or proxy settings. Source numbers correspond to event rows.
     fn provenance(&self, db: &Connection) -> Result<Value> {
         let mut stmt = db
-            .prepare("SELECT id,events,start_us,end_us,fields FROM sources ORDER BY id LIMIT 51")?;
+            .prepare("SELECT id,events,start_us,end_us,coalesce(m.columns,fields),m.format,m.zone,coalesce(p.policy_id,'default'),coalesce(p.excluded,0),json_extract(p.settings,'$.ignoreQueryKeys'),json_extract(p.settings,'$.bot') FROM sources s LEFT JOIN mappings m ON m.source=s.id LEFT JOIN policies p ON p.source=s.id ORDER BY id LIMIT 51")?;
         let mut rows = stmt.query([])?;
         let mut sources = Vec::new();
         let mut more = false;
@@ -240,11 +312,13 @@ impl Project {
                 .unwrap_or_default();
             sources.push(
                 json!({"id":row.get::<_,u64>(0)?,"events":row.get::<_,u64>(1)?,
-                "first":time(2)?,"last":time(3)?,"mapping":fields}),
+                "policy":row.get_ref(7)?.as_str()?,"excluded":row.get::<_,u64>(8)?,"ignoreQueryKeys":row.get::<_,Option<String>>(9)?.map(|s|serde_json::from_str::<Value>(&s)).transpose()?,"bot":row.get_ref(10)?.as_str_or_null()?,
+                "first":time(2)?,"last":time(3)?,"mapping":fields,"format":row.get_ref(5)?.as_str_or_null()?,"zone":row.get_ref(6)?.as_str_or_null()?}),
             );
         }
+        let mixed:bool=db.query_row("SELECT count(DISTINCT coalesce(p.policy_id,'default'))>1 FROM sources s LEFT JOIN policies p ON s.id=p.source",[],|r|r.get(0))?;
         Ok(
-            json!({"project":self.name,"generatedAt":crate::engine::now(),
+            json!({"mixedPolicies":mixed,"counting":rotations::summary(db)?,"project":self.name,"generatedAt":crate::engine::now(),
             "projectSources":sources,"moreSources":more}),
         )
     }
@@ -275,6 +349,7 @@ impl Project {
                 }))
             },
         )?;
+        result["counting"] = rotations::summary(db)?;
         result["datasets"] = coverage::datasets(db)?;
         result["storageBytes"] = json!(self.path.metadata()?.len());
         let (state, outcome): (String, String) =
@@ -329,7 +404,7 @@ impl Budget<'_> {
 
 // Even a stream of empty gzip members must periodically return control.
 struct Source<'a> {
-    file: &'a mut File,
+    file: Box<dyn Read + 'a>,
     cancel: &'a AtomicBool,
     deadline: Instant,
 }
@@ -346,8 +421,16 @@ impl Read for Source<'_> {
     }
 }
 
-fn reader<'a>(file: &'a mut File, budget: &Budget<'a>) -> Result<BufReader<Box<dyn Read + 'a>>> {
+fn reader<'a>(
+    file: &'a mut File,
+    entry: &'a inputs::Entry,
+    budget: &Budget<'a>,
+) -> Result<BufReader<Box<dyn Read + 'a>>> {
     file.rewind()?;
+    let file: Box<dyn Read + 'a> = match &entry.member {
+        Some(m) => Box::new(m.as_ref().with_reader(file, Default::default())?),
+        None => Box::new(file),
+    };
     let mut raw = BufReader::new(Source {
         file,
         cancel: budget.cancel,
@@ -364,8 +447,13 @@ fn reader<'a>(file: &'a mut File, budget: &Budget<'a>) -> Result<BufReader<Box<d
 
 // Hash decoded bytes before writing so even a full project can recognize a rotated
 // or recompressed file. Recheck on insertion to reject files changing under us.
-fn fingerprint(file: &mut File, seed: &Sha256, budget: &mut Budget<'_>) -> Result<[u8; 32]> {
-    let mut input = reader(file, budget)?;
+fn fingerprint(
+    file: &mut File,
+    entry: &inputs::Entry,
+    seed: &Sha256,
+    budget: &mut Budget<'_>,
+) -> Result<[u8; 32]> {
+    let mut input = reader(file, entry, budget)?;
     let mut digest = seed.clone();
     loop {
         budget.check()?;
@@ -416,12 +504,13 @@ fn variant_hash(salt: &[u8], host: &str, path: &str, query: &str) -> [u8; 12] {
 
 fn import_file(
     db: &mut Connection,
-    path: &Path,
+    entry: &inputs::Entry,
+    policy: &policy::Policy,
     format: &parse::Format<'_>,
     budget: &mut Budget<'_>,
-) -> Result<()> {
+) -> Result<Value> {
     let opt = budget.options;
-    let mut file = regular_file(path)?;
+    let mut file = regular_file(&entry.path)?;
     ensure!(
         file.metadata()?.len() <= opt.input_mib * MIB,
         "Source file exceeds input budget"
@@ -432,10 +521,10 @@ fn import_file(
         .chain_update(&opt.stream)
         .chain_update([0]);
     let before = budget.progress.decoded_bytes;
-    let digest = fingerprint(&mut file, &seed, budget)?;
+    let digest = fingerprint(&mut file, entry, &seed, budget)?;
     let size = budget.progress.decoded_bytes - before;
     ensure!(size > 0, "Empty log input");
-    let mapping = if opt.trusted_proxies.is_empty() {
+    let mut mapping = if opt.trusted_proxies.is_empty() {
         opt.fields.clone()
     } else {
         format!(
@@ -444,46 +533,50 @@ fn import_file(
             serde_json::to_string(&opt.trusted_proxies)?
         )
     };
-    if let Some(matches) = db
+    if opt.format != formats::Kind::Auto || opt.header || opt.timezone != "+00:00" {
+        mapping.push_str(&format!(
+            "|{:?}|{}|{}",
+            opt.format, opt.header, opt.timezone
+        ));
+    }
+    if let Some((matches, id)) = db
         .query_row(
-            "SELECT fields=? AND host IS ? FROM sources WHERE digest=?",
-            params![mapping, opt.host, digest.as_slice()],
-            |r| r.get::<_, bool>(0),
+            "SELECT fields=? AND host IS ? AND coalesce(p.policy_id,'default')=?,id FROM sources s LEFT JOIN policies p ON s.id=p.source WHERE digest=?",
+            params![mapping, opt.host,policy.id, digest.as_slice()],
+            |r| Ok((r.get::<_, bool>(0)?, r.get::<_, i64>(1)?)),
         )
         .optional()?
     {
         ensure!(
             matches,
-            "Source already imported with a different mapping or host. Choose another project or stream."
+            "Source already imported with a different mapping, host or import policy. Reimport into a new project to change scope."
         );
         budget.progress.duplicates += 1;
-        return Ok(());
+        return Ok(json!({"state":"duplicate","source":id}));
     }
 
     let tx = db.transaction()?;
     tx.execute(
         "INSERT INTO sources VALUES(NULL,?,?,?,?,?,0,0,0,0,0,0,0,0,0,NULL,NULL)",
-        params![
-            digest.as_slice(),
-            path.file_name().unwrap_or_default().to_string_lossy(),
-            opt.stream,
-            mapping,
-            opt.host
-        ],
+        params![digest.as_slice(), entry.name, opt.stream, mapping, opt.host],
     )?;
     let source = tx.last_insert_rowid();
-    let mut input = reader(&mut file, budget)?;
+    let mut decoder = formats::Decoder::new(opt, format);
+    let mut input = reader(&mut file, entry, budget)?;
     let mut check = seed;
     let mut seen = 0;
     let mut line = Vec::with_capacity(MAX_LINE);
+    let mut number = 0;
     let (mut valid, mut bad, mut overlap) = (0u64, 0u64, 0u64);
+    let mut excluded = 0u64;
+    let mut matched = None;
     let mut missing = [0u64; 6];
     let (mut first, mut last) = (i64::MAX, i64::MIN);
     {
-        let mut insert = tx.prepare("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
+        let mut insert = tx.prepare("INSERT INTO events(source,line,at_us,zone,host,target,status,agent,ip,bytes,duration_us,fingerprint,variant,location,upstream_status,duration_unit,grouped_variant) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
         let mut forwarded = tx.prepare("INSERT INTO proxy_clients VALUES(?,?,?)")?;
         let mut exists =
-            tx.prepare("SELECT EXISTS(SELECT 1 FROM events WHERE fingerprint=? AND source<?)")?;
+            tx.prepare("SELECT source FROM events e JOIN sources s ON s.id=e.source WHERE fingerprint=? AND source<? AND s.stream=? ORDER BY source DESC LIMIT 1")?;
         loop {
             budget.check()?;
             line.clear();
@@ -520,11 +613,20 @@ fn import_file(
                 .ok()
                 .filter(|_| !long)
                 .map(|s| s.trim_end_matches(['\r', '\n']));
-            let Some((text, row)) = text.and_then(|s| format.parse(s).map(|row| (s, row))) else {
+            number += 1i64;
+            let parsed = decoder.record(text);
+            if matches!(parsed, formats::Record::Header) {
+                continue;
+            }
+            let (Some(text), formats::Record::Event(row)) = (text, parsed) else {
                 bad += 1;
                 budget.progress.malformed += 1;
                 continue;
             };
+            if !policy.keeps(&row) {
+                excluded += 1;
+                continue;
+            }
             ensure!(
                 budget.progress.events < opt.max_events,
                 "Project event budget reached"
@@ -534,8 +636,13 @@ fn import_file(
                 .chain_update(text)
                 .finalize();
             if source > 1
-                && exists.query_row(params![hash.as_slice(), source], |r| r.get::<_, bool>(0))?
+                && let Some(id) = exists
+                    .query_row(params![hash.as_slice(), source, opt.stream], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .optional()?
             {
+                matched.get_or_insert(id);
                 overlap += 1;
             }
             valid += 1;
@@ -546,11 +653,7 @@ fn import_file(
             if client.is_some_and(|peer| opt.trusted_proxies.iter().any(|net| net.contains(&peer)))
             {
                 client = parse::forwarded_client(row.forwarded, &opt.trusted_proxies);
-                forwarded.execute(params![
-                    source,
-                    valid + bad,
-                    client.map(|ip| ip.to_string())
-                ])?;
+                forwarded.execute(params![source, number, client.map(|ip| ip.to_string())])?;
             }
             for (counter, absent) in missing.iter_mut().zip([
                 client.is_none(),
@@ -574,7 +677,7 @@ fn import_file(
             });
             insert.execute(params![
                 source,
-                valid + bad,
+                number,
                 row.time,
                 row.zone,
                 host,
@@ -590,7 +693,16 @@ fn import_file(
                     row.location
                 } else {
                     None
-                }
+                },
+                row.upstream,
+                row.unit,
+                policy::grouped(
+                    &opt.ignore_query_keys,
+                    &salt,
+                    host.as_deref().unwrap_or_default(),
+                    row.target,
+                    row.query
+                )
             ])?;
         }
     }
@@ -600,17 +712,39 @@ fn import_file(
     );
     budget.check()?;
     ensure!(
-        valid > 0,
+        valid + excluded > 0,
         "No valid events in this file ({bad} malformed lines). Check the field mapping."
     );
     tx.execute(
         "UPDATE sources SET events=?,malformed=?,overlaps=?,missing_ip=?,missing_host=?,missing_agent=?,
          missing_status=?,missing_bytes=?,missing_duration=?,start_us=?,end_us=? WHERE id=?",
         params![valid,bad,overlap,missing[0],missing[1],missing[2],missing[3],missing[4],missing[5],
-            first,last,source],
+            (valid>0).then_some(first),(valid>0).then_some(last),source],
     )?;
+    tx.execute(
+        "INSERT INTO mappings VALUES(?,?,?,?)",
+        params![
+            source,
+            decoder.kind.name(),
+            decoder.mapping(),
+            decoder.zone()
+        ],
+    )?;
+    tx.execute(
+        "INSERT INTO policies VALUES(?,?,?,?)",
+        params![source, policy.id, policy.settings.to_string(), excluded],
+    )?;
+    if let Some(id) = matched {
+        rotations::detect(&tx, source, budget)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO rotations(source,previous,boundary,through) VALUES(?,?,0,0)",
+            params![source, id],
+        )?;
+    }
     tx.commit()?;
-    Ok(())
+    Ok(
+        json!({"state":"imported","source":source,"kept":valid,"rejected":bad,"excluded":excluded,"policy":policy.id}),
+    )
 }
 
 impl Project {
@@ -623,6 +757,7 @@ impl Project {
     ) -> Result<Value> {
         ensure!((1..=MAX_FILES).contains(&paths.len()), "Select 1–256 files");
         let format = opt.validate()?;
+        let policy = policy::Policy::new(self, opt)?;
         let mut db = self.open(opt)?;
         let mut budget = Budget {
             cancel,
@@ -638,30 +773,43 @@ impl Project {
                 ..Progress::default()
             },
         };
-        let mut report = json!({"storageMib":opt.storage_mib});
+        let entries = inputs::expand(paths, &mut budget)?;
+        budget.progress.files = entries.len();
+        let outcomes: Vec<_> = entries
+            .iter()
+            .map(|e| json!({"state":if e.skip {"skipped"}else{"pending"}}))
+            .collect();
+        let mut report = json!({"storageMib":opt.storage_mib,"files":outcomes});
         db.execute(
             "UPDATE project SET state='incomplete',outcome=?",
             [report.to_string()],
         )?;
         let mut failure = None;
         let mut file_start = 0;
-        for (i, path) in paths.iter().enumerate() {
+        for (i, path) in entries.iter().enumerate() {
+            if path.skip {
+                continue;
+            }
             file_start = budget.progress.malformed;
             budget.progress.file = i + 1;
             update(&budget.progress);
-            if let Err(e) = import_file(&mut db, path, &format, &mut budget) {
-                failure = Some(
-                    if matches!(
-                        e.downcast_ref::<rusqlite::Error>()
-                            .and_then(|e| e.sqlite_error_code()),
-                        Some(rusqlite::ErrorCode::DiskFull)
-                    ) {
-                        "Database storage budget or disk space exhausted".to_owned()
-                    } else {
-                        e.to_string()
-                    },
-                );
-                break;
+            match import_file(&mut db, path, &policy, &format, &mut budget) {
+                Ok(outcome) => report["files"][i] = outcome,
+                Err(e) => {
+                    report["files"][i]["state"] = json!("failed");
+                    failure = Some(
+                        if matches!(
+                            e.downcast_ref::<rusqlite::Error>()
+                                .and_then(|e| e.sqlite_error_code()),
+                            Some(rusqlite::ErrorCode::DiskFull)
+                        ) {
+                            "Database storage budget or disk space exhausted".to_owned()
+                        } else {
+                            e.to_string()
+                        },
+                    );
+                    break;
+                }
             }
         }
         let state = if failure.is_none() {
@@ -687,7 +835,9 @@ impl Project {
 
     fn status(&self) -> Result<Value> {
         ensure!(self.path.is_file(), "Unknown log project");
-        self.report(&Connection::open(&self.path)?)
+        let db = Connection::open(&self.path)?;
+        schema(&db)?;
+        self.report(&db)
     }
 
     fn delete(self) -> Result<Value> {

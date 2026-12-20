@@ -4,6 +4,14 @@ use std::thread::JoinHandle;
 
 #[derive(clap::Subcommand)]
 pub enum Command {
+    /// Inspect a masked sample without storing events.
+    Preview {
+        project: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[command(flatten)]
+        options: Options,
+    },
     /// Import or resume a series of local access logs.
     Import {
         project: String,
@@ -37,6 +45,13 @@ pub enum Command {
         #[arg(long, required = true)]
         confirm: bool,
     },
+    /// Confirm exclusion of an overlapping prefix, or count it again.
+    Overlap {
+        project: String,
+        source: i64,
+        #[arg(long, required=true,action=clap::ArgAction::Set)]
+        exclude: bool,
+    },
     /// Print aggregate project statistics as redacted JSON.
     Status { project: String },
     /// Permanently remove a local log project.
@@ -53,6 +68,11 @@ fn root() -> PathBuf {
 
 pub fn command(action: Command, cancel: &AtomicBool) -> Result<u8> {
     let result = match action {
+        Command::Preview {
+            project,
+            files,
+            options,
+        } => Project::acquire(&root(), &project)?.preview(&files, &options, cancel)?,
         Command::Import {
             project,
             files,
@@ -73,7 +93,9 @@ pub fn command(action: Command, cancel: &AtomicBool) -> Result<u8> {
             Project::acquire(&root(), &project)?.crawlers(&query, cancel)?
         }
         Command::Dataset { project, dataset } => {
-            Project::acquire(&root(), &project)?.dataset(dataset, cancel)?
+            Project::acquire(&root(), &project)?.ingest(dataset, cancel, &|p| {
+                eprintln!("{} inventory rows processed", p.events)
+            })?
         }
         Command::Coverage { project, coverage } => {
             Project::acquire(&root(), &project)?.coverage(&coverage, cancel)?
@@ -86,6 +108,11 @@ pub fn command(action: Command, cancel: &AtomicBool) -> Result<u8> {
             ensure!(confirm, "Deletion requires --confirm");
             Project::acquire(&root(), &project)?.remove_dataset(&name)?
         }
+        Command::Overlap {
+            project,
+            source,
+            exclude,
+        } => Project::acquire(&root(), &project)?.overlap(source, exclude)?,
         Command::Status { project } => Project::acquire(&root(), &project)?.status()?,
         Command::Delete { project, confirm } => {
             ensure!(confirm, "Deletion requires --confirm");
@@ -119,6 +146,10 @@ struct Request {
     options: Options,
     #[serde(default)]
     confirm: bool,
+    #[serde(default)]
+    background: bool,
+    source: Option<i64>,
+    exclude: Option<bool>,
     #[serde(default)]
     query: activity::Query,
     #[serde(default)]
@@ -200,9 +231,17 @@ pub(crate) fn request(value: Value) -> Result<Value> {
         options,
         query,
         mut dataset,
+        background,
         coverage,
         confirm,
+        source,
+        exclude,
     } = serde_json::from_value(value).context("Invalid log request")?;
+    if action == "dataset"
+        && let Some(path) = dataset.file.as_ref()
+    {
+        dataset.file = Some(input(path.to_str().context("Expected an inbox filename")?)?);
+    }
     let mut slot = JOB
         .try_lock()
         .map_err(|_| anyhow::anyhow!("Log operation busy"))?;
@@ -229,9 +268,19 @@ pub(crate) fn request(value: Value) -> Result<Value> {
     }
     let store = Project::acquire(&root(), &project)?;
     match action.as_str() {
-        "import" => {
-            options.validate()?;
-            ensure!((1..=MAX_FILES).contains(&files.len()), "Select 1–256 files");
+        "preview" => store.preview(
+            &files
+                .iter()
+                .map(|name| input(name))
+                .collect::<Result<Vec<_>>>()?,
+            &options,
+            &AtomicBool::new(false),
+        ),
+        "import" | "dataset" if action == "import" || background => {
+            if action == "import" {
+                options.validate()?;
+                ensure!((1..=MAX_FILES).contains(&files.len()), "Select 1–256 files");
+            }
             let paths = files
                 .iter()
                 .map(|name| input(name))
@@ -242,9 +291,12 @@ pub(crate) fn request(value: Value) -> Result<Value> {
             let worker = std::thread::Builder::new()
                 .name("log-import".into())
                 .spawn(move || {
-                    store.import(&paths, &options, &stop, &|p| {
-                        *current.lock().unwrap() = p.clone()
-                    })
+                    let update = |p: &Progress| *current.lock().unwrap() = p.clone();
+                    if action == "dataset" {
+                        store.ingest(dataset, &stop, &update)
+                    } else {
+                        store.import(&paths, &options, &stop, &update)
+                    }
                 })?;
             *slot = Some(Job {
                 project,
@@ -254,12 +306,11 @@ pub(crate) fn request(value: Value) -> Result<Value> {
             });
             Ok(json!({"state":"running"}))
         }
-        "dataset" => {
-            if let Some(path) = dataset.file.as_ref() {
-                dataset.file = Some(input(path.to_str().context("Expected an inbox filename")?)?);
-            }
-            store.dataset(dataset, &AtomicBool::new(false))
-        }
+        "dataset" => store.ingest(dataset, &AtomicBool::new(false), &|_| {}),
+        "overlap" if confirm => store.overlap(
+            source.context("Select a source")?,
+            exclude.context("Specify exclude")?,
+        ),
         "removeDataset" if confirm => store.remove_dataset(&dataset.name),
         "coverage" => store.coverage(&coverage, &AtomicBool::new(false)),
         "crawlers" => store.crawlers(&query, &AtomicBool::new(false)),

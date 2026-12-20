@@ -9,6 +9,7 @@ pub(super) struct Event<'a> {
     pub host: Option<&'a str>,
     pub target: &'a str,
     pub status: Option<u16>,
+    pub upstream: Option<u16>,
     pub location: Option<&'a str>,
     pub query: Option<&'a str>,
     pub ip: Option<IpAddr>,
@@ -16,11 +17,12 @@ pub(super) struct Event<'a> {
     pub agent: Option<&'a str>,
     pub bytes: Option<i64>,
     pub micros: Option<i64>,
+    pub unit: Option<&'a str>,
 }
 
 pub(super) struct Format<'a> {
-    columns: Vec<&'a str>,
-    host: Option<&'a str>,
+    pub(super) columns: Vec<&'a str>,
+    pub(super) host: Option<&'a str>,
 }
 
 const COMBINED: &[&str] = &[
@@ -48,6 +50,8 @@ impl<'a> Format<'a> {
                             | "target"
                             | "location"
                             | "status"
+                            | "upstream"
+                            | "millis"
                             | "bytes"
                             | "agent"
                             | "seconds"
@@ -58,7 +62,11 @@ impl<'a> Format<'a> {
                 );
             }
             ensure!(
-                !(columns.contains(&"seconds") && columns.contains(&"micros")),
+                columns
+                    .iter()
+                    .filter(|&&s| matches!(s, "seconds" | "millis" | "micros"))
+                    .count()
+                    <= 1,
                 "Choose one duration unit"
             );
         }
@@ -95,7 +103,27 @@ impl<'a> Format<'a> {
             }
             &self.columns
         };
-        for (&key, &value) in columns.iter().zip(values) {
+        Self::mapped(
+            row.host,
+            columns.iter().copied().zip(values.iter().copied()),
+        )
+    }
+
+    pub(super) fn mapped<'b>(
+        host: Option<&'b str>,
+        fields: impl Iterator<Item = (&'b str, &'b str)>,
+    ) -> Option<Event<'b>> {
+        let mut row = Event {
+            host,
+            ..Default::default()
+        };
+        for (key, value) in fields {
+            if value.contains(char::is_control) {
+                return None;
+            }
+            if matches!(key, "seconds" | "millis" | "micros") {
+                row.unit = Some(key);
+            }
             if key == "-" {
                 continue;
             }
@@ -164,13 +192,17 @@ impl<'a> Format<'a> {
                         row.location = Some(path);
                     }
                 }
-                "status" if value == "000" => {}
-                "status" => {
+                "status" | "upstream" if value == "000" => {}
+                "status" | "upstream" => {
                     let code = value.parse().ok()?;
                     if value.len() != 3 || !(100..=599).contains(&code) {
                         return None;
                     }
-                    row.status = Some(code);
+                    if key == "upstream" {
+                        row.upstream = Some(code);
+                    } else {
+                        row.status = Some(code);
+                    }
                 }
                 "agent" => row.agent = Some(value),
                 "bytes" | "micros" => {
@@ -184,8 +216,9 @@ impl<'a> Format<'a> {
                         row.micros = Some(v)
                     }
                 }
-                "seconds" => {
-                    let v = value.parse::<f64>().ok()? * 1_000_000.;
+                "seconds" | "millis" => {
+                    let v = value.parse::<f64>().ok()?
+                        * if key == "seconds" { 1_000_000. } else { 1_000. };
                     if !(0.0..i64::MAX as f64).contains(&v) {
                         return None;
                     }
