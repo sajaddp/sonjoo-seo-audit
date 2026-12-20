@@ -3463,9 +3463,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             return good(json!(rules));
         }
         if method == "GET" && path == "/api" {
-            return good(
-                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"routes":routes()}),
-            );
+            return good(json!({
+                "name": crate::PRODUCT_NAME,
+                "version": env!("CARGO_PKG_VERSION"),
+                "routes": routes(),
+                "inventoryExport": professional::xlsx::inventory_schema()
+            }));
         }
         if path == "/api/database/clear" {
             match Json::<Value>::from_request(req, &()).await {
@@ -5311,6 +5314,12 @@ mod interface_tests {
     #[tokio::test]
     async fn inventory_routes_paginate_sort_filter_and_export_saved_and_retained_rows() {
         let app = app();
+        let response = dispatch_inner(app.clone(), request("/api")).await;
+        let index: Value =
+            serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
+        let schema = &index["inventoryExport"];
+        let columns = schema["columns"].as_array().unwrap();
+        assert!(columns.contains(&json!({"key":"wordCount","xlsxHeader":"Word count"})));
         let total = 10_000;
         let row_url = |i| format!("https://example.com/p/{i}");
         let rows: Vec<_> = (0..total).map(|i| json!({
@@ -5366,6 +5375,7 @@ mod interface_tests {
             assert_eq!(page["total"], 5000);
             assert_eq!(page["rows"].as_array().unwrap().len(), 2);
             assert_eq!(page["rows"][0]["url"], row_url(9994));
+            assert_eq!(page["rows"][0]["wordCount"], 9994);
             assert_eq!(page["rows"][1]["url"], row_url(9992));
             assert!(page.get("links").is_none());
             assert_eq!(page["coverage"]["measured"], total);
@@ -5386,7 +5396,7 @@ mod interface_tests {
                 csv.headers()
                     .unwrap()
                     .iter()
-                    .any(|header| header == "wordCount")
+                    .eq(columns.iter().map(|column| column["key"].as_str().unwrap()))
             );
             let urls: Vec<_> = csv
                 .records()
@@ -5414,12 +5424,29 @@ mod interface_tests {
             let bytes = to_bytes(response.into_body(), 65_536).await.unwrap();
             assert_eq!(length, bytes.len());
             let mut workbook = zip::ZipArchive::new(io::Cursor::new(bytes)).unwrap();
+            let mut manifest = String::new();
+            workbook
+                .by_name("xl/workbook.xml")
+                .unwrap()
+                .read_to_string(&mut manifest)
+                .unwrap();
+            assert!(manifest.contains(&format!(r#"name="{}""#, schema["sheet"].as_str().unwrap())));
             let mut sheet = String::new();
             workbook
                 .by_name("xl/worksheets/sheet2.xml")
                 .unwrap()
                 .read_to_string(&mut sheet)
                 .unwrap();
+            let headers = sheet.split_once("</row>").unwrap().0;
+            let labels = headers
+                .split("<t>")
+                .skip(1)
+                .map(|s| s.split_once("</t>").unwrap().0);
+            assert!(
+                labels.eq(columns
+                    .iter()
+                    .map(|column| column["xlsxHeader"].as_str().unwrap()))
+            );
             let offsets: Vec<_> = urls.iter().map(|url| sheet.find(url).unwrap()).collect();
             assert!(offsets.windows(2).all(|pair| pair[0] < pair[1]));
             assert!(!sheet.contains(&row_url(9991)));

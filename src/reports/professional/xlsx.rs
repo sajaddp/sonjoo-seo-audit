@@ -3,7 +3,7 @@
 use super::{ExportIssue, ExportReport, inventory_columns};
 use anyhow::{Context, Result, bail};
 use rust_xlsxwriter::{Color, Format, FormatAlign, Workbook, Worksheet};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::io::Write;
 
@@ -15,6 +15,7 @@ const STRIPE: Color = Color::RGB(0xF3F6FA);
 const EXCEL_TEXT_LIMIT: usize = 32_767;
 const EXCEL_LAST_ROW: u32 = 1_048_575;
 const WORKBOOK_TITLE: &str = "Sonjoo SEO audit";
+const INVENTORY_SHEET: &str = "Page inventory";
 
 /// Each sheet spools its rows to a private temporary file, and the final ZIP
 /// streams straight to the supplied writer. Strings are always literal cells.
@@ -55,7 +56,7 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     let header = &report.header;
     let scope = &header["scope"];
     let title = match scope["kind"].as_str() {
-        Some("inventory") => "Page inventory",
+        Some("inventory") => INVENTORY_SHEET,
         Some("issue") if report.issue.as_ref().is_some_and(ExportIssue::advisory) => {
             "SEO advisory evidence"
         }
@@ -274,7 +275,7 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
         }
     } else if scope["kind"] != "issue" {
         table.metric(
-            "Page inventory",
+            INVENTORY_SHEET,
             "Unavailable".into(),
             "No inventory was recorded",
         )?;
@@ -515,7 +516,7 @@ fn pages(workbook: &mut Workbook, source: &crate::explorer::Selected) -> Result<
     {
         let mut table = Table::new(
             workbook,
-            "Page inventory",
+            INVENTORY_SHEET,
             keys.iter().map(|key| page_column(key)),
             1,
         )?;
@@ -624,6 +625,13 @@ fn custom_extraction(workbook: &mut Workbook, source: &crate::explorer::Selected
         Ok(())
     })?;
     table.filter()
+}
+
+pub(crate) fn inventory_schema() -> Value {
+    let columns: Vec<_> = inventory_columns()
+        .map(|key| json!({"key": key, "xlsxHeader": page_column(key).0}))
+        .collect();
+    json!({"sheet": INVENTORY_SHEET, "columns": columns})
 }
 
 fn page_column(key: &str) -> (&str, u16) {
