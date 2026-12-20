@@ -501,10 +501,9 @@ function reportSummary(host, context, entries, fixes) {
   }
   const focusAreas = result.reportSummary?.focusAreas ?? [];
   if (focusAreas.length) {
-    const modernScore = (result.run?.scoringVersion ?? result.scoringVersion) >= 11;
     const focus = focusAreas.map((area) => {
       if (Number.isFinite(area.score)) {
-        const label = area.state === 'incomplete' ? ' (provisional)' : modernScore ? '' : ' (legacy)';
+        const label = area.state === 'incomplete' ? ' (provisional)' : '';
         return [area.name, `${area.score}/100${label}`];
       }
       if (area.state === 'not-selected') return [area.name, 'Not selected'];

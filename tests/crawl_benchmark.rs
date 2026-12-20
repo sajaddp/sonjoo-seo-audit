@@ -251,15 +251,24 @@ fn verify_cli_audit() -> Result<()> {
         Path::new(&home).join("audits.db"),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
     )?;
-    let (saved, compressed): (String, Option<Vec<u8>>) = db.query_row(
-        "SELECT n.result,p.result FROM native_audits n LEFT JOIN native_audit_payloads p USING(audit_id)",
-        [], |row| Ok((row.get(0)?, row.get(1)?)),
+    let (id, saved, compressed): (String,String,Option<usize>) = db.query_row(
+        "SELECT n.audit_id,n.result,a.bytes FROM native_audits n LEFT JOIN native_audit_archives a USING(audit_id)",
+        [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
-    let saved = match compressed {
-        Some(bytes) => inspect_audit(std::io::BufReader::new(flate2::read::GzDecoder::new(
+    let saved = if let Some(size) = compressed {
+        let mut statement =
+            db.prepare("SELECT data FROM native_audit_chunks WHERE audit_id=?1 ORDER BY ordinal")?;
+        let mut chunks = statement.query([id])?;
+        let mut bytes = Vec::new();
+        while let Some(row) = chunks.next()? {
+            bytes.extend_from_slice(row.get_ref(0)?.as_blob()?);
+        }
+        ensure!(bytes.len() == size, "stored audit length mismatch");
+        inspect_audit(std::io::BufReader::new(flate2::read::GzDecoder::new(
             bytes.as_slice(),
-        )))?,
-        None => inspect_audit(saved.as_bytes())?,
+        )))?
+    } else {
+        inspect_audit(saved.as_bytes())?
     };
     ensure!(saved == exported, "saved audit and JSON export differ");
     write_json("audit-checks.json", &exported)

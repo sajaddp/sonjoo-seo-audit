@@ -24,8 +24,7 @@ impl Groups {
     pub(super) fn new(samples: usize, filter: Option<&str>, budget: MemoryBudget) -> Result<Self> {
         let db = scratch()?;
         db.execute_batch(
-            "CREATE TABLE focus(category INTEGER,lines TEXT); CREATE INDEX focus_order ON focus(category);
-            CREATE TABLE labels(id TEXT PRIMARY KEY,name TEXT) WITHOUT ROWID; CREATE TABLE reps(
+            "CREATE TABLE labels(id TEXT PRIMARY KEY,name TEXT) WITHOUT ROWID; CREATE TABLE reps(
             id INTEGER PRIMARY KEY, key TEXT UNIQUE, category TEXT, rule TEXT, status TEXT,
             severity INTEGER, body BLOB, affected INTEGER, unknown INTEGER,
             total INTEGER DEFAULT 0, priority REAL, visible INTEGER, selected INTEGER DEFAULT 0);
@@ -41,54 +40,6 @@ impl Groups {
             samples,
             filter: filter.map(str::to_owned),
         })
-    }
-    pub(super) fn focus(&self, index: usize, row: &Value) -> Result<()> {
-        let mut lines = summary::evidence_lines(&row["details"]);
-        if !lines.is_empty() {
-            lines.insert(
-                0,
-                format!(
-                    "{} · {} · {}",
-                    s(row, "ruleId"),
-                    s(row, "status"),
-                    s(row, "message")
-                ),
-            );
-            self.db
-                .prepare_cached("INSERT INTO focus VALUES(?,?)")?
-                .execute((index, serde_json::to_string(&lines)?))?;
-        }
-        Ok(())
-    }
-    pub(super) fn legacy_focus(
-        &self,
-        result: &Value,
-        summary: &Value,
-        mut limit: usize,
-        mut emit: impl FnMut(String) -> Result<()>,
-    ) -> Result<()> {
-        if summary["focusEvidence"].is_array() {
-            return Ok(());
-        }
-        let mut query = self
-            .db
-            .prepare("SELECT lines FROM focus WHERE category=? ORDER BY rowid")?;
-        for (i, c) in array(result, "categoryResults").iter().enumerate() {
-            if !matches!(s(c, "categoryId"), "eeat" | "geo") {
-                continue;
-            }
-            let mut rows = query.query([i])?;
-            while let Some(row) = rows.next()? {
-                if limit == 0 {
-                    return Ok(());
-                }
-                for line in serde_json::from_str::<Vec<String>>(row.get_ref(0)?.as_str()?)? {
-                    emit(line)?;
-                }
-                limit -= 1;
-            }
-        }
-        Ok(())
     }
     fn representative(
         &self,
@@ -351,6 +302,7 @@ impl Groups {
             .collect::<rusqlite::Result<_>>()?;
         Ok((count, values))
     }
+    #[cfg(test)]
     pub(crate) fn for_each(&self, mut visit: impl FnMut(Value) -> Result<()>) -> Result<()> {
         self.visit(None, None, false, |f| {
             visit(finding_json(f))?;

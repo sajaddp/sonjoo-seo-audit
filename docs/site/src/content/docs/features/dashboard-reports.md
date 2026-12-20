@@ -142,7 +142,7 @@ Each successful lookup creates a dated local snapshot. **View inspection results
 
 ## Explore site architecture
 
-Open **Architecture** in a crawl report or from the URL inventory. The depth view uses the shortest observed internal-link path from the entry when that evidence is recorded. Older reports can show the recorded scheduling depth. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or use the URL list and its buttons to explore without using the graph. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
+Open **Architecture** in a crawl report or from the URL inventory. The depth view uses the shortest observed internal-link path from the entry when that evidence is recorded. When link evidence is missing, the view can show the recorded scheduling depth. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or use the URL list and its buttons to explore without using the graph. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
 
 Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in **Issues → Prioritized fixes** when one was recorded. **Orphan candidates** have no recorded incoming links from the pages checked. A group can have internal links while no path connects it to the entry in the recorded graph. Exclusions, limits, and gaps in measurements affect which relationships Sonjoo can verify. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
 
@@ -164,7 +164,7 @@ Select an inventory URL, or choose **Inspect URL** beside a page under **Issues 
 
 Each issue shows its observation and any recorded suggested fix. Expand **Technical evidence** to see more, or follow the issue’s link to its rule in the report. The back link returns to the inventory, Site Architecture, prioritized fixes, or finding that opened the explorer. An inventory link can also be reopened directly from the report's URL fragment.
 
-The explorer reads stored evidence from the audit. A recorded zero means the observation found none. Missing, unavailable, and unmeasured values have their own labels. Headings, structured data, external links, and declared resources come from the original HTML. Browser-observed resources and lab metrics are available when the audit captured them. Large evidence lists show the retained sample or offer pagination. Older reports may contain less evidence. [URL detail API](../../api/runs-and-findings/#inspect-one-url)
+The explorer reads stored evidence from the audit. A recorded zero means the observation found none. Missing, unavailable, and unmeasured values have their own labels. Headings, structured data, external links, and declared resources come from the original HTML. Browser-observed resources and lab metrics are available when the audit captured them. Large evidence lists show the retained sample or offer pagination. [URL detail API](../../api/runs-and-findings/#inspect-one-url)
 
 ## Validate a fix
 

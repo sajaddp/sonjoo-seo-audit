@@ -46,7 +46,7 @@ impl Prepared {
                 "Choose a rule or an affected URL from this report.".into(),
             ));
         }
-        let Some(mut baseline) = store.validation_record(id)? else {
+        let Some(baseline) = store.validation_record(id)? else {
             return Err(PrepareError::Missing);
         };
         if baseline.source.as_deref() == Some("mcp") {
@@ -88,9 +88,7 @@ impl Prepared {
             && plan.scope == Scope::SiteCrawl
             && !baseline.report["coverage"]["pages"].is_array()
         {
-            let (coverage, crawl) = store.archived_validation_coverage(id, &plan.index)?;
-            baseline.report["coverage"] = coverage;
-            baseline.report["extras"]["crawl"] = crawl;
+            return Err(PrepareError::Unavailable("This report lacks page coverage. Run a fresh crawl before validating site-wide issues.".into()));
         }
         if execute && plan.scope == Scope::SiteCrawl && target.url.is_some() {
             let peers: Vec<_> = plan

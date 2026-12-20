@@ -405,14 +405,10 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
                 (&category[field]).into()
             }
         };
-        let legacy_focus = !super::super::uses_model_11(header)
-            && crate::engine::is_evidence_category(id)
-            && category["score"].is_number()
-            && !super::super::legacy_focus_score_unmeasured(category);
         table.write([
             name.into(),
             id.into(),
-            if scored || legacy_focus {
+            if scored {
                 (&category["score"]).into()
             } else {
                 Cell::Blank
@@ -423,8 +419,6 @@ fn categories(workbook: &mut Workbook, header: &Value) -> Result<()> {
             count("notMeasuredCount", unmeasured),
             if super::super::is_evidence_only_category(header, category) {
                 "Evidence only".into()
-            } else if legacy_focus {
-                "Legacy model".into()
             } else if super::super::provisional_category(header, category) {
                 "Provisional".into()
             } else {

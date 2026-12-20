@@ -59,7 +59,9 @@ def main():
      command=[str(ROOT/'target/debug/sonjoo')];command+=['audit',url,'--render','--categories','perf','--no-save','--format','json','--fail-under','0']if mode=='audit'else['mcp','--allow-private'];p=subprocess.Popen(command,cwd=temp,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
      try:
       if mode=='mcp':
-       for request in[{'jsonrpc':'2.0','id':1,'method':'initialize','params':{'protocolVersion':'2025-03-26','capabilities':{},'clientInfo':{'name':'signal-test','version':'1'}}},{'jsonrpc':'2.0','method':'notifications/initialized'},{'jsonrpc':'2.0','id':2,'method':'tools/call','params':{'name':'audit_url','arguments':{'url':url,'render':True,'categories':['perf']}}}]:p.stdin.write(json.dumps(request)+'\n');p.stdin.flush()
+       meta={'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientCapabilities':{}}
+       request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{'_meta':meta,'name':'audit_url','arguments':{'url':url,'render':True,'categories':['perf']}}}
+       p.stdin.write(json.dumps(request)+'\n');p.stdin.flush()
       deadline=time.monotonic()+20;chrome={};browser_version=None
       while time.monotonic()<deadline and p.poll()is None:
        chrome=chrome_children(p.pid)

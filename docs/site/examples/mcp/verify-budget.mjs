@@ -18,7 +18,9 @@ const site = createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<title>Page ${index}</title><main>${links}</main>`);
 });
 const home = await mkdtemp(join(tmpdir(), 'sonjoo-budget-'));
-const client = new Client({ name: 'sonjoo-budget-test', version: '1.0.0' });
+const client = new Client({ name: 'sonjoo-budget-test', version: '1.0.0' }, {
+  versionNegotiation: { mode: { pin: '2026-07-28' } },
+});
 async function call(name, args) {
   const reply = await client.callTool({ name, arguments: args }, { timeout: 30000 });
   assert.ok(!reply.isError, JSON.stringify(reply));
@@ -55,7 +57,7 @@ enable = ["core-title-present"]
   assert.ok(observedProgress);
   assert.equal(run.diagnostics.stopReason, 'page-limit');
   assert.equal(run.summary.coverage.measured, count);
-  const id = run.summary.auditId;
+  const id = run.auditId;
   assert.ok(id && (await call('list_audits', {})).items.some(row => row.auditId === id));
   const next = await call('audit_url', { ...args, maxPages: 10001, save: false });
   assert.equal(next.diagnostics.maxPages, 10001);

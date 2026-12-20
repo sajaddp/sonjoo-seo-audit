@@ -74,8 +74,8 @@ try {
   await page.goto(base + legacy);
   await reportHeading();
   await exact(main, 'Scoring model v8').waitFor();
-  await exact(focus, '81/100 (legacy)').waitFor();
-  await exact(focus, '55/100 (legacy)').waitFor();
+  await exact(focus, '81/100').waitFor();
+  await exact(focus, '55/100').waitFor();
   assert.equal((await json('/api' + legacy)).result.overallScore, 71);
 
   const retained = await audit(labels, evidenceRules.join('\n'));

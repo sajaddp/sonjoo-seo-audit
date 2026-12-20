@@ -68,11 +68,9 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ],
-          "description": "Return validated audit metadata without page evidence. Use summary-v3 to include scoring reliability and prioritized repairs."
+          "description": "Return scoring reliability and prioritized repairs without page evidence."
         }
       },
       "required": [
@@ -116,8 +114,6 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ]
         },
@@ -158,9 +154,6 @@
           }
         }
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -182,11 +175,9 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ],
-          "description": "Return validated audit metadata without page evidence. Use summary-v3 to include scoring reliability and prioritized repairs."
+          "description": "Return scoring reliability and prioritized repairs without page evidence."
         }
       },
       "required": [
@@ -230,8 +221,6 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ]
         },
@@ -272,9 +261,6 @@
           }
         }
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -318,9 +304,6 @@
         "cancelled",
         "state"
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -361,9 +344,6 @@
       "required": [
         "items"
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -381,7 +361,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Saved audit ID from summary.auditId or list_audits."
+          "description": "Saved audit ID from auditId or list_audits."
         },
         "maxFindings": {
           "type": "integer",
@@ -424,9 +404,6 @@
         "report",
         "note"
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -444,7 +421,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Saved audit ID from summary.auditId or list_audits."
+          "description": "Saved audit ID from auditId or list_audits."
         },
         "ruleId": {
           "type": "string"
@@ -475,11 +452,9 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ],
-          "description": "Return validated audit metadata without page evidence. Use summary-v3 to include scoring reliability and prioritized repairs."
+          "description": "Return scoring reliability and prioritized repairs without page evidence."
         }
       },
       "additionalProperties": false,
@@ -558,8 +533,6 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ]
         },
@@ -602,9 +575,6 @@
           }
         }
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -650,7 +620,7 @@
         },
         "id": {
           "type": "string",
-          "description": "Saved audit ID from summary.auditId or list_audits."
+          "description": "Saved audit ID from auditId or list_audits."
         },
         "runId": {
           "type": "string",
@@ -749,9 +719,6 @@
         "pages",
         "note"
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -783,9 +750,6 @@
     },
     "outputSchema": {
       "type": "object"
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -841,9 +805,6 @@
       "required": [
         "items"
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -871,9 +832,6 @@
     },
     "outputSchema": {
       "type": "object"
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {

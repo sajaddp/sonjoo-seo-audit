@@ -67,7 +67,7 @@ pub(crate) fn write(reader: impl Read, out: &mut impl Write) -> Result<bool> {
     if !report["ruleCoverage"].is_object() {
         report["ruleCoverage"] = coverage.finish();
     }
-    if !summary::refresh_legacy(&mut report) {
+    if !report["reportSummary"].is_object() {
         report["reportSummary"] = summary.try_finish(&report, |i| counts[i])?;
     }
     stage.finish()?;

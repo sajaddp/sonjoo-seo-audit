@@ -5248,12 +5248,22 @@ mod interface_tests {
         });
         let saved = app.store.save(&report, "cli").unwrap();
         let db = rusqlite::Connection::open(&app.store.path).unwrap();
-        db.execute(
-            "UPDATE native_audits SET result=json_remove(result,
-            '$.extras.linkScores', '$.extras.linkScoreSummary') WHERE audit_id=?1",
-            [&saved],
-        )
-        .unwrap();
+        let native: String = db
+            .query_row(
+                "SELECT result FROM native_audits WHERE audit_id=?1",
+                [&saved],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let native: Value = serde_json::from_str(&native).unwrap();
+        assert_eq!(
+            native["extras"]["linkScores"],
+            report["extras"]["linkScores"]
+        );
+        assert_eq!(
+            native["extras"]["linkScoreSummary"],
+            report["extras"]["linkScoreSummary"]
+        );
         let retained = storage::id();
         {
             let mut session = app.inner.lock().unwrap();
@@ -5283,8 +5293,8 @@ mod interface_tests {
         }
         assert_eq!(responses[0], responses[1]);
         db.execute("UPDATE audits SET extras_json=json_remove(extras_json,'$._rulePageRows') WHERE audit_id=?1",[&saved]).unwrap();
-        let legacy = dispatch_inner(app.clone(), request(&saved_path)).await;
-        let bytes = to_bytes(legacy.into_body(), 65_536).await.unwrap();
+        let unindexed = dispatch_inner(app.clone(), request(&saved_path)).await;
+        let bytes = to_bytes(unindexed.into_body(), 65_536).await.unwrap();
         assert_eq!(
             serde_json::from_slice::<Value>(&bytes).unwrap(),
             responses[0]

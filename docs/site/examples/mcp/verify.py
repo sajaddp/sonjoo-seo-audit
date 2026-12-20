@@ -2,12 +2,10 @@
 
 import argparse
 import asyncio
-from contextlib import closing
 import json
 import os
 from pathlib import Path
 import runpy
-import sqlite3
 import subprocess
 from tempfile import TemporaryDirectory
 from threading import Thread
@@ -21,13 +19,9 @@ ROOT = HERE.parents[3]
 MODERN_VERSION = "2026-07-28"
 TITLE_RULE = "core-title-present"
 CURRENT_SCORING_MODEL = 11
-V1_SUMMARY_FIELDS = {
-    "schemaVersion", "score", "pages", "completionState", "coverage", "ruleCoverage",
-    "scoreCapped", "gateExitCode", "findings", "omittedFindings",
-}
 
 
-async def verify_python(binary, workspace, origin, config, mode, expected_version):
+async def verify_python(binary, workspace, origin, config, mode):
     address = origin.removeprefix("http://")
     home = workspace / f"python-{mode}"
     parameters = StdioServerParameters(
@@ -43,7 +37,7 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
     )
 
     async with asyncio.timeout(45), Client(parameters, mode=mode, read_timeout_seconds=15) as client:
-        assert client.protocol_version == expected_version, client.protocol_version
+        assert client.protocol_version == MODERN_VERSION, client.protocol_version
         schemas = {tool.name: tool.output_schema for tool in (await client.list_tools()).tools}
         assert {"audit_url", "audit_status", "get_findings", "get_rule_pages"} <= schemas.keys(), schemas.keys()
         for schema in schemas.values():
@@ -52,7 +46,7 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
         if mode == MODERN_VERSION:
             # A pinned Python client can call tools before it requests discovery.
             discovery = await client.session.send_discover(MODERN_VERSION)
-            assert MODERN_VERSION in discovery["supportedVersions"], discovery
+            assert discovery["supportedVersions"] == [MODERN_VERSION], discovery
             assert discovery["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "sonjoo", discovery
         else:
             assert client.server_info is not None and client.server_info.name == "sonjoo", client.server_info
@@ -111,20 +105,14 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
             while run["state"] == "running":
                 await asyncio.sleep(0.075)
                 run = await call("audit_status", {"runId": run["runId"]})
-        assert run["state"] == "completed" and run["summary"]["auditId"], run
+        assert run["state"] == "completed" and run["auditId"], run
 
-        finding, = (await call("get_findings", {"id": run["summary"]["auditId"], "ruleId": TITLE_RULE}))["findings"]
+        finding, = (await call("get_findings", {"id": run["auditId"], "ruleId": TITLE_RULE}))["findings"]
         assert finding["ruleId"] == TITLE_RULE and finding["status"] == "fail" and url in finding["pages"], finding
 
-        audit_id = run["summary"]["auditId"]
+        audit_id = run["auditId"]
         history = await call("list_audits", {})
         assert any(saved["auditId"] == audit_id for saved in history["items"]), history
-        compact = await call("get_findings", {"id": audit_id, "view": "summary"})
-        assert compact["view"] == "summary"
-        assert {"ruleId": TITLE_RULE, "status": "fail", "affectedPages": 1} in compact["summary"]["findings"]
-        assert url not in str(compact), compact
-        status = await call("audit_status", {"runId": run["runId"], "view": "summary"})
-        assert "url" not in status and status["summary"] == compact["summary"], status
         v3 = await call("get_findings", {"id": audit_id, "view": "summary-v3"})
         summary = v3["summary"]
         assert summary["schemaVersion"] == 3 and summary["scoringVersion"] == CURRENT_SCORING_MODEL
@@ -134,64 +122,47 @@ async def verify_python(binary, workspace, origin, config, mode, expected_versio
         assert any(row["ruleId"] == TITLE_RULE and row["failedPages"] == 1
                    for row in summary["findings"]), summary
         status = await call("audit_status", {"runId": run["runId"], "view": "summary-v3"})
-        assert status["summary"] == summary, status
+        assert url not in str(v3) and "url" not in status, status
+        assert status["summary"] == summary == run["summary"], status
+        assert status["auditId"] == audit_id
+        for retired in ("summary", "summary-v2"):
+            rejected = await client.call_tool("get_findings", {"id": audit_id, "view": retired})
+            assert rejected.is_error, rejected
+        for fmt in ("summary-v3-json", "summary-json", "summary-v2-json"):
+            output = subprocess.run(
+                [str(binary), "report", audit_id, "--format", fmt],
+                cwd=workspace, env={**os.environ, "SONJOO_HOME": str(home)},
+                capture_output=True, text=True, timeout=10,
+            )
+            if fmt == "summary-v3-json":
+                assert output.returncode == 0 and json.loads(output.stdout) == summary, output
+            else:
+                assert output.returncode == 2 and fmt in output.stderr, output
         evidence = await call("get_rule_pages", {
             "id": audit_id, "ruleId": TITLE_RULE, "limit": 1, "maxBytes": 12000,
         })
         assert evidence["pages"][0]["pageUrl"] == url, evidence
 
-        for view, version in (("summary", 1), ("summary-v2", 2)):
-            selected = await call("audit_url", {
-                "url": f"{origin}/healthy", "categories": ["eeat", "geo"],
-                "save": False, "waitS": 10, "view": view,
-            })
-            assert selected["state"] == "completed", selected
-            polled = await call("audit_status", {"runId": selected["runId"], "view": view})
-            findings = await call("get_findings", {"runId": selected["runId"], "view": view})
-            for name, response in (("audit_url", selected), ("audit_status", polled), ("get_findings", findings)):
-                assert response["view"] == view and response["summary"] == selected["summary"], response
-                check_summary(response["summary"], version, None, CURRENT_SCORING_MODEL)
-                validator = Draft7Validator(schemas[name])
-                mismatched = {**response, "view": "summary-v2" if version == 1 else "summary"}
-                assert not validator.is_valid(mismatched), mismatched
-                altered = dict(response["summary"])
-                if version == 1:
-                    altered["scoringVersion"] = CURRENT_SCORING_MODEL
-                else:
-                    del altered["scoringVersion"]
-                assert not validator.is_valid({**response, "summary": altered}), altered
-
-        archived = {
-            "schemaVersion": 4, "url": url, "overallScore": 67, "crawledPages": 1,
-            "categoryResults": [], "run": {"scoringVersion": 8},
-        }
-        with closing(sqlite3.connect(home / "audits.db")) as db, db:
-            for audit_id, report in (("archived-v8", archived), ("archived-unrecorded", {**archived, "run": {}})):
-                db.execute(
-                    "INSERT INTO native_audits(audit_id, domain, source, result) VALUES (?, ?, ?, ?)",
-                    (audit_id, "127.0.0.1", "cli", json.dumps(report)),
-                )
-        for audit_id, model in (("archived-v8", 8), ("archived-unrecorded", None)):
-            legacy = await call("get_findings", {"id": audit_id, "view": "summary"})
-            updated = await call("get_findings", {"id": audit_id, "view": "summary-v2"})
-            check_summary(legacy["summary"], 1, 67, model)
-            check_summary(updated["summary"], 2, 67, model)
-            for summary, format_name in ((legacy["summary"], "summary-json"), (updated["summary"], "summary-v2-json")):
-                output = subprocess.run(
-                    [str(binary), "report", audit_id, "--format", format_name],
-                    cwd=workspace, env={**os.environ, "SONJOO_HOME": str(home)},
-                    check=True, capture_output=True, text=True, timeout=10,
-                )
-                assert json.loads(output.stdout) == summary
+        view = "summary-v3"
+        selected = await call("audit_url", {
+            "url": f"{origin}/healthy", "categories": ["eeat", "geo"],
+            "save": False, "waitS": 10, "view": view,
+        })
+        assert selected["state"] == "completed", selected
+        polled = await call("audit_status", {"runId": selected["runId"], "view": view})
+        findings = await call("get_findings", {"runId": selected["runId"], "view": view})
+        for name, response in (("audit_url", selected), ("audit_status", polled), ("get_findings", findings)):
+            assert response["view"] == view and response["summary"] == selected["summary"], response
+            assert response["summary"]["schemaVersion"] == 3
+            assert response["summary"]["score"] is None
+            assert response["summary"]["scoringVersion"] == CURRENT_SCORING_MODEL
+            validator = Draft7Validator(schemas[name])
+            mismatched = {**response, "view": "summary-v2"}
+            assert not validator.is_valid(mismatched), mismatched
+            altered = dict(response["summary"])
+            del altered["scoringVersion"]
+            assert not validator.is_valid({**response, "summary": altered}), altered
     print(f"python-{mode}: connection, tool discovery and audit results passed", flush=True)
-
-
-def check_summary(summary, version, score, model):
-    expected_fields = V1_SUMMARY_FIELDS | ({"scoringVersion"} if version == 2 else set())
-    assert summary.keys() == expected_fields, summary
-    assert summary["schemaVersion"] == version and summary["score"] == score, summary
-    if version == 2:
-        assert summary["scoringVersion"] == model, summary
 
 
 def main():
@@ -212,8 +183,8 @@ def main():
         worker.start()
         try:
             subprocess.run(["node", str(HERE / "verify.mjs"), str(binary), origin, str(config)], check=True, timeout=120)
-            asyncio.run(verify_python(binary, workspace, origin, config, "legacy", "2025-11-25"))
-            asyncio.run(verify_python(binary, workspace, origin, config, MODERN_VERSION, MODERN_VERSION))
+            asyncio.run(verify_python(binary, workspace, origin, config, "auto"))
+            asyncio.run(verify_python(binary, workspace, origin, config, MODERN_VERSION))
         finally:
             server.shutdown()
             worker.join()

@@ -13,9 +13,13 @@ For a client that supports native MCP bundles, download `sonjoo-vX.Y.Z.mcpb` and
 
 [Install Sonjoo](../../start/install/) and run `sonjoo --version` in your terminal. Every desktop installer includes the executable used below. If your client cannot find it, replace `sonjoo` in the launch command with the absolute executable path. To use [project settings](../../cli/configuration/), add `--config` and the absolute path to your `sonjoo.toml` to the server arguments.
 
-Sonjoo supports the modern `2026-07-28` protocol and the `2025-11-25` handshake. Older clients can also negotiate `2025-06-18`, `2025-03-26`, or `2024-11-05` for single-message tool calls. Use a local client with stdio support. [MCP version compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+Sonjoo requires [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) over local stdio. Clients that start with an `initialize` handshake cannot connect. For the TypeScript SDK, set `versionNegotiation` to `{ mode: "auto" }` or pin the supported version. If your client lacks this protocol, update it or use the [CLI](../../cli/exports/).
 
-The server reads one JSON-RPC request per newline, with a 1 MiB input frame limit and up to eight in-flight tool calls per stdio process. Audit jobs are limited separately to one active run per process. Clients using the `2024-11-05` or `2025-03-26` handshake receive text content without the structured result field.
+The server reads one JSON-RPC request per newline, with a 1 MiB input frame limit and up to eight in-flight tool calls per stdio process. Audit jobs are limited separately to one active run per process. Each request must include the protocol version and client capabilities in `params._meta`. For example, a client can discover the server with this single line.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+```
 
 ### Codex
 
@@ -128,7 +132,7 @@ Copy the returned `runId` and call `audit_status`.
 {"runId": "<runId>"}
 ```
 
-Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`. If a completed run could not be saved, check `summary.saveError` in the standard response and read the retained report using `runId`.
+Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`.
 
 Default status responses can include the latest local `resources` sample and `diagnostics.pacing`. See [run status fields](../../api/runs-and-findings/#follow-a-run-to-completion). Compact `summary-v3` findings can include `affectedRuleIds` and a `relationship` value of `broken-link-target`, `broken-resource`, `redirect-target` or `hypothesis`. Use the full evidence to inspect URLs.
 
@@ -136,17 +140,17 @@ For a compact structured result, request `"view": "summary-v3"` on `audit_url`, 
 
 If requested persistence fails, the run returns state `failed` and error code `save-failed`.
 
-Read `scoreState` before using a number. `score` is numeric for `measured` or `recorded` and null otherwise. `recorded` preserves an older score without an explicit measured state. `provisionalScore` holds the measured-subset number for `provisional` and is null otherwise. Both numbers are null for `unavailable`. `scoreBounds.lower` and `scoreBounds.upper` can be numbers or null. For provisional results with valid bounds, lead with `scoreBounds.lower` as the conservative lower bound and show the complete range. Round the display downward. Keep `provisionalScore` secondary and retain insufficient evidence when `scoreHeadlineAvailable` is false. For an unavailable score, only present a recorded bound when a verified cap (indicated by `scoreCapped`) provides evidence. When `crawlScopeLimited` is present and true, describe the score within the recorded crawl.
+Read `scoreState` before using a number. `score` is numeric for `measured` or `recorded` and null otherwise. `recorded` identifies a score without an explicit measured state. `provisionalScore` holds the measured-subset number for `provisional` and is null otherwise. Both numbers are null for `unavailable`. `scoreBounds.lower` and `scoreBounds.upper` can be numbers or null. For provisional results with valid bounds, lead with `scoreBounds.lower` as the conservative lower bound and show the complete range. Round the display downward. Keep `provisionalScore` secondary and retain insufficient evidence when `scoreHeadlineAvailable` is false. For an unavailable score, only present a recorded bound when a verified cap (indicated by `scoreCapped`) provides evidence. When `crawlScopeLimited` is present and true, describe the score within the recorded crawl.
 
 ```json
 {"runId": "<runId>", "view": "summary-v3"}
 ```
 
-Existing clients can continue requesting `"view": "summary"` or `"view": "summary-v2"` for schema versions 1 and 2. Versions 2 and 3 include `scoringVersion`, which can be `null` for a historical audit. Request `summary-v3` for score reliability. Check the scoring version and measurement scope before comparing scores. Eligible, measured `eeat` and `geo` signals can contribute. A run that collects only advisory evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
+Sonjoo returns summary schema version 3. Check the scoring version and measurement scope before comparing scores. Eligible, measured `eeat` and `geo` signals can contribute. A run that collects only advisory evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
 
 ### Read the rule and its evidence
 
-Use the saved audit ID as `id` for `get_findings`. In the standard run response it is `summary.auditId`. In a compact run response it is `auditId` at the top level. Omit the summary view to filter or paginate findings.
+Read `auditId` at the top level of the completed run and pass it as `id` to `get_findings`. For an unsaved run, pass `runId` instead. Omit the summary view to filter or paginate findings.
 
 ```json
 {"id": "<auditId>", "ruleId": "core-title-present", "limit": 10}

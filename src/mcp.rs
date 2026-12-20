@@ -1,6 +1,5 @@
 //! Native MCP stdio tools sharing the same engine, network policy and history.
 mod configuration;
-use crate::reports::agent::SummaryVersion;
 use crate::{
     config,
     engine::{self, AuditOptions, SpooledAudit},
@@ -12,7 +11,6 @@ use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
 use std::{
     borrow::Cow,
-    collections::HashMap,
     io::Write,
     path::PathBuf,
     sync::{
@@ -35,7 +33,6 @@ struct Run {
     id: String,
     state: Value,
     summary: Option<Value>,
-    agent_summaries: Option<(Value, Value)>,
     failure: Option<Value>,
     #[serde(skip)]
     retained_result: Option<Arc<AuditReport>>,
@@ -122,44 +119,8 @@ enum ReportSource {
 struct AuditReport(SpooledAudit);
 
 impl AuditReport {
-    fn summary(&self, cancel: &AtomicBool) -> Result<Value> {
-        let report = &self.0;
-        let mut unmeasured = HashMap::new();
-        let findings = reports::spooled_samples(
-            report,
-            |row| {
-                if cancel.load(Ordering::Relaxed) {
-                    bail!("Audit cancelled");
-                }
-                record_unmeasured(&mut unmeasured, row);
-                Ok(())
-            },
-            0,
-            None,
-        )?;
-        let mut top = Vec::new();
-        let mut advisory = 0;
-        findings.for_each(|f| {
-            if matches!(string(&f, "status"), "fail" | "warn") {
-                if f["advisory"] == true {
-                    advisory += 1;
-                } else if top.len() < 10
-                    && f["scoringRole"]
-                        .as_str()
-                        .is_none_or(|role| role == "measured")
-                {
-                    top.push(f);
-                }
-            }
-            Ok(())
-        })?;
-        let mut summary = legacy_summary(&report.header, &top, &unmeasured);
-        summary["advisoryCount"] = json!(advisory);
-        Ok(summary)
-    }
-
-    fn agent_summary(&self, version: SummaryVersion) -> Value {
-        reports::agent::summarize_version(&self.0.header, Some(&self.0.report_summary), version)
+    fn summary(&self) -> Value {
+        reports::agent::summarize(&self.0.header, Some(&self.0.report_summary))
     }
 
     fn save(&self, store: &Store, config: &Value) -> Result<String> {
@@ -221,28 +182,8 @@ fn unexpected(error: &anyhow::Error) -> Value {
         json!({"code":"unknown","message":error.to_string(),"hint":format!("Report this with correlation id {id}; details are in {}.",log.display()),"correlationId":id,"log":log}),
     )
 }
-fn summary_version(name: &str, args: &Value) -> Option<SummaryVersion> {
-    if !matches!(name, "audit_url" | "audit_status" | "get_findings") {
-        return None;
-    }
-    match args["view"].as_str() {
-        Some("summary") => Some(SummaryVersion::V1),
-        Some("summary-v2") => Some(SummaryVersion::V2),
-        Some("summary-v3") => Some(SummaryVersion::V3),
-        _ => None,
-    }
-}
-
-fn summary_view(version: SummaryVersion) -> &'static str {
-    match version {
-        SummaryVersion::V1 => "summary",
-        SummaryVersion::V2 => "summary-v2",
-        SummaryVersion::V3 => "summary-v3",
-    }
-}
-
 fn agent_call(name: &str, args: &Value) -> bool {
-    summary_version(name, args).is_some()
+    matches!(name, "audit_url" | "audit_status" | "get_findings") && args["view"] == "summary-v3"
 }
 
 fn agent_failure(result: Value) -> Value {
@@ -285,20 +226,7 @@ fn tool_descriptors() -> &'static [Value] {
                 tool["name"].as_str(),
                 Some("audit_url" | "audit_status" | "get_findings")
             ) {
-                let branches = tool["outputSchema"]["oneOf"]
-                    .as_array_mut()
-                    .expect("summary output branches");
-                let template = branches[1].clone();
-                for version in [SummaryVersion::V1, SummaryVersion::V2, SummaryVersion::V3] {
-                    let mut branch = template.clone();
-                    branch["properties"]["view"] = json!({"const": summary_view(version)});
-                    branch["properties"]["summary"] = reports::agent::output_schema(version);
-                    if matches!(version, SummaryVersion::V1) {
-                        branches[1] = branch;
-                    } else {
-                        branches.push(branch);
-                    }
-                }
+                tool["outputSchema"]["properties"]["summary"] = reports::agent::output_schema();
             }
         }
         tools
@@ -392,90 +320,6 @@ fn validate_args(name: &str, args: &Value) -> Result<()> {
         .find(|t| t["name"] == name)
         .ok_or_else(|| anyhow!("Unknown tool: {name}"))?;
     check(&descriptor["inputSchema"], args, "arguments")
-}
-#[cfg(test)]
-fn summary(result: &Value, audit_id: &Value) -> Value {
-    let rows = result["categoryResults"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .flat_map(|category| category["results"].as_array().into_iter().flatten());
-    let mut unmeasured = HashMap::new();
-    for row in rows {
-        record_unmeasured(&mut unmeasured, row);
-    }
-    let mut summary = legacy_summary(result, &reports::findings_json(result), &unmeasured);
-    summary["auditId"] = audit_id.clone();
-    summary
-}
-
-fn record_unmeasured(unmeasured: &mut HashMap<String, String>, row: &Value) {
-    let role = row["scoringRole"].as_str();
-    let missing = match role {
-        Some("not-applicable") => false,
-        Some("unmeasured" | "unknown-applicability") => true,
-        _ => reports::status(row) == "not-measured",
-    };
-    if missing {
-        unmeasured.insert(
-            string(row, "ruleId").to_owned(),
-            row["reason"]
-                .as_str()
-                .or(role.filter(|role| *role == "unknown-applicability"))
-                .unwrap_or("could-not-verify")
-                .to_owned(),
-        );
-    }
-}
-
-fn legacy_summary(
-    result: &Value,
-    findings: &[Value],
-    unmeasured: &HashMap<String, String>,
-) -> Value {
-    let scored = findings
-        .iter()
-        .filter(|f| {
-            f["advisory"] != true
-                && f["scoringRole"].as_str().is_none_or(|role| role == "measured")
-                && ["fail", "warn"].contains(&string(f, "status"))
-        })
-        .take(10)
-        .map(|f| json!({"ruleId":f["ruleId"],"status":f["status"],"message":f["message"],"pages":f["pageCount"]}))
-        .collect::<Vec<_>>();
-    let mut counts = json!({});
-    for reason in unmeasured.values().map(String::as_str) {
-        counts[reason] = json!(counts[reason].as_u64().unwrap_or(0) + 1);
-    }
-    let mut v = json!({"auditId":null,"url":result["url"],"score":reports::agent::verified_summary_score(result),"scoringVersion":reports::scoring_version(result),"pages":result["crawledPages"],"topFindings":scored,"notMeasuredCount":unmeasured.len(),"notMeasuredByReason":counts,"advisoryCount":findings.iter().filter(|f|f["advisory"]==true&&["fail","warn"].contains(&string(f,"status"))).count(),"note":UNTRUSTED});
-    if let Some(scope) = result["run"].get("evidenceScope") {
-        v["evidenceScope"] = scope.clone();
-    }
-    for key in ["completionState", "scoreCap"] {
-        if let Some(x) = result.get(key) {
-            v[key] = x.clone();
-        }
-    }
-    let result_coverage = &result["coverage"];
-    if result_coverage["attempted"].as_u64().unwrap_or(0) > 0
-        || result_coverage["discovery"].is_object()
-    {
-        let mut coverage = json!({});
-        for key in [
-            "measured",
-            "attempted",
-            "rateLimited",
-            "failed",
-            "notFetched",
-        ] {
-            coverage[key] = result_coverage.get(key).cloned().unwrap_or(json!(0));
-        }
-        if let Some(discovery) = reports::agent::discovery_coverage(&result_coverage["discovery"]) {
-            coverage["discovery"] = discovery;
-        }
-        v["coverage"] = coverage;
-    }
-    v
 }
 // Number.parseInt(cursor,10) and Array.slice use signed offsets, including trailing junk.
 fn cursor_offset(raw: &str) -> f64 {
@@ -587,14 +431,14 @@ impl Service {
             if let Some(report) = &run.retained_result {
                 return Ok(ReportSource::Retained(Arc::clone(report)));
             }
-            let summary = run.summary.as_ref().ok_or_else(|| {
-                fail(
+            if run.summary.is_none() {
+                return Err(fail(
                     "run-not-completed",
                     format!("Run {run_id} has no completed report."),
                     Some("Use audit_status to check the state of the run."),
-                )
-            })?;
-            summary["auditId"]
+                ));
+            }
+            run.state["auditId"]
                 .as_str()
                 .map(str::to_owned)
                 .ok_or_else(|| {
@@ -655,7 +499,7 @@ impl Service {
         }
     }
 
-    fn status(&self, id: &str, warnings: Vec<String>, version: Option<SummaryVersion>) -> Value {
+    fn status(&self, id: &str, warnings: Vec<String>, restricted: bool) -> Value {
         let runs = self.runs.lock().unwrap();
         let run = match runs.get(id) {
             Ok(Some(run)) => run,
@@ -683,19 +527,15 @@ impl Service {
             "running"
         };
         let mut out = json!({"runId":id,"state":status,"phase":s["phase"],"url":s["url"],"startedAt":s["startedAt"],"finishedAt":s["finishedAt"],"progress":{"pagesCompleted":s["pages"]["completed"],"pagesTotal":s["pages"]["total"]},"configPath":run.config_path});
-        if let Some(version) = version {
+        if restricted {
             let mut response = json!({
-                "view": summary_view(version),
+                "view": "summary-v3",
                 "runId": id,
                 "state": status,
                 "progress": out["progress"].take(),
             });
-            if let Some((v2, v3)) = &run.agent_summaries {
-                response["summary"] = match version {
-                    SummaryVersion::V1 => version.select(v2.clone()),
-                    SummaryVersion::V2 => v2.clone(),
-                    SummaryVersion::V3 => v3.clone(),
-                };
+            if let Some(summary) = &run.summary {
+                response["summary"] = summary.clone();
                 response["auditId"] = s["auditId"].clone();
                 response["saveFailed"] = false.into();
             }
@@ -717,6 +557,7 @@ impl Service {
         }
         if let Some(summary) = &run.summary {
             out["summary"] = summary.clone();
+            out["auditId"] = s["auditId"].clone();
         }
         if let Some(error) = &run.failure {
             out["error"] = error.clone();
@@ -929,17 +770,13 @@ impl Service {
                             report.0.header["run"]["siteProfile"]=profile;
                         }
                         report.0.apply_gate(&config,None,None);
-                        let summary = report.summary(&cancel)?;
-                        let agent_summaries = (
-                            report.agent_summary(SummaryVersion::V2),
-                            report.agent_summary(SummaryVersion::V3),
-                        );
+let summary = report.summary();
                         let saved = if opts.save && service.begin_save() {
                             report.save(&service.store, &config).map(Some)
                         } else {
                             Ok(None)
                         };
-                        Ok::<_, anyhow::Error>((report, summary, agent_summaries, saved))
+                        Ok::<_, anyhow::Error>((report, summary, saved))
                     }));
                     let mut runs = service.runs.lock().unwrap();
                     let run = runs.latest.as_mut().expect("active run");
@@ -950,14 +787,12 @@ impl Service {
                         run.failure = Some(json!({"code":"aborted","message":"Audit cancelled"}));
                     } else {
                         match result {
-                            Ok(Ok((result, mut summary, agent_summaries, saved))) => {
+                            Ok(Ok((result, summary, saved))) => {
                                 match saved {
                                     Ok(id) => {
                                         run.state["status"] = json!("complete");
                                         run.state["auditId"] = json!(id);
-                                        summary["auditId"] = run.state["auditId"].clone();
                                         run.summary = Some(summary);
-                                        run.agent_summaries = Some(agent_summaries);
                                         if id.is_none() {
                                             run.retained_result = Some(Arc::new(result));
                                         }
@@ -1009,17 +844,15 @@ impl Service {
                             .unwrap(),
                     );
                 }
-                Ok(self.status(&id, warnings, summary_version(name, args)))
+                Ok(self.status(&id, warnings, agent_call(name, args)))
             }
-            "audit_status" => Ok(self.status(
-                string(args, "runId"),
-                Vec::new(),
-                summary_version(name, args),
-            )),
+            "audit_status" => {
+                Ok(self.status(string(args, "runId"), Vec::new(), agent_call(name, args)))
+            }
             "cancel_run" => {
                 let id = string(args, "runId");
                 let cancelled = self.cancel_and_wait(Some(id));
-                let status = self.status(id, Vec::new(), None);
+                let status = self.status(id, Vec::new(), false);
                 if status["isError"] == true {
                     return Ok(status);
                 }
@@ -1050,7 +883,7 @@ impl Service {
                 Err(error) => error,
             }),
             "get_audit" | "get_findings" => {
-                if let Some(version) = summary_version(name, args) {
+                if agent_call(name, args) {
                     if ["ruleId", "url", "status", "limit", "cursor"]
                         .iter()
                         .any(|key| args.get(key).is_some())
@@ -1062,28 +895,26 @@ impl Service {
                         ));
                     }
                     let report = match self.report_source(args) {
-                        Ok(ReportSource::Retained(report)) => report.agent_summary(version),
-                        Ok(ReportSource::Stored(id)) => {
-                            match self.store.agent_summary_version(&id, version) {
-                                Ok(report) => report,
-                                Err(error)
-                                    if matches!(
-                                        error.downcast_ref::<rusqlite::Error>(),
-                                        Some(rusqlite::Error::QueryReturnedNoRows)
-                                    ) =>
-                                {
-                                    return Ok(fail(
-                                        "audit-not-found",
-                                        "The saved audit was not found.",
-                                        None,
-                                    ));
-                                }
-                                Err(error) => return Err(error),
+                        Ok(ReportSource::Retained(report)) => report.summary(),
+                        Ok(ReportSource::Stored(id)) => match self.store.agent_summary(&id) {
+                            Ok(report) => report,
+                            Err(error)
+                                if matches!(
+                                    error.downcast_ref::<rusqlite::Error>(),
+                                    Some(rusqlite::Error::QueryReturnedNoRows)
+                                ) =>
+                            {
+                                return Ok(fail(
+                                    "audit-not-found",
+                                    "The saved audit was not found.",
+                                    None,
+                                ));
                             }
-                        }
+                            Err(error) => return Err(error),
+                        },
                         Err(error) => return Ok(error),
                     };
-                    return Ok(ok(json!({"view":summary_view(version), "summary":report})));
+                    return Ok(ok(json!({"view":"summary-v3", "summary":report})));
                 }
                 let source = match self.report_source(args) {
                     Ok(source) => source,
@@ -1259,8 +1090,7 @@ mod tests {
         let saved = Run {
             id: "saved".into(),
             state: json!({"status":"complete","auditId":"a1"}),
-            summary: Some(json!({"auditId":"a1","score":95.75})),
-            agent_summaries: Some((json!({"view":"v2"}), json!({"view":"v3"}))),
+            summary: Some(json!({"schemaVersion":3,"score":95.75})),
             config_path: Some("sonjoo.toml".into()),
             ..Run::default()
         };
@@ -1409,20 +1239,15 @@ mod tests {
                 "ruleId":"core-canonical-present","status":"fail","weight":0,"scoringRole":"diagnostic"
             }]}]
         });
-        let legacy = summary(&report, &Value::Null);
-        assert!(legacy["score"].is_null());
-        assert_eq!(legacy["notMeasuredCount"], 0);
-        assert_eq!(legacy["topFindings"].as_array().unwrap().len(), 1);
-        assert_eq!(legacy["topFindings"][0]["ruleId"], "core-title-present");
-
         let archive = serde_json::to_vec(&report).unwrap();
-        for version in [SummaryVersion::V1, SummaryVersion::V2] {
-            let summary =
-                reports::agent::read_summary_version(archive.as_slice(), version).unwrap();
-            assert!(summary["score"].is_null());
-            assert!(summary.get("scoreReliability").is_none());
-            assert_eq!(summary["schemaVersion"], version as u8);
-        }
+        let summary = reports::agent::read_summary(archive.as_slice()).unwrap();
+        assert!(summary["score"].is_null());
+        assert_eq!(summary["scoreState"], "provisional");
+        assert_eq!(summary["provisionalScore"], 65.);
+        assert_eq!(summary["scoreBounds"]["upper"], 81.);
+        assert_eq!(summary["findings"][0]["ruleId"], "core-title-present");
+        assert!(summary.get("scoreReliability").is_none());
+        assert_eq!(summary["schemaVersion"], 3);
         assert_eq!(report["overallScore"], 65);
         assert_eq!(report["scoreReliability"]["upperBound"], 81.);
         let mut historical = report;
@@ -1430,17 +1255,17 @@ mod tests {
             .as_object_mut()
             .unwrap()
             .remove("scoreReliability");
-        assert_eq!(summary(&historical, &Value::Null)["score"], 65);
+        assert_eq!(reports::agent::summarize(&historical, None)["score"], 65.);
     }
 
     #[test]
-    fn legacy_summary_reports_only_numeric_discovery_counts() {
+    fn summary_reports_only_numeric_discovery_counts() {
         let result = json!({"coverage":{"discovery":{
             "eligible":2,"measured":1,"unmeasured":1,
             "bySource":{"javascript":{"eligible":1,"measured":1,"unmeasured":0},"sitemap":{"eligible":1,"measured":0,"unmeasured":1,"urls":["https://example.test/unmeasured"]}}
         }}});
         assert_eq!(
-            summary(&result, &Value::Null)["coverage"]["discovery"],
+            reports::agent::summarize(&result, None)["coverage"]["discovery"],
             json!({"eligible":2,"measured":1,"unmeasured":1,
                 "bySource":{"javascript":{"eligible":1,"measured":1,"unmeasured":0},"sitemap":{"eligible":1,"measured":0,"unmeasured":1}}})
         );
@@ -1543,16 +1368,7 @@ mod tests {
         );
 
         let actual = AuditReport(report);
-        assert_eq!(
-            actual.summary(&AtomicBool::new(false)).unwrap(),
-            summary(&expected, &Value::Null)
-        );
-        for version in [SummaryVersion::V1, SummaryVersion::V2] {
-            assert_eq!(
-                actual.agent_summary(version),
-                reports::agent::summarize_version(&expected, None, version)
-            );
-        }
+        assert_eq!(actual.summary(), reports::agent::summarize(&expected, None));
     }
 
     #[test]
@@ -1598,24 +1414,18 @@ mod tests {
         assert_eq!(findings[1]["status"], "warn");
         assert_eq!(findings[1]["pageCount"], 999);
         for view in ["summary", "summary-v2"] {
-            let summary = service
-                .call("get_findings", &json!({"id":id,"view":view}))
-                .unwrap();
-            assert_eq!(
-                summary["structuredContent"]["summary"]["findings"],
-                json!([
-                    {"ruleId":"core-title-length","status":"fail","affectedPages":1},
-                    {"ruleId":"core-title-length","status":"warn","affectedPages":999},
-                ])
-            );
-            let depth_limited =
-                &summary["structuredContent"]["summary"]["coverage"]["discovery"]["depthLimited"];
-            if view == "summary-v2" {
-                assert_eq!(depth_limited, 4);
-            } else {
-                assert!(depth_limited.is_null());
-            }
+            assert!(validate_args("get_findings", &json!({"id":id,"view":view})).is_err());
         }
+        let response = service
+            .call("get_findings", &json!({"id":id,"view":"summary-v3"}))
+            .unwrap();
+        let summary = &response["structuredContent"]["summary"];
+        let findings = summary["findings"].as_array().unwrap();
+        assert_eq!(findings.len(), 1);
+        assert_eq!(findings[0]["ruleId"], "core-title-length");
+        assert_eq!(findings[0]["failedPages"], 1);
+        assert_eq!(findings[0]["warningPages"], 999);
+        assert_eq!(summary["coverage"]["discovery"]["depthLimited"], 4);
     }
 
     #[test]
@@ -1649,13 +1459,12 @@ mod tests {
             );
             structured.clone()
         };
-        let compact = findings(json!({"id":id,"view":"summary"}));
-        assert_eq!(
-            compact["summary"]["findings"],
-            json!([{
-                "ruleId":"core-title-present","status":"fail","affectedPages":25
-            }])
-        );
+        let compact = findings(json!({"id":id,"view":"summary-v3"}));
+        let rows = compact["summary"]["findings"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["ruleId"], "core-title-present");
+        assert_eq!(rows[0]["status"], "fail");
+        assert_eq!(rows[0]["affectedPages"], 25);
         assert!(!compact.to_string().contains("example.com"));
         assert!(!compact.to_string().contains("No title"));
         let unfiltered = findings(json!({"id":id,"status":"fail"}));

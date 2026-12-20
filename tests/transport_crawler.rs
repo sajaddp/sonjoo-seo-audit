@@ -745,7 +745,8 @@ fn failed_audit_transaction_does_not_publish_a_report() {
     for sql in [
         "SELECT count(*) FROM audits",
         "SELECT count(*) FROM audit_results",
-        "SELECT count(*) FROM native_audit_payloads",
+        "SELECT count(*) FROM native_audit_archives",
+        "SELECT count(*) FROM native_audit_chunks",
         "SELECT count(*) FROM native_audits",
         "SELECT count(*) FROM audit_checkpoints",
     ] {

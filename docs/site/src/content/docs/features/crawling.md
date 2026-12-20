@@ -34,7 +34,7 @@ sonjoo sitemap AUDIT_ID --images --output images.zip
 
 - Only measured, directly successful HTTP 200 HTML pages with recorded indexable evidence on the entry origin qualify. Redirects, staging audits, other canonicals and pages without recorded eligibility are excluded. A valid past HTTP Last-Modified header supplies UTC `lastmod`. Missing or invalid dates are omitted.
 - The image export needs the broken-image check. It uses recorded HTTP 200 image responses with an image media type on the same origin. The check samples up to 20 images per page. Exclusions apply to both page and image paths. Only pages with verified images appear.
-- Inspect `coverage.json` for selected and included counts, incomplete collection and image sampling. An empty selection produces only the manifest. Older reports without evidence need a new audit. Coverage refers to the recorded scope.
+- Inspect `coverage.json` for selected and included counts, incomplete collection and image sampling. An empty selection produces only the manifest. Run a new audit to collect missing evidence. Coverage refers to the recorded scope.
 - Each file contains at most 50,000 URLs and 50 MiB of uncompressed XML. Split exports include an index whose URLs assume the files will live at the origin root. Review the files and placement yourself. Sonjoo never uploads them.
 
 ## Choose a memory budget

@@ -681,7 +681,7 @@ impl<'de, W: Write> Visitor<'de> for Seed<'_, W> {
                     .member("ruleCoverage", &scan.coverage.finish(), false)
                     .map_err(M::Error::custom)?;
             }
-            if !summary::refresh_legacy(&mut scan.header) {
+            if !scan.header["reportSummary"].is_object() {
                 scan.header["reportSummary"] = std::mem::take(&mut scan.summary)
                     .try_finish(&scan.header, |index| scan.counts[index])
                     .map_err(|err| {

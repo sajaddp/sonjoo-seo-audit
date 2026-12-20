@@ -142,7 +142,7 @@ struct ReportArgs {
     /// Read an exported JSON audit file.
     #[arg(long, conflicts_with_all = ["query", "list", "project", "since"])]
     input: Option<PathBuf>,
-    #[arg(long, default_value = "table", value_parser = ["table", "json", "json.gz", "summary-json", "summary-v2-json", "summary-v3-json", "evidence-json"])]
+    #[arg(long, default_value = "table", value_parser = ["table", "json", "json.gz", "summary-v3-json", "evidence-json"])]
     format: String,
     #[arg(long)]
     rule_id: Option<String>,
@@ -156,10 +156,7 @@ struct ReportArgs {
 
 impl ReportArgs {
     fn agent_view(&self) -> bool {
-        matches!(
-            self.format.as_str(),
-            "summary-json" | "summary-v2-json" | "summary-v3-json" | "evidence-json"
-        )
+        matches!(self.format.as_str(), "summary-v3-json" | "evidence-json")
     }
 }
 
@@ -1856,15 +1853,10 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     Ok(0)
 }
 fn agent_report_command(args: ReportArgs) -> Result<u8> {
-    use reports::agent::{self, EvidenceFilter, SummaryVersion};
+    use reports::agent::{self, EvidenceFilter};
 
-    let version = match args.format.as_str() {
-        "summary-v3-json" => SummaryVersion::V3,
-        "summary-v2-json" => SummaryVersion::V2,
-        _ => SummaryVersion::V1,
-    };
     let evidence = match (args.format.as_str(), args.rule_id.as_deref()) {
-        ("summary-json" | "summary-v2-json" | "summary-v3-json", None) => None,
+        ("summary-v3-json", None) => None,
         ("evidence-json", Some(rule)) => Some(EvidenceFilter {
             rule,
             url: args.url.as_deref(),
@@ -1877,7 +1869,7 @@ fn agent_report_command(args: ReportArgs) -> Result<u8> {
         let reader = io::BufReader::new(std::fs::File::open(path)?);
         match evidence {
             Some(filter) => agent::read_evidence(reader, filter)?,
-            None => agent::read_summary_version(reader, version)?,
+            None => agent::read_summary(reader)?,
         }
     } else if let Some(id) = args
         .query
@@ -1886,7 +1878,7 @@ fn agent_report_command(args: ReportArgs) -> Result<u8> {
         let store = Store::open()?;
         match evidence {
             Some(filter) => store.agent_evidence(&id, filter)?,
-            None => store.agent_summary_version(&id, version)?,
+            None => store.agent_summary(&id)?,
         }
     } else {
         return Err(failure(
