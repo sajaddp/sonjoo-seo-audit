@@ -147,6 +147,7 @@ def verify(req, home, token):
     for malformed in (
         payload.replace(b'\nevents\n', b'\n../events\n', 1),
         payload.replace(b'duration', b'invalid-chart', 1),
+        payload.replace(b'\ndatasets\n', b'\ndatasets\n' + b'["' + b'x' * 8193 + b'","large"]\n', 1),
         before + b'\nevents\n' + events.replace(first_us, invalid_us, 1),
         before.replace(first_us, invalid_us, 1) + b'\nevents\n' + events,
     ):

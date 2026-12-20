@@ -473,6 +473,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
       const label = row => {
         if (data.group === 'event') {
           return [`File ${row.source} · line ${row.line} · ${row.bot}`, el('br'), row.url,
+            el('div', {}, row.first, row.offset && ' · Source offset ' + row.offset),
             row.device && el('div', {}, 'Device · ' + row.device), el('div', {}, 'Variant · ' + (row.variant ?? 'Unknown')),
             row.detail && el('div', {}, row.detail),
             row.upstreamStatus && el('div', {}, 'Upstream HTTP ' + row.upstreamStatus),
@@ -602,6 +603,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
     selection();
     trends.hidden = label !== 'Overview';
     if (!trends.hidden) trends.replaceChildren(field('Time buckets', interval), chartSettings(preferences.charts, saveCharts));
+    if (group.value !== by && searchField.value === 'key') search.value = '';
     group.value = by;
     sort.value = order;
     view = mode;

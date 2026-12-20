@@ -953,7 +953,7 @@
   {
     "name": "log_crawlers",
     "title": "Read crawler activity",
-    "description": "Read log frequency, HTTP outcomes, repeated requests and recorded cost by crawler, IP, path, directory, source, UTC day or hour. Use requestsFor with a group key for masked events. Use next as after. Range checks concern current networks only. Online refresh requires explicit operator permission.",
+    "description": "Read log frequency, HTTP outcomes, repeated requests and recorded cost by crawler, IP, path, directory, source, estimated country, project day or hour. Use series for complete hourly or daily charts. Use requestsFor with a group key for masked events. Use next as after. Range checks concern current networks only. Online refresh requires explicit operator permission.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -980,8 +980,8 @@
             "group": { "type": "string", "enum": ["bot", "agent", "device", "country", "ip", "url", "variant", "directory", "day", "hour", "source", "status", "event"] },
             "sort": { "type": "string", "enum": ["key", "most", "least", "bytes", "duration"] },
             "botsOnly": { "type": "boolean" },
-            "from": { "type": "string", "description": "Inclusive timestamp with UTC offset" },
-            "until": { "type": "string", "description": "Exclusive timestamp with UTC offset" },
+            "from": { "type": "string", "description": "Inclusive local time in the selected zone or timestamp with explicit offset" },
+            "until": { "type": "string", "description": "Exclusive local time in the selected zone or timestamp with explicit offset" },
             "requestsFor": { "type": "string" },
             "source": { "type": "integer", "minimum": 1 },
             "url": { "type": "string", "description": "Project URL key from a path or event" },

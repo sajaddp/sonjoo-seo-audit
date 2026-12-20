@@ -232,6 +232,7 @@ impl Project {
                 OR e.status NOT BETWEEN 100 AND 599 OR e.bytes<0 OR e.duration_us<0)
             AND NOT EXISTS(SELECT 1 FROM sources s WHERE start_us NOT BETWEEN ?1 AND ?2 OR end_us NOT BETWEEN ?1 AND ?2 OR start_us>end_us OR events!=(SELECT count(*) FROM events e WHERE e.source=s.id))",
             params![jiff::Timestamp::MIN.as_microsecond(), jiff::Timestamp::MAX.as_microsecond()], |r|r.get::<_,bool>(0))?, "Invalid event data");
+        ensure!(tx.query_row("SELECT count(*)<=32 AND coalesce(max(length(CAST(metadata AS BLOB))),0)<=8192 FROM datasets",[],|row|row.get::<_,bool>(0))?,"Invalid inventory count or metadata size");
         display::Preferences::load(&tx)?.validate()?;
         stage.report(&tx)?;
         tx.commit()?;
