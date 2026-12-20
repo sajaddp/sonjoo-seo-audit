@@ -350,6 +350,7 @@ enum Commands {
 }
 #[derive(Subcommand)]
 enum SelfCommands {
+    /// Check local components and agent skill compatibility without installing or updating anything.
     Doctor {
         #[arg(short = 'v', long)]
         verbose: bool,
@@ -2017,11 +2018,20 @@ fn compare_command(
     ))
 }
 fn doctor(verbose: bool) -> Result<u8> {
-    let store = Store::open()?;
+    let store = Store {
+        path: storage::home().join("audits.db"),
+    };
     let browser = sonjoo::browser::discover_executable().ok();
     println!("Sonjoo Doctor");
     println!("  ✓ Rust engine {}", env!("CARGO_PKG_VERSION"));
-    println!("  ✓ SQLite history: {}", store.path.display());
+    let stats = if store.path.try_exists()? {
+        let stats = store.inspect_history(verbose)?;
+        println!("  ✓ SQLite history: {}", store.path.display());
+        stats
+    } else {
+        println!("  SQLite history not created yet: {}", store.path.display());
+        None
+    };
     println!("  ✓ Dashboard embedded in the executable");
     match browser {
         Some(path) => println!("  ✓ Chromium: {}", path.display()),
@@ -2032,8 +2042,12 @@ fn doctor(verbose: bool) -> Result<u8> {
         engine::rule_count(),
         engine::categories().len()
     );
-    if verbose {
-        println!("{}", serde_json::to_string_pretty(&store.stats()?)?);
+    println!("Agent skill · sonjoo-audit");
+    for line in skill::diagnostics(&std::env::current_dir()?, std::env::home_dir().as_deref()) {
+        println!("  {line}");
+    }
+    if let Some(stats) = stats {
+        println!("{}", serde_json::to_string_pretty(&stats)?);
     }
     Ok(0)
 }

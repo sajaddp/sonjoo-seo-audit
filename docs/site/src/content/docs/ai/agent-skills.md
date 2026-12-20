@@ -25,6 +25,19 @@ sonjoo skill update --agent codex --scope project
 
 Repeating either command on the current revision leaves it untouched. The file `.sonjoo-install.json` records the bundled content revision, compatible CLI range and integrity check. Keep it with the skill. Updates preserve local edits and refuse redirected paths or installations managed by other tools. Back up your changes before moving a modified copy aside. Use the original installer for a marketplace, manual or npx installation.
 
+## Check compatibility
+
+Run `sonjoo self doctor` from the project directory. It checks project and user destinations offline, without running skill instructions, installing files or updating anything. Compare the running CLI version with each copy's declared range. The revision identifies the skill content and can change independently of the CLI version.
+
+| Result | Next step |
+| --- | --- |
+| Compatible | The CLI version falls within the declared range. For example, `>=1.6.2, <2.0.0` includes 1.6.2 and excludes 2.0.0. |
+| Incompatible | Run the printed `sonjoo skill update` command for that agent and scope to install the revision bundled with this CLI. |
+| Missing (optional) | Use the suggested project install command if you want the skill. |
+| Unknown compatibility | Check permissions and metadata. Use the original installer for an external copy. Back up local edits before reinstalling. |
+
+If both scopes contain a copy, check which path the agent actually loads before changing anything. Doctor lists both without choosing one. Skill results are informational. A healthy CLI exits with code 0 even if a skill is missing or needs attention. A failed history check can still cause a nonzero exit.
+
 ## Install with npx
 
 Use Node.js 22.20 or later and run this from the project where you want to use the skill.

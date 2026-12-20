@@ -1007,8 +1007,45 @@ impl Store {
         transaction.commit()?;
         Ok(())
     }
+    /// Check existing history without initializing or migrating it.
+    pub fn inspect_history(&self, verbose: bool) -> Result<Option<Value>> {
+        use rusqlite::OpenFlags;
+        let path = self.path.canonicalize()?;
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY;
+        // SQLite can create WAL sidecars even on a read-only open. Use the
+        // checkpointed file only when no journal exists. A live WAL needs
+        // normal locking and its existing shared memory index.
+        let sidecar = |suffix: &str| {
+            let mut name = path.as_os_str().to_owned();
+            name.push(suffix);
+            PathBuf::from(name).try_exists()
+        };
+        ensure!(
+            !sidecar("-journal")?,
+            "History has a rollback journal. Retry after recovery."
+        );
+        let mut connection = if sidecar("-wal")? {
+            ensure!(
+                sidecar("-shm")?,
+                "History needs WAL recovery. Open Sonjoo and retry."
+            );
+            Connection::open_with_flags(&path, flags)?
+        } else {
+            let mut uri =
+                url::Url::from_file_path(&path).map_err(|_| anyhow!("Invalid database path"))?;
+            uri.set_query(Some("immutable=1"));
+            Connection::open_with_flags(uri.as_str(), flags | OpenFlags::SQLITE_OPEN_URI)?
+        };
+        connection.create_collation("audit_time", |a, b| stored_time(a).cmp(&stored_time(b)))?;
+        connection.prepare("SELECT 1 FROM audits LIMIT 1")?;
+        verbose
+            .then(|| self.history_stats(&mut connection))
+            .transpose()
+    }
     pub fn stats(&self) -> Result<Value> {
-        let mut connection = self.connection()?;
+        self.history_stats(&mut self.connection()?)
+    }
+    fn history_stats(&self, connection: &mut Connection) -> Result<Value> {
         let c = connection.transaction()?;
         let mut out = json!({"path":self.path});
         for table in [
@@ -3011,6 +3048,23 @@ pub fn format_explanation(e: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doctor_reads_history_without_initializing_or_leaving_sidecars() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("history #1.db");
+        let store = Store::at(path.clone())?;
+        let original = std::fs::read(&path)?;
+        assert!(store.inspect_history(false)?.is_none());
+        assert_eq!(store.inspect_history(true)?.unwrap()["audits"], 0);
+        assert_eq!(std::fs::read_dir(dir.path())?.count(), 1);
+        assert_eq!(std::fs::read(&path)?, original);
+
+        let writer = store.connection()?;
+        writer.execute_batch("CREATE TABLE live(value INTEGER)")?;
+        assert_eq!(store.inspect_history(true)?.unwrap()["audits"], 0);
+        Ok(())
+    }
 
     #[test]
     fn stored_dates_keep_utc_milliseconds_and_sqlite_compatibility() {

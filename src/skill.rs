@@ -74,17 +74,17 @@ impl Target {
 #[serde(deny_unknown_fields)]
 struct Receipt {
     revision: String,
-    cli: String,
+    cli: semver::VersionReq,
     sha256: String,
 }
 
 impl Receipt {
-    fn new(content: &[u8], cli: &str) -> Self {
+    fn new(content: &[u8], cli: semver::VersionReq) -> Self {
         let revision = hex::encode(Sha256::digest(content));
         let sha256 = hex::encode(Sha256::digest(format!("{revision}\n{cli}")));
         Self {
             revision,
-            cli: cli.to_owned(),
+            cli,
             sha256,
         }
     }
@@ -157,6 +157,10 @@ fn inspect(root: &Path, path: &Path) -> Result<CopyState> {
     }
     let receipt: Receipt = serde_json::from_slice(&read_file(&file, 4096)?)
         .context("Malformed installation metadata")?;
+    ensure!(
+        receipt.revision.len() == 64 && receipt.revision.bytes().all(|b| b.is_ascii_hexdigit()),
+        "Invalid revision in installation metadata"
+    );
     let content = read_file(&path.join("SKILL.md"), 1024 * 1024)?;
     for entry in fs::read_dir(path)? {
         let name = entry?.file_name();
@@ -164,7 +168,7 @@ fn inspect(root: &Path, path: &Path) -> Result<CopyState> {
             return Ok(CopyState::Edited(receipt));
         }
     }
-    if receipt != Receipt::new(&content, &receipt.cli) {
+    if receipt != Receipt::new(&content, receipt.cli.clone()) {
         return Ok(CopyState::Edited(receipt));
     }
     Ok(CopyState::Managed(receipt))
@@ -187,7 +191,7 @@ impl Command {
 
 fn install(target: Target, root: &Path, update: bool) -> Result<&'static str> {
     let path = target.path(root);
-    let bundled = Receipt::new(CONTENT, CLI_RANGE);
+    let bundled = Receipt::new(CONTENT, CLI_RANGE.parse()?);
     let previous = match inspect(root, &path)? {
         CopyState::Missing if update => bail!("Skill missing. Run {}", target.command("install")),
         CopyState::Missing => None,
@@ -231,7 +235,7 @@ fn replace(path: &Path, stage: tempfile::TempDir, expected: Receipt) -> Result<(
     fs::rename(path, &previous)?;
     let publish = || -> Result<()> {
         ensure!(
-            matches!(inspect(stage.path(),&previous)?,CopyState::Managed(r) if r == expected),
+            matches!(inspect(stage.path(), &previous)?, CopyState::Managed(r) if r == expected),
             "Skill changed during update"
         );
         fs::rename(stage.path().join("new"), path)?;
@@ -248,6 +252,85 @@ fn replace(path: &Path, stage: tempfile::TempDir, expected: Receipt) -> Result<(
         return Err(error);
     }
     Ok(())
+}
+
+fn describe(target: Target, state: &CopyState, cli: &semver::Version) -> String {
+    match state {
+        CopyState::Missing => format!(
+            "Missing (optional). Install with {}", target.command("install")
+        ),
+        CopyState::External => "Unknown compatibility. Missing CLI metadata. Check the original installer or plugin manager.".into(),
+        CopyState::Edited(r) => format!(
+            "Unknown compatibility. Local changes to revision {} (declared CLI {}). Back up and review the changes before reinstalling.",
+            &r.revision[..12], r.cli
+        ),
+        CopyState::Managed(r) => {
+            let revision = &r.revision[..12];
+            let range = &r.cli;
+            if range.matches(cli) {
+                format!("Compatible · revision {revision} · CLI {range}")
+            } else {
+                format!(
+                    "Incompatible · revision {revision} · CLI {range}. Run {}",
+                    target.command("update")
+                )
+            }
+        }
+    }
+}
+
+pub fn diagnostics(project: &Path, home: Option<&Path>) -> Vec<String> {
+    let cli = semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo package version");
+    let mut lines = Vec::new();
+    if home.is_none() {
+        lines.push("Unknown user skill location. Check your home directory setting.".to_owned());
+    }
+    for (agent, label) in [
+        (Agent::Codex, "Codex"),
+        (Agent::ClaudeCode, "Claude Code"),
+        (Agent::Antigravity, "Google Antigravity"),
+    ] {
+        let local = Target {
+            agent,
+            scope: Scope::Project,
+        };
+        let mut installed = Vec::new();
+        for (root, target, scope) in [
+            (Some(project), local, "project"),
+            (
+                home,
+                Target {
+                    agent,
+                    scope: Scope::User,
+                },
+                "user",
+            ),
+        ] {
+            let Some(root) = root else { continue };
+            let path = target.path(root);
+            let description = match inspect(root, &path) {
+                Ok(CopyState::Missing) => continue,
+                Ok(state) => describe(target, &state, &cli),
+                Err(e) => format!(
+                    "Unknown compatibility. {e:#}. Check permissions and installation metadata before reinstalling."
+                ),
+            };
+            lines.push(format!(
+                "{label} ({scope}) · {} · {description}",
+                path.display()
+            ));
+            installed.push(path);
+        }
+        if installed.is_empty() && home.is_some() {
+            lines.push(format!(
+                "{label} · {}",
+                describe(local, &CopyState::Missing, &cli)
+            ));
+        } else if installed.len() == 2 && installed[0] != installed[1] {
+            lines.push(format!("{label} has project and user copies. They may conflict. Check the active skill path in your client before updating."));
+        }
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -296,7 +379,7 @@ mod tests {
             assert_eq!(install(PROJECT, root, update)?, "Already current");
             assert_eq!(fs::metadata(&file)?.modified()?, time);
         }
-        let old = Receipt::new(b"older", "^1.0");
+        let old = Receipt::new(b"older", "^1.0".parse()?);
         fs::write(&file, b"older")?;
         fs::write(path.join(RECEIPT), serde_json::to_vec(&old)?)?;
         // Simulate failure after staging, when the new directory is missing.
@@ -327,6 +410,66 @@ mod tests {
             assert!(install(PROJECT, root, update).is_err());
         }
         assert_eq!(fs::read(path.join("SKILL.md"))?, b"local");
+        Ok(())
+    }
+
+    #[test]
+    fn compatibility_uses_the_declared_interval() -> Result<()> {
+        let copy = CopyState::Managed(Receipt::new(b"other revision", ">=1.2.3, <2.0.0".parse()?));
+        for (version, compatible) in [
+            ("1.2.2", false),
+            ("1.2.3", true),
+            ("1.99.0", true),
+            ("2.0.0", false),
+        ] {
+            let line = describe(PROJECT, &copy, &version.parse()?);
+            assert_eq!(line.starts_with("Compatible"), compatible);
+            assert_eq!(
+                line.contains("skill update --agent codex --scope project"),
+                !compatible
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn doctor_reports_both_scopes_and_preserves_unknown_copies() -> Result<()> {
+        let project = tempfile::tempdir()?;
+        let home = tempfile::tempdir()?;
+        let check = || diagnostics(project.path(), Some(home.path())).join("\n");
+        assert_eq!(check().matches("Missing (optional)").count(), 3);
+        assert_eq!(fs::read_dir(project.path())?.count(), 0);
+        let user = Target {
+            scope: Scope::User,
+            ..PROJECT
+        };
+        install(PROJECT, project.path(), false)?;
+        install(user, home.path(), false)?;
+        let file = user.path(home.path()).join(RECEIPT);
+        let old = Receipt::new(CONTENT, "<1.0".parse()?);
+        fs::write(&file, serde_json::to_vec(&old)?)?;
+        let lines = check();
+        for expected in [
+            "Codex (project)",
+            "Codex (user)",
+            "Compatible · revision",
+            "Incompatible · revision",
+            "CLI <1.0",
+            "skill update --agent codex --scope user",
+            "may conflict",
+        ] {
+            assert!(lines.contains(expected), "{lines}");
+        }
+        fs::write(user.path(home.path()).join("SKILL.md"), b"local")?;
+        assert!(check().contains("Local changes"));
+        fs::write(&file, b"broken")?;
+        assert!(check().contains("Malformed installation metadata"));
+        assert_eq!(fs::read(&file)?, b"broken");
+        fs::remove_file(&file)?;
+        assert!(check().contains("Missing CLI metadata"));
+        fs::create_dir(&file)?;
+        assert!(check().contains("Unexpected skill file"));
+        assert_eq!(fs::read(user.path(home.path()).join("SKILL.md"))?, b"local");
         Ok(())
     }
 
