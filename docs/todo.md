@@ -6,12 +6,11 @@ Sonjoo's development roadmap follows a **user pain point first** approach. Devel
 
 | Phase | Focus | Issues |
 |---:|---|---:|
-| 1 | Audit Accuracy, Trust and Actionability | 2 |
 | 2 | Audit Coverage and Ease of Use | 6 |
 | 3 | Log File Analyser Accuracy and Scalability | 9 |
 | 4 | Professional Workflows and Software Reliability | 5 |
 | 5 | Advanced Capabilities and Product Differentiation | 6 |
-| | **Total** | **28** |
+| | **Total** | **26** |
 
 ## Development principles
 
@@ -27,25 +26,6 @@ Sonjoo's development roadmap follows a **user pain point first** approach. Devel
 - Remove completed issues from this roadmap and update the counts without renumbering the remaining phases.
 
 The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks development progress. Individual [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) define implementation scope, technical requirements, prerequisites, and acceptance criteria.
-
-## Phase 1 — Audit Accuracy, Trust and Actionability
-
-**User problem**
-
-Users need to understand whether audit results are trustworthy, which problems deserve immediate attention, and how to communicate findings to clients and teammates.
-
-**Objective**
-
-Improve diagnostic accuracy, scoring transparency, repair prioritization, and report accessibility.
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 6 | [#110](https://github.com/sajaddp/sonjoo-seo-audit/issues/110) | Make numeric score thresholds opt-in for CLI audits and analysis. |
-| 7 | [#79](https://github.com/sajaddp/sonjoo-seo-audit/issues/79) | Improve CSV, Excel, and local HTTP API interoperability. |
-
-**Expected outcome**
-
-Users can interpret audit results with greater confidence, identify the most important repairs, and share findings through practical reporting workflows.
 
 ## Phase 2 — Audit Coverage and Ease of Use
 
