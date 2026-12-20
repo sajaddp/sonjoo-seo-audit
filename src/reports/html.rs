@@ -225,6 +225,13 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
         score_heading(result),
         xml(&displayed_score(result)),
     )?;
+    if let Some(notice) = super::browser_notice(result) {
+        write!(
+            out,
+            "<p><strong>Browser coverage</strong> — {}</p>",
+            xml(notice)
+        )?;
+    }
     if let Some(version) = scoring_version(result) {
         write!(out, "<p>Scoring model {version}</p>")?;
     }

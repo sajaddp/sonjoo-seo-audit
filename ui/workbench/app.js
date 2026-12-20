@@ -167,21 +167,25 @@ async function initializeRoute() {
 }
 
 function wireWallets() {
+  let latestCopy = 0;
   for (const button of main.querySelectorAll('[data-copy-address]')) {
     button.hidden = false;
     const wallet = document.getElementById(button.dataset.copyAddress);
     const message = button.closest('section').querySelector('[role="status"]');
     button.addEventListener('click', async () => {
+      const attempt = ++latestCopy;
+      for (const status of main.querySelectorAll('.wallet [role="status"]')) status.textContent = '';
       try {
         await navigator.clipboard.writeText(wallet.textContent);
-        message.textContent = 'Address copied.';
+        if (attempt === latestCopy) message.textContent = button.dataset.currency + ' address copied.';
       } catch {
+        if (attempt !== latestCopy) return;
         const range = document.createRange();
         range.selectNodeContents(wallet);
         const selection = getSelection();
         selection.removeAllRanges();
         selection.addRange(range);
-        message.textContent = 'Address selected. Use your device’s copy command.';
+        message.textContent = button.dataset.currency + ' address selected. Use your device’s copy command.';
       }
     });
   }

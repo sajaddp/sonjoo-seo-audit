@@ -12,6 +12,91 @@ use crate::reports::summary::RuleCoverage;
 use std::time::{Duration, Instant};
 
 #[derive(Default)]
+struct BrowserCoverage {
+    attempted: usize,
+    measured: usize,
+    unavailable: bool,
+    timed_out: bool,
+    error_responses: usize,
+}
+
+impl BrowserCoverage {
+    fn record(&mut self, page: &Context, trusted_render: bool) {
+        let diagnostics = page.render_diagnostics.as_ref().unwrap_or(&Value::Null);
+        if page.rendered_html.is_none() && diagnostics.is_null() {
+            return;
+        }
+        self.attempted += 1;
+        if trusted_render && !diagnostics["renderError"].is_string() {
+            self.measured += 1;
+        } else if page.rendered_html.is_some()
+            && !diagnostics["renderError"].is_string()
+            && !(200..300).contains(
+                &diagnostics["documentStatus"]
+                    .as_u64()
+                    .unwrap_or(u64::from(page.status)),
+            )
+        {
+            self.error_responses += 1;
+        }
+        self.unavailable |= diagnostics["browserUnavailable"] == true;
+        self.timed_out |= diagnostics["captureState"] == "timeout";
+    }
+
+    fn report(&self, requested: bool, pages: usize) -> Value {
+        let only_http_errors =
+            self.error_responses > 0 && self.error_responses + self.measured == pages;
+        let (state, reason) = if !requested && self.attempted == 0 {
+            ("disabled", "")
+        } else if self.measured == pages && pages > 0 {
+            ("complete", "")
+        } else if only_http_errors {
+            (
+                if self.measured > 0 {
+                    "partial"
+                } else {
+                    "failed"
+                },
+                "The browser captured HTML, but non-2xx responses cannot verify page content.",
+            )
+        } else if self.measured > 0 {
+            (
+                "partial",
+                if self.timed_out {
+                    "Browser rendering timed out on some pages."
+                } else if self.unavailable {
+                    "Chromium was unavailable for some pages."
+                } else {
+                    "Some pages lack usable rendered evidence."
+                },
+            )
+        } else if self.unavailable {
+            ("unavailable", "Chromium could not start.")
+        } else if self.timed_out {
+            ("failed", "Browser rendering timed out.")
+        } else {
+            ("failed", "No usable rendered pages were recorded.")
+        };
+        let mut coverage =
+            json!({"state":state,"attempted":self.attempted,"measured":self.measured});
+        if !reason.is_empty() {
+            let action = if only_http_errors {
+                "Check whether the HTTP responses were expected."
+            } else if self.unavailable {
+                "Run sonjoo self doctor to check Chromium, then rerun the audit."
+            } else {
+                "Review the missing measurements before rerunning the audit."
+            };
+            coverage["notice"] = json!(format!(
+                "{reason} Usable browser evidence for {} of {} pages. JavaScript and page speed checks may be incomplete. {action}",
+                self.measured, pages
+            ));
+        }
+        coverage
+    }
+}
+
+#[derive(Default)]
 pub struct Collected {
     pub pages: Vec<Context>,
     pub attempted: usize,
@@ -336,7 +421,7 @@ fn collect_pages_impl(
                         activity: &mut |_| {},
                     },
                 ),
-                Err(error) => Err(anyhow!("{error:#}")),
+                Err(error) => Err(anyhow!("Chromium unavailable: {error:#}")),
             }
         };
         let renderer = opts
@@ -588,7 +673,8 @@ fn render_single(
         Err(e) => {
             aborted(&cancel)?;
             progress(json!({"activity":format!("Browser measurements unavailable: {e}")}));
-            let diagnostics = crate::browser::failure_diagnostics(e);
+            let mut diagnostics = crate::browser::failure_diagnostics(e);
+            diagnostics["browserUnavailable"] = json!(true);
             for page in &mut collected.pages {
                 page.render_diagnostics = Some(diagnostics.clone());
             }
@@ -1135,6 +1221,7 @@ fn analyze_contexts_with_rows(
         .unwrap_or(crate::AUDIT_USER_AGENT);
     let check_robots =
         !stored_analysis && (compare_crawlers || active_ids.contains("technical-robots-txt-valid"));
+    let mut browser_coverage = BrowserCoverage::default();
     let mut active_ids = Some(active_ids);
     for i in 0..page_count {
         let _work = budget.acquire("rules and scoring", 16 * 1024 * 1024)?;
@@ -1185,6 +1272,7 @@ fn analyze_contexts_with_rows(
             )?;
             let trusted_render = page.rendered_document_url()
                 .is_some_and(|rendered| rendered.origin() == page.document_url().origin());
+            browser_coverage.record(page, trusted_render);
             let rendered_block = trusted_render && rows.iter()
                 .find(|(rule, _)| rule.id == "js-noindex-mismatch")
                 .and_then(|(_, row)| row["details"]["renderedHasNoindex"].as_bool())
@@ -1331,6 +1419,7 @@ fn analyze_contexts_with_rows(
         })?));
     }
     let mut result = json!({"schemaVersion":4,"url":opts.url,"categoryResults":results,"timestamp":now(),"crawledPages":if opts.crawl&&!list_mode&&!page_records.is_empty(){page_records.len()}else{pages.len()},"run":opts.profile(),"coverage":{"pages":null,"detail":"per-page"},"completionState":if failures>0||collection_incomplete{"completed-with-gaps"}else{"completed"}});
+    result["coverage"]["browser"] = browser_coverage.report(opts.measure_cwv, page_count);
     if disk.covered.is_none() {
         result["coverage"]["pages"] = json!([pages.url(0)?]);
     }

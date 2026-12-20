@@ -119,6 +119,9 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     if header["scoringVersion"].is_number() {
         table.metric("Scoring model", (&header["scoringVersion"]).into(), "")?;
     }
+    if let Some(notice) = super::super::browser_notice(header) {
+        table.metric("Browser coverage", notice.into(), "")?;
+    }
     for line in super::super::summary::score_reliability_lines(header) {
         table.metric("Score reliability", line.as_str().into(), "")?;
     }
@@ -279,6 +282,9 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     if let Some(issue) = &report.issue {
         let finding = &issue.summary;
         let advisory = issue.advisory();
+        if let Some(reason) = finding["priorityReason"].as_str() {
+            table.metric("Priority", reason.into(), "")?;
+        }
         for (label, key) in [
             (
                 if advisory {
@@ -300,7 +306,9 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
             ),
             ("Recorded observation", "evidence"),
             (
-                if advisory {
+                if finding["reviewState"] == "needs-verification" {
+                    "Needs verification"
+                } else if advisory {
                     "Guidance"
                 } else {
                     "Recommended fix"
@@ -482,6 +490,9 @@ fn issues(workbook: &mut Workbook, source: &[Value]) -> Result<()> {
         }
         if let Some(role) = super::super::role_label(finding) {
             outcome.push_str(&format!(" · {role}"));
+        }
+        if let Some(reason) = finding["priorityReason"].as_str() {
+            outcome.push_str(&format!(" · {reason}"));
         }
         table.write([
             (position + 1).into(),

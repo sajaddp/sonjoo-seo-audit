@@ -384,6 +384,12 @@ fn coverage(source: &Value) -> Value {
             "sitemapComplete",
         ],
     );
+    if source["browser"].is_object() {
+        coverage["browser"] = pick(
+            &source["browser"],
+            &["state", "attempted", "measured", "notice"],
+        );
+    }
     let discovery = &source["discovery"];
     if discovery.is_object() {
         let counts = &["eligible", "measured", "unmeasured"];

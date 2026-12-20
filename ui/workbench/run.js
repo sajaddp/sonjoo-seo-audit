@@ -26,7 +26,7 @@ function completedReportHref(run) {
 }
 
 function rememberCompletedReport(run, path) {
-  if (run.source === 'schedule') return;
+  if (run.source === 'schedule' || run.source === 'validation') return;
   try { sessionStorage.setItem('sonjoo-completed-report', path.split('#')[0]); } catch { /* Optional display state. */ }
 }
 
@@ -1023,9 +1023,6 @@ export function renderActivity(main, { url }) {
     } finally { checking = false; }
   }
 
-  openReport.addEventListener('click', () => {
-    if (run) rememberCompletedReport(run, new URL(openReport.href).pathname);
-  });
   cancel.addEventListener('click', async () => {
     if (cancellation || run?.status !== 'running') return;
     cancellation = true;

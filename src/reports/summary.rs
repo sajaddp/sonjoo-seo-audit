@@ -134,6 +134,7 @@ impl AffectedPages {
 struct Repair {
     fix: Fix,
     direct_evidence: bool,
+    priority_reason: Option<&'static str>,
     cause: Option<Cause>,
     has_scored: bool,
     has_diagnostic: bool,
@@ -152,17 +153,23 @@ impl Repair {
                 )
             })
         });
+        let reason = priority_reason(row);
         let first = self.fix.example.is_none();
         if first
-            || (rank, !direct_evidence, s(details, "pageUrl"))
-                < (
-                    self.fix.severity,
-                    !self.direct_evidence,
-                    self.fix
-                        .example
-                        .as_ref()
-                        .map_or("", |example| s(&example["details"], "pageUrl")),
-                )
+            || (
+                reason.is_none(),
+                rank,
+                !direct_evidence,
+                s(details, "pageUrl"),
+            ) < (
+                self.priority_reason.is_none(),
+                self.fix.severity,
+                !self.direct_evidence,
+                self.fix
+                    .example
+                    .as_ref()
+                    .map_or("", |example| s(&example["details"], "pageUrl")),
+            )
         {
             self.fix.example = Some(json!({
                 "status":row["status"],"message":row["message"],"scoringRole":row["scoringRole"],
@@ -172,6 +179,7 @@ impl Repair {
             }));
             self.fix.severity = rank;
             self.direct_evidence = direct_evidence;
+            self.priority_reason = reason;
         }
         if first {
             self.cause = Cause::from_row(row);
@@ -263,11 +271,57 @@ impl Cause {
     }
 }
 
+fn priority_reason(row: &Value) -> Option<&'static str> {
+    let details = &row["details"];
+    match s(row, "accessBlocker") {
+        "noindex" => Some("A page intended for search tells crawlers not to index it."),
+        "robots" => Some("Robots.txt blocks crawling of a page intended for search."),
+        "emptyHtml" => Some("A public page returned an empty HTML response."),
+        "httpStatus" => Some("An HTTP error prevented access to a public page."),
+        _ => match s(row, "ruleId") {
+            "security-password-http"
+                if details["isHttps"] == false
+                    && details["passwordInputCount"]
+                        .as_u64()
+                        .is_some_and(|count| count > 0) =>
+            {
+                Some("A password field is exposed on an unsecured HTTP page.")
+            }
+            "security-mixed-content" if details["hasActiveMixed"] == true => {
+                Some("An HTTPS page references active content over HTTP.")
+            }
+            _ => None,
+        },
+    }
+}
+
+fn verification_step(rule: &str) -> Option<&'static str> {
+    match rule {
+        "technical-soft-404" => Some(
+            "Open the page and check whether the expected content is missing. Restore it if needed. If the page is gone, return HTTP 404 or 410.",
+        ),
+        "crawl-noindex-in-sitemap" => Some(
+            "Should this URL appear in search? If yes, check the noindex directive before removing it. If no, remove the URL from the sitemap.",
+        ),
+        _ => None,
+    }
+}
+
 fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
     let details = &row["details"];
+    if row["accessBlocker"].is_string() {
+        return true;
+    }
     // Length targets and optional absences are observations without a
     // verified repair. Keep them in Findings and the recorded evidence.
     match rule {
+        "core-robots-meta" | "crawl-indexability-conflict" => return false,
+        "technical-soft-404" => {
+            return details["statusCode"] == 200 && !array(details, "indicators").is_empty();
+        }
+        "crawl-noindex-in-sitemap" => {
+            return details["isNoindexed"] == true && details["isInSitemap"] == true;
+        }
         "content-word-count"
         | "content-reading-level"
         | "content-keyword-stuffing"
@@ -300,6 +354,12 @@ fn actionable_diagnostic(row: &Value, rule: &str) -> bool {
 
 fn repair_impact<'a>(row: &'a Value, rule: &str, category: &str) -> &'a str {
     match rule {
+        "technical-soft-404" => {
+            return "The page returns HTTP 200 but looks like an error page. The wording alone cannot confirm that the content is missing.";
+        }
+        "crawl-noindex-in-sitemap" => {
+            return "The sitemap lists this URL, but noindex asks search engines to exclude it. The intended behavior is unknown.";
+        }
         "core-title-present" | "js-rendered-title" => {
             return "A page title helps readers identify a page in search results, browser tabs and bookmarks.";
         }
@@ -688,6 +748,13 @@ impl ReportSummary {
                     "whyItMatters":repair_impact(row, &rule, id),
                     "recommendation":super::suggested_fix(row,&rule,rule_name),
                 });
+                if let Some(reason) = repair.priority_reason {
+                    action["priorityReason"] = json!(reason);
+                }
+                if let Some(step) = verification_step(&rule) {
+                    action["reviewState"] = json!("needs-verification");
+                    action["recommendation"] = json!(step);
+                }
                 repair
                     .fix
                     .pages
@@ -700,8 +767,10 @@ impl ReportSummary {
                 repairs.push((
                     (
                         preference_rank,
+                        repair.priority_reason.is_none(),
                         repair.fix.severity,
                         !repair.direct_evidence,
+                        action["reviewState"] == "needs-verification",
                         !blocks_access,
                         std::cmp::Reverse(affected),
                     ),
@@ -1025,7 +1094,7 @@ pub(super) fn sections_from(
         .collect();
     let has_repairs = summary["repairQueue"].is_array();
     let mut queue = vec![if has_repairs {
-        "Ordered by repair priority, severity, evidence, and scope. Estimated points refer to scored checks.".into()
+        "Your preferences come first, then verified access, delivery and safety issues. Severity, evidence and affected URLs break ties. Estimated points refer to scored checks.".into()
     } else {
         "Ordered by severity, affected URLs, then estimated score impact.".into()
     }];
@@ -1053,6 +1122,19 @@ pub(super) fn sections_from(
         if let Some(related) = group_description(row) {
             line.push_str(" · ");
             line.push_str(&related);
+        }
+        if let Some(reason) = row["priorityReason"].as_str() {
+            line.push_str(&format!(" · {reason}"));
+        }
+        if row["reviewState"] == "needs-verification" {
+            if let Some(url) = row["evidencePageUrl"].as_str() {
+                line.push_str(&format!(" · {url}"));
+            }
+            line.push_str(&format!(
+                " · {}. {}",
+                s(row, "evidence"),
+                s(row, "recommendation")
+            ));
         }
         queue.push(line);
     }
@@ -1340,7 +1422,11 @@ pub(super) fn brief_head(row: &Value) -> String {
         format!("{} ({})", s(row, "ruleName"), s(row, "ruleId")),
         finding,
         format!("Evidence: {}", s(row, "evidence")),
-        format!("Suggested fix: {}", s(row, "recommendation")),
+        if row["reviewState"] == "needs-verification" {
+            format!("Needs verification · {}", s(row, "recommendation"))
+        } else {
+            format!("Suggested fix: {}", s(row, "recommendation"))
+        },
         "Affected URLs and evidence".into(),
     ]
     .join("\n")
@@ -1426,6 +1512,24 @@ mod tests {
             assert_eq!(action["sharedCause"]["url"], target);
             assert!(action["estimatedPoints"].is_null());
         }
+    }
+
+    #[test]
+    fn verification_requires_evidence_and_counts_each_url_once() {
+        let mut summary = ReportSummary::default();
+        let mut row = json!({"ruleId":"technical-soft-404","status":"warn","weight":0,
+            "scoringRole":"diagnostic","details":{"pageUrl":"https://example.test/a","statusCode":200}});
+        summary.record_optional_url(0, &row, None);
+        row["details"]["indicators"] = json!(["Page not found"]);
+        row["details"]["pageUrl"] = json!("https://example.test/b");
+        for _ in 0..2 {
+            summary.record_optional_url(0, &row, None);
+        }
+        let view = summary.try_finish(&report(&["technical"]), |_| 3).unwrap();
+        let items = array(&view, "repairQueue");
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0]["affectedUrls"], 1);
+        assert_eq!(items[0]["evidencePageUrl"], "https://example.test/b");
     }
 
     #[test]

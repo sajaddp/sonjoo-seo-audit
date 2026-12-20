@@ -496,7 +496,25 @@
 }
 
 .report-support {
-  font-size: .86rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  padding: 16px 20px;
+  border-radius: var(--board-corners);
+  background: var(--accent-soft);
+}
+
+.report-support > :first-child { flex: 1 1 28rem; }
+.report-support h2 { text-wrap: balance; }
+.report-support p { margin-block-start: 4px; }
+.support-actions { display: grid; gap: 2px; }
+.support-actions > div { display: flex; flex-wrap: wrap; justify-content: center; }
+.support-actions button {
+  background: transparent;
+  border-color: transparent;
+  padding: 6px;
+  font-size: .8125rem;
 }
 
 .report-disclosure {
@@ -928,6 +946,8 @@
 .report-workbench[data-missing-issue][data-has-entries] .report-inspector { display: none; }
 
 @media (max-width: 920px) {
+  .support-actions { width: 100%; }
+
   .report-workbench {
     grid-template-columns: minmax(0, 1fr);
   }

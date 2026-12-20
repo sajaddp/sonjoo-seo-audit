@@ -24,6 +24,10 @@ In JSON, look in `reportSummary.repairQueue` and `categoryResults[].results[]`. 
 
 **Page coverage** is `coverage.measured` divided by `coverage.attempted`. If Sonjoo measured 8 of 10 URLs in that set, page coverage is 80%. The attempted set includes crawl records such as failures, and can include known URLs left unfetched at a deadline or after repeated host failures. It does not estimate the share of an entire website audited. Use `coverage.failed`, `coverage.notFetched`, and `coverage.rateLimited` to inspect the gaps alongside the crawl scope and stop reason.
 
+**Browser coverage** is separate from HTTP page coverage and score reliability. If Chromium cannot start, Sonjoo keeps the HTTP findings and shows a notice next to the score. Run `sonjoo self doctor`, check your Chromium installation, and retry. A partial render means some pages lack browser evidence. JavaScript and page speed checks on those pages may be incomplete. Using `--no-render` intentionally turns rendering off.
+
+In JSON, `coverage.browser` records the state, attempted pages and usable rendered pages (`measured`). A missing browser measurement never counts as a pass. A failed CI gate has its own explanation in `gate.reason`.
+
 **URL discovery coverage** is available in Crawl Explorer and in `coverage.discovery` when sitemap or JavaScript discovery is active. It counts eligible URLs observed from those sources, including eligible URLs that did not return an HTTP response within the crawl. A URL can count for both sources and counts once toward the unique total. The report also shows sitemap documents attempted and eligible pages where Chromium could not provide discovery evidence. Use the URL detail to see whether a URL was fetched, filtered, blocked by robots, or discovered only through a `nofollow` link.
 
 **Sitemap validation** can run with URL discovery off. Read `coverage.sitemapComplete` when present for inventory completeness and `coverage.sitemapGaps` for recorded gaps in collecting or parsing that inventory. Valid sitemap entries remain available when another document fails. For each gap, check its `kind` and any accompanying URL, HTTP status, or reason.
@@ -31,6 +35,10 @@ In JSON, look in `reportSummary.repairQueue` and `categoryResults[].results[]`. 
 **Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. `unmeasuredReasons` explains measurement gaps. A saved legacy report can infer its selection from recorded IDs, indicated by `inferred: true`. Inspect the rule evidence to identify a simulated reading.
 
 A crawl can reach its requested page or depth limit and still have a measurable score for that scope. A limited crawl describes the URLs it recorded. Check for gaps within that scope separately, such as unfinished collection or missing requested browser measurements.
+
+Your high, low and ignore preferences take precedence. Within each priority, verified barriers to crawling, indexing or delivering public pages and immediate safety risks come first. Sonjoo then considers severity, evidence, and the number of distinct affected URLs. Rule IDs break remaining ties. A `noindex` on a private login page alone does not establish a public indexing problem. When a repair moves up for a verified risk, `priorityReason` explains why. Estimated score gains do not determine this order.
+
+**Needs verification** means the audit found evidence but cannot determine what you intended. For a possible soft 404, open the URL and check whether the expected content loads. For a sitemap URL with `noindex`, first decide whether it belongs in search. These items appear once in the repair list with `reviewState: "needs-verification"`. They have no rule weight or estimated point gain. Open the issue to check the original evidence for each URL.
 
 Measured outcomes contribute to the score. Diagnostic findings can still warrant repairs, and advisory observations are available for review. A not-measured result lacks required evidence. Not applicable means the check does not apply, and unknown applicability means the evidence could not establish whether it applies.
 

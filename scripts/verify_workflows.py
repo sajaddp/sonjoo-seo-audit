@@ -179,7 +179,8 @@ def verify_donation_instructions(cli, request, target):
         verify_usdt_destination(instructions, DONATION_RECIPIENT)
     assert '5 USDT' in terminal and 'Even 1 USDT matters' in terminal
     shared_intro, _ = page.split('<div class="donation-methods">', 1)
-    assert 'equivalent of <strong>$5</strong> in USDT or BTC. <strong>Even $1 matters.</strong>' in shared_intro
+    assert shared_intro.index('<strong>Even $1 matters.</strong>') < shared_intro.index('equivalent of <strong>$5</strong> in USDT or BTC.')
+    assert 'Donations are optional.' in shared_intro and 'fee may exceed a small donation' in shared_intro
     assert DONATION_TOKEN_CONTRACT in page
     assert DONATION_TOKEN_CONTRACT not in terminal
     for placeholder in ('donation_wallet', 'bitcoin_wallet', 'usdt_contract'):

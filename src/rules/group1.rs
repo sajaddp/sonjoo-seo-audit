@@ -1507,23 +1507,28 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
     };
     let descriptive = !dynamic
         && !generic
-        && (slugs.is_empty()
-            || slugs.iter().any(|segment| {
-                let Some(segment) = percent_decode(segment) else {
-                    return false;
-                };
-                (segment.chars().count() >= 3
-                    || (!segment.is_ascii() && segment.chars().any(char::is_alphabetic)))
-                    && !re(r"^\d+$").is_match(&segment)
-                    && !re(r"(?i)^[0-9a-f]{8,}$").is_match(&segment)
-                    && (if segment.is_ascii() {
-                        re(r"\p{L}{2,}").is_match(&segment)
-                    } else {
-                        segment.chars().any(char::is_alphabetic)
-                    })
-            }));
+        && slugs.iter().any(|segment| {
+            let Some(segment) = percent_decode(segment) else {
+                return false;
+            };
+            (segment.chars().count() >= 3
+                || (!segment.is_ascii() && segment.chars().any(char::is_alphabetic)))
+                && !re(r"^\d+$").is_match(&segment)
+                && !re(r"(?i)^[0-9a-f]{8,}$").is_match(&segment)
+                && (if segment.is_ascii() {
+                    re(r"\p{L}{2,}").is_match(&segment)
+                } else {
+                    segment.chars().any(char::is_alphabetic)
+                })
+        });
     let d = json!({"url":url,"path":path,"slugSegments":slugs,"hasDescriptiveSlug":descriptive,"isGeneric":generic,"isDynamic":dynamic});
-    o.push(if dynamic {
+    o.push(if path == "/" {
+        pass(
+            "url-slug-keywords",
+            "The homepage does not need a descriptive slug",
+            d,
+        )
+    } else if dynamic {
         fail(
             "url-slug-keywords",
             "URL uses dynamic parameters instead of descriptive slugs",
@@ -5326,6 +5331,13 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
             if let Some(p) = find_page(c, &current)
                 .filter(|page| page_is_observed(c, page) || page["canonical"].is_string())
             {
+                // The final response body belongs to the redirect destination.
+                if matches!(
+                    original_response_status(&p),
+                    Some(301 | 302 | 303 | 307 | 308)
+                ) {
+                    break;
+                }
                 if let Some(n) = page_can(c, &p) {
                     if same_resource(&n, &current) {
                         break;
@@ -5351,7 +5363,7 @@ fn crawl_cross(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
         }
     }
     for id in ["crawl-canonical-chain", "crawl-canonical-loop"] {
-        o.push(if c.peer_count()==0{not_measured(id,"Following the canonical chain needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if can.is_none(){pass(id,"No canonical tag declared",Value::Null)}else if can.as_ref().is_some_and(|s|same_resource(s,url)){pass(id,"Canonical is self-referencing",Value::Null)}else if looped{if id.ends_with("chain"){pass(id,"Canonical forms a loop - reported by crawl-canonical-loop",json!({"path":path}))}else{fail(id,"Canonical targets form a loop with no final destination",json!({"path":path,"impact":"A canonical loop gives search engines no URL to index; they pick a canonical themselves or index neither page.","recommendation":"Make every page in the loop canonicalize to a single final URL."}))}}else if chained{let mut d=json!({"canonical":can,"targetCanonical":target_can});if id.ends_with("chain"){d["chainResolved"]=json!(!unknown);d["impact"]=json!("Canonical chains dilute the signal and may resolve to a different URL than intended.");d["recommendation"]=json!(format!("Point the canonical directly at {}.",target_can.as_deref().unwrap_or("")));warn(id,"Canonical points to a URL that is itself canonicalized elsewhere",d)}else if unknown{not_measured(id,"Canonical chain leaves the crawled set, so a loop cannot be ruled out",d,"could-not-verify")}else{pass(id,"Canonical chain does not loop",d)}}else if unknown{not_measured(id,if id.ends_with("chain"){"Canonical chain leaves the crawled set, so its end is unknown"}else{"Canonical chain leaves the crawled set, so a loop cannot be ruled out"},json!({"canonical":can}),"could-not-verify")}else{pass(id,if id.ends_with("chain"){"Canonical target is a final destination"}else{"Canonical chain resolves to a final destination"},json!({"canonical":can}))});
+        o.push(if c.peer_count()==0{not_measured(id,"Following the canonical chain needs per-page crawl state - run with --crawl to build it",Value::Null,"needs-crawl")}else if can.is_none(){pass(id,"No canonical tag declared",Value::Null)}else if can.as_ref().is_some_and(|s|same_resource(s,url)){pass(id,"Canonical is self-referencing",Value::Null)}else if looped{if id.ends_with("chain"){pass(id,"Canonical forms a loop - reported by crawl-canonical-loop",json!({"path":path}))}else{fail(id,"Canonical targets form a loop with no final destination",json!({"path":path,"impact":"A canonical loop gives search engines no URL to index; they pick a canonical themselves or index neither page.","recommendation":"Make every page in the loop canonicalize to a single final URL."}))}}else if chained{let mut d=json!({"canonical":can,"targetCanonical":target_can});if id.ends_with("chain"){d["chainResolved"]=json!(!unknown);d["impact"]=json!("Canonical chains dilute the signal and may resolve to a different URL than intended.");d["recommendation"]=json!(format!("Point the canonical directly at {}.",target_can.as_deref().unwrap_or("")));warn(id,"Canonical points to a URL that is itself canonicalized elsewhere",d)}else if unknown{not_measured(id,"Canonical chain leaves the crawled set, so a loop cannot be ruled out",d,"could-not-verify")}else{pass(id,"Canonical chain does not loop",d)}}else if unknown{not_measured(id,if id.ends_with("chain"){"Canonical chain leaves the crawled set, so its end is unknown"}else{"Canonical chain leaves the crawled set, so a loop cannot be ruled out"},json!({"canonical":can}),"could-not-verify")}else{pass(id,if id.ends_with("chain"){"No further canonical declaration was observed"}else{"No loop was observed in the canonical declarations"},json!({"canonical":can}))});
     }
     let own = json!({"url":url,"html":c.html});
     let annotations = page_hreflang(c, &own);
