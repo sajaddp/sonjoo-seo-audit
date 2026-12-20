@@ -6,6 +6,7 @@ mod formats;
 mod identity;
 mod inputs;
 mod parse;
+mod policy;
 mod rotations;
 mod service;
 pub(crate) use service::request;
@@ -51,6 +52,18 @@ pub struct Options {
     /// Trust a forwarded address only behind these proxy CIDRs (repeatable).
     #[arg(long = "trusted-proxy")]
     trusted_proxies: Vec<IpNet>,
+    /// Import only these crawler products or @groups (comma-separated).
+    #[arg(long)]
+    bot: Option<String>,
+    /// Include paths and queries matching this regular expression.
+    #[arg(long)]
+    include_url: Option<String>,
+    /// Exclude matches even if included above.
+    #[arg(long)]
+    exclude_url: Option<String>,
+    /// Ignore exact query keys in grouped activity only.
+    #[arg(long, value_delimiter = ',')]
+    ignore_query_keys: Vec<String>,
     /// Independent stream identifier for identical files from different servers.
     #[arg(long, default_value = "default")]
     stream: String,
@@ -74,6 +87,10 @@ impl Default for Options {
             timezone: "+00:00".into(),
             trusted_proxies: Vec::new(),
             host: None,
+            bot: None,
+            include_url: None,
+            exclude_url: None,
+            ignore_query_keys: Vec::new(),
             stream: "default".into(),
             max_events: 1_000_000,
             storage_mib: 1024,
@@ -97,6 +114,10 @@ fn schema(db: &Connection) -> Result<()> {
         db.execute_batch("ALTER TABLE events ADD COLUMN duration_unit TEXT")?;
     }
     db.execute_batch("CREATE TABLE IF NOT EXISTS mappings(source INTEGER PRIMARY KEY, format TEXT, columns TEXT, zone TEXT)")?;
+    if !db.column_exists(None, "events", "grouped_variant")? {
+        db.execute_batch("ALTER TABLE events ADD COLUMN grouped_variant BLOB")?;
+    }
+    db.execute_batch("CREATE TABLE IF NOT EXISTS policies(source INTEGER PRIMARY KEY, policy_id TEXT NOT NULL, settings TEXT NOT NULL, excluded INTEGER NOT NULL)")?;
     db.execute_batch(rotations::SCHEMA)?;
     // Older imports discarded query strings. NULL means unavailable, never "no query".
     if !db.column_exists(None, "events", "variant")? {
@@ -268,7 +289,7 @@ impl Project {
     // filenames or proxy settings. Source numbers correspond to event rows.
     fn provenance(&self, db: &Connection) -> Result<Value> {
         let mut stmt = db
-            .prepare("SELECT id,events,start_us,end_us,coalesce(m.columns,fields),m.format,m.zone FROM sources s LEFT JOIN mappings m ON m.source=s.id ORDER BY id LIMIT 51")?;
+            .prepare("SELECT id,events,start_us,end_us,coalesce(m.columns,fields),m.format,m.zone,coalesce(p.policy_id,'default'),coalesce(p.excluded,0),json_extract(p.settings,'$.ignoreQueryKeys'),json_extract(p.settings,'$.bot') FROM sources s LEFT JOIN mappings m ON m.source=s.id LEFT JOIN policies p ON p.source=s.id ORDER BY id LIMIT 51")?;
         let mut rows = stmt.query([])?;
         let mut sources = Vec::new();
         let mut more = false;
@@ -290,11 +311,13 @@ impl Project {
                 .unwrap_or_default();
             sources.push(
                 json!({"id":row.get::<_,u64>(0)?,"events":row.get::<_,u64>(1)?,
+                "policy":row.get_ref(7)?.as_str()?,"excluded":row.get::<_,u64>(8)?,"ignoreQueryKeys":row.get::<_,Option<String>>(9)?.map(|s|serde_json::from_str::<Value>(&s)).transpose()?,"bot":row.get_ref(10)?.as_str_or_null()?,
                 "first":time(2)?,"last":time(3)?,"mapping":fields,"format":row.get_ref(5)?.as_str_or_null()?,"zone":row.get_ref(6)?.as_str_or_null()?}),
             );
         }
+        let mixed:bool=db.query_row("SELECT count(DISTINCT coalesce(p.policy_id,'default'))>1 FROM sources s LEFT JOIN policies p ON s.id=p.source",[],|r|r.get(0))?;
         Ok(
-            json!({"counting":rotations::summary(db)?,"project":self.name,"generatedAt":crate::engine::now(),
+            json!({"mixedPolicies":mixed,"counting":rotations::summary(db)?,"project":self.name,"generatedAt":crate::engine::now(),
             "projectSources":sources,"moreSources":more}),
         )
     }
@@ -481,6 +504,7 @@ fn variant_hash(salt: &[u8], host: &str, path: &str, query: &str) -> [u8; 12] {
 fn import_file(
     db: &mut Connection,
     entry: &inputs::Entry,
+    policy: &policy::Policy,
     format: &parse::Format<'_>,
     budget: &mut Budget<'_>,
 ) -> Result<Value> {
@@ -516,15 +540,15 @@ fn import_file(
     }
     if let Some((matches, id)) = db
         .query_row(
-            "SELECT fields=? AND host IS ?,id FROM sources WHERE digest=?",
-            params![mapping, opt.host, digest.as_slice()],
+            "SELECT fields=? AND host IS ? AND coalesce(p.policy_id,'default')=?,id FROM sources s LEFT JOIN policies p ON s.id=p.source WHERE digest=?",
+            params![mapping, opt.host,policy.id, digest.as_slice()],
             |r| Ok((r.get::<_, bool>(0)?, r.get::<_, i64>(1)?)),
         )
         .optional()?
     {
         ensure!(
             matches,
-            "Source already imported with a different mapping or host. Choose another project or stream."
+            "Source already imported with a different mapping, host or import policy. Reimport into a new project to change scope."
         );
         budget.progress.duplicates += 1;
         return Ok(json!({"state":"duplicate","source":id}));
@@ -543,11 +567,12 @@ fn import_file(
     let mut line = Vec::with_capacity(MAX_LINE);
     let mut number = 0;
     let (mut valid, mut bad, mut overlap) = (0u64, 0u64, 0u64);
+    let mut excluded = 0u64;
     let mut matched = None;
     let mut missing = [0u64; 6];
     let (mut first, mut last) = (i64::MAX, i64::MIN);
     {
-        let mut insert = tx.prepare("INSERT INTO events(source,line,at_us,zone,host,target,status,agent,ip,bytes,duration_us,fingerprint,variant,location,upstream_status,duration_unit) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
+        let mut insert = tx.prepare("INSERT INTO events(source,line,at_us,zone,host,target,status,agent,ip,bytes,duration_us,fingerprint,variant,location,upstream_status,duration_unit,grouped_variant) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
         let mut forwarded = tx.prepare("INSERT INTO proxy_clients VALUES(?,?,?)")?;
         let mut exists =
             tx.prepare("SELECT source FROM events e JOIN sources s ON s.id=e.source WHERE fingerprint=? AND source<? AND s.stream=? ORDER BY source DESC LIMIT 1")?;
@@ -597,6 +622,10 @@ fn import_file(
                 budget.progress.malformed += 1;
                 continue;
             };
+            if !policy.keeps(&row) {
+                excluded += 1;
+                continue;
+            }
             ensure!(
                 budget.progress.events < opt.max_events,
                 "Project event budget reached"
@@ -665,7 +694,14 @@ fn import_file(
                     None
                 },
                 row.upstream,
-                row.unit
+                row.unit,
+                policy::grouped(
+                    &opt.ignore_query_keys,
+                    &salt,
+                    host.as_deref().unwrap_or_default(),
+                    row.target,
+                    row.query
+                )
             ])?;
         }
     }
@@ -675,14 +711,14 @@ fn import_file(
     );
     budget.check()?;
     ensure!(
-        valid > 0,
+        valid + excluded > 0,
         "No valid events in this file ({bad} malformed lines). Check the field mapping."
     );
     tx.execute(
         "UPDATE sources SET events=?,malformed=?,overlaps=?,missing_ip=?,missing_host=?,missing_agent=?,
          missing_status=?,missing_bytes=?,missing_duration=?,start_us=?,end_us=? WHERE id=?",
         params![valid,bad,overlap,missing[0],missing[1],missing[2],missing[3],missing[4],missing[5],
-            first,last,source],
+            (valid>0).then_some(first),(valid>0).then_some(last),source],
     )?;
     tx.execute(
         "INSERT INTO mappings VALUES(?,?,?,?)",
@@ -693,6 +729,10 @@ fn import_file(
             decoder.zone()
         ],
     )?;
+    tx.execute(
+        "INSERT INTO policies VALUES(?,?,?,?)",
+        params![source, policy.id, policy.settings.to_string(), excluded],
+    )?;
     if let Some(id) = matched {
         rotations::detect(&tx, source, budget)?;
         tx.execute(
@@ -701,7 +741,9 @@ fn import_file(
         )?;
     }
     tx.commit()?;
-    Ok(json!({"state":"imported","source":source,"kept":valid,"rejected":bad}))
+    Ok(
+        json!({"state":"imported","source":source,"kept":valid,"rejected":bad,"excluded":excluded,"policy":policy.id}),
+    )
 }
 
 impl Project {
@@ -714,6 +756,7 @@ impl Project {
     ) -> Result<Value> {
         ensure!((1..=MAX_FILES).contains(&paths.len()), "Select 1–256 files");
         let format = opt.validate()?;
+        let policy = policy::Policy::new(self, opt)?;
         let mut db = self.open(opt)?;
         let mut budget = Budget {
             cancel,
@@ -749,7 +792,7 @@ impl Project {
             file_start = budget.progress.malformed;
             budget.progress.file = i + 1;
             update(&budget.progress);
-            match import_file(&mut db, path, &format, &mut budget) {
+            match import_file(&mut db, path, &policy, &format, &mut budget) {
                 Ok(outcome) => report["files"][i] = outcome,
                 Err(e) => {
                     report["files"][i]["state"] = json!("failed");

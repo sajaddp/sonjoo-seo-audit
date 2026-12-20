@@ -249,7 +249,7 @@ impl Project {
         let mut stmt = tx.prepare(
             "SELECT agent,at_us,status,host,target,
                 CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, p.source IS NOT NULL,
-                e.event_id,e.source,e.line,bytes,duration_us,variant
+                e.event_id,e.source,e.line,bytes,duration_us,variant,coalesce(grouped_variant,variant)
             FROM counted e LEFT JOIN proxy_clients p USING(source,line)
             WHERE at_us>=? AND at_us<?",
         )?;
@@ -287,6 +287,7 @@ impl Project {
             {
                 continue;
             }
+            let variant = row.get_ref(13)?.as_blob_or_null()?;
             let ip = row
                 .get_ref(5)?
                 .as_str_or_null()?
@@ -622,7 +623,7 @@ fn details(
     item: &mut Value,
 ) -> Result<()> {
     let mut stmt = db.prepare_cached("SELECT s.url,s.bot,e.source,e.line,e.zone,e.host,e.target,
-        CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, e.location,f.name,e.variant,e.status,f.fields,e.upstream_status,m.columns,m.format,e.duration_unit,e.bytes,e.agent
+        CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, e.location,f.name,e.variant,e.status,f.fields,e.upstream_status,m.columns,m.format,e.duration_unit,e.bytes,e.agent,coalesce(e.grouped_variant,e.variant)
         FROM scope s JOIN events e ON e.rowid=s.id
         LEFT JOIN proxy_clients p ON p.source=e.source AND p.line=e.line
         JOIN sources f ON f.id=e.source LEFT JOIN mappings m ON m.source=e.source WHERE s.id=?")?;
@@ -646,6 +647,7 @@ fn details(
         let zone = row.get_ref(4)?.as_str()?;
         item["offset"] = json!((!zone.contains(['[', ']'])).then_some(zone));
         item["variant"] = json!(row.get_ref(10)?.as_blob_or_null()?.map(variant_key));
+        item["groupedVariant"] = json!(row.get_ref(19)?.as_blob_or_null()?.map(variant_key));
         item["upstreamStatus"] = json!(row.get::<_, Option<u16>>(13)?);
         item["status"] = json!(row.get::<_, Option<u16>>(11)?);
         if let Some(value) = row.get_ref(8)?.as_str_or_null()? {

@@ -5,6 +5,15 @@ function counting(value) {
     (value.rotations.length ? 'Review possible overlaps in Data Import.' : '');
 }
 
+function importScope(data) {
+  const sources = data.provenance.projectSources.filter(s => s.policy && s.policy !== 'default');
+  if (!sources.length && !data.provenance.mixedPolicies) return null;
+  return el('details', { open: data.provenance.mixedPolicies },
+    el('summary', {}, data.provenance.mixedPolicies ? 'Different import filters apply. Compare periods with care.' : 'Import filters applied'),
+    sources.map(s => el('p', {}, ['Source ' + s.id, s.bot, s.excluded + ' excluded', s.ignoreQueryKeys && 'Grouped without ' + s.ignoreQueryKeys.join(', '), s.policy].filter(Boolean).join(' · '))),
+    el('p', {}, 'URL coverage uses exact requests. To change grouping or restore excluded events, reimport the original files into a new project.'));
+}
+
 function logRequest(body) {
   return api('/api/logs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
@@ -25,6 +34,8 @@ export function renderLogs(main) {
   const options = [
     ['host', 'Fallback host', ''], ['fields', 'Field mapping', 'auto'], ['stream', 'Stream', 'default'],
     ['trustedProxies', 'Trusted proxy CIDRs (comma-separated)', ''],
+    ['bot', 'Keep crawlers (names or @groups)', ''], ['includeUrl', 'Include paths and queries (regex)', ''],
+    ['excludeUrl', 'Exclude matches first (regex)', ''], ['ignoreQueryKeys', 'Ignore query keys in groups (comma-separated)', ''],
     ['maxEvents', 'Project event limit', 1000000], ['storageMib', 'Database limit (MiB)', 1024],
     ['inputMib', 'Decoded input limit (MiB)', 1024], ['cacheMib', 'SQLite cache (MiB)', 4],
     ['seconds', 'Time limit (seconds)', 3600],
@@ -163,7 +174,7 @@ export function renderLogs(main) {
       request.options = {};
       for (const [key, value] of new FormData(form)) {
         if (key === 'header') request.options.header = true;
-        else if (key === 'trustedProxies') request.options[key] = value.split(',').map(s => s.trim()).filter(Boolean);
+        else if (key === 'trustedProxies' || key === 'ignoreQueryKeys') request.options[key] = value.split(',').map(s => s.trim()).filter(Boolean);
         else if (value) request.options[key] = form.elements[key].type === 'number' ? Number(value) : value;
       }
     }
@@ -410,6 +421,7 @@ function crawlerActivity(project, field) {
         query.reveal && 'Private details visible', requestsFor].filter(Boolean);
       const summary = el('div', { class: 'log-summary', role: 'status' },
         el('strong', {}, data.matched.toLocaleString() + (data.matched === 1 ? ' matching event' : ' matching events')),
+        importScope(data),
         data.group === 'agent' && el('p', {}, 'Show private details to review product names. Add a reviewed name to logs/crawlers.json in Sonjoo home, then run this report again.'),
         el('span', {}, `Crawler claims · ${info.botEvents.toLocaleString()} / Distinct URLs · ${info.distinctUrls ?? 'Unknown'} / Paths · ${info.distinctPaths}`),
         info.events > 0 && el('span', {}, info.first + ' — ' + info.last),
@@ -656,7 +668,7 @@ function evidenceViews(project, field, drill) {
             el('button', { type: 'button', onclick: event => drill(row, query, event.currentTarget) }, row.events === 1 ? '1 request' : row.events + ' requests') : String(row.events)),
           el('td', {}, row.previous && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: event => drill(row, { ...query, from: query.previousFrom, until: query.previousUntil }, event.currentTarget) }, row.previous + ' previous') : row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
-      output.replaceChildren(el('p', {}, 'Import ' + data.importState), el('p', {}, counting(data.provenance.counting)),
+      output.replaceChildren(importScope(data), el('p', {}, 'Import ' + data.importState), el('p', {}, counting(data.provenance.counting)),
         el('p', {}, (query.identity || 'All claims · unfiltered') + ' · Checked ' + data.verification.checkedAt + '. Current evidence cannot prove historical identity.'),
         data.verification.feeds.map(feed => el('p', { class: 'muted' }, feed.source + ' · ' + feed.state + ' · ' + (feed.fetchedAt ?? 'Evidence unavailable'))),
         el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),

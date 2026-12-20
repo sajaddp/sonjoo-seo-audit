@@ -24,6 +24,16 @@ Use **Preview files** or `sonjoo logs preview shop rotations access.zip` before 
 
 Folders and ZIP members are processed in lexical order within each selection. Use sortable names or supply individual files oldest first. Hidden entries, macOS metadata in ZIPs and nested ZIPs are skipped. The batch limit is 256 entries including subdirectories, with at most 16 folder levels. Unsafe member names, links, duplicate paths and encrypted archives are rejected. Sonjoo reads members in place and shares the decoded input budget across files.
 
+## Limit the import
+
+~~~sh
+sonjoo logs preview shop access.log --bot Googlebot,@training --include-url '^/shop' --exclude-url '^/shop/private' --ignore-query-keys utm_source,utm_campaign
+~~~
+
+Change `preview` to `import` to save the selected rows. Parsing comes first. Malformed records count separately. A request must match the crawler selection and the include expression when supplied. Exclusion wins. Expressions match the recorded path and optional query, without the hostname. By default all valid rows are kept.
+
+Ignored keys are case-sensitive and matched without decoding. The remaining order, repeated parameters, encoding and pagination values stay significant. Grouped activity uses a separate fingerprint. Request details and inventory coverage retain the exact fingerprint. Neither stores query values. Import settings stay in the local database. Reports identify each scope without exporting regex text. When policies differ, check the selected sources before comparing periods. Existing fingerprints cannot reconstruct discarded information. Reimport the original logs into a new project to revise the policy.
+
 ## Structured access logs
 
 The format selector accepts `auto`, `common`, `w3c`, `elb`, `haproxy`, `json`, `csv` and `tsv`. Use one format per file. A URL evidence CSV belongs under **URL datasets**.
@@ -130,7 +140,7 @@ Replace the example key with one from your report. **Use URL** on a request sele
 
 ### Crawl budget and request cost
 
-Sort observed URLs or directories by `most` or `least` requests. A directory is the immediate parent path including the trailing slash and recorded host, when available. `distinctPaths` counts host and path pairs. `distinctUrls` also distinguishes exact query variants. Sonjoo stores only a project-specific fingerprint of the query-bearing target. No query is labeled `plain`. Earlier imports without variant information return an unknown distinct URL count. Repeat counts include only visits beyond the first per known variant in the group. Repeated visits, parameter variants, redirects, errors and separately observed noindex can help prioritize investigation. These counts cannot establish a crawler's budget, indexing decisions or AI citations.
+Sort observed URLs or directories by `most` or `least` requests. A directory is the immediate parent path including the trailing slash and recorded host, when available. `distinctPaths` counts host and path pairs. `distinctUrls` also distinguishes query variants after applying the selected grouping policy. Sonjoo stores only a project-specific fingerprint of the query-bearing target. No query is labeled `plain`. Earlier imports without variant information return an unknown distinct URL count. Repeat counts include only visits beyond the first per known variant in the group. Repeated visits, parameter variants, redirects, errors and separately observed noindex can help prioritize investigation. These counts cannot establish a crawler's budget, indexing decisions or AI citations.
 
 ~~~sh
 sonjoo logs crawlers shop --group url --sort duration

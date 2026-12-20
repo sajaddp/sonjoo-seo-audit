@@ -166,6 +166,7 @@ impl Project {
         cancel: &AtomicBool,
     ) -> Result<Value> {
         let format = opt.validate()?;
+        let policy = policy::Policy::new(self, opt)?;
         let mut budget = Budget {
             cancel,
             options: opt,
@@ -186,7 +187,7 @@ impl Project {
                 let input = reader(&mut file, &entry, &budget)?;
                 let mut input = input.take(limit);
                 let mut decoder = formats::Decoder::new(opt, &format);
-                let (mut kept, mut rejected) = (0, 0);
+                let (mut kept, mut rejected, mut excluded) = (0, 0, 0);
                 let mut line = Vec::new();
                 for number in 1..=128 {
                     budget.check()?;
@@ -213,6 +214,10 @@ impl Project {
                             }
                         }
                         formats::Record::Event(row) => {
+                            if !policy.keeps(&row) {
+                                excluded += 1;
+                                continue;
+                            }
                             kept += 1;
                             if kept == 1 {
                                 result["sample"] = json!({"line":number,"timestamp":activity::timestamp(row.time)?,"offset":row.zone,
@@ -222,7 +227,12 @@ impl Project {
                         }
                     }
                 }
-                result["state"] = json!(if kept > 0 { "preview" } else { "check mapping" });
+                result["excluded"] = json!(excluded);
+                result["state"] = json!(if kept + excluded > 0 {
+                    "preview"
+                } else {
+                    "check mapping"
+                });
                 result["kept"] = json!(kept);
                 result["rejected"] = json!(rejected);
                 result["format"] = json!(decoder.kind.name());
