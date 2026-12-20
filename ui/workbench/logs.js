@@ -30,6 +30,8 @@ export function renderLogs(main) {
     ['seconds', 'Time limit (seconds)', 3600],
   ].map(([name, label, value]) => field(label, el('input', { name, value,
     ...(typeof value === 'number' ? { type: 'number', min: 1, required: true } : {}) })));
+  const format = el('select', { name: 'format' }, ...['auto', 'common', 'w3c', 'elb', 'haproxy', 'json', 'csv', 'tsv'].map(value => el('option', { value }, value)));
+  const header = el('input', { type: 'checkbox', name: 'header' });
   const start = el('button', { type: 'submit', class: 'button primary' }, 'Import logs');
   const status = el('button', { type: 'button', class: 'button', onclick: () => run('status') }, 'Check status');
   const stop = el('button', { type: 'button', class: 'button', hidden: true, onclick: () => {
@@ -48,7 +50,8 @@ export function renderLogs(main) {
   field('Access log filenames', files),
   el('details', {}, el('summary', {}, 'Log format and resource limits'),
     el('p', { class: 'muted' }, 'If your log omits the site name, enter its domain in Fallback host, for example shop.example.'),
-    el('div', { class: 'log-options' }, options)),
+    el('div', { class: 'log-options' }, field('Access log format', format), options, field('HAProxy UTC offset', el('input', { name: 'timezone', value: '+00:00' }))),
+    el('label', {}, header, ' Skip header with manual CSV or TSV mapping')),
   el('div', { class: 'row' }, start));
   const optionsByPage = {
     Overview: ['day', 'key', 'frequency'], Crawlers: ['bot', 'key', 'frequency'], URLs: ['variant', 'most', 'frequency'],
@@ -159,7 +162,8 @@ export function renderLogs(main) {
       request.files = files.value.split('\n').map(s => s.trim()).filter(Boolean);
       request.options = {};
       for (const [key, value] of new FormData(form)) {
-        if (key === 'trustedProxies') request.options[key] = value.split(',').map(s => s.trim()).filter(Boolean);
+        if (key === 'header') request.options.header = true;
+        else if (key === 'trustedProxies') request.options[key] = value.split(',').map(s => s.trim()).filter(Boolean);
         else if (value) request.options[key] = form.elements[key].type === 'number' ? Number(value) : value;
       }
     }
@@ -337,6 +341,7 @@ function crawlerActivity(project, field) {
           return [`File ${row.source} · line ${row.line} · ${row.bot}`, el('br'), row.url,
             el('div', {}, 'Variant · ' + (row.variant ?? 'Unknown')),
             row.detail && el('div', {}, row.detail),
+            row.upstreamStatus && el('div', {}, 'Upstream HTTP ' + row.upstreamStatus),
             row.destination && el('div', {}, 'Location · ' + (row.destinationDetail ?? row.destination)),
             action('Use URL', () => {
               url.value = row.url;

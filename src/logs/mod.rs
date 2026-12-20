@@ -1,6 +1,7 @@
 //! Local access logs. One writer, one transaction per input, no audit database.
 mod activity;
 mod coverage;
+mod formats;
 mod identity;
 mod parse;
 mod rotations;
@@ -33,6 +34,15 @@ pub struct Options {
     /// Comma-separated field names, or auto for Common and Combined.
     #[arg(long, default_value = "auto")]
     fields: String,
+    /// Access log format. Set fields for positional overrides.
+    #[arg(long, value_enum, default_value = "auto")]
+    format: formats::Kind,
+    /// Skip a header when supplying CSV or TSV columns manually.
+    #[arg(long)]
+    header: bool,
+    /// Fixed offset for HAProxy timestamps.
+    #[arg(long, default_value = "+00:00", allow_hyphen_values = true)]
+    timezone: String,
     /// Host when the log does not include one.
     #[arg(long)]
     host: Option<String>,
@@ -57,6 +67,9 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             fields: "auto".into(),
+            format: Default::default(),
+            header: false,
+            timezone: "+00:00".into(),
             trusted_proxies: Vec::new(),
             host: None,
             stream: "default".into(),
@@ -75,6 +88,13 @@ const CLIENTS: &str = "CREATE TABLE IF NOT EXISTS proxy_clients(
 
 fn schema(db: &Connection) -> Result<()> {
     db.execute_batch(CLIENTS)?;
+    if !db.column_exists(None, "events", "upstream_status")? {
+        db.execute_batch("ALTER TABLE events ADD COLUMN upstream_status INTEGER")?;
+    }
+    if !db.column_exists(None, "events", "duration_unit")? {
+        db.execute_batch("ALTER TABLE events ADD COLUMN duration_unit TEXT")?;
+    }
+    db.execute_batch("CREATE TABLE IF NOT EXISTS mappings(source INTEGER PRIMARY KEY, format TEXT, columns TEXT, zone TEXT)")?;
     db.execute_batch(rotations::SCHEMA)?;
     // Older imports discarded query strings. NULL means unavailable, never "no query".
     if !db.column_exists(None, "events", "variant")? {
@@ -106,6 +126,19 @@ impl Options {
                 && (1..=86400).contains(&self.seconds),
             "Invalid log stream or resource budget"
         );
+        ensure!(
+            self.timezone.len() == 6
+                && format!("2000-01-01T00:00:00{}", self.timezone)
+                    .parse::<jiff::Timestamp>()
+                    .is_ok(),
+            "Expected a fixed timezone offset"
+        );
+        ensure!(
+            !self.header
+                || self.fields != "auto"
+                    && matches!(self.format, formats::Kind::Csv | formats::Kind::Tsv),
+            "Use header only with manual CSV or TSV fields"
+        );
         let has = |key| self.fields.split(',').any(|s| s.trim() == key);
         ensure!(
             self.trusted_proxies.len() <= 32
@@ -113,7 +146,9 @@ impl Options {
                     .trusted_proxies
                     .iter()
                     .all(|n| n.prefix_len() > 0 && n.trunc() == *n)
-                && (self.trusted_proxies.is_empty() || (has("ip") && has("forwarded"))),
+                && (self.trusted_proxies.is_empty()
+                    || self.fields == "auto"
+                    || (has("ip") && has("forwarded"))),
             "Use ip and forwarded columns with up to 32 explicit proxy networks"
         );
         parse::Format::new(&self.fields, self.host.as_deref())
@@ -220,7 +255,7 @@ impl Project {
     // filenames or proxy settings. Source numbers correspond to event rows.
     fn provenance(&self, db: &Connection) -> Result<Value> {
         let mut stmt = db
-            .prepare("SELECT id,events,start_us,end_us,fields FROM sources ORDER BY id LIMIT 51")?;
+            .prepare("SELECT id,events,start_us,end_us,coalesce(m.columns,fields),m.format,m.zone FROM sources s LEFT JOIN mappings m ON m.source=s.id ORDER BY id LIMIT 51")?;
         let mut rows = stmt.query([])?;
         let mut sources = Vec::new();
         let mut more = false;
@@ -242,7 +277,7 @@ impl Project {
                 .unwrap_or_default();
             sources.push(
                 json!({"id":row.get::<_,u64>(0)?,"events":row.get::<_,u64>(1)?,
-                "first":time(2)?,"last":time(3)?,"mapping":fields}),
+                "first":time(2)?,"last":time(3)?,"mapping":fields,"format":row.get_ref(5)?.as_str_or_null()?,"zone":row.get_ref(6)?.as_str_or_null()?}),
             );
         }
         Ok(
@@ -438,7 +473,7 @@ fn import_file(
     let digest = fingerprint(&mut file, &seed, budget)?;
     let size = budget.progress.decoded_bytes - before;
     ensure!(size > 0, "Empty log input");
-    let mapping = if opt.trusted_proxies.is_empty() {
+    let mut mapping = if opt.trusted_proxies.is_empty() {
         opt.fields.clone()
     } else {
         format!(
@@ -447,6 +482,12 @@ fn import_file(
             serde_json::to_string(&opt.trusted_proxies)?
         )
     };
+    if opt.format != formats::Kind::Auto || opt.header || opt.timezone != "+00:00" {
+        mapping.push_str(&format!(
+            "|{:?}|{}|{}",
+            opt.format, opt.header, opt.timezone
+        ));
+    }
     if let Some(matches) = db
         .query_row(
             "SELECT fields=? AND host IS ? FROM sources WHERE digest=?",
@@ -475,16 +516,18 @@ fn import_file(
         ],
     )?;
     let source = tx.last_insert_rowid();
+    let mut decoder = formats::Decoder::new(opt, format);
     let mut input = reader(&mut file, budget)?;
     let mut check = seed;
     let mut seen = 0;
     let mut line = Vec::with_capacity(MAX_LINE);
+    let mut number = 0;
     let (mut valid, mut bad, mut overlap) = (0u64, 0u64, 0u64);
     let mut matched = None;
     let mut missing = [0u64; 6];
     let (mut first, mut last) = (i64::MAX, i64::MIN);
     {
-        let mut insert = tx.prepare("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
+        let mut insert = tx.prepare("INSERT INTO events(source,line,at_us,zone,host,target,status,agent,ip,bytes,duration_us,fingerprint,variant,location,upstream_status,duration_unit) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
         let mut forwarded = tx.prepare("INSERT INTO proxy_clients VALUES(?,?,?)")?;
         let mut exists =
             tx.prepare("SELECT source FROM events e JOIN sources s ON s.id=e.source WHERE fingerprint=? AND source<? AND s.stream=? ORDER BY source DESC LIMIT 1")?;
@@ -524,7 +567,15 @@ fn import_file(
                 .ok()
                 .filter(|_| !long)
                 .map(|s| s.trim_end_matches(['\r', '\n']));
-            let Some((text, row)) = text.and_then(|s| format.parse(s).map(|row| (s, row))) else {
+            number += 1i64;
+            let parsed = match text {
+                Some(s) => decoder.decode(s),
+                None => formats::Record::Invalid,
+            };
+            if matches!(parsed, formats::Record::Header) {
+                continue;
+            }
+            let (Some(text), formats::Record::Event(row)) = (text, parsed) else {
                 bad += 1;
                 budget.progress.malformed += 1;
                 continue;
@@ -555,11 +606,7 @@ fn import_file(
             if client.is_some_and(|peer| opt.trusted_proxies.iter().any(|net| net.contains(&peer)))
             {
                 client = parse::forwarded_client(row.forwarded, &opt.trusted_proxies);
-                forwarded.execute(params![
-                    source,
-                    valid + bad,
-                    client.map(|ip| ip.to_string())
-                ])?;
+                forwarded.execute(params![source, number, client.map(|ip| ip.to_string())])?;
             }
             for (counter, absent) in missing.iter_mut().zip([
                 client.is_none(),
@@ -583,7 +630,7 @@ fn import_file(
             });
             insert.execute(params![
                 source,
-                valid + bad,
+                number,
                 row.time,
                 row.zone,
                 host,
@@ -599,7 +646,9 @@ fn import_file(
                     row.location
                 } else {
                     None
-                }
+                },
+                row.upstream,
+                row.unit
             ])?;
         }
     }
@@ -617,6 +666,15 @@ fn import_file(
          missing_status=?,missing_bytes=?,missing_duration=?,start_us=?,end_us=? WHERE id=?",
         params![valid,bad,overlap,missing[0],missing[1],missing[2],missing[3],missing[4],missing[5],
             first,last,source],
+    )?;
+    tx.execute(
+        "INSERT INTO mappings VALUES(?,?,?,?)",
+        params![
+            source,
+            decoder.kind.name(),
+            decoder.mapping(),
+            decoder.zone()
+        ],
     )?;
     if let Some(id) = matched {
         rotations::detect(&tx, source, budget)?;

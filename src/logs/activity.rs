@@ -625,10 +625,10 @@ fn details(
     item: &mut Value,
 ) -> Result<()> {
     let mut stmt = db.prepare_cached("SELECT s.url,s.bot,e.source,e.line,e.zone,e.host,e.target,
-        CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, e.location,f.name,e.variant,e.status,f.fields
+        CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, e.location,f.name,e.variant,e.status,f.fields,e.upstream_status,m.columns,m.format,e.duration_unit,e.bytes
         FROM scope s JOIN events e ON e.rowid=s.id
         LEFT JOIN proxy_clients p ON p.source=e.source AND p.line=e.line
-        JOIN sources f ON f.id=e.source WHERE s.id=?")?;
+        JOIN sources f ON f.id=e.source LEFT JOIN mappings m ON m.source=e.source WHERE s.id=?")?;
     let mut rows = stmt.query([id])?;
     let row = rows.next()?.context("Missing recorded event")?;
     let url = format!(
@@ -644,6 +644,7 @@ fn details(
         let zone = row.get_ref(4)?.as_str()?;
         item["offset"] = json!((!zone.contains(['[', ']'])).then_some(zone));
         item["variant"] = json!(row.get_ref(10)?.as_blob_or_null()?.map(variant_key));
+        item["upstreamStatus"] = json!(row.get::<_, Option<u16>>(13)?);
         item["status"] = json!(row.get::<_, Option<u16>>(11)?);
         if let Some(value) = row.get_ref(8)?.as_str_or_null()? {
             item["destination"] = json!(token(salt, "location", value));
@@ -653,9 +654,11 @@ fn details(
         }
     }
     if matches!(group, Group::Event | Group::Source) {
+        item["format"] = json!(row.get_ref(15)?.as_str_or_null()?);
         let mapping = row
-            .get_ref(12)?
-            .as_str()?
+            .get_ref(14)?
+            .as_str_or_null()?
+            .unwrap_or(row.get_ref(12)?.as_str()?)
             .split('|')
             .next()
             .unwrap_or_default();
@@ -667,8 +670,17 @@ fn details(
         } else {
             None
         });
-        item["timeField"] = json!(if has("seconds") {
+        if group == Group::Event && mapping == "mixed" {
+            item["byteField"] = json!(row.get::<_, Option<i64>>(17)?.map(|_| "bytes"));
+        }
+        item["timeField"] = json!(if group == Group::Event
+            && row.get_ref(15)?.as_str_or_null()?.is_some()
+        {
+            row.get_ref(16)?.as_str_or_null()?
+        } else if has("seconds") {
             Some("seconds")
+        } else if has("millis") {
+            Some("millis")
         } else if has("micros") {
             Some("micros")
         } else {

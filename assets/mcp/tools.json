@@ -924,6 +924,9 @@
           "properties": {
             "host": { "type": "string" },
             "fields": { "type": "string" },
+            "format": { "type": "string", "enum": ["auto","common","w3c","elb","haproxy","json","csv","tsv"] },
+            "timezone": { "type": "string" },
+            "header": { "type": "boolean" },
             "stream": { "type": "string" },
             "maxEvents": { "type": "integer" },
             "storageMib": { "type": "integer" },

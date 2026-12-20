@@ -18,6 +18,20 @@ For the dashboard, place authorized files in the `log-input` directory under Son
 
 Sonjoo accepts UTF-8 text and gzip, including concatenated gzip members. It detects gzip by signature. Automatic parsing recognizes [Apache Common and Combined](https://httpd.apache.org/docs/current/en/logs.html) and the [Nginx combined format](https://nginx.org/en/docs/http/ngx_http_log_module.html), including a leading virtual host. Set a fallback host for single-site logs that omit it.
 
+## Structured access logs
+
+The format selector accepts `auto`, `common`, `w3c`, `elb`, `haproxy`, `json`, `csv` and `tsv`. Use one format per file. A URL evidence CSV belongs under **URL datasets**.
+
+| Format | Interpretation |
+|---|---|
+| IIS W3C | Follow each `#Fields:` directive. UTC date and time, cs-host, cs-uri-stem and query, c-ip, cs(User-Agent), sc-status, sc-bytes and time-taken in milliseconds. Use a fallback host if needed. |
+| Amazon ELB | Classic HTTP and Application Load Balancer HTTP, HTTPS and HTTP/2 access logs. Record sent bytes, target processing seconds and separate client and upstream HTTP codes. Missing target timing stays unknown. |
+| HAProxy | Standard httplog, optionally with syslog prefix. Use the final total timer in milliseconds. Assume UTC or specify a fixed offset with `--timezone +03:30`. Custom capture blocks do not establish agent identity. |
+| JSON | One flat object per physical line, including NDJSON. Use time or timestamp, target or request, host, ip, forwarded, status, upstream_status, bytes, agent and seconds, millis or micros. |
+| CSV and TSV | Quoted fields with a header using the JSON names. To correct column order use `--format csv --fields time,target,status,bytes --header`. Omit `--header` for headerless files. |
+
+Use an explicit time offset except for W3C and HAProxy. Nested JSON, arrays, multiline access records and binary or non-HTTP load balancer logs are unsupported. Check malformed counts and missing fields. A changed mapping is labelled mixed in the source report.
+
 ## Map a custom format
 
 Whitespace separates columns. Quoted and bracketed values each count as one column. Use `-` to skip a column. For a combined log with an extra Nginx request duration in seconds, run
