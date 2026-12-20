@@ -2020,7 +2020,7 @@ fn render_diagnostics(c: &Context, out: &mut Vec<Value>) {
     });
 }
 
-fn explicit_aria_name(c: &Context, e: ElementRef<'_>) -> Option<String> {
+pub(super) fn explicit_aria_name(c: &Context, e: ElementRef<'_>) -> Option<String> {
     if let Some(references) = e.value().attr("aria-labelledby") {
         let ids = c.select("[id]");
         let name = references

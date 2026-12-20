@@ -69,3 +69,9 @@ Findings apply to Sonjoo's supported checks and captured evidence. Verify rich r
 [Image rules](../rules/images/) inspect alt text, dimensions, lazy loading, modern formats, responsive images, reachability, captions, file names, inline SVG size, and some CSS background images. Rendered evidence can identify oversized delivery relative to display size, which helps find templates that send needlessly large images.
 
 [Social preview rules](../rules/social/) check Open Graph and Twitter card fields, image dimensions and reachability, canonical and sharing URL alignment, duplicate metadata, and social links or controls. Use [Open Graph image size](../rules/social/#social-og-image-size) and [social image reachability](../rules/social/#social-og-image-reachable) to debug missing previews. These checks inspect the page and assets directly. A social platform can still display a different result or use a cached preview.
+
+## Privacy and terms links
+
+Sonjoo checks each link for a privacy policy and terms of service separately. It reads visible names, image alternatives, accessible labels, titles, link relations and the final decoded path segment. A combined link can supply both signals. Link samples retain the authored URL, label and location. The findings describe link discovery and cannot establish legal compliance.
+
+Supported names include Persian, Simplified and Traditional Chinese, Russian, Italian, Portuguese, Turkish and Arabic alongside English, German, French and Spanish. For example, `/pt-BR/politica-de-privacidade` and a footer link named `قوانین و مقررات` identify different documents. Query parameters, plain body text and longer article titles alone do not count.
