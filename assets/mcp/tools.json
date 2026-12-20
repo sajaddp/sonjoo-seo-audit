@@ -29,7 +29,7 @@
         "maxPages": {
           "type": "integer",
           "minimum": 1,
-          "description": "Positive crawl page budget. Defaults to crawler.max_pages. Time and resource limits still apply."
+          "description": "Positive integer crawl budget, with no fixed page ceiling. Overrides crawler.max_pages (default 50). Check audit_status diagnostics.maxPages and diagnostics.stopReason for the effective budget and stopping condition."
         },
         "maxDepth": {
           "type": "integer",

@@ -1173,6 +1173,11 @@ fn wait_turn(
         std::thread::sleep((allowed - now).min(Duration::from_millis(20)));
     }
 }
+// Both factors fit u64 on supported targets. Widen before multiplying.
+pub(crate) fn projected_delay_ms(delay_ms: u64, pages: usize) -> u128 {
+    u128::from(delay_ms) * pages.saturating_sub(1) as u128
+}
+
 fn apply_crawl_delay(
     options: &CrawlOptions,
     robots: Option<&RobotsMatcher>,
@@ -1190,8 +1195,7 @@ fn apply_crawl_delay(
     };
     let requested = (seconds * 1000.).round() as u64;
     let delay = requested.min(MAX_CRAWL_DELAY_MS);
-    let projected_ms = u128::from(delay.max(options.per_host_delay_ms))
-        * options.max_pages.saturating_sub(1) as u128;
+    let projected_ms = projected_delay_ms(delay.max(options.per_host_delay_ms), options.max_pages);
     report["crawlDelay"] = json!({"host":host(start.as_str()),"delayMs":delay,"requestedMs":requested,"capped":requested>delay,"projectedMs":u64::try_from(projected_ms).ok()});
     callback(json!({"event":"crawl-delay","notice":report["crawlDelay"]}));
     delay

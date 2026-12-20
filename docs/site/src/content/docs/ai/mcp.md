@@ -194,7 +194,11 @@ Set `crawl: true` and choose limits that fit the site you are authorized to craw
 }
 ```
 
-Sonjoo uses a positive whole number for `maxPages`, falling back to `[crawler].max_pages` (50 by default). For example, `maxPages: 5000000` sets the requested budget. Available URLs, resources and the collection deadline determine actual coverage.
+Sonjoo uses a positive whole number for `maxPages`, falling back to `[crawler].max_pages` (50 by default). For example, `maxPages: 5000000` sets the requested budget. Available URLs, resources and the collection deadline determine actual coverage. Zero, negative, fractional or out-of-range counts are rejected. The separate URL list input keeps its own size limit.
+
+For example, send `{"url":"https://example.com/","crawl":true,"maxPages":1001,"render":false,"save":true}` on an authorized site. In the default `audit_status` response, compare `diagnostics.maxPages` with `summary.coverage.measured` and check `diagnostics.stopReason`. Page through saved evidence with `get_rule_pages` using the saved `id`, a `ruleId`, `limit` and `offset`.
+
+From a checkout with the debug CLI built and MCP example packages installed, run `node docs/site/examples/mcp/verify-budget.mjs`. Its loopback fixture measures 1,001 distinct pages, reads back 11 batches and cancels a separate run. The five-million-page example demonstrates budget acceptance only.
 
 Use `maxDepth` (0–10,000) during a linked crawl to cap link following from the entry page or a sitemap seed. With `maxDepth` omitted, Sonjoo uses `[crawler].max_depth` if set. The link-following limit does not raise the page budget.
 

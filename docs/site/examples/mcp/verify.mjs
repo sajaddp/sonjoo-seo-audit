@@ -109,6 +109,11 @@ for (const { name, client, Transport } of modes) {
       assert.deepEqual(items.map(({ auditId }) => auditId), [summary.auditId]);
 
       const crawl = { url: crawlUrl, crawl: true, categories: ['core'], save: false };
+      for (const maxPages of [0, -1, 1.5, 1e30]) {
+        const invalid = await invoke('audit_url', { ...crawl, maxPages });
+        assert.equal(invalid.isError, true);
+        assert.equal(JSON.parse(invalid.content[0].text).code, 'invalid-arguments');
+      }
       const configured = await audit(call, crawl);
       assert.equal(configured.summary.pages, 1);
 

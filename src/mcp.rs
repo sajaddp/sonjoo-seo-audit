@@ -368,6 +368,9 @@ fn validate_args(name: &str, args: &Value) -> Result<()> {
                     check(&schema["items"], v, path)?;
                 }
             }
+            Some("integer") if path.ends_with(".maxPages") => {
+                config::page_budget(v).map_err(|error| anyhow!("Invalid {path}: {error}"))?;
+            }
             Some("integer") | Some("number") => {
                 let n = v
                     .as_f64()
@@ -858,13 +861,13 @@ impl Service {
                         .crawl_delay_seconds
                         .filter(|s| *s > 0.)
                     {
-                        let delay = (seconds * 1000.).round().min(10000.) as u64;
-                        let projected = delay.max(
-                            config["crawler"]["per_host_delay_ms"]
-                                .as_f64()
-                                .unwrap_or(0.) as u64,
-                        ) as u128
-                            * max_pages.saturating_sub(1) as u128;
+                        let delay = ((seconds * 1000.).round() as u64)
+                            .min(crate::crawler::MAX_CRAWL_DELAY_MS);
+                        let host_delay = config["crawler"]["per_host_delay_ms"]
+                            .as_f64()
+                            .unwrap_or(0.) as u64;
+                        let projected =
+                            crate::crawler::projected_delay_ms(delay.max(host_delay), max_pages);
                         if projected > u128::from(duration) * 1000 {
                             let host = url
                                 .port()
@@ -1350,6 +1353,21 @@ mod tests {
     fn explicit_crawl_limits_override_config_without_clamping() {
         let config = json!({"crawler":{"max_pages":5_000_000,"max_duration_s":12}});
         assert_eq!(audit_limits(&json!({}), &config).unwrap(), (5_000_000, 12));
+        for pages in [1, 1001, 10001, 5_000_000, usize::MAX] {
+            let args = json!({"url":"https://example.test/","maxPages":pages});
+            validate_args("audit_url", &args).unwrap();
+            assert_eq!(audit_limits(&args, &config).unwrap().0, pages);
+            assert_eq!(
+                audit_limits(&json!({}), &json!({"crawler":{"max_pages":pages}}))
+                    .unwrap()
+                    .0,
+                pages
+            );
+        }
+        assert_eq!(
+            crate::crawler::projected_delay_ms(10_000, usize::MAX),
+            (usize::MAX as u128 - 1) * 10_000
+        );
         assert_eq!(
             audit_limits(&json!({"maxPages":10001,"maxDurationS":3}), &config).unwrap(),
             (10001, 3)
@@ -1366,7 +1384,15 @@ mod tests {
             Value::Null,
             json!(1e30),
         ] {
+            assert!(
+                validate_args(
+                    "audit_url",
+                    &json!({"url":"https://example.test/","maxPages":n})
+                )
+                .is_err()
+            );
             assert!(audit_limits(&json!({"maxPages":n}), &config).is_err());
+            assert!(audit_limits(&json!({}), &json!({"crawler":{"max_pages":n}})).is_err());
         }
     }
 
