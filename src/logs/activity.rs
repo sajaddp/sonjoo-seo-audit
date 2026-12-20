@@ -14,6 +14,7 @@ pub enum Group {
     Bot,
     Agent,
     Device,
+    Country,
     Ip,
     Url,
     Variant,
@@ -68,6 +69,14 @@ enum Observation {
 #[derive(Default, Deserialize, clap::Args)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Query {
+    /// IANA display time zone. Defaults to project time or UTC.
+    #[arg(long)]
+    zone: Option<String>,
+    /// Case-insensitive match before pagination.
+    #[arg(long)]
+    search: Option<String>,
+    #[arg(long)]
+    field: Option<String>,
     #[arg(long, value_enum, default_value = "bot")]
     group: Group,
     /// Crawler names or @groups, comma-separated.
@@ -183,7 +192,22 @@ fn directory(url: &str) -> &str {
 impl Project {
     pub(super) fn crawlers(&self, q: &Query, cancel: &AtomicBool) -> Result<Value> {
         ensure!(self.path.is_file(), "Unknown log project");
-        let (from, until) = (bound(&q.from)?, bound(&q.until)?);
+        let mut db = Connection::open(&self.path)?;
+        crate::resource::configure_database(&db)?;
+        schema(&db)?;
+        let clock = display::Preferences::load(&db)?.clock(q.zone.as_deref())?;
+        let needle = q.search.as_deref().unwrap_or("").trim().to_lowercase();
+        let field = q.field.as_deref().unwrap_or("key");
+        ensure!(
+            needle.len() <= 256
+                && matches!(
+                    field,
+                    "key" | "path" | "status" | "bot" | "country" | "url" | "source" | "ip"
+                )
+                && (q.reveal || !matches!(field, "path" | "ip")),
+            "Invalid search or private fields hidden"
+        );
+        let (from, until) = (clock.bound(&q.from)?, clock.bound(&q.until)?);
         ensure!(
             [&q.client, &q.after, &q.url, &q.requests_for]
                 .into_iter()
@@ -193,6 +217,11 @@ impl Project {
                 && from.zip(until).is_none_or(|(a, b)| a < b),
             "Invalid log filter or interval"
         );
+        let countries = if q.group == Group::Country || field == "country" {
+            display::Countries::load(self.path.parent().unwrap())?
+        } else {
+            Default::default()
+        };
         let mut observation = match (q.observation, bound(&q.observed_at)?, q.observed_status) {
             (None, None, None) if !q.noindex => Value::Null,
             (Some(source), Some(time), Some(code @ 100..=599))
@@ -211,9 +240,7 @@ impl Project {
                 .is_none_or(|v| q.url.is_some() && v.len() <= 24),
             "Choose a URL before a variant"
         );
-        let mut db = Connection::open(&self.path)?;
-        crate::resource::configure_database(&db)?;
-        schema(&db)?;
+
         selection(&db, q.source)?;
         let catalog = crawlers::Catalog::load(self.path.parent().unwrap())?;
         let selected_bot = catalog.select(q.bot.as_deref(), q.bots_only)?;
@@ -273,7 +300,7 @@ impl Project {
                 continue;
             }
             let at = row.get::<_, i64>(1)?;
-            let day = at.div_euclid(DAY);
+            let day = clock.day(at)?;
             let host = row.get_ref(3)?.as_str_or_null()?.unwrap_or_default();
             let url = format!("{host}{}", row.get_ref(4)?.as_str()?);
             let url_key = token(&salt, "url", &url);
@@ -301,6 +328,7 @@ impl Project {
             let line = row.get::<_, i64>(9)?;
             let event_key = || format!("{source:010}:{line:010}");
             let key = match q.group {
+                Group::Country => countries.estimate(ip).into(),
                 Group::Bot => bot.into(),
                 Group::Device => crawlers::device(agent).into(),
                 Group::Agent => token(&salt, "agent", agent),
@@ -313,15 +341,28 @@ impl Project {
                 ),
                 Group::Directory => token(&salt, "dir", directory(&url)),
                 Group::Day => utc_day(day)?,
-                Group::Hour => Timestamp::from_microsecond(at)?
-                    .strftime("%FT%H:00Z")
-                    .to_string(),
+                Group::Hour => clock.hour(at)?,
                 Group::Source => source.to_string(),
                 Group::Status => status.map_or_else(|| "missing".into(), |s| s.to_string()),
                 Group::Event => event_key(),
             };
             if q.requests_for.as_ref().is_some_and(|s| *s != key) {
                 continue;
+            }
+            if !needle.is_empty() {
+                let value = match field {
+                    "path" => url.as_str(),
+                    "url" => url_key.as_str(),
+                    "country" => countries.estimate(ip),
+                    "bot" => bot,
+                    "source" => &source.to_string(),
+                    "ip" => &ip.map(|i| i.to_string()).unwrap_or_default(),
+                    "status" => &status.map_or_else(|| "missing".into(), |s| s.to_string()),
+                    _ => key.as_str(),
+                };
+                if !value.to_lowercase().contains(&needle) {
+                    continue;
+                }
             }
             let identity = checks.check(bot, ip);
             if q.identity.is_some_and(|s| s != identity) {
@@ -355,7 +396,7 @@ impl Project {
         drop(insert);
         tx.commit()?;
         check()?;
-        let overview = overview(&db, from, until)?;
+        let overview = overview(&db, from, until, &clock)?;
         if let Some(code) = q.observed_status {
             let (same, different): (u64, u64) = db.query_row(
                 "SELECT count(*) FILTER(WHERE status=?1), count(*) FILTER(WHERE status!=?1)
@@ -367,7 +408,7 @@ impl Project {
             observation["differentStatus"] = json!(different);
         }
         let group = if events { Group::Event } else { q.group };
-        let (page, next) = page(&db, q, group, &salt, &check)?;
+        let (page, next) = page(&db, q, group, &salt, &check, &clock)?;
         check()?;
         // A mistyped key can contain a raw path or address. Only echo filters
         // that actually matched a project key or recognized product.
@@ -377,7 +418,8 @@ impl Project {
             "state": "complete", "importState": state,
             "thresholds": {"bytes": 1048576, "durationUs": 1000000},
             "advisory": "Recorded requests only. Repeats and costs do not establish crawl budget, indexing or AI citations. Errors do not prove broken links, and differences do not prove cloaking. Server durations are not browser timings.",
-            "group": group, "matched": matched, "overview": overview,
+            "group": group, "matched": matched,"matchingGroups":db.query_row("SELECT count(DISTINCT k) FROM scope",[],|r|r.get::<_,u64>(0))?,
+            "zone":clock.name,"countries":countries.summary(),"searchField":(!needle.is_empty()).then_some(field), "overview": overview,
             "observation": observation, "rows": page, "next": next,
             "scope": {
                 "group": q.group, "sort": q.sort, "requestsFor": confirmed(&q.requests_for),
@@ -413,9 +455,14 @@ fn total_bytes(row: &rusqlite::Row<'_>) -> Result<Value> {
     })
 }
 
-fn metrics(row: &rusqlite::Row<'_>) -> Result<Value> {
+fn metrics(row: &rusqlite::Row<'_>, clock: &display::Clock) -> Result<Value> {
     let count = |i: usize| row.get::<_, u64>(i);
     let time = |i: usize| row.get::<_, Option<i64>>(i)?.map(timestamp).transpose();
+    let local = |i: usize| {
+        row.get::<_, Option<i64>>(i)?
+            .map(|t| clock.display(t))
+            .transpose()
+    };
     let distribution = |i: usize| -> Result<Value> {
         Ok(
             json!({"samples":count(i)?,"min":row.get::<_,Option<i64>>(i+1)?,
@@ -424,29 +471,37 @@ fn metrics(row: &rusqlite::Row<'_>) -> Result<Value> {
         )
     };
     let (events, known, variants) = (count(0)?, count(4)?, count(5)?);
-    Ok(json!({"events":events,"first":time(1)?,"last":time(2)?,
+    Ok(
+        json!({"events":events,"first":time(1)?,"last":time(2)?,"localFirst":local(1)?,"localLast":local(2)?,
         "distinctPaths":count(3)?,"distinctUrls":(events==known).then_some(variants),
         "unknownVariants":events-known,"repeatedRequests":known-variants,
         "parameterRequests":count(6)?,"parameterVariants":count(7)?,
         "permanentRedirects":count(8)?,"temporaryRedirects":count(9)?,
         "clientErrors":count(10)?,"serverErrors":count(11)?,
-        "bytes":distribution(12)?,"durationUs":distribution(17)?}))
+        "bytes":distribution(12)?,"durationUs":distribution(17)?}),
+    )
 }
 
-fn overview(db: &Connection, from: Option<i64>, until: Option<i64>) -> Result<Value> {
+fn overview(
+    db: &Connection,
+    from: Option<i64>,
+    until: Option<i64>,
+    clock: &display::Clock,
+) -> Result<Value> {
     let mut stmt = db.prepare(&format!(
         "SELECT {METRICS},count(DISTINCT source),count(DISTINCT day),sum(bytes >> 32), sum(bytes & 4294967295) FROM scope"
     ))?;
     let mut rows = stmt.query([])?;
     let row = rows.next()?.context("Missing log totals")?;
-    let mut totals = metrics(row)?;
+    let mut totals = metrics(row, clock)?;
     let first = row.get::<_, Option<i64>>(1)?;
     let last = row.get::<_, Option<i64>>(2)?;
     let days = row.get::<_, i64>(23)?;
     let interval = from
         .or(first)
         .zip(until.map(|t| t - 1).or(last))
-        .map(|(a, b)| (a.div_euclid(DAY), b.div_euclid(DAY)));
+        .map(|(a, b)| -> Result<_> { Ok((clock.day(a)?, clock.day(b)?)) })
+        .transpose()?;
     let missing = interval.map(|(a, b)| b - a + 1 - days);
     let mut gaps = Vec::new();
     if let Some((mut cursor, end)) = interval
@@ -495,6 +550,7 @@ fn page(
     group: Group,
     salt: &[u8],
     check: &impl Fn() -> Result<()>,
+    clock: &display::Clock,
 ) -> Result<(Vec<Value>, Option<String>)> {
     let order = match q.sort {
         Sort::Key => "k",
@@ -527,7 +583,7 @@ fn page(
             break;
         }
         let key = row.get::<_, String>(22)?;
-        let mut item = metrics(row)?;
+        let mut item = metrics(row, clock)?;
         item["totalBytes"] = total_bytes(row)?;
         item["key"] = json!(key);
         item["outcomes"] = json!({});
@@ -561,13 +617,13 @@ fn page(
         }
     }
     if group == Group::Variant {
-        let reference = bound(&q.until)?.map(|t| t - 1).or(db.query_row(
+        let reference = clock.bound(&q.until)?.map(|t| t - 1).or(db.query_row(
             "SELECT max(at_us) FROM scope",
             [],
             |row| row.get(0),
         )?);
         if let Some(end) = reference {
-            let day = end.div_euclid(DAY);
+            let day = clock.day(end)?;
             for item in &mut page {
                 let statuses = item["outcomes"]
                     .as_object()
@@ -580,12 +636,13 @@ fn page(
                 );
                 item["referenceDate"] = json!(utc_day(day)?);
                 item["daysSinceLastCrawl"] = json!(
-                    day - item["last"]
-                        .as_str()
-                        .unwrap()
-                        .parse::<Timestamp>()?
-                        .as_microsecond()
-                        .div_euclid(DAY)
+                    day - clock.day(
+                        item["last"]
+                            .as_str()
+                            .unwrap()
+                            .parse::<Timestamp>()?
+                            .as_microsecond()
+                    )?
                 );
                 item["latestStatus"] = Value::Null;
                 item["latestStatusAt"] = Value::Null;
@@ -601,6 +658,7 @@ fn page(
                 let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
                 item["latestStatus"] = json!(row.get::<_, u16>(1)?);
                 item["latestStatusAt"] = json!(timestamp(row.get(2)?)?);
+                item["localLatestStatusAt"] = json!(clock.display(row.get(2)?)?);
             }
         }
     }

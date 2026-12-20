@@ -72,7 +72,7 @@ Repeat the flag for additional networks, enter comma-separated CIDRs in the dash
 
 ## Crawler activity
 
-Enter a project and open **Crawlers**. After changing filters, select **View activity**. Select a crawler to see its addresses, then an address to see requested URLs. Each row gives the request count, first and last times in UTC, HTTP outcomes, address sources and range check results. Check the import state before interpreting totals.
+Enter a project and open **Crawlers**. After changing filters, select **View activity**. Select a crawler to see its addresses, then an address to see requested URLs. Each row gives the request count, first and last times in the project time zone, HTTP outcomes, address sources and range check results. Check the import state before interpreting totals.
 
 ~~~sh
 sonjoo logs crawlers shop
@@ -84,7 +84,7 @@ Use the address key from the IP report as `--client`. Each page holds up to 50 g
 
 ### URL response history
 
-Open **URLs** or use `sonjoo logs crawlers shop --group variant`. Mixed HTTP statuses flag distinct recorded codes on the same host, path and query fingerprint. Select **Requests** to inspect the events. Latest status ignores missing codes and breaks timestamp ties by later imported source and line. Days since the last request use UTC calendar days through the day before an exclusive midnight end, or the latest selected event when no end is set. Byte totals include zeroes and report sample counts. Missing bytes stay unknown. Totals above the JavaScript safe integer range use exact decimal strings. Browser and audit observations remain separate.
+Open **URLs** or use `sonjoo logs crawlers shop --group variant`. Mixed HTTP statuses flag distinct recorded codes on the same host, path and query fingerprint. Select **Requests** to inspect the events. Latest status ignores missing codes and breaks timestamp ties by later imported source and line. Days since the last request use project calendar days through the day before an exclusive midnight end, or the latest selected event when no end is set. Byte totals include zeroes and report sample counts. Missing bytes stay unknown. Totals above the JavaScript safe integer range use exact decimal strings. Browser and audit observations remain separate.
 
 ### Frequency and coverage
 
@@ -111,7 +111,11 @@ sonjoo logs crawlers shop --group day --requests-for 2026-03-12 --bot Googlebot
 sonjoo logs crawlers shop --group directory --sort most --source 1
 ~~~
 
-`--from` is inclusive and `--until` exclusive. Use timestamps with an explicit UTC offset and at most six fractional digits. Hour and day groups use UTC. Missing days refer to the selected interval, falling back to the earliest and latest matching records for unspecified bounds. The overview lists the first 12 missing ranges. A gap may reflect incomplete logs, filters or inactivity. It cannot establish that no requests occurred.
+`--from` is inclusive and `--until` exclusive. Set **Manage project → Project time zone** to an IANA name such as `Europe/Lisbon` (default UTC), or use `--zone` for one report. Local filter times and hour and day groups follow this zone. Repeated hours have distinct offsets. Use an explicit UTC offset for ambiguous or skipped local times, with at most six fractional digits. Recorded timestamps and source offsets stay unchanged. Missing days refer to the selected interval, falling back to the earliest and latest matching records for unspecified bounds. The overview lists the first 12 missing ranges. A gap may reflect incomplete logs, filters or inactivity. It cannot establish that no requests occurred.
+
+Search runs before pagination. For example, `sonjoo logs crawlers shop --field status --search 404 --group url` matches requests across all pages. Coverage can match URL keys or states. Searching paths, IPs or imported metadata requires private details to be visible. Dashboard downloads omit private details and the search text.
+
+For optional country estimates, place `countries.csv` in the Sonjoo data directory under `logs/`. Start with `# YYYY-MM-DD` (database date), then `network,country` and one canonical, non-overlapping CIDR and uppercase two-letter code per line. Limit the file to 32 MiB and 500,000 rows. Use `--group country` to see the vintage and results. The lookup uses the resolved client address locally. Private, unresolved and unmatched addresses, missing data and dates in the future or over 365 days old give **Unknown**. Estimates do not identify visitors.
 
 Totals include unknown agents by default. `botEvents` counts recognized claims regardless of verification. Use `--bots-only` to apply that restriction to every metric. Combine `--bot`, `--identity` and `--source` to narrow the selection. Use the crawler name without a version and an existing source number. The `Unknown` group cannot be combined with `--bots-only`. The `event` group includes individual requests. Use `--group hour` for hourly totals and `--group day` for daily totals.
 

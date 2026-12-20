@@ -1,5 +1,5 @@
 //! Optional URL evidence lives in the log project. Never write into a saved audit.
-use super::activity::{bound, timestamp, token, variant_key};
+use super::activity::{timestamp, token, variant_key};
 use super::*;
 use crate::storage::Store;
 use url::Position;
@@ -41,6 +41,14 @@ pub struct DatasetInput {
 #[derive(Default, Deserialize, clap::Args)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Query {
+    /// IANA display time zone. Defaults to project time or UTC.
+    #[arg(long)]
+    zone: Option<String>,
+    /// Case-insensitive match before pagination.
+    #[arg(long)]
+    search: Option<String>,
+    #[arg(long)]
+    field: Option<String>,
     pub dataset: String,
     /// Optional second inventory or external dataset.
     #[arg(long)]
@@ -413,9 +421,24 @@ impl Project {
 impl Project {
     pub(super) fn coverage(&self, q: &Query, cancel: &AtomicBool) -> Result<Value> {
         ensure!(self.path.is_file(), "Unknown log project");
-        let from = bound(&q.from)?.unwrap_or(i64::MIN);
-        let until = bound(&q.until)?.unwrap_or(i64::MAX);
-        let previous = match (bound(&q.previous_from)?, bound(&q.previous_until)?) {
+        let mut db = Connection::open(&self.path)?;
+        crate::resource::configure_database(&db)?;
+        schema(&db)?;
+        let clock = display::Preferences::load(&db)?.clock(q.zone.as_deref())?;
+        let needle = q.search.as_deref().unwrap_or("").trim().to_lowercase();
+        let field = q.field.as_deref().unwrap_or("key");
+        ensure!(
+            needle.len() <= 256
+                && matches!(field, "key" | "path" | "state" | "data")
+                && (q.reveal || !matches!(field, "path" | "data")),
+            "Invalid search or private fields hidden"
+        );
+        let from = clock.bound(&q.from)?.unwrap_or(i64::MIN);
+        let until = clock.bound(&q.until)?.unwrap_or(i64::MAX);
+        let previous = match (
+            clock.bound(&q.previous_from)?,
+            clock.bound(&q.previous_until)?,
+        ) {
             (None, None) => None,
             (Some(a), Some(b)) if a < b && q.from.is_some() && q.until.is_some() => Some(a..b),
             _ => bail!("Supply both bounds for both comparison periods"),
@@ -437,9 +460,7 @@ impl Project {
             ) => "r.state=?2",
             _ => bail!("Invalid filter or missing comparison period"),
         };
-        let mut db = Connection::open(&self.path)?;
-        crate::resource::configure_database(&db)?;
-        schema(&db)?;
+
         activity::selection(&db, q.source)?;
         let claims = crawlers::Catalog::load(self.path.parent().unwrap())?;
         let selected_bot = claims.select(q.bot.as_deref(), q.bots_only)?;
@@ -552,6 +573,39 @@ impl Project {
             LEFT JOIN evidence b ON b.name=?2 AND b.k=keys.k)
             SELECT k,current,prior,state,candidate AND state!='ambiguous' orphan FROM joined",
             params![q.dataset,q.compare])?;
+        if !needle.is_empty() {
+            let column = match field {
+                "path" => "coalesce(a.path,b.path,coalesce(e.host,'')||e.target)",
+                "state" => "r.state",
+                "data" => "coalesce(a.data,'')||coalesce(b.data,'')",
+                _ => "r.k",
+            };
+            // SQLite lower() is ASCII-only. Match both sides with Rust's Unicode mapping.
+            let tx = db.transaction()?;
+            tx.execute("CREATE TEMP TABLE excluded(k TEXT PRIMARY KEY)", [])?;
+            {
+                let mut exclude = tx.prepare("INSERT INTO excluded VALUES(?)")?;
+                let mut stmt = tx.prepare(&format!("SELECT r.k,{column} FROM results r LEFT JOIN hits h USING(k) LEFT JOIN events e ON e.rowid=h.id
+                    LEFT JOIN evidence a ON a.name=?1 AND a.k=r.k LEFT JOIN evidence b ON b.name=?2 AND b.k=r.k"))?;
+                let mut rows = stmt.query(params![q.dataset, q.compare])?;
+                while let Some(row) = rows.next()? {
+                    check()?;
+                    if !row.get_ref(1)?.as_str()?.to_lowercase().contains(&needle) {
+                        exclude.execute([row.get_ref(0)?])?;
+                    }
+                }
+            }
+            tx.execute("DELETE FROM results WHERE k IN excluded", [])?;
+            tx.commit()?;
+        }
+        let matched = db.query_row(
+            &format!(
+                "SELECT count(*) FROM results r WHERE ?1 IS NULL OR ({})",
+                filter.replace("?2", "?1")
+            ),
+            [&q.filter],
+            |r| r.get::<_, u64>(0),
+        )?;
         let mut counts = json!({});
         let mut totals = db.prepare("SELECT state,count(*) FROM results GROUP BY state")?;
         let mut rows = totals.query([])?;
@@ -588,6 +642,13 @@ impl Project {
             let mut item = json!({"key":key,"url":url,"variant":variant,"state":state,
                 "events":row.get::<_,u64>(1)?,"previous":previous.as_ref().map(|_|row.get::<_,u64>(2)).transpose()?,
                 "orphanCandidate":row.get::<_,bool>(4)?,"first":time(5)?,"last":time(6)?});
+            for (field, i) in [("localFirst", 5), ("localLast", 6)] {
+                item[field] = json!(
+                    row.get::<_, Option<i64>>(i)?
+                        .map(|t| clock.display(t))
+                        .transpose()?
+                );
+            }
             if q.reveal {
                 let host = row.get_ref(7)?.as_str_or_null()?.unwrap_or_default();
                 let path = row.get_ref(8)?.as_str_or_null()?.unwrap_or_default();
@@ -619,7 +680,7 @@ impl Project {
         check()?;
         Ok(
             json!({"state":"complete","importState":state,"dataset":base,"comparison":other,
-            "counts":counts,"rows":page,"next":next,"provenance":self.provenance(&db)?,
+            "zone":clock.name,"matched":matched,"searchField":(!needle.is_empty()).then_some(field),"counts":counts,"rows":page,"next":next,"provenance":self.provenance(&db)?,
             "verification":checks.summary(),
             "scope":{"identity":q.identity,"selection":if q.identity.is_some(){"filtered"}else{"all claims, including unverified requests"},"from":q.from,"until":q.until,"previousFrom":q.previous_from,"previousUntil":q.previous_until,
                 "definitions":claims.summary(),"bot":selected_bot.names(),"botsOnly":q.bots_only,"source":q.source,"filter":q.filter},

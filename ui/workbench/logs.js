@@ -31,7 +31,8 @@ function logRequest(body) {
 const nameHint = 'Use 1–64 lowercase letters, digits, hyphens or underscores.';
 
 export function renderLogs(main) {
-  const field = (title, control) => el('label', { class: 'field' }, el('span', { class: 'label' }, title), control);
+  const field = (title, control) => el('label', { class: 'field' },
+    el('span', { class: 'label', ...(title !== 'Observed at (UTC)' && title.includes('UTC') && control.type === 'datetime-local' ? { 'data-zone-label': title } : {}) }, title), control);
   const project = el('input', { required: true, maxlength: 64, pattern: '[a-z0-9_\\-]+', placeholder: 'example-site' });
   const names = new Set();
   const picker = el('select', {}, el('option', { value: '' }, 'New project'));
@@ -92,8 +93,13 @@ export function renderLogs(main) {
     views.map(label => el('button', { type: 'button', onclick: () => show(label) }, label)));
   const switcher = el('select', { 'aria-label': 'Log view', class: 'log-switcher',
     onchange: () => show(switcher.value) }, views.map(label => el('option', {}, label)));
+  const zone = el('input', { value: 'UTC', placeholder: 'Europe/Lisbon', maxlength: 80 });
+  const preferences = {};
+  const timeLabel = el('span', { class: 'muted' });
+  const savePreferences = () => run('preferences', false, { preferences: { ...preferences, zone: zone.value.trim() } });
   const management = el('details', { class: 'log-manage' }, el('summary', {}, 'Manage project'),
-    el('div', { class: 'row' }, remove));
+    el('div', { class: 'row' }, field('Project time zone (IANA)', zone),
+      el('button', { type: 'button', onclick: savePreferences }, 'Save time zone'), remove));
   const workspace = el('div', { class: 'log-workspace' }, panels, switcher,
     form, evidence.form, evidence.coverage, activity.form);
   const listError = el('p', { class: 'muted', role: 'status' });
@@ -101,7 +107,7 @@ export function renderLogs(main) {
     description: 'See which pages crawlers request, how often they visit and what your server returns.' }),
     el('section', { class: 'panel log-panel log-header' },
       el('div', { class: 'row log-project' }, savedProjects, newProject, status, stop, management),
-      hint, listError, output), workspace);
+      hint, listError, timeLabel, output), workspace);
   function show(label, load = true) {
     switcher.value = label;
     for (const button of panels.children) {
@@ -126,7 +132,7 @@ export function renderLogs(main) {
   function selectProject(name) {
     project.value = picker.value = name;
     newProject.hidden = hint.hidden = !!name;
-    management.hidden = !name;
+    management.hidden = timeLabel.hidden = !name;
     status.hidden = !name && !listError.textContent;
     management.open = false;
     panels.hidden = switcher.hidden = evidence.form.hidden = !name;
@@ -227,6 +233,10 @@ export function renderLogs(main) {
           }
           addProject(request.project);
           selectProject(request.project);
+          Object.assign(preferences, result.preferences);
+          zone.value = preferences.zone || 'UTC';
+          timeLabel.textContent = 'Report time zone · ' + zone.value;
+          for (const label of workspace.querySelectorAll('[data-zone-label]')) label.textContent = label.dataset.zoneLabel.replace('UTC', zone.value);
           evidence.update(result.datasets);
           if (result.reason) output.append(el('p', { role: 'alert' }, `File ${result.stoppedAtFile} · ${result.reason}`));
           const details = el('details', { open: action === 'import' }, el('summary', {},
@@ -278,8 +288,10 @@ export function renderLogs(main) {
 function crawlerActivity(project, field) {
   const select = options => el('select', {}, Object.entries(options).map(([value, name]) => el('option', { value }, name)));
   const groups = { bot: 'Crawler', agent: 'Unrecognized agents', device: 'Googlebot device', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
-    day: 'Day (UTC)', hour: 'Hour (UTC)', status: 'Status code', source: 'Source file', event: 'Request' };
+    country: 'Estimated country', day: 'Day', hour: 'Hour', status: 'Status code', source: 'Source file', event: 'Request' };
   const group = select(groups);
+  const search = el('input', { type: 'search', maxlength: 256 });
+  const searchField = select({ key: 'Group key', url: 'URL identifier', bot: 'Crawler', status: 'HTTP status', country: 'Estimated country', source: 'Source number', path: 'Private path', ip: 'Private IP' });
   const sort = select({ key: 'Group key', most: 'Most requests', least: 'Fewest requests',
     bytes: 'Largest average response', duration: 'Slowest average request' });
   const outcome = select({ '': 'All outcomes', client: '4xx', server: '5xx', permanent: 'Permanent redirect',
@@ -311,7 +323,7 @@ function crawlerActivity(project, field) {
   const title = el('h2', { tabindex: -1 });
   const filters = el('details', { class: 'log-filters' }, el('summary', {}, 'Filters and privacy'),
     el('div', { class: 'stack' },
-      el('div', { class: 'log-options' }, field('Group by', group), field('Sort by', sort),
+      el('div', { class: 'log-options' }, field('Group by', group), field('Sort by', sort), field('Search all requests', search), field('Search field', searchField),
         field('From (UTC)', from), field('Until (UTC, exclusive)', until), field('Crawler name', bot),
         field('IP identifier', client), field('Current range check', identity), field('HTTP status', status),
         field('Outcome', outcome), field('Source number', source)),
@@ -344,11 +356,12 @@ function crawlerActivity(project, field) {
     if (!project.reportValidity() || project.disabled) return;
     const query = { group: group.value, sort: sort.value, verify: verify.checked, reveal: reveal.checked,
       botsOnly: botsOnly.checked, after, requestsFor, noindex: noindex.checked };
+    if (search.value.trim()) Object.assign(query, { search: search.value.trim(), field: searchField.value });
     for (const [key, input] of Object.entries({ bot, client, identity, status, outcome, from, until,
       source, url, variant, observation, observedAt, observedStatus })) {
       if (!input.value.trim()) continue;
       if (input.type === 'number') query[key] = Number(input.value);
-      else if (input.type === 'datetime-local') query[key] = input.value + 'Z';
+      else if (key === 'observedAt') query[key] = input.value + 'Z';
       else query[key] = input.value.trim();
     }
     const focusResult = filters.contains(document.activeElement) || output.contains(document.activeElement) || back;
@@ -365,10 +378,11 @@ function crawlerActivity(project, field) {
       const action = (name, onclick) => el('button', { type: 'button', onclick }, name);
       function explore(trigger, key, change) {
         const previous = [...output.childNodes];
-        const state = [group.value, bot.value, client.value];
+        const state = [group.value, bot.value, client.value, search.value];
         change?.();
+        if (group.value !== state[0] && searchField.value === 'key') search.value = '';
         load(undefined, key, action('Back to groups', () => {
-          [group.value, bot.value, client.value] = state;
+          [group.value, bot.value, client.value, search.value] = state;
           output.replaceChildren(...previous);
           trigger.focus();
         }));
@@ -397,7 +411,7 @@ function crawlerActivity(project, field) {
         }
         return [key, row.inconsistent && el('strong', { class: 'badge' }, 'Mixed HTTP statuses'),
           data.group === 'variant' && el('div', {}, 'Latest HTTP ' + (row.latestStatus ?? 'unknown') +
-            (row.latestStatusAt ? ' · ' + row.latestStatusAt : '') + ' · Last crawl ' + row.daysSinceLastCrawl + ' days before ' + row.referenceDate),
+            (row.localLatestStatusAt ? ' · ' + row.localLatestStatusAt : '') + ' · Last crawl ' + row.daysSinceLastCrawl + ' days before ' + row.referenceDate),
           el('div', {}, row.totalBytes == null ? 'Bytes unavailable' : row.totalBytes.toLocaleString() + ' bytes · ' + row.bytes.samples + ' samples'),
           row.detail && el('div', {}, row.detail),
           el('div', {}, action('Requests', event => explore(event.currentTarget, row.key)))];
@@ -418,9 +432,9 @@ function crawlerActivity(project, field) {
                 ['source', 'event'].includes(data.group) ? 'Unavailable' : 'See requests']],
         }[view];
         table.replaceChildren(el('thead', {}, el('tr', {},
-          [groups[data.group], 'Events', 'First / last (UTC)', ...headers].map(name => el('th', { scope: 'col' }, name)))),
+          [groups[data.group], 'Events', 'First / last (' + data.zone + ')', ...headers].map(name => el('th', { scope: 'col' }, name)))),
           el('tbody', {}, data.rows.map(row => el('tr', {}, el('td', { class: 'lib-primary-cell' }, label(row)),
-            el('td', {}, row.events.toLocaleString()), el('td', {}, row.first, el('br'), row.last),
+            el('td', {}, row.events.toLocaleString()), el('td', {}, row.localFirst, el('br'), row.localLast),
             cells(row).map(value => el('td', {}, value))))));
       }
       renderTable();
@@ -432,17 +446,19 @@ function crawlerActivity(project, field) {
         query.reveal && 'Private details visible', requestsFor].filter(Boolean);
       const summary = el('div', { class: 'log-summary', role: 'status' },
         el('strong', {}, data.matched.toLocaleString() + (data.matched === 1 ? ' matching event' : ' matching events')),
+        el('span', {}, data.matchingGroups + ' matching rows · ' + data.zone),
+        (data.group === 'country' || query.field === 'country') && el('span', {}, 'Local country estimates · ' + (data.countries.vintage ?? 'Database missing') + (data.countries.available ? '' : ' · Unavailable') + ' · Country cannot prove identity.'),
         importScope(data),
         data.group === 'agent' && el('p', {}, 'Show private details to review product names. Add a reviewed name to logs/crawlers.json in Sonjoo home, then run this report again.'),
         el('span', {}, `Crawler claims · ${info.botEvents.toLocaleString()} / Distinct URLs · ${info.distinctUrls ?? 'Unknown'} / Paths · ${info.distinctPaths}`),
-        info.events > 0 && el('span', {}, info.first + ' — ' + info.last),
+        info.events > 0 && el('span', {}, info.localFirst + ' — ' + info.localLast),
         el('span', {}, `${info.observedDays} observed day${info.observedDays === 1 ? '' : 's'} · ${info.daysWithoutObservations ?? 'Unknown'} day${info.daysWithoutObservations === 1 ? '' : 's'} without matching records. Log coverage may be incomplete.`));
       const notes = el('details', {}, el('summary', {}, 'Coverage and verification details'),
         el('p', {}, counting(data.provenance.counting)),
         el('p', {}, `Import ${data.importState} · ${info.sources} source files`),
         info.events > 0 && el('p', {}, counts(info.crawlers)),
         el('p', {}, 'A user agent is a claim. Range checks describe current IP ownership and cannot prove who made an earlier request.'),
-        info.firstMissingRanges.length > 0 && el('p', { class: 'muted' }, 'First gaps (UTC) · ' +
+        info.firstMissingRanges.length > 0 && el('p', { class: 'muted' }, 'First gaps (' + data.zone + ') · ' +
           info.firstMissingRanges.map(gap => gap.first === gap.last ? gap.first : gap.first + ' – ' + gap.last).join(', ')),
         info.unknownVariants > 0 && el('p', {}, `Query information unavailable for ${info.unknownVariants} requests. Repeat and variant counts cover known URLs only.`),
         data.observation && el('p', {}, `${data.observation.source} · ${data.observation.at} · HTTP ${data.observation.status} · ${data.observation.scope} comparison` +
@@ -480,8 +496,8 @@ function crawlerActivity(project, field) {
     // Reuse the evidence from the comparison, including unavailable results.
     verify.checked = false;
     source.value = query.source ?? '';
-    from.value = query.from?.slice(0, -1) ?? '';
-    until.value = query.until?.slice(0, -1) ?? '';
+    from.value = query.from?.replace(/Z$/, '') ?? '';
+    until.value = query.until?.replace(/Z$/, '') ?? '';
     view = 'frequency';
     load(undefined, undefined, el('button', { type: 'button', onclick: restore }, 'Back to coverage'));
   }
@@ -588,6 +604,8 @@ function evidenceViews(project, field, drill) {
   const verify = el('input', { type: 'checkbox' });
   const identity = el('select', {}, el('option', { value: '' }, 'All claims · unfiltered'),
     ...['verified', 'contradicted', 'unverified', 'unknown'].map(value => el('option', { value }, value)));
+  const search = el('input', { type: 'search', maxlength: 256 });
+  const searchField = el('select', {}, ...Object.entries({ key: 'URL identifier', state: 'Coverage state', path: 'Private path', data: 'Private columns' }).map(([value,label]) => el('option', { value }, label)));
   const controls = { identity, dataset, compare, filter, bot: el('input', { placeholder: 'GPTBot, @retrieval', maxlength: 1024 }), source: el('input', { type: 'number', min: 1 }) };
   const timeFields = ['From', 'Until (exclusive)', 'Previous from', 'Previous until (exclusive)'].map((label, i) => {
     const input = el('input', { type: 'datetime-local', step: 1 });
@@ -603,7 +621,7 @@ function evidenceViews(project, field, drill) {
     load();
   }, oninput: () => output.replaceChildren() }, el('h2', {}, 'Coverage'),
   el('p', { class: 'muted' }, 'Save a URL dataset in Data Import, or check project status to load saved datasets. Compare the host, path and exact query across selected periods.'),
-  el('div', { class: 'log-options' }, field('Primary dataset', dataset), field('Compare with', compare), field('Coverage filter', filter)),
+  el('div', { class: 'log-options' }, field('Primary dataset', dataset), field('Compare with', compare), field('Coverage filter', filter), field('Search all URLs', search), field('Search field', searchField)),
   el('details', {}, el('summary', {}, 'Time range and crawler filters'),
     el('div', { class: 'log-options' }, field('Crawler', controls.bot), field('Current identity', identity), field('Source file number', controls.source), timeFields),
     el('label', {}, bots, ' Only recognized crawler claims'), el('label', {}, verify, ' Allow online verification (HTTPS feeds and DNS checks of public crawler IPs)')),
@@ -665,9 +683,9 @@ function evidenceViews(project, field, drill) {
   async function load(after) {
     if (!project.reportValidity() || project.disabled) return;
     const query = { after, verify: verify.checked, reveal: reveal.checked, botsOnly: bots.checked };
+    if (search.value.trim()) Object.assign(query, { search: search.value.trim(), field: searchField.value });
     for (const [k, input] of Object.entries(controls)) {
-      if (input.value.trim()) query[k] = input.type === 'number' ? Number(input.value) :
-        input.type === 'datetime-local' ? input.value + 'Z' : input.value.trim();
+      if (input.value.trim()) query[k] = input.type === 'number' ? Number(input.value) : input.value.trim();
     }
     const pending = el('p', {}, 'Comparing…');
     output.replaceChildren(pending);
@@ -705,7 +723,7 @@ function evidenceViews(project, field, drill) {
             el('button', { type: 'button', onclick: event => drill(row, query, event.currentTarget) }, row.events === 1 ? '1 request' : row.events + ' requests') : String(row.events)),
           el('td', {}, row.previous && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: event => drill(row, { ...query, from: query.previousFrom, until: query.previousUntil }, event.currentTarget) }, row.previous + ' previous') : row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
-      output.replaceChildren(importScope(data) ?? '', el('p', {}, 'Import ' + data.importState), el('p', {}, counting(data.provenance.counting)),
+      output.replaceChildren(importScope(data) ?? '', el('p', {}, 'Import ' + data.importState), el('p', {}, data.matched + ' matching URLs · ' + data.zone), el('p', {}, counting(data.provenance.counting)),
         el('p', {}, (query.identity || 'All claims · unfiltered') + ' · Checked ' + data.verification.checkedAt + '. Current evidence cannot prove historical identity.'),
         ...evidenceSources(data.verification),
         el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),

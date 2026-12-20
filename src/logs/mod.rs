@@ -2,6 +2,7 @@
 mod activity;
 mod coverage;
 mod crawlers;
+mod display;
 mod formats;
 mod identity;
 mod inputs;
@@ -109,6 +110,9 @@ const CLIENTS: &str = "CREATE TABLE IF NOT EXISTS proxy_clients(
 
 fn schema(db: &Connection) -> Result<()> {
     db.execute_batch(CLIENTS)?;
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS preferences(id INTEGER PRIMARY KEY,data TEXT NOT NULL)",
+    )?;
     if !db.column_exists(None, "events", "upstream_status")? {
         db.execute_batch("ALTER TABLE events ADD COLUMN upstream_status INTEGER")?;
     }
@@ -351,6 +355,7 @@ impl Project {
             },
         )?;
         result["counting"] = rotations::summary(db)?;
+        result["preferences"] = json!(display::Preferences::load(db)?);
         result["datasets"] = coverage::datasets(db)?;
         result["storageBytes"] = json!(self.path.metadata()?.len());
         let (state, outcome): (String, String) =

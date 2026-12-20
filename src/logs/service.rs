@@ -148,6 +148,7 @@ struct Request {
     confirm: bool,
     #[serde(default)]
     background: bool,
+    preferences: Option<display::Preferences>,
     source: Option<i64>,
     exclude: Option<bool>,
     #[serde(default)]
@@ -232,6 +233,7 @@ pub(crate) fn request(value: Value) -> Result<Value> {
         query,
         mut dataset,
         background,
+        preferences,
         coverage,
         confirm,
         source,
@@ -273,6 +275,7 @@ pub(crate) fn request(value: Value) -> Result<Value> {
     }
     let store = Project::acquire(&root(), &project)?;
     match action.as_str() {
+        "preferences" => store.preferences(preferences.context("Expected project preferences")?),
         "preview" => store.preview(
             &files
                 .iter()
