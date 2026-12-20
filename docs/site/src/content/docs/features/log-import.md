@@ -180,6 +180,17 @@ Replace these illustrative values with trusted public sources. Private and docum
 
 ## URL datasets and coverage
 
+Choose **Sitemap XML** or **Excel XLSX** under **Data Import**. Supply the observation date, then compare the inventory under **Coverage**.
+
+~~~sh
+sonjoo logs dataset shop maps --file index.xml --member products.xml --member posts.xml --date 2026-03-01
+sonjoo logs dataset shop pages --file pages.xlsx --sheet Products --sheet Posts --url-column Address --date 2026-03-01
+~~~
+
+Each index location must match one explicitly supplied local filename. No downloads, nested indexes or external entities are allowed. Each sitemap is limited to 50 MiB and 50,000 entries. The workbook limit is 64 MiB expanded. The first worksheet and the URL header are the defaults. Additional columns become private evidence. Use values only. Formulas, external workbook references and macros are unsupported.
+
+Enable **Show private paths** and select authorized inventory URLs on the current coverage page. **Review selected URLs** opens New audit with an editable list. Confirm the scope before starting. Rows without a known scheme, ambiguous rows and URLs with masked queries cannot be selected.
+
 Open **Data Import** in a project that has access logs. Save an authorized URL list, a CSV with a URL column, or a Website Audit inventory. Give each snapshot a unique short name. For lists and CSVs, supply the observation date. In the dashboard, place the file in the same private inbox as access logs. For a saved crawl, use its audit ID. Sonjoo reads the inventory in a read-only transaction and copies selected evidence to the log project. No audit or network connection is required to compare a list or CSV.
 
 ~~~sh

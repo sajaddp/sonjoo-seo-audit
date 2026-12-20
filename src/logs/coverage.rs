@@ -11,7 +11,16 @@ pub struct DatasetInput {
     /// Saved Website Audit ID, instead of an input file.
     #[arg(long)]
     audit: Option<String>,
-    /// URL list or CSV with a URL column.
+    /// Local members explicitly supplied for a sitemap index.
+    #[arg(long = "member")]
+    pub members: Vec<PathBuf>,
+    /// Worksheet names, defaulting to the first.
+    #[arg(long = "sheet")]
+    sheets: Vec<String>,
+    /// Excel URL column header.
+    #[arg(long)]
+    url_column: Option<String>,
+    /// URL list, CSV, sitemap XML or XLSX workbook.
     #[arg(long)]
     pub file: Option<PathBuf>,
     #[arg(long)]
@@ -195,6 +204,18 @@ impl Project {
         cancel: &AtomicBool,
         update: &dyn Fn(&Progress),
     ) -> Result<Value> {
+        let ext = input
+            .file
+            .as_ref()
+            .and_then(|f| f.extension()?.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        ensure!(
+            (input.members.is_empty() || ext == "xml")
+                && ((input.sheets.is_empty() && input.url_column.is_none()) || ext == "xlsx")
+                && !(input.csv && matches!(ext.as_str(), "xlsx" | "xml")),
+            "Invalid dataset format options"
+        );
         let max_rows = input.max_rows.unwrap_or(1_000_000);
         let input_mib = input.input_mib.unwrap_or(1024);
         let seconds = input.seconds.unwrap_or(3600);
@@ -327,14 +348,30 @@ impl Project {
                     date.len() == 10 && date.parse::<jiff::civil::Date>().is_ok(),
                     "Invalid observation date"
                 );
-                stream_file(
-                    file,
-                    input.csv,
-                    input_mib * MIB,
-                    &check,
-                    |line, url, data| save(line, url, data, false),
-                )?;
-                (if input.csv { "csv" } else { "list" }, date.clone())
+                let mut row = |line, url: &str, data| save(line, url, data, false);
+                let limit = input_mib * MIB;
+                let kind = match ext.as_str() {
+                    "xml" => {
+                        inventory::sitemap(file, &input.members, limit, &check, &mut row)?;
+                        "xml"
+                    }
+                    "xlsx" => {
+                        inventory::excel(
+                            file,
+                            &input.sheets,
+                            input.url_column.as_deref().unwrap_or("URL"),
+                            limit,
+                            &check,
+                            &mut row,
+                        )?;
+                        "xlsx"
+                    }
+                    _ => {
+                        stream_file(file, input.csv, limit, &check, row)?;
+                        if input.csv { "csv" } else { "list" }
+                    }
+                };
+                (kind, date.clone())
             }
             _ => bail!("Choose a saved audit or one file with its observation date"),
         };
@@ -524,7 +561,7 @@ impl Project {
         check()?;
         let mut stmt = db.prepare(&format!(
             "SELECT r.k,r.current,r.prior,r.state,r.orphan,h.first,h.last,
-            e.host,e.target,a.line,a.data,b.line,b.data,coalesce(a.path,b.path)
+            e.host,e.target,a.line,a.data,b.line,b.data,coalesce(a.path,b.path),coalesce(a.scheme,b.scheme)
             FROM results r LEFT JOIN hits h USING(k) LEFT JOIN events e ON e.rowid=h.id
             LEFT JOIN evidence a ON a.name=?3 AND a.k=r.k
             LEFT JOIN evidence b ON b.name=?4 AND b.k=r.k
@@ -555,6 +592,14 @@ impl Project {
                 let host = row.get_ref(7)?.as_str_or_null()?.unwrap_or_default();
                 let path = row.get_ref(8)?.as_str_or_null()?.unwrap_or_default();
                 item["detail"] = json!({"path":row.get_ref(13)?.as_str_or_null()?.map_or_else(||format!("{host}{path}"),str::to_owned)});
+            }
+            if q.reveal
+                && variant == "plain"
+                && !matches!(state, "ambiguous" | "unresolved")
+                && let Some(scheme) = row.get_ref(14)?.as_str_or_null()?
+            {
+                item["detail"]["auditUrl"] =
+                    json!(format!("{scheme}://{}", row.get_ref(13)?.as_str()?));
             }
             for (field, meta, i) in [("primary", Some(base), 9), ("comparison", other, 11)] {
                 if let Some(line) = row.get::<_, Option<usize>>(i)? {

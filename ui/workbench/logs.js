@@ -534,7 +534,7 @@ function exportPage(data, filename) {
 function evidenceViews(project, field, drill) {
   const name = el('input', { required: true, maxlength: 64, pattern: '[a-z0-9_\\-]+', placeholder: 'sitemap' });
   name.setAttribute('aria-describedby', 'dataset-hint');
-  const kind = el('select', {}, ['URL list', 'CSV', 'Website Audit'].map(label => el('option', {}, label)));
+  const kind = el('select', {}, ['URL list', 'CSV', 'Sitemap XML', 'Excel XLSX', 'Website Audit'].map(label => el('option', {}, label)));
   const file = el('input', { required: true, placeholder: 'inventory.csv' });
   const date = el('input', { required: true, type: 'date' });
   const dateField = field('Observation date', date);
@@ -543,11 +543,19 @@ function evidenceViews(project, field, drill) {
   const saved = el('div', { class: 'stack' });
   const limits = ['maxRows', 'inputMib', 'storageMib'].map(name => el('input', { type: 'number', name, min: 1 }));
   const add = el('button', { type: 'submit', class: 'button primary' }, 'Save dataset');
+  const members = el('textarea', { rows: 2, placeholder: 'products.xml' });
+  const sheets = el('textarea', { rows: 2, placeholder: 'First sheet by default' });
+  const column = el('input', { value: 'URL' });
+  const xmlFields = field('Local index members, one filename per line', members);
+  const excelFields = el('div', { class: 'log-options' }, field('Worksheets, one name per line', sheets), field('URL column header', column));
+  const lines = input => input.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   function chooseKind() {
+    xmlFields.hidden = kind.value !== 'Sitemap XML';
+    excelFields.hidden = kind.value !== 'Excel XLSX';
     const audit = kind.value === 'Website Audit';
     date.disabled = dateField.hidden = audit;
     inputField.firstChild.textContent = audit ? 'Saved audit ID' : 'Inbox filename';
-    file.placeholder = audit ? 'YYYY-MM-DD-…' : kind.value === 'CSV' ? 'inventory.csv' : 'urls.txt';
+    file.placeholder = !xmlFields.hidden ? 'sitemap.xml' : !excelFields.hidden ? 'inventory.xlsx' : audit ? 'YYYY-MM-DD-…' : kind.value === 'CSV' ? 'inventory.csv' : 'urls.txt';
     file.value = '';
   }
   kind.onchange = chooseKind;
@@ -557,10 +565,12 @@ function evidenceViews(project, field, drill) {
     for (const limit of limits) if (limit.value) dataset[limit.name] = Number(limit.value);
     if (kind.value === 'Website Audit') dataset.audit = file.value.trim();
     else Object.assign(dataset, { file: file.value.trim(), csv: kind.value === 'CSV', date: date.value });
+    if (!xmlFields.hidden) dataset.members = lines(members);
+    if (!excelFields.hidden) Object.assign(dataset, { sheets: lines(sheets), urlColumn: column.value.trim() });
     change('dataset', dataset);
   } }, el('h2', {}, 'URL datasets'),
-  el('p', { class: 'muted' }, 'Use a file in log-input with one URL per line or a CSV with a URL column. A saved audit provides a read-only inventory snapshot.'),
-  el('div', { class: 'log-options' }, field('Dataset name', name), field('Input type', kind), inputField, dateField),
+  el('p', { class: 'muted' }, 'Place local files in log-input. Use .xml for sitemaps and .xlsx for workbooks. A saved audit provides a read-only inventory snapshot.'),
+  el('div', { class: 'log-options' }, field('Dataset name', name), field('Input type', kind), inputField, dateField), xmlFields, excelFields,
   el('details', {}, el('summary', {}, 'Dataset limits'), el('div', { class: 'log-options' },
     field('Rows (default 1,000,000)', limits[0]), field('Input MiB (default 1024)', limits[1]), field('Storage MiB (up to project limit)', limits[2]))),
   el('small', { class: 'muted', id: 'dataset-hint' }, 'Dataset name · ' + nameHint),
@@ -670,11 +680,26 @@ function evidenceViews(project, field, drill) {
         const values = row[key].audit ?? row.detail?.[key] ?? {};
         return ['Row ' + row[key].row, ...Object.entries(values).map(([k, v]) => el('div', {}, k + ' · ' + (v ?? 'Unknown')))];
       };
+      const selected = new Set();
+      const audit = el('button', { type: 'button', disabled: true, onclick: () => {
+        sessionStorage.setItem('logAuditUrls', [...selected].join('\n'));
+        location.assign('/run?mode=list&fromLogs=1');
+      } }, 'Review selected URLs');
+      const selectUrl = row => {
+        const url = row.detail?.auditUrl;
+        if (!url) return null;
+        return el('label', {}, el('input', { type: 'checkbox', onchange: event => {
+          if (event.target.checked) selected.add(url);
+          else selected.delete(url);
+          audit.disabled = !selected.size;
+          audit.textContent = 'Review selected URLs (' + selected.size + ')';
+        } }), ' Audit ' + url);
+      };
       const table = el('table', { class: 'lib-table log-coverage' },
         el('thead', {}, el('tr', {}, ['URL / variant', 'Coverage', 'Requests', 'Previous', data.dataset.name, data.comparison?.name ?? 'Comparison']
           .map(label => el('th', { scope: 'col' }, label)))),
         el('tbody', {}, data.rows.map(row => el('tr', {},
-          el('td', { class: 'lib-primary-cell' }, row.detail?.path ?? row.url, el('div', {}, row.variant)),
+          el('td', { class: 'lib-primary-cell' }, selectUrl(row) ?? row.detail?.path ?? row.url, el('div', {}, row.variant)),
           el('td', {}, row.state, row.orphanCandidate && el('div', {}, 'Potential orphan')),
           el('td', {}, row.events && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: event => drill(row, query, event.currentTarget) }, row.events === 1 ? '1 request' : row.events + ' requests') : String(row.events)),
@@ -686,6 +711,7 @@ function evidenceViews(project, field, drill) {
         el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),
         el('p', {}, Object.entries(data.counts).map(([k, n]) => k + ' · ' + n).join(' / ')),
         el('p', { class: 'muted' }, data.matching + ' ' + data.advisory),
+        el('p', { class: 'muted' }, 'Show private paths to select inventory URLs on this page. Only unambiguous addresses with a known protocol and no hidden query can be audited.'), audit,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Coverage results' }, table),
         el('div', { class: 'row' }, exportPage(data, 'log-coverage.json'), data.next &&
           el('button', { type: 'button', onclick: () => load(data.next) }, 'Next URLs')));

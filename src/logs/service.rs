@@ -242,6 +242,11 @@ pub(crate) fn request(value: Value) -> Result<Value> {
     {
         dataset.file = Some(input(path.to_str().context("Expected an inbox filename")?)?);
     }
+    if action == "dataset" {
+        for member in &mut dataset.members {
+            *member = input(member.to_str().context("Expected an inbox filename")?)?;
+        }
+    }
     let mut slot = JOB
         .try_lock()
         .map_err(|_| anyhow::anyhow!("Log operation busy"))?;

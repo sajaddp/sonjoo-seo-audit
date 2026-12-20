@@ -5,6 +5,7 @@ mod crawlers;
 mod formats;
 mod identity;
 mod inputs;
+mod inventory;
 mod network;
 mod parse;
 mod policy;
