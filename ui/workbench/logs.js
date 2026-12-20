@@ -172,6 +172,8 @@ export function renderLogs(main) {
     activity.form.hidden = !optionsByPage[label];
     activity.clear();
     resultLink.hidden = label !== 'Data Import';
+    const counts = output.querySelector('[data-import-counts]');
+    if (counts) counts.hidden = resultLink.hidden;
     if (resultLink.hidden) output.querySelector('details')?.removeAttribute('open');
     if (!activity.form.hidden) activity.open(label, ...optionsByPage[label], load);
   }
@@ -304,16 +306,17 @@ export function renderLogs(main) {
           resultLink.hidden = switcher.value !== 'Data Import';
           result.files?.forEach((file, i) => details.append(el('p', {}, ['File ' + (i + 1), file.state, file.source && 'Source ' + file.source,
             file.kept != null && file.kept + ' kept', file.excluded != null && file.excluded + ' excluded', file.rejected != null && file.rejected + ' rejected'].filter(Boolean).join(' · '))));
-          output.append(details, el('p', {}, counting(result.counting)));
+          const counts = el('div', { 'data-import-counts': '', hidden: resultLink.hidden }, el('p', {}, counting(result.counting)));
+          output.append(details, counts);
           for (const match of result.counting.rotations) {
-            output.append(el('div', { class: 'row' },
+            counts.append(el('div', { class: 'row' },
               'Source ' + match.source + (match.previous ? ' · Matches source ' + match.previous : '') + ' · ' + match.otherMatches + ' other matches retained',
               match.boundary > 0 && el('button', { type: 'button', onclick: () => {
                 if (window.confirm('Change counting for this rotation? Original events stay on disk.'))
                   run('overlap', false, { source: match.source, exclude: !match.excluded, confirm: true });
               } }, (match.excluded ? 'Restore ' : 'Exclude ') + match.boundary + ' boundary requests')));
           }
-          if (result.counting.rotationSources > 256) output.append(el('p', {}, 'Showing the latest 256 files with matches.'));
+          if (result.counting.rotationSources > 256) counts.append(el('p', {}, 'Showing the latest 256 files with matches.'));
           output.append(resultLink);
           if (action === 'import' && result.state === 'complete') dirty = false;
           break;
@@ -384,6 +387,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
   const chosen = el('div', { class: 'row' });
   const trends = el('div', { class: 'row' });
   function selection() {
+    chosen.hidden = !paths.size;
     chosen.replaceChildren();
     if (!paths.size) return;
     chosen.append(el('span', {}, paths.size + ' of 6 paths selected'),
@@ -418,7 +422,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
   const form = el('form', { class: 'panel stack log-panel', onsubmit: event => {
     event.preventDefault();
     load();
-  } }, title, filters, trends, chosen, output);
+  } }, title, filters, chosen, output);
   form.addEventListener('input', event => {
     if (filters.contains(event.target)) output.replaceChildren(el('p', { class: 'muted' }, 'Select View activity to apply your changes.'));
   });
@@ -568,7 +572,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
       output.replaceChildren(...[
         back && el('div', { class: 'row' }, back),
         active.length && el('p', { class: 'log-active' }, active.join(' · ')),
-        summary, chart, notes,
+        summary, !back && !trends.hidden && trends, chart, notes,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Crawler activity results' }, table),
         el('div', { class: 'row' }, download, data.next && action('Next groups', () => load(data.next, requestsFor, back, bucket))),
       ].filter(Boolean));
