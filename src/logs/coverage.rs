@@ -42,6 +42,11 @@ pub struct Query {
     bots_only: bool,
     #[arg(long)]
     source: Option<i64>,
+    #[arg(long, value_enum)]
+    identity: Option<identity::Identity>,
+    /// Allow online verification. Cached evidence is available offline.
+    #[arg(long)]
+    verify: bool,
     /// observed, unobserved, log-only, ambiguous, unresolved, orphan, added or removed.
     #[arg(long)]
     filter: Option<String>,
@@ -265,6 +270,10 @@ impl Project {
         crate::resource::configure_database(&db)?;
         schema(&db)?;
         let selected_bot = activity::selection(&db, q.source, q.bot.as_deref(), q.bots_only)?;
+        let mut checks = identity::Checks::new(
+            self.path.parent().context("Missing log directory")?,
+            q.verify,
+        );
         let catalog = datasets(&db)?;
         let find = |id: &str| {
             catalog
@@ -301,7 +310,9 @@ impl Project {
                 first=coalesce(min(first,excluded.first),first,excluded.first),
                 last=coalesce(max(last,excluded.last),last,excluded.last)")?;
             let mut stmt = tx.prepare(
-                "SELECT rowid,host,target,variant,at_us,agent,source FROM events
+                "SELECT e.rowid,host,target,variant,at_us,agent,e.source,
+                CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END
+                FROM events e LEFT JOIN proxy_clients p USING(source,line)
                 WHERE at_us>=? AND at_us<?",
             )?;
             let mut rows = stmt.query([
@@ -319,6 +330,14 @@ impl Project {
                 }
                 let bot = identity::identify(row.get_ref(5)?.as_str_or_null()?.unwrap_or_default());
                 if (q.bots_only && bot == "Unknown") || selected_bot.is_some_and(|s| s != bot) {
+                    continue;
+                }
+                let ip = row
+                    .get_ref(7)?
+                    .as_str_or_null()?
+                    .and_then(|v| v.parse().ok());
+                let identity = checks.check(bot, ip);
+                if q.identity.is_some_and(|s| s != identity) {
                     continue;
                 }
                 let host = row.get_ref(1)?.as_str_or_null()?;
@@ -418,7 +437,8 @@ impl Project {
         Ok(
             json!({"state":"complete","importState":state,"dataset":base,"comparison":other,
             "counts":counts,"rows":page,"next":next,"provenance":self.provenance(&db)?,
-            "scope":{"from":q.from,"until":q.until,"previousFrom":q.previous_from,"previousUntil":q.previous_until,
+            "verification":checks.summary(),
+            "scope":{"identity":q.identity,"selection":if q.identity.is_some(){"filtered"}else{"all claims, including unverified requests"},"from":q.from,"until":q.until,"previousFrom":q.previous_from,"previousUntil":q.previous_until,
                 "bot":selected_bot,"botsOnly":q.bots_only,"source":q.source,"filter":q.filter},
             "matching":"Host, path and exact query fingerprint. Scheme is unavailable in access logs.",
             "advisory":"Missing observations apply only to this selection. Log-only URLs do not establish orphan status."}),

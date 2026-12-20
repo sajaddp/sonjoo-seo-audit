@@ -994,7 +994,7 @@
     "title": "Compare log coverage",
     "description": "Compare masked log requests with a saved URL dataset and optional second dataset or time period. Use next as after.",
     "annotations": {
-      "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false
+      "readOnlyHint": true, "destructiveHint": false, "idempotentHint": true, "openWorldHint": true
     },
     "inputSchema": {
       "type": "object", "required": ["project", "coverage"], "additionalProperties": false,
@@ -1010,6 +1010,8 @@
             "source": { "type": "integer", "minimum": 1 },
             "from": { "type": "string" },
             "until": { "type": "string" },
+            "identity": { "type": "string", "enum": ["verified", "contradicted", "unverified", "unknown"] },
+            "verify": { "type": "boolean" },
             "previousFrom": { "type": "string" },
             "previousUntil": { "type": "string" },
             "filter": { "type": "string", "enum": ["observed", "unobserved", "log-only", "previous-only", "unresolved", "ambiguous", "orphan", "added", "removed"] },

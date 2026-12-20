@@ -412,6 +412,8 @@ function crawlerActivity(project, field) {
     variant.value = row.variant;
     bot.value = query.bot ?? '';
     botsOnly.checked = query.botsOnly;
+    identity.value = query.identity ?? '';
+    verify.checked = query.verify;
     source.value = query.source ?? '';
     from.value = query.from?.slice(0, -1) ?? '';
     until.value = query.until?.slice(0, -1) ?? '';
@@ -504,7 +506,10 @@ function evidenceViews(project, field, drill) {
       ambiguous: 'Ambiguous', unresolved: 'Unresolved', 'previous-only': 'Previous period only',
       added: 'New since previous period', removed: 'Absent since previous period' })
       .map(([value, label]) => el('option', { value }, label)));
-  const controls = { dataset, compare, filter, bot: el('input', { maxlength: 64 }), source: el('input', { type: 'number', min: 1 }) };
+  const verify = el('input', { type: 'checkbox' });
+  const identity = el('select', {}, el('option', { value: '' }, 'All claims · unfiltered'),
+    ...['verified', 'contradicted', 'unverified', 'unknown'].map(value => el('option', { value }, value)));
+  const controls = { identity, dataset, compare, filter, bot: el('input', { maxlength: 64 }), source: el('input', { type: 'number', min: 1 }) };
   const timeFields = ['From', 'Until (exclusive)', 'Previous from', 'Previous until (exclusive)'].map((label, i) => {
     const input = el('input', { type: 'datetime-local', step: 1 });
     controls[['from', 'until', 'previousFrom', 'previousUntil'][i]] = input;
@@ -521,8 +526,8 @@ function evidenceViews(project, field, drill) {
   el('p', { class: 'muted' }, 'Save a URL dataset in Data Import, or check project status to load saved datasets. Compare the host, path and exact query across selected periods.'),
   el('div', { class: 'log-options' }, field('Primary dataset', dataset), field('Compare with', compare), field('Coverage filter', filter)),
   el('details', {}, el('summary', {}, 'Time range and crawler filters'),
-    el('div', { class: 'log-options' }, field('Crawler', controls.bot), field('Source file number', controls.source), timeFields),
-    el('label', {}, bots, ' Only recognized crawler claims')),
+    el('div', { class: 'log-options' }, field('Crawler', controls.bot), field('Current identity', identity), field('Source file number', controls.source), timeFields),
+    el('label', {}, bots, ' Only recognized crawler claims'), el('label', {}, verify, ' Allow online verification')),
   el('label', {}, reveal, ' Show private paths and imported columns on this device'),
   el('div', { class: 'row' }, submit), output);
 
@@ -572,7 +577,7 @@ function evidenceViews(project, field, drill) {
 
   async function load(after) {
     if (!project.reportValidity() || project.disabled) return;
-    const query = { after, reveal: reveal.checked, botsOnly: bots.checked };
+    const query = { after, verify: verify.checked, reveal: reveal.checked, botsOnly: bots.checked };
     for (const [k, input] of Object.entries(controls)) {
       if (input.value.trim()) query[k] = input.type === 'number' ? Number(input.value) :
         input.type === 'datetime-local' ? input.value + 'Z' : input.value.trim();
@@ -596,8 +601,11 @@ function evidenceViews(project, field, drill) {
           el('td', {}, row.state, row.orphanCandidate && el('div', {}, 'Potential orphan')),
           el('td', {}, row.events && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: event => drill(row, query, event.currentTarget) }, row.events === 1 ? '1 request' : row.events + ' requests') : String(row.events)),
-          el('td', {}, row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
+          el('td', {}, row.previous && row.variant !== 'unknown' ?
+            el('button', { type: 'button', onclick: event => drill(row, { ...query, from: query.previousFrom, until: query.previousUntil }, event.currentTarget) }, row.previous + ' previous') : row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
       output.replaceChildren(el('p', {}, 'Import ' + data.importState),
+        el('p', {}, (query.identity || 'All claims · unfiltered') + ' · Checked ' + data.verification.checkedAt + '. Current evidence cannot prove historical identity.'),
+        data.verification.feeds.map(feed => el('p', { class: 'muted' }, feed.source + ' · ' + feed.state + ' · ' + (feed.fetchedAt ?? 'Evidence unavailable'))),
         el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),
         el('p', {}, Object.entries(data.counts).map(([k, n]) => k + ' · ' + n).join(' / ')),
         el('p', { class: 'muted' }, data.matching + ' ' + data.advisory),

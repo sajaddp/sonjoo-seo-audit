@@ -133,6 +133,8 @@ sonjoo logs remove-dataset shop metrics --confirm
 
 Replace the sample ID and filenames with your own. For sitemap or directives data use exported URLs, optionally with columns for directives or external metrics. The URL evidence reader accepts up to 1 MiB, 1,000 records and 32 extra columns per file. Each saved row allows 8 KiB of field data. Keep sensitive data out of dataset names and additional columns. You can keep up to 32 datasets per project. Dataset removal leaves the original audit, input files and log events intact. Project deletion also removes its snapshots.
 
+Coverage includes all claims by default. Select an identity in both periods with `--identity verified` (or `contradicted`, `unverified`, `unknown`). Add `--verify` to permit online checks. API and MCP use `coverage.identity` and `coverage.verify`. MCP also requires `SONJOO_LOG_VERIFY=1`. Missing evidence stays unknown. Current checks cannot prove historical identity.
+
 Coverage matches the recorded host, path and exact query fingerprint. Provide a host during log import if your format omits it. Hostnames are case-insensitive. Path and query matching preserves case and encoding. URL fragments are ignored. A scheme conflict, or conflicting rows for the same key within one dataset, makes the match ambiguous. Duplicate rows cannot multiply requests. Dataset summaries count rejected rows and list the first 20 rejected row numbers.
 
 | Result | Interpretation |

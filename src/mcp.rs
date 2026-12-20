@@ -596,6 +596,15 @@ impl Service {
                 }
                 let mut input = args.clone();
                 if name == "log_coverage" {
+                    if args["coverage"]["verify"] == true
+                        && std::env::var("SONJOO_LOG_VERIFY").as_deref() != Ok("1")
+                    {
+                        return Ok(fail(
+                            "permission",
+                            "Online log verification requires SONJOO_LOG_VERIFY=1.",
+                            None,
+                        ));
+                    }
                     input["action"] = json!("coverage");
                 } else if name == "log_import" && args["action"] == "dataset" {
                     if let Some(id) = args["dataset"]["audit"].as_str()
