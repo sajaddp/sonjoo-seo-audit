@@ -153,3 +153,19 @@ pub(super) fn comparison(ctx: &Context) -> Value {
         }
     }
 }
+
+pub(super) fn persian_page(ctx: &Context) -> bool {
+    crate::context::document_language(&ctx.document).is_some_and(|id| id.language.as_str() == "fa")
+}
+
+pub(super) fn persian_stop_word(word: &str) -> bool {
+    const STOP: &str = "و یا به از برای در با تا بر را که این آن هم یک اگر اما نیز چون خود شما ما آنها است بود شد شده شود میشود هستند باشد دارد چه چگونه چرا درباره بین همه";
+    STOP.split_ascii_whitespace().any(|w| w == word)
+}
+
+pub(super) fn persian_text(text: &str) -> bool {
+    text.len() <= 128 * 1024
+        && super::compiled_regex(r"\p{Arabic}").is_match(text)
+        && !super::compiled_regex(r"[\p{L}&&\P{Arabic}]").is_match(text)
+        && detect(text).1 != Some("ar")
+}

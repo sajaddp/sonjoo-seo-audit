@@ -1,5 +1,6 @@
 //! Native ports of upstream core, technical, crawl, redirect and URL checks.
 use super::graph_store::GraphStore;
+use super::language;
 use crate::context::Context;
 use crate::engine::robots_header_values;
 use crate::rules::{compiled_regex as re, fail, not_measured, pass, warn};
@@ -1553,12 +1554,31 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
             d,
         )
     });
-    if !crate::context::english_document(&c.document)
-        || !percent_decode(path).is_some_and(|decoded| decoded.is_ascii())
-    {
+    let decoded = percent_decode(path);
+    let persian = language::persian_page(c);
+    let slug = decoded.as_deref().unwrap_or_default();
+    let slug = if persian {
+        slug.strip_prefix("/fa/")
+            .or_else(|| slug.strip_prefix("/fa-IR/"))
+            .unwrap_or(slug)
+    } else {
+        slug
+    };
+    let supported = if persian {
+        language::persian_text(slug)
+            && slug
+                .unicode_words()
+                .filter(|w| w.chars().any(char::is_alphabetic))
+                .take(2)
+                .count()
+                == 2
+    } else {
+        crate::context::english_document(&c.document) && slug.is_ascii()
+    };
+    if decoded.is_none() || !supported {
         o.push(not_measured(
             "url-stop-words",
-            "The available stop-word heuristic requires an English page and an ASCII slug",
+            "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
             json!({"url":url,"path":path}),
             "could-not-verify",
         ));
@@ -1566,22 +1586,37 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
     }
     let stop = "a an the about above after at before below between by for from in into of on to under with without and but or nor so yet i me my you your he she it its we our they their this that these those which who whom is are was were be been being have has had do does did can could will would should just only also very really now then here there when where why how all each every both few more most other some any no not";
     let mut words = Vec::new();
-    for segment in path.split('/').filter(|s| !s.is_empty()) {
-        let clean = re(r"\.[^.]+$").replace(segment, "").to_string();
-        for w in clean.split(['-', '_']) {
-            let mut part = String::new();
-            for ch in w.chars() {
-                if ch.is_ascii_uppercase() && !part.is_empty() {
-                    words.push(part.to_lowercase());
-                    part.clear();
+    if persian {
+        words.extend(
+            slug.split(['/', '-', '_', ' '])
+                .filter(|w| w.chars().any(char::is_alphabetic))
+                .map(str::to_owned),
+        );
+    } else {
+        for segment in slug.split('/').filter(|s| !s.is_empty()) {
+            let clean = re(r"\.[^.]+$").replace(segment, "").to_string();
+            for w in clean.split(['-', '_']) {
+                let mut part = String::new();
+                for ch in w.chars() {
+                    if ch.is_ascii_uppercase() && !part.is_empty() {
+                        words.push(part.to_lowercase());
+                        part.clear();
+                    }
+                    part.push(ch);
                 }
-                part.push(ch);
-            }
-            if !part.is_empty() {
-                words.push(part.to_lowercase());
+                if !part.is_empty() {
+                    words.push(part.to_lowercase());
+                }
             }
         }
     }
+    let is_stop = |w: &str| {
+        if persian {
+            language::persian_stop_word(&language::fold_arabic(w))
+        } else {
+            stop.split(' ').any(|s| s == w)
+        }
+    };
     let keeps: Vec<_> = ["how-to", "howto", "what-is", "whatis"]
         .iter()
         .filter(|k| path.to_lowercase().contains(**k))
@@ -1589,7 +1624,7 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
         .collect();
     let sw: Vec<_> = words
         .iter()
-        .filter(|w| !keeps.contains(&w.as_str()) && stop.split(' ').any(|s| s == *w))
+        .filter(|w| !keeps.contains(&w.as_str()) && is_stop(w))
         .cloned()
         .collect();
     let ratio = if words.is_empty() {
@@ -1599,11 +1634,7 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
     };
     let sw = unique(sw);
     let percent = (ratio * 100.).round() as u64;
-    let non: Vec<_> = words
-        .iter()
-        .filter(|w| !stop.split(' ').any(|s| s == *w))
-        .cloned()
-        .collect();
+    let non: Vec<_> = words.iter().filter(|w| !is_stop(w)).cloned().collect();
     let suggestions = if !sw.is_empty() && !non.is_empty() {
         vec![format!("Consider: /{}", non.join("-"))]
     } else {

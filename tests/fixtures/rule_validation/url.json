@@ -833,10 +833,10 @@
     },
     {
       "rule_id": "url-stop-words",
-      "behavior": "Apply an editorial cutoff to the share of common English stop words in slugs.",
+      "behavior": "Check the proportion of common English or Persian stop words in the slug.",
       "evidence": "Parsed words, matched distinct stop words and rounded stop-word percentage.",
-      "page_types": "Absolute HTTP(S) page URLs",
-      "prerequisites": "The entry URL has been parsed. No network data is required.",
+      "page_types": "English pages with ASCII slugs and Persian pages with Persian slugs.",
+      "prerequisites": "A parsed HTTP(S) URL and matching document language. A Persian slug needs at least two words.",
       "kinds": [
         "heuristic"
       ],
@@ -871,24 +871,28 @@
           "exemption": "The check applies to every page within the stated scope."
         },
         "unavailable": {
-          "exemption": "The URL parser supplies a serialized address or rejects the audit. This URL-only check has no deferred collection dependency."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
-      "policy": "The stop-word ratio is a finite English editorial heuristic for ASCII paths on a page declared English. It does not modify URL identity.",
+      "policy": "Use a finite list for English ASCII slugs or at least two words in a Persian slug on a Persian page. Decode the path once and compare normalized Persian words. Warn above 40% without changing URL identity.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "cab638d9f13e7dc48be179ab6c365af0ba101b656578de93c99af0acb48dadb7",
-        "reviewer": "Static multilingual fixture review",
-        "date": "2026-12-06",
-        "note": "Checked the revised declarations and expectations by inspection. Runtime verification is pending.",
+        "content_digest": "5e8f8c228df295c40757aea11e8876599777f66778839c3544c65a0005c762a7",
+        "reviewer": "contract_review",
+        "date": "2026-12-20",
+        "note": "Decoded both Persian paths and checked original yeh and kaf variants, two of three stop words (67%), one-word abstention and the English 40% boundary.",
         "case_ids": [
           "url-stop-words.above",
           "url-stop-words.below",
+          "url-stop-words.encoded-persian",
           "url-stop-words.exact",
           "url-stop-words.natural-phrase",
-          "url-stop-words.none"
+          "url-stop-words.none",
+          "url-stop-words.single-persian-word"
         ]
       }
     }
@@ -2319,6 +2323,50 @@
           "/details/isDynamic": false,
           "/details/isGeneric": false
         }
+      }
+    },
+    {
+      "rule_id": "url-stop-words",
+      "case_id": "url-stop-words.encoded-persian",
+      "intent": "defect",
+      "scenario": "Two of three slug words use Arabic letter variants of Persian stop words.",
+      "mode": "context",
+      "prerequisites": "HTML declares fa-IR and the URL contains a percent-encoded slug.",
+      "input": {
+        "url": "https://example.test/fa/%D8%A8%D8%B1%D8%A7%D9%8A-%D9%8A%D9%83-%DA%A9%D8%AA%D8%A7%D8%A8",
+        "html": "<html lang=\"fa-IR\">"
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/url": "https://example.test/fa/%D8%A8%D8%B1%D8%A7%D9%8A-%D9%8A%D9%83-%DA%A9%D8%AA%D8%A7%D8%A8",
+          "/details/stopWordRatio": 67,
+          "/details/stopWordsFound": [
+            "براي",
+            "يك"
+          ]
+        }
+      }
+    },
+    {
+      "rule_id": "url-stop-words",
+      "case_id": "url-stop-words.single-persian-word",
+      "intent": "unavailable",
+      "scenario": "One Persian word cannot establish a proportion for this check.",
+      "mode": "context",
+      "prerequisites": "HTML declares fa-IR and the URL contains a percent-encoded slug.",
+      "input": {
+        "url": "https://example.test/fa/%DA%A9%D8%AA%D8%A7%D8%A8",
+        "html": "<html lang=\"fa-IR\">"
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/url": "https://example.test/fa/%DA%A9%D8%AA%D8%A7%D8%A8"
+        },
+        "reason": "could-not-verify"
       }
     }
   ]
