@@ -76,7 +76,14 @@ pub(super) fn candidates(agent: &str) -> Vec<&str> {
 pub(super) fn device(agent: &str) -> &'static str {
     let has = |word: &str| products(agent).any(|s| s.eq_ignore_ascii_case(word));
     let mobile = has("Mobile") && has("Android");
-    let desktop = has("X11") && has("Linux") && has("x86_64");
+    let desktop = (has("X11") && has("Linux") && has("x86_64"))
+        || (!has("Mobile")
+            && !has("Android")
+            && has("AppleWebKit")
+            && has("KHTML")
+            && has("compatible")
+            && has("Chrome")
+            && has("Safari"));
     match (mobile, desktop) {
         (true, false) => "Smartphone",
         (false, true) if !has("Android") && !has("Mobile") => "Desktop",
@@ -134,7 +141,7 @@ impl Catalog {
         }
         Ok(catalog)
     }
-    fn lookup(&self, name: &str) -> Option<&str> {
+    pub fn lookup(&self, name: &str) -> Option<&str> {
         BUILTINS
             .iter()
             .map(|(n, _)| *n)

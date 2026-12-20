@@ -117,7 +117,7 @@ pub struct Query {
     /// Continue with the previous page's next token and identical filters.
     #[arg(long)]
     after: Option<String>,
-    /// Allow downloads of supported provider IP lists.
+    /// Allow HTTPS range downloads and public crawler IP lookups through DNS.
     #[arg(long)]
     verify: bool,
     /// Include private addresses or host and path in local results.
@@ -224,7 +224,7 @@ impl Project {
         let mut checks = Checks::new(
             self.path.parent().context("Missing log directory")?,
             q.verify,
-        );
+        )?;
         let start = Instant::now();
         let check = || -> Result<()> {
             ensure!(!cancel.load(Ordering::Relaxed), "Log analysis cancelled");
@@ -327,6 +327,7 @@ impl Project {
             if q.identity.is_some_and(|s| s != identity) {
                 continue;
             }
+            checks.record_owner(ip);
             let provenance = match (row.get::<_, bool>(6)?, ip.is_some()) {
                 (true, true) => "trustedProxy",
                 (true, false) => "unresolvedProxy",

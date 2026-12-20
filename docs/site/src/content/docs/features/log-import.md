@@ -155,12 +155,28 @@ The User-Agent is a claim. Use `--identity` to filter by the current network evi
 
 | Result | Meaning |
 | --- | --- |
-| `verified` | The address falls within the provider's published ranges. |
-| `contradicted` | The address falls outside the provider's published ranges. |
-| `unverified` | Sonjoo recognizes the product but has no supported range check for it. |
+| `verified` | The address matches the applicable provider, DNS or administrator rule. |
+| `contradicted` | Current evidence conflicts with the claim. |
+| `unverified` | Sonjoo recognizes the product but has no configured verification method for it. |
 | `unknown` | The claim is missing, unrecognized or conflicting, the address is unusable, or the required list is unavailable. |
 
-Reports work offline. To allow downloads, select the download checkbox or pass `--verify`. Sonjoo checks [Googlebot and its variants](https://developers.google.com/crawling/docs/crawlers-fetchers/verify-google-requests), [bingbot](https://www.bing.com/toolbox/bingbot.json) and [GPTBot, OAI-SearchBot and ChatGPT-User](https://platform.openai.com/docs/bots). Only the relevant public lists are requested, once per list per report, without sending log data. Each request has a four-second timeout and a 512 KiB size limit. Reports reuse lists cached for less than 24 hours, including offline. The verification record includes the check time, source URL, publication time and retrieval time when available. Expired lists and failed downloads give no evidence.
+Reports work offline by default. To allow HTTPS requests and DNS lookups, enable online verification or pass `--verify`. Sonjoo checks [Googlebot and its variants](https://developers.google.com/crawling/docs/crawlers-fetchers/verify-google-requests), [bingbot](https://www.bing.com/toolbox/bingbot.json), [PerplexityBot](https://www.perplexity.ai/perplexitybot.json) and [GPTBot, OAI-SearchBot and ChatGPT-User](https://platform.openai.com/docs/bots). The client resolves a public hostname, pins the destination, rejects redirects and limits each download to four seconds and 512 KiB. Lists are reused for up to 24 hours, including offline. Invalid or expired data gives no evidence.
+
+For YandexBot and Baiduspider, Sonjoo asks the DNS resolver for the public client IP's reverse name. A match requires an approved domain suffix and a forward lookup containing the original address. DNS checks are limited to eight distinct bot and address pairs per report, with a two-second timeout per pair. The process reuses results for five minutes. Missing evidence stays unknown. No raw log files are sent.
+
+### Local verification sources
+
+Administrators can create `logs/verification.json` in Sonjoo home. For a recognized product without a built-in check, provide either its complete CIDR list or an HTTPS feed. Use the exact product name. An ASN rule maps administrator-maintained ranges to network ownership only. An ASN match never verifies a crawler.
+
+~~~json
+[
+  {"bot":"ClaudeBot","feed":"https://example.org/crawler.json"},
+  {"bot":"DuckDuckBot","cidrs":["192.0.2.0/24"]},
+  {"asn":64496,"cidrs":["2001:db8::/32"]}
+]
+~~~
+
+Replace these illustrative values with trusted public sources. Private and documentation IPs are excluded. Use a public hostname on port 443 without credentials, query or fragment. A feed contains a `creationTime` string and a `prefixes` array with one `ipv4Prefix` or `ipv6Prefix` per object. Reports show the method, source and check time. Count ownership separately for the selected requests.
 
 ## URL datasets and coverage
 
@@ -220,7 +236,7 @@ Send an [authenticated](../../api/authentication/) `POST /api/logs` request with
 
 Poll with `{"action":"status","project":"shop"}` on the same server until the state changes from `running` to `complete`, `incomplete` or `cancelled`. To cancel, send `{"action":"cancel","project":"shop"}`. One log operation owns the local workspace at a time.
 
-The MCP tool `log_import` accepts the same three actions after the operator sets `SONJOO_LOG_PROJECT=shop` in the server environment. Keep the MCP session open while polling. Grant access only to trusted clients. An authorized client can select any named file in the inbox for that project.
+The MCP tool `log_import` accepts `preview`, `import`, `status`, `cancel` and `dataset` after the operator sets `SONJOO_LOG_PROJECT=shop` in the server environment. Keep the MCP session open while polling. Grant access only to trusted clients. An authorized client can select any named file, ZIP or folder in the inbox for that project. Preview returns masked samples by file number and omits filenames.
 
 For a report, send the following body to the same endpoint.
 
@@ -260,7 +276,9 @@ Use **Delete project**, `sonjoo logs delete shop --confirm` or `{"action":"delet
 
 ## Verify reports offline
 
-Run `python3 scripts/verify_log_analysis.py` after building the debug binary. It creates a temporary project and checks overlapping gzip and plain files, custom columns, redirects, missing measurements, spoofed crawler claims, URL joins, privacy and deletion. It uses synthetic cached ranges and makes no live requests.
+Run `python3 scripts/verify_log_counts.py` for the 100,000-row inventory, `python3 scripts/verify_log_formats.py` for mixed formats and archives, and `python3 scripts/verify_log_identity.py` for local rules, import filters and verification. Run `python3 scripts/verify_log_analysis.py` after building the debug binary. It creates a temporary project and checks overlapping gzip and plain files, custom columns, redirects, missing measurements, spoofed crawler claims, URL joins, privacy and deletion. It uses synthetic cached ranges and makes no live requests.
+
+In one Linux debug run of the 100,000-row CSV test, Sonjoo retained 99,996 unique URLs, rejected two rows and counted two duplicates. One match was ambiguous. Sampling every 10 ms observed peaks of 34,184 KiB resident memory and 12,498,432 bytes for the project database and journal, excluding the input CSV. These measurements depend on the machine and input.
 
 ## Reproduce the capacity check
 

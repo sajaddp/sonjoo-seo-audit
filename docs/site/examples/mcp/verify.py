@@ -68,6 +68,10 @@ async def verify_python(binary, workspace, origin, config, mode):
         )
         denied = await client.call_tool("log_import", {"project": "other", "action": "status"})
         assert denied.is_error
+        preview = await call("log_import", {"project": "fixture", "action": "preview", "files": ["access.log"]})
+        assert preview["files"][0]["kept"] == 1
+        assert all(value not in str(preview) for value in ("access.log", "192.0.2.1", "SECRET"))
+        assert not (home / "logs/project-fixture.db").exists()
         progress = await call("log_import", {"project": "fixture", "action": "import", "files": ["access.log"]})
         while progress["state"] == "running":
             await asyncio.sleep(.05)
@@ -99,6 +103,9 @@ async def verify_python(binary, workspace, origin, config, mode):
         denied = await client.call_tool("log_crawlers", {"project": "fixture", "query": {"verify": True}})
         assert denied.is_error
 
+        denied = await client.call_tool("log_coverage", {"project": "fixture",
+                                                        "coverage": {"dataset": "links", "verify": True}})
+        assert denied.is_error
         url = f"{origin}/healthy?remove-title=1"
         run = await call("audit_url", {"url": url, "categories": ["core"], "save": True})
         async with asyncio.timeout(20):

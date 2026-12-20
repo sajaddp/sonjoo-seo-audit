@@ -986,7 +986,7 @@
             "status": { "type": "integer", "minimum": 100, "maximum": 599 },
             "identity": { "type": "string", "enum": ["verified", "contradicted", "unverified", "unknown"] },
             "after": { "type": "string" },
-            "verify": { "type": "boolean" }
+            "verify": { "type": "boolean", "description": "Allow HTTPS feeds and DNS queries for public crawler IPs with operator permission" }
           }
         }
       }
@@ -1023,7 +1023,7 @@
             "from": { "type": "string" },
             "until": { "type": "string" },
             "identity": { "type": "string", "enum": ["verified", "contradicted", "unverified", "unknown"] },
-            "verify": { "type": "boolean" },
+            "verify": { "type": "boolean", "description": "Allow HTTPS feeds and DNS queries for public crawler IPs with operator permission" },
             "previousFrom": { "type": "string" },
             "previousUntil": { "type": "string" },
             "filter": { "type": "string", "enum": ["observed", "unobserved", "log-only", "previous-only", "unresolved", "ambiguous", "orphan", "added", "removed"] },

@@ -10,12 +10,13 @@ const GPT: &str = "https://openai.com/gptbot.json";
 const SEARCH: &str = "https://openai.com/searchbot.json";
 const CHAT: &str = "https://openai.com/chatgpt-user.json";
 const TTL: i64 = 86400;
-const MAX_BYTES: u64 = 512 * 1024;
+pub(super) const MAX_BYTES: u64 = 512 * 1024;
 
 fn provider(bot: &str) -> Option<&'static str> {
     match bot {
         "Googlebot" | "Googlebot-Image" | "Googlebot-Video" | "Googlebot-News" => Some(GOOGLE),
         "bingbot" => Some(BING),
+        "PerplexityBot" => Some("https://www.perplexity.ai/perplexitybot.json"),
         "GPTBot" => Some(GPT),
         "OAI-SearchBot" => Some(SEARCH),
         "ChatGPT-User" => Some(CHAT),
@@ -96,50 +97,156 @@ struct Evidence {
     state: &'static str,
 }
 
-fn download(url: &str) -> Result<Vec<u8>> {
-    let client = reqwest::blocking::Client::builder()
-        .https_only(true)
-        .retry(reqwest::retry::never())
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(Duration::from_secs(2))
-        .build()?;
-    let response = client.get(url).timeout(Duration::from_secs(4)).send()?;
-    ensure!(
-        response.status() == reqwest::StatusCode::OK,
-        "Range list unavailable"
-    );
-    let mut buf = Vec::new();
-    response.take(MAX_BYTES + 1).read_to_end(&mut buf)?;
-    Ok(buf)
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Rule {
+    bot: Option<String>,
+    asn: Option<u32>,
+    #[serde(default)]
+    cidrs: Vec<IpNet>,
+    feed: Option<String>,
 }
+
+fn valid(net: &IpNet) -> bool {
+    net.prefix_len() > 0 && *net == net.trunc()
+}
+
+fn rules(root: &Path) -> Result<Vec<Rule>> {
+    let path = root.join("verification.json");
+    if path
+        .symlink_metadata()
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
+        return Ok(vec![]);
+    }
+    let file = regular_file(&path)?;
+    ensure!(
+        file.metadata()?.len() <= MAX_LINE as u64,
+        "Oversized verification.json"
+    );
+    let rules: Vec<Rule> =
+        serde_json::from_reader(file.take(MAX_LINE as u64)).context("Invalid verification.json")?;
+    ensure!(rules.len() <= 32, "Too many verification rules");
+    let catalog = crawlers::Catalog::load(root)?;
+    let mut keys = std::collections::BTreeSet::new();
+    for rule in &rules {
+        ensure!(
+            rule.cidrs.len() <= 256
+                && rule.cidrs.iter().all(valid)
+                && rule.feed.is_some() == rule.cidrs.is_empty(),
+            "Choose one feed or 1–256 canonical CIDRs"
+        );
+        if let Some(url) = &rule.feed {
+            network::validate(url)?;
+        }
+        match (&rule.bot, rule.asn) {
+            (Some(bot), None)
+                if catalog.lookup(bot) == Some(bot.as_str())
+                    && provider(bot).is_none()
+                    && network::suffixes(bot).is_empty()
+                    && keys.insert(bot.to_ascii_lowercase()) => {}
+            (None, Some(asn))
+                if asn > 0 && rule.feed.is_none() && keys.insert(format!("@{asn}")) => {}
+            _ => bail!("Invalid, duplicate or reserved verification source"),
+        }
+    }
+    Ok(rules)
+}
+
+// Cache a bounded number of DNS results for this process. No client addresses on disk.
+type DnsCache = BTreeMap<(String, IpAddr), (i64, Identity)>;
+static DNS: std::sync::Mutex<DnsCache> = std::sync::Mutex::new(BTreeMap::new());
 
 pub(super) struct Checks<'a> {
     root: &'a Path,
     now: i64,
     online: bool,
-    feeds: BTreeMap<&'static str, Evidence>,
+    rules: Vec<Rule>,
+    ownership: BTreeMap<u32, u64>,
+    dns: DnsCache,
+    dns_attempts: usize,
+    dns_limited: bool,
+    lookup: fn(&str, IpAddr) -> Result<bool>,
+    feeds: BTreeMap<String, Evidence>,
     fetch: fn(&str) -> Result<Vec<u8>>,
 }
 
 impl<'a> Checks<'a> {
-    pub fn new(root: &'a Path, online: bool) -> Self {
-        Self {
+    pub fn new(root: &'a Path, online: bool) -> Result<Self> {
+        Ok(Self {
+            rules: rules(root)?,
+            ownership: BTreeMap::new(),
+            dns: BTreeMap::new(),
+            dns_attempts: 0,
+            dns_limited: false,
+            lookup: network::dns,
             root,
             now: jiff::Timestamp::now().as_second(),
             online,
             feeds: BTreeMap::new(),
-            fetch: download,
-        }
+            fetch: network::download,
+        })
     }
 
-    fn load(&self, source: &'static str) -> Evidence {
-        let path = self.root.join(source.rsplit('/').next().unwrap());
-        if let Some(snapshot) = File::open(&path)
+    fn confirm_dns(&mut self, bot: &str, ip: IpAddr) -> Identity {
+        let key = (bot.to_owned(), ip);
+        if let Some((_, state)) = self.dns.get(&key) {
+            return *state;
+        }
+        let cached = DNS
+            .lock()
+            .unwrap()
+            .get(&key)
+            .copied()
+            .filter(|(at, _)| (0..300).contains(&self.now.saturating_sub(*at)));
+        let record = if let Some(pair) = cached {
+            pair
+        } else if !self.online {
+            if self.dns.len() >= 256 {
+                return Identity::Unknown;
+            }
+            (self.now, Identity::Unknown)
+        } else if self.dns_attempts >= 8 {
+            self.dns_limited = true;
+            return Identity::Unknown;
+        } else {
+            self.dns_attempts += 1;
+            let state = match (self.lookup)(bot, ip) {
+                Ok(true) => Identity::Verified,
+                Ok(false) => Identity::Contradicted,
+                Err(_) => Identity::Unknown,
+            };
+            if state != Identity::Unknown {
+                let mut cache = DNS.lock().unwrap();
+                if cache.len() >= 256 {
+                    cache.pop_first();
+                }
+                cache.insert(key.clone(), (self.now, state));
+            }
+            (self.now, state)
+        };
+        self.dns.insert(key, record);
+        record.1
+    }
+
+    fn load(&self, source: &str) -> Evidence {
+        let path = if self.rules.iter().any(|r| r.feed.as_deref() == Some(source)) {
+            self.root.join(activity::token(&[], "feed", source))
+        } else {
+            self.root.join(source.rsplit('/').next().unwrap())
+        };
+        if let Some(snapshot) = regular_file(&path)
             .ok()
+            .filter(|f| f.metadata().is_ok_and(|m| m.len() <= MAX_BYTES))
             .and_then(|f| serde_json::from_reader::<_, Snapshot>(f.take(MAX_BYTES)).ok())
             && snapshot.source == source
             && (0..TTL).contains(&self.now.saturating_sub(snapshot.fetched))
-            && !snapshot.ranges.is_empty()
+            && (1..=4096).contains(&snapshot.ranges.len())
+            && (1..=64).contains(&snapshot.published.len())
+            && snapshot.ranges.iter().all(valid)
+            && snapshot.ranges.windows(2).all(|pair| {
+                pair[0].network() < pair[1].network() && !pair[0].contains(&pair[1].network())
+            })
         {
             return Evidence {
                 snapshot: Some(snapshot),
@@ -178,27 +285,53 @@ impl<'a> Checks<'a> {
         }
     }
 
+    pub fn record_owner(&mut self, ip: Option<IpAddr>) {
+        let Some(ip) = ip
+            .map(|ip| ip.to_canonical())
+            .filter(|ip| network::public(*ip))
+        else {
+            return;
+        };
+        for rule in &self.rules {
+            if let Some(asn) = rule.asn
+                && rule.cidrs.iter().any(|net| net.contains(&ip))
+            {
+                *self.ownership.entry(asn).or_default() += 1;
+            }
+        }
+    }
+
     pub fn check(&mut self, bot: &str, ip: Option<IpAddr>) -> Identity {
-        let Some(ip) = ip.map(|ip| ip.to_canonical()).filter(|ip| {
-            // Exclude the IPv6 documentation ranges (RFC 3849 and RFC 9637).
-            let documentation = matches!(ip, IpAddr::V6(v) if matches!(
-                v.segments(), [0x2001, 0x0db8, ..] | [0x3fff, 0..=0x0fff, ..]
-            ));
-            !documentation && !crate::context::is_blocked_address(*ip)
-        }) else {
+        let Some(ip) = ip
+            .map(|ip| ip.to_canonical())
+            .filter(|ip| network::public(*ip))
+        else {
             return Identity::Unknown;
         };
-        let Some(source) = provider(bot) else {
-            return if matches!(bot, "Unknown" | "Ambiguous") {
-                Identity::Unknown
-            } else {
-                Identity::Unverified
-            };
+        let mut source = provider(bot);
+        if matches!(bot, "Unknown" | "Ambiguous") {
+            return Identity::Unknown;
+        }
+        if !network::suffixes(bot).is_empty() {
+            return self.confirm_dns(bot, ip);
+        }
+        if let Some(rule) = self.rules.iter().find(|r| r.bot.as_deref() == Some(bot)) {
+            if rule.feed.is_none() {
+                return if rule.cidrs.iter().any(|net| net.contains(&ip)) {
+                    Identity::Verified
+                } else {
+                    Identity::Contradicted
+                };
+            }
+            source = rule.feed.as_deref();
+        }
+        let Some(source) = source else {
+            return Identity::Unverified;
         };
         // One bounded fetch per distinct supported feed, independent of event or IP count.
         if !self.feeds.contains_key(source) {
             let evidence = self.load(source);
-            self.feeds.insert(source, evidence);
+            self.feeds.insert(source.to_owned(), evidence);
         }
         match &self.feeds[source].snapshot {
             None => Identity::Unknown,
@@ -215,7 +348,7 @@ impl<'a> Checks<'a> {
                 let snapshot = evidence.snapshot.as_ref();
                 let fetched = snapshot.and_then(|s| jiff::Timestamp::from_second(s.fetched).ok());
                 json!({
-                    "source": url,
+                    "source": url,"method":"HTTPS CIDRs",
                     "state": evidence.state,
                     "published": snapshot.map(|s| &s.published),
                     "fetchedAt": fetched.map(|t| t.to_string())
@@ -223,10 +356,13 @@ impl<'a> Checks<'a> {
             })
             .collect::<Vec<_>>();
         json!({
-            "method": "current provider IP ranges",
+            "method":"current network evidence",
+            "ownership": self.ownership.iter().map(|(asn,n)|json!({"asn":asn,"events":n,"source":"verification.json","method":"network ownership only"})).collect::<Vec<_>>(),
+            "static":self.rules.iter().filter(|r|r.bot.is_some() && r.feed.is_none()).map(|r|json!({"bot":r.bot,"source":"verification.json","method":"local CIDRs"})).collect::<Vec<_>>(),
+            "dns":self.dns.iter().map(|((bot,_),(at,state))|json!({"source":bot,"method":"PTR + forward DNS","state":state,"checkedAt":jiff::Timestamp::from_second(*at).unwrap().to_string()})).collect::<Vec<_>>(),
             "historicalIdentity": "unknown",
             "checkedAt": jiff::Timestamp::from_second(self.now).unwrap().to_string(),
-            "networkAllowed": self.online,
+            "dnsLimited":self.dns_limited,"networkAllowed": self.online,
             "feeds": feeds
         })
     }
@@ -269,7 +405,7 @@ mod tests {
     #[test]
     fn ranges_have_boundaries_provenance_and_expiry() -> Result<()> {
         let temp = tempfile::tempdir()?;
-        let mut checks = Checks::new(temp.path(), true);
+        let mut checks = Checks::new(temp.path(), true)?;
         checks.fetch = sample;
         assert_eq!(
             checks.check("Googlebot", ip("66.249.64.31")),
@@ -308,7 +444,7 @@ mod tests {
         assert_eq!(report["feeds"][0]["source"], GOOGLE);
         assert_eq!(report["feeds"][0]["state"], "downloaded");
         assert!(report["feeds"][0]["fetchedAt"].is_string());
-        let mut offline = Checks::new(temp.path(), false);
+        let mut offline = Checks::new(temp.path(), false)?;
         offline.fetch = |_| panic!("offline network access");
         assert_eq!(
             offline.check("Googlebot", ip("66.249.64.5")),
@@ -316,7 +452,7 @@ mod tests {
         );
         assert_eq!(offline.summary()["feeds"][0]["state"], "cached");
         assert_eq!(offline.check("GPTBot", ip("8.8.8.8")), Identity::Unknown);
-        let mut expired = Checks::new(temp.path(), false);
+        let mut expired = Checks::new(temp.path(), false)?;
         expired.now += TTL;
         assert_eq!(
             expired.check("Googlebot", ip("66.249.64.5")),
@@ -327,6 +463,33 @@ mod tests {
         assert_eq!(expired.check("bingbot", ip("8.8.8.8")), Identity::Unknown);
         expired.fetch = |_| panic!("one attempt on failure");
         assert_eq!(expired.check("bingbot", ip("1.1.1.1")), Identity::Unknown);
+        Ok(())
+    }
+
+    #[test]
+    fn dns_confirmation_requires_available_current_evidence() -> Result<()> {
+        let temp = tempfile::tempdir()?;
+        let mut checks = Checks::new(temp.path(), true)?;
+        checks.lookup = |_, _| bail!("timeout");
+        assert_eq!(checks.check("YandexBot", ip("8.8.8.8")), Identity::Unknown);
+        checks.lookup = |_, _| Ok(true);
+        assert_eq!(checks.check("YandexBot", ip("8.8.4.4")), Identity::Verified);
+        checks.lookup = |_, _| Ok(false);
+        assert_eq!(
+            checks.check("Baiduspider", ip("1.1.1.1")),
+            Identity::Contradicted
+        );
+        let mut offline = Checks::new(temp.path(), false)?;
+        offline.lookup = |_, _| panic!("offline DNS");
+        assert_eq!(
+            offline.check("YandexBot", ip("8.8.4.4")),
+            Identity::Verified
+        );
+        offline.now += 301;
+        assert_eq!(
+            offline.check("Baiduspider", ip("1.1.1.1")),
+            Identity::Unknown
+        );
         Ok(())
     }
 

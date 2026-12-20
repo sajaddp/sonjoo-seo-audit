@@ -53,6 +53,9 @@ try {
   assert.equal(await page.getByLabel('Fallback host').inputValue(), 'site.test');
   assert.equal(await page.getByLabel('Trusted proxy CIDRs').inputValue(), '10.0.0.0/8');
   await page.getByLabel('Trusted proxy CIDRs').fill('');
+  await page.getByRole('button', { name: 'Preview files' }).click();
+  await page.getByText(/1 kept · 0 excluded · 0 rejected/).waitFor();
+  assert.doesNotMatch(await page.locator('main').innerText(), /private-entry|SECRET|8\.8\.8\.8/);
   await page.getByRole('button', { name: 'Import logs' }).click();
   await page.getByText('fixture · complete').waitFor();
   await page.getByText(/1 saved event · 1 file/).waitFor();

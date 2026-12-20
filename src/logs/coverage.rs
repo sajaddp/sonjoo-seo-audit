@@ -409,7 +409,7 @@ impl Project {
         let mut checks = identity::Checks::new(
             self.path.parent().context("Missing log directory")?,
             q.verify,
-        );
+        )?;
         let catalog = datasets(&db)?;
         let find = |id: &str| {
             catalog
@@ -477,6 +477,7 @@ impl Project {
                 if q.identity.is_some_and(|s| s != identity) {
                     continue;
                 }
+                checks.record_owner(ip);
                 let host = row.get_ref(1)?.as_str_or_null()?;
                 let target = row.get_ref(2)?.as_str()?;
                 let path = format!("{}{target}", host.unwrap_or_default());
