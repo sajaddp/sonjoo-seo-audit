@@ -943,3 +943,71 @@ fn public_blockers_outrank_widespread_headers_without_changing_scores() {
     assert_eq!(custom["overallScoreExact"], report["overallScoreExact"]);
     assert_eq!(custom["scoreReliability"], report["scoreReliability"]);
 }
+
+#[test]
+fn cli_score_threshold_is_opt_in_and_uses_the_exact_measured_score() {
+    // Two fully observed pages with missing titles and inaccessible images and tables.
+    let site = Server::new(|request| match request.path.as_str() {
+        "/robots.txt" => {
+            Response::new(200, "User-agent: *\nAllow: /\n").header("Content-Type", "text/plain")
+        }
+        "/sitemap.xml" => {
+            let host = &request.headers["host"];
+            Response::new(200, format!(r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>http://{host}/test</loc></url><url><loc>http://{host}/second</loc></url></urlset>"#))
+                .header("Content-Type", "application/xml")
+        }
+        path => Response::html(format!(
+            r#"<!doctype html><html lang="en"><body><main>
+            <img src="/i" width="1" height="1"><table><tr><td>Item</td><td>Total</td></tr><tr><td>Guide</td><td>12</td></tr></table>
+            <a href="/second">next</a><a href="/test">first</a><p>{}</p></main></body></html>"#,
+            format!(
+                "Guide to our teaching materials for parents schools students and colleagues {path}"
+            )
+            .repeat(40)
+        )),
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let audit = |args: &[&str], code| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_sonjoo"))
+            .current_dir(dir.path())
+            .env("SONJOO_HOME", dir.path())
+            .args([
+                "audit",
+                &site.url("/test"),
+                "--crawl",
+                "--max-pages",
+                "2",
+                "--no-render",
+                "--no-save",
+                "--format",
+                "json",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{stderr}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["scoreReliability"]["state"], "measured");
+        let gate = &report["gate"];
+        assert_eq!(gate["exitCode"], code);
+        assert_eq!(gate["score"], report["overallScoreExact"]);
+        assert_eq!(gate["failUnder"], report["run"]["ciPolicy"]["fail_under"]);
+        if code == 1 {
+            assert!(stderr.contains(gate["reason"].as_str().unwrap()));
+        }
+        gate.clone()
+    };
+    let default = audit(&[], 0);
+    assert_eq!(default["failUnder"], 0);
+    assert_eq!(default["scoreGateApplied"], false);
+    let score = default["score"].as_f64().unwrap();
+    assert!(score > 0. && score < 70.);
+    let config = dir.path().join("sonjoo.toml");
+    std::fs::write(&config, format!("[ci]\nfail_under = {score}")).unwrap();
+    assert_eq!(audit(&[], 0)["failUnder"], score);
+    assert_eq!(audit(&["--fail-under", "70"], 1)["failUnder"], 70);
+    std::fs::write(config, format!("[ci]\nfail_under = {}", score + 0.001)).unwrap();
+    assert_eq!(audit(&[], 1)["score"], score);
+    assert_eq!(audit(&["--fail-under", "0"], 0)["scoreGateApplied"], false);
+}

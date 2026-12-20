@@ -729,6 +729,8 @@ fn failed_audit_transaction_does_not_publish_a_report() {
             "--categories",
             "core",
             "--no-render",
+            "--fail-under",
+            "70",
             "--format",
             "json.gz",
             "--save",

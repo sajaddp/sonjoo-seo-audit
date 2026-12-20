@@ -146,8 +146,25 @@ fn json_settings(path: &Path) -> Value {
         .unwrap_or_else(|| json!({}))
 }
 pub fn load_config(start: &Path, cli: &Value, explicit: Option<&Path>) -> Result<LoadedConfig> {
+    load_with_defaults(start, cli, explicit, default_config())
+}
+
+/// CLI reports have no implicit score requirement. Apply this before loading
+/// any user settings so an explicitly configured threshold still takes effect.
+pub fn load_cli_config(start: &Path, cli: &Value, explicit: Option<&Path>) -> Result<LoadedConfig> {
+    let mut defaults = default_config();
+    defaults["ci"]["fail_under"] = json!(0);
+    load_with_defaults(start, cli, explicit, defaults)
+}
+
+fn load_with_defaults(
+    start: &Path,
+    cli: &Value,
+    explicit: Option<&Path>,
+    defaults: Value,
+) -> Result<LoadedConfig> {
     let start = absolute(start);
-    let mut config = merge_configs(&default_config(), &json_settings(&global_settings_path()));
+    let mut config = merge_configs(&defaults, &json_settings(&global_settings_path()));
     let config_path = if let Some(path) = explicit {
         let resolved = absolute(&start.join(path));
         if !resolved.exists() {
@@ -1258,7 +1275,7 @@ fn finish_result_gate(
             || !failed_custom.is_empty(),
     );
     let mut gate = json!({"failUnder":js_number(fail_under),"score":score.map(js_number),"failedCiRules":failed,"unevaluated":unevaluated,"exitCode":exit});
-    if score.is_none() {
+    if fail_under == 0. || score.is_none() {
         gate["scoreGateApplied"] = json!(false);
     }
     if let Some(coverage) = coverage_gate {
@@ -1314,7 +1331,7 @@ fn finish_result_gate(
                 gate["coverage"]["measured"], gate["coverage"]["attempted"]
             ));
         }
-        if let Some(score) = score {
+        if let Some(score) = score.filter(|_| fail_under > 0.) {
             parts.push(if score < fail_under {
                 format!("score {score} is below fail-under {fail_under}")
             } else {
@@ -1337,6 +1354,19 @@ fn finish_result_gate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disabling_the_score_gate_keeps_the_coverage_requirement() {
+        let report = json!({
+            "run":{"scoringVersion":crate::engine::SCORING_VERSION},
+            "overallScoreExact":42, "scoreReliability":{"state":"measured"},
+            "coverage":{"measured":2,"attempted":3}
+        });
+        let gate = result_gate(&report, &default_config(), Some(0.), Some(90.));
+        assert_eq!(gate["exitCode"], 1);
+        assert_eq!(gate["scoreGateApplied"], false);
+        assert_eq!(gate["reason"], "measured 2 of 3 pages; min-coverage 90");
+    }
 
     #[test]
     fn model_10_provisional_score_cannot_satisfy_a_numeric_gate() {
@@ -1375,6 +1405,8 @@ mod tests {
         let gate = result_gate(&result, &settings, None, None);
         assert_eq!(gate["exitCode"], 1);
         assert_eq!(gate["score"], 79.8);
+        result["overallScoreExact"] = json!(80.);
+        assert_eq!(result_gate(&result, &settings, None, None)["exitCode"], 0);
         result["overallScoreExact"] = json!(90.01);
         assert_eq!(result_gate(&result, &settings, None, None)["exitCode"], 0);
         result["scoreReliability"]["state"] = json!("incomplete");

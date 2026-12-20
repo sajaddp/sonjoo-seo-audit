@@ -11,7 +11,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 
 | Method | Path | Use |
 | --- | --- | --- |
-| `GET` | `/api` | List API methods and paths. |
+| `GET` | `/api` | List API methods, paths and [inventory column names](#match-inventory-columns-across-json-csv-and-excel). |
 | `GET` | `/api/info` | Read version, rule count, category IDs and weights, runtime capabilities, and built-in `auditDefaults` (`maxPages`, `discoverSitemaps`, `measureCwv`). |
 | `GET` | `/api/rules` | List rule identifiers and names for profile configuration. |
 | `POST` | `/api/runs` | Start an audit. Returns `202` with `runId`, the initial `run` state, and `Location: /api/runs/current`. |
@@ -137,6 +137,22 @@ To request the indexed version of one saved inventory URL, submit its exact addr
 ```json
 {"action":"inspect","property":"sc-domain:example.com","url":"https://example.com/products"}
 ```
+
+## Match inventory columns across JSON, CSV and Excel
+
+Read `inventoryExport` from `GET /api` to import the same fields into a dashboard from any of the three formats. Its `sheet` names the Excel worksheet. Each entry in `columns` pairs a JSON row key and CSV header (`key`) with its Excel heading (`xlsxHeader`) in export order. For example, `wordCount` appears as **Word count** in Excel.
+
+With the [Node.js request helper](../quickstart/#nodejs), map Excel headers back to the field names your dashboard uses.
+
+```js
+const { inventoryExport } = await request('/api');
+const keyByHeader = new Map(inventoryExport.columns.map(({ key, xlsxHeader }) => [xlsxHeader, key]));
+console.log(inventoryExport.sheet, keyByHeader.get('Word count')); // Page inventory, wordCount
+```
+
+Apply the same filters and sort to the saved or retained crawl route. Page through JSON `rows` with `offset` and `limit`. Both `?export=inventory` (CSV) and `?export=inventory&format=xlsx` (Excel) include all matching rows.
+
+Treat missing measurements as unknown. JSON can omit fields or return null. Spreadsheets use blank cells and join lists such as discovery sources with commas. CSV protects formula-like text with a leading apostrophe, and Excel redacts recognized secrets. Custom extractions follow the standard columns in CSV and use a separate **Custom extraction** sheet in Excel.
 
 ## Professional downloads
 

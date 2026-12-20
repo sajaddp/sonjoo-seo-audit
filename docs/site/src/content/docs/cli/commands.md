@@ -10,7 +10,7 @@ Run `sonjoo --help` to list commands and `sonjoo <command> --help` to check the 
 `sonjoo audit [options] <url>` fetches the starting page and evaluates audit rules. Use an absolute `http://` or `https://` URL without embedded credentials.
 
 ~~~sh
-sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --format json
+sonjoo audit https://example.com/ --categories core --no-save --format json
 ~~~
 
 | Option | Behavior |
@@ -29,7 +29,7 @@ sonjoo audit https://example.com/ --categories core --no-save --fail-under 0 --f
 | `--summary` | Print a compact JSON summary and write the full report to a new `--output` file. Supports JSON or gzip JSON and cannot be combined with `--verbose`. |
 | `--no-save`, `--save` | Override the effective `[output].save` setting. The default saves completed audits, including reports that fail a gate. `--no-save` takes precedence if you pass both flags. |
 | `--config FILE` | Load a specific [TOML configuration](../configuration/). |
-| `--fail-under N`, `--min-coverage N` | Set [CI thresholds](../../guides/ci-gates/) between 0 and 100. The coverage flag requires `--crawl` or `--sitemap`. |
+| `--fail-under N`, `--min-coverage N` | Set [CI thresholds](../../guides/ci-gates/) between 0 and 100. The score minimum is off by default. Use `--fail-under 0` to override a configured minimum. The coverage flag requires `--crawl` or `--sitemap`. |
 | `--verbose` | Show additional progress and diagnostics. |
 
 `--refresh` bypasses the outgoing link cache where supported. Use `--staging` on an authorized staging site to skip robots restrictions and crawl delays in link discovery and treat deliberately restricted pages as outside public eligibility. Sonjoo still checks and reports the observed directives. `--ignore-crawl-delay` skips the delay directive while retaining the configured access and pacing settings.

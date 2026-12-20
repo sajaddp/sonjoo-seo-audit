@@ -512,7 +512,7 @@
         "scoringVersion": 11,
         "scoringRulesSelected": true,
         "ciPolicy": {
-          "fail_under": 70,
+          "fail_under": 0,
           "min_coverage": 0
         },
         "ruleOverrides": {},
@@ -694,7 +694,7 @@
         "scoringVersion": 11,
         "scoringRulesSelected": true,
         "ciPolicy": {
-          "fail_under": 70,
+          "fail_under": 0,
           "min_coverage": 0
         },
         "ruleOverrides": {},
@@ -904,7 +904,7 @@
         "scoringVersion": 11,
         "scoringRulesSelected": true,
         "ciPolicy": {
-          "fail_under": 70,
+          "fail_under": 0,
           "min_coverage": 0
         },
         "ruleOverrides": {},
@@ -1086,7 +1086,7 @@
         "scoringVersion": 11,
         "scoringRulesSelected": true,
         "ciPolicy": {
-          "fail_under": 70,
+          "fail_under": 0,
           "min_coverage": 0
         },
         "ruleOverrides": {},
@@ -1268,7 +1268,7 @@
         "scoringVersion": 11,
         "scoringRulesSelected": true,
         "ciPolicy": {
-          "fail_under": 70,
+          "fail_under": 0,
           "min_coverage": 0
         },
         "ruleOverrides": {},
@@ -1450,7 +1450,7 @@
         "scoringVersion": 11,
         "scoringRulesSelected": true,
         "ciPolicy": {
-          "fail_under": 70,
+          "fail_under": 0,
           "min_coverage": 0
         },
         "ruleOverrides": {},
@@ -1632,7 +1632,7 @@
         "scoringVersion": 11,
         "scoringRulesSelected": true,
         "ciPolicy": {
-          "fail_under": 70,
+          "fail_under": 0,
           "min_coverage": 0
         },
         "ruleOverrides": {},
@@ -1888,7 +1888,7 @@
         "scoringVersion": 11,
         "scoringRulesSelected": true,
         "ciPolicy": {
-          "fail_under": 70,
+          "fail_under": 0,
           "min_coverage": 0
         },
         "ruleOverrides": {},

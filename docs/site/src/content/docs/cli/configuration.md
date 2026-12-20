@@ -88,7 +88,7 @@ Run `sonjoo config show --json` from an empty project with an empty `SONJOO_HOME
 | `external_links.enabled`, `external_links.cache_ttl_days` | `true`, `7` | Enable external link verification and set its cache lifetime. The TTL accepts 0–365 days. |
 | `external_links.timeout_ms`, `external_links.concurrency` | `10000`, `5` | External-link probe timeout (1,000–60,000 ms) and concurrency (1–20). |
 | `output.format`, `output.path`, `output.save` | `console`, empty path, `true` | Choose output type, optional path, and history persistence. See [export precedence](../exports/#write-an-html-report). |
-| `ci.fail_under`, `ci.min_coverage` | `70`, `0` | Set score and measured crawl coverage thresholds. Each accepts 0–100. |
+| `ci.fail_under`, `ci.min_coverage` | `0`, `0` | Set optional CLI score and measured crawl coverage thresholds. Each accepts 0–100. |
 
 See [crawl path and query rules](../../features/crawling/#control-link-discovery-and-url-scope) for examples.
 
