@@ -6,9 +6,8 @@ Sonjoo's development roadmap follows a **user pain point first** approach. Devel
 
 | Phase | Focus | Issues |
 |---:|---|---:|
-| 4 | Professional Workflows and Software Reliability | 5 |
 | 5 | Advanced Capabilities and Product Differentiation | 6 |
-| | **Total** | **11** |
+| | **Total** | **6** |
 
 ## Development principles
 
@@ -24,28 +23,6 @@ Sonjoo's development roadmap follows a **user pain point first** approach. Devel
 - Remove completed issues from this roadmap and update the counts without renumbering the remaining phases.
 
 The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks development progress. Individual [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) define implementation scope, technical requirements, prerequisites, and acceptance criteria.
-
-## Phase 4 — Professional Workflows and Software Reliability
-
-**User problem**
-
-Professional SEO projects require efficient investigation, flexible reporting, reliable data management, and consistent behavior as the software evolves.
-
-**Objective**
-
-Connect website auditing and log analysis workflows, improve data exploration and project management, and strengthen the maintainability of the underlying software.
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 1 | [#128](https://github.com/sajaddp/sonjoo-seo-audit/issues/128) | Import XML sitemaps and Excel inventories and start website audits from log results. |
-| 2 | [#129](https://github.com/sajaddp/sonjoo-seo-audit/issues/129) | Search complete log reports and filter by local time and IP country. |
-| 3 | [#130](https://github.com/sajaddp/sonjoo-seo-audit/issues/130) | Compare time series across multiple URLs and customize the log overview. |
-| 4 | [#132](https://github.com/sajaddp/sonjoo-seo-audit/issues/132) | Back up, transfer, and restore local log projects through the dashboard. |
-| 5 | [#137](https://github.com/sajaddp/sonjoo-seo-audit/issues/137) | Improve maintainability by splitting large Rust modules and introducing typed structures for shared JSON data. |
-
-**Expected outcome**
-
-Users can investigate complex SEO problems more efficiently, manage and transfer projects safely, and benefit from more consistent behavior across future releases.
 
 ## Phase 5 — Advanced Capabilities and Product Differentiation
 
