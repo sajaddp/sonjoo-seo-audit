@@ -1564,14 +1564,11 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
     } else {
         slug
     };
+    let slug_words = slug
+        .split(['/', '-', '_', ' '])
+        .filter(|w| w.chars().any(char::is_alphabetic));
     let supported = if persian {
-        language::persian_text(slug)
-            && slug
-                .unicode_words()
-                .filter(|w| w.chars().any(char::is_alphabetic))
-                .take(2)
-                .count()
-                == 2
+        language::persian_text(slug) && slug_words.clone().nth(1).is_some()
     } else {
         crate::context::english_document(&c.document) && slug.is_ascii()
     };
@@ -1587,11 +1584,7 @@ fn slug_rules(c: &Context, o: &mut Vec<Value>) {
     let stop = "a an the about above after at before below between by for from in into of on to under with without and but or nor so yet i me my you your he she it its we our they their this that these those which who whom is are was were be been being have has had do does did can could will would should just only also very really now then here there when where why how all each every both few more most other some any no not";
     let mut words = Vec::new();
     if persian {
-        words.extend(
-            slug.split(['/', '-', '_', ' '])
-                .filter(|w| w.chars().any(char::is_alphabetic))
-                .map(str::to_owned),
-        );
+        words.extend(slug_words.map(str::to_owned));
     } else {
         for segment in slug.split('/').filter(|s| !s.is_empty()) {
             let clean = re(r"\.[^.]+$").replace(segment, "").to_string();
@@ -6358,6 +6351,16 @@ mod tests {
         assert_eq!(get(&o, "core-robots-directive-mismatch")["status"], "fail");
         assert_eq!(get(&o, "core-robots-meta")["status"], "warn");
     }
+    #[test]
+    fn persian_slug_uses_the_same_word_boundaries_for_eligibility_and_evidence() {
+        let c = Context::from_html("https://example.com/fa/برای_یک_کتاب", "<html lang=fa>");
+        let mut rows = vec![];
+        url_rules(&c, &mut rows);
+        let result = get(&rows, "url-stop-words");
+        assert_eq!(result["status"], "warn");
+        assert_eq!(result["details"]["words"], json!(["برای", "یک", "کتاب"]));
+    }
+
     #[test]
     fn url_malformed_query_and_session() {
         let c = Context::from_html("https://example.com/a//a_A?sid=abc&x=1&x=2", "");
