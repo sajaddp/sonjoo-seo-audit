@@ -276,7 +276,7 @@ def main():
             request('/api/info',status=401,auth=False);checks.append('API rejects missing token')
             request('/api/info',headers={'X-Sonjoo-Token':'wrong'},status=401);checks.append('API rejects wrong token')
             request('/api/info',headers={'Origin':'https://attacker.example'},status=403);request('/api/info',headers={'Host':'attacker.example'},status=403);request('/',headers={'Sec-Fetch-Dest':'iframe'},status=403);checks.append('Origin, Host and frame guards reject cross-origin requests')
-            info,_=request('/api/info');assert info['name']=='Sonjoo' and info['ruleCount']==399 and info['categoryCount']==20;assert isinstance(info['capabilities']['browserRender'],bool);checks.append('Product name, 399-rule registry, 20 categories and honest capabilities')
+            info,_=request('/api/info');assert info['name']=='Sonjoo' and info['ruleCount']==400 and info['categoryCount']==20;assert isinstance(info['capabilities']['browserRender'],bool);checks.append('Product name, 400-rule registry, 20 categories and honest capabilities')
             request('/api/audits?limit=0',status=400);request('/api/runs','POST',{'url':'file:///etc/passwd'},status=400);request('/api/runs','POST',{'url':target,'maxpages':5},status=400);request('/api/runs','POST',{'url':target,'timeout':1},status=400);checks.append('Invalid URLs, unknown options and out-of-range limits reject')
             for categories in [['unknown-category'], ['core', 'unknown-category']]:
                 error,_=request('/api/runs','POST',{'url':target,'categories':categories},status=400)
@@ -304,7 +304,7 @@ def main():
                 assert state['status']=='complete',state
                 result,_=request(f'/api/runs/{run_id}/result')
                 categories=result['result']['categoryResults']
-                if save:assert sum(len(c['results']) for c in categories)==399
+                if save:assert sum(len(c['results']) for c in categories)==400
                 else:
                     assert result['result']['run']['scoringVersion'] == 11
                     assert [c['categoryId'] for c in categories] == ['core', 'mobile']
@@ -351,7 +351,7 @@ def main():
             explained=json.loads(cli(['explain','core-title-present','--json']).stdout);assert explained['id']=='core-title-present'
             crawled=cli(['crawl',target,'--max-pages','1']);assert '1' in crawled.stdout and 'crawl' in crawled.stdout.lower()
             analyzed=json.loads(cli(['analyze','--latest','--json','--no-save','--fail-under','70'],1).stdout)
-            assert analyzed['crawledPages']==1 and sum(len(c['results']) for c in analyzed['categoryResults'])==399
+            assert analyzed['crawledPages']==1 and sum(len(c['results']) for c in analyzed['categoryResults'])==400
             assert analyzed['scoreReliability']['state']=='incomplete'
             assert analyzed['gate']['exitCode']==1 and analyzed['gate']['scoreGateApplied'] is False
             assert any(row['url'] == target and row['status'] == 200

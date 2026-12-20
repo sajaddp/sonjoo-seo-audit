@@ -249,6 +249,7 @@ a11y-axe-aria	a11y	BA
 a11y-axe-language	a11y	BA
 a11y-axe-other	a11y	BA
 i18n-lang-attribute	i18n	-
+i18n-content-language	i18n	A
 i18n-hreflang	i18n	-
 i18n-hreflang-return-links	i18n	-
 i18n-hreflang-to-noindex	i18n	-

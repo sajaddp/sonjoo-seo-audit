@@ -167,7 +167,7 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
     assert_eq!(report["completionState"], "completed");
     assert_eq!(report["coverage"]["attempted"], 10);
     assert_eq!(report["coverage"]["measured"], 10);
-    assert_eq!(report["ruleCoverage"]["selectedRules"], 399);
+    assert_eq!(report["ruleCoverage"]["selectedRules"], 400);
     let categories = report["categoryResults"].as_array().unwrap();
     assert_eq!(categories.len(), 20);
     assert_eq!(

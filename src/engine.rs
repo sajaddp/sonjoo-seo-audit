@@ -750,8 +750,8 @@ mod tests {
     #[test]
     fn adding_only_advisory_rules_never_adds_a_scored_category() {
         let html = format!(
-            "<title>A useful guide</title><main><p>{}</p></main>",
-            "Substantial content helps readers understand an actual topic. ".repeat(80)
+            "<html lang=fa><title>A useful guide</title><main><p>{}</p></main>",
+            "This is a guide to the services we provide for our readers. ".repeat(80)
         );
         for crawl in [false, true] {
             let opts = AuditOptions {
@@ -763,7 +763,11 @@ mod tests {
                 let mut config = crate::config::default_config();
                 config["external_links"]["enabled"] = json!(false);
                 config["rules"]["enable"] = if advisory {
-                    json!(["core-title-present", "geo-semantic-html"])
+                    json!([
+                        "core-title-present",
+                        "geo-semantic-html",
+                        "i18n-content-language"
+                    ])
                 } else {
                     json!(["core-title-present"])
                 };
@@ -800,13 +804,17 @@ mod tests {
             };
             assert_eq!(category(&a, "core"), category(&b, "core"));
             assert_eq!(category(&b, "geo")["results"][0]["advisory"], true);
-            assert_eq!(b["ruleCoverage"]["selectedRules"], 2);
+            let language = &category(&b, "i18n")["results"][0];
+            assert_eq!(language["status"], "warn");
+            assert_eq!(language["advisory"], true);
+            assert_eq!(language["weight"], 0);
+            assert_eq!(b["ruleCoverage"]["selectedRules"], 3);
         }
     }
     #[test]
     fn weights_and_registry_unique() {
         let rs = registry();
-        assert_eq!(rs.len(), 399);
+        assert_eq!(rs.len(), 400);
         assert_eq!(rule_count(), rs.len());
         assert!(rule_definition("unknown-rule").is_none());
         for entry in &rs {
@@ -820,7 +828,7 @@ mod tests {
                 .map(|r| r["id"].as_str().unwrap())
                 .collect::<HashSet<_>>()
                 .len(),
-            399
+            400
         );
         let evidence_rules = rs
             .iter()

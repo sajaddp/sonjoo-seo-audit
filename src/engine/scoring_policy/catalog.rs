@@ -1119,7 +1119,8 @@ pub(super) fn spec(id: &str) -> Option<Policy> {
         | "a11y-form-multiple-labels"
         | "a11y-identical-links-purpose"
         | "a11y-axe-frames" => None,
-        "i18n-hreflang-to-noindex"
+        "i18n-content-language"
+        | "i18n-hreflang-to-noindex"
         | "i18n-hreflang-x-default"
         | "i18n-hreflang-multiple-methods" => None,
         "url-slug-keywords"

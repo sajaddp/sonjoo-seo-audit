@@ -97,6 +97,77 @@
       }
     },
     {
+      "rule_id": "i18n-content-language",
+      "behavior": "Compare the root HTML language with the predominant language of sampled main text. An apparent mismatch needs human verification and has no score penalty.",
+      "page_types": "HTML pages declaring English, Persian or Arabic, including regional variants.",
+      "prerequisites": "Original HTML with a valid supported root lang and sufficient unambiguous text.",
+      "kinds": [
+        "heuristic",
+        "advisory",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.w3.org/TR/WCAG22/#language-of-page",
+          "section": "3.1.1 Language of Page",
+          "reviewed": "2026-12-20",
+          "basis": "requirement"
+        }
+      ],
+      "evidence": "Declared tag, source, sample size, lexical decision basis, detected language and a manual verification step for mismatches.",
+      "required_modes": [
+        "context"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Sample up to 8,192 original main-text characters and 1,000 word tokens. Require 50 alphabetic words, 90% letter agreement with the script, five distinct function words, at least one marker per eight words and four times the competing marker hits. These conservative local thresholds limit false warnings on mixed and sparse pages. Declarations on foreign passages, navigation, hidden markup and code are excluded.",
+      "review": {
+        "content_digest": "c2f08a523ab561c3b373656e4ea555944751ac9e2c1f329177eacda159eacaa6",
+        "reviewer": "contract_review",
+        "date": "2026-12-20",
+        "note": "Independently checked WCAG 3.1.1 scope, original HTML language pairs, 49/50-word boundaries, 52-word Persian and Arabic samples, passage exclusions, advisory outcomes and inconclusive evidence.",
+        "case_ids": [
+          "i18n-content-language.arabic-region",
+          "i18n-content-language.arabic-under-persian",
+          "i18n-content-language.english-under-persian",
+          "i18n-content-language.invalid-declaration",
+          "i18n-content-language.localized-navigation-and-foreign-passages",
+          "i18n-content-language.one-word-short",
+          "i18n-content-language.persian-region",
+          "i18n-content-language.persian-under-english",
+          "i18n-content-language.script-alone",
+          "i18n-content-language.unmarked-bilingual",
+          "i18n-content-language.unsupported-declaration"
+        ]
+      }
+    },
+    {
       "rule_id": "i18n-hreflang",
       "behavior": "Check HTML hreflang codes, duplicate declarations, absolute targets and a self entry. An x-default fallback is optional. Separately flag suspected alternate URLs without annotations.",
       "page_types": "Pages served as HTML.",
@@ -3508,6 +3579,240 @@
       "input": {
         "url": "https://example.test/en/pond",
         "html": "<!doctype html><html lang=\"en\"><head><link rel=\"alternate\" hreflang=\"en\" href=\"https://example.test/en/pond\"><link rel=\"alternate\" hreflang=\"fr\" href=\"#details\"></head></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.persian-under-english",
+      "intent": "defect",
+      "scenario": "Persian under english.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/declaredTag": "en",
+          "/details/source": "original",
+          "/details/detectedLanguage": "fa"
+        },
+        "message_contains": "Possible language mismatch"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><body><main>در این راهنما با کتابخانه و خدمات آن آشنا می‌شوید. برای دریافت کتاب باید به بخش امانت بروید و کارت خود را همراه داشته باشید. اگر به کمک نیاز دارید ما در کنار شما هستیم و برای پیدا کردن کتاب به شما کمک می‌کنیم. این کتابخانه در همه روزهای هفته باز است.</main></body></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.english-under-persian",
+      "intent": "defect",
+      "scenario": "English under persian.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/declaredTag": "fa",
+          "/details/source": "original",
+          "/details/sampleWords": 50,
+          "/details/detectedLanguage": "en"
+        },
+        "message_contains": "Possible language mismatch"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"fa\"><body><main>The people in our town use the public library to find books for their children and to learn about the history of the city. This guide will help you find a quiet space where you can work with friends. We have several rooms that are open to everyone on weekdays.</main></body></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.persian-region",
+      "intent": "healthy",
+      "scenario": "Persian region.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/declaredTag": "fa-IR",
+          "/details/source": "original",
+          "/details/detectedLanguage": "fa"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"fa-IR\"><body><main>در این راهنما با کتابخانه و خدمات آن آشنا می‌شوید. برای دریافت کتاب باید به بخش امانت بروید و کارت خود را همراه داشته باشید. اگر به کمک نیاز دارید ما در کنار شما هستیم و برای پیدا کردن کتاب به شما کمک می‌کنیم. این کتابخانه در همه روزهای هفته باز است.</main></body></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.arabic-region",
+      "intent": "healthy",
+      "scenario": "Arabic region.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/declaredTag": "ar-EG",
+          "/details/source": "original",
+          "/details/detectedLanguage": "ar"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"ar-EG\"><body><main>في هذا الدليل سوف نتعرف على الخدمات التي تقدمها المكتبة لكل من يعيش في هذه المدينة. يمكن لكم الحصول على الكتب من مكتب الإعارة مع بطاقة المكتبة الخاصة بكم. إذا كنتم في حاجة إلى المساعدة يمكن سؤال الموظفين عن الكتب التي تبحثون عنها. هناك أيضا مكان للقراءة في الطابق الأول من المكتبة.</main></body></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.arabic-under-persian",
+      "intent": "defect",
+      "scenario": "Arabic under persian.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/declaredTag": "fa",
+          "/details/source": "original",
+          "/details/detectedLanguage": "ar"
+        },
+        "message_contains": "Possible language mismatch"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"fa\"><body><main>في هذا الدليل سوف نتعرف على الخدمات التي تقدمها المكتبة لكل من يعيش في هذه المدينة. يمكن لكم الحصول على الكتب من مكتب الإعارة مع بطاقة المكتبة الخاصة بكم. إذا كنتم في حاجة إلى المساعدة يمكن سؤال الموظفين عن الكتب التي تبحثون عنها. هناك أيضا مكان للقراءة في الطابق الأول من المكتبة.</main></body></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.localized-navigation-and-foreign-passages",
+      "intent": "boundary",
+      "scenario": "Localized navigation and foreign passages.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/declaredTag": "en-GB",
+          "/details/source": "original",
+          "/details/sampleWords": 50,
+          "/details/detectedLanguage": "en"
+        }
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en-GB\"><body><main><nav>در این راهنما با کتابخانه و خدمات آن آشنا می‌شوید. برای دریافت کتاب باید به بخش امانت بروید و کارت خود را همراه داشته باشید. اگر به کمک نیاز دارید ما در کنار شما هستیم و برای پیدا کردن کتاب به شما کمک می‌کنیم. این کتابخانه در همه روزهای هفته باز است.</nav><p lang=\"fa\">در این راهنما با کتابخانه و خدمات آن آشنا می‌شوید. برای دریافت کتاب باید به بخش امانت بروید و کارت خود را همراه داشته باشید. اگر به کمک نیاز دارید ما در کنار شما هستیم و برای پیدا کردن کتاب به شما کمک می‌کنیم. این کتابخانه در همه روزهای هفته باز است.</p><pre>در این راهنما با کتابخانه و خدمات آن آشنا می‌شوید. برای دریافت کتاب باید به بخش امانت بروید و کارت خود را همراه داشته باشید. اگر به کمک نیاز دارید ما در کنار شما هستیم و برای پیدا کردن کتاب به شما کمک می‌کنیم. این کتابخانه در همه روزهای هفته باز است.</pre><div hidden>در این راهنما با کتابخانه و خدمات آن آشنا می‌شوید. برای دریافت کتاب باید به بخش امانت بروید و کارت خود را همراه داشته باشید. اگر به کمک نیاز دارید ما در کنار شما هستیم و برای پیدا کردن کتاب به شما کمک می‌کنیم. این کتابخانه در همه روزهای هفته باز است.</div>The people in our town use the public library to find books for their children and to learn about the history of the city. This guide will help you find a quiet space where you can work with friends. We have several rooms that are open to everyone on weekdays.</main></body></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.one-word-short",
+      "intent": "boundary",
+      "scenario": "One word short.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/declaredTag": "en",
+          "/details/source": "original",
+          "/details/sampleWords": 49
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><body><main>The people in our town use the public library to find books for their children and to learn about the history of the city. This guide will help you find a quiet space where you can work with friends. We have several rooms that are open to everyone on</main></body></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.unmarked-bilingual",
+      "intent": "unavailable",
+      "scenario": "Unmarked bilingual.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/declaredTag": "en",
+          "/details/source": "original"
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"en\"><body><main>The people in our town use the public library to find books for their children and to learn about the history of the city. This guide will help you find a quiet space where you can work with friends. We have several rooms that are open to everyone on weekdays. در این راهنما با کتابخانه و خدمات آن آشنا می‌شوید. برای دریافت کتاب باید به بخش امانت بروید و کارت خود را همراه داشته باشید. اگر به کمک نیاز دارید ما در کنار شما هستیم و برای پیدا کردن کتاب به شما کمک می‌کنیم. این کتابخانه در همه روزهای هفته باز است.</main></body></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.script-alone",
+      "intent": "unavailable",
+      "scenario": "Script alone.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/",
+          "/details/declaredTag": "fa",
+          "/details/source": "original",
+          "/details/sampleWords": 65
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"fa\"><body><main>کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب کتاب </main></body></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.invalid-declaration",
+      "intent": "not-applicable",
+      "scenario": "Invalid declaration.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "reason": "not-applicable"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"fa_IR\"><body><main>The people in our town use the public library to find books for their children and to learn about the history of the city. This guide will help you find a quiet space where you can work with friends. We have several rooms that are open to everyone on weekdays.</main></body></html>"
+      }
+    },
+    {
+      "rule_id": "i18n-content-language",
+      "case_id": "i18n-content-language.unsupported-declaration",
+      "intent": "not-applicable",
+      "scenario": "Unsupported declaration.",
+      "mode": "context",
+      "prerequisites": "Original HTML source is available.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/pageUrl": "https://example.test/"
+        },
+        "reason": "not-applicable"
+      },
+      "input": {
+        "html": "<!doctype html><html lang=\"pt-BR\"><body><main>The people in our town use the public library to find books for their children and to learn about the history of the city. This guide will help you find a quiet space where you can work with friends. We have several rooms that are open to everyone on weekdays.</main></body></html>"
       }
     }
   ]

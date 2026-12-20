@@ -67,8 +67,8 @@ def verify(work, env, binary, run_limit):
             {urlsplit(u).path for u in urls} == {node(i) for i in range(64)}, 'wrong coverage')
     rows = [r for c in result['categoryResults'] for r in c['results']]
     pairs = {(r['ruleId'], r['details']['pageUrl']) for r in rows}
-    require(len(pairs) == len(rows) == count == 64 * 399 and
-            len({rule for rule, _ in pairs}) == 399 and {url for _, url in pairs} == set(urls),
+    require(len(pairs) == len(rows) == count == 64 * 400 and
+            len({rule for rule, _ in pairs}) == 400 and {url for _, url in pairs} == set(urls),
             'missing or duplicated finding')
     missing = [urlsplit(r['details']['pageUrl']).path for r in rows
                if r['ruleId'] == 'core-title-present' and r['status'] == 'fail']
