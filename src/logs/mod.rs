@@ -3,6 +3,7 @@ mod activity;
 mod coverage;
 mod identity;
 mod parse;
+mod rotations;
 mod service;
 pub(crate) use service::request;
 pub use service::{Command, command};
@@ -74,6 +75,7 @@ const CLIENTS: &str = "CREATE TABLE IF NOT EXISTS proxy_clients(
 
 fn schema(db: &Connection) -> Result<()> {
     db.execute_batch(CLIENTS)?;
+    db.execute_batch(rotations::SCHEMA)?;
     // Older imports discarded query strings. NULL means unavailable, never "no query".
     if !db.column_exists(None, "events", "variant")? {
         db.execute_batch(
@@ -244,7 +246,7 @@ impl Project {
             );
         }
         Ok(
-            json!({"project":self.name,"generatedAt":crate::engine::now(),
+            json!({"counting":rotations::summary(db)?,"project":self.name,"generatedAt":crate::engine::now(),
             "projectSources":sources,"moreSources":more}),
         )
     }
@@ -275,6 +277,7 @@ impl Project {
                 }))
             },
         )?;
+        result["counting"] = rotations::summary(db)?;
         result["datasets"] = coverage::datasets(db)?;
         result["storageBytes"] = json!(self.path.metadata()?.len());
         let (state, outcome): (String, String) =
@@ -483,7 +486,7 @@ fn import_file(
         let mut insert = tx.prepare("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
         let mut forwarded = tx.prepare("INSERT INTO proxy_clients VALUES(?,?,?)")?;
         let mut exists =
-            tx.prepare("SELECT EXISTS(SELECT 1 FROM events WHERE fingerprint=? AND source<?)")?;
+            tx.prepare("SELECT EXISTS(SELECT 1 FROM events e JOIN sources s ON s.id=e.source WHERE fingerprint=? AND source<? AND s.stream=?)")?;
         loop {
             budget.check()?;
             line.clear();
@@ -534,7 +537,9 @@ fn import_file(
                 .chain_update(text)
                 .finalize();
             if source > 1
-                && exists.query_row(params![hash.as_slice(), source], |r| r.get::<_, bool>(0))?
+                && exists.query_row(params![hash.as_slice(), source, opt.stream], |r| {
+                    r.get::<_, bool>(0)
+                })?
             {
                 overlap += 1;
             }
@@ -609,6 +614,9 @@ fn import_file(
         params![valid,bad,overlap,missing[0],missing[1],missing[2],missing[3],missing[4],missing[5],
             first,last,source],
     )?;
+    if overlap > 0 {
+        rotations::detect(&tx, source, budget)?;
+    }
     tx.commit()?;
     Ok(())
 }
@@ -687,7 +695,9 @@ impl Project {
 
     fn status(&self) -> Result<Value> {
         ensure!(self.path.is_file(), "Unknown log project");
-        self.report(&Connection::open(&self.path)?)
+        let db = Connection::open(&self.path)?;
+        schema(&db)?;
+        self.report(&db)
     }
 
     fn delete(self) -> Result<Value> {

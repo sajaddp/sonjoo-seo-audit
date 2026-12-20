@@ -736,3 +736,35 @@ fn coverage_checks_trusted_clients_before_either_period() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn ordered_overlap_is_reversible_and_stream_local() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let p = Project::acquire(d.path(), "boundary")?;
+    let a = d.path().join("first");
+    let b = d.path().join("second");
+    fs::write(&a, format!("{COMMON}{COMMON}{COMBINED}"))?;
+    fs::write(&b, gzip(&format!("{COMMON}{COMBINED}{COMMON}{COMMON}")))?;
+    let o = Options::default();
+    let r = run(&p, &[a, b.clone()], &o)?;
+    assert_eq!(r["counting"]["rotations"][0]["boundary"], 2);
+    for _ in 0..2 {
+        assert_eq!(p.overlap(2, true)?["counting"]["adjusted"], 5);
+    }
+    assert_eq!(run(&p, std::slice::from_ref(&b), &o)?["duplicateFiles"], 1);
+    assert_eq!(report(&p, json!({}))?["matched"], 5);
+    assert_eq!(p.overlap(2, false)?["counting"]["adjusted"], 7);
+    assert_eq!(
+        run(
+            &p,
+            &[b],
+            &Options {
+                stream: "other".into(),
+                ..o
+            }
+        )?["counting"]["adjusted"],
+        11
+    );
+    assert!(p.overlap(3, true).is_err());
+    Ok(())
+}

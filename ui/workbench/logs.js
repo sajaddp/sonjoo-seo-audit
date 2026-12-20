@@ -1,5 +1,10 @@
 import { api, el, pageHeader } from './core.js';
 
+function counting(value) {
+  return value.raw + ' raw project requests · ' + value.adjusted + ' counted. ' +
+    (value.rotations.length ? 'Review possible overlaps in Data Import.' : '');
+}
+
 function logRequest(body) {
   return api('/api/logs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
@@ -140,7 +145,7 @@ export function renderLogs(main) {
 
   resetProject('');
   let cancelling = false;
-  async function run(action, open = false) {
+  async function run(action, open = false, change = {}) {
     if (!project.reportValidity()) return;
     const discard = action === 'status' && !picker.value && dirty;
     if (discard && !window.confirm('Opening a saved project will clear the import settings and file entries. Continue?')) return;
@@ -149,7 +154,7 @@ export function renderLogs(main) {
       project.focus();
       return;
     }
-    const request = { project: project.value, action };
+    const request = { project: project.value, action, ...change };
     if (action === 'import') {
       request.files = files.value.split('\n').map(s => s.trim()).filter(Boolean);
       request.options = {};
@@ -188,11 +193,20 @@ export function renderLogs(main) {
           if (result.reason) output.append(el('p', { role: 'alert' }, `File ${result.stoppedAtFile} · ${result.reason}`));
           const details = el('details', { open: action === 'import' }, el('summary', {},
             `${result.events.toLocaleString()} saved event${result.events === 1 ? '' : 's'} · ${result.sources} file${result.sources === 1 ? '' : 's'} · ${result.storageBytes.toLocaleString()} bytes on disk`),
-            el('p', {}, `${result.malformed} malformed · ${result.possibleOverlaps} possible overlaps retained · ${result.duplicateFiles ?? 0} duplicates skipped this time`),
+            el('p', {}, `${result.malformed} malformed · ${result.possibleOverlaps} matching records · ${result.duplicateFiles ?? 0} duplicates skipped this time`),
             result.first && el('p', {}, `${result.first} – ${result.last}`),
             el('p', { class: 'muted' }, 'Missing fields · ', Object.entries(result.missing).map(([k, v]) => `${k} · ${v}`).join(', ')));
           resultLink.hidden = switcher.value !== 'Data Import';
-          output.append(details, resultLink);
+          output.append(details, el('p', {}, counting(result.counting)));
+          for (const match of result.counting.rotations) {
+            output.append(el('div', { class: 'row' },
+              'File ' + match.source + ' · ' + match.otherMatches + ' other matches retained',
+              match.boundary > 0 && el('button', { type: 'button', onclick: () => {
+                if (window.confirm('Change counting for this rotation? Original events stay on disk.'))
+                  run('overlap', false, { source: match.source, exclude: !match.excluded, confirm: true });
+              } }, (match.excluded ? 'Restore ' : 'Exclude ') + match.boundary + ' matching file ' + match.previous + ' at the boundary')));
+          }
+          output.append(resultLink);
           if (action === 'import' && result.state === 'complete') dirty = false;
           break;
         }
@@ -375,6 +389,7 @@ function crawlerActivity(project, field) {
         info.events > 0 && el('span', {}, info.first + ' — ' + info.last),
         el('span', {}, `${info.observedDays} observed day${info.observedDays === 1 ? '' : 's'} · ${info.daysWithoutObservations ?? 'Unknown'} day${info.daysWithoutObservations === 1 ? '' : 's'} without matching records. Log coverage may be incomplete.`));
       const notes = el('details', {}, el('summary', {}, 'Coverage and verification details'),
+        el('p', {}, counting(data.provenance.counting)),
         el('p', {}, `Import ${data.importState} · ${info.sources} source files`),
         info.events > 0 && el('p', {}, counts(info.crawlers)),
         el('p', {}, 'A user agent is a claim. Range checks describe current IP ownership and cannot prove who made an earlier request.'),
@@ -603,7 +618,7 @@ function evidenceViews(project, field, drill) {
             el('button', { type: 'button', onclick: event => drill(row, query, event.currentTarget) }, row.events === 1 ? '1 request' : row.events + ' requests') : String(row.events)),
           el('td', {}, row.previous && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: event => drill(row, { ...query, from: query.previousFrom, until: query.previousUntil }, event.currentTarget) }, row.previous + ' previous') : row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
-      output.replaceChildren(el('p', {}, 'Import ' + data.importState),
+      output.replaceChildren(el('p', {}, 'Import ' + data.importState), el('p', {}, counting(data.provenance.counting)),
         el('p', {}, (query.identity || 'All claims · unfiltered') + ' · Checked ' + data.verification.checkedAt + '. Current evidence cannot prove historical identity.'),
         data.verification.feeds.map(feed => el('p', { class: 'muted' }, feed.source + ' · ' + feed.state + ' · ' + (feed.fetchedAt ?? 'Evidence unavailable'))),
         el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),

@@ -257,8 +257,8 @@ impl Project {
         let mut stmt = tx.prepare(
             "SELECT agent,at_us,status,host,target,
                 CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, p.source IS NOT NULL,
-                e.rowid,e.source,e.line,bytes,duration_us,variant
-            FROM events e LEFT JOIN proxy_clients p USING(source,line)
+                e.event_id,e.source,e.line,bytes,duration_us,variant
+            FROM counted e LEFT JOIN proxy_clients p USING(source,line)
             WHERE at_us>=? AND at_us<?",
         )?;
         let mut rows = stmt.query([from.unwrap_or(i64::MIN), until.unwrap_or(i64::MAX)])?;

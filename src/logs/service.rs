@@ -37,6 +37,13 @@ pub enum Command {
         #[arg(long, required = true)]
         confirm: bool,
     },
+    /// Confirm exclusion of an overlapping prefix, or count it again.
+    Overlap {
+        project: String,
+        source: i64,
+        #[arg(long, required=true,action=clap::ArgAction::Set)]
+        exclude: bool,
+    },
     /// Print aggregate project statistics as redacted JSON.
     Status { project: String },
     /// Permanently remove a local log project.
@@ -86,6 +93,11 @@ pub fn command(action: Command, cancel: &AtomicBool) -> Result<u8> {
             ensure!(confirm, "Deletion requires --confirm");
             Project::acquire(&root(), &project)?.remove_dataset(&name)?
         }
+        Command::Overlap {
+            project,
+            source,
+            exclude,
+        } => Project::acquire(&root(), &project)?.overlap(source, exclude)?,
         Command::Status { project } => Project::acquire(&root(), &project)?.status()?,
         Command::Delete { project, confirm } => {
             ensure!(confirm, "Deletion requires --confirm");
@@ -119,6 +131,8 @@ struct Request {
     options: Options,
     #[serde(default)]
     confirm: bool,
+    source: Option<i64>,
+    exclude: Option<bool>,
     #[serde(default)]
     query: activity::Query,
     #[serde(default)]
@@ -202,6 +216,8 @@ pub(crate) fn request(value: Value) -> Result<Value> {
         mut dataset,
         coverage,
         confirm,
+        source,
+        exclude,
     } = serde_json::from_value(value).context("Invalid log request")?;
     let mut slot = JOB
         .try_lock()
@@ -260,6 +276,10 @@ pub(crate) fn request(value: Value) -> Result<Value> {
             }
             store.dataset(dataset, &AtomicBool::new(false))
         }
+        "overlap" if confirm => store.overlap(
+            source.context("Select a source")?,
+            exclude.context("Specify exclude")?,
+        ),
         "removeDataset" if confirm => store.remove_dataset(&dataset.name),
         "coverage" => store.coverage(&coverage, &AtomicBool::new(false)),
         "crawlers" => store.crawlers(&query, &AtomicBool::new(false)),

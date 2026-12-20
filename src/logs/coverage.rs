@@ -310,9 +310,9 @@ impl Project {
                 first=coalesce(min(first,excluded.first),first,excluded.first),
                 last=coalesce(max(last,excluded.last),last,excluded.last)")?;
             let mut stmt = tx.prepare(
-                "SELECT e.rowid,host,target,variant,at_us,agent,e.source,
+                "SELECT e.event_id,host,target,variant,at_us,agent,e.source,
                 CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END
-                FROM events e LEFT JOIN proxy_clients p USING(source,line)
+                FROM counted e LEFT JOIN proxy_clients p USING(source,line)
                 WHERE at_us>=? AND at_us<?",
             )?;
             let mut rows = stmt.query([
