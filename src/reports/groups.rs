@@ -113,9 +113,10 @@ impl Groups {
     }
 
     pub(super) fn terminal(&self, cid: &str, row: &Value) -> Result<()> {
-        let st = status(row);
-        let id = s(row, "ruleId");
-        let key = serde_json::to_string(&(cid, id, st, normalize_message(s(row, "message"))))?;
+        let fields = FindingFields::read(row);
+        let st = fields.status;
+        let key =
+            serde_json::to_string(&(cid, fields.rule_id, st, normalize_message(fields.message)))?;
         let rule = serde_json::json!({"ruleId":row["ruleId"],"message":row["message"],
             "scoringRole":row["scoringRole"],"priority":row["priority"],"overridden":row["overridden"]});
         let group = self.representative(&key, cid, &rule, st, None)?;
@@ -345,10 +346,11 @@ fn observations<E>(
         return Ok(());
     }
     let mut group = |example: &Value, st: &str, scope| {
+        let fields = FindingFields::read(example);
         let mut key = format!(
             "{cid}:{}:{st}:{}",
-            s(example, "ruleId"),
-            normalize_message(s(example, "message"))
+            fields.rule_id,
+            normalize_message(fields.message)
         );
         if let Some(role) = example["scoringRole"].as_str() {
             key.push(':');

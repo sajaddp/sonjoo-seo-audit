@@ -1,5 +1,5 @@
 //! Optional URL evidence lives in the log project. Never write into a saved audit.
-use super::activity::{bound, timestamp, token, variant_key};
+use super::activity::{timestamp, token, variant_key};
 use super::*;
 use crate::storage::Store;
 use url::Position;
@@ -11,7 +11,16 @@ pub struct DatasetInput {
     /// Saved Website Audit ID, instead of an input file.
     #[arg(long)]
     audit: Option<String>,
-    /// URL list or CSV with a URL column.
+    /// Local members explicitly supplied for a sitemap index.
+    #[arg(long = "member")]
+    pub members: Vec<PathBuf>,
+    /// Worksheet names, defaulting to the first.
+    #[arg(long = "sheet")]
+    sheets: Vec<String>,
+    /// Excel URL column header.
+    #[arg(long)]
+    url_column: Option<String>,
+    /// URL list, CSV, sitemap XML or XLSX workbook.
     #[arg(long)]
     pub file: Option<PathBuf>,
     #[arg(long)]
@@ -32,6 +41,14 @@ pub struct DatasetInput {
 #[derive(Default, Deserialize, clap::Args)]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct Query {
+    /// IANA display time zone. Defaults to project time or UTC.
+    #[arg(long)]
+    zone: Option<String>,
+    /// Case-insensitive match before pagination.
+    #[arg(long)]
+    search: Option<String>,
+    #[arg(long)]
+    field: Option<String>,
     pub dataset: String,
     /// Optional second inventory or external dataset.
     #[arg(long)]
@@ -64,6 +81,12 @@ pub struct Query {
     #[arg(long)]
     reveal: bool,
 }
+
+pub(super) const SCHEMA: &str =
+    "CREATE TABLE IF NOT EXISTS datasets(name TEXT PRIMARY KEY,metadata TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS evidence(
+                name TEXT,k TEXT,scheme TEXT,path TEXT,line INTEGER,data TEXT,
+                orphan INTEGER,ambiguous INTEGER DEFAULT 0,PRIMARY KEY(name,k)) WITHOUT ROWID;";
 
 pub(super) fn datasets(db: &Connection) -> Result<Value> {
     if !db.table_exists(None, "datasets")? {
@@ -195,6 +218,18 @@ impl Project {
         cancel: &AtomicBool,
         update: &dyn Fn(&Progress),
     ) -> Result<Value> {
+        let ext = input
+            .file
+            .as_ref()
+            .and_then(|f| f.extension()?.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        ensure!(
+            (input.members.is_empty() || ext == "xml")
+                && ((input.sheets.is_empty() && input.url_column.is_none()) || ext == "xlsx")
+                && !(input.csv && matches!(ext.as_str(), "xlsx" | "xml")),
+            "Invalid dataset format options"
+        );
         let max_rows = input.max_rows.unwrap_or(1_000_000);
         let input_mib = input.input_mib.unwrap_or(1024);
         let seconds = input.seconds.unwrap_or(3600);
@@ -220,12 +255,7 @@ impl Project {
         let limit = limit.unwrap_or(Options::default().storage_mib);
         self.limit_storage(&db, input.storage_mib.unwrap_or(limit).min(limit))?;
         let tx = db.transaction()?;
-        tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS datasets(name TEXT PRIMARY KEY,metadata TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS evidence(
-                name TEXT,k TEXT,scheme TEXT,path TEXT,line INTEGER,data TEXT,
-                orphan INTEGER,ambiguous INTEGER DEFAULT 0,PRIMARY KEY(name,k)) WITHOUT ROWID;",
-        )?;
+        tx.execute_batch(SCHEMA)?;
         let name = &input.name;
         let salt: Vec<u8> = tx.query_row("SELECT salt FROM project", [], |r| r.get(0))?;
         ensure!(
@@ -327,14 +357,30 @@ impl Project {
                     date.len() == 10 && date.parse::<jiff::civil::Date>().is_ok(),
                     "Invalid observation date"
                 );
-                stream_file(
-                    file,
-                    input.csv,
-                    input_mib * MIB,
-                    &check,
-                    |line, url, data| save(line, url, data, false),
-                )?;
-                (if input.csv { "csv" } else { "list" }, date.clone())
+                let mut row = |line, url: &str, data| save(line, url, data, false);
+                let limit = input_mib * MIB;
+                let kind = match ext.as_str() {
+                    "xml" => {
+                        inventory::sitemap(file, &input.members, limit, &check, &mut row)?;
+                        "xml"
+                    }
+                    "xlsx" => {
+                        inventory::excel(
+                            file,
+                            &input.sheets,
+                            input.url_column.as_deref().unwrap_or("URL"),
+                            limit,
+                            &check,
+                            &mut row,
+                        )?;
+                        "xlsx"
+                    }
+                    _ => {
+                        stream_file(file, input.csv, limit, &check, row)?;
+                        if input.csv { "csv" } else { "list" }
+                    }
+                };
+                (kind, date.clone())
             }
             _ => bail!("Choose a saved audit or one file with its observation date"),
         };
@@ -376,9 +422,24 @@ impl Project {
 impl Project {
     pub(super) fn coverage(&self, q: &Query, cancel: &AtomicBool) -> Result<Value> {
         ensure!(self.path.is_file(), "Unknown log project");
-        let from = bound(&q.from)?.unwrap_or(i64::MIN);
-        let until = bound(&q.until)?.unwrap_or(i64::MAX);
-        let previous = match (bound(&q.previous_from)?, bound(&q.previous_until)?) {
+        let mut db = Connection::open(&self.path)?;
+        crate::resource::configure_database(&db)?;
+        schema(&db)?;
+        let clock = display::Preferences::load(&db)?.clock(q.zone.as_deref())?;
+        let needle = q.search.as_deref().unwrap_or("").trim().to_lowercase();
+        let field = q.field.as_deref().unwrap_or("key");
+        ensure!(
+            needle.len() <= 256
+                && matches!(field, "key" | "path" | "state" | "data")
+                && (q.reveal || !matches!(field, "path" | "data")),
+            "Invalid search or private fields hidden"
+        );
+        let from = clock.bound(&q.from)?.unwrap_or(i64::MIN);
+        let until = clock.bound(&q.until)?.unwrap_or(i64::MAX);
+        let previous = match (
+            clock.bound(&q.previous_from)?,
+            clock.bound(&q.previous_until)?,
+        ) {
             (None, None) => None,
             (Some(a), Some(b)) if a < b && q.from.is_some() && q.until.is_some() => Some(a..b),
             _ => bail!("Supply both bounds for both comparison periods"),
@@ -400,9 +461,7 @@ impl Project {
             ) => "r.state=?2",
             _ => bail!("Invalid filter or missing comparison period"),
         };
-        let mut db = Connection::open(&self.path)?;
-        crate::resource::configure_database(&db)?;
-        schema(&db)?;
+
         activity::selection(&db, q.source)?;
         let claims = crawlers::Catalog::load(self.path.parent().unwrap())?;
         let selected_bot = claims.select(q.bot.as_deref(), q.bots_only)?;
@@ -515,6 +574,39 @@ impl Project {
             LEFT JOIN evidence b ON b.name=?2 AND b.k=keys.k)
             SELECT k,current,prior,state,candidate AND state!='ambiguous' orphan FROM joined",
             params![q.dataset,q.compare])?;
+        if !needle.is_empty() {
+            let column = match field {
+                "path" => "coalesce(a.path,b.path,coalesce(e.host,'')||e.target)",
+                "state" => "r.state",
+                "data" => "coalesce(a.data,'')||coalesce(b.data,'')",
+                _ => "r.k",
+            };
+            // SQLite lower() is ASCII-only. Match both sides with Rust's Unicode mapping.
+            let tx = db.transaction()?;
+            tx.execute("CREATE TEMP TABLE excluded(k TEXT PRIMARY KEY)", [])?;
+            {
+                let mut exclude = tx.prepare("INSERT INTO excluded VALUES(?)")?;
+                let mut stmt = tx.prepare(&format!("SELECT r.k,{column} FROM results r LEFT JOIN hits h USING(k) LEFT JOIN events e ON e.rowid=h.id
+                    LEFT JOIN evidence a ON a.name=?1 AND a.k=r.k LEFT JOIN evidence b ON b.name=?2 AND b.k=r.k"))?;
+                let mut rows = stmt.query(params![q.dataset, q.compare])?;
+                while let Some(row) = rows.next()? {
+                    check()?;
+                    if !row.get_ref(1)?.as_str()?.to_lowercase().contains(&needle) {
+                        exclude.execute([row.get_ref(0)?])?;
+                    }
+                }
+            }
+            tx.execute("DELETE FROM results WHERE k IN excluded", [])?;
+            tx.commit()?;
+        }
+        let matched = db.query_row(
+            &format!(
+                "SELECT count(*) FROM results r WHERE ?1 IS NULL OR ({})",
+                filter.replace("?2", "?1")
+            ),
+            [&q.filter],
+            |r| r.get::<_, u64>(0),
+        )?;
         let mut counts = json!({});
         let mut totals = db.prepare("SELECT state,count(*) FROM results GROUP BY state")?;
         let mut rows = totals.query([])?;
@@ -524,7 +616,7 @@ impl Project {
         check()?;
         let mut stmt = db.prepare(&format!(
             "SELECT r.k,r.current,r.prior,r.state,r.orphan,h.first,h.last,
-            e.host,e.target,a.line,a.data,b.line,b.data,coalesce(a.path,b.path)
+            e.host,e.target,a.line,a.data,b.line,b.data,coalesce(a.path,b.path),coalesce(a.scheme,b.scheme)
             FROM results r LEFT JOIN hits h USING(k) LEFT JOIN events e ON e.rowid=h.id
             LEFT JOIN evidence a ON a.name=?3 AND a.k=r.k
             LEFT JOIN evidence b ON b.name=?4 AND b.k=r.k
@@ -551,10 +643,25 @@ impl Project {
             let mut item = json!({"key":key,"url":url,"variant":variant,"state":state,
                 "events":row.get::<_,u64>(1)?,"previous":previous.as_ref().map(|_|row.get::<_,u64>(2)).transpose()?,
                 "orphanCandidate":row.get::<_,bool>(4)?,"first":time(5)?,"last":time(6)?});
+            for (field, i) in [("localFirst", 5), ("localLast", 6)] {
+                item[field] = json!(
+                    row.get::<_, Option<i64>>(i)?
+                        .map(|t| clock.display(t))
+                        .transpose()?
+                );
+            }
             if q.reveal {
                 let host = row.get_ref(7)?.as_str_or_null()?.unwrap_or_default();
                 let path = row.get_ref(8)?.as_str_or_null()?.unwrap_or_default();
                 item["detail"] = json!({"path":row.get_ref(13)?.as_str_or_null()?.map_or_else(||format!("{host}{path}"),str::to_owned)});
+            }
+            if q.reveal
+                && variant == "plain"
+                && !matches!(state, "ambiguous" | "unresolved")
+                && let Some(scheme) = row.get_ref(14)?.as_str_or_null()?
+            {
+                item["detail"]["auditUrl"] =
+                    json!(format!("{scheme}://{}", row.get_ref(13)?.as_str()?));
             }
             for (field, meta, i) in [("primary", Some(base), 9), ("comparison", other, 11)] {
                 if let Some(line) = row.get::<_, Option<usize>>(i)? {
@@ -574,7 +681,7 @@ impl Project {
         check()?;
         Ok(
             json!({"state":"complete","importState":state,"dataset":base,"comparison":other,
-            "counts":counts,"rows":page,"next":next,"provenance":self.provenance(&db)?,
+            "zone":clock.name,"matched":matched,"searchField":(!needle.is_empty()).then_some(field),"counts":counts,"rows":page,"next":next,"provenance":self.provenance(&db)?,
             "verification":checks.summary(),
             "scope":{"identity":q.identity,"selection":if q.identity.is_some(){"filtered"}else{"all claims, including unverified requests"},"from":q.from,"until":q.until,"previousFrom":q.previous_from,"previousUntil":q.previous_until,
                 "definitions":claims.summary(),"bot":selected_bot.names(),"botsOnly":q.bots_only,"source":q.source,"filter":q.filter},

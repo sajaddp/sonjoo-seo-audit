@@ -513,8 +513,48 @@ pub(crate) fn parse_lastmod(text: &str) -> Option<jiff::Timestamp> {
 }
 
 fn parse_discovery_xml(xml: &str, deadline: Option<Instant>) -> Result<Option<SitemapDocument>> {
+    parse_xml(
+        xml,
+        deadline,
+        Some(Rows::new()?),
+        SitemapDocument::add_location,
+    )
+}
+
+pub(crate) fn visit_local(
+    xml: &str,
+    mut visit: impl FnMut(bool, &str, Value) -> Result<()>,
+) -> Result<bool> {
+    let doc = parse_xml(xml, None, None, |doc, values, _| {
+        doc.count += 1;
+        anyhow::ensure!(doc.count <= MAX_URLS, "Sitemap exceeds 50,000 entries");
+        let mut data = json!({});
+        for (key, value) in ["lastmod", "changefreq", "priority"]
+            .iter()
+            .zip(&values[1..])
+        {
+            if let Some(value) = value {
+                data[*key] = json!(value.trim());
+            }
+        }
+        visit(
+            doc.is_index,
+            values[0].as_deref().unwrap_or("").trim(),
+            data,
+        )
+    })?
+    .ok_or_else(|| anyhow::anyhow!("Malformed sitemap XML"))?;
+    anyhow::ensure!(doc.invalid_elements == 0, "Invalid sitemap structure");
+    Ok(doc.is_index)
+}
+
+fn parse_xml(
+    xml: &str,
+    deadline: Option<Instant>,
+    mut rows: Option<Rows>,
+    mut add: impl FnMut(&mut SitemapDocument, &[Option<String>; 4], &[bool; 4]) -> Result<()>,
+) -> Result<Option<SitemapDocument>> {
     let mut staging = Ok(());
-    let mut rows = Some(Rows::new()?);
     let parsed = (|| -> Option<SitemapDocument> {
         const SITEMAP_NS: Namespace<'_> = Namespace("http://www.sitemaps.org/schemas/sitemap/0.9");
         const FIELDS: [&str; 4] = ["loc", "lastmod", "changefreq", "priority"];
@@ -617,7 +657,7 @@ fn parse_discovery_xml(xml: &str, deadline: Option<Instant>) -> Result<Option<Si
                     if depth == 3 {
                         field = None;
                     } else if depth == 2 && entry {
-                        staging = document.as_mut()?.add_location(&values, &fields_seen);
+                        staging = add(document.as_mut()?, &values, &fields_seen);
                         if staging.is_err() {
                             return None;
                         }

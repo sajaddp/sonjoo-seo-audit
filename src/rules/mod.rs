@@ -1,3 +1,4 @@
+use crate::report_fields::{FindingFields, Outcome};
 mod graph_store;
 mod language;
 use serde_json::{Value, json};
@@ -52,28 +53,16 @@ fn text(element: scraper::ElementRef<'_>) -> String {
 }
 
 pub fn pass(id: &str, message: impl Into<String>, details: Value) -> Value {
-    result(id, "pass", message, details)
+    FindingFields::result(id, Outcome::Pass, &message.into(), details)
 }
 pub fn warn(id: &str, message: impl Into<String>, details: Value) -> Value {
-    result(id, "warn", message, details)
+    FindingFields::result(id, Outcome::Warn, &message.into(), details)
 }
 pub fn fail(id: &str, message: impl Into<String>, details: Value) -> Value {
-    result(id, "fail", message, details)
-}
-fn result(id: &str, status: &str, message: impl Into<String>, details: Value) -> Value {
-    let score = match status {
-        "pass" => 100,
-        "fail" => 0,
-        _ => 50,
-    };
-    let mut r = json!({"ruleId":id,"status":status,"message":message.into(),"score":score});
-    if !details.is_null() {
-        r["details"] = details;
-    }
-    r
+    FindingFields::result(id, Outcome::Fail, &message.into(), details)
 }
 pub fn not_measured(id: &str, message: impl Into<String>, details: Value, reason: &str) -> Value {
-    let mut r = result(id, "not-measured", message, details);
+    let mut r = FindingFields::result(id, Outcome::NotMeasured, &message.into(), details);
     r["weight"] = json!(0);
     if !reason.is_empty() {
         r["reason"] = json!(reason);

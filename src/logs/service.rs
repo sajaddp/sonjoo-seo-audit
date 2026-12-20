@@ -131,6 +131,7 @@ struct Job {
     project: String,
     progress: Arc<Mutex<Progress>>,
     cancel: Arc<AtomicBool>,
+    transfer: bool,
     worker: JoinHandle<Result<Value>>,
 }
 static JOB: Mutex<Option<Job>> = Mutex::new(None);
@@ -148,6 +149,8 @@ struct Request {
     confirm: bool,
     #[serde(default)]
     background: bool,
+    checksum: Option<String>,
+    preferences: Option<display::Preferences>,
     source: Option<i64>,
     exclude: Option<bool>,
     #[serde(default)]
@@ -232,6 +235,8 @@ pub(crate) fn request(value: Value) -> Result<Value> {
         query,
         mut dataset,
         background,
+        preferences,
+        checksum,
         coverage,
         confirm,
         source,
@@ -241,6 +246,11 @@ pub(crate) fn request(value: Value) -> Result<Value> {
         && let Some(path) = dataset.file.as_ref()
     {
         dataset.file = Some(input(path.to_str().context("Expected an inbox filename")?)?);
+    }
+    if action == "dataset" {
+        for member in &mut dataset.members {
+            *member = input(member.to_str().context("Expected an inbox filename")?)?;
+        }
     }
     let mut slot = JOB
         .try_lock()
@@ -262,12 +272,31 @@ pub(crate) fn request(value: Value) -> Result<Value> {
             .join()
             .map_err(|_| anyhow::anyhow!("Log worker interrupted"))?;
         if job.project == project && matches!(action.as_str(), "status" | "cancel") {
+            if job.transfer {
+                return result;
+            }
             // The CLI may have changed or deleted the project since the worker exited.
             result?;
         }
     }
     let store = Project::acquire(&root(), &project)?;
+    let transfer = matches!(action.as_str(), "backup" | "restore" | "restorePreview");
+    if transfer {
+        ensure!(
+            files.len() == 1 && files[0].ends_with(".sonjoo"),
+            "Choose one .sonjoo file"
+        );
+        if action == "backup" {
+            directory(&crate::storage::home().join("log-input"))?;
+        }
+        if action == "restorePreview" {
+            return store.preview_backup(&input(&files[0])?);
+        }
+        ensure!(confirm, "Confirm the transfer");
+        options.validate()?;
+    }
     match action.as_str() {
+        "preferences" => store.preferences(preferences.context("Expected project preferences")?),
         "preview" => store.preview(
             &files
                 .iter()
@@ -276,7 +305,9 @@ pub(crate) fn request(value: Value) -> Result<Value> {
             &options,
             &AtomicBool::new(false),
         ),
-        "import" | "dataset" if action == "import" || background => {
+        "import" | "dataset" | "backup" | "restore"
+            if action == "import" || background || transfer =>
+        {
             if action == "import" {
                 options.validate()?;
                 ensure!((1..=MAX_FILES).contains(&files.len()), "Select 1–256 files");
@@ -292,13 +323,23 @@ pub(crate) fn request(value: Value) -> Result<Value> {
                 .name("log-import".into())
                 .spawn(move || {
                     let update = |p: &Progress| *current.lock().unwrap() = p.clone();
-                    if action == "dataset" {
+                    if action == "backup" {
+                        store.backup(&paths[0], &options, &stop)
+                    } else if action == "restore" {
+                        store.restore(
+                            &paths[0],
+                            checksum.context("Preview the backup first")?,
+                            &options,
+                            &stop,
+                        )
+                    } else if action == "dataset" {
                         store.ingest(dataset, &stop, &update)
                     } else {
                         store.import(&paths, &options, &stop, &update)
                     }
                 })?;
             *slot = Some(Job {
+                transfer,
                 project,
                 progress,
                 cancel,

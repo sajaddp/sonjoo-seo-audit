@@ -199,3 +199,87 @@ fn isolation_worklist_matches_the_fixed_point_for_reverse_chains_and_cycles() {
     assert_eq!(graph.isolated(), expected);
     assert_eq!(graph.isolated().len(), 513);
 }
+
+#[test]
+fn isolation_propagates_from_canonical_only_source() {
+    let mut c = Context::from_html("https://example.com/target", "");
+    c.site_pages = vec![
+        json!({"url":"https://example.com/","html":"","discoverySources":["entry"]}),
+        json!({"url":"https://example.com/isolated","html":"<a href='/target'>Target</a>","discoverySources":["canonical"]}),
+        json!({"url":"https://example.com/target","html":"","discoverySources":["link"]}),
+    ].into();
+    let unknown = isolated_result(&c, &crawl_links(&c));
+    assert_eq!(unknown["status"], "not-measured");
+    assert_eq!(unknown["reason"], "could-not-verify");
+
+    let target = &mut Arc::make_mut(&mut c.site_pages)[2];
+    target["statusCode"] = json!(200);
+    target["html"] = json!("<title>Target</title><p>Observed target content</p>");
+    c.crawl_links = Some(Arc::new(CrawlLinksCache::new(&c.site_pages)));
+    let cached = crawl_links(&c);
+    assert!(Arc::ptr_eq(&cached, &crawl_links(&c)));
+    let r = isolated_result(&c, &cached);
+    assert_eq!(r["status"], "fail");
+    assert_eq!(r["details"]["isolationKind"], "isolated-linkers-only");
+    std::sync::Arc::make_mut(&mut c.site_pages)[0]["html"] = json!("<a href='/target'>Target</a>");
+    assert_eq!(isolated_result(&c, &crawl_links(&c))["status"], "pass");
+}
+
+#[test]
+fn a_followed_rendered_link_establishes_crawl_reachability() {
+    let mut c = Context::from_html("https://example.com/target", "");
+    c.site_pages = vec![
+        json!({"url":"https://example.com/","html":"<title>Client-rendered entry</title>",
+            "crawlLinks":[{"href":"https://example.com/target","isNoFollow":false}],
+            "discoverySources":["entry"]}),
+        json!({"url":"https://example.com/target","html":"<title>Target</title>",
+            "discoverySources":["javascript","sitemap"]}),
+    ]
+    .into();
+    let graph = crawl_links(&c);
+    assert_eq!(graph.inbound(c.url.as_str()), ["https://example.com/"]);
+    assert_eq!(isolated_result(&c, &graph)["status"], "pass");
+}
+
+#[test]
+fn crawl_link_graph_is_shared_and_preserves_inbound_evidence() {
+    let inventory = Arc::new(vec![
+        json!({"url":"https://example.com/","html":"<a href='/p'>Page</a><a href='/%70#section'>Also page</a>","discoverySources":["entry"]}),
+        json!({"url":"https://example.com/hidden","html":"<meta name=robots content=nofollow><a href='/p'>Page</a>"}),
+        json!({"url":"https://example.com/error","html":"<a href='/p'>Page</a>","statusCode":404}),
+        json!({"url":"https://example.com/a","html":"<a href='/p' rel='nofollow noreferrer'>Ignored</a><a href='/%70'>Page</a>"}),
+        json!({"url":"https://example.com/p","html":"<a href='/p#section'>Self</a>","discoverySources":["link"]}),
+    ]);
+    let cache = Arc::new(CrawlLinksCache::new(&inventory));
+    let mut entry = Context::from_html("https://example.com/", "");
+    let mut page = Context::from_html("https://example.com/p", "");
+    for context in [&mut entry, &mut page] {
+        context.site_pages = Arc::clone(&inventory);
+        context.crawl_links = Some(Arc::clone(&cache));
+    }
+    let links = crawl_links(&entry);
+    assert!(Arc::ptr_eq(&links, &crawl_links(&page)));
+    assert_eq!(
+        links.inbound("https://example.com/%70#other"),
+        ["https://example.com/", "https://example.com/a"]
+    );
+    let result = isolated_result(&page, &links);
+    assert_eq!(result["status"], "pass");
+    assert_eq!(result["details"]["inboundLinkerCount"], 2);
+}
+
+#[test]
+fn crawl_link_graph_propagates_isolation_in_any_inventory_order() {
+    let graph = CrawlLinks::from_inventory(&[
+        json!({"url":"https://example.com/","html":"<title>Entry</title>","discoverySources":["entry"]}),
+        json!({"url":"https://example.com/last","html":"<title>Last</title>","discoverySources":["link"]}),
+        json!({"url":"https://example.com/middle","html":"<a href='/last'>Last</a>","discoverySources":["link"]}),
+        json!({"url":"https://example.com/first","html":"<a href='/middle'>Middle</a>","discoverySources":["sitemap"]}),
+    ]);
+    assert_eq!(
+        graph.isolated(),
+        ["first", "middle", "last"]
+            .map(|path| format!("https://example.com/{path}"))
+            .into()
+    );
+}

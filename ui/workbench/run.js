@@ -275,6 +275,11 @@ export function renderSetup(main, { url, welcome = false }) {
   if (!restoreAudit) {
     for (const [parameter, key] of requestOverrides) if (query.has(parameter)) manual.add(key);
   }
+  if (mode === 'list' && query.get('fromLogs') === '1') {
+    textarea.value = sessionStorage.getItem('logAuditUrls') ?? '';
+    sessionStorage.removeItem('logAuditUrls');
+    manual.add('urlList');
+  }
   const initialMode = mode;
   let configuration;
   function showConfiguration(config, categories) {

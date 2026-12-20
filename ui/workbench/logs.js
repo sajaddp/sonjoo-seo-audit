@@ -31,7 +31,8 @@ function logRequest(body) {
 const nameHint = 'Use 1–64 lowercase letters, digits, hyphens or underscores.';
 
 export function renderLogs(main) {
-  const field = (title, control) => el('label', { class: 'field' }, el('span', { class: 'label' }, title), control);
+  const field = (title, control) => el('label', { class: 'field' },
+    el('span', { class: 'label', ...(title !== 'Observed at (UTC)' && title.includes('UTC') && control.type === 'datetime-local' ? { 'data-zone-label': title } : {}) }, title), control);
   const project = el('input', { required: true, maxlength: 64, pattern: '[a-z0-9_\\-]+', placeholder: 'example-site' });
   const names = new Set();
   const picker = el('select', {}, el('option', { value: '' }, 'New project'));
@@ -79,7 +80,9 @@ export function renderLogs(main) {
     'Response Codes': ['status', 'most', 'responses'], 'Crawl Budget': ['url', 'most', 'budget'],
     Performance: ['url', 'duration', 'cost'],
   };
-  const activity = crawlerActivity(project, field);
+  const preferences = {};
+  const activity = crawlerActivity(project, field, preferences, charts =>
+    run('preferences', false, { preferences: { ...preferences, charts } }), () => show('Overview'));
   const evidence = evidenceViews(project, field, (row, query, trigger) => {
     show('URLs', false);
     activity.drill(row, query, () => {
@@ -92,8 +95,64 @@ export function renderLogs(main) {
     views.map(label => el('button', { type: 'button', onclick: () => show(label) }, label)));
   const switcher = el('select', { 'aria-label': 'Log view', class: 'log-switcher',
     onchange: () => show(switcher.value) }, views.map(label => el('option', {}, label)));
+  const zone = el('input', { value: 'UTC', placeholder: 'Europe/Lisbon', maxlength: 80 });
+  const timeLabel = el('span', { class: 'muted' });
+  const savePreferences = () => run('preferences', false, { preferences: { ...preferences, zone: zone.value.trim() } });
   const management = el('details', { class: 'log-manage' }, el('summary', {}, 'Manage project'),
-    el('div', { class: 'row' }, remove));
+    el('div', { class: 'row' }, field('Project time zone (IANA)', zone),
+      el('button', { type: 'button', onclick: savePreferences }, 'Save time zone'), remove));
+  const archive = el('input', { placeholder: 'shop.sonjoo', maxlength: 255, required: true });
+  const destination = el('input', { placeholder: 'shop-copy', maxlength: 64, required: true, pattern: '[a-z0-9_\\-]+' });
+  const budget = el('input', { type: 'number', min: 1, max: 16384, value: 1024, required: true });
+  const transferResult = el('div', { role: 'status' });
+  const backup = el('button', { type: 'button', onclick: () => transfer('backup') }, 'Create backup');
+  const controls = el('fieldset', { class: 'stack' },
+    el('legend', {}, 'Local project transfer'),
+    el('p', {}, 'Backups contain sensitive data including IP addresses, paths and filenames. They are not encrypted. Only transfer them securely between trusted devices.'),
+    el('p', { class: 'muted' }, 'Save to or restore from log-input in your Sonjoo home (normally ~/.sonjoo). Copy the .sonjoo file into that folder on the receiving device.'),
+    el('div', { class: 'log-options' }, field('Backup filename', archive), field('Size limit per file (MiB)', budget)),
+    el('div', { class: 'row' }, backup, field('Restore as new project', destination),
+      el('button', { type: 'button', onclick: () => transfer('restorePreview') }, 'Preview restore')));
+  const cancelTransfer = el('button', { type: 'button', hidden: true, onclick: () => { cancelTransfer.disabled = true; } }, 'Cancel transfer');
+  const transfers = el('details', {}, el('summary', {}, 'Backup and restore'), controls, transferResult, cancelTransfer);
+  controls.oninput = () => transferResult.replaceChildren();
+  async function transfer(action, checksum) {
+    const writing = action === 'backup';
+    if (!archive.reportValidity() || !budget.reportValidity() || (!writing && !destination.reportValidity())) return;
+    if (writing && !window.confirm('Save an unencrypted backup of ' + picker.value + ' to log-input?')) return;
+    const target = writing ? picker.value : destination.value;
+    const limit = Number(budget.value);
+    let request = { action, project: target, files: [archive.value], checksum, confirm: true, options: { storageMib: limit, inputMib: limit } };
+    controls.disabled = workspace.inert = management.inert = true;
+    picker.disabled = status.disabled = true;
+    transferResult.textContent = 'Checking project…';
+    try {
+      let result = await logRequest(request);
+      while (result.state === 'running') {
+        cancelTransfer.hidden = false;
+        transferResult.textContent = writing ? 'Creating backup…' : 'Restoring a new project…';
+        await new Promise(resolve => setTimeout(resolve, 400));
+        result = await logRequest({ project: target, action: cancelTransfer.disabled ? 'cancel' : 'status' });
+      }
+      if (writing) {
+        transferResult.textContent = 'Saved ' + archive.value + ' in log-input · ' + result.size.toLocaleString() + ' bytes';
+      } else if (action === 'restorePreview') {
+        transferResult.replaceChildren(el('p', {}, 'Source ' + result.project + ' · Format v' + result.version + ' · ' +
+          result.size.toLocaleString() + ' bytes · ' + (result.conflict ? 'Name already in use. Choose another name.' : 'New project ' + target)));
+        if (!result.conflict) transferResult.append(el('button', { type: 'button', onclick: () => transfer('restore', result.checksum) }, 'Restore as new project'));
+      } else {
+        addProject(target);
+        savedProjects.hidden = false;
+        transferResult.textContent = 'Restored ' + target + '. Open it from Saved projects.';
+      }
+    } catch (error) {
+      transferResult.textContent = error.message;
+    } finally {
+      controls.disabled = workspace.inert = management.inert = picker.disabled = status.disabled = false;
+      cancelTransfer.hidden = true;
+      cancelTransfer.disabled = false;
+    }
+  }
   const workspace = el('div', { class: 'log-workspace' }, panels, switcher,
     form, evidence.form, evidence.coverage, activity.form);
   const listError = el('p', { class: 'muted', role: 'status' });
@@ -101,7 +160,7 @@ export function renderLogs(main) {
     description: 'See which pages crawlers request, how often they visit and what your server returns.' }),
     el('section', { class: 'panel log-panel log-header' },
       el('div', { class: 'row log-project' }, savedProjects, newProject, status, stop, management),
-      hint, listError, output), workspace);
+      hint, listError, timeLabel, output, transfers), workspace);
   function show(label, load = true) {
     switcher.value = label;
     for (const button of panels.children) {
@@ -113,6 +172,8 @@ export function renderLogs(main) {
     activity.form.hidden = !optionsByPage[label];
     activity.clear();
     resultLink.hidden = label !== 'Data Import';
+    const counts = output.querySelector('[data-import-counts]');
+    if (counts) counts.hidden = resultLink.hidden;
     if (resultLink.hidden) output.querySelector('details')?.removeAttribute('open');
     if (!activity.form.hidden) activity.open(label, ...optionsByPage[label], load);
   }
@@ -126,9 +187,13 @@ export function renderLogs(main) {
   function selectProject(name) {
     project.value = picker.value = name;
     newProject.hidden = hint.hidden = !!name;
-    management.hidden = !name;
+    management.hidden = timeLabel.hidden = !name;
     status.hidden = !name && !listError.textContent;
-    management.open = false;
+    management.open = transfers.open = false;
+    backup.hidden = !name;
+    archive.value = name ? name + '.sonjoo' : '';
+    destination.value = name ? name.slice(0, 59) + '-copy' : '';
+    transferResult.replaceChildren();
     panels.hidden = switcher.hidden = evidence.form.hidden = !name;
     savedProjects.hidden = picker.options.length <= 1;
   }
@@ -193,7 +258,7 @@ export function renderLogs(main) {
     if (action !== 'preview') evidence.update();
     cancelling = false;
     const trigger = document.activeElement;
-    workspace.inert = true;
+    workspace.inert = transfers.inert = true;
     for (const control of [start, status, project, picker, files, remove]) control.disabled = true;
     output.replaceChildren('Checking project…');
     try {
@@ -227,6 +292,10 @@ export function renderLogs(main) {
           }
           addProject(request.project);
           selectProject(request.project);
+          Object.assign(preferences, result.preferences);
+          zone.value = preferences.zone || 'UTC';
+          timeLabel.textContent = 'Report time zone · ' + zone.value;
+          for (const label of workspace.querySelectorAll('[data-zone-label]')) label.textContent = label.dataset.zoneLabel.replace('UTC', zone.value);
           evidence.update(result.datasets);
           if (result.reason) output.append(el('p', { role: 'alert' }, `File ${result.stoppedAtFile} · ${result.reason}`));
           const details = el('details', { open: action === 'import' }, el('summary', {},
@@ -237,16 +306,17 @@ export function renderLogs(main) {
           resultLink.hidden = switcher.value !== 'Data Import';
           result.files?.forEach((file, i) => details.append(el('p', {}, ['File ' + (i + 1), file.state, file.source && 'Source ' + file.source,
             file.kept != null && file.kept + ' kept', file.excluded != null && file.excluded + ' excluded', file.rejected != null && file.rejected + ' rejected'].filter(Boolean).join(' · '))));
-          output.append(details, el('p', {}, counting(result.counting)));
+          const counts = el('div', { 'data-import-counts': '', hidden: resultLink.hidden }, el('p', {}, counting(result.counting)));
+          output.append(details, counts);
           for (const match of result.counting.rotations) {
-            output.append(el('div', { class: 'row' },
+            counts.append(el('div', { class: 'row' },
               'Source ' + match.source + (match.previous ? ' · Matches source ' + match.previous : '') + ' · ' + match.otherMatches + ' other matches retained',
               match.boundary > 0 && el('button', { type: 'button', onclick: () => {
                 if (window.confirm('Change counting for this rotation? Original events stay on disk.'))
                   run('overlap', false, { source: match.source, exclude: !match.excluded, confirm: true });
               } }, (match.excluded ? 'Restore ' : 'Exclude ') + match.boundary + ' boundary requests')));
           }
-          if (result.counting.rotationSources > 256) output.append(el('p', {}, 'Showing the latest 256 files with matches.'));
+          if (result.counting.rotationSources > 256) counts.append(el('p', {}, 'Showing the latest 256 files with matches.'));
           output.append(resultLink);
           if (action === 'import' && result.state === 'complete') dirty = false;
           break;
@@ -261,7 +331,7 @@ export function renderLogs(main) {
       output.replaceChildren(el('p', { role: 'alert' }, error.message));
     } finally {
       stop.hidden = true;
-      workspace.inert = false;
+      workspace.inert = transfers.inert = false;
       for (const control of [start, status, project, picker, files, remove, stop]) control.disabled = false;
       if (output.contains(resultLink) && open) show('Overview');
       else if (!activity.form.hidden && output.contains(resultLink)) show(switcher.value);
@@ -275,11 +345,13 @@ export function renderLogs(main) {
   }
 }
 
-function crawlerActivity(project, field) {
+function crawlerActivity(project, field, preferences, saveCharts, compare) {
   const select = options => el('select', {}, Object.entries(options).map(([value, name]) => el('option', { value }, name)));
   const groups = { bot: 'Crawler', agent: 'Unrecognized agents', device: 'Googlebot device', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
-    day: 'Day (UTC)', hour: 'Hour (UTC)', status: 'Status code', source: 'Source file', event: 'Request' };
+    country: 'Estimated country', day: 'Day', hour: 'Hour', status: 'Status code', source: 'Source file', event: 'Request' };
   const group = select(groups);
+  const search = el('input', { type: 'search', maxlength: 256 });
+  const searchField = select({ key: 'Group key', url: 'URL identifier', bot: 'Crawler', status: 'HTTP status', country: 'Estimated country', source: 'Source number', path: 'Private path', ip: 'Private IP' });
   const sort = select({ key: 'Group key', most: 'Most requests', least: 'Fewest requests',
     bytes: 'Largest average response', duration: 'Slowest average request' });
   const outcome = select({ '': 'All outcomes', client: '4xx', server: '5xx', permanent: 'Permanent redirect',
@@ -309,9 +381,28 @@ function crawlerActivity(project, field) {
   const output = el('div', { class: 'stack' });
   const submit = el('button', { type: 'submit', class: 'button primary' }, 'View activity');
   const title = el('h2', { tabindex: -1 });
+  const paths = new Set();
+  const interval = select({ day: 'Daily', hour: 'Hourly' });
+  const mode = select({ separate: 'Separate paths', combined: 'Combined totals' });
+  const chosen = el('div', { class: 'row' });
+  const trends = el('div', { class: 'row' });
+  function selection() {
+    chosen.hidden = !paths.size;
+    chosen.replaceChildren();
+    if (!paths.size) return;
+    chosen.append(el('span', {}, paths.size + ' of 6 paths selected'),
+      el('button', { type: 'button', onclick: () => {
+        paths.clear();
+        selection();
+        load();
+      } }, 'Clear selection'));
+    if (title.textContent !== 'Overview') chosen.append(el('button', { type: 'button', onclick: compare }, 'Compare in Overview'));
+    else chosen.append(field('Selection', mode));
+  }
+  interval.onchange = mode.onchange = () => load();
   const filters = el('details', { class: 'log-filters' }, el('summary', {}, 'Filters and privacy'),
     el('div', { class: 'stack' },
-      el('div', { class: 'log-options' }, field('Group by', group), field('Sort by', sort),
+      el('div', { class: 'log-options' }, field('Group by', group), field('Sort by', sort), field('Search all requests', search), field('Search field', searchField),
         field('From (UTC)', from), field('Until (UTC, exclusive)', until), field('Crawler name', bot),
         field('IP identifier', client), field('Current range check', identity), field('HTTP status', status),
         field('Outcome', outcome), field('Source number', source)),
@@ -331,25 +422,34 @@ function crawlerActivity(project, field) {
   const form = el('form', { class: 'panel stack log-panel', onsubmit: event => {
     event.preventDefault();
     load();
-  } }, title, filters, output);
+  } }, title, filters, chosen, output);
   form.addEventListener('input', event => {
-    if (!output.contains(event.target)) output.replaceChildren(el('p', { class: 'muted' }, 'Select View activity to apply your changes.'));
+    if (filters.contains(event.target)) output.replaceChildren(el('p', { class: 'muted' }, 'Select View activity to apply your changes.'));
   });
   let view = 'frequency';
   const counts = values => Object.entries(values).map(([k, v]) => k + ' · ' + v.toLocaleString()).join(', ');
   const metric = m => m.samples ? [m.average.toLocaleString(), el('br'),
     el('small', {}, m.min.toLocaleString() + ' – ' + m.max.toLocaleString() + ' · ' + m.samples + ' samples')] : 'Unavailable';
 
-  async function load(after, requestsFor, back) {
+  async function load(after, requestsFor, back, bucket) {
     if (!project.reportValidity() || project.disabled) return;
     const query = { group: group.value, sort: sort.value, verify: verify.checked, reveal: reveal.checked,
       botsOnly: botsOnly.checked, after, requestsFor, noindex: noindex.checked };
+    if (search.value.trim()) Object.assign(query, { search: search.value.trim(), field: searchField.value });
     for (const [key, input] of Object.entries({ bot, client, identity, status, outcome, from, until,
       source, url, variant, observation, observedAt, observedStatus })) {
       if (!input.value.trim()) continue;
       if (input.type === 'number') query[key] = Number(input.value);
-      else if (input.type === 'datetime-local') query[key] = input.value + 'Z';
+      else if (key === 'observedAt') query[key] = input.value + 'Z';
       else query[key] = input.value.trim();
+    }
+    if (title.textContent === 'Overview') {
+      if (!requestsFor && !bucket && (preferences.charts?.length ?? 1)) query.series = interval.value;
+      if (paths.size) Object.assign(query, { urls: [...paths], separate: mode.value === 'separate' });
+    }
+    if (bucket) {
+      Object.assign(query, { from: bucket.from, until: bucket.until, individual: true });
+      if (bucket.url) query.urls = [bucket.url];
     }
     const focusResult = filters.contains(document.activeElement) || output.contains(document.activeElement) || back;
     filters.open = false;
@@ -363,19 +463,21 @@ function crawlerActivity(project, field) {
       const info = data.overview;
       const table = el('table', { class: 'lib-table log-activity' });
       const action = (name, onclick) => el('button', { type: 'button', onclick }, name);
-      function explore(trigger, key, change) {
+      function explore(trigger, key, change, point) {
         const previous = [...output.childNodes];
-        const state = [group.value, bot.value, client.value];
+        const state = [group.value, bot.value, client.value, search.value];
         change?.();
+        if (group.value !== state[0] && searchField.value === 'key') search.value = '';
         load(undefined, key, action('Back to groups', () => {
-          [group.value, bot.value, client.value] = state;
+          [group.value, bot.value, client.value, search.value] = state;
           output.replaceChildren(...previous);
           trigger.focus();
-        }));
+        }), point);
       }
       const label = row => {
         if (data.group === 'event') {
           return [`File ${row.source} · line ${row.line} · ${row.bot}`, el('br'), row.url,
+            el('div', {}, row.first, row.offset && ' · Source offset ' + row.offset),
             row.device && el('div', {}, 'Device · ' + row.device), el('div', {}, 'Variant · ' + (row.variant ?? 'Unknown')),
             row.detail && el('div', {}, row.detail),
             row.upstreamStatus && el('div', {}, 'Upstream HTTP ' + row.upstreamStatus),
@@ -395,14 +497,27 @@ function crawlerActivity(project, field) {
             else { client.value = row.key; group.value = 'url'; }
           }));
         }
-        return [key, row.inconsistent && el('strong', { class: 'badge' }, 'Mixed HTTP statuses'),
+        const path = row.key.split(':')[0];
+        const choose = ['url', 'variant'].includes(data.group) && title.textContent !== 'Overview' &&
+          el('label', {}, el('input', { type: 'checkbox', checked: paths.has(path), 'data-path': path, onchange: e => {
+            if (e.target.checked && paths.size === 6) {
+              e.target.checked = false;
+              window.alert('Select up to six paths.');
+              return;
+            }
+            if (e.target.checked) paths.add(path);
+            else paths.delete(path);
+            for (const box of table.querySelectorAll('[data-path]')) box.checked = paths.has(box.dataset.path);
+            selection();
+          } }), ' Compare path');
+        return [key, choose, row.inconsistent && el('strong', { class: 'badge' }, 'Mixed HTTP statuses'),
           data.group === 'variant' && el('div', {}, 'Latest HTTP ' + (row.latestStatus ?? 'unknown') +
-            (row.latestStatusAt ? ' · ' + row.latestStatusAt : '') + ' · Last crawl ' + row.daysSinceLastCrawl + ' days before ' + row.referenceDate),
+            (row.localLatestStatusAt ? ' · ' + row.localLatestStatusAt : '') + ' · Last crawl ' + row.daysSinceLastCrawl + ' days before ' + row.referenceDate),
           el('div', {}, row.totalBytes == null ? 'Bytes unavailable' : row.totalBytes.toLocaleString() + ' bytes · ' + row.bytes.samples + ' samples'),
           row.detail && el('div', {}, row.detail),
           el('div', {}, action('Requests', event => explore(event.currentTarget, row.key)))];
       };
-      const chart = activityChart(data, view, explore);
+      const chart = data.series && activityChart(data.series, preferences.charts, explore);
       function renderTable() {
         const [headers, cells] = {
           frequency: [['Distinct URLs', 'HTTP outcomes', 'Current range check', 'Address source'],
@@ -418,9 +533,9 @@ function crawlerActivity(project, field) {
                 ['source', 'event'].includes(data.group) ? 'Unavailable' : 'See requests']],
         }[view];
         table.replaceChildren(el('thead', {}, el('tr', {},
-          [groups[data.group], 'Events', 'First / last (UTC)', ...headers].map(name => el('th', { scope: 'col' }, name)))),
+          [groups[data.group], 'Events', 'First / last (' + data.zone + ')', ...headers].map(name => el('th', { scope: 'col' }, name)))),
           el('tbody', {}, data.rows.map(row => el('tr', {}, el('td', { class: 'lib-primary-cell' }, label(row)),
-            el('td', {}, row.events.toLocaleString()), el('td', {}, row.first, el('br'), row.last),
+            el('td', {}, row.events.toLocaleString()), el('td', {}, row.localFirst, el('br'), row.localLast),
             cells(row).map(value => el('td', {}, value))))));
       }
       renderTable();
@@ -432,17 +547,19 @@ function crawlerActivity(project, field) {
         query.reveal && 'Private details visible', requestsFor].filter(Boolean);
       const summary = el('div', { class: 'log-summary', role: 'status' },
         el('strong', {}, data.matched.toLocaleString() + (data.matched === 1 ? ' matching event' : ' matching events')),
+        el('span', {}, data.matchingGroups + ' matching rows · ' + data.zone),
+        (data.group === 'country' || query.field === 'country') && el('span', {}, 'Local country estimates · ' + (data.countries.vintage ?? 'Database missing') + (data.countries.available ? '' : ' · Unavailable') + ' · Country cannot prove identity.'),
         importScope(data),
         data.group === 'agent' && el('p', {}, 'Show private details to review product names. Add a reviewed name to logs/crawlers.json in Sonjoo home, then run this report again.'),
         el('span', {}, `Crawler claims · ${info.botEvents.toLocaleString()} / Distinct URLs · ${info.distinctUrls ?? 'Unknown'} / Paths · ${info.distinctPaths}`),
-        info.events > 0 && el('span', {}, info.first + ' — ' + info.last),
+        info.events > 0 && el('span', {}, info.localFirst + ' — ' + info.localLast),
         el('span', {}, `${info.observedDays} observed day${info.observedDays === 1 ? '' : 's'} · ${info.daysWithoutObservations ?? 'Unknown'} day${info.daysWithoutObservations === 1 ? '' : 's'} without matching records. Log coverage may be incomplete.`));
       const notes = el('details', {}, el('summary', {}, 'Coverage and verification details'),
         el('p', {}, counting(data.provenance.counting)),
         el('p', {}, `Import ${data.importState} · ${info.sources} source files`),
         info.events > 0 && el('p', {}, counts(info.crawlers)),
         el('p', {}, 'A user agent is a claim. Range checks describe current IP ownership and cannot prove who made an earlier request.'),
-        info.firstMissingRanges.length > 0 && el('p', { class: 'muted' }, 'First gaps (UTC) · ' +
+        info.firstMissingRanges.length > 0 && el('p', { class: 'muted' }, 'First gaps (' + data.zone + ') · ' +
           info.firstMissingRanges.map(gap => gap.first === gap.last ? gap.first : gap.first + ' – ' + gap.last).join(', ')),
         info.unknownVariants > 0 && el('p', {}, `Query information unavailable for ${info.unknownVariants} requests. Repeat and variant counts cover known URLs only.`),
         data.observation && el('p', {}, `${data.observation.source} · ${data.observation.at} · HTTP ${data.observation.status} · ${data.observation.scope} comparison` +
@@ -455,9 +572,9 @@ function crawlerActivity(project, field) {
       output.replaceChildren(...[
         back && el('div', { class: 'row' }, back),
         active.length && el('p', { class: 'log-active' }, active.join(' · ')),
-        summary, chart, notes,
+        summary, !back && !trends.hidden && trends, chart, notes,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Crawler activity results' }, table),
-        el('div', { class: 'row' }, download, data.next && action('Next groups', () => load(data.next, requestsFor, back))),
+        el('div', { class: 'row' }, download, data.next && action('Next groups', () => load(data.next, requestsFor, back, bucket))),
       ].filter(Boolean));
     } catch (error) {
       if (pending.isConnected) {
@@ -480,13 +597,17 @@ function crawlerActivity(project, field) {
     // Reuse the evidence from the comparison, including unavailable results.
     verify.checked = false;
     source.value = query.source ?? '';
-    from.value = query.from?.slice(0, -1) ?? '';
-    until.value = query.until?.slice(0, -1) ?? '';
+    from.value = query.from?.replace(/Z$/, '') ?? '';
+    until.value = query.until?.replace(/Z$/, '') ?? '';
     view = 'frequency';
     load(undefined, undefined, el('button', { type: 'button', onclick: restore }, 'Back to coverage'));
   }
   function open(label, by, order, mode, run) {
     title.textContent = label;
+    selection();
+    trends.hidden = label !== 'Overview';
+    if (!trends.hidden) trends.replaceChildren(field('Time buckets', interval), chartSettings(preferences.charts, saveCharts));
+    if (group.value !== by && searchField.value === 'key') search.value = '';
     group.value = by;
     sort.value = order;
     view = mode;
@@ -495,6 +616,7 @@ function crawlerActivity(project, field) {
   return {
     form, drill, open, focus: () => title.focus(),
     reset() {
+      paths.clear();
       form.reset();
       filters.open = comparison.open = false;
     },
@@ -502,24 +624,64 @@ function crawlerActivity(project, field) {
   };
 }
 
-function activityChart(data, view, drill) {
-  if (!data.rows.length) return el('p', {}, 'No matching requests for these filters.');
-  if (data.group === 'event') return null;
-  const [label, value] = {
-    frequency: ['Requests', row => row.events],
-    responses: ['HTTP responses', row => row.events],
-    budget: ['Repeat visits', row => row.repeatedRequests],
-    cost: data.scope.sort === 'bytes' ? ['Mean bytes', row => row.bytes.average] :
-      ['Mean duration (µs)', row => row.durationUs.average],
-  }[view];
-  const rows = data.rows.slice(0, 10);
-  const max = Math.max(1, ...rows.map(value));
-  return el('figure', { class: 'log-chart' },
-    el('figcaption', { class: 'label' }, label + ' · first ' + rows.length + ' on this page'),
-    rows.map(row => el('button', { type: 'button', onclick: event => drill(event.currentTarget, row.key) },
-      el('span', {}, row.detail ?? row.key),
-      el('meter', { min: 0, max, value: value(row) ?? 0, 'aria-hidden': 'true' }),
-      el('strong', {}, value(row)?.toLocaleString() ?? 'Unavailable'))));
+const chartNames = { requests: 'Requests', urls: 'Distinct URLs', classes: 'HTTP responses by class',
+  bytes: 'Transferred bytes', duration: 'Mean duration (µs)' };
+
+function chartSettings(saved, save) {
+  const panel = el('details', {}, el('summary', {}, 'Customize charts'));
+  const order = [...(saved ?? ['requests'])];
+  const list = el('div', { class: 'stack' });
+  function render() {
+    list.replaceChildren();
+    for (const key of new Set([...order, ...Object.keys(chartNames)])) {
+      const index = order.indexOf(key);
+      const toggle = el('input', { type: 'checkbox', checked: index >= 0, onchange: () => {
+        if (toggle.checked) order.push(key);
+        else order.splice(index, 1);
+        render();
+        list.querySelector('[data-chart="' + key + '"]').focus();
+      }, 'data-chart': key });
+      list.append(el('div', { class: 'row' }, el('label', {}, toggle, ' ' + chartNames[key]),
+        index > 0 && el('button', { type: 'button', 'aria-label': 'Move ' + chartNames[key] + ' up', onclick: () => {
+          order.splice(index, 1);
+          order.splice(index - 1, 0, key);
+          render();
+          list.querySelector('[data-chart="' + key + '"]').focus();
+        } }, 'Move up')));
+    }
+  }
+  render();
+  panel.append(list, el('div', { class: 'row' },
+    el('button', { type: 'button', onclick: () => save(order) }, 'Save charts'),
+    el('button', { type: 'button', onclick: () => save(null) }, 'Reset charts')));
+  return panel;
+}
+
+function activityChart(series, charts, drill) {
+  if (series.notice) return el('p', { role: 'status' }, series.notice);
+  if (!series.buckets.length) return el('p', {}, 'No matching requests for these filters.');
+  const box = el('div', { class: 'stack' },
+    el('small', {}, 'All filtered requests by ' + series.interval + '. Gaps mean no matching records. Select a time to inspect requests.'));
+  for (const key of charts ?? ['requests']) {
+    const value = b => ({ requests: b.events, urls: b.distinctUrls, classes: b.events,
+      bytes: b.totalBytes, duration: b.durationUs.average })[key];
+    const max = Math.max(1, ...series.buckets.map(value));
+    const figure = el('figure', { class: 'log-chart' }, el('figcaption', { class: 'label' }, chartNames[key]));
+    for (const b of series.buckets) {
+      const n = value(b);
+      const samples = key === 'bytes' ? b.byteSamples : key === 'duration' ? b.durationUs.samples : null;
+      const detail = (n?.toLocaleString() ?? 'Unknown') + (samples == null ? '' : ' · ' + samples + ' samples');
+      figure.append(el('button', { type: 'button', disabled: !b.events, onclick: event => drill(event.currentTarget, undefined, undefined, b) },
+        el('span', {}, [b.time, b.url].filter(Boolean).join(' · ')),
+        key === 'classes' && b.events ? el('span', { class: 'log-classes' },
+          Object.entries(b.classes).map(([code, count]) => el('span', {}, code, ' · ', count,
+            el('meter', { min: 0, max, value: count, 'aria-hidden': 'true' })))) :
+          el('meter', { min: 0, max, value: n ?? 0, 'aria-hidden': 'true' }),
+        el('strong', {}, b.events ? detail : 'Gap')));
+    }
+    box.append(figure);
+  }
+  return box;
 }
 
 function exportPage(data, filename) {
@@ -534,7 +696,7 @@ function exportPage(data, filename) {
 function evidenceViews(project, field, drill) {
   const name = el('input', { required: true, maxlength: 64, pattern: '[a-z0-9_\\-]+', placeholder: 'sitemap' });
   name.setAttribute('aria-describedby', 'dataset-hint');
-  const kind = el('select', {}, ['URL list', 'CSV', 'Website Audit'].map(label => el('option', {}, label)));
+  const kind = el('select', {}, ['URL list', 'CSV', 'Sitemap XML', 'Excel XLSX', 'Website Audit'].map(label => el('option', {}, label)));
   const file = el('input', { required: true, placeholder: 'inventory.csv' });
   const date = el('input', { required: true, type: 'date' });
   const dateField = field('Observation date', date);
@@ -543,11 +705,19 @@ function evidenceViews(project, field, drill) {
   const saved = el('div', { class: 'stack' });
   const limits = ['maxRows', 'inputMib', 'storageMib'].map(name => el('input', { type: 'number', name, min: 1 }));
   const add = el('button', { type: 'submit', class: 'button primary' }, 'Save dataset');
+  const members = el('textarea', { rows: 2, placeholder: 'products.xml' });
+  const sheets = el('textarea', { rows: 2, placeholder: 'First sheet by default' });
+  const column = el('input', { value: 'URL' });
+  const xmlFields = field('Local index members, one filename per line', members);
+  const excelFields = el('div', { class: 'log-options' }, field('Worksheets, one name per line', sheets), field('URL column header', column));
+  const lines = input => input.value.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
   function chooseKind() {
+    xmlFields.hidden = kind.value !== 'Sitemap XML';
+    excelFields.hidden = kind.value !== 'Excel XLSX';
     const audit = kind.value === 'Website Audit';
     date.disabled = dateField.hidden = audit;
     inputField.firstChild.textContent = audit ? 'Saved audit ID' : 'Inbox filename';
-    file.placeholder = audit ? 'YYYY-MM-DD-…' : kind.value === 'CSV' ? 'inventory.csv' : 'urls.txt';
+    file.placeholder = !xmlFields.hidden ? 'sitemap.xml' : !excelFields.hidden ? 'inventory.xlsx' : audit ? 'YYYY-MM-DD-…' : kind.value === 'CSV' ? 'inventory.csv' : 'urls.txt';
     file.value = '';
   }
   kind.onchange = chooseKind;
@@ -557,10 +727,12 @@ function evidenceViews(project, field, drill) {
     for (const limit of limits) if (limit.value) dataset[limit.name] = Number(limit.value);
     if (kind.value === 'Website Audit') dataset.audit = file.value.trim();
     else Object.assign(dataset, { file: file.value.trim(), csv: kind.value === 'CSV', date: date.value });
+    if (!xmlFields.hidden) dataset.members = lines(members);
+    if (!excelFields.hidden) Object.assign(dataset, { sheets: lines(sheets), urlColumn: column.value.trim() });
     change('dataset', dataset);
   } }, el('h2', {}, 'URL datasets'),
-  el('p', { class: 'muted' }, 'Use a file in log-input with one URL per line or a CSV with a URL column. A saved audit provides a read-only inventory snapshot.'),
-  el('div', { class: 'log-options' }, field('Dataset name', name), field('Input type', kind), inputField, dateField),
+  el('p', { class: 'muted' }, 'Place local files in log-input. Use .xml for sitemaps and .xlsx for workbooks. A saved audit provides a read-only inventory snapshot.'),
+  el('div', { class: 'log-options' }, field('Dataset name', name), field('Input type', kind), inputField, dateField), xmlFields, excelFields,
   el('details', {}, el('summary', {}, 'Dataset limits'), el('div', { class: 'log-options' },
     field('Rows (default 1,000,000)', limits[0]), field('Input MiB (default 1024)', limits[1]), field('Storage MiB (up to project limit)', limits[2]))),
   el('small', { class: 'muted', id: 'dataset-hint' }, 'Dataset name · ' + nameHint),
@@ -578,6 +750,8 @@ function evidenceViews(project, field, drill) {
   const verify = el('input', { type: 'checkbox' });
   const identity = el('select', {}, el('option', { value: '' }, 'All claims · unfiltered'),
     ...['verified', 'contradicted', 'unverified', 'unknown'].map(value => el('option', { value }, value)));
+  const search = el('input', { type: 'search', maxlength: 256 });
+  const searchField = el('select', {}, ...Object.entries({ key: 'URL identifier', state: 'Coverage state', path: 'Private path', data: 'Private columns' }).map(([value,label]) => el('option', { value }, label)));
   const controls = { identity, dataset, compare, filter, bot: el('input', { placeholder: 'GPTBot, @retrieval', maxlength: 1024 }), source: el('input', { type: 'number', min: 1 }) };
   const timeFields = ['From', 'Until (exclusive)', 'Previous from', 'Previous until (exclusive)'].map((label, i) => {
     const input = el('input', { type: 'datetime-local', step: 1 });
@@ -591,9 +765,11 @@ function evidenceViews(project, field, drill) {
   const coverage = el('form', { class: 'panel stack log-panel', onsubmit: event => {
     event.preventDefault();
     load();
-  }, oninput: () => output.replaceChildren() }, el('h2', {}, 'Coverage'),
+  }, oninput: event => {
+    if (!output.contains(event.target)) output.replaceChildren();
+  } }, el('h2', {}, 'Coverage'),
   el('p', { class: 'muted' }, 'Save a URL dataset in Data Import, or check project status to load saved datasets. Compare the host, path and exact query across selected periods.'),
-  el('div', { class: 'log-options' }, field('Primary dataset', dataset), field('Compare with', compare), field('Coverage filter', filter)),
+  el('div', { class: 'log-options' }, field('Primary dataset', dataset), field('Compare with', compare), field('Coverage filter', filter), field('Search all URLs', search), field('Search field', searchField)),
   el('details', {}, el('summary', {}, 'Time range and crawler filters'),
     el('div', { class: 'log-options' }, field('Crawler', controls.bot), field('Current identity', identity), field('Source file number', controls.source), timeFields),
     el('label', {}, bots, ' Only recognized crawler claims'), el('label', {}, verify, ' Allow online verification (HTTPS feeds and DNS checks of public crawler IPs)')),
@@ -655,9 +831,9 @@ function evidenceViews(project, field, drill) {
   async function load(after) {
     if (!project.reportValidity() || project.disabled) return;
     const query = { after, verify: verify.checked, reveal: reveal.checked, botsOnly: bots.checked };
+    if (search.value.trim()) Object.assign(query, { search: search.value.trim(), field: searchField.value });
     for (const [k, input] of Object.entries(controls)) {
-      if (input.value.trim()) query[k] = input.type === 'number' ? Number(input.value) :
-        input.type === 'datetime-local' ? input.value + 'Z' : input.value.trim();
+      if (input.value.trim()) query[k] = input.type === 'number' ? Number(input.value) : input.value.trim();
     }
     const pending = el('p', {}, 'Comparing…');
     output.replaceChildren(pending);
@@ -670,22 +846,38 @@ function evidenceViews(project, field, drill) {
         const values = row[key].audit ?? row.detail?.[key] ?? {};
         return ['Row ' + row[key].row, ...Object.entries(values).map(([k, v]) => el('div', {}, k + ' · ' + (v ?? 'Unknown')))];
       };
+      const selected = new Set();
+      const audit = el('button', { type: 'button', disabled: true, onclick: () => {
+        sessionStorage.setItem('logAuditUrls', [...selected].join('\n'));
+        location.assign('/run?mode=list&fromLogs=1');
+      } }, 'Review selected URLs');
+      const selectUrl = row => {
+        const url = row.detail?.auditUrl;
+        if (!url) return null;
+        return el('label', {}, el('input', { type: 'checkbox', onchange: event => {
+          if (event.target.checked) selected.add(url);
+          else selected.delete(url);
+          audit.disabled = !selected.size;
+          audit.textContent = 'Review selected URLs (' + selected.size + ')';
+        } }), ' Audit ' + url);
+      };
       const table = el('table', { class: 'lib-table log-coverage' },
         el('thead', {}, el('tr', {}, ['URL / variant', 'Coverage', 'Requests', 'Previous', data.dataset.name, data.comparison?.name ?? 'Comparison']
           .map(label => el('th', { scope: 'col' }, label)))),
         el('tbody', {}, data.rows.map(row => el('tr', {},
-          el('td', { class: 'lib-primary-cell' }, row.detail?.path ?? row.url, el('div', {}, row.variant)),
+          el('td', { class: 'lib-primary-cell' }, selectUrl(row) ?? row.detail?.path ?? row.url, el('div', {}, row.variant)),
           el('td', {}, row.state, row.orphanCandidate && el('div', {}, 'Potential orphan')),
           el('td', {}, row.events && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: event => drill(row, query, event.currentTarget) }, row.events === 1 ? '1 request' : row.events + ' requests') : String(row.events)),
           el('td', {}, row.previous && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: event => drill(row, { ...query, from: query.previousFrom, until: query.previousUntil }, event.currentTarget) }, row.previous + ' previous') : row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
-      output.replaceChildren(importScope(data) ?? '', el('p', {}, 'Import ' + data.importState), el('p', {}, counting(data.provenance.counting)),
+      output.replaceChildren(importScope(data) ?? '', el('p', {}, 'Import ' + data.importState), el('p', {}, data.matched + ' matching URLs · ' + data.zone), el('p', {}, counting(data.provenance.counting)),
         el('p', {}, (query.identity || 'All claims · unfiltered') + ' · Checked ' + data.verification.checkedAt + '. Current evidence cannot prove historical identity.'),
         ...evidenceSources(data.verification),
         el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),
         el('p', {}, Object.entries(data.counts).map(([k, n]) => k + ' · ' + n).join(' / ')),
         el('p', { class: 'muted' }, data.matching + ' ' + data.advisory),
+        el('p', { class: 'muted' }, 'Show private paths to select inventory URLs on this page. Only unambiguous addresses with a known protocol and no hidden query can be audited.'), audit,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Coverage results' }, table),
         el('div', { class: 'row' }, exportPage(data, 'log-coverage.json'), data.next &&
           el('button', { type: 'button', onclick: () => load(data.next) }, 'Next URLs')));

@@ -6,6 +6,25 @@ file. The shared dashboard palette is in `ui/workbench/base.css`. The offline
 HTML export embeds `assets/report/theme.css` so downloaded reports can open
 without the application running.
 
+## Rule and report boundaries
+
+`src/rules/group1.rs` selects categories in report order. Each category lives under
+`src/rules/group1/`. Dashboard query bounds and run options are parsed in
+`src/server/request.rs` before the handlers start work.
+
+`src/report_fields.rs` shares the rule identity, status, message and score metadata
+used by rendering and history. Readers borrow one row at a time. Missing, null
+or malformed text uses an empty label. An absent scoring role with zero weight
+marks an unmeasured result unless it is advisory. Missing or nonnumeric scores
+stay absent. A measured zero is valid. For stored models 8 and 9 only, a zero
+with all three measured outcome counts explicitly zero cannot establish a history
+point. A nested run version takes precedence over a top-level report version.
+
+Evidence stays JSON because rules record different shapes, including individual
+URLs, redirect chains and page samples. Category extensions and imported dataset
+columns also vary by source. Keep them with their original rows so streaming
+exports can preserve them without cloning the report.
+
 ## Dashboard design
 
 **Home** reuses the **New audit** form until there is saved history. For

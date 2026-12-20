@@ -301,7 +301,8 @@
 .log-project { align-items: end; }
 .log-project .field { flex: 1 1 15rem; }
 .log-panel > * { min-width: 0; }
-.log-chart { display: grid; gap: 5px; margin: 0; min-width: 0; }
+.log-classes { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 6px; }
+.log-chart { max-height: 26rem; overflow: auto; display: grid; gap: 5px; margin: 0; min-width: 0; }
 .log-chart button:not(.icon-button) {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(40px, 2fr) auto;

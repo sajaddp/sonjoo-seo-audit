@@ -16,6 +16,14 @@ sonjoo logs status shop > shop-summary.json
 
 For the dashboard, place authorized files in the `log-input` directory under Sonjoo home, normally `~/.sonjoo/log-input`. Create this private directory if needed. Open **Log analysis**. For a new project, enter a name and one filename per line, then select **Import logs** and **View results**. For an existing project, choose it under **Saved projects**. Select **Data Import** to add files or **Manage project** to delete the project. The dashboard, HTTP and MCP accept top-level inbox names only. They reject directory traversal and symbolic links.
 
+### Back up or move a project
+
+1. Select the saved project, open **Backup and restore** and choose a new `.sonjoo` filename. **Create backup** saves a local file in `log-input`.
+2. Keep the file private. It is **not encrypted** and can include IPs, paths, agents, filenames, inventory fields and filter settings. Transfer it securely to the receiving device’s `log-input`. Only restore trusted files. A checksum detects corruption but cannot prove who made a backup.
+3. Enter the filename and an unused project name. Choose **Preview restore** to check the source, format, size and conflicts. Choose **Restore as new project**. Open it under **Saved projects**.
+
+Version 1 includes committed requests, counting decisions, source mappings, datasets and project display settings. Raw log files, separate audits, account credentials and machine-wide lookup files stay on the original device. Copy any custom crawler definitions and country data separately. The default limit is 1,024 MiB per file. Increase it as needed up to 16 GiB and allow space for the staged database and SQLite journal. Cancel before activation to discard staged changes. Existing projects and backup files are never replaced.
+
 Sonjoo accepts UTF-8 text and gzip, including concatenated gzip members. It detects gzip by signature. Automatic parsing recognizes [Apache Common and Combined](https://httpd.apache.org/docs/current/en/logs.html) and the [Nginx combined format](https://nginx.org/en/docs/http/ngx_http_log_module.html), including a leading virtual host. Set a fallback host for single-site logs that omit it.
 
 ## Preview files
@@ -72,7 +80,7 @@ Repeat the flag for additional networks, enter comma-separated CIDRs in the dash
 
 ## Crawler activity
 
-Enter a project and open **Crawlers**. After changing filters, select **View activity**. Select a crawler to see its addresses, then an address to see requested URLs. Each row gives the request count, first and last times in UTC, HTTP outcomes, address sources and range check results. Check the import state before interpreting totals.
+Enter a project and open **Crawlers**. After changing filters, select **View activity**. Select a crawler to see its addresses, then an address to see requested URLs. Each row gives the request count, first and last times in the project time zone, HTTP outcomes, address sources and range check results. Check the import state before interpreting totals.
 
 ~~~sh
 sonjoo logs crawlers shop
@@ -84,11 +92,13 @@ Use the address key from the IP report as `--client`. Each page holds up to 50 g
 
 ### URL response history
 
-Open **URLs** or use `sonjoo logs crawlers shop --group variant`. Mixed HTTP statuses flag distinct recorded codes on the same host, path and query fingerprint. Select **Requests** to inspect the events. Latest status ignores missing codes and breaks timestamp ties by later imported source and line. Days since the last request use UTC calendar days through the day before an exclusive midnight end, or the latest selected event when no end is set. Byte totals include zeroes and report sample counts. Missing bytes stay unknown. Totals above the JavaScript safe integer range use exact decimal strings. Browser and audit observations remain separate.
+Open **URLs** or use `sonjoo logs crawlers shop --group variant`. Mixed HTTP statuses flag distinct recorded codes on the same host, path and query fingerprint. Select **Requests** to inspect the events. Latest status ignores missing codes and breaks timestamp ties by later imported source and line. Days since the last request use project calendar days through the day before an exclusive midnight end, or the latest selected event when no end is set. Byte totals include zeroes and report sample counts. Missing bytes stay unknown. Totals above the JavaScript safe integer range use exact decimal strings. Browser and audit observations remain separate.
 
 ### Frequency and coverage
 
-Choose a saved project to open its overview, then choose a view. Open **Filters and privacy** to narrow results by time or crawler. Change **Group by** or **Sort by**, then select **View activity**. The chart shows the first ten rows of the current page. Select a bar to inspect its requests.
+Choose a saved project to open its overview, then choose a view. Open **Filters and privacy** to narrow results by time or crawler. Change **Group by** or **Sort by**, then select **View activity**. Overview charts cover all matching requests regardless of table sort or page. Select a bar to inspect its requests. **Customize charts** lets you show, hide, reorder or reset charts for this project.
+
+Under **URLs**, select **Compare path** for up to six paths, then **Compare in Overview**. A path includes all its query variants. Switch between separate paths and combined totals. For CLI results use `--series day` or `--series hour` and optionally `--urls KEY1,KEY2` with `--separate`. Combined results use the original events. Byte sums and mean durations show how many samples were recorded. Missing values are unknown, and gaps indicate no matching requests. Narrow the date range if you exceed 744 intervals or 1,500 total points.
 
 | View | Starting point |
 | --- | --- |
@@ -111,7 +121,11 @@ sonjoo logs crawlers shop --group day --requests-for 2026-03-12 --bot Googlebot
 sonjoo logs crawlers shop --group directory --sort most --source 1
 ~~~
 
-`--from` is inclusive and `--until` exclusive. Use timestamps with an explicit UTC offset and at most six fractional digits. Hour and day groups use UTC. Missing days refer to the selected interval, falling back to the earliest and latest matching records for unspecified bounds. The overview lists the first 12 missing ranges. A gap may reflect incomplete logs, filters or inactivity. It cannot establish that no requests occurred.
+`--from` is inclusive and `--until` exclusive. Set **Manage project → Project time zone** to an IANA name such as `Europe/Lisbon` (default UTC), or use `--zone` for one report. Local filter times and hour and day groups follow this zone. Repeated hours have distinct offsets. Use an explicit UTC offset for ambiguous or skipped local times, with at most six fractional digits. Recorded timestamps and source offsets stay unchanged. Missing days refer to the selected interval, falling back to the earliest and latest matching records for unspecified bounds. The overview lists the first 12 missing ranges. A gap may reflect incomplete logs, filters or inactivity. It cannot establish that no requests occurred.
+
+Search runs before pagination. For example, `sonjoo logs crawlers shop --field status --search 404 --group url` matches requests across all pages. Coverage can match URL keys or states. Searching paths, IPs or imported metadata requires private details to be visible. Dashboard downloads omit private details and the search text.
+
+For optional country estimates, place `countries.csv` in the Sonjoo data directory under `logs/`. Start with `# YYYY-MM-DD` (database date), then `network,country` and one canonical, non-overlapping CIDR and uppercase two-letter code per line. Limit the file to 32 MiB and 500,000 rows. Use `--group country` to see the vintage and results. The lookup uses the resolved client address locally. Private, unresolved and unmatched addresses, missing data and dates in the future or over 365 days old give **Unknown**. Estimates do not identify visitors.
 
 Totals include unknown agents by default. `botEvents` counts recognized claims regardless of verification. Use `--bots-only` to apply that restriction to every metric. Combine `--bot`, `--identity` and `--source` to narrow the selection. Use the crawler name without a version and an existing source number. The `Unknown` group cannot be combined with `--bots-only`. The `event` group includes individual requests. Use `--group hour` for hourly totals and `--group day` for daily totals.
 
@@ -179,6 +193,17 @@ Administrators can create `logs/verification.json` in Sonjoo home. For a recogni
 Replace these illustrative values with trusted public sources. Private and documentation IPs are excluded. Use a public hostname on port 443 without credentials, query or fragment. A feed contains a `creationTime` string and a `prefixes` array with one `ipv4Prefix` or `ipv6Prefix` per object. Reports show the method, source and check time. Count ownership separately for the selected requests.
 
 ## URL datasets and coverage
+
+Choose **Sitemap XML** or **Excel XLSX** under **Data Import**. Supply the observation date, then compare the inventory under **Coverage**.
+
+~~~sh
+sonjoo logs dataset shop maps --file index.xml --member products.xml --member posts.xml --date 2026-03-01
+sonjoo logs dataset shop pages --file pages.xlsx --sheet Products --sheet Posts --url-column Address --date 2026-03-01
+~~~
+
+Each index location must match one explicitly supplied local filename. No downloads, nested indexes or external entities are allowed. Each sitemap is limited to 50 MiB and 50,000 entries. The workbook limit is 64 MiB expanded. The first worksheet and the URL header are the defaults. Additional columns become private evidence. Use values only. Formulas, external workbook references and macros are unsupported.
+
+Enable **Show private paths** and select authorized inventory URLs on the current coverage page. **Review selected URLs** opens New audit with an editable list. Confirm the scope before starting. Rows without a known scheme, ambiguous rows and URLs with masked queries cannot be selected.
 
 Open **Data Import** in a project that has access logs. Save an authorized URL list, a CSV with a URL column, or a Website Audit inventory. Give each snapshot a unique short name. For lists and CSVs, supply the observation date. In the dashboard, place the file in the same private inbox as access logs. For a saved crawl, use its audit ID. Sonjoo reads the inventory in a read-only transaction and copies selected evidence to the log project. No audit or network connection is required to compare a list or CSV.
 
