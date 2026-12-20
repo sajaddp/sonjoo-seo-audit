@@ -98,6 +98,7 @@ export const sidebar = [
     collapsed: true,
     items: [
       { label: 'Development', slug: 'contribute/development' },
+      { label: 'Support Sonjoo', slug: 'contribute/support' },
       { label: 'Rule validation', slug: 'contribute/rule-validation' },
       { label: 'Crawl benchmark', slug: 'contribute/crawl-benchmark' },
     ],

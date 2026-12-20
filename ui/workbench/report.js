@@ -392,7 +392,7 @@ function offerSupport(host, pages, priorities) {
     el('div', {},
       el('h2', { id: 'support-title' }, `You just audited ${counted(pages, 'page')} for free!`),
       el('p', {}, 'Professional SEO crawlers can cost over $200 a year. Help keep Sonjoo free and open source.'),
-      el('p', {}, 'Join other supporters and ', el('strong', {}, 'donate $1 today'), ' from your USDT or Bitcoin wallet.')),
+      el('p', {}, 'Join other supporters and ', el('strong', {}, 'donate $1 today'), ' from your wallet.')),
     el('div', { class: 'support-actions' },
       link('/donate', [icon('heart', 18), 'Donate to Sonjoo'], 'button primary'),
       el('div', {}, button('Maybe later', dismiss), button('Don’t show again', optOut))));

@@ -7,6 +7,12 @@ const outputDirectory = new URL('../src/content/docs/', import.meta.url);
 // The repository's docs directory is the source for these public pages.
 const pages = [
   {
+    source: '../SUPPORT.md',
+    slug: 'support',
+    title: 'Support Sonjoo',
+    description: 'Choose a donation network and verify the wallet address, supported assets and fee currency before sending.',
+  },
+  {
     source: 'DEVELOPMENT.md',
     slug: 'development',
     title: 'Develop Sonjoo',
@@ -68,6 +74,11 @@ for (const { source, section = 'contribute', slug, title, description } of pages
   }
 
   let body = markdown.replace(firstHeading, '');
+  if (source === '../SUPPORT.md') {
+    body = body.replace('](LICENSE)', `](${repository}/blob/main/LICENSE)`)
+      .replace('](docs/RELEASING.md#install-the-dashboard)', `](${siteBase}/start/install/#open-the-dashboard)`)
+      .replaceAll('](docs/site/public/donations/', `](${siteBase}/donations/`);
+  }
   for (const [link, target] of targets) {
     body = body.replaceAll(`](${link})`, `](${target})`);
   }

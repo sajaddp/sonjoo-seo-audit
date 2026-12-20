@@ -860,7 +860,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 && io::stdout().is_terminal()
             {
                 println!(
-                    "\nIf Sonjoo saved you time, would you be open to giving {} USDT toward the next improvement?\nEven 1 USDT matters. Run sonjoo donate for the transfer details.",
+                    "\nIf Sonjoo saved you time, would you be open to giving ${} toward the next improvement?\nEven $1 matters. Run sonjoo donate for the transfer details.",
                     donation::SUGGESTED_USDT
                 );
             }
@@ -871,15 +871,20 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
         }
         Commands::Donate => {
             println!(
-                "Support Sonjoo\n\n\
-                 Did Sonjoo save you time? Would you be open to giving {} USDT toward the next improvement?\n\
-                 Donations are optional. Even 1 USDT matters.\n\n\
-                 Send USDT (ERC-20) on Ethereum Mainnet (chain ID {}) to this wallet.\n\
-                 {}\n\n\
-                 Check the network and recipient before confirming. Ethereum network fees are paid in ETH.",
-                donation::SUGGESTED_USDT,
-                donation::ETHEREUM_MAINNET_CHAIN_ID,
-                donation::RECIPIENT
+                "Support Sonjoo\n\nDonations are optional. Consider giving the equivalent of ${}. Even $1 matters.",
+                donation::SUGGESTED_USDT
+            );
+            for network in donation::NETWORKS {
+                println!(
+                    "\n{} Mainnet · {}\nRecipient wallet\n{}\nNetwork fee in {}",
+                    network.name, network.assets, network.recipient, network.fee
+                );
+                if let Some(id) = network.chain_id {
+                    println!("Chain ID {id}");
+                }
+            }
+            println!(
+                "\nCheck the network and recipient before sending. Never send funds to a token mint or contract."
             );
             Ok(0)
         }

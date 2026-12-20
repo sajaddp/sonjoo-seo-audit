@@ -21,7 +21,7 @@ Open **Collection details** during a run for collection evidence and available C
 
 The dashboard uses the default web browser and needs JavaScript. Choose System, Light or Dark under **Settings → Appearance** or use the theme menu in the header. Use the CLI for a terminal-only workflow or `sonjoo serve --no-open` to start the service without opening a tab. [Interface and package choices](../privacy-installation/)
 
-Choose **Donate to Sonjoo** in the sidebar to copy a USDT or Bitcoin address inside the dashboard. Donations are optional and sent from your own wallet. After a successful manual audit, a donation prompt can appear below **Summary** at most once every 30 days in this browser. Choose **Maybe later** to dismiss it or **Don’t show again** to turn it off.
+Choose **Donate to Sonjoo** in the sidebar to copy or scan a [recipient wallet](../../contribute/support/). Solana Mainnet supports SOL, USDT (SPL) and native USDC at the same address. Select the asset in your wallet and keep SOL for fees. You can also send USDT on Ethereum or BTC on Bitcoin. Donations are optional and sent from your own wallet. After a successful manual audit, a donation prompt can appear below **Summary** at most once every 30 days in this browser. Choose **Maybe later** to dismiss it or **Don’t show again** to turn it off.
 
 ## Understand scores and coverage
 

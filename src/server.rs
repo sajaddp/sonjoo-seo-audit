@@ -3165,6 +3165,18 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
     const CSS: &str = "text/css; charset=utf-8";
     const JS: &str = "text/javascript; charset=utf-8";
     Some(match path {
+        "/workbench/ethereum.svg" => (
+            include_bytes!("../docs/site/public/donations/ethereum.svg"),
+            "image/svg+xml",
+        ),
+        "/workbench/bitcoin.svg" => (
+            include_bytes!("../docs/site/public/donations/bitcoin.svg"),
+            "image/svg+xml",
+        ),
+        "/workbench/solana.svg" => (
+            include_bytes!("../docs/site/public/donations/solana.svg"),
+            "image/svg+xml",
+        ),
         "/workbench/base.css" => (include_bytes!("../ui/workbench/base.css"), CSS),
         "/workbench/home.css" => (include_bytes!("../ui/workbench/home.css"), CSS),
         "/workbench/run.css" => (include_bytes!("../ui/workbench/run.css"), CSS),
@@ -4204,10 +4216,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
     let (body, mime) = if let Some(title) = page_title {
         let content = match path.as_str() {
             "/license" => license_content(include_str!("../LICENSE")),
-            "/donate" => include_str!("../ui/workbench/donate.html")
-                .replace("{{donation_wallet}}", crate::donation::RECIPIENT)
-                .replace("{{bitcoin_wallet}}", crate::donation::BITCOIN_RECIPIENT)
-                .replace("{{usdt_contract}}", crate::donation::USDT_CONTRACT),
+            "/donate" => crate::donation::page(),
             _ => "<p class=\"route-loading\" role=\"status\">Loading workspace…</p>".into(),
         };
         (

@@ -1,0 +1,14 @@
+<section class="panel wallet stack" aria-labelledby="wallet-{{id}}">
+  <header><h2 id="wallet-{{id}}">{{name}} Mainnet</h2><p>{{assets}}</p></header>
+  <img src="/workbench/{{id}}.svg" width="164" height="164" alt="{{name}} recipient QR code">
+  <div>
+    <p class="muted">Recipient wallet</p>
+    <p class="wallet-address"><code id="{{id}}-recipient" dir="ltr">{{address}}</code></p>
+  </div>
+  <div>
+    <button type="button" class="primary" data-copy-address="{{id}}-recipient" data-network="{{name}}" hidden>Copy {{name}} address</button>
+    <p role="status"></p>
+  </div>
+  <p class="muted">Network fee in <strong>{{fee}}</strong></p>
+  {{verification}}
+</section>

@@ -95,6 +95,6 @@ Select `codex`, `claude-code` or `antigravity` and either `project` or `user`. B
 | `sonjoo mcp` | Run the [MCP server](../../ai/mcp/) as a subprocess started by a local agent client over standard input and output. |
 | `sonjoo self doctor` | Check the engine, history, dashboard, Chromium, rules and installed agent skills offline. Add `--verbose` for existing history counts. |
 | `sonjoo db stats --verbose` | Inspect local data location, database size, and available history counts. |
-| `sonjoo donate` | View optional project support instructions. |
+| `sonjoo donate` | List [donation networks](../../contribute/support/), assets, recipient wallets and fee currencies offline. |
 
 Run `sonjoo self doctor` from your project. It reports each discovered skill's path and scope, and its revision and supported CLI versions when available. [Compatibility results](../../ai/agent-skills/#check-compatibility) include compatible, incompatible, missing and unknown. This read-only check never installs or updates a skill. Skill warnings alone leave the exit code at 0. A history database error can return a nonzero code.
