@@ -92,14 +92,24 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert 'How to fix it' in html and fix['recommendation'] in html
     assert f'{catalog_size} catalog rules · 2 selected · 1 measured results' in html
 
-    live = json.loads(cli([
-        'audit', defect, '--crawl', '--no-render', '--no-discover-sitemaps', '--max-pages', '1', '--config', str(config),
-        '--no-save', '--fail-under', '0', '--format', 'json',
-    ]).stdout)
     cli(['crawl', defect, '--max-pages', '1', '--no-render', '--no-discover-sitemaps'])
-    replayed = json.loads(cli([
-        'analyze', '--latest', '--json', '--config', str(config), '--no-save', '--fail-under', '0',
-    ]).stdout)
+    audit = ['audit', defect, '--crawl', '--no-render', '--no-discover-sitemaps', '--max-pages', '1', '--format', 'json']
+    analyze = ['analyze', '--latest', '--json']
+
+    def report(command, *flags, code=0):
+        result = cli([*command, '--config', str(config), '--no-save', *flags], code)
+        data = json.loads(result.stdout)
+        gate = data['gate']
+        assert gate['exitCode'] == code and gate['scoreGateApplied'] is False
+        assert gate['score'] is None
+        if code:
+            assert gate['reason'] in result.stderr
+        return data
+
+    live, replayed = report(audit), report(analyze)
+    for result in (live, replayed):
+        assert result['scoreReliability']['state'] == 'incomplete'
+        assert result['gate']['failUnder'] == 0
     assert 'run' not in replayed, 'Keep the stored analysis JSON shape'
     assert replayed['extras']['crawl']['diagnostics']['maxPages'] == 1
     assert replayed['extras']['crawl']['diagnostics']['stopReason'] == live['extras']['crawl']['diagnostics']['stopReason']
@@ -109,6 +119,23 @@ def verify_rule_reporting(cli, workdir, target, catalog_size):
     assert findings(replayed) == findings(live)
     assert replayed['reportSummary'] == live['reportSummary']
     assert replayed['reportSummary']['fixQueue'][0]['estimatedPoints'] is None
+
+    for command in (audit, analyze):
+        config.write_text('[rules]\nenable = ["js-rendered-title"]\n', encoding='utf-8')
+        assert report(command)['scoreReliability']['state'] == 'unavailable'
+        with config.open('a', encoding='utf-8') as file:
+            file.write('[ci]\nfail_under = 70\n')
+        assert report(command, code=1)['gate']['failUnder'] == 70
+        assert report(command, '--fail-under', '0')['gate']['failUnder'] == 0
+        config.write_text(
+            '[rules]\nenable = ["core-title-present"]\n[rules.override]\ncore-title-present = { fail_ci = true }\n'
+            '[[custom.search]]\nname = "Required text"\ntext = "missing fixture phrase"\nexpect = "present"\nfail_ci = true\n',
+            encoding='utf-8',
+        )
+        gate = report(command, code=1)['gate']
+        assert gate['failedCiRules'][0]['ruleId'] == title
+        assert gate['failedCustomSearches'][0]['name'] == 'Required text'
+        assert 'fail-under' not in gate['reason']
 
 
 def verify_discovery_cli(cli, workdir, target):
@@ -323,7 +350,7 @@ def main():
             assert json.loads(gated.stdout)['gate']['exitCode']==1
             explained=json.loads(cli(['explain','core-title-present','--json']).stdout);assert explained['id']=='core-title-present'
             crawled=cli(['crawl',target,'--max-pages','1']);assert '1' in crawled.stdout and 'crawl' in crawled.stdout.lower()
-            analyzed=json.loads(cli(['analyze','--latest','--json','--no-save'],1).stdout)
+            analyzed=json.loads(cli(['analyze','--latest','--json','--no-save','--fail-under','70'],1).stdout)
             assert analyzed['crawledPages']==1 and sum(len(c['results']) for c in analyzed['categoryResults'])==399
             assert analyzed['scoreReliability']['state']=='incomplete'
             assert analyzed['gate']['exitCode']==1 and analyzed['gate']['scoreGateApplied'] is False
@@ -339,6 +366,7 @@ def main():
             compared=json.loads(cli(['compare','127.0.0.1','--json']).stdout);assert compared['current'] and compared['previous']
             checks.append('CLI help, invalid options/URLs, CI exit1, explain, stored crawl/analyze, report and compare')
             verify_rule_reporting(cli, pathlib.Path(tmp), target, info['ruleCount'])
+            checks.append('Audit and analysis enforce only configured gates and honor explicit zero overrides')
             checks.append('Controlled title removal preserves findings, coverage and scoring across CLI JSON, HTML and stored crawl analysis. Disabled llms.txt checks suppress probes.')
             verify_donation_instructions(cli, request, target)
             checks.append('Donation instructions and recipient match across CLI, dashboard and docs. Piped and JSON audits stay clear of donation invitations.')

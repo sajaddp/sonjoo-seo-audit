@@ -7,7 +7,16 @@ Run a bounded Sonjoo audit, keep the JSON report as an artifact, and propagate t
 
 ## Gate on a minimum score or page coverage
 
-Add a score threshold with `--fail-under`. The score gate uses the exact measured score. At the default threshold of 70, exactly 70 passes, but a value that only rounds to 70 can fail. For crawls, use `--min-coverage` to require a minimum percentage of measured pages among attempted pages. The coverage gate rounds that percentage down. Coverage is checked when a positive threshold and measured and attempted counts are available.
+By default, `sonjoo audit` and `sonjoo analyze` collect a report without requiring a minimum score. A low, provisional or unavailable score alone does not fail the command. An exit code of 0 does not certify that all checks passed.
+
+**Migrating an existing CI job.** To retain the previous minimum, add `--fail-under 70` to each command or set `fail_under = 70` under `[ci]` in `sonjoo.toml`. An explicit flag takes precedence over the configured value. The gate uses the exact measured score. At a threshold of 70, exactly 70 passes, but a value that only rounds to 70 fails.
+
+~~~sh
+sonjoo audit https://example.com/ --fail-under 70 --format json --output audit.json
+sonjoo analyze --latest --fail-under 70 --json
+~~~
+
+The second command requires a snapshot from `sonjoo crawl`. For crawls, use `--min-coverage` to require a minimum percentage of measured pages among attempted pages. The coverage gate rounds that percentage down. Coverage is checked when a positive threshold and measured and attempted counts are available.
 
 ~~~sh
 sonjoo audit https://example.com/ --crawl --max-pages 25 --max-duration 120 \
@@ -16,9 +25,9 @@ sonjoo audit https://example.com/ --crawl --max-pages 25 --max-duration 120 \
 
 Choose thresholds based on the scope you actually measure. Inspect [page and rule coverage](../reports-and-coverage/#what-does-coverage-mean) before raising a threshold.
 
-A run with a provisional or unavailable score reports `gate.scoreGateApplied: false` and exits 1 when a positive score threshold is required. This applies to the default threshold, `--fail-under`, and `ci.fail_under` in the configuration. Check `gate.reason` and `scoreReliability` for the measurement state and evidence bounds. Reports from `sonjoo analyze` follow the same policy.
+A run with a provisional or unavailable score reports `gate.scoreGateApplied: false` and exits 1 when a positive score threshold is required. The report is still available, with `gate.score` set to null. Check `gate.reason` and `scoreReliability` for the measurement state and evidence bounds. Reports from `sonjoo analyze` follow the same policy.
 
-Set `--fail-under 0` or `ci.fail_under = 0` to collect evidence without a numeric requirement, including for evidence-only audits. Other configured gates still apply, including coverage, required rules and custom search checks. [Score reliability](../reports-and-coverage/#understand-score-reliability)
+Use `--fail-under 0` to disable a configured minimum for one run. With no numeric requirement, `gate.failUnder` is 0 and `gate.scoreGateApplied` is false. Other configured gates still apply, including coverage, required rules and custom search checks. [Score reliability](../reports-and-coverage/#understand-score-reliability)
 
 The [local fixture](../../start/first-audit/#read-the-title-finding) has a crawl branch with three pages. This example requires Sonjoo to measure every attempted page and writes the coverage evidence to JSON.
 

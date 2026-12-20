@@ -115,6 +115,7 @@ struct AuditArgs {
     no_save: bool,
     #[arg(long)]
     save: bool,
+    /// Require a measured score at least this high (0 disables). Overrides ci.fail_under. Off by default.
     #[arg(long,value_parser=clap::value_parser!(u8).range(0..=100))]
     fail_under: Option<u8>,
     #[arg(short = 'v', long)]
@@ -214,6 +215,7 @@ enum Commands {
         config: Option<PathBuf>,
         #[arg(long)]
         staging: bool,
+        /// Require a measured score at least this high (0 disables). Overrides ci.fail_under. Off by default.
         #[arg(long,value_parser=clap::value_parser!(u8).range(0..=100))]
         fail_under: Option<u8>,
     },
@@ -395,14 +397,22 @@ fn categories(cats: Vec<String>) -> Result<Vec<String>> {
     }
     Ok(cats)
 }
-fn loaded(path: Option<&Path>, cli: &Value, cats: &[String]) -> Result<config::LoadedConfig> {
-    let loaded = config::load_config(&std::env::current_dir()?, cli, path)
+fn loaded(
+    path: Option<&Path>,
+    cli: &Value,
+    cats: &[String],
+    fail_under: Option<u8>,
+) -> Result<config::LoadedConfig> {
+    let mut loaded = config::load_cli_config(&std::env::current_dir()?, cli, path)
         .map_err(|e| failure("config", e.to_string(), None))?;
     for warning in
         config::assert_runnable_config(&loaded.config, loaded.config_path.as_deref(), cats)
             .map_err(|e| failure("config", e.to_string(), None))?
     {
         eprintln!("Config warning: {warning}");
+    }
+    if let Some(threshold) = fail_under {
+        loaded.config["ci"]["fail_under"] = json!(threshold);
     }
     Ok(loaded)
 }
@@ -693,7 +703,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                     overrides["crawler"][k] = v;
                 }
             }
-            let loaded = loaded(a.config.as_deref(), &overrides, &cats)?;
+            let loaded = loaded(a.config.as_deref(), &overrides, &cats, a.fail_under)?;
             let config_path = loaded.config_path;
             let mut config = loaded.config;
             let mut opts = AuditOptions::from_config(a.url, &config)?;
@@ -796,11 +806,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 },
                 opts.save.then_some((database.as_path(), "cli")),
             )?;
-            report.apply_gate(
-                &config,
-                a.fail_under.map(f64::from),
-                a.min_coverage.map(f64::from),
-            );
+            report.apply_gate(&config, None, a.min_coverage.map(f64::from));
             let gate = &report.header["gate"];
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
             let header = &report.header;
@@ -908,7 +914,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 if let Some(max_depth) = max_depth {
                     overrides["crawler"]["max_depth"] = json!(max_depth);
                 }
-                let config = loaded(None, &overrides, &[])?.config;
+                let config = loaded(None, &overrides, &[], None)?.config;
                 let url = sonjoo::context::validate_url(&url.expect("URL required by CLI"))?;
                 let mut opts = AuditOptions::from_config(url.into(), &config)?;
                 opts.crawl = true;
@@ -974,7 +980,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             fail_under,
         } => {
             let cats = categories(cats)?;
-            let mut config = loaded(config_path.as_deref(), &json!({}), &cats)?.config;
+            let mut config = loaded(config_path.as_deref(), &json!({}), &cats, fail_under)?.config;
             config["_runtime"]["storedAnalysis"] = json!(true);
             let requested = if latest { None } else { crawl_id.as_deref() };
             let (mut opts, collected) = crawl_store::load_spooled_with_config(requested, &config)
@@ -1033,7 +1039,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             if let Some(depth) = report.header["run"].get("maxDepth") {
                 config["crawler"]["max_depth"] = depth.clone();
             }
-            report.apply_gate(&config, fail_under.map(f64::from), None);
+            report.apply_gate(&config, None, None);
             let gate = &report.header["gate"];
             let code = gate["exitCode"].as_u64().unwrap_or(0) as u8;
             let gate_reason = gate["reason"].as_str().map(str::to_owned);
@@ -1279,7 +1285,7 @@ fn config_command(
     let cwd = std::env::current_dir()?;
     if key.as_deref() == Some("validate") {
         let mut load_error = false;
-        let v = match config::load_config(&cwd, &json!({}), path.as_deref()) {
+        let v = match config::load_cli_config(&cwd, &json!({}), path.as_deref()) {
             Ok(c) => {
                 let validation = config::validate_config(&c.config, false);
                 json!({"valid":validation.valid,"configPath":c.config_path,"errors":validation.errors,"warnings":validation.warnings})
@@ -1364,7 +1370,7 @@ fn config_command(
         );
         return Ok(0);
     }
-    let effective = config::load_config(&cwd, &json!({}), path.as_deref())?;
+    let effective = config::load_cli_config(&cwd, &json!({}), path.as_deref())?;
     if json_mode && (list || key.is_none() || key.as_deref() == Some("show")) {
         println!("{}", serde_json::to_string_pretty(&effective.config)?);
         return Ok(0);
