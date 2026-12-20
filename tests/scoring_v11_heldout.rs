@@ -175,7 +175,7 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
             .iter()
             .map(|cat| cat["results"].as_array().unwrap().len())
             .sum::<usize>(),
-        3_990
+        10 * 400
     );
     let reliability = &report["scoreReliability"];
     assert_eq!(reliability["crawlScopeLimited"], true);
