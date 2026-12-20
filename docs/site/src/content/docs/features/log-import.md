@@ -16,6 +16,14 @@ sonjoo logs status shop > shop-summary.json
 
 For the dashboard, place authorized files in the `log-input` directory under Sonjoo home, normally `~/.sonjoo/log-input`. Create this private directory if needed. Open **Log analysis**. For a new project, enter a name and one filename per line, then select **Import logs** and **View results**. For an existing project, choose it under **Saved projects**. Select **Data Import** to add files or **Manage project** to delete the project. The dashboard, HTTP and MCP accept top-level inbox names only. They reject directory traversal and symbolic links.
 
+### Back up or move a project
+
+1. Select the saved project, open **Backup and restore** and choose a new `.sonjoo` filename. **Create backup** saves a local file in `log-input`.
+2. Keep the file private. It is **not encrypted** and can include IPs, paths, agents, filenames, inventory fields and filter settings. Transfer it securely to the receiving device’s `log-input`. Only restore trusted files. A checksum detects corruption but cannot prove who made a backup.
+3. Enter the filename and an unused project name. Choose **Preview restore** to check the source, format, size and conflicts. Choose **Restore as new project**. Open it under **Saved projects**.
+
+Version 1 includes committed requests, counting decisions, source mappings, datasets and project display settings. Raw log files, separate audits, account credentials and machine-wide lookup files stay on the original device. Copy any custom crawler definitions and country data separately. The default limit is 1,024 MiB per file. Increase it as needed up to 16 GiB and allow space for the staged database and SQLite journal. Cancel before activation to discard staged changes. Existing projects and backup files are never replaced.
+
 Sonjoo accepts UTF-8 text and gzip, including concatenated gzip members. It detects gzip by signature. Automatic parsing recognizes [Apache Common and Combined](https://httpd.apache.org/docs/current/en/logs.html) and the [Nginx combined format](https://nginx.org/en/docs/http/ngx_http_log_module.html), including a leading virtual host. Set a fallback host for single-site logs that omit it.
 
 ## Preview files

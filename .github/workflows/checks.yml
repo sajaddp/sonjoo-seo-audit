@@ -193,6 +193,7 @@ jobs:
           python3 scripts/verify_log_identity.py
           python3 scripts/verify_log_inventories.py
           python3 scripts/verify_log_reports.py
+          python3 scripts/verify_log_transfer.py
           python3 scripts/verify_workflows.py --playwright
           export SONJOO_CHROMIUM="$CHROMIUM_PATH"
           cargo test --locked --lib browser::tests -- --ignored --skip hundred_page

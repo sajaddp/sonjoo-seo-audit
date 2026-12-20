@@ -101,6 +101,58 @@ export function renderLogs(main) {
   const management = el('details', { class: 'log-manage' }, el('summary', {}, 'Manage project'),
     el('div', { class: 'row' }, field('Project time zone (IANA)', zone),
       el('button', { type: 'button', onclick: savePreferences }, 'Save time zone'), remove));
+  const archive = el('input', { placeholder: 'shop.sonjoo', maxlength: 255, required: true });
+  const destination = el('input', { placeholder: 'shop-copy', maxlength: 64, required: true, pattern: '[a-z0-9_\\-]+' });
+  const budget = el('input', { type: 'number', min: 1, max: 16384, value: 1024, required: true });
+  const transferResult = el('div', { role: 'status' });
+  const backup = el('button', { type: 'button', onclick: () => transfer('backup') }, 'Create backup');
+  const controls = el('fieldset', { class: 'stack' },
+    el('legend', {}, 'Local project transfer'),
+    el('p', {}, 'Backups contain sensitive data including IP addresses, paths and filenames. They are not encrypted. Only transfer them securely between trusted devices.'),
+    el('p', { class: 'muted' }, 'Save to or restore from log-input in your Sonjoo home (normally ~/.sonjoo). Copy the .sonjoo file into that folder on the receiving device.'),
+    el('div', { class: 'log-options' }, field('Backup filename', archive), field('Size limit per file (MiB)', budget)),
+    el('div', { class: 'row' }, backup, field('Restore as new project', destination),
+      el('button', { type: 'button', onclick: () => transfer('restorePreview') }, 'Preview restore')));
+  const cancelTransfer = el('button', { type: 'button', hidden: true, onclick: () => { cancelTransfer.disabled = true; } }, 'Cancel transfer');
+  const transfers = el('details', {}, el('summary', {}, 'Backup and restore'), controls, transferResult, cancelTransfer);
+  controls.oninput = () => transferResult.replaceChildren();
+  async function transfer(action, checksum) {
+    const writing = action === 'backup';
+    if (!archive.reportValidity() || !budget.reportValidity() || (!writing && !destination.reportValidity())) return;
+    if (writing && !window.confirm('Save an unencrypted backup of ' + picker.value + ' to log-input?')) return;
+    const target = writing ? picker.value : destination.value;
+    const limit = Number(budget.value);
+    let request = { action, project: target, files: [archive.value], checksum, confirm: true, options: { storageMib: limit, inputMib: limit } };
+    controls.disabled = workspace.inert = management.inert = true;
+    picker.disabled = status.disabled = true;
+    transferResult.textContent = 'Checking project…';
+    try {
+      let result = await logRequest(request);
+      while (result.state === 'running') {
+        cancelTransfer.hidden = false;
+        transferResult.textContent = writing ? 'Creating backup…' : 'Restoring a new project…';
+        await new Promise(resolve => setTimeout(resolve, 400));
+        result = await logRequest({ project: target, action: cancelTransfer.disabled ? 'cancel' : 'status' });
+      }
+      if (writing) {
+        transferResult.textContent = 'Saved ' + archive.value + ' in log-input · ' + result.size.toLocaleString() + ' bytes';
+      } else if (action === 'restorePreview') {
+        transferResult.replaceChildren(el('p', {}, 'Source ' + result.project + ' · Format v' + result.version + ' · ' +
+          result.size.toLocaleString() + ' bytes · ' + (result.conflict ? 'Name already in use. Choose another name.' : 'New project ' + target)));
+        if (!result.conflict) transferResult.append(el('button', { type: 'button', onclick: () => transfer('restore', result.checksum) }, 'Restore as new project'));
+      } else {
+        addProject(target);
+        savedProjects.hidden = false;
+        transferResult.textContent = 'Restored ' + target + '. Open it from Saved projects.';
+      }
+    } catch (error) {
+      transferResult.textContent = error.message;
+    } finally {
+      controls.disabled = workspace.inert = management.inert = picker.disabled = status.disabled = false;
+      cancelTransfer.hidden = true;
+      cancelTransfer.disabled = false;
+    }
+  }
   const workspace = el('div', { class: 'log-workspace' }, panels, switcher,
     form, evidence.form, evidence.coverage, activity.form);
   const listError = el('p', { class: 'muted', role: 'status' });
@@ -108,7 +160,7 @@ export function renderLogs(main) {
     description: 'See which pages crawlers request, how often they visit and what your server returns.' }),
     el('section', { class: 'panel log-panel log-header' },
       el('div', { class: 'row log-project' }, savedProjects, newProject, status, stop, management),
-      hint, listError, timeLabel, output), workspace);
+      hint, listError, timeLabel, output, transfers), workspace);
   function show(label, load = true) {
     switcher.value = label;
     for (const button of panels.children) {
@@ -135,7 +187,11 @@ export function renderLogs(main) {
     newProject.hidden = hint.hidden = !!name;
     management.hidden = timeLabel.hidden = !name;
     status.hidden = !name && !listError.textContent;
-    management.open = false;
+    management.open = transfers.open = false;
+    backup.hidden = !name;
+    archive.value = name ? name + '.sonjoo' : '';
+    destination.value = name ? name.slice(0, 59) + '-copy' : '';
+    transferResult.replaceChildren();
     panels.hidden = switcher.hidden = evidence.form.hidden = !name;
     savedProjects.hidden = picker.options.length <= 1;
   }
@@ -200,7 +256,7 @@ export function renderLogs(main) {
     if (action !== 'preview') evidence.update();
     cancelling = false;
     const trigger = document.activeElement;
-    workspace.inert = true;
+    workspace.inert = transfers.inert = true;
     for (const control of [start, status, project, picker, files, remove]) control.disabled = true;
     output.replaceChildren('Checking project…');
     try {
@@ -272,7 +328,7 @@ export function renderLogs(main) {
       output.replaceChildren(el('p', { role: 'alert' }, error.message));
     } finally {
       stop.hidden = true;
-      workspace.inert = false;
+      workspace.inert = transfers.inert = false;
       for (const control of [start, status, project, picker, files, remove, stop]) control.disabled = false;
       if (output.contains(resultLink) && open) show('Overview');
       else if (!activity.form.hidden && output.contains(resultLink)) show(switcher.value);
@@ -703,7 +759,9 @@ function evidenceViews(project, field, drill) {
   const coverage = el('form', { class: 'panel stack log-panel', onsubmit: event => {
     event.preventDefault();
     load();
-  }, oninput: () => output.replaceChildren() }, el('h2', {}, 'Coverage'),
+  }, oninput: event => {
+    if (!output.contains(event.target)) output.replaceChildren();
+  } }, el('h2', {}, 'Coverage'),
   el('p', { class: 'muted' }, 'Save a URL dataset in Data Import, or check project status to load saved datasets. Compare the host, path and exact query across selected periods.'),
   el('div', { class: 'log-options' }, field('Primary dataset', dataset), field('Compare with', compare), field('Coverage filter', filter), field('Search all URLs', search), field('Search field', searchField)),
   el('details', {}, el('summary', {}, 'Time range and crawler filters'),

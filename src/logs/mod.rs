@@ -12,6 +12,7 @@ mod parse;
 mod policy;
 mod rotations;
 mod service;
+mod transfer;
 pub(crate) use service::request;
 pub use service::{Command, command};
 

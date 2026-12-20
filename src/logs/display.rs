@@ -19,6 +19,19 @@ impl Preferences {
             .transpose()?
             .unwrap_or_default())
     }
+    pub fn validate(&self) -> Result<()> {
+        self.clock(None)?;
+        if let Some(charts) = &self.charts {
+            ensure!(
+                charts.iter().enumerate().all(|(i, k)| matches!(
+                    k.as_str(),
+                    "requests" | "urls" | "classes" | "bytes" | "duration"
+                ) && !charts[..i].contains(k)),
+                "Invalid chart selection"
+            );
+        }
+        Ok(())
+    }
     pub fn clock(&self, override_zone: Option<&str>) -> Result<Clock> {
         let name = override_zone.or(self.zone.as_deref()).unwrap_or("UTC");
         ensure!(
@@ -35,16 +48,7 @@ impl Preferences {
 impl Project {
     pub fn preferences(&self, prefs: Preferences) -> Result<Value> {
         ensure!(self.path.is_file(), "Unknown project");
-        prefs.clock(None)?;
-        if let Some(charts) = &prefs.charts {
-            ensure!(
-                charts.iter().enumerate().all(|(i, k)| matches!(
-                    k.as_str(),
-                    "requests" | "urls" | "classes" | "bytes" | "duration"
-                ) && !charts[..i].contains(k)),
-                "Invalid chart selection"
-            );
-        }
+        prefs.validate()?;
         let db = Connection::open(&self.path)?;
         schema(&db)?;
         db.execute(

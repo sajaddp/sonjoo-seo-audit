@@ -82,6 +82,12 @@ pub struct Query {
     reveal: bool,
 }
 
+pub(super) const SCHEMA: &str =
+    "CREATE TABLE IF NOT EXISTS datasets(name TEXT PRIMARY KEY,metadata TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS evidence(
+                name TEXT,k TEXT,scheme TEXT,path TEXT,line INTEGER,data TEXT,
+                orphan INTEGER,ambiguous INTEGER DEFAULT 0,PRIMARY KEY(name,k)) WITHOUT ROWID;";
+
 pub(super) fn datasets(db: &Connection) -> Result<Value> {
     if !db.table_exists(None, "datasets")? {
         return Ok(json!([]));
@@ -249,12 +255,7 @@ impl Project {
         let limit = limit.unwrap_or(Options::default().storage_mib);
         self.limit_storage(&db, input.storage_mib.unwrap_or(limit).min(limit))?;
         let tx = db.transaction()?;
-        tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS datasets(name TEXT PRIMARY KEY,metadata TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS evidence(
-                name TEXT,k TEXT,scheme TEXT,path TEXT,line INTEGER,data TEXT,
-                orphan INTEGER,ambiguous INTEGER DEFAULT 0,PRIMARY KEY(name,k)) WITHOUT ROWID;",
-        )?;
+        tx.execute_batch(SCHEMA)?;
         let name = &input.name;
         let salt: Vec<u8> = tx.query_row("SELECT salt FROM project", [], |r| r.get(0))?;
         ensure!(
