@@ -768,3 +768,40 @@ fn ordered_overlap_is_reversible_and_stream_local() -> Result<()> {
     assert!(p.overlap(3, true).is_err());
     Ok(())
 }
+
+#[test]
+fn status_history_uses_exact_variants_and_recorded_observations() -> Result<()> {
+    let d = tempfile::tempdir()?;
+    let p = Project::acquire(d.path(), "responses")?;
+    let f = d.path().join("log");
+    fs::write(
+        &f,
+        "2026-03-02T00:00Z /p?k=1 403 0\n2026-03-01T00:00Z /p?k=1 200 11\n2026-03-02T00:00Z /p?k=1 200 -\n2026-03-03T00:00Z /p?k=1 - -\n2026-03-01T00:00Z /p?k=2 404 -\n",
+    )?;
+    run(
+        &p,
+        &[f],
+        &Options {
+            fields: "time,target,status,bytes".into(),
+            ..Default::default()
+        },
+    )?;
+    let r = report(
+        &p,
+        json!({"group":"variant","sort":"most","until":"2026-03-06T00:00Z"}),
+    )?;
+    let a = &r["rows"][0];
+    assert_eq!(a["latestStatus"], 200);
+    assert_eq!(a["latestStatusAt"], "2026-03-02T00:00:00Z");
+    assert_eq!(a["daysSinceLastCrawl"], 2);
+    assert_eq!(a["inconsistent"], true);
+    assert_eq!(a["totalBytes"], 11);
+    assert_eq!(a["bytes"]["samples"], 2);
+    assert!(r["rows"][1]["totalBytes"].is_null());
+    assert_eq!(r["rows"][1]["inconsistent"], false);
+    assert_eq!(
+        report(&p, json!({"group":"variant","requestsFor":a["key"]}))?["matched"],
+        4
+    );
+    Ok(())
+}

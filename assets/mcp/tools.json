@@ -955,7 +955,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "group": { "type": "string", "enum": ["bot", "ip", "url", "directory", "day", "hour", "source", "status", "event"] },
+            "group": { "type": "string", "enum": ["bot", "ip", "url", "variant", "directory", "day", "hour", "source", "status", "event"] },
             "sort": { "type": "string", "enum": ["key", "most", "least", "bytes", "duration"] },
             "botsOnly": { "type": "boolean" },
             "from": { "type": "string", "description": "Inclusive timestamp with UTC offset" },

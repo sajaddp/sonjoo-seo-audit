@@ -51,7 +51,7 @@ export function renderLogs(main) {
     el('div', { class: 'log-options' }, options)),
   el('div', { class: 'row' }, start));
   const optionsByPage = {
-    Overview: ['day', 'key', 'frequency'], Crawlers: ['bot', 'key', 'frequency'], URLs: ['url', 'most', 'frequency'],
+    Overview: ['day', 'key', 'frequency'], Crawlers: ['bot', 'key', 'frequency'], URLs: ['variant', 'most', 'frequency'],
     'Response Codes': ['status', 'most', 'responses'], 'Crawl Budget': ['url', 'most', 'budget'],
     Performance: ['url', 'duration', 'cost'],
   };
@@ -236,7 +236,7 @@ export function renderLogs(main) {
 
 function crawlerActivity(project, field) {
   const select = options => el('select', {}, Object.entries(options).map(([value, name]) => el('option', { value }, name)));
-  const groups = { bot: 'Crawler', ip: 'IP address', url: 'URL path', directory: 'Directory',
+  const groups = { bot: 'Crawler', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
     day: 'Day (UTC)', hour: 'Hour (UTC)', status: 'Status code', source: 'Source file', event: 'Request' };
   const group = select(groups);
   const sort = select({ key: 'Group key', most: 'Most requests', least: 'Fewest requests',
@@ -352,7 +352,11 @@ function crawlerActivity(project, field) {
             else { client.value = row.key; group.value = 'url'; }
           }));
         }
-        return [key, row.detail && el('div', {}, row.detail),
+        return [key, row.inconsistent && el('strong', { class: 'badge' }, 'Mixed HTTP statuses'),
+          data.group === 'variant' && el('div', {}, 'Latest HTTP ' + (row.latestStatus ?? 'unknown') +
+            (row.latestStatusAt ? ' · ' + row.latestStatusAt : '') + ' · Last crawl ' + row.daysSinceLastCrawl + ' days before ' + row.referenceDate),
+          el('div', {}, row.totalBytes == null ? 'Bytes unavailable' : row.totalBytes.toLocaleString() + ' bytes · ' + row.bytes.samples + ' samples'),
+          row.detail && el('div', {}, row.detail),
           el('div', {}, action('Requests', event => explore(event.currentTarget, row.key)))];
       };
       const chart = activityChart(data, view, explore);

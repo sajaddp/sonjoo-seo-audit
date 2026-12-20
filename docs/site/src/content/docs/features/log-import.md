@@ -52,6 +52,10 @@ sonjoo logs crawlers shop --group url --client ip-0123456789abcdef01234567 --sta
 
 Use the address key from the IP report as `--client`. Each page holds up to 50 groups. Pass `next` as `--after` with the same filters to continue. `matched` counts all matching events. The dashboard exports the current page with project-specific pseudonyms for IPs and URLs. The same masking applies to CLI and HTTP results by default. Only enable **Show private IP addresses, request paths, destinations and filenames**, `--reveal` or HTTP `query.reveal` when you can protect the raw output. Dashboard downloads always omit those details.
 
+### URL response history
+
+Open **URLs** or use `sonjoo logs crawlers shop --group variant`. Mixed HTTP statuses flag distinct recorded codes on the same host, path and query fingerprint. Select **Requests** to inspect the events. Latest status ignores missing codes and breaks timestamp ties by later imported source and line. Days since the last request use UTC calendar days through the day before an exclusive midnight end, or the latest selected event when no end is set. Byte totals include zeroes and report sample counts. Missing bytes stay unknown. Totals above the JavaScript safe integer range use exact decimal strings. Browser and audit observations remain separate.
+
 ### Frequency and coverage
 
 Choose a saved project to open its overview, then choose a view. Open **Filters and privacy** to narrow results by time or crawler. Change **Group by** or **Sort by**, then select **View activity**. The chart shows the first ten rows of the current page. Select a bar to inspect its requests.

@@ -14,6 +14,7 @@ pub enum Group {
     Bot,
     Ip,
     Url,
+    Variant,
     Directory,
     Day,
     Hour,
@@ -307,6 +308,11 @@ impl Project {
                 Group::Bot => bot.into(),
                 Group::Ip => client(),
                 Group::Url => url_key.clone(),
+                Group::Variant => format!(
+                    "{}:{}",
+                    url_key,
+                    variant.map_or_else(|| "unknown".into(), variant_key)
+                ),
                 Group::Directory => token(&salt, "dir", directory(&url)),
                 Group::Day => utc_day(day)?,
                 Group::Hour => Timestamp::from_microsecond(at)?
@@ -395,6 +401,19 @@ const METRICS: &str = "count(*) n, min(at_us),max(at_us),count(DISTINCT url),
     count(bytes),min(bytes),avg(bytes),max(bytes),count(*) FILTER(WHERE bytes>=1048576),
     count(micros),min(micros),avg(micros),max(micros),count(*) FILTER(WHERE micros>=1000000)";
 
+// At most a billion events. Each limb fits the SQLite signed accumulator.
+fn total_bytes(row: &rusqlite::Row<'_>) -> Result<Value> {
+    let Some(high) = row.get::<_, Option<u64>>(24)? else {
+        return Ok(Value::Null);
+    };
+    let total = (u128::from(high) << 32) + u128::from(row.get::<_, u64>(25)?);
+    Ok(if total > (1 << 53) - 1 {
+        json!(total.to_string())
+    } else {
+        json!(total as u64)
+    })
+}
+
 fn metrics(row: &rusqlite::Row<'_>) -> Result<Value> {
     let count = |i: usize| row.get::<_, u64>(i);
     let time = |i: usize| row.get::<_, Option<i64>>(i)?.map(timestamp).transpose();
@@ -417,7 +436,7 @@ fn metrics(row: &rusqlite::Row<'_>) -> Result<Value> {
 
 fn overview(db: &Connection, from: Option<i64>, until: Option<i64>) -> Result<Value> {
     let mut stmt = db.prepare(&format!(
-        "SELECT {METRICS},count(DISTINCT source),count(DISTINCT day) FROM scope"
+        "SELECT {METRICS},count(DISTINCT source),count(DISTINCT day),sum(bytes >> 32), sum(bytes & 4294967295) FROM scope"
     ))?;
     let mut rows = stmt.query([])?;
     let row = rows.next()?.context("Missing log totals")?;
@@ -460,6 +479,7 @@ fn overview(db: &Connection, from: Option<i64>, until: Option<i64>) -> Result<Va
             .map(|(_, n)| n)
             .sum::<u64>()
     );
+    totals["totalBytes"] = total_bytes(row)?;
     totals["sources"] = json!(row.get::<_, u64>(22)?);
     totals["crawlers"] = json!(breakdown);
     totals["from"] = json!(from.map(timestamp).transpose()?);
@@ -490,7 +510,7 @@ fn page(
         _ => ("", 0),
     };
     let mut stmt = db.prepare(&format!(
-        "SELECT {METRICS},k,min(id)
+        "SELECT {METRICS},k,min(id),sum(bytes >> 32), sum(bytes & 4294967295)
         FROM scope WHERE k>? GROUP BY k ORDER BY {order} LIMIT ? OFFSET ?"
     ))?;
     let mut rows = stmt.query(params![after, PAGE + 1, offset])?;
@@ -509,6 +529,7 @@ fn page(
         }
         let key = row.get::<_, String>(22)?;
         let mut item = metrics(row)?;
+        item["totalBytes"] = total_bytes(row)?;
         item["key"] = json!(key);
         item["outcomes"] = json!({});
         item["identities"] = json!({});
@@ -538,6 +559,50 @@ fn page(
         ] {
             let count = &mut item[field][key];
             *count = json!(count.as_u64().unwrap_or_default() + row.get::<_, u64>(4)?);
+        }
+    }
+    if group == Group::Variant {
+        let reference = bound(&q.until)?.map(|t| t - 1).or(db.query_row(
+            "SELECT max(at_us) FROM scope",
+            [],
+            |row| row.get(0),
+        )?);
+        if let Some(end) = reference {
+            let day = end.div_euclid(DAY);
+            for item in &mut page {
+                let statuses = item["outcomes"]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .filter(|s| *s != "missing")
+                    .count();
+                item["inconsistent"] = json!(
+                    (!item["key"].as_str().unwrap().ends_with(":unknown")).then_some(statuses > 1)
+                );
+                item["referenceDate"] = json!(utc_day(day)?);
+                item["daysSinceLastCrawl"] = json!(
+                    day - item["last"]
+                        .as_str()
+                        .unwrap()
+                        .parse::<Timestamp>()?
+                        .as_microsecond()
+                        .div_euclid(DAY)
+                );
+                item["latestStatus"] = Value::Null;
+                item["latestStatusAt"] = Value::Null;
+            }
+            let mut last=db.prepare("SELECT k,status,at_us FROM (
+              SELECT k,status,at_us,row_number() OVER(PARTITION BY k ORDER BY at_us DESC,source DESC,id DESC) pos
+              FROM scope WHERE status IS NOT NULL AND k IN (SELECT value FROM json_each(?))) WHERE pos=1")?;
+            let mut records = last.query([serde_json::to_string(
+                &positions.keys().collect::<Vec<_>>(),
+            )?])?;
+            while let Some(row) = records.next()? {
+                check()?;
+                let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
+                item["latestStatus"] = json!(row.get::<_, u16>(1)?);
+                item["latestStatusAt"] = json!(timestamp(row.get(2)?)?);
+            }
         }
     }
     Ok((page, next))
@@ -617,7 +682,7 @@ fn details(
                 .as_str_or_null()?
                 .and_then(|v| v.parse::<std::net::IpAddr>().ok())
                 .map(|v| v.to_canonical().to_string()),
-            Group::Url | Group::Event => Some(url),
+            Group::Url | Group::Variant | Group::Event => Some(url),
             Group::Directory => Some(directory(&url).to_owned()),
             Group::Source => Some(row.get::<_, String>(9)?),
             _ => None,
