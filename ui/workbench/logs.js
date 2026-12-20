@@ -200,12 +200,13 @@ export function renderLogs(main) {
           output.append(details, el('p', {}, counting(result.counting)));
           for (const match of result.counting.rotations) {
             output.append(el('div', { class: 'row' },
-              'File ' + match.source + ' · ' + match.otherMatches + ' other matches retained',
+              'File ' + match.source + (match.previous ? ' · Matches file ' + match.previous : '') + ' · ' + match.otherMatches + ' other matches retained',
               match.boundary > 0 && el('button', { type: 'button', onclick: () => {
                 if (window.confirm('Change counting for this rotation? Original events stay on disk.'))
                   run('overlap', false, { source: match.source, exclude: !match.excluded, confirm: true });
               } }, (match.excluded ? 'Restore ' : 'Exclude ') + match.boundary + ' matching file ' + match.previous + ' at the boundary')));
           }
+          if (result.counting.rotationSources > 256) output.append(el('p', {}, 'Showing the latest 256 files with matches.'));
           output.append(resultLink);
           if (action === 'import' && result.state === 'complete') dirty = false;
           break;
@@ -495,6 +496,7 @@ function evidenceViews(project, field, drill) {
   const inputField = field('Inbox filename', file);
   const message = el('div', { 'aria-live': 'polite' });
   const saved = el('div', { class: 'stack' });
+  const limits = ['maxRows', 'inputMib', 'storageMib'].map(name => el('input', { type: 'number', name, min: 1 }));
   const add = el('button', { type: 'submit', class: 'button primary' }, 'Save dataset');
   function chooseKind() {
     const audit = kind.value === 'Website Audit';
@@ -507,12 +509,15 @@ function evidenceViews(project, field, drill) {
   const form = el('form', { class: 'panel stack log-panel', onsubmit: event => {
     event.preventDefault();
     const dataset = { name: name.value };
+    for (const limit of limits) if (limit.value) dataset[limit.name] = Number(limit.value);
     if (kind.value === 'Website Audit') dataset.audit = file.value.trim();
     else Object.assign(dataset, { file: file.value.trim(), csv: kind.value === 'CSV', date: date.value });
     change('dataset', dataset);
   } }, el('h2', {}, 'URL datasets'),
   el('p', { class: 'muted' }, 'Use a file in log-input with one URL per line or a CSV with a URL column. A saved audit provides a read-only inventory snapshot.'),
   el('div', { class: 'log-options' }, field('Dataset name', name), field('Input type', kind), inputField, dateField),
+  el('details', {}, el('summary', {}, 'Dataset limits'), el('div', { class: 'log-options' },
+    field('Rows (default 1,000,000)', limits[0]), field('Input MiB (default 1024)', limits[1]), field('Storage MiB (up to project limit)', limits[2]))),
   el('small', { class: 'muted', id: 'dataset-hint' }, 'Dataset name · ' + nameHint),
   el('div', { class: 'row' }, add), message, saved);
 
@@ -580,8 +585,16 @@ function evidenceViews(project, field, drill) {
     add.disabled = true;
     try {
       const current = project.value;
-      await logRequest({ project: current, action, dataset: data, confirm: action === 'removeDataset' });
-      const result = await logRequest({ project: current, action: 'status' });
+      let result = await logRequest({ project: current, action, background: true, dataset: data, confirm: action === 'removeDataset' });
+      let cancel = false;
+      const stop = el('button', { type: 'button', onclick: () => { cancel = true; stop.disabled = true; } }, 'Cancel dataset import');
+      while (result.state === 'running') {
+        pending.replaceChildren(((result.progress?.events ?? 0).toLocaleString()) + ' rows processed ', stop);
+        await new Promise(resolve => setTimeout(resolve, 400));
+        result = await logRequest({ project: current, action: cancel ? 'cancel' : 'status' });
+      }
+      if (!result.datasets) result = await logRequest({ project: current, action: 'status' });
+      if (action === 'dataset' && !result.datasets?.some(item => item.name === data.name)) throw new Error('Dataset import did not complete.');
       if (!pending.isConnected) return;
       update(result.datasets);
       if (action === 'dataset') {

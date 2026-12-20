@@ -480,13 +480,14 @@ fn import_file(
     let mut seen = 0;
     let mut line = Vec::with_capacity(MAX_LINE);
     let (mut valid, mut bad, mut overlap) = (0u64, 0u64, 0u64);
+    let mut matched = None;
     let mut missing = [0u64; 6];
     let (mut first, mut last) = (i64::MAX, i64::MIN);
     {
         let mut insert = tx.prepare("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
         let mut forwarded = tx.prepare("INSERT INTO proxy_clients VALUES(?,?,?)")?;
         let mut exists =
-            tx.prepare("SELECT EXISTS(SELECT 1 FROM events e JOIN sources s ON s.id=e.source WHERE fingerprint=? AND source<? AND s.stream=?)")?;
+            tx.prepare("SELECT source FROM events e JOIN sources s ON s.id=e.source WHERE fingerprint=? AND source<? AND s.stream=? ORDER BY source DESC LIMIT 1")?;
         loop {
             budget.check()?;
             line.clear();
@@ -537,10 +538,13 @@ fn import_file(
                 .chain_update(text)
                 .finalize();
             if source > 1
-                && exists.query_row(params![hash.as_slice(), source, opt.stream], |r| {
-                    r.get::<_, bool>(0)
-                })?
+                && let Some(id) = exists
+                    .query_row(params![hash.as_slice(), source, opt.stream], |r| {
+                        r.get::<_, i64>(0)
+                    })
+                    .optional()?
             {
+                matched.get_or_insert(id);
                 overlap += 1;
             }
             valid += 1;
@@ -614,8 +618,12 @@ fn import_file(
         params![valid,bad,overlap,missing[0],missing[1],missing[2],missing[3],missing[4],missing[5],
             first,last,source],
     )?;
-    if overlap > 0 {
+    if let Some(id) = matched {
         rotations::detect(&tx, source, budget)?;
+        tx.execute(
+            "INSERT OR IGNORE INTO rotations(source,previous,boundary,through) VALUES(?,?,0,0)",
+            params![source, id],
+        )?;
     }
     tx.commit()?;
     Ok(())

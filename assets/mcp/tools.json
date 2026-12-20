@@ -902,6 +902,7 @@
       "properties": {
         "action": { "type": "string", "enum": ["import", "status", "cancel", "dataset"] },
         "project": { "type": "string" },
+        "background": { "type": "boolean" },
         "dataset": {
           "type": "object", "required": ["name"], "additionalProperties": false,
           "properties": {
@@ -909,7 +910,11 @@
             "audit": { "type": "string", "description": "Saved inventory ID authorized with SONJOO_LOG_AUDIT" },
             "file": { "type": "string" },
             "date": { "type": "string" },
-            "csv": { "type": "boolean" }
+            "csv": { "type": "boolean" },
+            "inputMib": { "type": "integer" },
+            "storageMib": { "type": "integer" },
+            "maxRows": { "type": "integer" },
+            "seconds": { "type": "integer" }
           }
         },
         "files": { "type": "array", "maxItems": 256, "items": { "type": "string" } },

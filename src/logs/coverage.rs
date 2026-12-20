@@ -1,7 +1,7 @@
 //! Optional URL evidence lives in the log project. Never write into a saved audit.
 use super::activity::{bound, timestamp, token, variant_key};
 use super::*;
-use crate::{explorer::evidence::Import, storage::Store};
+use crate::storage::Store;
 use url::Position;
 
 #[derive(Default, Deserialize, clap::Args)]
@@ -19,6 +19,14 @@ pub struct DatasetInput {
     /// Observation date of the list or CSV, YYYY-MM-DD.
     #[arg(long)]
     date: Option<String>,
+    #[arg(long)]
+    max_rows: Option<u64>,
+    #[arg(long)]
+    input_mib: Option<u64>,
+    #[arg(long)]
+    storage_mib: Option<u64>,
+    #[arg(long)]
+    seconds: Option<u64>,
 }
 
 #[derive(Default, Deserialize, clap::Args)]
@@ -86,8 +94,116 @@ fn inventory(path: &Path, id: &str) -> Result<(String, crate::explorer::Source<'
     Ok((date, source))
 }
 
+fn stream_file(
+    path: &Path,
+    csv: bool,
+    limit: u64,
+    check: &impl Fn() -> Result<()>,
+    mut save: impl FnMut(usize, &str, Value) -> Result<()>,
+) -> Result<()> {
+    let file = regular_file(path)?;
+    let metadata = file.metadata()?;
+    let size = metadata.len();
+    ensure!(size <= limit, "Dataset byte budget reached");
+    let mut input = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .delimiter(if csv { b',' } else { 0 })
+        .quoting(csv)
+        .from_reader(file.take(0));
+    let mut headers = Vec::new();
+    let mut url_index = 0;
+    let mut line = 0;
+    let mut record = csv::StringRecord::new();
+    loop {
+        check()?;
+        // Bound each read even for an unterminated quoted field. The reader
+        // can also hold one buffer of lookahead, so check the consumed width.
+        let start = input.position().byte();
+        input.get_mut().set_limit(MAX_LINE as u64 + 1);
+        let more = input.read_record(&mut record)?;
+        ensure!(
+            input.position().byte() - start <= MAX_LINE as u64 && input.get_ref().limit() > 0,
+            "Inventory record exceeds 64 KiB"
+        );
+        ensure!(
+            input.position().byte() <= size,
+            "Dataset changed during import"
+        );
+        if !more {
+            break;
+        }
+        line += 1;
+        ensure!(!record.as_slice().contains('\0'), "NUL in URL input");
+        if !csv {
+            ensure!(record.len() == 1, "Invalid URL list");
+            let url = record[0].trim();
+            if !url.is_empty() {
+                save(record.position().unwrap().line() as usize, url, json!({}))?;
+            }
+            continue;
+        }
+        if headers.is_empty() {
+            ensure!(record.len() <= 33, "Use at most 32 evidence columns");
+            let mut keys = std::collections::HashSet::new();
+            for key in record.iter().map(str::trim) {
+                ensure!(
+                    !key.is_empty()
+                        && key.len() <= 120
+                        && !key.contains(char::is_control)
+                        && keys.insert(key.to_lowercase()),
+                    "Use unique nonempty column names"
+                );
+                headers.push(key.to_owned());
+            }
+            url_index = headers
+                .iter()
+                .position(|k| k.eq_ignore_ascii_case("url"))
+                .context("CSV requires a URL column")?;
+            continue;
+        }
+        if record.len() != headers.len() {
+            save(line, "", Value::Null)?;
+            continue;
+        }
+        let fields = headers
+            .iter()
+            .zip(&record)
+            .enumerate()
+            .filter(|(i, _)| *i != url_index)
+            .map(|(_, (k, v))| (k.clone(), Value::from(v)))
+            .collect();
+        save(line, record[url_index].trim(), Value::Object(fields))?;
+    }
+    ensure!(
+        input.position().byte() == size
+            && input.get_ref().get_ref().metadata()?.modified().ok() == metadata.modified().ok(),
+        "Dataset changed during import"
+    );
+    Ok(())
+}
+
 impl Project {
+    #[cfg(test)]
     pub(super) fn dataset(&self, input: DatasetInput, cancel: &AtomicBool) -> Result<Value> {
+        self.ingest(input, cancel, &|_| {})
+    }
+
+    pub(super) fn ingest(
+        &self,
+        input: DatasetInput,
+        cancel: &AtomicBool,
+        update: &dyn Fn(&Progress),
+    ) -> Result<Value> {
+        let max_rows = input.max_rows.unwrap_or(1_000_000);
+        let input_mib = input.input_mib.unwrap_or(1024);
+        let seconds = input.seconds.unwrap_or(3600);
+        ensure!(
+            (1..=1_000_000_000).contains(&max_rows)
+                && (1..=1_048_576).contains(&input_mib)
+                && (1..=86400).contains(&seconds),
+            "Invalid URL inventory budget"
+        );
         ensure!(
             self.path.is_file(),
             "Import access logs before adding URL evidence"
@@ -101,7 +217,8 @@ impl Project {
             [],
             |r| r.get(0),
         )?;
-        self.limit_storage(&db, limit.unwrap_or(Options::default().storage_mib))?;
+        let limit = limit.unwrap_or(Options::default().storage_mib);
+        self.limit_storage(&db, input.storage_mib.unwrap_or(limit).min(limit))?;
         let tx = db.transaction()?;
         tx.execute_batch(
             "CREATE TABLE IF NOT EXISTS datasets(name TEXT PRIMARY KEY,metadata TEXT NOT NULL);
@@ -124,13 +241,25 @@ impl Project {
         let mut rejected = Vec::new();
         let check = || -> Result<()> {
             ensure!(
-                !cancel.load(Ordering::Relaxed) && start.elapsed() < Duration::from_secs(60),
+                !cancel.load(Ordering::Relaxed) && start.elapsed() < Duration::from_secs(seconds),
                 "Evidence import cancelled or timed out"
             );
             Ok(())
         };
+        let mut last = start;
         let mut save = |line: usize, raw: &str, data: Value, orphan: bool| -> Result<()> {
             check()?;
+            let rows = count + invalid + duplicates;
+            ensure!(rows < max_rows, "Dataset row budget reached");
+            if rows == 0 || last.elapsed() >= Duration::from_millis(250) {
+                update(&Progress {
+                    events: rows,
+                    malformed: invalid,
+                    duplicates,
+                    ..Default::default()
+                });
+                last = Instant::now();
+            }
             let url = crate::context::validate_url(raw).ok();
             let Some(url) = url.filter(|_| !data.is_null()) else {
                 invalid += 1;
@@ -194,12 +323,17 @@ impl Project {
                 ("audit", date)
             }
             (None, Some(file), Some(date)) => {
-                let mut text = String::new();
-                regular_file(file)?
-                    .take(MIB + 1)
-                    .read_to_string(&mut text)?;
-                let batch = Import::for_logs(name, date, input.csv, text)?;
-                batch.visit_input(|line, url, fields| save(line, url, json!(fields), false))?;
+                ensure!(
+                    date.len() == 10 && date.parse::<jiff::civil::Date>().is_ok(),
+                    "Invalid observation date"
+                );
+                stream_file(
+                    file,
+                    input.csv,
+                    input_mib * MIB,
+                    &check,
+                    |line, url, data| save(line, url, data, false),
+                )?;
                 (if input.csv { "csv" } else { "list" }, date.clone())
             }
             _ => bail!("Choose a saved audit or one file with its observation date"),

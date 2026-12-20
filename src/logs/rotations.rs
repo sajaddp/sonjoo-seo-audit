@@ -76,17 +76,21 @@ pub(super) fn detect(db: &Connection, source: i64, budget: &mut Budget<'_>) -> R
 pub(super) fn summary(db: &Connection) -> Result<Value> {
     let mut stmt = db.prepare(
         "SELECT s.id,s.overlaps,r.previous,coalesce(r.boundary,0),coalesce(r.excluded,0)
-        FROM sources s LEFT JOIN rotations r ON r.source=s.id WHERE s.overlaps>0 ORDER BY s.id",
+        FROM sources s LEFT JOIN rotations r ON r.source=s.id WHERE s.overlaps>0 ORDER BY s.id DESC LIMIT 256",
     )?;
     let mut rows = stmt.query([])?;
     let mut list = Vec::new();
-    let mut excluded = 0;
+    let excluded = db.query_row(
+        "SELECT coalesce(sum(boundary),0) FROM rotations WHERE excluded=1",
+        [],
+        |row| row.get::<_, u64>(0),
+    )?;
+    let total = db.query_row("SELECT count(*) FROM sources WHERE overlaps>0", [], |row| {
+        row.get::<_, usize>(0)
+    })?;
     while let Some(row) = rows.next()? {
         let n = row.get::<_, u64>(3)?;
         let skip = row.get::<_, bool>(4)?;
-        if skip {
-            excluded += n;
-        }
         list.push(
             json!({"source":row.get::<_,i64>(0)?,"previous":row.get::<_,Option<i64>>(2)?,
             "boundary":n,"otherMatches":row.get::<_,u64>(1)?.saturating_sub(n),"excluded":skip}),
@@ -95,8 +99,10 @@ pub(super) fn summary(db: &Connection) -> Result<Value> {
     let raw = db.query_row("SELECT coalesce(sum(events),0) FROM sources", [], |r| {
         r.get::<_, u64>(0)
     })?;
-    Ok(json!({"raw":raw,"adjusted":raw-excluded,"rotations":list,
-        "policy":"Count repeats. Only explicitly confirmed rotation prefixes are excluded."}))
+    Ok(
+        json!({"raw":raw,"adjusted":raw-excluded,"rotationSources":total,"rotations":list,
+        "policy":"Count repeats. Only explicitly confirmed rotation prefixes are excluded."}),
+    )
 }
 
 impl Project {
@@ -106,7 +112,7 @@ impl Project {
         schema(&db)?;
         ensure!(
             db.execute(
-                "UPDATE rotations SET excluded=? WHERE source=?",
+                "UPDATE rotations SET excluded=? WHERE source=? AND boundary>0",
                 params![exclude, source]
             )? == 1,
             "No matching rotation boundary"
