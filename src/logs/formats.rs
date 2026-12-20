@@ -144,24 +144,39 @@ impl<'a> Decoder<'a> {
             _ => "record offset",
         }
     }
-    pub fn decode<'b>(&'b mut self, text: &'b str) -> Record<'b> {
+    pub fn record<'b>(&'b mut self, text: Option<&'b str>) -> Record<'b> {
+        if let Some(s) = text {
+            return self.decode(s);
+        }
+        // An unreadable W3C directive may have replaced the active field order.
+        if self.kind == Kind::W3c {
+            self.columns.clear();
+            self.mixed = true;
+        }
+        Record::Invalid
+    }
+    fn decode<'b>(&'b mut self, text: &'b str) -> Record<'b> {
         let text = text.trim_start_matches('\u{feff}');
         if text.is_empty() {
             return Record::Invalid;
         }
         if self.kind == Kind::Auto {
             self.kind = if self.opt.fields == "auto" {
-                detect(text)
+                detect(text.trim_start())
             } else {
                 Kind::Common
             };
         }
         let first = std::mem::take(&mut self.first);
         if self.kind == Kind::Common {
-            return self
-                .format
-                .parse(text)
-                .map_or(Record::Invalid, Record::Event);
+            if let Some(row) = self.format.parse(text) {
+                return Record::Event(row);
+            }
+            if self.opt.format == Kind::Auto && self.opt.fields == "auto" && first {
+                self.kind = Kind::Auto;
+                self.first = true;
+            }
+            return Record::Invalid;
         }
         if self.kind == Kind::W3c && text.starts_with('#') {
             if let Some(keys) = text.strip_prefix("#Fields:") {
@@ -176,6 +191,9 @@ impl<'a> Decoder<'a> {
         self.fields.clear();
         let data = match self.kind {
             Kind::Csv | Kind::Tsv => {
+                if !text.matches('"').count().is_multiple_of(2) {
+                    return Record::Invalid;
+                }
                 let mut reader = csv::ReaderBuilder::new()
                     .delimiter(if self.kind == Kind::Csv { b',' } else { b'\t' })
                     .has_headers(false)

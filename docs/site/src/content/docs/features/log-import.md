@@ -14,9 +14,15 @@ sonjoo logs import shop --host shop.example access.log.2.gz access.log.1 access.
 sonjoo logs status shop > shop-summary.json
 ~~~
 
-For the dashboard, place authorized files in the `log-input` directory under Sonjoo home, normally `~/.sonjoo/log-input`. Create this private directory if needed. Open **Log analysis**. For a new project, enter a name and one filename per line, then select **Import logs** and **View results**. For an existing project, choose it under **Saved projects**. Select **Data Import** to add files or **Manage project** to delete the project. The dashboard, HTTP and MCP accept plain inbox filenames only. They reject directory traversal and symbolic links.
+For the dashboard, place authorized files in the `log-input` directory under Sonjoo home, normally `~/.sonjoo/log-input`. Create this private directory if needed. Open **Log analysis**. For a new project, enter a name and one filename per line, then select **Import logs** and **View results**. For an existing project, choose it under **Saved projects**. Select **Data Import** to add files or **Manage project** to delete the project. The dashboard, HTTP and MCP accept top-level inbox names only. They reject directory traversal and symbolic links.
 
 Sonjoo accepts UTF-8 text and gzip, including concatenated gzip members. It detects gzip by signature. Automatic parsing recognizes [Apache Common and Combined](https://httpd.apache.org/docs/current/en/logs.html) and the [Nginx combined format](https://nginx.org/en/docs/http/ngx_http_log_module.html), including a leading virtual host. Set a fallback host for single-site logs that omit it.
+
+## Preview files
+
+Use **Preview files** or `sonjoo logs preview shop rotations access.zip` before importing. Adjust the field mapping and preview again. The preview checks at most 128 physical lines or 128 KiB per file and masks request details. It saves no events. Import reports use the same file numbers.
+
+Folders and ZIP members are processed in lexical order within each selection. Use sortable names or supply individual files oldest first. Hidden entries, macOS metadata in ZIPs and nested ZIPs are skipped. The batch limit is 256 entries including subdirectories, with at most 16 folder levels. Unsafe member names, links, duplicate paths and encrypted archives are rejected. Sonjoo reads members in place and shares the decoded input budget across files.
 
 ## Structured access logs
 

@@ -3,6 +3,7 @@ mod activity;
 mod coverage;
 mod formats;
 mod identity;
+mod inputs;
 mod parse;
 mod rotations;
 mod service;
@@ -138,6 +139,17 @@ impl Options {
                 || self.fields != "auto"
                     && matches!(self.format, formats::Kind::Csv | formats::Kind::Tsv),
             "Use header only with manual CSV or TSV fields"
+        );
+        ensure!(
+            self.fields == "auto"
+                || matches!(
+                    self.format,
+                    formats::Kind::Auto
+                        | formats::Kind::Common
+                        | formats::Kind::Csv
+                        | formats::Kind::Tsv
+                ),
+            "Use positional mappings only with Common, CSV or TSV"
         );
         let has = |key| self.fields.split(',').any(|s| s.trim() == key);
         ensure!(
@@ -367,7 +379,7 @@ impl Budget<'_> {
 
 // Even a stream of empty gzip members must periodically return control.
 struct Source<'a> {
-    file: &'a mut File,
+    file: Box<dyn Read + 'a>,
     cancel: &'a AtomicBool,
     deadline: Instant,
 }
@@ -384,8 +396,16 @@ impl Read for Source<'_> {
     }
 }
 
-fn reader<'a>(file: &'a mut File, budget: &Budget<'a>) -> Result<BufReader<Box<dyn Read + 'a>>> {
+fn reader<'a>(
+    file: &'a mut File,
+    entry: &'a inputs::Entry,
+    budget: &Budget<'a>,
+) -> Result<BufReader<Box<dyn Read + 'a>>> {
     file.rewind()?;
+    let file: Box<dyn Read + 'a> = match &entry.member {
+        Some(m) => Box::new(m.as_ref().with_reader(file, Default::default())?),
+        None => Box::new(file),
+    };
     let mut raw = BufReader::new(Source {
         file,
         cancel: budget.cancel,
@@ -402,8 +422,13 @@ fn reader<'a>(file: &'a mut File, budget: &Budget<'a>) -> Result<BufReader<Box<d
 
 // Hash decoded bytes before writing so even a full project can recognize a rotated
 // or recompressed file. Recheck on insertion to reject files changing under us.
-fn fingerprint(file: &mut File, seed: &Sha256, budget: &mut Budget<'_>) -> Result<[u8; 32]> {
-    let mut input = reader(file, budget)?;
+fn fingerprint(
+    file: &mut File,
+    entry: &inputs::Entry,
+    seed: &Sha256,
+    budget: &mut Budget<'_>,
+) -> Result<[u8; 32]> {
+    let mut input = reader(file, entry, budget)?;
     let mut digest = seed.clone();
     loop {
         budget.check()?;
@@ -454,12 +479,12 @@ fn variant_hash(salt: &[u8], host: &str, path: &str, query: &str) -> [u8; 12] {
 
 fn import_file(
     db: &mut Connection,
-    path: &Path,
+    entry: &inputs::Entry,
     format: &parse::Format<'_>,
     budget: &mut Budget<'_>,
-) -> Result<()> {
+) -> Result<Value> {
     let opt = budget.options;
-    let mut file = regular_file(path)?;
+    let mut file = regular_file(&entry.path)?;
     ensure!(
         file.metadata()?.len() <= opt.input_mib * MIB,
         "Source file exceeds input budget"
@@ -470,7 +495,7 @@ fn import_file(
         .chain_update(&opt.stream)
         .chain_update([0]);
     let before = budget.progress.decoded_bytes;
-    let digest = fingerprint(&mut file, &seed, budget)?;
+    let digest = fingerprint(&mut file, entry, &seed, budget)?;
     let size = budget.progress.decoded_bytes - before;
     ensure!(size > 0, "Empty log input");
     let mut mapping = if opt.trusted_proxies.is_empty() {
@@ -488,11 +513,11 @@ fn import_file(
             opt.format, opt.header, opt.timezone
         ));
     }
-    if let Some(matches) = db
+    if let Some((matches, id)) = db
         .query_row(
-            "SELECT fields=? AND host IS ? FROM sources WHERE digest=?",
+            "SELECT fields=? AND host IS ?,id FROM sources WHERE digest=?",
             params![mapping, opt.host, digest.as_slice()],
-            |r| r.get::<_, bool>(0),
+            |r| Ok((r.get::<_, bool>(0)?, r.get::<_, i64>(1)?)),
         )
         .optional()?
     {
@@ -501,23 +526,17 @@ fn import_file(
             "Source already imported with a different mapping or host. Choose another project or stream."
         );
         budget.progress.duplicates += 1;
-        return Ok(());
+        return Ok(json!({"state":"duplicate","source":id}));
     }
 
     let tx = db.transaction()?;
     tx.execute(
         "INSERT INTO sources VALUES(NULL,?,?,?,?,?,0,0,0,0,0,0,0,0,0,NULL,NULL)",
-        params![
-            digest.as_slice(),
-            path.file_name().unwrap_or_default().to_string_lossy(),
-            opt.stream,
-            mapping,
-            opt.host
-        ],
+        params![digest.as_slice(), entry.name, opt.stream, mapping, opt.host],
     )?;
     let source = tx.last_insert_rowid();
     let mut decoder = formats::Decoder::new(opt, format);
-    let mut input = reader(&mut file, budget)?;
+    let mut input = reader(&mut file, entry, budget)?;
     let mut check = seed;
     let mut seen = 0;
     let mut line = Vec::with_capacity(MAX_LINE);
@@ -568,10 +587,7 @@ fn import_file(
                 .filter(|_| !long)
                 .map(|s| s.trim_end_matches(['\r', '\n']));
             number += 1i64;
-            let parsed = match text {
-                Some(s) => decoder.decode(s),
-                None => formats::Record::Invalid,
-            };
+            let parsed = decoder.record(text);
             if matches!(parsed, formats::Record::Header) {
                 continue;
             }
@@ -684,7 +700,7 @@ fn import_file(
         )?;
     }
     tx.commit()?;
-    Ok(())
+    Ok(json!({"state":"imported","source":source,"kept":valid,"rejected":bad}))
 }
 
 impl Project {
@@ -712,30 +728,43 @@ impl Project {
                 ..Progress::default()
             },
         };
-        let mut report = json!({"storageMib":opt.storage_mib});
+        let entries = inputs::expand(paths, &mut budget)?;
+        budget.progress.files = entries.len();
+        let outcomes: Vec<_> = entries
+            .iter()
+            .map(|e| json!({"state":if e.skip {"skipped"}else{"pending"}}))
+            .collect();
+        let mut report = json!({"storageMib":opt.storage_mib,"files":outcomes});
         db.execute(
             "UPDATE project SET state='incomplete',outcome=?",
             [report.to_string()],
         )?;
         let mut failure = None;
         let mut file_start = 0;
-        for (i, path) in paths.iter().enumerate() {
+        for (i, path) in entries.iter().enumerate() {
+            if path.skip {
+                continue;
+            }
             file_start = budget.progress.malformed;
             budget.progress.file = i + 1;
             update(&budget.progress);
-            if let Err(e) = import_file(&mut db, path, &format, &mut budget) {
-                failure = Some(
-                    if matches!(
-                        e.downcast_ref::<rusqlite::Error>()
-                            .and_then(|e| e.sqlite_error_code()),
-                        Some(rusqlite::ErrorCode::DiskFull)
-                    ) {
-                        "Database storage budget or disk space exhausted".to_owned()
-                    } else {
-                        e.to_string()
-                    },
-                );
-                break;
+            match import_file(&mut db, path, &format, &mut budget) {
+                Ok(outcome) => report["files"][i] = outcome,
+                Err(e) => {
+                    report["files"][i]["state"] = json!("failed");
+                    failure = Some(
+                        if matches!(
+                            e.downcast_ref::<rusqlite::Error>()
+                                .and_then(|e| e.sqlite_error_code()),
+                            Some(rusqlite::ErrorCode::DiskFull)
+                        ) {
+                            "Database storage budget or disk space exhausted".to_owned()
+                        } else {
+                            e.to_string()
+                        },
+                    );
+                    break;
+                }
             }
         }
         let state = if failure.is_none() {

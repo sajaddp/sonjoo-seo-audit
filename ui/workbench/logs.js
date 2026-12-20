@@ -46,13 +46,13 @@ export function renderLogs(main) {
     event.preventDefault();
     run('import');
   } }, el('h2', {}, 'Access logs'),
-  el('p', { class: 'muted' }, 'Place your access logs in ', el('code', {}, '~/.sonjoo/log-input'), ' (or log-input in your custom Sonjoo home). Enter one filename per line, oldest first.'),
+  el('p', { class: 'muted' }, 'Place your access logs in ', el('code', {}, '~/.sonjoo/log-input'), ' (or log-input in your custom Sonjoo home). Enter one file, ZIP or folder name per line, oldest first.'),
   field('Access log filenames', files),
   el('details', {}, el('summary', {}, 'Log format and resource limits'),
     el('p', { class: 'muted' }, 'If your log omits the site name, enter its domain in Fallback host, for example shop.example.'),
     el('div', { class: 'log-options' }, field('Access log format', format), options, field('HAProxy UTC offset', el('input', { name: 'timezone', value: '+00:00' }))),
     el('label', {}, header, ' Skip header with manual CSV or TSV mapping')),
-  el('div', { class: 'row' }, start));
+  el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => form.reportValidity() && run('preview') }, 'Preview files'), start));
   const optionsByPage = {
     Overview: ['day', 'key', 'frequency'], Crawlers: ['bot', 'key', 'frequency'], URLs: ['variant', 'most', 'frequency'],
     'Response Codes': ['status', 'most', 'responses'], 'Crawl Budget': ['url', 'most', 'budget'],
@@ -158,7 +158,7 @@ export function renderLogs(main) {
       return;
     }
     const request = { project: project.value, action, ...change };
-    if (action === 'import') {
+    if (action === 'import' || action === 'preview') {
       request.files = files.value.split('\n').map(s => s.trim()).filter(Boolean);
       request.options = {};
       for (const [key, value] of new FormData(form)) {
@@ -181,6 +181,18 @@ export function renderLogs(main) {
         const result = await logRequest(body);
         if (result.state !== 'running') {
           output.replaceChildren(el('h2', {}, `${request.project} · ${result.state}`));
+          if (action === 'preview') {
+            output.replaceChildren(el('h2', {}, 'File preview'), el('p', {}, 'First 128 lines or 128 KiB per file. Nothing saved. Adjust the mapping above and preview again if needed.'));
+            for (const [i, file] of result.files.entries()) {
+              const sample = file.sample;
+              output.append(el('div', {}, el('strong', {}, [i + 1, file.name, file.state].join(' · ')),
+                file.format && el('p', {}, [file.format, file.mapping, file.zone, file.kept + ' kept', file.excluded + ' excluded', file.rejected + ' rejected',
+                  file.firstRejectedLine && 'First rejection on line ' + file.firstRejectedLine].filter(Boolean).join(' · ')),
+                sample && el('p', {}, [sample.target, sample.timestamp, sample.offset, 'HTTP ' + (sample.status ?? 'unknown'),
+                  sample.bytes != null && sample.bytes + ' bytes', sample.timeField && sample.timeField + ' → ' + sample.durationUs + ' µs'].filter(Boolean).join(' · '))));
+            }
+            break;
+          }
           if (result.state === 'deleted') {
             names.delete(request.project);
             picker.selectedOptions[0].remove();
@@ -201,6 +213,8 @@ export function renderLogs(main) {
             result.first && el('p', {}, `${result.first} – ${result.last}`),
             el('p', { class: 'muted' }, 'Missing fields · ', Object.entries(result.missing).map(([k, v]) => `${k} · ${v}`).join(', ')));
           resultLink.hidden = switcher.value !== 'Data Import';
+          result.files?.forEach((file, i) => details.append(el('p', {}, ['File ' + (i + 1), file.state, file.source && 'Source ' + file.source,
+            file.kept != null && file.kept + ' kept', file.excluded != null && file.excluded + ' excluded', file.rejected != null && file.rejected + ' rejected'].filter(Boolean).join(' · '))));
           output.append(details, el('p', {}, counting(result.counting)));
           for (const match of result.counting.rotations) {
             output.append(el('div', { class: 'row' },

@@ -900,7 +900,7 @@
       "required": ["action", "project"],
       "additionalProperties": false,
       "properties": {
-        "action": { "type": "string", "enum": ["import", "status", "cancel", "dataset"] },
+        "action": { "type": "string", "enum": ["preview", "import", "status", "cancel", "dataset"] },
         "project": { "type": "string" },
         "background": { "type": "boolean" },
         "dataset": {

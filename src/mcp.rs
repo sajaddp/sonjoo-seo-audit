@@ -629,7 +629,16 @@ impl Service {
                     input["action"] = json!("crawlers");
                 }
                 Ok(match crate::logs::request(input) {
-                    Ok(v) => ok(v),
+                    Ok(mut v) => {
+                        if args["action"] == "preview"
+                            && let Some(files) = v["files"].as_array_mut()
+                        {
+                            for file in files {
+                                file.as_object_mut().unwrap().remove("name");
+                            }
+                        }
+                        ok(v)
+                    }
                     Err(error) => fail("invalid-option", error.to_string(), None),
                 })
             }

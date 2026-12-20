@@ -4,6 +4,14 @@ use std::thread::JoinHandle;
 
 #[derive(clap::Subcommand)]
 pub enum Command {
+    /// Inspect a masked sample without storing events.
+    Preview {
+        project: String,
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        #[command(flatten)]
+        options: Options,
+    },
     /// Import or resume a series of local access logs.
     Import {
         project: String,
@@ -60,6 +68,11 @@ fn root() -> PathBuf {
 
 pub fn command(action: Command, cancel: &AtomicBool) -> Result<u8> {
     let result = match action {
+        Command::Preview {
+            project,
+            files,
+            options,
+        } => Project::acquire(&root(), &project)?.preview(&files, &options, cancel)?,
         Command::Import {
             project,
             files,
@@ -255,6 +268,14 @@ pub(crate) fn request(value: Value) -> Result<Value> {
     }
     let store = Project::acquire(&root(), &project)?;
     match action.as_str() {
+        "preview" => store.preview(
+            &files
+                .iter()
+                .map(|name| input(name))
+                .collect::<Result<Vec<_>>>()?,
+            &options,
+            &AtomicBool::new(false),
+        ),
         "import" | "dataset" if action == "import" || background => {
             if action == "import" {
                 options.validate()?;
