@@ -88,25 +88,44 @@ def verify(binary, root):
     batch.mkdir()
     # Creation order differs from lexical order in both containers.
     (batch / 'z.log.gz').write_bytes(gzip.compress(COMMON.encode()))
-    (batch / 'b.ndjson').write_bytes((JSON_LINES + 'bad\n').encode())
+    (batch / 'b.ndjson').write_bytes(('bad\n  ' + JSON_LINES).encode())
     (batch / 'a.log').write_bytes((W3C + 'bad\n').encode())
     with zipfile.ZipFile(batch / 'm.zip', 'w', compression=zipfile.ZIP_DEFLATED) as archive:
         for name, row in [('z.tsv', TSV), ('d.csv', CSV), ('c.log', HAPROXY),
                           ('nested/b.log', CLASSIC), ('nested/a.log', ALB)]:
-            archive.writestr(name, row + 'bad\n')
+            invalid = '200,2026-03-05T07:00:00Z,-,/bad,-,4,"5\n' if name == 'd.csv' else 'bad\n'
+            archive.writestr(name, row + invalid)
+        archive.writestr('__MACOSX/sidecar', COMMON)
 
     project = root / 'logs/project-mixed.db'
     options = [batch, '--host', 'site.test', '--trusted-proxy', '10.0.0.0/8']
     preview = run('preview', 'mixed', *options)
     assert not project.exists()
-    assert len(preview['files']) == 8, preview
+    files = preview['files']
+    assert [f['name'] for f in files] == [
+        'batch/a.log', 'batch/b.ndjson', 'batch/m.zip/__MACOSX/sidecar', 'batch/m.zip/c.log',
+        'batch/m.zip/d.csv', 'batch/m.zip/nested/a.log', 'batch/m.zip/nested/b.log',
+        'batch/m.zip/z.tsv', 'batch/z.log.gz',
+    ]
+    assert files[2]['state'] == 'skipped'
+    parsed = [f for f in files if f['state'] == 'preview']
+    assert [f['format'] for f in parsed] == ['w3c', 'json', 'haproxy', 'csv', 'elb', 'elb', 'tsv', 'common']
+    assert all(f['mapping'] and f['sample']['target'] == '[masked]' for f in parsed)
+    assert files[0]['sample']['timeField'] == 'millis' and files[0]['zone'] == 'UTC'
+    assert files[1]['firstRejectedLine'] == 1 and files[1]['sample']['offset'] == '+03:30'
     for private in ('site.test', '192.0.2.', '/json', '/csv,a', 'SECRET', 'Mozilla/5.0'):
         assert private not in json.dumps(preview), private
-    assert sum(item['kept'] for item in preview['files']) == len(EXPECTED), preview
-    assert sum(item['rejected'] for item in preview['files']) == 7, preview
+    assert sum(item['kept'] for item in parsed) == len(EXPECTED), preview
+    assert sum(item['rejected'] for item in parsed) == 7, preview
     imported = run('import', 'mixed', *options)
     assert imported['state'] == 'complete' and imported['events'] == len(EXPECTED), imported
     assert imported['sources'] == 8 and imported['malformed'] == 7, imported
+    assert imported['files'][2]['state'] == 'skipped'
+    for before, after in zip(files, imported['files'], strict=True):
+        if before['state'] != 'skipped':
+            assert (after['state'], after['kept'], after['rejected']) == (
+                'imported', before['kept'], before['rejected'],
+            )
     assert imported['first'] == imported['last'] == '2026-03-05T07:00:00Z', imported
     with closing(sqlite3.connect(project)) as db:
         events = db.execute('SELECT target,status,bytes,duration_us,host FROM events').fetchall()
@@ -135,8 +154,10 @@ def verify(binary, root):
 
     ambiguous = root / 'ambiguous.csv'
     ambiguous.write_text('url,code,stamp\n/foo,200,2026-03-05T07:00:00Z\n')
+    assert run('preview', 'mapping', ambiguous)['files'][0]['state'] == 'check mapping'
     fixed = [ambiguous, '--format', 'csv', '--fields', 'target,status,time', '--header']
     assert run('preview', 'mapping', *fixed)['files'][0]['kept'] == 1
+    run('preview', 'mapping', ambiguous, '--format', 'json', '--fields', 'time,target', success=False)
     assert not (root / 'logs/project-mapping.db').exists()
     assert run('import', 'mapping', *fixed)['events'] == 1
 
@@ -163,7 +184,10 @@ def verify(binary, root):
         for i in range(2):
             archive.writestr(f'{i}.log', COMMON.replace('/apache', f'/{i}') * 9000)
     assert oversized.stat().st_size < 1 << 20
+    assert [f['kept'] for f in run('preview', 'limits', oversized)['files']] == [128, 128]
+    run('preview', 'limits', oversized, '--input-mib', '1', success=False)
     run('import', 'limits', oversized, '--input-mib', '1', success=False)
+    run('import', 'storage', oversized, '--storage-mib', '1', success=False)
     many = root / 'many.zip'
     with zipfile.ZipFile(many, 'w') as archive:
         for i in range(257):

@@ -963,7 +963,7 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "group": { "type": "string", "enum": ["bot", "ip", "url", "variant", "directory", "day", "hour", "source", "status", "event"] },
+            "group": { "type": "string", "enum": ["bot", "agent", "device", "ip", "url", "variant", "directory", "day", "hour", "source", "status", "event"] },
             "sort": { "type": "string", "enum": ["key", "most", "least", "bytes", "duration"] },
             "botsOnly": { "type": "boolean" },
             "from": { "type": "string", "description": "Inclusive timestamp with UTC offset" },
@@ -977,7 +977,7 @@
             "observedAt": { "type": "string" },
             "observedStatus": { "type": "integer", "minimum": 100, "maximum": 599 },
             "noindex": { "type": "boolean" },
-            "bot": { "type": "string" },
+            "bot": { "type": "string", "description": "Comma-separated products or @groups, e.g. Googlebot,@training" },
             "client": { "type": "string" },
             "status": { "type": "integer", "minimum": 100, "maximum": 599 },
             "identity": { "type": "string", "enum": ["verified", "contradicted", "unverified", "unknown"] },
@@ -1013,7 +1013,7 @@
           "properties": {
             "dataset": { "type": "string" },
             "compare": { "type": "string" },
-            "bot": { "type": "string" },
+            "bot": { "type": "string", "description": "Comma-separated products or @groups, e.g. Googlebot,@training" },
             "botsOnly": { "type": "boolean" },
             "source": { "type": "integer", "minimum": 1 },
             "from": { "type": "string" },

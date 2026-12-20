@@ -1,6 +1,7 @@
 //! Local access logs. One writer, one transaction per input, no audit database.
 mod activity;
 mod coverage;
+mod crawlers;
 mod formats;
 mod identity;
 mod inputs;

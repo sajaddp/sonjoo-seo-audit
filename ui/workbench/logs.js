@@ -255,7 +255,7 @@ export function renderLogs(main) {
 
 function crawlerActivity(project, field) {
   const select = options => el('select', {}, Object.entries(options).map(([value, name]) => el('option', { value }, name)));
-  const groups = { bot: 'Crawler', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
+  const groups = { bot: 'Crawler', agent: 'Unrecognized agents', device: 'Googlebot device', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
     day: 'Day (UTC)', hour: 'Hour (UTC)', status: 'Status code', source: 'Source file', event: 'Request' };
   const group = select(groups);
   const sort = select({ key: 'Group key', most: 'Most requests', least: 'Fewest requests',
@@ -277,7 +277,7 @@ function crawlerActivity(project, field) {
     el('div', { class: 'log-options' }, field('URL key', url), field('Variant key', variant), field('Observation source', observation),
       field('Observed at (UTC)', observedAt), field('Observed status', observedStatus)),
     el('label', {}, noindex, ' Website Audit recorded noindex'));
-  const bot = el('input', { placeholder: 'All crawlers', maxlength: 64 });
+  const bot = el('input', { placeholder: 'Googlebot, @search', maxlength: 1024 });
   const client = el('input', { placeholder: 'All addresses', maxlength: 64 });
   const identity = el('select', {}, el('option', { value: '' }, 'All results'),
     ...['verified', 'contradicted', 'unverified', 'unknown'].map(value => el('option', { value }, value)));
@@ -294,6 +294,7 @@ function crawlerActivity(project, field) {
         field('IP identifier', client), field('Current range check', identity), field('HTTP status', status),
         field('Outcome', outcome), field('Source number', source)),
       comparison,
+      el('p', { class: 'muted' }, 'Combine names with @search, @training or @retrieval using commas.'),
       el('label', {}, botsOnly, ' Recognized crawlers only'),
       el('label', {}, verify, ' Allow downloading official IP lists from Google, Bing and OpenAI'),
       el('label', {}, reveal, ' Show private IP addresses, request paths, destinations and filenames on this device'),
@@ -353,7 +354,7 @@ function crawlerActivity(project, field) {
       const label = row => {
         if (data.group === 'event') {
           return [`File ${row.source} · line ${row.line} · ${row.bot}`, el('br'), row.url,
-            el('div', {}, 'Variant · ' + (row.variant ?? 'Unknown')),
+            row.device && el('div', {}, 'Device · ' + row.device), el('div', {}, 'Variant · ' + (row.variant ?? 'Unknown')),
             row.detail && el('div', {}, row.detail),
             row.upstreamStatus && el('div', {}, 'Upstream HTTP ' + row.upstreamStatus),
             row.destination && el('div', {}, 'Location · ' + (row.destinationDetail ?? row.destination)),
@@ -409,6 +410,7 @@ function crawlerActivity(project, field) {
         query.reveal && 'Private details visible', requestsFor].filter(Boolean);
       const summary = el('div', { class: 'log-summary', role: 'status' },
         el('strong', {}, data.matched.toLocaleString() + (data.matched === 1 ? ' matching event' : ' matching events')),
+        data.group === 'agent' && el('p', {}, 'Show private details to review product names. Add a reviewed name to logs/crawlers.json in Sonjoo home, then run this report again.'),
         el('span', {}, `Crawler claims · ${info.botEvents.toLocaleString()} / Distinct URLs · ${info.distinctUrls ?? 'Unknown'} / Paths · ${info.distinctPaths}`),
         info.events > 0 && el('span', {}, info.first + ' — ' + info.last),
         el('span', {}, `${info.observedDays} observed day${info.observedDays === 1 ? '' : 's'} · ${info.daysWithoutObservations ?? 'Unknown'} day${info.daysWithoutObservations === 1 ? '' : 's'} without matching records. Log coverage may be incomplete.`));
@@ -552,7 +554,7 @@ function evidenceViews(project, field, drill) {
   const verify = el('input', { type: 'checkbox' });
   const identity = el('select', {}, el('option', { value: '' }, 'All claims · unfiltered'),
     ...['verified', 'contradicted', 'unverified', 'unknown'].map(value => el('option', { value }, value)));
-  const controls = { identity, dataset, compare, filter, bot: el('input', { maxlength: 64 }), source: el('input', { type: 'number', min: 1 }) };
+  const controls = { identity, dataset, compare, filter, bot: el('input', { placeholder: 'GPTBot, @retrieval', maxlength: 1024 }), source: el('input', { type: 'number', min: 1 }) };
   const timeFields = ['From', 'Until (exclusive)', 'Previous from', 'Previous until (exclusive)'].map((label, i) => {
     const input = el('input', { type: 'datetime-local', step: 1 });
     controls[['from', 'until', 'previousFrom', 'previousUntil'][i]] = input;

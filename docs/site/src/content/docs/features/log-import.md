@@ -105,6 +105,18 @@ sonjoo logs crawlers shop --group directory --sort most --source 1
 
 Totals include unknown agents by default. `botEvents` counts recognized claims regardless of verification. Use `--bots-only` to apply that restriction to every metric. Combine `--bot`, `--identity` and `--source` to narrow the selection. Use the crawler name without a version and an existing source number. The `Unknown` group cannot be combined with `--bots-only`. The `event` group includes individual requests. Use `--group hour` for hourly totals and `--group day` for daily totals.
 
+### Crawler names and groups
+
+Enter a comma-separated selection such as `Googlebot,@training,@retrieval` in either crawler filter or use `--bot Googlebot,@training,@retrieval`. Each request counts once, even when groups overlap. Built-in groups are `@search`, `@training` and `@retrieval` (user-triggered). Conflicting product claims are `Ambiguous`. The Googlebot device view (`--group device`) requires specific mobile or desktop evidence. A lone Googlebot token leaves the device unknown.
+
+Select **Unrecognized agents** or run `sonjoo logs crawlers shop --group agent --sort most`. Identifiers are private to the project. Use `--reveal` locally to review candidate product names. To recognize a reviewed product, add its exact name without a version to `logs/crawlers.json` in Sonjoo home.
+
+~~~json
+[{"name":"ExampleBot","groups":["search","training"]}]
+~~~
+
+Edit the file to change groups, set `"disabled":true` on an entry to disable it, or use `[]` to reset. Names must be unique across built-ins and custom entries, ignoring case. Activity and coverage reports apply the file to saved requests on each run and include the definitions in the report scope. A name match alone never verifies a crawler.
+
 ### HTTP outcomes and separate observations
 
 Group by `status` for counts by code. Filter any group by `--status` or `--outcome`. The latter accepts `permanent` (301, 308), `temporary` (302, 303, 307), `client` (4xx), `server` (5xx), `missing` or `other`. An error belongs to the requested URL. A broken source link requires separate link evidence. If the log records a Location header, map its column to `location`. The request view shows the recorded redirect destination without the query or fragment. Relative destinations stay relative. Sonjoo does not follow redirects or infer chains.

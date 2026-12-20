@@ -403,7 +403,9 @@ impl Project {
         let mut db = Connection::open(&self.path)?;
         crate::resource::configure_database(&db)?;
         schema(&db)?;
-        let selected_bot = activity::selection(&db, q.source, q.bot.as_deref(), q.bots_only)?;
+        activity::selection(&db, q.source)?;
+        let claims = crawlers::Catalog::load(self.path.parent().unwrap())?;
+        let selected_bot = claims.select(q.bot.as_deref(), q.bots_only)?;
         let mut checks = identity::Checks::new(
             self.path.parent().context("Missing log directory")?,
             q.verify,
@@ -462,8 +464,9 @@ impl Project {
                 if (!current && !prior) || q.source.is_some_and(|s| s != source) {
                     continue;
                 }
-                let bot = identity::identify(row.get_ref(5)?.as_str_or_null()?.unwrap_or_default());
-                if (q.bots_only && bot == "Unknown") || selected_bot.is_some_and(|s| s != bot) {
+                let agent = row.get_ref(5)?.as_str_or_null()?.unwrap_or_default();
+                let bot = claims.identify(agent);
+                if !selected_bot.matches(bot) {
                     continue;
                 }
                 let ip = row
@@ -573,7 +576,7 @@ impl Project {
             "counts":counts,"rows":page,"next":next,"provenance":self.provenance(&db)?,
             "verification":checks.summary(),
             "scope":{"identity":q.identity,"selection":if q.identity.is_some(){"filtered"}else{"all claims, including unverified requests"},"from":q.from,"until":q.until,"previousFrom":q.previous_from,"previousUntil":q.previous_until,
-                "bot":selected_bot,"botsOnly":q.bots_only,"source":q.source,"filter":q.filter},
+                "definitions":claims.summary(),"bot":selected_bot.names(),"botsOnly":q.bots_only,"source":q.source,"filter":q.filter},
             "matching":"Host, path and exact query fingerprint. Scheme is unavailable in access logs.",
             "advisory":"Missing observations apply only to this selection. Log-only URLs do not establish orphan status."}),
         )

@@ -1,4 +1,4 @@
-use super::identity::{Checks, Identity, identify};
+use super::identity::{Checks, Identity};
 use super::*;
 use clap::ValueEnum;
 use jiff::Timestamp;
@@ -12,6 +12,8 @@ const DAY: i64 = 86_400_000_000;
 pub enum Group {
     #[default]
     Bot,
+    Agent,
+    Device,
     Ip,
     Url,
     Variant,
@@ -68,7 +70,7 @@ enum Observation {
 pub struct Query {
     #[arg(long, value_enum, default_value = "bot")]
     group: Group,
-    /// Exact crawler product (or Unknown).
+    /// Crawler names or @groups, comma-separated.
     #[arg(long)]
     bot: Option<String>,
     /// Restrict totals to recognized crawler claims.
@@ -160,12 +162,7 @@ pub(super) fn bound(value: &Option<String>) -> Result<Option<i64>> {
 }
 
 // Reject impossible selections before they can turn an inventory into false gaps.
-pub(super) fn selection(
-    db: &Connection,
-    source: Option<i64>,
-    bot: Option<&str>,
-    bots_only: bool,
-) -> Result<Option<&'static str>> {
+pub(super) fn selection(db: &Connection, source: Option<i64>) -> Result<()> {
     if let Some(id) = source {
         ensure!(
             db.query_row(
@@ -176,15 +173,7 @@ pub(super) fn selection(
             "Unknown log source"
         );
     }
-    bot.map(|name| {
-        let product = identify(name);
-        ensure!(
-            product.eq_ignore_ascii_case(name) && !(bots_only && product == "Unknown"),
-            "Choose a crawler name from the report or Unknown without the bots-only filter"
-        );
-        Ok(product)
-    })
-    .transpose()
+    Ok(())
 }
 
 fn directory(url: &str) -> &str {
@@ -225,7 +214,9 @@ impl Project {
         let mut db = Connection::open(&self.path)?;
         crate::resource::configure_database(&db)?;
         schema(&db)?;
-        let selected_bot = selection(&db, q.source, q.bot.as_deref(), q.bots_only)?;
+        selection(&db, q.source)?;
+        let catalog = crawlers::Catalog::load(self.path.parent().unwrap())?;
+        let selected_bot = catalog.select(q.bot.as_deref(), q.bots_only)?;
         let (salt, state): (Vec<u8>, String) =
             db.query_row("SELECT salt,state FROM project", [], |row| {
                 Ok((row.get(0)?, row.get(1)?))
@@ -273,8 +264,12 @@ impl Project {
             {
                 continue;
             }
-            let bot = identify(row.get_ref(0)?.as_str_or_null()?.unwrap_or_default());
-            if (q.bots_only && bot == "Unknown") || selected_bot.is_some_and(|s| s != bot) {
+            let agent = row.get_ref(0)?.as_str_or_null()?.unwrap_or_default();
+            let bot = catalog.identify(agent);
+            if !selected_bot.matches(bot)
+                || (q.group == Group::Agent && bot != "Unknown")
+                || (q.group == Group::Device && bot != "Googlebot")
+            {
                 continue;
             }
             let at = row.get::<_, i64>(1)?;
@@ -306,6 +301,8 @@ impl Project {
             let event_key = || format!("{source:010}:{line:010}");
             let key = match q.group {
                 Group::Bot => bot.into(),
+                Group::Device => crawlers::device(agent).into(),
+                Group::Agent => token(&salt, "agent", agent),
                 Group::Ip => client(),
                 Group::Url => url_key.clone(),
                 Group::Variant => format!(
@@ -382,7 +379,7 @@ impl Project {
             "observation": observation, "rows": page, "next": next,
             "scope": {
                 "group": q.group, "sort": q.sort, "requestsFor": confirmed(&q.requests_for),
-                "bot": selected_bot, "botsOnly": q.bots_only, "status": q.status,
+                "definitions":catalog.summary(),"bot":selected_bot.names(), "botsOnly": q.bots_only, "status": q.status,
                 "outcome": q.outcome, "identity": q.identity, "source": q.source,
                 "url": confirmed(&q.url), "variant": confirmed(&q.variant), "client": confirmed(&q.client)
             },
@@ -475,7 +472,7 @@ fn overview(db: &Connection, from: Option<i64>, until: Option<i64>) -> Result<Va
     totals["botEvents"] = json!(
         breakdown
             .iter()
-            .filter(|(k, _)| *k != "Unknown")
+            .filter(|(k, _)| !matches!(k.as_str(), "Unknown" | "Ambiguous"))
             .map(|(_, n)| n)
             .sum::<u64>()
     );
@@ -625,7 +622,7 @@ fn details(
     item: &mut Value,
 ) -> Result<()> {
     let mut stmt = db.prepare_cached("SELECT s.url,s.bot,e.source,e.line,e.zone,e.host,e.target,
-        CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, e.location,f.name,e.variant,e.status,f.fields,e.upstream_status,m.columns,m.format,e.duration_unit,e.bytes
+        CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, e.location,f.name,e.variant,e.status,f.fields,e.upstream_status,m.columns,m.format,e.duration_unit,e.bytes,e.agent
         FROM scope s JOIN events e ON e.rowid=s.id
         LEFT JOIN proxy_clients p ON p.source=e.source AND p.line=e.line
         JOIN sources f ON f.id=e.source LEFT JOIN mappings m ON m.source=e.source WHERE s.id=?")?;
@@ -639,6 +636,11 @@ fn details(
     if group == Group::Event {
         item["url"] = json!(row.get_ref(0)?.as_str()?);
         item["bot"] = json!(row.get_ref(1)?.as_str()?);
+        if item["bot"] == "Googlebot" {
+            item["device"] = json!(crawlers::device(
+                row.get_ref(18)?.as_str_or_null()?.unwrap_or_default()
+            ));
+        }
         item["source"] = json!(row.get::<_, i64>(2)?);
         item["line"] = json!(row.get::<_, i64>(3)?);
         let zone = row.get_ref(4)?.as_str()?;
@@ -689,6 +691,10 @@ fn details(
     }
     if reveal {
         let detail = match group {
+            Group::Agent => Some(
+                crawlers::candidates(row.get_ref(18)?.as_str_or_null()?.unwrap_or_default())
+                    .join(", "),
+            ),
             Group::Ip => row
                 .get_ref(7)?
                 .as_str_or_null()?

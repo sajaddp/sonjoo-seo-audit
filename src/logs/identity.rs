@@ -12,48 +12,6 @@ const CHAT: &str = "https://openai.com/chatgpt-user.json";
 const TTL: i64 = 86400;
 const MAX_BYTES: u64 = 512 * 1024;
 
-const BOTS: &[&str] = &[
-    "Googlebot",
-    "Googlebot-Image",
-    "Googlebot-Video",
-    "Googlebot-News",
-    "bingbot",
-    "GPTBot",
-    "OAI-SearchBot",
-    "ChatGPT-User",
-    "ClaudeBot",
-    "Claude-SearchBot",
-    "Claude-User",
-    "PerplexityBot",
-    "Perplexity-User",
-    "DuckDuckBot",
-    "Applebot",
-    "YandexBot",
-    "Baiduspider",
-    "Amazonbot",
-    "CCBot",
-    "Bytespider",
-    "meta-externalagent",
-    "MistralAI-User",
-];
-
-pub(super) fn identify(agent: &str) -> &'static str {
-    let mut claim = None;
-    // A URL in a comment (e.g. +https://openai.com/gptbot) is not a product.
-    for token in
-        agent.split(|c: char| c.is_ascii_whitespace() || matches!(c, '(' | ')' | ';' | ','))
-    {
-        let product = token.split('/').next().unwrap_or_default();
-        if let Some(&bot) = BOTS.iter().find(|name| name.eq_ignore_ascii_case(product)) {
-            if claim.is_some_and(|previous| previous != bot) {
-                return "Unknown";
-            }
-            claim = Some(bot);
-        }
-    }
-    claim.unwrap_or("Unknown")
-}
-
 fn provider(bot: &str) -> Option<&'static str> {
     match bot {
         "Googlebot" | "Googlebot-Image" | "Googlebot-Video" | "Googlebot-News" => Some(GOOGLE),
@@ -231,7 +189,7 @@ impl<'a> Checks<'a> {
             return Identity::Unknown;
         };
         let Some(source) = provider(bot) else {
-            return if bot == "Unknown" {
+            return if matches!(bot, "Unknown" | "Ambiguous") {
                 Identity::Unknown
             } else {
                 Identity::Unverified
@@ -287,6 +245,9 @@ mod tests {
 
     #[test]
     fn product_boundaries_and_conflicts() {
+        let c = crawlers::Catalog::default();
+        let identify = |s: &str| c.identify(s);
+        assert_eq!(identify("GPTBot/1 Bingbot/2"), "Ambiguous");
         assert_eq!(
             identify("Mozilla/5.0 (compatible; gOOgleBot/2.1; +http://www.google.com/bot.html)"),
             "Googlebot"
@@ -299,7 +260,6 @@ mod tests {
             "fakeGooglebot",
             "https://openai.com/gptbot",
             "Googlebotish/1",
-            "GPTBot/1 Bingbot/2",
             "",
         ] {
             assert_eq!(identify(s), "Unknown");
