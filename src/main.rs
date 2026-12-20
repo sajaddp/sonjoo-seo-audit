@@ -1,3 +1,4 @@
+mod skill;
 use anyhow::{Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
@@ -164,6 +165,9 @@ impl ReportArgs {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Install or update the bundled sonjoo-audit agent skill offline.
+    #[command(subcommand)]
+    Skill(skill::Command),
     /// Import and manage independent local access logs.
     #[command(subcommand)]
     Logs(sonjoo::logs::Command),
@@ -1208,6 +1212,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             })?;
             Ok(0)
         }
+        Commands::Skill(command) => command.run(),
         Commands::Report(args) => report_command(args),
         Commands::Compare {
             domain,

@@ -76,6 +76,15 @@ sonjoo explain --list core
 
 The rule detail includes its stable ID, category, weight, description and fix guidance. Use `--list` by itself to list the catalog, or add a category ID to narrow it.
 
+## Agent skill
+
+```sh
+sonjoo skill install --agent codex --scope project
+sonjoo skill update --agent codex --scope project
+```
+
+Select `codex`, `claude-code` or `antigravity` and either `project` or `user`. Both commands work offline and print the destination. Run [install before update](../../ai/agent-skills/#install-offline-with-sonjoo). A current copy needs no changes.
+
 ## Serve, MCP, and diagnostics
 
 | Command | Purpose |
