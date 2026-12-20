@@ -6,6 +6,7 @@ use std::net::IpAddr;
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Preferences {
     pub zone: Option<String>,
+    pub charts: Option<Vec<String>>,
 }
 
 impl Preferences {
@@ -35,6 +36,15 @@ impl Project {
     pub fn preferences(&self, prefs: Preferences) -> Result<Value> {
         ensure!(self.path.is_file(), "Unknown project");
         prefs.clock(None)?;
+        if let Some(charts) = &prefs.charts {
+            ensure!(
+                charts.iter().enumerate().all(|(i, k)| matches!(
+                    k.as_str(),
+                    "requests" | "urls" | "classes" | "bytes" | "duration"
+                ) && !charts[..i].contains(k)),
+                "Invalid chart selection"
+            );
+        }
         let db = Connection::open(&self.path)?;
         schema(&db)?;
         db.execute(

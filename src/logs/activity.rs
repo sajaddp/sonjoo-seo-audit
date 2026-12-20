@@ -4,6 +4,9 @@ use clap::ValueEnum;
 use jiff::Timestamp;
 use std::collections::BTreeMap;
 
+mod series;
+use series::Interval;
+
 const PAGE: usize = 50;
 const DAY: i64 = 86_400_000_000;
 
@@ -118,6 +121,18 @@ pub struct Query {
     /// Project-specific URL key.
     #[arg(long)]
     url: Option<String>,
+    /// Complete time series over the filtered requests.
+    #[arg(long, value_enum)]
+    series: Option<Interval>,
+    /// Compare up to six URL path keys, comma-separated.
+    #[arg(long, value_delimiter = ',')]
+    urls: Vec<String>,
+    /// Plot one series per selected path.
+    #[arg(long)]
+    separate: bool,
+    /// Keep the group search while listing the underlying events.
+    #[arg(long)]
+    individual: bool,
     /// Show individual events for this group key.
     #[arg(long)]
     requests_for: Option<String>,
@@ -217,6 +232,18 @@ impl Project {
                 && from.zip(until).is_none_or(|(a, b)| a < b),
             "Invalid log filter or interval"
         );
+        ensure!(
+            q.urls.len() <= 6
+                && (!q.separate || !q.urls.is_empty())
+                && q.urls
+                    .iter()
+                    .enumerate()
+                    .all(|(i, k)| !q.urls[..i].contains(k)
+                        && k.strip_prefix("url-").is_some_and(|s| s.len() == 24
+                            && s.bytes()
+                                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()))),
+            "Select up to six distinct URL path keys"
+        );
         let countries = if q.group == Group::Country || field == "country" {
             display::Countries::load(self.path.parent().unwrap())?
         } else {
@@ -268,11 +295,11 @@ impl Project {
             CREATE TEMP TABLE scope(
                 id INTEGER PRIMARY KEY, k TEXT, url TEXT, day INTEGER, bot TEXT,
                 identity TEXT, provenance TEXT, source INTEGER, at_us INTEGER,
-                status INTEGER, bytes INTEGER, micros INTEGER, variant BLOB)",
+                status INTEGER, bytes INTEGER, micros INTEGER, variant BLOB, bucket TEXT)",
         )?;
         let tx = db.transaction()?;
-        let events = q.requests_for.is_some() || q.group == Group::Event;
-        let mut insert = tx.prepare("INSERT INTO scope VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
+        let events = q.individual || q.requests_for.is_some() || q.group == Group::Event;
+        let mut insert = tx.prepare("INSERT INTO scope VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
         let mut stmt = tx.prepare(
             "SELECT agent,at_us,status,host,target,
                 CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, p.source IS NOT NULL,
@@ -304,7 +331,9 @@ impl Project {
             let host = row.get_ref(3)?.as_str_or_null()?.unwrap_or_default();
             let url = format!("{host}{}", row.get_ref(4)?.as_str()?);
             let url_key = token(&salt, "url", &url);
-            if q.url.as_ref().is_some_and(|s| *s != url_key) {
+            if q.url.as_ref().is_some_and(|s| *s != url_key)
+                || !q.urls.is_empty() && !q.urls.contains(&url_key)
+            {
                 continue;
             }
             let variant = row.get_ref(12)?.as_blob_or_null()?;
@@ -388,7 +417,8 @@ impl Project {
                 status,
                 row.get_ref(10)?,
                 row.get_ref(11)?,
-                variant.map(|v| if v.is_empty() { url_key.as_bytes() } else { v })
+                variant.map(|v| if v.is_empty() { url_key.as_bytes() } else { v }),
+                q.series.map(|step| step.label(&clock, at)).transpose()?
             ])?;
         }
         drop(rows);
@@ -407,6 +437,10 @@ impl Project {
             observation["sameStatus"] = json!(same);
             observation["differentStatus"] = json!(different);
         }
+        let series = q
+            .series
+            .map(|step| step.collect(&db, q, &clock, from, until, &check))
+            .transpose()?;
         let group = if events { Group::Event } else { q.group };
         let (page, next) = page(&db, q, group, &salt, &check, &clock)?;
         check()?;
@@ -419,10 +453,10 @@ impl Project {
             "thresholds": {"bytes": 1048576, "durationUs": 1000000},
             "advisory": "Recorded requests only. Repeats and costs do not establish crawl budget, indexing or AI citations. Errors do not prove broken links, and differences do not prove cloaking. Server durations are not browser timings.",
             "group": group, "matched": matched,"matchingGroups":db.query_row("SELECT count(DISTINCT k) FROM scope",[],|r|r.get::<_,u64>(0))?,
-            "zone":clock.name,"countries":countries.summary(),"searchField":(!needle.is_empty()).then_some(field), "overview": overview,
+            "zone":clock.name,"countries":countries.summary(),"searchField":(!needle.is_empty()).then_some(field), "overview": overview, "series":series,
             "observation": observation, "rows": page, "next": next,
             "scope": {
-                "group": q.group, "sort": q.sort, "requestsFor": confirmed(&q.requests_for),
+                "group": q.group, "sort": q.sort, "urls":q.urls, "separate":q.separate, "requestsFor": confirmed(&q.requests_for),
                 "definitions":catalog.summary(),"bot":selected_bot.names(), "botsOnly": q.bots_only, "status": q.status,
                 "outcome": q.outcome, "identity": q.identity, "source": q.source,
                 "url": confirmed(&q.url), "variant": confirmed(&q.variant), "client": confirmed(&q.client)

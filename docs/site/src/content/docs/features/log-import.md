@@ -88,7 +88,9 @@ Open **URLs** or use `sonjoo logs crawlers shop --group variant`. Mixed HTTP sta
 
 ### Frequency and coverage
 
-Choose a saved project to open its overview, then choose a view. Open **Filters and privacy** to narrow results by time or crawler. Change **Group by** or **Sort by**, then select **View activity**. The chart shows the first ten rows of the current page. Select a bar to inspect its requests.
+Choose a saved project to open its overview, then choose a view. Open **Filters and privacy** to narrow results by time or crawler. Change **Group by** or **Sort by**, then select **View activity**. Overview charts cover all matching requests regardless of table sort or page. Select a bar to inspect its requests. **Customize charts** lets you show, hide, reorder or reset charts for this project.
+
+Under **URLs**, select **Compare path** for up to six paths, then **Compare in Overview**. A path includes all its query variants. Switch between separate paths and combined totals. For CLI results use `--series day` or `--series hour` and optionally `--urls KEY1,KEY2` with `--separate`. Combined results use the original events. Byte sums and mean durations show how many samples were recorded. Missing values are unknown, and gaps indicate no matching requests. Narrow the date range if you exceed 744 intervals or 1,500 total points.
 
 | View | Starting point |
 | --- | --- |

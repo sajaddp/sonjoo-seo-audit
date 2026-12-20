@@ -80,7 +80,9 @@ export function renderLogs(main) {
     'Response Codes': ['status', 'most', 'responses'], 'Crawl Budget': ['url', 'most', 'budget'],
     Performance: ['url', 'duration', 'cost'],
   };
-  const activity = crawlerActivity(project, field);
+  const preferences = {};
+  const activity = crawlerActivity(project, field, preferences, charts =>
+    run('preferences', false, { preferences: { ...preferences, charts } }), () => show('Overview'));
   const evidence = evidenceViews(project, field, (row, query, trigger) => {
     show('URLs', false);
     activity.drill(row, query, () => {
@@ -94,7 +96,6 @@ export function renderLogs(main) {
   const switcher = el('select', { 'aria-label': 'Log view', class: 'log-switcher',
     onchange: () => show(switcher.value) }, views.map(label => el('option', {}, label)));
   const zone = el('input', { value: 'UTC', placeholder: 'Europe/Lisbon', maxlength: 80 });
-  const preferences = {};
   const timeLabel = el('span', { class: 'muted' });
   const savePreferences = () => run('preferences', false, { preferences: { ...preferences, zone: zone.value.trim() } });
   const management = el('details', { class: 'log-manage' }, el('summary', {}, 'Manage project'),
@@ -285,7 +286,7 @@ export function renderLogs(main) {
   }
 }
 
-function crawlerActivity(project, field) {
+function crawlerActivity(project, field, preferences, saveCharts, compare) {
   const select = options => el('select', {}, Object.entries(options).map(([value, name]) => el('option', { value }, name)));
   const groups = { bot: 'Crawler', agent: 'Unrecognized agents', device: 'Googlebot device', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
     country: 'Estimated country', day: 'Day', hour: 'Hour', status: 'Status code', source: 'Source file', event: 'Request' };
@@ -321,6 +322,24 @@ function crawlerActivity(project, field) {
   const output = el('div', { class: 'stack' });
   const submit = el('button', { type: 'submit', class: 'button primary' }, 'View activity');
   const title = el('h2', { tabindex: -1 });
+  const paths = new Set();
+  const interval = select({ day: 'Daily', hour: 'Hourly' });
+  const mode = select({ separate: 'Separate paths', combined: 'Combined totals' });
+  const chosen = el('div', { class: 'row' });
+  const trends = el('div', { class: 'row' });
+  function selection() {
+    chosen.replaceChildren();
+    if (!paths.size) return;
+    chosen.append(el('span', {}, paths.size + ' of 6 paths selected'),
+      el('button', { type: 'button', onclick: () => {
+        paths.clear();
+        selection();
+        load();
+      } }, 'Clear selection'));
+    if (title.textContent !== 'Overview') chosen.append(el('button', { type: 'button', onclick: compare }, 'Compare in Overview'));
+    else chosen.append(field('Selection', mode));
+  }
+  interval.onchange = mode.onchange = () => load();
   const filters = el('details', { class: 'log-filters' }, el('summary', {}, 'Filters and privacy'),
     el('div', { class: 'stack' },
       el('div', { class: 'log-options' }, field('Group by', group), field('Sort by', sort), field('Search all requests', search), field('Search field', searchField),
@@ -343,16 +362,16 @@ function crawlerActivity(project, field) {
   const form = el('form', { class: 'panel stack log-panel', onsubmit: event => {
     event.preventDefault();
     load();
-  } }, title, filters, output);
+  } }, title, filters, trends, chosen, output);
   form.addEventListener('input', event => {
-    if (!output.contains(event.target)) output.replaceChildren(el('p', { class: 'muted' }, 'Select View activity to apply your changes.'));
+    if (filters.contains(event.target)) output.replaceChildren(el('p', { class: 'muted' }, 'Select View activity to apply your changes.'));
   });
   let view = 'frequency';
   const counts = values => Object.entries(values).map(([k, v]) => k + ' · ' + v.toLocaleString()).join(', ');
   const metric = m => m.samples ? [m.average.toLocaleString(), el('br'),
     el('small', {}, m.min.toLocaleString() + ' – ' + m.max.toLocaleString() + ' · ' + m.samples + ' samples')] : 'Unavailable';
 
-  async function load(after, requestsFor, back) {
+  async function load(after, requestsFor, back, bucket) {
     if (!project.reportValidity() || project.disabled) return;
     const query = { group: group.value, sort: sort.value, verify: verify.checked, reveal: reveal.checked,
       botsOnly: botsOnly.checked, after, requestsFor, noindex: noindex.checked };
@@ -363,6 +382,14 @@ function crawlerActivity(project, field) {
       if (input.type === 'number') query[key] = Number(input.value);
       else if (key === 'observedAt') query[key] = input.value + 'Z';
       else query[key] = input.value.trim();
+    }
+    if (title.textContent === 'Overview') {
+      if (!requestsFor && !bucket && (preferences.charts?.length ?? 1)) query.series = interval.value;
+      if (paths.size) Object.assign(query, { urls: [...paths], separate: mode.value === 'separate' });
+    }
+    if (bucket) {
+      Object.assign(query, { from: bucket.from, until: bucket.until, individual: true });
+      if (bucket.url) query.urls = [bucket.url];
     }
     const focusResult = filters.contains(document.activeElement) || output.contains(document.activeElement) || back;
     filters.open = false;
@@ -376,7 +403,7 @@ function crawlerActivity(project, field) {
       const info = data.overview;
       const table = el('table', { class: 'lib-table log-activity' });
       const action = (name, onclick) => el('button', { type: 'button', onclick }, name);
-      function explore(trigger, key, change) {
+      function explore(trigger, key, change, point) {
         const previous = [...output.childNodes];
         const state = [group.value, bot.value, client.value, search.value];
         change?.();
@@ -385,7 +412,7 @@ function crawlerActivity(project, field) {
           [group.value, bot.value, client.value, search.value] = state;
           output.replaceChildren(...previous);
           trigger.focus();
-        }));
+        }), point);
       }
       const label = row => {
         if (data.group === 'event') {
@@ -409,14 +436,27 @@ function crawlerActivity(project, field) {
             else { client.value = row.key; group.value = 'url'; }
           }));
         }
-        return [key, row.inconsistent && el('strong', { class: 'badge' }, 'Mixed HTTP statuses'),
+        const path = row.key.split(':')[0];
+        const choose = ['url', 'variant'].includes(data.group) && title.textContent !== 'Overview' &&
+          el('label', {}, el('input', { type: 'checkbox', checked: paths.has(path), 'data-path': path, onchange: e => {
+            if (e.target.checked && paths.size === 6) {
+              e.target.checked = false;
+              window.alert('Select up to six paths.');
+              return;
+            }
+            if (e.target.checked) paths.add(path);
+            else paths.delete(path);
+            for (const box of table.querySelectorAll('[data-path]')) box.checked = paths.has(box.dataset.path);
+            selection();
+          } }), ' Compare path');
+        return [key, choose, row.inconsistent && el('strong', { class: 'badge' }, 'Mixed HTTP statuses'),
           data.group === 'variant' && el('div', {}, 'Latest HTTP ' + (row.latestStatus ?? 'unknown') +
             (row.localLatestStatusAt ? ' · ' + row.localLatestStatusAt : '') + ' · Last crawl ' + row.daysSinceLastCrawl + ' days before ' + row.referenceDate),
           el('div', {}, row.totalBytes == null ? 'Bytes unavailable' : row.totalBytes.toLocaleString() + ' bytes · ' + row.bytes.samples + ' samples'),
           row.detail && el('div', {}, row.detail),
           el('div', {}, action('Requests', event => explore(event.currentTarget, row.key)))];
       };
-      const chart = activityChart(data, view, explore);
+      const chart = data.series && activityChart(data.series, preferences.charts, explore);
       function renderTable() {
         const [headers, cells] = {
           frequency: [['Distinct URLs', 'HTTP outcomes', 'Current range check', 'Address source'],
@@ -473,7 +513,7 @@ function crawlerActivity(project, field) {
         active.length && el('p', { class: 'log-active' }, active.join(' · ')),
         summary, chart, notes,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Crawler activity results' }, table),
-        el('div', { class: 'row' }, download, data.next && action('Next groups', () => load(data.next, requestsFor, back))),
+        el('div', { class: 'row' }, download, data.next && action('Next groups', () => load(data.next, requestsFor, back, bucket))),
       ].filter(Boolean));
     } catch (error) {
       if (pending.isConnected) {
@@ -503,6 +543,9 @@ function crawlerActivity(project, field) {
   }
   function open(label, by, order, mode, run) {
     title.textContent = label;
+    selection();
+    trends.hidden = label !== 'Overview';
+    if (!trends.hidden) trends.replaceChildren(field('Time buckets', interval), chartSettings(preferences.charts, saveCharts));
     group.value = by;
     sort.value = order;
     view = mode;
@@ -511,6 +554,7 @@ function crawlerActivity(project, field) {
   return {
     form, drill, open, focus: () => title.focus(),
     reset() {
+      paths.clear();
       form.reset();
       filters.open = comparison.open = false;
     },
@@ -518,24 +562,64 @@ function crawlerActivity(project, field) {
   };
 }
 
-function activityChart(data, view, drill) {
-  if (!data.rows.length) return el('p', {}, 'No matching requests for these filters.');
-  if (data.group === 'event') return null;
-  const [label, value] = {
-    frequency: ['Requests', row => row.events],
-    responses: ['HTTP responses', row => row.events],
-    budget: ['Repeat visits', row => row.repeatedRequests],
-    cost: data.scope.sort === 'bytes' ? ['Mean bytes', row => row.bytes.average] :
-      ['Mean duration (µs)', row => row.durationUs.average],
-  }[view];
-  const rows = data.rows.slice(0, 10);
-  const max = Math.max(1, ...rows.map(value));
-  return el('figure', { class: 'log-chart' },
-    el('figcaption', { class: 'label' }, label + ' · first ' + rows.length + ' on this page'),
-    rows.map(row => el('button', { type: 'button', onclick: event => drill(event.currentTarget, row.key) },
-      el('span', {}, row.detail ?? row.key),
-      el('meter', { min: 0, max, value: value(row) ?? 0, 'aria-hidden': 'true' }),
-      el('strong', {}, value(row)?.toLocaleString() ?? 'Unavailable'))));
+const chartNames = { requests: 'Requests', urls: 'Distinct URLs', classes: 'HTTP responses by class',
+  bytes: 'Transferred bytes', duration: 'Mean duration (µs)' };
+
+function chartSettings(saved, save) {
+  const panel = el('details', {}, el('summary', {}, 'Customize charts'));
+  const order = [...(saved ?? ['requests'])];
+  const list = el('div', { class: 'stack' });
+  function render() {
+    list.replaceChildren();
+    for (const key of new Set([...order, ...Object.keys(chartNames)])) {
+      const index = order.indexOf(key);
+      const toggle = el('input', { type: 'checkbox', checked: index >= 0, onchange: () => {
+        if (toggle.checked) order.push(key);
+        else order.splice(index, 1);
+        render();
+        list.querySelector('[data-chart="' + key + '"]').focus();
+      }, 'data-chart': key });
+      list.append(el('div', { class: 'row' }, el('label', {}, toggle, ' ' + chartNames[key]),
+        index > 0 && el('button', { type: 'button', 'aria-label': 'Move ' + chartNames[key] + ' up', onclick: () => {
+          order.splice(index, 1);
+          order.splice(index - 1, 0, key);
+          render();
+          list.querySelector('[data-chart="' + key + '"]').focus();
+        } }, 'Move up')));
+    }
+  }
+  render();
+  panel.append(list, el('div', { class: 'row' },
+    el('button', { type: 'button', onclick: () => save(order) }, 'Save charts'),
+    el('button', { type: 'button', onclick: () => save(null) }, 'Reset charts')));
+  return panel;
+}
+
+function activityChart(series, charts, drill) {
+  if (series.notice) return el('p', { role: 'status' }, series.notice);
+  if (!series.buckets.length) return el('p', {}, 'No matching requests for these filters.');
+  const box = el('div', { class: 'stack' },
+    el('small', {}, 'All filtered requests by ' + series.interval + '. Gaps mean no matching records. Select a time to inspect requests.'));
+  for (const key of charts ?? ['requests']) {
+    const value = b => ({ requests: b.events, urls: b.distinctUrls, classes: b.events,
+      bytes: b.totalBytes, duration: b.durationUs.average })[key];
+    const max = Math.max(1, ...series.buckets.map(value));
+    const figure = el('figure', { class: 'log-chart' }, el('figcaption', { class: 'label' }, chartNames[key]));
+    for (const b of series.buckets) {
+      const n = value(b);
+      const samples = key === 'bytes' ? b.byteSamples : key === 'duration' ? b.durationUs.samples : null;
+      const detail = (n?.toLocaleString() ?? 'Unknown') + (samples == null ? '' : ' · ' + samples + ' samples');
+      figure.append(el('button', { type: 'button', disabled: !b.events, onclick: event => drill(event.currentTarget, undefined, undefined, b) },
+        el('span', {}, [b.time, b.url].filter(Boolean).join(' · ')),
+        key === 'classes' && b.events ? el('span', { class: 'log-classes' },
+          Object.entries(b.classes).map(([code, count]) => el('span', {}, code, ' · ', count,
+            el('meter', { min: 0, max, value: count, 'aria-hidden': 'true' })))) :
+          el('meter', { min: 0, max, value: n ?? 0, 'aria-hidden': 'true' }),
+        el('strong', {}, b.events ? detail : 'Gap')));
+    }
+    box.append(figure);
+  }
+  return box;
 }
 
 function exportPage(data, filename) {
