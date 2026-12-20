@@ -13,9 +13,13 @@ For a client that supports native MCP bundles, download `sonjoo-vX.Y.Z.mcpb` and
 
 [Install Sonjoo](../../start/install/) and run `sonjoo --version` in your terminal. Every desktop installer includes the executable used below. If your client cannot find it, replace `sonjoo` in the launch command with the absolute executable path. To use [project settings](../../cli/configuration/), add `--config` and the absolute path to your `sonjoo.toml` to the server arguments.
 
-Sonjoo supports the modern `2026-07-28` protocol and the `2025-11-25` handshake. Older clients can also negotiate `2025-06-18`, `2025-03-26`, or `2024-11-05` for single-message tool calls. Use a local client with stdio support. [MCP version compatibility](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+Sonjoo requires [MCP 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning) over local stdio. Clients that start with an `initialize` handshake cannot connect. For the TypeScript SDK, set `versionNegotiation` to `{ mode: "auto" }` or pin the supported version. If your client lacks this protocol, update it or use the [CLI](../../cli/exports/).
 
-The server reads one JSON-RPC request per newline, with a 1 MiB input frame limit and up to eight in-flight tool calls per stdio process. Audit jobs are limited separately to one active run per process. Clients using the `2024-11-05` or `2025-03-26` handshake receive text content without the structured result field.
+The server reads one JSON-RPC request per newline, with a 1 MiB input frame limit and up to eight in-flight tool calls per stdio process. Audit jobs are limited separately to one active run per process. Each request must include the protocol version and client capabilities in `params._meta`. For example, a client can discover the server with this single line.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}
+```
 
 ### Codex
 
@@ -128,7 +132,15 @@ Copy the returned `runId` and call `audit_status`.
 {"runId": "<runId>"}
 ```
 
-Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`. If a completed run could not be saved, check `summary.saveError` in the standard response and read the retained report using `runId`.
+Poll with a delay and a client-side timeout while `state` is `running`. During collection, follow `progress.crawled` and `progress.discovered`. The count of completed page analyses can stay at zero until collection finishes. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`.
+
+With `save: true`, keep the `runId` across connections to the same local `SONJOO_HOME`. Check `audit_status` first. A running audit can still be active in another process. A completed audit returns its report ID and summary. If the worker stopped, the state is `interrupted`. To continue, call `audit_url` with the original URL and the saved ID as shown in the default view's `nextAction`.
+
+```json
+{"url": "https://example.org/", "resumeRunId": "<runId>"}
+```
+
+Sonjoo restores the saved arguments and checks the current configuration and network permissions. You can also pass `waitS` or `view`. Use the same ID to follow progress. A crawl reuses committed pages and may retry unfinished requests. A single-page audit restarts its page. Only the owning process can cancel an active audit. Explicitly cancelled runs stay cancelled.
 
 Default status responses can include the latest local `resources` sample and `diagnostics.pacing`. See [run status fields](../../api/runs-and-findings/#follow-a-run-to-completion). Compact `summary-v3` findings can include `affectedRuleIds` and a `relationship` value of `broken-link-target`, `broken-resource`, `redirect-target` or `hypothesis`. Use the full evidence to inspect URLs.
 
@@ -136,17 +148,17 @@ For a compact structured result, request `"view": "summary-v3"` on `audit_url`, 
 
 If requested persistence fails, the run returns state `failed` and error code `save-failed`.
 
-Read `scoreState` before using a number. `score` is numeric for `measured` or `recorded` and null otherwise. `recorded` preserves an older score without an explicit measured state. `provisionalScore` holds the measured-subset number for `provisional` and is null otherwise. Both numbers are null for `unavailable`. `scoreBounds.lower` and `scoreBounds.upper` can be numbers or null. For provisional results with valid bounds, lead with `scoreBounds.lower` as the conservative lower bound and show the complete range. Round the display downward. Keep `provisionalScore` secondary and retain insufficient evidence when `scoreHeadlineAvailable` is false. For an unavailable score, only present a recorded bound when a verified cap (indicated by `scoreCapped`) provides evidence. When `crawlScopeLimited` is present and true, describe the score within the recorded crawl.
+Read `scoreState` before using a number. `score` is numeric for `measured` or `recorded` and null otherwise. `recorded` identifies a score without an explicit measured state. `provisionalScore` holds the measured-subset number for `provisional` and is null otherwise. Both numbers are null for `unavailable`. `scoreBounds.lower` and `scoreBounds.upper` can be numbers or null. For provisional results with valid bounds, lead with `scoreBounds.lower` as the conservative lower bound and show the complete range. Round the display downward. Keep `provisionalScore` secondary and retain insufficient evidence when `scoreHeadlineAvailable` is false. For an unavailable score, only present a recorded bound when a verified cap (indicated by `scoreCapped`) provides evidence. When `crawlScopeLimited` is present and true, describe the score within the recorded crawl.
 
 ```json
 {"runId": "<runId>", "view": "summary-v3"}
 ```
 
-Existing clients can continue requesting `"view": "summary"` or `"view": "summary-v2"` for schema versions 1 and 2. Versions 2 and 3 include `scoringVersion`, which can be `null` for a historical audit. Request `summary-v3` for score reliability. Check the scoring version and measurement scope before comparing scores. Eligible, measured `eeat` and `geo` signals can contribute. A run that collects only advisory evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
+Sonjoo returns summary schema version 3. Check the scoring version and measurement scope before comparing scores. Eligible, measured `eeat` and `geo` signals can contribute. A run that collects only advisory evidence returns a `null` score. Use `get_findings` or `get_rule_pages` to inspect recorded statuses and evidence by rule. [Interpret E-E-A-T and GEO evidence](../../features/ai-search-extraction/)
 
 ### Read the rule and its evidence
 
-Use the saved audit ID as `id` for `get_findings`. In the standard run response it is `summary.auditId`. In a compact run response it is `auditId` at the top level. Omit the summary view to filter or paginate findings.
+Read `auditId` at the top level of the completed run and pass it as `id` to `get_findings`. For an unsaved run, pass `runId` instead. Omit the summary view to filter or paginate findings.
 
 ```json
 {"id": "<auditId>", "ruleId": "core-title-present", "limit": 10}
@@ -172,7 +184,7 @@ For crawler diagnostics, inspect the `robots-diagnostics` and `simulated-crawler
 
 ### Run without writing audit history
 
-Set `save: false` on `audit_url` to override the project setting for this run. When `save` is omitted, Sonjoo uses `[output].save`. If the result is unsaved or saving reports an error, use `runId` in `get_audit`, `get_findings`, or `get_rule_pages` while the result is still available. These tools accept one identifier per call, either `runId` or `id`. The server retains the latest result until another audit starts or the process exits. A saved report remains available by its audit ID.
+Set `save: false` on `audit_url` to override the project setting for this run. When `save` is omitted, Sonjoo uses `[output].save`. If the result is unsaved, use `runId` in `get_audit`, `get_findings`, or `get_rule_pages` while the result is still available. These tools accept one identifier per call, either `runId` or `id`. The server retains the latest result until another audit starts or the process exits. A saved report remains available by its audit ID.
 
 ```json
 {"runId": "<runId>", "ruleId": "core-title-present"}
@@ -194,7 +206,11 @@ Set `crawl: true` and choose limits that fit the site you are authorized to craw
 }
 ```
 
-Sonjoo uses a positive whole number for `maxPages`, falling back to `[crawler].max_pages` (50 by default). For example, `maxPages: 5000000` sets the requested budget. Available URLs, resources and the collection deadline determine actual coverage.
+Sonjoo uses a positive whole number for `maxPages`, falling back to `[crawler].max_pages` (50 by default). For example, `maxPages: 5000000` sets the requested budget. Available URLs, resources and the collection deadline determine actual coverage. Zero, negative, fractional or out-of-range counts are rejected. The separate URL list input keeps its own size limit.
+
+For example, send `{"url":"https://example.com/","crawl":true,"maxPages":1001,"render":false,"save":true}` on an authorized site. In the default `audit_status` response, compare `diagnostics.maxPages` with `summary.coverage.measured` and check `diagnostics.stopReason`. Page through saved evidence with `get_rule_pages` using the saved `id`, a `ruleId`, `limit` and `offset`.
+
+From a checkout with the debug CLI built and MCP example packages installed, run `node docs/site/examples/mcp/verify-budget.mjs`. Its loopback fixture measures 1,001 distinct pages, reads back 11 batches and cancels a separate run. The five-million-page example demonstrates budget acceptance only.
 
 Use `maxDepth` (0–10,000) during a linked crawl to cap link following from the entry page or a sitemap seed. With `maxDepth` omitted, Sonjoo uses `[crawler].max_depth` if set. The link-following limit does not raise the page budget.
 
@@ -221,7 +237,7 @@ In the default view, inspect `diagnostics` on `audit_url` and `audit_status`. Co
 | `busy` | Poll the existing run or cancel it if you initiated it. Start the next audit after it finishes. |
 | `private-address` | For a trusted local fixture, allow its exact host and port with `--allow-host`. |
 | `render-unavailable` | Install supported Chromium or set `render: false` for HTTP-only collection. |
-| `run-not-found` | Check the run ID and whether the server restarted. Use `list_audits` to recover the ID of a saved audit. |
+| `run-not-found` | Check the run ID and local data directory. Unsaved runs expire on exit. Use `list_audits` to find a saved report. |
 | `run-not-completed` | Check `audit_status` and wait for a completed result before reading findings. |
 | `run-result-expired` | Read an unsaved report before starting the next audit. Run the audit again if you need fresh evidence. |
 | `audit-not-found` | Pass the saved audit ID from the completed run response or `list_audits`. |

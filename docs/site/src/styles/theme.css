@@ -495,3 +495,16 @@ main:has([data-docs-kind='landing']) .sl-markdown-content > p:first-child {
   outline: 2px solid var(--docs-focus);
   outline-offset: -2px;
 }
+
+/* Keep the entire recipient visible alongside the copy control on small screens. */
+.sl-markdown-content:has(img[src*="/donations/"]) .expressive-code .copy button {
+  opacity: 1;
+}
+.sl-markdown-content:has(img[src*="/donations/"]) .expressive-code .ec-line .code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding-inline-end: 3.5rem;
+}
+.sl-markdown-content img[src*="/donations/"] {
+  width: 164px;
+}

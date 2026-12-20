@@ -31,7 +31,7 @@ Open a saved report and use **Compare audits** to choose another audit for the s
 
 Run `sonjoo compare example.com --json` for CLI comparisons. Use `--against <audit-id>` for a particular baseline or `--trend` for saved score history. The dashboard API also accepts an explicit `against` audit ID and can select a preceding completed same-domain audit when a baseline is omitted. Check runtime profile and version differences such as rules, rendering, limits or staging. The same issue can appear or disappear when the two runs cover different pages or measure different rules. [Report coverage](../dashboard-reports/#distinguish-crawl-results-from-rule-results) · [CI regression gating](../../guides/ci-gates/)
 
-Saved values remain tied to `run.scoringVersion`. Compatible measured reports with comparable scope produce numeric deltas. Score history marks scoring model boundaries, and scheduled comparisons require a compatible baseline. Older reports retain their recorded scores and findings. An estimate is unavailable when the archive lacks a recorded impact. [Scoring methodology](../../guides/scoring-methodology/)
+Saved values remain tied to `run.scoringVersion`. Compatible measured reports with comparable scope produce numeric deltas. Score history marks scoring model boundaries, and scheduled comparisons require a compatible baseline. The current reader supports inline JSON and chunked gzip archives. If a report was saved in the retired single-BLOB format, run a new audit. Sonjoo does not migrate those archives. An estimate is unavailable when the archive lacks a recorded impact. [Scoring methodology](../../guides/scoring-methodology/)
 
 ## Filter and compare crawl inventories
 
@@ -39,7 +39,7 @@ For a report with a captured crawl or URL-list inventory, open **Crawl Explorer*
 
 Use **URL rows CSV** to export the filtered inventory, or **Broken-link inlinks CSV** to find recorded incoming links for targets with a broken final HTTP status in that inventory. Targets checked only by a rule probe can be absent from the CSV. Review the corresponding findings for that evidence. The local HTTP crawl routes offer the same CSV exports. [Crawl inputs and limits](../crawling/) · [HTTP filter and export parameters](../../api/reference/#routes)
 
-Use **Compare → Crawl URLs** in a saved crawl with inventory and choose a saved baseline that also has inventory. Sonjoo reports added and removed observed URLs, changes in initial or final HTTP status, final URL, canonical, indexability, and recorded incoming links. It also shows scope, coverage and run setting differences. Check these differences before treating an inventory removal as evidence that the page disappeared from the site. Some older reports have no captured inventory.
+Use **Compare → Crawl URLs** in a saved crawl with inventory and choose a saved baseline that also has inventory. Sonjoo reports added and removed observed URLs, changes in initial or final HTTP status, final URL, canonical, indexability, and recorded incoming links. It also shows scope, coverage and run setting differences. Check these differences before treating an inventory removal as evidence that the page disappeared from the site.
 
 ## Schedule a recurring website crawl
 

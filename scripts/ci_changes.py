@@ -13,10 +13,10 @@ JOBS = ("markdown", "lean", "rust", "browser", "rules", "docs", "examples", "mcp
 ALL = frozenset(JOBS)
 RUNTIME = frozenset({"rust", "browser", "rules", "examples", "mcp"})
 MARKDOWN_ONLY = {
-    "README.md", "SECURITY.md", "SUPPORT.md",
+    "README.md", "SECURITY.md",
     "docs/AGENT_SKILLS.md", "docs/RELEASING.md", "docs/todo.md",
 }
-SYNCED_DOCS = {"docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md", "docs/SCORING.md"}
+SYNCED_DOCS = {"SUPPORT.md", "docs/DEVELOPMENT.md", "docs/RULE_VALIDATION.md", "docs/CRAWL_BENCHMARK.md", "docs/SCORING.md"}
 # These are read by the CLI, API, and AI documentation verifiers.
 EXAMPLE_DOCS = {
     "ai/mcp.md", "ai/review-reports.md", "api/quickstart.md", "api/reference.md",
@@ -64,6 +64,8 @@ def jobs_for_path(path):
         return {"markdown"}
     if path in SYNCED_DOCS:
         return {"markdown", "docs"}
+    if path.startswith("docs/site/public/donations/"):
+        return {"docs", "rust", "browser"}
     if path.startswith("docs/site/"):
         if path.startswith("docs/site/examples/mcp/"):
             return {"mcp"}

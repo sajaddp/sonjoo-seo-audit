@@ -38,7 +38,7 @@ if (!/^v\d+\.\d+\.\d+$/.test(version) || !installers.length || !release.assets.i
 
 export const licenseUrl = `${repo}/blob/main/LICENSE`;
 export const releasesUrl = `${repo}/releases/latest`;
-export const supportUrl = `${repo}/blob/main/SUPPORT.md`;
+export const supportUrl = pageUrl('contribute/support').pathname;
 
 export const sampleRule = 'links-broken-internal';
 const linkResult = sample.result.categoryResults

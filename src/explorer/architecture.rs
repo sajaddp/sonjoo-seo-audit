@@ -145,13 +145,6 @@ struct Extras {
 
 #[derive(Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
-pub(crate) struct Scores {
-    link_scores: Option<ScoreMap>,
-    link_score_summary: Option<ScoreSummary>,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default, rename_all = "camelCase")]
 struct ScoreSummary {
     lowest_indexable: Option<Vec<RankedUrl>>,
 }
@@ -529,7 +522,6 @@ pub(crate) struct Architecture {
     scope: Scope,
     coverage: Value,
     db: Mutex<Connection>,
-    scores_recorded: bool,
     crawl_filters: Option<UrlFilterOptions>,
 }
 
@@ -618,7 +610,6 @@ impl Architecture {
                 available |= stmt.execute(params![url, score])? != 0;
                 Ok(())
             })?;
-            graph.scores_recorded = true;
             graph.coverage["linkScoresAvailable"] = json!(available);
         }
         if report.header["coverage"]["detail"] != "aggregated" {
@@ -641,57 +632,22 @@ impl Architecture {
         Ok(Some(graph))
     }
 
-    pub(crate) fn apply_archived_metadata(
+    fn apply_scores(
         &mut self,
-        input: impl Read,
-        include_findings: bool,
+        scores: Option<ScoreMap>,
+        summary: Option<ScoreSummary>,
     ) -> Result<()> {
-        #[derive(Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        struct Metadata<Findings> {
-            extras: Option<Scores>,
-            coverage: Option<Coverage>,
-            run: Option<RecordedRun>,
-            category_results: Option<Findings>,
-        }
-        let input = crate::resource::json::input(input);
-        let scores = if include_findings {
-            let metadata: Metadata<BrokenFindings> = serde_json::from_reader(input)?;
-            if self.crawl_filters.is_none() {
-                self.crawl_filters = metadata.run.and_then(|run| run.crawl_filters);
-            }
-            self.apply_findings(metadata.coverage.as_ref(), metadata.category_results)?;
-            metadata.extras
-        } else {
-            serde_json::from_reader::<_, Metadata<IgnoredAny>>(input)?.extras
-        };
-        if !self.scores_recorded {
-            self.apply_scores(scores.unwrap_or_default())?;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn scores_recorded(&self) -> bool {
-        self.scores_recorded
-    }
-
-    fn apply_scores(&mut self, scores: Scores) -> Result<()> {
         let db = self
             .db
             .get_mut()
             .map_err(|_| anyhow::anyhow!("Graph lock failed"))?;
-        db.execute(
-            "UPDATE nodes SET weak=0,score=NULL WHERE weak=1 OR score IS NOT NULL",
-            [],
-        )?;
-        let ranking = scores.link_score_summary.and_then(|s| s.lowest_indexable);
+        let ranking = summary.and_then(|s| s.lowest_indexable);
         self.coverage["weakRankingAvailable"] = json!(ranking.is_some());
         for rank in ranking.into_iter().flatten() {
             db.prepare_cached("UPDATE nodes SET weak=1 WHERE url=?1")?
                 .execute([rank.url])?;
         }
-        self.scores_recorded = scores.link_scores.is_some();
-        if let Some(scores) = scores.link_scores {
+        if let Some(scores) = scores {
             let mut update = db.prepare("UPDATE nodes SET score=?2 WHERE url=?1")?;
             scores.0.visit(|(url, score)| {
                 update.execute(params![
@@ -721,24 +677,12 @@ impl Architecture {
         let Some(mut graph) = Self::build(archive)? else {
             return Ok(None);
         };
-        if !aggregate {
-            graph.apply_findings(None, findings)?;
-        }
-        Ok(Some(graph))
-    }
-    fn apply_findings(
-        &mut self,
-        coverage: Option<&Coverage>,
-        findings: Option<BrokenFindings>,
-    ) -> Result<()> {
-        if coverage.and_then(|c| c.detail.as_deref()) != Some("aggregated")
-            && let Some(findings) = findings
-        {
+        if !aggregate && let Some(findings) = findings {
             findings
                 .0
-                .visit(|details| self.record_link_checks(details))?;
+                .visit(|details| graph.record_link_checks(details))?;
         }
-        Ok(())
+        Ok(Some(graph))
     }
     fn record_link_checks(&mut self, details: BrokenDetails) -> Result<()> {
         let Some(source) = details.page_url else {
@@ -897,13 +841,9 @@ impl Architecture {
             scope,
             coverage,
             db: Mutex::new(db),
-            scores_recorded: false,
             crawl_filters: archive.run.and_then(|run| run.crawl_filters),
         };
-        output.apply_scores(Scores {
-            link_scores: extras.link_scores,
-            link_score_summary: extras.link_score_summary,
-        })?;
+        output.apply_scores(extras.link_scores, extras.link_score_summary)?;
         Ok(Some(output))
     }
 

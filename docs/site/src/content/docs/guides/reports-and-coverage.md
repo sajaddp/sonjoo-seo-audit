@@ -18,7 +18,7 @@ These four exports come from one saved model-11 audit of the repository's synthe
 3. Look up the [check and its inputs](../../features/rules/) or run `sonjoo explain <rule-id>` for the installed rule's definition and remediation guidance.
 4. After the fix, [run a scoped validation](../../features/dashboard-reports/#validate-a-fix) from the original saved report or repeat the audit with comparable settings. Compare the recorded evidence before and after the change.
 
-In JSON, look in `reportSummary.repairQueue` and `categoryResults[].results[]`. Older reports may contain only `reportSummary.fixQueue`. For the title fixture, use `core-title-present`, the finding's `details.pageUrl`, and `details.found: false`. In reports that aggregate rules, sample pages illustrate particular findings. Use recorded severity counts and the rule's page drill-down to check the scope. [Reproduce the title finding](../../start/first-audit/#read-the-title-finding)
+In JSON, look in `reportSummary.repairQueue` and `categoryResults[].results[]`. For the title fixture, use `core-title-present`, the finding's `details.pageUrl`, and `details.found: false`. In reports that aggregate rules, sample pages illustrate particular findings. Use recorded severity counts and the rule's page drill-down to check the scope. [Reproduce the title finding](../../start/first-audit/#read-the-title-finding)
 
 ## What does coverage mean?
 
@@ -32,7 +32,7 @@ In JSON, `coverage.browser` records the state, attempted pages and usable render
 
 **Sitemap validation** can run with URL discovery off. Read `coverage.sitemapComplete` when present for inventory completeness and `coverage.sitemapGaps` for recorded gaps in collecting or parsing that inventory. Valid sitemap entries remain available when another document fails. For each gap, check its `kind` and any accompanying URL, HTTP status, or reason.
 
-**Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. `unmeasuredReasons` explains measurement gaps. A saved legacy report can infer its selection from recorded IDs, indicated by `inferred: true`. Inspect the rule evidence to identify a simulated reading.
+**Rule coverage** counts distinct selection separately from per-page results. In JSON, `ruleCoverage.catalogSize` and `selectedRules` describe the available and selected rule IDs. `unmeasuredReasons` explains measurement gaps. When `inferred` is true, Sonjoo derived the selection from recorded rule IDs. Inspect the rule evidence to identify a simulated reading.
 
 A crawl can reach its requested page or depth limit and still have a measurable score for that scope. A limited crawl describes the URLs it recorded. Check for gaps within that scope separately, such as unfinished collection or missing requested browser measurements.
 

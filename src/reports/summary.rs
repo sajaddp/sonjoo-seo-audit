@@ -694,9 +694,7 @@ impl ReportSummary {
         let mut evidence = Vec::new();
         for (category, summary) in categories.iter().zip(self.categories) {
             let id = s(category, "categoryId");
-            if is_evidence_only_category(result, category)
-                || (super::uses_model_11(result) && crate::engine::is_evidence_category(id))
-            {
+            if crate::engine::is_evidence_category(id) {
                 evidence.extend(summary.observations.into_iter().filter_map(
                     |(rule, observation)| {
                         let mut row = observation.example?;
@@ -830,35 +828,6 @@ impl ReportSummary {
         }
         summary
     }
-
-    pub(super) fn restore_severity_counts(&mut self, result: &mut Value) -> anyhow::Result<()> {
-        if !needs_severity_counts(result) {
-            return Ok(());
-        }
-        self.resolve(result)?;
-        let recovered: Vec<_> = array(&result["reportSummary"], "fixQueue")
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| severity_counts(row).is_none())
-            .filter_map(|(index, row)| {
-                let rule = s(row, "ruleId");
-                let fix = self.categories.iter().find_map(|c| c.fixes.get(rule))?;
-                let (affected, failed, warned) = fix.pages.counts;
-                (fix.pages.exact(result)
-                    && row["affectedUrls"].as_u64() == Some(affected)
-                    && severity(s(row, "status")) == fix.severity
-                    && row["failedPages"].as_u64().is_none_or(|n| n == failed)
-                    && row["warningPages"].as_u64().is_none_or(|n| n == warned))
-                .then_some((index, failed, warned))
-            })
-            .collect();
-        for (index, failed, warned) in recovered {
-            let row = &mut result["reportSummary"]["fixQueue"][index];
-            row["failedPages"] = json!(failed);
-            row["warningPages"] = json!(warned);
-        }
-        Ok(())
-    }
 }
 
 fn scored_focus(category: &Value) -> Option<u64> {
@@ -878,8 +847,7 @@ pub(crate) fn prepare(result: &mut Value) -> anyhow::Result<()> {
     if !result["ruleCoverage"].is_object() {
         result["ruleCoverage"] = rule_coverage(result, crate::engine::rule_count(), None);
     }
-    let has_summary = refresh_legacy(result);
-    if has_summary && !needs_severity_counts(result) {
+    if result["reportSummary"].is_object() {
         return Ok(());
     }
     let categories = array(result, "categoryResults");
@@ -889,12 +857,8 @@ pub(crate) fn prepare(result: &mut Value) -> anyhow::Result<()> {
             summary.record_optional_url(index, row, result["url"].as_str());
         }
     }
-    if has_summary {
-        summary.restore_severity_counts(result)?;
-    } else {
-        result["reportSummary"] =
-            summary.try_finish(result, |index| array(&categories[index], "results").len())?;
-    }
+    result["reportSummary"] =
+        summary.try_finish(result, |index| array(&categories[index], "results").len())?;
     Ok(())
 }
 
@@ -902,41 +866,6 @@ fn severity_counts(row: &Value) -> Option<(u64, u64)> {
     row["failedPages"]
         .as_u64()
         .zip(row["warningPages"].as_u64())
-}
-
-fn needs_severity_counts(result: &Value) -> bool {
-    result["coverage"]["detail"] != "aggregated"
-        && array(&result["reportSummary"], "fixQueue")
-            .iter()
-            .any(|row| severity_counts(row).is_none())
-}
-
-pub(crate) fn refresh_legacy(result: &mut Value) -> bool {
-    if !result["reportSummary"].is_object() {
-        return false;
-    }
-    if result["coverage"]["detail"] != "aggregated" {
-        return true;
-    }
-    if let Some(queue) = result
-        .pointer_mut("/reportSummary/fixQueue")
-        .and_then(Value::as_array_mut)
-    {
-        for fix in queue
-            .iter_mut()
-            .filter(|fix| fix["ruleId"] == "schema-present")
-        {
-            fix["ruleName"] = json!(super::rule_name("schema-present"));
-            if fix["status"] == "fail"
-                && (s(fix, "recommendation").is_empty()
-                    || fix["recommendation"]
-                        == "Resolve the condition described in the evidence and rerun the Present check.")
-            {
-                fix["recommendation"] = json!(super::fix("schema-present"));
-            }
-        }
-    }
-    true
 }
 
 pub(super) fn coverage_lines(result: &Value) -> Vec<String> {
@@ -1079,9 +1008,6 @@ pub(super) fn sections_from(
         .iter()
         .map(|area| {
             let state = match s(area, "state") {
-                "measured" if !super::uses_model_11(result) => {
-                    format!("{}/100 (legacy model)", n(area, "score"))
-                }
                 "measured" => format!("{}/100", n(area, "score")),
                 "incomplete" => format!("{}/100 (provisional)", n(area, "score")),
                 "evidence-only" => "Evidence only".into(),
@@ -1334,56 +1260,27 @@ pub(super) fn evidence_lines(details: &Value) -> Vec<String> {
     lines
 }
 
-pub(super) fn focus_evidence(result: &Value, limit: usize) -> Vec<String> {
-    focus_evidence_from(result, &result["reportSummary"], limit)
-}
-
-pub(super) fn focus_evidence_from(result: &Value, summary: &Value, limit: usize) -> Vec<String> {
+pub(super) fn focus_evidence(summary: &Value, limit: usize) -> Vec<String> {
     let mut evidence = Vec::new();
-    if let Some(rows) = summary["focusEvidence"].as_array() {
-        for row in rows.iter().take(limit) {
-            let status = s(row, "status");
-            let label = if status == "not-measured" {
-                "Not measured".to_owned()
-            } else {
-                format!("{status} (advisory)")
-            };
-            evidence.push(format!(
-                "{} · {} · {}",
-                s(row, "ruleId"),
-                label,
-                s(row, "message"),
-            ));
-            evidence.extend(
-                array(row, "details")
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned),
-            );
-        }
-        return evidence;
-    }
-    let mut shown = 0;
-    for category in array(result, "categoryResults") {
-        if !matches!(s(category, "categoryId"), "eeat" | "geo") {
-            continue;
-        }
-        for row in array(category, "results") {
-            let lines = evidence_lines(&row["details"]);
-            if !lines.is_empty() {
-                if shown == limit {
-                    return evidence;
-                }
-                shown += 1;
-                evidence.push(format!(
-                    "{} · {} · {}",
-                    s(row, "ruleId"),
-                    s(row, "status"),
-                    s(row, "message")
-                ));
-                evidence.extend(lines);
-            }
-        }
+    for row in array(summary, "focusEvidence").iter().take(limit) {
+        let status = s(row, "status");
+        let label = if status == "not-measured" {
+            "Not measured".to_owned()
+        } else {
+            format!("{status} (advisory)")
+        };
+        evidence.push(format!(
+            "{} · {} · {}",
+            s(row, "ruleId"),
+            label,
+            s(row, "message"),
+        ));
+        evidence.extend(
+            array(row, "details")
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned),
+        );
     }
     evidence
 }
@@ -1592,7 +1489,7 @@ mod tests {
     }
 
     #[test]
-    fn reported_severity_counts_mixed_unique_urls_and_restores_recorded_queue() {
+    fn reported_severity_counts_mixed_unique_urls() {
         let report = report(&["core"]);
         let mut summary = ReportSummary::default();
         let mut row = json!({
@@ -1607,26 +1504,12 @@ mod tests {
         }
         summary.record_optional_url(0, &row, report["url"].as_str());
 
-        let mut recorded = report.clone();
-        recorded["reportSummary"] = json!({"fixQueue":[{
-            "ruleId":"core-title-length","status":"fail","affectedUrls":1000,
-            "evidence":"Recorded evidence","estimatedPoints":4.25
-        }]});
-        assert_eq!(
-            finding_scope(&recorded["reportSummary"]["fixQueue"][0]),
-            "Includes failures · 1000 affected URLs"
-        );
-        summary.restore_severity_counts(&mut recorded).unwrap();
-        let restored = &recorded["reportSummary"]["fixQueue"][0];
-        assert_eq!(restored["evidence"], "Recorded evidence");
-        assert_eq!(restored["estimatedPoints"], 4.25);
-        assert_eq!(
-            finding_scope(restored),
-            "1 failed, 999 with warnings · 1000 affected URLs"
-        );
-
         let fresh = summary.try_finish(&report, |_| 1_001).unwrap();
         for key in ["fixQueue", "repairQueue"] {
+            assert_eq!(
+                finding_scope(&fresh[key][0]),
+                "1 failed, 999 with warnings · 1000 affected URLs"
+            );
             assert_eq!(fresh[key][0]["affectedUrls"], 1_000);
             assert_eq!(fresh[key][0]["failedPages"], 1);
             assert_eq!(fresh[key][0]["warningPages"], 999);

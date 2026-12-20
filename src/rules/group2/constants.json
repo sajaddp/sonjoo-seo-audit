@@ -821,161 +821,87 @@
   },
   "eeat/privacy-policy.ts": {
     "PRIVACY_PATTERNS": {
-      "linkText": [
-        {
-          "regex": "privacy\\s*policy",
-          "flags": "i"
-        },
-        {
-          "regex": "privacy\\s*notice",
-          "flags": "i"
-        },
-        {
-          "regex": "privacy\\s*statement",
-          "flags": "i"
-        },
-        {
-          "regex": "data\\s*protection",
-          "flags": "i"
-        },
-        {
-          "regex": "datenschutz",
-          "flags": "i"
-        },
-        {
-          "regex": "politique\\s*de\\s*confidentialit",
-          "flags": "i"
-        },
-        {
-          "regex": "politica\\s*de\\s*privacidad",
-          "flags": "i"
-        },
-        {
-          "regex": "informativa\\s*privacy",
-          "flags": "i"
-        }
-      ],
-      "urlPaths": [
-        {
-          "regex": "\\/privacy[-_]?policy",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/privacy[-_]?notice",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/privacy\\/?$",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/legal\\/privacy",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/data[-_]?protection",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/datenschutz",
-          "flags": "i"
-        }
-      ],
-      "urls": [
-        "privacy-policy",
-        "privacy_policy",
-        "privacypolicy",
-        "privacy",
-        "legal/privacy",
-        "policies/privacy",
-        "data-protection"
+      "names": [
+        "Privacy policy",
+        "Privacy notice",
+        "Privacy statement",
+        "Data protection",
+        "Datenschutz",
+        "Datenschutzerklärung",
+        "Politique de confidentialité",
+        "Política de privacidad",
+        "Informativa privacy",
+        "Informativa sulla privacy",
+        "Politica sulla privacy",
+        "Política de privacidade",
+        "Aviso de privacidade",
+        "Gizlilik politikası",
+        "Gizlilik bildirimi",
+        "Политика конфиденциальности",
+        "Политика обработки персональных данных",
+        "隐私政策",
+        "隱私政策",
+        "隐私权政策",
+        "隱私權政策",
+        "隐私声明",
+        "隱私聲明",
+        "سیاست حفظ حریم خصوصی",
+        "سیاست حریم خصوصی",
+        "حریم خصوصی",
+        "حفظ حریم خصوصی",
+        "سیاست‌نامه حریم خصوصی",
+        "خط مشی حریم خصوصی",
+        "سیاست‌های حریم خصوصی",
+        "سياسة الخصوصية",
+        "سياسة حماية الخصوصية",
+        "سياسة الخصوصيه"
       ]
     }
   },
   "eeat/terms-of-service.ts": {
     "TOS_PATTERNS": {
-      "linkText": [
-        {
-          "regex": "terms\\s*(of\\s*)?(service|use)",
-          "flags": "i"
-        },
-        {
-          "regex": "terms\\s*(&|and)\\s*conditions",
-          "flags": "i"
-        },
-        {
-          "regex": "user\\s*agreement",
-          "flags": "i"
-        },
-        {
-          "regex": "service\\s*agreement",
-          "flags": "i"
-        },
-        {
-          "regex": "legal\\s*terms",
-          "flags": "i"
-        },
-        {
-          "regex": "nutzungsbedingungen",
-          "flags": "i"
-        },
-        {
-          "regex": "conditions\\s*d'utilisation",
-          "flags": "i"
-        },
-        {
-          "regex": "t[eé]rminos\\s*(y\\s*condiciones|de\\s*servicio)",
-          "flags": "i"
-        },
-        {
-          "regex": "termini\\s*(di\\s*servizio|e\\s*condizioni)",
-          "flags": "i"
-        }
-      ],
-      "urlPaths": [
-        {
-          "regex": "\\/terms[-_]?of[-_]?service",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/terms[-_]?of[-_]?use",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/terms[-_]?and[-_]?conditions",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/terms\\/?$",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/tos\\/?$",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/legal\\/terms",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/user[-_]?agreement",
-          "flags": "i"
-        },
-        {
-          "regex": "\\/service[-_]?agreement",
-          "flags": "i"
-        }
-      ],
-      "urls": [
-        "terms-of-service",
-        "terms_of_service",
-        "termsofservice",
-        "terms-of-use",
-        "terms-and-conditions",
-        "terms",
-        "/tos",
-        "legal/terms",
-        "user-agreement"
+      "names": [
+        "Terms of service",
+        "Terms of use",
+        "Terms service",
+        "Terms use",
+        "Terms and conditions",
+        "Terms & conditions",
+        "User agreement",
+        "Service agreement",
+        "Legal terms",
+        "Nutzungsbedingungen",
+        "Conditions d'utilisation",
+        "Términos y condiciones",
+        "Términos de servicio",
+        "Termini di servizio",
+        "Termini e condizioni",
+        "Condizioni d'uso",
+        "Termos de uso",
+        "Termos de serviço",
+        "Termos e condições",
+        "Termos de utilização",
+        "Kullanım koşulları",
+        "Kullanım şartları",
+        "Условия использования",
+        "Условия обслуживания",
+        "Пользовательское соглашение",
+        "服务条款",
+        "服務條款",
+        "使用条款",
+        "使用條款",
+        "用户协议",
+        "用戶協議",
+        "قوانین و مقررات",
+        "شرایط استفاده",
+        "شرایط و ضوابط",
+        "شرایط خدمات",
+        "شرایط استفاده از خدمات",
+        "الشروط والأحكام",
+        "الشروط والاحكام",
+        "شروط الاستخدام",
+        "شروط الخدمة",
+        "شروط وأحكام"
       ]
     }
   },

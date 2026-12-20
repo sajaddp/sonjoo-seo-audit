@@ -12,8 +12,10 @@ from ci_changes import ALL, RUNTIME, changed_paths, classify, select_jobs
 
 
 class PathRoutingTests(unittest.TestCase):
-    def test_readme_and_support_are_lightweight(self):
-        self.assertEqual(classify({"README.md", "SUPPORT.md"})[0], {"markdown"})
+    def test_readme_and_published_support_instructions(self):
+        self.assertEqual(classify({"README.md"})[0], {"markdown"})
+        self.assertEqual(classify({"SUPPORT.md"})[0], {"markdown", "docs"})
+        self.assertEqual(classify({"docs/site/public/donations/solana.svg"})[0], {"docs", "rust", "browser"})
 
     def test_website_and_executable_examples_are_separate(self):
         expected = {
@@ -160,7 +162,7 @@ class GitEventTests(unittest.TestCase):
         self.commit("support change", {"SUPPORT.md": "new"})
         head = self.commit("rule fixture change", {"tests/fixtures/rule_validation/core.json": "{}"})
         group = {"merge_group": {"base_sha": self.first, "head_sha": head}}
-        self.assertEqual(self.route("merge_group", group), ({"markdown", "rust", "rules"}, "changed-files"))
+        self.assertEqual(self.route("merge_group", group), ({"markdown", "docs", "rust", "rules"}, "changed-files"))
 
     def test_missing_shas_empty_diff_and_unhandled_events(self):
         for missing in ("0" * 40, "a" * 40, "HEAD", None):

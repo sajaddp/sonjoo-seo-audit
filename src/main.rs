@@ -1,3 +1,4 @@
+mod skill;
 use anyhow::{Result, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
@@ -141,7 +142,7 @@ struct ReportArgs {
     /// Read an exported JSON audit file.
     #[arg(long, conflicts_with_all = ["query", "list", "project", "since"])]
     input: Option<PathBuf>,
-    #[arg(long, default_value = "table", value_parser = ["table", "json", "json.gz", "summary-json", "summary-v2-json", "summary-v3-json", "evidence-json"])]
+    #[arg(long, default_value = "table", value_parser = ["table", "json", "json.gz", "summary-v3-json", "evidence-json"])]
     format: String,
     #[arg(long)]
     rule_id: Option<String>,
@@ -155,15 +156,15 @@ struct ReportArgs {
 
 impl ReportArgs {
     fn agent_view(&self) -> bool {
-        matches!(
-            self.format.as_str(),
-            "summary-json" | "summary-v2-json" | "summary-v3-json" | "evidence-json"
-        )
+        matches!(self.format.as_str(), "summary-v3-json" | "evidence-json")
     }
 }
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Install or update the bundled sonjoo-audit agent skill offline.
+    #[command(subcommand)]
+    Skill(skill::Command),
     /// Import and manage independent local access logs.
     #[command(subcommand)]
     Logs(sonjoo::logs::Command),
@@ -346,6 +347,7 @@ enum Commands {
 }
 #[derive(Subcommand)]
 enum SelfCommands {
+    /// Check local components and agent skill compatibility without installing or updating anything.
     Doctor {
         #[arg(short = 'v', long)]
         verbose: bool,
@@ -855,7 +857,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
                 && io::stdout().is_terminal()
             {
                 println!(
-                    "\nIf Sonjoo saved you time, would you be open to giving {} USDT toward the next improvement?\nEven 1 USDT matters. Run sonjoo donate for the transfer details.",
+                    "\nIf Sonjoo saved you time, would you be open to giving ${} toward the next improvement?\nEven $1 matters. Run sonjoo donate for the transfer details.",
                     donation::SUGGESTED_USDT
                 );
             }
@@ -866,15 +868,20 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
         }
         Commands::Donate => {
             println!(
-                "Support Sonjoo\n\n\
-                 Did Sonjoo save you time? Would you be open to giving {} USDT toward the next improvement?\n\
-                 Donations are optional. Even 1 USDT matters.\n\n\
-                 Send USDT (ERC-20) on Ethereum Mainnet (chain ID {}) to this wallet.\n\
-                 {}\n\n\
-                 Check the network and recipient before confirming. Ethereum network fees are paid in ETH.",
-                donation::SUGGESTED_USDT,
-                donation::ETHEREUM_MAINNET_CHAIN_ID,
-                donation::RECIPIENT
+                "Support Sonjoo\n\nDonations are optional. Consider giving the equivalent of ${}. Even $1 matters.",
+                donation::SUGGESTED_USDT
+            );
+            for network in donation::NETWORKS {
+                println!(
+                    "\n{} Mainnet · {}\nRecipient wallet\n{}\nNetwork fee in {}",
+                    network.name, network.assets, network.recipient, network.fee
+                );
+                if let Some(id) = network.chain_id {
+                    println!("Chain ID {id}");
+                }
+            }
+            println!(
+                "\nCheck the network and recipient before sending. Never send funds to a token mint or contract."
             );
             Ok(0)
         }
@@ -1208,6 +1215,7 @@ fn run(command: Commands, cancel: Arc<AtomicBool>) -> Result<u8> {
             })?;
             Ok(0)
         }
+        Commands::Skill(command) => command.run(),
         Commands::Report(args) => report_command(args),
         Commands::Compare {
             domain,
@@ -1845,15 +1853,10 @@ fn report_command(args: ReportArgs) -> Result<u8> {
     Ok(0)
 }
 fn agent_report_command(args: ReportArgs) -> Result<u8> {
-    use reports::agent::{self, EvidenceFilter, SummaryVersion};
+    use reports::agent::{self, EvidenceFilter};
 
-    let version = match args.format.as_str() {
-        "summary-v3-json" => SummaryVersion::V3,
-        "summary-v2-json" => SummaryVersion::V2,
-        _ => SummaryVersion::V1,
-    };
     let evidence = match (args.format.as_str(), args.rule_id.as_deref()) {
-        ("summary-json" | "summary-v2-json" | "summary-v3-json", None) => None,
+        ("summary-v3-json", None) => None,
         ("evidence-json", Some(rule)) => Some(EvidenceFilter {
             rule,
             url: args.url.as_deref(),
@@ -1866,7 +1869,7 @@ fn agent_report_command(args: ReportArgs) -> Result<u8> {
         let reader = io::BufReader::new(std::fs::File::open(path)?);
         match evidence {
             Some(filter) => agent::read_evidence(reader, filter)?,
-            None => agent::read_summary_version(reader, version)?,
+            None => agent::read_summary(reader)?,
         }
     } else if let Some(id) = args
         .query
@@ -1875,7 +1878,7 @@ fn agent_report_command(args: ReportArgs) -> Result<u8> {
         let store = Store::open()?;
         match evidence {
             Some(filter) => store.agent_evidence(&id, filter)?,
-            None => store.agent_summary_version(&id, version)?,
+            None => store.agent_summary(&id)?,
         }
     } else {
         return Err(failure(
@@ -2012,11 +2015,20 @@ fn compare_command(
     ))
 }
 fn doctor(verbose: bool) -> Result<u8> {
-    let store = Store::open()?;
+    let store = Store {
+        path: storage::home().join("audits.db"),
+    };
     let browser = sonjoo::browser::discover_executable().ok();
     println!("Sonjoo Doctor");
     println!("  ✓ Rust engine {}", env!("CARGO_PKG_VERSION"));
-    println!("  ✓ SQLite history: {}", store.path.display());
+    let stats = if store.path.try_exists()? {
+        let stats = store.inspect_history(verbose)?;
+        println!("  ✓ SQLite history: {}", store.path.display());
+        stats
+    } else {
+        println!("  SQLite history not created yet: {}", store.path.display());
+        None
+    };
     println!("  ✓ Dashboard embedded in the executable");
     match browser {
         Some(path) => println!("  ✓ Chromium: {}", path.display()),
@@ -2027,8 +2039,12 @@ fn doctor(verbose: bool) -> Result<u8> {
         engine::rule_count(),
         engine::categories().len()
     );
-    if verbose {
-        println!("{}", serde_json::to_string_pretty(&store.stats()?)?);
+    println!("Agent skill · sonjoo-audit");
+    for line in skill::diagnostics(&std::env::current_dir()?, std::env::home_dir().as_deref()) {
+        println!("  {line}");
+    }
+    if let Some(stats) = stats {
+        println!("{}", serde_json::to_string_pretty(&stats)?);
     }
     Ok(0)
 }

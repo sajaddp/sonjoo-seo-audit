@@ -1,9 +1,42 @@
 ---
 title: Install the Sonjoo agent skill
-description: Install and verify the sonjoo-audit skill for Codex, Claude Code, and Google Antigravity using npx or a plugin marketplace.
+description: Install and verify the sonjoo-audit skill for Codex, Claude Code, and Google Antigravity using the CLI, npx or a plugin marketplace.
 ---
 
 Install the `sonjoo-audit` skill to let a compatible coding agent run audits, review reports, and cite finding evidence. It applies to authorized technical SEO, including crawlability, indexability, broken internal links, and pre-deployment checks. It can also explain existing Sonjoo reports. For keyword research or general SEO strategy, choose a workflow designed for that task. For a fresh audit, install the [Sonjoo CLI](/sonjoo-seo-audit/start/install/) or connect an existing [local MCP server](../mcp/). To check a CLI setup, run `sonjoo --version` in the agent's terminal.
+
+## Install offline with Sonjoo
+
+Choose one command and run it from your project. Sonjoo includes the official skill in the executable. This method works offline without Node.js.
+
+```sh
+sonjoo skill install --agent codex --scope project
+sonjoo skill install --agent claude-code --scope user
+sonjoo skill install --agent antigravity --scope user
+```
+
+Both flags are required. Use `project` for the current directory or `user` for your home directory. The [destination table](#destinations) lists all locations. Codex and Antigravity share one project copy. Installing for either makes that project skill visible to both.
+
+The command prints the destination. Check that it contains `SKILL.md`, then restart your client and [verify the skill](#verify-the-package-in-a-client). After upgrading Sonjoo, use the same target to update the skill.
+
+```sh
+sonjoo skill update --agent codex --scope project
+```
+
+Repeating either command on the current revision leaves it untouched. The file `.sonjoo-install.json` records the bundled content revision, compatible CLI range and integrity check. Keep it with the skill. Updates preserve local edits and refuse redirected paths or installations managed by other tools. Back up your changes before moving a modified copy aside. Use the original installer for a marketplace, manual or npx installation.
+
+## Check compatibility
+
+Run `sonjoo self doctor` from the project directory. It checks project and user destinations offline, without running skill instructions, installing files or updating anything. Compare the running CLI version with each copy's declared range. The revision identifies the skill content and can change independently of the CLI version.
+
+| Result | Next step |
+| --- | --- |
+| Compatible | The CLI version falls within the declared range. For example, `>=1.6.2, <2.0.0` includes 1.6.2 and excludes 2.0.0. |
+| Incompatible | Run the printed `sonjoo skill update` command for that agent and scope to install the revision bundled with this CLI. |
+| Missing (optional) | Use the suggested project install command if you want the skill. |
+| Unknown compatibility | Check permissions and metadata. Use the original installer for an external copy. Back up local edits before reinstalling. |
+
+If both scopes contain a copy, check which path the agent actually loads before changing anything. Doctor lists both without choosing one. Skill results are informational. A healthy CLI exits with code 0 even if a skill is missing or needs attention. A failed history check can still cause a nonzero exit.
 
 ## Install with npx
 
@@ -40,6 +73,8 @@ Replace the repository argument with the absolute checkout path when adding a ma
 ```sh
 npx --yes skills@1.9.1 add /path/to/sonjoo-seo-audit/plugins/sonjoo --skill sonjoo-audit --agent codex claude-code antigravity --copy --yes
 ```
+
+## Destinations
 
 For a manual install, copy the entire `plugins/sonjoo/skills/sonjoo-audit/` directory into the appropriate destination.
 

@@ -8,10 +8,7 @@ use sonjoo::{
     config::{default_config, result_gate},
     context::Context,
     engine::{AuditOptions, Collected, analyze_contexts_configured, audit_configured},
-    reports::{
-        self,
-        agent::{SummaryVersion, read_summary_version},
-    },
+    reports::{self, agent::read_summary},
     storage::Store,
 };
 use std::sync::Arc;
@@ -167,7 +164,7 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
     assert_eq!(report["completionState"], "completed");
     assert_eq!(report["coverage"]["attempted"], 10);
     assert_eq!(report["coverage"]["measured"], 10);
-    assert_eq!(report["ruleCoverage"]["selectedRules"], 399);
+    assert_eq!(report["ruleCoverage"]["selectedRules"], 400);
     let categories = report["categoryResults"].as_array().unwrap();
     assert_eq!(categories.len(), 20);
     assert_eq!(
@@ -175,7 +172,7 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
             .iter()
             .map(|cat| cat["results"].as_array().unwrap().len())
             .sum::<usize>(),
-        3_990
+        10 * 400
     );
     let reliability = &report["scoreReliability"];
     assert_eq!(reliability["crawlScopeLimited"], true);
@@ -200,13 +197,12 @@ fn capped_crawl_discloses_the_frontier_and_keeps_captured_evidence_usable() {
     assert!(xml.contains(" crawlScopeLimited=\"true\""));
     assert!(xml.contains(" scoreState=\"provisional\""));
     let payload = serde_json::to_vec(&report).unwrap();
-    let compact = read_summary_version(payload.as_slice(), SummaryVersion::V3).unwrap();
+    let compact = read_summary(payload.as_slice()).unwrap();
     assert_eq!(compact["crawlScopeLimited"], true);
     assert_eq!(compact["scoreState"], "provisional");
     assert!(compact["score"].is_null());
     near(&compact["provisionalScore"], score);
-    let legacy = read_summary_version(payload.as_slice(), SummaryVersion::V2).unwrap();
-    assert!(legacy.get("crawlScopeLimited").is_none());
+    assert_eq!(compact["schemaVersion"], 3);
 }
 
 fn make_arithmetic_fixture(entry_description: bool, hours_description: bool) -> Vec<Context> {

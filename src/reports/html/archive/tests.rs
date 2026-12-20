@@ -31,7 +31,7 @@ fn archived_html_matches_memory_with_stable_categories_rows_and_briefs() {
                  "advisory":true,"message":"advisory retained","details":{"recommendation":"Check the response."}}
             ]}
         ],
-        "run":{"scoringVersion":9},
+        "run":{"scoringVersion":11},
         "coverage":{"measured":2},
         "extras":{"crawlIndex":{"rows":[{"url":"https://example.test/aaa","sources":["entry","link"]}],"coverage":{"measured":2}},
                   "data":{"one":"<&\"雪","two":[{},null]}}
@@ -52,10 +52,10 @@ fn archived_html_matches_memory_with_stable_categories_rows_and_briefs() {
 }
 
 #[test]
-fn archived_aggregate_reuses_legacy_summary_unchanged() {
+fn archived_aggregate_preserves_recorded_summary() {
     let raw = json!({
         "url":"https://example.test/",
-        "reportSummary":{"fixQueue":[{"ruleId":"schema-present","ruleName":"Present","status":"fail"}]},
+        "reportSummary":{"fixQueue":[{"ruleId":"schema-present","ruleName":"Structured data presence","status":"fail"}]},
         "coverage":{"detail":"aggregated"},
         "ruleCoverage":{"selectedRules":1,"measuredResults":9},
         "categoryResults":[{"categoryId":"schema","results":[{"ruleId":"schema-present","status":"fail","message":"missing"}]}]

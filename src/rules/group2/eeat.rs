@@ -46,11 +46,6 @@ fn links_matching(ctx: &Context, file: &str, key: &str, about: bool) -> LinkMatc
     let matches_text = matches_any(&pats["linkText"]);
     let matches_path = matches_any(&pats["urlPaths"]);
     let urls = strings(&pats["urls"]);
-    let rel = match key {
-        "PRIVACY_PATTERNS" => Some("privacy-policy"),
-        "TOS_PATTERNS" => Some("terms-of-service"),
-        _ => None,
-    };
     let mut found = LinkMatches::default();
     for e in ctx.anchors() {
         let href = e.attr("href").unwrap_or_default();
@@ -58,8 +53,7 @@ fn links_matching(ctx: &Context, file: &str, key: &str, about: bool) -> LinkMatc
             continue;
         }
         let t = trimmed_text(e);
-        let matched = rel.is_some_and(|token| crate::context::has_link_rel(e, token))
-            || matches_path(href)
+        let matched = matches_path(href)
             || if about {
                 matches_text(&t)
             } else {
@@ -86,6 +80,112 @@ fn links_matching(ctx: &Context, file: &str, key: &str, about: bool) -> LinkMatc
     }
     found
 }
+fn policy_key(value: &str) -> String {
+    let decomposed = icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd().normalize(value);
+    crate::rules::language::fold_arabic(&decomposed)
+        .chars()
+        .flat_map(char::to_lowercase)
+        .filter(|c| c.is_alphanumeric() && !matches!(c, '\u{300}'..='\u{36f}'))
+        .map(|c| if c == 'ı' { 'i' } else { c })
+        .collect()
+}
+
+fn policy_links(ctx: &Context) -> [LinkMatches; 2] {
+    static NAMES: LazyLock<[HashSet<String>; 2]> = LazyLock::new(|| {
+        [
+            ("eeat/privacy-policy.ts", "PRIVACY_PATTERNS"),
+            ("eeat/terms-of-service.ts", "TOS_PATTERNS"),
+        ]
+        .map(|(file, key)| {
+            strings(&constants(file, key)["names"])
+                .iter()
+                .map(|name| policy_key(name))
+                .collect()
+        })
+    });
+    let mut found = [LinkMatches::default(), LinkMatches::default()];
+    for e in ctx.anchors() {
+        let href = e.attr("href").unwrap_or_default();
+        if href.trim().is_empty() || href.trim_start().starts_with(['#', '?']) {
+            continue;
+        }
+        let Some(url) = ctx
+            .resolve(href)
+            .filter(|u| matches!(u.scheme(), "http" | "https"))
+        else {
+            continue;
+        };
+        let path = url
+            .path()
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .unwrap_or_default();
+        let path = crate::rules::group1::percent_decode(path).unwrap_or_default();
+        let path = policy_key(
+            path.strip_suffix(".html")
+                .or_else(|| path.strip_suffix(".htm"))
+                .unwrap_or(&path),
+        );
+        let label = crate::context::anchor_text(e);
+        let aria = crate::rules::group4::explicit_aria_name(ctx, e);
+        let mut matched = [
+            crate::context::has_link_rel(e, "privacy-policy") || path == "privacy",
+            crate::context::has_link_rel(e, "terms-of-service")
+                || matches!(path.as_str(), "terms" | "tos"),
+        ];
+        for (i, names) in NAMES.iter().enumerate() {
+            matched[i] |= names.contains(&path);
+        }
+        for value in [Some(label.as_ref()), aria.as_deref(), e.attr("title")]
+            .into_iter()
+            .flatten()
+        {
+            let key = policy_key(value);
+            let lower = value.to_lowercase();
+            for (i, names) in NAMES.iter().enumerate() {
+                matched[i] |= names.contains(&key);
+            }
+            if [
+                "privacyandterms",
+                "termsandprivacy",
+                "privacyterms",
+                "termsprivacy",
+            ]
+            .contains(&key.as_str())
+                || [" & ", " / ", " | ", " and ", " و ", " e ", "、"]
+                    .iter()
+                    .any(|sep| {
+                        lower.split_once(sep).is_some_and(|(a, b)| {
+                            let (a, b) = (policy_key(a), policy_key(b));
+                            (NAMES[0].contains(&a) && NAMES[1].contains(&b))
+                                || (NAMES[1].contains(&a) && NAMES[0].contains(&b))
+                        })
+                    })
+            {
+                matched = [true, true];
+            }
+        }
+        for (item, present) in found.iter_mut().zip(matched) {
+            if !present {
+                continue;
+            }
+            let location = location(e, false);
+            item.count += 1;
+            item.in_footer |= location == "footer";
+            if item.samples.len() < 3 {
+                let mut sample =
+                    json!({"href":href,"text":truncate(&label,150),"location":location});
+                if let Some(name) = &aria {
+                    sample["accessibleName"] = json!(truncate(name, 150));
+                }
+                item.samples.push(sample);
+            }
+        }
+    }
+    found
+}
+
 fn internal_about_destination(ctx: &Context, href: &str) -> bool {
     let url = ctx.document_url();
     !href.is_empty()
@@ -132,7 +232,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             json!({"hasAboutPage":true,"inNavigation":nav,"links":about.samples}),
         )
     }];
-    let privacy = links_matching(ctx, "eeat/privacy-policy.ts", "PRIVACY_PATTERNS", false);
+    let [privacy, tos] = policy_links(ctx);
     let footer = privacy.in_footer;
     out.push(if privacy.count == 0 {
         warn(
@@ -149,7 +249,6 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             json!({"hasPrivacyPolicy":true,"inFooter":footer,"hasSchemaMarkup":schema,"links":privacy.samples}),
         )
     });
-    let tos = links_matching(ctx, "eeat/terms-of-service.ts", "TOS_PATTERNS", false);
     let footer = tos.in_footer;
     out.push(if tos.count != 0 {
         pass(
@@ -1502,6 +1601,67 @@ pub(super) fn cookie(ctx: &Context) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn policy_labels_paths_and_accessible_names_are_independent() {
+        let check = |body: &str| {
+            let page = Context::from_html("https://example.test/", body);
+            policy_links(&page).map(|links| links.count)
+        };
+        for pair in [
+            ["سیاست حفظ حریم خصوصی", "قوانین و مقررات"],
+            ["سياست‌ حفظ حريم خصوصي", "شرايط استفاده"],
+            ["隐私政策", "服务条款"],
+            ["隱私政策", "服務條款"],
+            ["Политика конфиденциальности", "Условия использования"],
+            ["Informativa sulla privacy", "Termini e condizioni"],
+            ["Política de Privacidade", "Termos de Uso"],
+            ["Politica de Privacidade", "Termos e Condições"],
+            ["GİZLİLİK POLİTİKASI", "Kullanım Koşulları"],
+            ["سياسة الخصوصية", "الشروط والأحكام"],
+            ["Privacy Policy", "Terms & Conditions"],
+            ["Datenschutz", "Nutzungsbedingungen"],
+            ["Politique de confidentialité", "Conditions d'utilisation"],
+            ["Política de privacidad", "Términos de servicio"],
+            ["Informativa privacy", "Termini di servizio"],
+        ] {
+            for (i, label) in pair.into_iter().enumerate() {
+                let expected = if i == 0 { [1, 0] } else { [0, 1] };
+                let slug = label.replace(' ', "-");
+                let path = url::Url::parse(&format!("https://example.test/pt-BR/{slug}/")).unwrap();
+                for anchor in [
+                    format!(r#"<a href="/info">{label}</a>"#),
+                    format!(r#"<a href="/info" aria-label="{label}"></a>"#),
+                    format!(r#"<a href="{path}">Read</a>"#),
+                ] {
+                    assert_eq!(check(&anchor), expected, "{anchor}");
+                }
+                assert_eq!(
+                    check(&format!(
+                        r#"<p>{label}</p><a href="/blog/about-{slug}">More about {label}</a><a href="/find?q={slug}">Search</a>"#
+                    )),
+                    [0, 0],
+                    "{label}"
+                );
+            }
+        }
+        assert_eq!(
+            check(
+                r#"<footer><span id="policy">隱私政策</span><a href="/p" aria-labelledby="policy"></a><a href="/t"><img alt="Termos de Serviço"></a></footer>"#
+            ),
+            [1, 1]
+        );
+        assert_eq!(
+            check(r#"<a href="/both">Privacy policy and Terms of service</a>"#),
+            [1, 1]
+        );
+        assert_eq!(
+            check(
+                r#"<a href="/blog/privacy-tips?terms">Privacy</a><a href="/articles?privacy">Terms</a>"#
+            ),
+            [0, 0]
+        );
+    }
 
     #[test]
     fn link_samples_keep_document_order_and_include_later_matches_in_totals() {

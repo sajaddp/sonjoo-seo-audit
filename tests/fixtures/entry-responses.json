@@ -1,7 +1,7 @@
 {
   "successfulReportFields": {
     "ruleCoverage": {
-      "catalogSize": 399,
+      "catalogSize": 400,
       "selectedRules": 1,
       "measuredResults": 1,
       "advisoryResults": 0,

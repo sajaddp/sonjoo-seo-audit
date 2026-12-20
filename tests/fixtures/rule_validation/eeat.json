@@ -660,14 +660,15 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "Sonjoo recommends visibly linking a privacy policy, especially in the footer. The check covers discoverability and does not evaluate the policy, its jurisdiction or legal adequacy.",
+      "policy": "Sonjoo recommends visibly linking a privacy policy, especially in the footer. The check covers discoverability and does not evaluate the policy, its jurisdiction or legal adequacy. Match explicit link names or final path names in English, German, French, Spanish, Italian, Persian, Chinese, Russian, Portuguese, Turkish and Arabic. Normalize spelling for comparison and ignore query strings and unrelated article titles.",
       "review": {
-        "content_digest": "abca3b38cb416db963b9c4d527a2582c73c00a619d3cf57561c7760ff3d14cf5",
-        "reviewer": "Independent E-E-A-T and GEO audit agent",
-        "date": "2026-12-01",
-        "note": "Link discoverability remains observable, with policy adequacy outside the audited evidence.",
+        "content_digest": "c254915f6ead8e734af93ef13106aa983b31f3dfa0111f1a73e38d31cab99612",
+        "reviewer": "contract_review",
+        "date": "2026-12-20",
+        "note": "Checked the Persian privacy label, original href and footer location independently of the Portuguese terms link, plus English and terms-only controls.",
         "case_ids": [
           "eeat-privacy-policy.footer-link",
+          "eeat-privacy-policy.multilingual",
           "eeat-privacy-policy.unrelated-legal"
         ]
       }
@@ -710,14 +711,15 @@
           "exemption": "The required source is provided directly in each offline fixture; source-fetch failure does not produce a page on this execution path."
         }
       },
-      "policy": "The rule uses page-level site-type proxies. An ordinary blog without terms has no applicable terms observation. Any obligation or effect needs a separate evaluation.",
+      "policy": "The rule uses page-level site-type proxies. An ordinary blog without terms has no applicable terms observation. Any obligation or effect needs a separate evaluation. Match explicit link names or final path names in English, German, French, Spanish, Italian, Persian, Chinese, Russian, Portuguese, Turkish and Arabic. Normalize spelling for comparison and ignore query strings and unrelated article titles.",
       "review": {
-        "content_digest": "9fe1e07e7ecdbaafa490a3b91b8258d13b3e57c476ea55403d300d319def6553",
-        "reviewer": "Independent E-E-A-T and GEO audit agent",
-        "date": "2026-12-01",
-        "note": "Terms-link presence and commerce context are observable. The ordinary blog fixture is inapplicable.",
+        "content_digest": "ee5656515c65cbe8e87c0cdcb32bd3688c5b438466950f3befdaaa9395c17aee",
+        "reviewer": "contract_review",
+        "date": "2026-12-20",
+        "note": "Checked Portuguese terms evidence in the mixed footer, the English control, the commerce warning and ordinary blog inapplicability.",
         "case_ids": [
           "eeat-terms-of-service.footer-link",
+          "eeat-terms-of-service.multilingual",
           "eeat-terms-of-service.ordinary-blog",
           "eeat-terms-of-service.shop-no-terms"
         ]
@@ -2944,6 +2946,48 @@
       "input": {
         "url": "https://example.test/notes",
         "html": "<!DOCTYPE html><html lang=\"en\"><head><title>Pond observations</title></head><body><main><article><p>Congress and the president discussed election policy and legislation.</p></article></main></body></html>"
+      }
+    },
+    {
+      "rule_id": "eeat-privacy-policy",
+      "case_id": "eeat-privacy-policy.multilingual",
+      "intent": "healthy",
+      "scenario": "A mixed-language footer links two separate policy documents using native link names.",
+      "mode": "context",
+      "prerequisites": "Authored footer and both anchors are available.",
+      "input": {
+        "html": "<footer><a href=\"/fa/info\">سیاست حفظ حریم خصوصی</a><a href=\"/pt/info\">Termos de Uso</a></footer>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/hasPrivacyPolicy": true,
+          "/details/links/0/href": "/fa/info",
+          "/details/links/0/text": "سیاست حفظ حریم خصوصی",
+          "/details/links/0/location": "footer"
+        }
+      }
+    },
+    {
+      "rule_id": "eeat-terms-of-service",
+      "case_id": "eeat-terms-of-service.multilingual",
+      "intent": "healthy",
+      "scenario": "A mixed-language footer links two separate policy documents using native link names.",
+      "mode": "context",
+      "prerequisites": "Authored footer and both anchors are available.",
+      "input": {
+        "html": "<footer><a href=\"/fa/info\">سیاست حفظ حریم خصوصی</a><a href=\"/pt/info\">Termos de Uso</a></footer>"
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/hasTermsOfService": true,
+          "/details/links/0/href": "/pt/info",
+          "/details/links/0/text": "Termos de Uso",
+          "/details/links/0/location": "footer"
+        }
       }
     }
   ]

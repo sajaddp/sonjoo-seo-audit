@@ -451,7 +451,11 @@ fn write_row(
         .or_else(|| row["details"]["suggestion"].as_str())
         .unwrap_or_else(|| fix(id));
     if !recommendation.is_empty() && row["status"] != "pass" {
-        let heading = if focus { "Guidance" } else { "How to fix it" };
+        let heading = if focus || row["advisory"] == true {
+            "Guidance"
+        } else {
+            "How to fix it"
+        };
         write!(
             out,
             "<p><strong>{heading}</strong></p><p>{}</p>",

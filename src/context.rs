@@ -1034,6 +1034,14 @@ impl Context {
     /// A unique visible main landmark confines the sample to the page's primary content.
     pub(crate) fn visit_primary_text(
         document: &Html,
+        visit: impl FnMut(Option<&str>) -> bool,
+    ) -> bool {
+        Self::visit_filtered_primary_text(document, |_| false, visit)
+    }
+
+    pub(crate) fn visit_filtered_primary_text(
+        document: &Html,
+        skip: impl Fn(ElementRef<'_>) -> bool,
         mut visit: impl FnMut(Option<&str>) -> bool,
     ) -> bool {
         static MAIN: std::sync::LazyLock<Selector> =
@@ -1046,11 +1054,11 @@ impl Context {
                 .all(|ancestor| !PRIMARY_TEXT_EXCLUDED.matches(&ancestor))
         });
         if let Some(main) = landmarks.next().filter(|_| landmarks.next().is_none()) {
-            return Self::visit_visible_text(main, &PRIMARY_TEXT_EXCLUDED, true, &mut visit);
+            return Self::visit_visible_text(main, &PRIMARY_TEXT_EXCLUDED, true, &skip, &mut visit);
         }
-        document
-            .select(&BODY)
-            .all(|body| Self::visit_visible_text(body, &PRIMARY_TEXT_EXCLUDED, true, &mut visit))
+        document.select(&BODY).all(|body| {
+            Self::visit_visible_text(body, &PRIMARY_TEXT_EXCLUDED, true, &skip, &mut visit)
+        })
     }
 
     fn visible_document_text(document: &Html, excluded: &Selector, break_blocks: bool) -> String {
@@ -1058,7 +1066,7 @@ impl Context {
             std::sync::LazyLock::new(|| Selector::parse("body").unwrap());
         let mut out = String::new();
         for body in document.select(&BODY) {
-            Self::visit_visible_text(body, excluded, break_blocks, &mut |fragment| {
+            Self::visit_visible_text(body, excluded, break_blocks, &|_| false, &mut |fragment| {
                 if let Some(text) = fragment {
                     out.push_str(text);
                 } else {
@@ -1074,6 +1082,7 @@ impl Context {
         root: ElementRef<'_>,
         excluded: &Selector,
         break_blocks: bool,
+        skip: &impl Fn(ElementRef<'_>) -> bool,
         visit: &mut impl FnMut(Option<&str>) -> bool,
     ) -> bool {
         static BLOCKS: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
@@ -1101,7 +1110,7 @@ impl Context {
                 if break_blocks && block.is_none() && BLOCKS.matches(&e) {
                     block = Some(e.id());
                 }
-                e.id() != root.id() && excluded.matches(&e)
+                (e.id() != root.id() && excluded.matches(&e)) || skip(e)
             }) {
                 continue;
             }

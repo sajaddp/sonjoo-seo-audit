@@ -1,4 +1,5 @@
 use super::*;
+use crate::rules::language;
 use icu_normalizer::ComposingNormalizerBorrowed;
 use std::{collections::HashMap, sync::LazyLock};
 use unicode_segmentation::UnicodeSegmentation;
@@ -26,6 +27,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     let main = ctx.main_text_with_block_boundaries();
     let n = main.unicode_words().count();
     let english = english_sample(ctx, &main);
+    let persian = language::persian_page(ctx) && language::persian_text(&main);
     let dictionary = crate::context::needs_word_dictionary(&main);
     let mut d = json!({"wordCount":n,"thresholds":{"fail":100,"warn":300,"optimal":{"min":500,"max":2500}}});
     let count = if dictionary {
@@ -78,8 +80,12 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
     };
     let mut out = vec![
         count,
-        reading(ctx, &main, english),
-        keywords(&main, english),
+        if persian {
+            persian_reading(ctx, &main)
+        } else {
+            reading(ctx, &main, english)
+        },
+        keywords(&main, english, persian),
         if dictionary {
             word_segmentation_unavailable("content-article-links")
         } else {
@@ -308,6 +314,35 @@ fn english_sample(ctx: &Context, text: &str) -> bool {
     crate::context::english_document(&ctx.document) && !re(r"[\p{L}&&\P{Latin}]").is_match(text)
 }
 
+fn persian_reading(ctx: &Context, text: &str) -> Value {
+    let words = text
+        .unicode_words()
+        .filter(|w| w.chars().any(char::is_alphabetic))
+        .count();
+    let sentences = text
+        .split_sentence_bounds()
+        .filter(|s| s.chars().any(char::is_alphabetic))
+        .count();
+    let mut details = json!({"language":ctx.attr("html","lang").or_else(||ctx.attr("html","xml:lang")),
+        "method":"Persian sentence length","wordCount":words,"sentenceCount":sentences});
+    let message = if words >= 50 && sentences > 0 {
+        let mean = (words as f64 * 10. / sentences as f64).round() / 10.;
+        details["avgWordsPerSentence"] = if mean.fract() == 0. {
+            json!(mean as usize)
+        } else {
+            json!(mean)
+        };
+        format!(
+            "Persian text averages {mean} words per sentence ({words} words in {sentences} sentences). No Persian reading grade is available."
+        )
+    } else {
+        format!(
+            "Persian sentence length requires 50 words ({words} observed). No Persian reading grade is available."
+        )
+    };
+    not_measured("content-reading-level", message, details, "not-applicable")
+}
+
 fn reading(ctx: &Context, main: &str, english: bool) -> Value {
     let language = ctx
         .attr("html", "lang")
@@ -415,11 +450,11 @@ fn reading(ctx: &Context, main: &str, english: bool) -> Value {
         )
     }
 }
-fn keywords(main: &str, english: bool) -> Value {
-    if !english {
+fn keywords(main: &str, english: bool, persian: bool) -> Value {
+    if !english && !persian {
         return not_measured(
             "content-keyword-stuffing",
-            "The available keyword-density heuristic requires an English text sample",
+            "Keyword analysis requires a single English or Persian sample matching the page language (Persian limit 128 KiB)",
             Value::Null,
             "could-not-verify",
         );
@@ -438,9 +473,18 @@ fn keywords(main: &str, english: bool) -> Value {
         if !word.chars().any(char::is_alphabetic) || word.graphemes(true).take(3).count() < 3 {
             continue;
         }
-        let word = normalizer.normalize(&word.to_lowercase()).into_owned();
-        if !STOP.contains(&word) {
-            counts.entry(word).or_insert((0, n)).0 += 1;
+        let key = if persian {
+            language::fold_arabic(word)
+        } else {
+            normalizer.normalize(&word.to_lowercase()).into_owned()
+        };
+        let stop = if persian {
+            language::persian_stop_word(&key)
+        } else {
+            STOP.contains(&key)
+        };
+        if !stop {
+            counts.entry(key).or_insert((0, n, word)).0 += 1;
             n += 1;
         }
     }
@@ -453,20 +497,23 @@ fn keywords(main: &str, english: bool) -> Value {
         );
     }
     let mut freq: Vec<_> = counts.into_iter().collect();
-    freq.sort_unstable_by_key(|(_, (_, order))| *order);
+    freq.sort_unstable_by_key(|(_, (_, order, _))| *order);
     let (topic, topic_count) = freq
         .iter()
-        .max_by_key(|(_, (count, order))| (*count, std::cmp::Reverse(*order)))
-        .map(|(word, (count, _))| (word.clone(), *count))
+        .max_by_key(|(_, (count, order, _))| (*count, std::cmp::Reverse(*order)))
+        .map(|(word, (count, _, _))| (word.clone(), *count))
         .unwrap_or_default();
     let mut over = vec![];
     let mut severe = vec![];
-    for (w, (c, _)) in freq {
+    for (w, (c, _, original)) in freq {
         if c < 5 {
             continue;
         }
         let density = (c as f64 / n as f64 * 10000.).round() / 100.;
-        let value = json!({"word":w,"count":c,"density":density});
+        let mut value = json!({"word":w,"count":c,"density":density});
+        if persian {
+            value["original"] = json!(original);
+        }
         if density >= 10. {
             severe.push(value)
         } else if density >= if w == topic { 8. } else { 4. } {
@@ -1731,6 +1778,48 @@ mod unicode_tests {
     }
 
     #[test]
+    fn persian_observations_keep_half_spaces_marks_numbers_and_original_words() {
+        let page = Context::from_html(
+            "https://example.test/",
+            "<html lang=fa-IR><main>می‌روم، کتاب‌ها را با دِقّت می‌خوانم؛ ۱۲۳ و SEO.</main>",
+        );
+        let rows = run(&page);
+        let count = rows
+            .iter()
+            .find(|r| r["ruleId"] == "content-word-count")
+            .unwrap();
+        assert_eq!(count["details"]["wordCount"], 9);
+        assert_eq!(count["status"], "not-measured");
+        let text = "من در این شهر به مدرسه می‌روم. شما چه کتابی می‌خوانید؟ ".repeat(5);
+        let reading = persian_reading(&page, &text);
+        assert_eq!(reading["details"]["wordCount"], 55);
+        assert_eq!(reading["details"]["sentenceCount"], 10);
+        assert_eq!(reading["details"]["avgWordsPerSentence"], 5.5);
+        assert!(reading["details"]["score"].is_null());
+        assert_eq!(reading["status"], "not-measured");
+        assert!(
+            persian_reading(&page, "سه کلمه کوتاه")["details"]["avgWordsPerSentence"].is_null()
+        );
+        let repetition = "براي برای كِتابي کتابی ".repeat(100);
+        let warning = keywords(&repetition, false, true);
+        assert_eq!(warning["status"], "warn");
+        assert_eq!(warning["details"]["topicTermCount"], 200);
+        assert_eq!(warning["details"]["topicTerm"], "کتابی");
+        assert_eq!(warning["details"]["topOffenders"][0]["original"], "كِتابي");
+        let terms = (0..200).map(|i| format!("کتاب{i} ")).collect::<String>();
+        assert_eq!(
+            keywords(&(terms + &"تهران ".repeat(10)), false, true)["status"],
+            "pass"
+        );
+        assert_eq!(
+            keywords(&"کتاب ".repeat(199), false, true)["status"],
+            "not-measured"
+        );
+        assert!(!language::persian_text("سلام hello"));
+        assert!(!language::persian_text("Москва"));
+    }
+
+    #[test]
     fn mixed_scripts_and_block_boundaries_are_counted() {
         let ctx = Context::from_html(
             "https://example.com/",
@@ -1746,7 +1835,7 @@ mod unicode_tests {
     #[test]
     fn canonical_spellings_share_a_keyword_count() {
         let text = "CAFÉ café Привет می‌روم ".repeat(75);
-        let details = keywords(&text, true)["details"].clone();
+        let details = keywords(&text, true, false)["details"].clone();
         assert_eq!(details["totalWords"], 300);
         assert_eq!(details["topicTerm"], "café");
         assert_eq!(details["topicTermCount"], 150);

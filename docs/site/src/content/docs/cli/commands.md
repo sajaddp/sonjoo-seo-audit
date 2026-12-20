@@ -76,6 +76,15 @@ sonjoo explain --list core
 
 The rule detail includes its stable ID, category, weight, description and fix guidance. Use `--list` by itself to list the catalog, or add a category ID to narrow it.
 
+## Agent skill
+
+```sh
+sonjoo skill install --agent codex --scope project
+sonjoo skill update --agent codex --scope project
+```
+
+Select `codex`, `claude-code` or `antigravity` and either `project` or `user`. Both commands work offline and print the destination. Run [install before update](../../ai/agent-skills/#install-offline-with-sonjoo). A current copy needs no changes.
+
 ## Serve, MCP, and diagnostics
 
 | Command | Purpose |
@@ -84,6 +93,8 @@ The rule detail includes its stable ID, category, weight, description and fix gu
 | `sonjoo serve --audit URL` | Start the server with an audit. Use `--crawl` for a website crawl, `--no-discover-sitemaps` to skip sitemap-driven discovery in a crawl, or `--no-render` for HTTP-only collection. The initial audit also accepts `--max-pages`, `--categories`, `--cwv`, `--mobile` and `--simulate-interaction`. |
 | `sonjoo desktop`, `sonjoo desktop status`, `sonjoo desktop stop` | Open the dashboard in the default browser, show the desktop server's URL, or stop the server started by the desktop launcher. |
 | `sonjoo mcp` | Run the [MCP server](../../ai/mcp/) as a subprocess started by a local agent client over standard input and output. |
-| `sonjoo self doctor` | Check the engine, local history database, and Chromium availability. |
+| `sonjoo self doctor` | Check the engine, history, dashboard, Chromium, rules and installed agent skills offline. Add `--verbose` for existing history counts. |
 | `sonjoo db stats --verbose` | Inspect local data location, database size, and available history counts. |
-| `sonjoo donate` | View optional project support instructions. |
+| `sonjoo donate` | List [donation networks](../../contribute/support/), assets, recipient wallets and fee currencies offline. |
+
+Run `sonjoo self doctor` from your project. It reports each discovered skill's path and scope, and its revision and supported CLI versions when available. [Compatibility results](../../ai/agent-skills/#check-compatibility) include compatible, incompatible, missing and unknown. This read-only check never installs or updates a skill. Skill warnings alone leave the exit code at 0. A history database error can return a nonzero code.

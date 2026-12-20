@@ -336,6 +336,7 @@ Weights `10, 7, 3, 1, 0` express local audit priorities. FCP, LCP and CLS use th
 
 | Rule | Old → current | Criterion and scope | Observation policy |
 | --- | ---: | --- | --- |
+| `i18n-content-language` | 0 → 0 | Evidence only | A bounded sample can suggest that the declared language differs from the main text. Human verification is required. |
 | `i18n-lang-attribute` | 2 → 7 | `a11y/document-language` (document), discrete | Check the document language declaration and its BCP 47 syntax. A missing language fails Sonjoo’s language declaration policy and malformed syntax warns. |
 | `i18n-hreflang` | 0 → 3 | `i18n/locale-annotations` (document), discrete | Evaluate explicitly authored language declarations and comparable reciprocal relationships. No alternate declaration is an applicable population of zero. |
 | `i18n-hreflang-return-links` | 2 → 3 | `i18n/locale-annotations` (document), discrete | Verify reciprocal HTML alternate links on collected peers. A local self-reference alone cannot establish return-link behavior. |

@@ -519,7 +519,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/page",
@@ -1071,7 +1071,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/page",
@@ -1693,7 +1693,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/Page",
@@ -2364,7 +2364,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/page",
@@ -2963,7 +2963,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/a//a_A?sid=abc&x=1&x=2",
@@ -3540,7 +3540,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/search?q=rust&utm_source=mail&fbclid=test&a=1&b=2&c=3&d=4",
@@ -4103,7 +4103,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/%D8%B3%D9%84%D8%A7%D9%85%20world",
@@ -4656,7 +4656,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/the-best-of-the-world-and-all-of-the-time",
@@ -5215,7 +5215,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/index.php?p=123",
@@ -5897,7 +5897,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/page",
@@ -6457,7 +6457,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/page",
@@ -7055,7 +7055,7 @@
         "url-stop-words": {
           "ruleId": "url-stop-words",
           "status": "not-measured",
-          "message": "The available stop-word heuristic requires an English page and an ASCII slug",
+          "message": "Stop words require an English page and ASCII slug, or a Persian page and at least two Persian slug words",
           "score": 50,
           "details": {
             "url": "https://example.com/page",

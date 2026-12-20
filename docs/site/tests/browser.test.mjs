@@ -373,3 +373,19 @@ test('the homepage keeps audit evidence and all manual installation paths availa
     await page.close();
   }
 });
+
+test('recipient wallets fit beside their copy controls on small screens', async () => {
+  const page = await browser.newPage({ viewport: { width: 320, height: 800 } });
+  try {
+    await page.goto(docs('contribute/support/'));
+    await page.evaluate(() => document.fonts.ready);
+    const wallets = page.locator('.expressive-code');
+    assert.equal(await wallets.count(), 3);
+    for (const wallet of await wallets.all()) {
+      assert(await wallet.locator('pre').evaluate(node => node.scrollWidth <= node.clientWidth));
+      assert(await wallet.locator('button').evaluate(node => Number(getComputedStyle(node).opacity) > 0));
+    }
+  } finally {
+    await page.close();
+  }
+});

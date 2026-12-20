@@ -127,7 +127,7 @@ Try asking your agent:
 
 ### Model Context Protocol (MCP)
 
-Connect a compatible MCP client to the installed Sonjoo executable over local stdio. For example, in Codex:
+Use a client that supports MCP `2026-07-28` over local stdio. To register the installed Sonjoo executable in Codex, run
 
 ```sh
 codex mcp add sonjoo -- sonjoo mcp

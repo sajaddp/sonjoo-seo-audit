@@ -22,6 +22,7 @@ reqwest = { version = "0.13.5", default-features = false, features = ["blocking"
 rustls = { version = "0.23.49", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rusqlite = { version = "0.44.0", default-features = false, features = ["blob", "bundled", "cache", "collation", "fallible_uint"] }
 scraper = { version = "0.29.0", default-features = false, features = ["errors"] }
+semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1.0.230", features = ["derive", "rc"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order", "raw_value", "unbounded_depth"] }
 tokio = { version = "1.54.2", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
@@ -55,6 +56,7 @@ rusty_xml-tree = "0.11.3"
 rusty_xml-xpath = "0.11.3"
 
 [dev-dependencies]
+qrcode = { version = "0.15.0", default-features = false, features = ["svg"] }
 brotli = "9.1.6"
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]

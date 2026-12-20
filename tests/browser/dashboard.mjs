@@ -256,20 +256,39 @@ try {
   await page.getByRole('navigation', { name: 'Resources' }).getByRole('link', { name: 'Donate to Sonjoo' }).click();
   await page.waitForURL(base + '/donate');
   const confirmations = page.locator('.wallet [role="status"]:not(:empty)');
-  for (const [name, id] of [['USDT', 'recipient'], ['Bitcoin', 'bitcoin-recipient']]) {
-    const wallet = page.locator(`#${id}`);
+  const cards = page.locator('.wallet');
+  assert.equal(await cards.count(), 3);
+  for (const name of ['Ethereum', 'Bitcoin', 'Solana']) {
+    const wallet = page.locator(`#${name.toLowerCase()}-recipient`);
     await page.getByRole('button', { name: `Copy ${name} address` }).click();
     await page.getByText(name + ' address copied.', { exact: true }).waitFor();
     assert.equal(await confirmations.count(), 1);
     assert.equal(await page.evaluate(() => navigator.clipboard.readText()), await wallet.textContent());
   }
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      await page.locator('.wallet details').evaluateAll(nodes => nodes.forEach(node => { node.open = true; }));
+      const bounds = await cards.evaluateAll(nodes => nodes.map(node => {
+        const qr = node.querySelector('img');
+        const rect = node.getBoundingClientRect();
+        return { width: rect.width, x: rect.x, y: rect.y, fits: node.scrollWidth <= node.clientWidth,
+          loaded: qr.naturalWidth > 0 && qr.width === qr.height && qr.width >= 144 };
+      }));
+      for (const card of bounds) {
+        assert(card.loaded && card.fits && Math.abs(card.width - bounds[0].width) < 1);
+        assert.equal(width === 320 ? card.x : card.y, width === 320 ? bounds[0].x : bounds[0].y);
+      }
+    }
+  }
   await page.evaluate(() => Object.defineProperty(navigator.clipboard, 'writeText', {
     configurable: true, value: () => Promise.reject(new Error('Clipboard unavailable')),
   }));
-  await page.getByRole('button', { name: 'Copy USDT address' }).click();
-  await page.getByText('USDT address selected. Use your device’s copy command.').waitFor();
+  await page.getByRole('button', { name: 'Copy Solana address' }).click();
+  await page.getByText('Solana address selected. Use your device’s copy command.').waitFor();
   assert.equal(await confirmations.count(), 1);
-  assert.equal(await page.evaluate(() => getSelection().toString()), await page.locator('#recipient').textContent());
+  assert.equal(await page.evaluate(() => getSelection().toString()), await page.locator('#solana-recipient').textContent());
   assert.deepEqual(errors, [], 'No shell page errors');
   await context.close();
 
@@ -279,6 +298,8 @@ try {
   await legal.getByRole('heading', { name: 'MIT License', level: 1 }).waitFor();
   await legal.goto(base + '/donate');
   await legal.getByRole('heading', { name: 'Support Sonjoo', level: 1 }).waitFor();
+  assert.equal(await legal.locator('.wallet img').count(), 3);
+  assert.equal(await legal.locator('.wallet-address code').count(), 3);
   await legal.goto(base + '/run');
   assert(await legal.getByText(/Enable JavaScript to use the dashboard/).isVisible());
   await noScript.close();

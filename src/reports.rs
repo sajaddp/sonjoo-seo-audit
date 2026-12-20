@@ -212,8 +212,7 @@ fn is_evidence_only_category(result: &Value, category: &Value) -> bool {
 
 fn is_current_focus_observation(result: &Value, category_id: &str) -> bool {
     crate::engine::is_evidence_category(category_id)
-        && scoring_version(result).is_some_and(|version| version >= 9)
-        && (!uses_model_11(result) || scoring_rules_selected(result) == Some(false))
+        && scoring_rules_selected(result) == Some(false)
 }
 
 fn score_label(result: &Value) -> &'static str {
@@ -346,27 +345,11 @@ fn score_limit_title(cap: &Value) -> String {
     }
 }
 
-fn legacy_focus_score_unmeasured(category: &Value) -> bool {
-    crate::engine::is_evidence_category(s(category, "categoryId"))
-        && ["passCount", "warnCount", "failCount"]
-            .iter()
-            .all(|key| category[*key].as_u64() == Some(0))
-}
-
 fn category_score_label(result: &Value, category: &Value) -> String {
     if is_evidence_only_category(result, category) {
         return "Evidence only".into();
     }
-    if !uses_model_11(result) && legacy_focus_score_unmeasured(category) {
-        return "Not measured".into();
-    }
     match category["score"].as_u64() {
-        Some(score)
-            if !uses_model_11(result)
-                && crate::engine::is_evidence_category(s(category, "categoryId")) =>
-        {
-            format!("{score}/100 (legacy model)")
-        }
         Some(score) if provisional_category(result, category) => {
             format!("{score}/100 (provisional)")
         }
@@ -918,10 +901,9 @@ fn write_markdown(
         writeln!(out, "- {}", markdown(&line))?;
         Ok(())
     };
-    for line in summary::focus_evidence_from(result, summary, usize::MAX) {
+    for line in summary::focus_evidence(summary, usize::MAX) {
         emit(line)?;
     }
-    findings.legacy_focus(result, summary, usize::MAX, emit)?;
     if evidence {
         lines.push(String::new());
     }
@@ -1256,11 +1238,7 @@ fn llm_report_from(
             untrusted(&lines.join("\n"))
         );
     }
-    let mut evidence = summary::focus_evidence_from(result, summary, max_issues);
-    findings.legacy_focus(result, summary, max_issues, |line| {
-        evidence.push(line);
-        Ok(())
-    })?;
+    let evidence = summary::focus_evidence(summary, max_issues);
     if !evidence.is_empty() {
         out += &format!(
             "<focus-evidence>{}</focus-evidence>",
@@ -1588,12 +1566,9 @@ fn write_console(
         writeln!(out, "{line}")?;
         Ok(())
     };
-    for line in summary::focus_evidence(result, usize::MAX) {
+    for line in summary::focus_evidence(&result["reportSummary"], usize::MAX) {
         emit(line)?;
     }
-    terminal
-        .groups
-        .legacy_focus(result, &result["reportSummary"], usize::MAX, emit)?;
     if let Some(caps) = result["waivedCaps"].as_array() {
         lines.push("  Waived for staging, would cap the score in production:".into());
         for c in caps {
@@ -2303,20 +2278,16 @@ mod tests {
 
         for raw in [result, direct] {
             let payload = serde_json::to_vec(&raw).unwrap();
-            let legacy = agent::read_summary(payload.as_slice()).unwrap();
-            assert_eq!(legacy["schemaVersion"], 1);
-            assert!(legacy.get("scoringVersion").is_none());
-            let summary =
-                agent::read_summary_version(payload.as_slice(), agent::SummaryVersion::V2).unwrap();
-            assert_eq!(summary["schemaVersion"], 2);
+            let summary = agent::read_summary(payload.as_slice()).unwrap();
+            assert_eq!(summary["schemaVersion"], 3);
             assert_eq!(summary["scoringVersion"], version);
             assert!(summary["score"].is_null());
         }
     }
 
     #[test]
-    fn historical_focus_scores_and_weights_remain_recorded() {
-        let version = 8;
+    fn focus_scores_and_weights_remain_recorded() {
+        let version = crate::engine::SCORING_VERSION;
         let result = json!({
             "url":"https://example.com/","timestamp":"2026-05-08T00:00:00.000Z","overallScore":0,"crawledPages":1,
             "run":{"scoringVersion":version},
@@ -2326,7 +2297,7 @@ mod tests {
                     "results":[{"ruleId":"geo-semantic-html","status":"pass","score":100,"weight":20}]},
                 {"categoryId":"js","score":0,"passCount":0,"warnCount":0,"failCount":0,
                     "results":[{"ruleId":"js-rendered-canonical","status":"not-measured","weight":0}]},
-                {"categoryId":"eeat","score":0,"passCount":0,"warnCount":0,"failCount":0,"notMeasuredCount":1,
+                {"categoryId":"eeat","score":null,"passCount":0,"warnCount":0,"failCount":0,"notMeasuredCount":1,
                     "results":[{"ruleId":"eeat-author-byline","status":"not-measured","weight":0}]}
             ]
         });
@@ -2343,16 +2314,11 @@ mod tests {
             84.62
         );
         let markdown = render(&result, "markdown").unwrap();
-        assert!(markdown.contains("34/100 (legacy model)"));
-        assert!(markdown.contains("E\\-E\\-A\\-T Evidence | Not measured"));
-        assert!(!markdown.contains("0/100 (legacy model)"));
-        assert_eq!(value["categoryResults"][3]["score"], 0);
-        let summary = agent::read_summary_version(
-            serde_json::to_vec(&result).unwrap().as_slice(),
-            agent::SummaryVersion::V2,
-        )
-        .unwrap();
-        assert_eq!(summary["schemaVersion"], 2);
+        assert!(markdown.contains("34/100"));
+        assert!(markdown.contains("E\\-E\\-A\\-T Evidence | Unavailable"));
+        assert!(value["categoryResults"][3]["score"].is_null());
+        let summary = agent::read_summary(serde_json::to_vec(&result).unwrap().as_slice()).unwrap();
+        assert_eq!(summary["schemaVersion"], 3);
         assert_eq!(summary["scoringVersion"], version);
         assert_eq!(summary["score"], 0.);
     }
@@ -2846,9 +2812,6 @@ pub(crate) fn write_archived_text_report(
         }
         if console {
             clean_report_value(row, 4);
-            terminal.groups.focus(index, row)?;
-        } else {
-            groups.groups.focus(index, row)?;
         }
         let cid = &category_keys[index];
         if console {

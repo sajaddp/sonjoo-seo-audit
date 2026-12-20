@@ -123,6 +123,16 @@ impl CrawlJournal {
         Ok(journal)
     }
 
+    pub(crate) fn request_key(scope: &str, opts: &AuditOptions, config: &Value) -> Result<String> {
+        use sha2::{Digest, Sha256};
+        let mut digest = digest_io::IoWrapper(Sha256::new());
+        serde_json::to_writer(
+            &mut digest,
+            &("capture-v1", env!("CARGO_PKG_VERSION"), scope, opts, config),
+        )?;
+        Ok(hex::encode(digest.0.finalize()))
+    }
+
     /// The work directory is scoped to the report store, caller and exact
     /// request. Never serialize the configuration or credentials into its name.
     pub(crate) fn audit_work(
@@ -131,13 +141,7 @@ impl CrawlJournal {
         opts: &AuditOptions,
         config: &Value,
     ) -> Result<(Self, bool)> {
-        use sha2::{Digest, Sha256};
-        let mut digest = digest_io::IoWrapper(Sha256::new());
-        serde_json::to_writer(
-            &mut digest,
-            &("capture-v1", env!("CARGO_PKG_VERSION"), scope, opts, config),
-        )?;
-        let key = hex::encode(digest.0.finalize());
+        let key = Self::request_key(scope, opts, config)?;
         let directory = database.with_added_extension("audit-work").join(&key);
         let mut builder = std::fs::DirBuilder::new();
         builder.recursive(true);
@@ -155,7 +159,9 @@ impl CrawlJournal {
             let Some(id) = path.file_stem().and_then(|s| s.to_str()) else {
                 continue;
             };
-            if opts.refresh
+            // Each saved MCP run already has a fresh, unique scope. An explicit
+            // resume may reuse its own captures even when bypassing caches.
+            if (opts.refresh && !scope.starts_with("mcp:"))
                 || path.extension().is_none_or(|x| x != "sqlite")
                 || !item.file_type()?.is_file()
                 || !super::valid_id(id)

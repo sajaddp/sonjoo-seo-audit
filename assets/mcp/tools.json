@@ -2,7 +2,7 @@
   {
     "name": "audit_url",
     "title": "Start audit",
-    "description": "Queue a page audit or crawl. Use its ID to read progress.",
+    "description": "Start an audit or resume an interrupted saved run. Check audit_status before retrying.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
@@ -14,6 +14,10 @@
       "properties": {
         "url": {
           "type": "string"
+        },
+        "resumeRunId": {
+          "type": "string",
+          "description": "Resume an interrupted saved run. Supply its original url and resumeRunId, with optional waitS and view only. Sonjoo reuses the saved settings and run ID."
         },
         "crawl": {
           "type": "boolean"
@@ -29,7 +33,7 @@
         "maxPages": {
           "type": "integer",
           "minimum": 1,
-          "description": "Positive crawl page budget. Defaults to crawler.max_pages. Time and resource limits still apply."
+          "description": "Positive integer crawl budget, with no fixed page ceiling. Overrides crawler.max_pages (default 50). Check audit_status diagnostics.maxPages and diagnostics.stopReason for the effective budget and stopping condition."
         },
         "maxDepth": {
           "type": "integer",
@@ -68,11 +72,9 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ],
-          "description": "Return validated audit metadata without page evidence. Use summary-v3 to include scoring reliability and prioritized repairs."
+          "description": "Return scoring reliability and prioritized repairs without page evidence."
         }
       },
       "required": [
@@ -93,6 +95,7 @@
             "running",
             "completed",
             "failed",
+            "interrupted",
             "cancelled"
           ]
         },
@@ -116,8 +119,6 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ]
         },
@@ -158,15 +159,12 @@
           }
         }
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
     "name": "audit_status",
     "title": "Audit progress",
-    "description": "Read the state and result of an audit run.",
+    "description": "Read progress or results by runId. Saved runs survive reconnects. If interrupted, call audit_url with the original url and resumeRunId. While crawling, pagesCompleted can stay zero until analysis starts.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -182,11 +180,9 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ],
-          "description": "Return validated audit metadata without page evidence. Use summary-v3 to include scoring reliability and prioritized repairs."
+          "description": "Return scoring reliability and prioritized repairs without page evidence."
         }
       },
       "required": [
@@ -207,6 +203,7 @@
             "running",
             "completed",
             "failed",
+            "interrupted",
             "cancelled"
           ]
         },
@@ -230,8 +227,6 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ]
         },
@@ -272,9 +267,6 @@
           }
         }
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -318,9 +310,6 @@
         "cancelled",
         "state"
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -361,9 +350,6 @@
       "required": [
         "items"
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -381,7 +367,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Saved audit ID from summary.auditId or list_audits."
+          "description": "Saved audit ID from auditId or list_audits."
         },
         "maxFindings": {
           "type": "integer",
@@ -424,9 +410,6 @@
         "report",
         "note"
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -444,7 +427,7 @@
       "properties": {
         "id": {
           "type": "string",
-          "description": "Saved audit ID from summary.auditId or list_audits."
+          "description": "Saved audit ID from auditId or list_audits."
         },
         "ruleId": {
           "type": "string"
@@ -475,11 +458,9 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ],
-          "description": "Return validated audit metadata without page evidence. Use summary-v3 to include scoring reliability and prioritized repairs."
+          "description": "Return scoring reliability and prioritized repairs without page evidence."
         }
       },
       "additionalProperties": false,
@@ -558,8 +539,6 @@
         "view": {
           "type": "string",
           "enum": [
-            "summary",
-            "summary-v2",
             "summary-v3"
           ]
         },
@@ -602,9 +581,6 @@
           }
         }
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -650,7 +626,7 @@
         },
         "id": {
           "type": "string",
-          "description": "Saved audit ID from summary.auditId or list_audits."
+          "description": "Saved audit ID from auditId or list_audits."
         },
         "runId": {
           "type": "string",
@@ -749,9 +725,6 @@
         "pages",
         "note"
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -783,9 +756,6 @@
     },
     "outputSchema": {
       "type": "object"
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -841,9 +811,6 @@
       "required": [
         "items"
       ]
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {
@@ -871,9 +838,6 @@
     },
     "outputSchema": {
       "type": "object"
-    },
-    "execution": {
-      "taskSupport": "forbidden"
     }
   },
   {

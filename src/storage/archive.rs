@@ -1,6 +1,6 @@
-//! Indexed chunks of the gzip stream, with a reader for previously saved BLOBs.
+//! Indexed chunks of the gzip stream.
 use anyhow::{Result, ensure};
-use rusqlite::{Connection, MAIN_DB, OptionalExtension, blob::Blob, params};
+use rusqlite::{Connection, OptionalExtension, params};
 use std::io::{self, Read};
 
 const CHUNK_BYTES: usize = 1024 * 1024;
@@ -41,11 +41,6 @@ pub(super) fn write(db: &Connection, id: &str, mut source: impl Read, bytes: u64
     Ok(())
 }
 
-pub(super) enum Reader<'a> {
-    Chunks(Chunks<'a>),
-    Legacy(Blob<'a>),
-}
-
 impl<'a> Reader<'a> {
     pub(super) fn open(db: &'a Connection, id: &'a str) -> rusqlite::Result<Option<Self>> {
         let bytes = db
@@ -55,42 +50,18 @@ impl<'a> Reader<'a> {
                 |row| row.get::<_, u64>(0),
             )
             .optional()?;
-        if let Some(bytes) = bytes {
-            return Ok(Some(Self::Chunks(Chunks {
-                db,
-                id,
-                remaining: bytes,
-                ordinal: 0,
-                buffer: Vec::new(),
-                position: 0,
-            })));
-        }
-        let rowid = db
-            .query_row(
-                "SELECT rowid FROM native_audit_payloads WHERE audit_id=?1",
-                [id],
-                |row| row.get(0),
-            )
-            .optional()?;
-        rowid
-            .map(|rowid| {
-                db.blob_open(MAIN_DB, "native_audit_payloads", "result", rowid, true)
-                    .map(Self::Legacy)
-            })
-            .transpose()
+        Ok(bytes.map(|bytes| Self {
+            db,
+            id,
+            remaining: bytes,
+            ordinal: 0,
+            buffer: Vec::new(),
+            position: 0,
+        }))
     }
 }
 
-impl Read for Reader<'_> {
-    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
-        match self {
-            Self::Chunks(chunks) => chunks.read(out),
-            Self::Legacy(blob) => blob.read(out),
-        }
-    }
-}
-
-pub(super) struct Chunks<'a> {
+pub(super) struct Reader<'a> {
     db: &'a Connection,
     id: &'a str,
     remaining: u64,
@@ -99,7 +70,7 @@ pub(super) struct Chunks<'a> {
     position: usize,
 }
 
-impl Read for Chunks<'_> {
+impl Read for Reader<'_> {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
         if out.is_empty() {
             return Ok(0);
@@ -208,19 +179,5 @@ mod tests {
                 .unwrap(),
             0
         );
-    }
-
-    #[test]
-    fn earlier_single_blob_payloads_still_use_the_streaming_reader() {
-        let db = database();
-        db.execute(
-            "INSERT INTO native_audit_payloads(audit_id,result) VALUES ('saved',?1)",
-            [b"previous encoding".as_slice()],
-        )
-        .unwrap();
-        let mut reader = Reader::open(&db, "saved").unwrap().unwrap();
-        let mut restored = Vec::new();
-        reader.read_to_end(&mut restored).unwrap();
-        assert_eq!(restored, b"previous encoding");
     }
 }

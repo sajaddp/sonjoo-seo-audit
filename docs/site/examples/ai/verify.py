@@ -62,6 +62,10 @@ def verify_mcp(workspace, env, address, binary):
 
     def request(method, params):
         request_id = next(request_ids)
+        params["_meta"] = {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": {},
+        }
         request_data = {"jsonrpc": "2.0", "id": request_id, "method": method, "params": params}
         process.stdin.write(json.dumps(request_data) + "\n")
         process.stdin.flush()
@@ -75,16 +79,17 @@ def verify_mcp(workspace, env, address, binary):
         return json.loads(result["content"][0]["text"])
 
     try:
-        initialization = request("initialize", {"protocolVersion": "2025-06-18"})
-        assert initialization["serverInfo"]["name"] == "sonjoo"
+        discovery = request("server/discover", {})
+        assert discovery["supportedVersions"] == ["2026-07-28"]
+        assert discovery["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "sonjoo"
         run = call("audit_url", target)
         run_id = run["runId"]
         deadline = monotonic() + 15
         while run["state"] == "running" and monotonic() < deadline:
             sleep(0.1)
             run = call("audit_status", {"runId": run_id})
-        assert run["state"] == "completed" and run["summary"]["auditId"], run
-        saved = call("get_findings", {"id": run["summary"]["auditId"], "ruleId": TITLE_RULE})
+        assert run["state"] == "completed" and run["auditId"], run
+        saved = call("get_findings", {"id": run["auditId"], "ruleId": TITLE_RULE})
         finding, = saved["findings"]
         assert finding["ruleId"] == TITLE_RULE and finding["status"] == "fail", finding
         assert target["url"] in finding["pages"], finding

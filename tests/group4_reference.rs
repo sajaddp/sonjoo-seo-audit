@@ -34,7 +34,16 @@ fn native_static_rules_match_pinned_reference_fixtures() {
         c.render_diagnostics = overrides.get("renderDiagnostics").cloned();
         c.probes = overrides.get("probes").cloned();
         let actual = group4::run(&c);
-        assert_eq!(actual.len(), 101, "registered rule count");
+        assert_eq!(actual.len(), 102, "registered rule count");
+        // The language advisory was added after the pinned upstream capture.
+        assert_eq!(
+            actual
+                .iter()
+                .filter(|row| row["ruleId"] == "i18n-content-language")
+                .count(),
+            1,
+            "{name}: expected one content language result"
+        );
         for captured in case["expected"].as_array().unwrap() {
             let id = captured["ruleId"].as_str().unwrap();
             let mut expected = model_10.remove(&(name, id)).unwrap_or(captured).clone();

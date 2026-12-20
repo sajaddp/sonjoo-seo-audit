@@ -98,7 +98,7 @@ test('the homepage publishes product metadata and uses only saved sample finding
   assert.equal(app.license, repo + '/blob/main/LICENSE');
   assert.equal(app.isAccessibleForFree, true);
   assert.equal($('a[href="' + app.downloadUrl + '"]').length, 1);
-  assert.ok($('a[href="' + repo + '/blob/main/SUPPORT.md"]').length);
+  assert.ok($('a[href="' + pageUrl('contribute/support').pathname + '"]').length);
 
   const { result } = JSON.parse(readFileSync(new URL('../../examples/crawl-report.json', import.meta.url), 'utf8'));
   const rows = $('details[data-finding]').toArray();
@@ -241,4 +241,18 @@ test('twelve common reader and agent questions have a linkable answer in HTML an
     assert.ok(answer, question + ' (Markdown heading)');
     assert.match(answer.replace(/\s+/g, ' '), expected, question + ' (Markdown answer)');
   }
+});
+
+test('Support publishes the same recipient text, copy values and QR files as SUPPORT.md', () => {
+  const guide = readFileSync(new URL('../../../SUPPORT.md', import.meta.url), 'utf8');
+  const wallets = [...guide.matchAll(/```text\n(\S+)\n```\n\n!\[.+?\]\(docs\/site\/public(\/donations\/.+?\.svg)\)/g)];
+  const $ = page('contribute/support');
+  assert.equal(wallets.length, 3);
+  assert.equal($('button[data-code]').length, wallets.length);
+  wallets.forEach(([, address, qr], index) => {
+    assert.equal($('pre code').eq(index).text(), address);
+    assert.equal($('button[data-code]').eq(index).attr('data-code'), address);
+    assert.equal($('img[alt$="recipient QR"]').eq(index).attr('src'), base + qr);
+    assert.equal(readBuilt(base + qr), readFileSync(new URL('../public' + qr, import.meta.url), 'utf8'));
+  });
 });

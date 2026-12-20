@@ -43,7 +43,7 @@ def seed(database, origin):
         'categoryResults': [], 'completionState': 'completed', 'run': run, 'coverage': coverage,
         'extras': extras,
     }
-    compact = {'run': run, 'coverage': coverage, 'extras': {'crawlIndex': inventory}}
+    compact = {'run': run, 'coverage': coverage, 'extras': extras}
     payload = gzip.compress(json.dumps(report, separators=(',', ':')).encode())
     domain = urlsplit(origin).hostname
     legacy_id = '2026-01-01-archlegacy'
@@ -61,7 +61,11 @@ def seed(database, origin):
 
     with sqlite3.connect(database) as db:
         insert(db, audit_id, compact, count)
-        db.execute('INSERT INTO native_audit_payloads(audit_id,result) VALUES (?,?)', (audit_id, payload))
+        db.execute('INSERT INTO native_audit_archives(audit_id,bytes) VALUES (?,?)', (audit_id, len(payload)))
+        size = 1024 * 1024
+        for ordinal, start in enumerate(range(0, len(payload), size)):
+            db.execute('INSERT INTO native_audit_chunks(audit_id,ordinal,data) VALUES (?,?,?)',
+                       (audit_id, ordinal, payload[start:start + size]))
         insert(db, legacy_id, legacy, 1)
     return {'auditId': audit_id, 'legacyId': legacy_id, 'entry': urls[0], 'last': urls[-1],
             'count': count, 'fanout': fanout}

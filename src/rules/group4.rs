@@ -804,6 +804,7 @@ fn hreflang_canonical(c: &Context, tags: &[(String, String)], header_hreflang: b
 }
 
 fn internationalization(c: &Context, out: &mut Vec<Value>) {
+    out.push(super::language::comparison(c));
     let id = "i18n-lang-attribute";
     let lang = c.attr("html", "lang");
     out.push(if !c.has("html"){fail(id,"No <html> element found in the document",json!({"found":false}))}else if lang.as_deref().unwrap_or("").is_empty(){fail(id,"Missing lang attribute on <html> element",json!({"found":true,"hasLang":false,"recommendation":"Add lang attribute: <html lang=\"en\">"}))}else {let lang=lang.unwrap();let lang=lang.trim();if lang.is_empty(){fail(id,"The lang attribute on <html> is empty",json!({"found":true,"hasLang":true,"empty":true}))}else if !language_tag(lang,false){warn(id,format!("Lang attribute \"{lang}\" may not be valid BCP 47 format"),json!({"found":true,"lang":lang,"validFormat":false,"examples":["en","en-US","zh-Hans","pt-BR"]}))}else{pass(id,format!("HTML lang attribute set to \"{lang}\""),json!({"found":true,"lang":lang,"validFormat":true}))}});
@@ -2019,7 +2020,7 @@ fn render_diagnostics(c: &Context, out: &mut Vec<Value>) {
     });
 }
 
-fn explicit_aria_name(c: &Context, e: ElementRef<'_>) -> Option<String> {
+pub(super) fn explicit_aria_name(c: &Context, e: ElementRef<'_>) -> Option<String> {
     if let Some(references) = e.value().attr("aria-labelledby") {
         let ids = c.select("[id]");
         let name = references

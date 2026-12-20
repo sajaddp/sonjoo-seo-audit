@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Deterministic sites shared by the pinned reference and native implementation."""
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
-from threading import Lock
+from threading import Event, Lock
 from time import sleep
 from urllib.parse import urlsplit
 from xml.sax.saxutils import escape
@@ -52,6 +52,8 @@ def page(port, path):
 
 class FixtureServer(ThreadingHTTPServer):
     def __init__(self, address, discovery=False):
+        self.resume_requests = 0
+        self.resume_release = Event()
         self.llms_requests = 0
         self.detail_requests = 0
         self.architecture_requests = 0
@@ -380,6 +382,16 @@ class Handler(BaseHTTPRequestHandler):
             if not head:
                 sleep(.8)
             body=page(self.server.server_port,path)
+        elif path == '/resume':
+            with self.server.request_lock:
+                self.server.resume_requests += 1
+            body = '<title>Start</title><a href="/resume/next">Continue</a>'
+        elif path == '/resume/next':
+            if not self.server.resume_release.is_set():
+                # The test terminates the first client before releasing this request.
+                self.server.resume_release.wait(30)
+                return
+            body = '<title>Finish</title>'
         elif path == '/cancel-slow':
             if not head:
                 sleep(5)

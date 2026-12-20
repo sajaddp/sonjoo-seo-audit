@@ -9,9 +9,7 @@ use std::sync::{
 };
 use std::thread;
 
-const LATEST_LEGACY: &str = "2025-11-25";
-const LEGACY_VERSIONS: &[&str] = &[LATEST_LEGACY, "2025-06-18", "2025-03-26", "2024-11-05"];
-const MODERN_VERSION: &str = "2026-07-28";
+const PROTOCOL_VERSION: &str = "2026-07-28";
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 const CLIENT_CAPABILITIES_KEY: &str = "io.modelcontextprotocol/clientCapabilities";
 const CLIENT_INFO_KEY: &str = "io.modelcontextprotocol/clientInfo";
@@ -22,28 +20,9 @@ const MAX_PENDING_CALLS: usize = 8;
 type PendingCalls = Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>;
 type Output = Arc<Mutex<io::Stdout>>;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Era {
-    Legacy(Option<&'static str>),
-    Modern,
-}
-
-impl Era {
-    fn old_tool_schema(self) -> bool {
-        matches!(self, Self::Legacy(Some("2024-11-05" | "2025-03-26")))
-    }
-}
-
-fn response(id: &Value, era: Era, mut result: Value) -> Value {
-    if era == Era::Modern {
-        result["resultType"] = json!("complete");
-        result["_meta"][SERVER_INFO_KEY] = server_info();
-    }
-    if era.old_tool_schema()
-        && let Some(payload) = result.as_object_mut()
-    {
-        payload.remove("structuredContent");
-    }
+fn response(id: &Value, mut result: Value) -> Value {
+    result["resultType"] = json!("complete");
+    result["_meta"][SERVER_INFO_KEY] = server_info();
     json!({"jsonrpc": "2.0", "id": id, "result": result})
 }
 
@@ -64,19 +43,14 @@ fn request_id(value: &Value) -> bool {
     value.is_string() || value.is_i64() || value.is_u64()
 }
 
-fn request_era(
-    request: &Value,
-    id: &Value,
-    legacy_version: Option<&'static str>,
-) -> std::result::Result<Era, Value> {
+fn validate_metadata(request: &Value, id: &Value) -> std::result::Result<(), Value> {
     let params = &request["params"];
-    let method = request["method"].as_str().unwrap_or_default();
     let meta = params.get("_meta");
     if meta.is_some_and(|value| !value.is_object()) {
         return Err(error(id, -32602, "Invalid params: _meta must be an object"));
     }
     match meta.and_then(|value| value.get(VERSION_KEY).map(|version| (value, version))) {
-        Some((meta, version)) if version == MODERN_VERSION => {
+        Some((meta, version)) if version == PROTOCOL_VERSION => {
             if !meta[CLIENT_CAPABILITIES_KEY].is_object() {
                 return Err(error(
                     id,
@@ -94,14 +68,11 @@ fn request_era(
                     "Invalid params: clientInfo must contain a name and version",
                 ));
             }
-            Ok(Era::Modern)
+            Ok(())
         }
         Some((_, version)) if version.is_string() => {
-            let supported = std::iter::once(MODERN_VERSION)
-                .chain(LEGACY_VERSIONS.iter().copied())
-                .collect::<Vec<_>>();
             let mut reply = error(id, -32022, "Unsupported protocol version");
-            reply["error"]["data"] = json!({"supported": supported, "requested": version});
+            reply["error"]["data"] = json!({"supported": [PROTOCOL_VERSION], "requested": version});
             Err(reply)
         }
         Some(_) => Err(error(
@@ -109,80 +80,26 @@ fn request_era(
             -32602,
             "Invalid params: protocol version must be a string",
         )),
-        None if method == "server/discover" => Err(error(
+        None => Err(error(
             id,
             -32602,
             "Invalid params: protocol version is required",
         )),
-        None => Ok(Era::Legacy(legacy_version)),
     }
 }
 
-fn tool_catalog(era: Era) -> Value {
-    let mut catalog = tools();
-    for tool in catalog.as_array_mut().into_iter().flatten() {
-        let Some(tool) = tool.as_object_mut() else {
-            continue;
-        };
-        if era.old_tool_schema() {
-            tool.remove("outputSchema");
-            tool.remove("title");
-        }
-        if era == Era::Legacy(Some("2024-11-05")) {
-            tool.remove("annotations");
-        }
-        // Task execution hints are specific to the 2025-11-25 revision.
-        if era != Era::Legacy(Some(LATEST_LEGACY)) {
-            tool.remove("execution");
-        }
-    }
-    catalog
-}
-
-fn handle_request(
-    id: &Value,
-    era: Era,
-    request: &Value,
-    legacy_version: &mut Option<&'static str>,
-) -> Value {
+fn handle_request(id: &Value, request: &Value) -> Value {
     let method = request["method"].as_str().unwrap_or_default();
-    match (era, method) {
-        (Era::Legacy(_), "initialize") => {
-            let Some(requested) = request["params"]["protocolVersion"].as_str() else {
-                return error(id, -32602, "Invalid params: protocolVersion is required");
-            };
-            if legacy_version.is_some() {
-                return error(id, -32600, "The legacy session is already initialized");
-            }
-            let version = LEGACY_VERSIONS
-                .iter()
-                .copied()
-                .find(|version| *version == requested)
-                .unwrap_or(LATEST_LEGACY);
-            *legacy_version = Some(version);
-            response(
-                id,
-                era,
-                json!({
-                    "protocolVersion": version,
-                    "capabilities": {"tools": {}},
-                    "serverInfo": server_info(),
-                }),
-            )
-        }
-        (Era::Legacy(_), "ping") => response(id, era, json!({})),
-        (Era::Modern, "server/discover") => {
+    match method {
+        "server/discover" => {
             let mut result = json!({
-                "supportedVersions": [MODERN_VERSION],
+                "supportedVersions": [PROTOCOL_VERSION],
                 "capabilities": {"tools": {}},
             });
             cache_hints(&mut result);
-            response(id, era, result)
+            response(id, result)
         }
-        (_, "tools/list") => {
-            if era == Era::Legacy(None) {
-                return error(id, -32002, "Send initialize before using legacy tools");
-            }
+        "tools/list" => {
             if request["params"].get("cursor").is_some() {
                 return error(
                     id,
@@ -190,11 +107,9 @@ fn handle_request(
                     "Invalid params: the tool catalog fits on one page",
                 );
             }
-            let mut result = json!({"tools": tool_catalog(era)});
-            if era == Era::Modern {
-                cache_hints(&mut result);
-            }
-            response(id, era, result)
+            let mut result = json!({"tools":tools()});
+            cache_hints(&mut result);
+            response(id, result)
         }
         _ => error(id, -32601, "Method not found"),
     }
@@ -211,7 +126,6 @@ fn dispatch_call(
     output: &Output,
     pending: &PendingCalls,
     id: Value,
-    era: Era,
     request: &Value,
 ) -> Result<()> {
     let Some(name) = request["params"]["name"].as_str() else {
@@ -242,11 +156,10 @@ fn dispatch_call(
         let reply = if agent_call(name, &args) {
             response(
                 &id,
-                era,
                 super::failure(crate::errors::agent_error("invalid-arguments")),
             )
-        } else if era == Era::Modern && known_tool {
-            response(&id, era, fail("invalid-arguments", err.to_string(), None))
+        } else if known_tool {
+            response(&id, fail("invalid-arguments", err.to_string(), None))
         } else {
             error(&id, -32602, err.to_string())
         };
@@ -300,7 +213,7 @@ fn dispatch_call(
             } else {
                 result
             };
-            let reply = response(&worker_id, era, result);
+            let reply = response(&worker_id, result);
             let mut out = writer.lock().unwrap();
             if !cancelled.load(Ordering::SeqCst) && !caller.shutdown.load(Ordering::SeqCst) {
                 let _ = writeln!(out, "{reply}").and_then(|()| out.flush());
@@ -317,7 +230,6 @@ fn dispatch_call(
 
 fn read_frames(service: &Service, input: &mut impl BufRead, output: &Output) -> Result<()> {
     let pending = PendingCalls::default();
-    let mut legacy_version = None;
     let mut line = Vec::new();
     loop {
         line.clear();
@@ -367,27 +279,12 @@ fn read_frames(service: &Service, input: &mut impl BufRead, output: &Output) -> 
             }
             continue;
         };
-        let era = match request_era(&request, id, legacy_version) {
-            Ok(era) => era,
-            Err(reply) => {
-                write_frame(output, &reply)?;
-                continue;
-            }
-        };
-        if method == "tools/call" {
-            if era == Era::Legacy(None) {
-                write_frame(
-                    output,
-                    &error(id, -32002, "Send initialize before using legacy tools"),
-                )?;
-            } else {
-                dispatch_call(service, output, &pending, id.clone(), era, &request)?;
-            }
+        if let Err(reply) = validate_metadata(&request, id) {
+            write_frame(output, &reply)?;
+        } else if method == "tools/call" {
+            dispatch_call(service, output, &pending, id.clone(), &request)?;
         } else {
-            write_frame(
-                output,
-                &handle_request(id, era, &request, &mut legacy_version),
-            )?;
+            write_frame(output, &handle_request(id, &request))?;
         }
     }
 }
@@ -462,18 +359,13 @@ mod tests {
     #[test]
     fn modern_catalog_and_discovery_use_current_envelopes() {
         let id = json!("probe");
-        let mut legacy_version = None;
         for method in ["server/discover", "tools/list"] {
             let request = json!({"method": method, "params": {"_meta": {
-                VERSION_KEY: MODERN_VERSION,
+                VERSION_KEY: PROTOCOL_VERSION,
                 CLIENT_CAPABILITIES_KEY: {},
             }}});
-            let reply = handle_request(
-                &id,
-                request_era(&request, &id, legacy_version).unwrap(),
-                &request,
-                &mut legacy_version,
-            );
+            validate_metadata(&request, &id).unwrap();
+            let reply = handle_request(&id, &request);
             let result = &reply["result"];
             assert_eq!(reply["id"], id);
             assert_eq!(result["resultType"], "complete");
@@ -481,7 +373,7 @@ mod tests {
             assert_eq!(result["ttlMs"], 0);
             assert_eq!(result["cacheScope"], "private");
             if method == "server/discover" {
-                assert_eq!(result["supportedVersions"], json!([MODERN_VERSION]));
+                assert_eq!(result["supportedVersions"], json!([PROTOCOL_VERSION]));
                 assert_eq!(result["capabilities"]["tools"], json!({}));
             } else {
                 assert!(
@@ -491,7 +383,6 @@ mod tests {
                 );
             }
         }
-        assert!(legacy_version.is_none());
     }
 
     #[test]
@@ -516,28 +407,21 @@ mod tests {
             ("explain_rule", true, false, true, false),
         ];
 
-        for era in [
-            Era::Modern,
-            Era::Legacy(Some(LATEST_LEGACY)),
-            Era::Legacy(Some("2025-06-18")),
-            Era::Legacy(Some("2025-03-26")),
-        ] {
-            let reply = handle_request(&json!(1), era, &json!({"method": "tools/list"}), &mut None);
-            let tools = reply["result"]["tools"].as_array().unwrap();
-            assert_eq!(tools.len(), expected.len());
-            for (name, read_only, destructive, idempotent, open_world) in expected {
-                let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
-                assert_eq!(
-                    tool["annotations"],
-                    json!({
-                        "readOnlyHint": read_only,
-                        "destructiveHint": destructive,
-                        "idempotentHint": idempotent,
-                        "openWorldHint": open_world,
-                    }),
-                    "unexpected annotations for {name}"
-                );
-            }
+        let reply = handle_request(&json!(1), &json!({"method":"tools/list"}));
+        let tools = reply["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), expected.len());
+        for (name, read_only, destructive, idempotent, open_world) in expected {
+            let tool = tools.iter().find(|tool| tool["name"] == name).unwrap();
+            assert_eq!(
+                tool["annotations"],
+                json!({
+                    "readOnlyHint": read_only,
+                    "destructiveHint": destructive,
+                    "idempotentHint": idempotent,
+                    "openWorldHint": open_world,
+                }),
+                "unexpected annotations for {name}"
+            );
         }
     }
 
@@ -546,63 +430,40 @@ mod tests {
         let id = json!(1);
         let request =
             json!({"method": "server/discover", "params": {"_meta": {VERSION_KEY: "2099-01-01"}}});
-        let error = request_era(&request, &id, None).err().unwrap();
+        let error = validate_metadata(&request, &id).err().unwrap();
         assert_eq!(error["error"]["code"], -32022);
         assert_eq!(error["error"]["data"]["requested"], "2099-01-01");
-        assert_eq!(error["error"]["data"]["supported"][0], MODERN_VERSION);
+        assert_eq!(error["error"]["data"]["supported"][0], PROTOCOL_VERSION);
     }
 
     #[test]
     fn modern_requests_require_client_capabilities() {
         let id = json!(1);
         let request = json!({"method": "tools/list", "params": {"_meta": {
-            VERSION_KEY: MODERN_VERSION,
+            VERSION_KEY: PROTOCOL_VERSION,
         }}});
-        let error = request_era(&request, &id, None).err().unwrap();
+        let error = validate_metadata(&request, &id).err().unwrap();
         assert_eq!(error["error"]["code"], -32602);
     }
 
     #[test]
-    fn legacy_requests_negotiate_without_modern_fields() {
+    fn rejects_retired_protocols_and_unversioned_calls() {
         let id = json!(1);
-        let mut legacy_version = None;
-        let reply = handle_request(
-            &id,
-            Era::Legacy(None),
-            &json!({"method": "initialize", "params": {"protocolVersion": "2025-11-25"}}),
-            &mut legacy_version,
-        );
-        assert_eq!(legacy_version, Some(LATEST_LEGACY));
-        assert_eq!(reply["result"]["protocolVersion"], "2025-11-25");
-        assert_eq!(reply["result"]["serverInfo"]["name"], "sonjoo");
-        let list = handle_request(
-            &id,
-            Era::Legacy(legacy_version),
-            &json!({"method": "tools/list"}),
-            &mut legacy_version,
-        );
-        assert!(list["result"]["tools"].as_array().is_some());
-        assert!(list["result"].get("resultType").is_none());
-        assert!(list["result"].get("ttlMs").is_none());
-    }
-
-    #[test]
-    fn older_legacy_clients_receive_text_without_new_tool_fields() {
-        let old = Era::Legacy(Some("2024-11-05"));
-        let reply = response(
-            &json!("tool"),
-            old,
-            json!({
-                "content": [{"type": "text", "text": "{}"}],
-                "structuredContent": {},
-            }),
-        );
-        assert!(reply["result"]["content"].is_array());
-        assert!(reply["result"].get("structuredContent").is_none());
-        for tool in tool_catalog(old).as_array().unwrap() {
-            for field in ["outputSchema", "title", "annotations", "execution"] {
-                assert!(tool.get(field).is_none(), "unexpected field: {field}");
-            }
+        for method in ["initialize", "ping", "tools/list", "tools/call"] {
+            let request = json!({"method":method,"params":{"protocolVersion":"2025-11-25"}});
+            assert_eq!(
+                validate_metadata(&request, &id).unwrap_err()["error"]["code"],
+                -32602
+            );
+        }
+        for version in ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"] {
+            let request = json!({"method":"tools/list","params":{"_meta":{VERSION_KEY:version, CLIENT_CAPABILITIES_KEY:{}}}});
+            let err = validate_metadata(&request, &id).unwrap_err();
+            assert_eq!(err["error"]["code"], -32022);
+            assert_eq!(err["error"]["data"]["supported"], json!([PROTOCOL_VERSION]));
+        }
+        for tool in tools().as_array().unwrap() {
+            assert!(tool.get("execution").is_none());
         }
     }
 }

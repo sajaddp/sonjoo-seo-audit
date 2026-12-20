@@ -173,47 +173,59 @@ def verify_discovery_cli(cli, workdir, target):
                and edge.get('source') == 'javascript' for edge in result['extras']['crawlIndex']['links'])
 
 
-def verify_usdt_destination(instructions, recipient):
-    assert recipient in instructions
-    assert 'Ethereum Mainnet' in instructions and 'ERC-20' in instructions
-
-
-DONATION_RECIPIENT = '0xe933564191F41129993582d52E932b4d14FD60E1'
-BITCOIN_RECIPIENT = 'bc1q3c5zzarjthpd48zplnn552eaykflepjgfw90eg'
-DONATION_TOKEN_CONTRACT = '0xdAC17F958D2ee523a2206206994597C13D831ec7'
+# Independently pinned destinations. Keep these separate from the renderer.
+WALLETS = {
+    'Ethereum': ('USDT (ERC-20)', 'ETH', '0xe933564191F41129993582d52E932b4d14FD60E1'),
+    'Bitcoin': ('BTC', 'BTC', 'bc1q3c5zzarjthpd48zplnn552eaykflepjgfw90eg'),
+    'Solana': ('SOL · USDT (SPL) · USDC (native)', 'SOL', '88jc7TpCRBx4ZexHfx97xFmFF41ZD313uow9Gyh2vSwd'),
+}
+TOKEN_IDS = {
+    'Ethereum': {'USDT contract': '0xdAC17F958D2ee523a2206206994597C13D831ec7'},
+    'Solana': {'USDT mint': 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB',
+               'USDC mint': 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'},
+}
 
 
 def verify_donation_docs():
     guide = (ROOT / 'SUPPORT.md').read_text(encoding='utf-8')
     readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-    assert '(SUPPORT.md)' in readme
-    assert DONATION_RECIPIENT not in readme and 'sonjoo donate' not in readme
-    introduction, wallets = guide.split('\n## Tether (USDT)\n', 1)
-    assert 'equivalent of **$5** in USDT or BTC. **Even $1 matters.**' in introduction
-    usdt, bitcoin = wallets.split('\n## Bitcoin (BTC)\n', 1)
-    verify_usdt_destination(usdt, DONATION_RECIPIENT)
-    assert 'network fee is paid in ETH' in usdt and BITCOIN_RECIPIENT not in usdt
-    assert BITCOIN_RECIPIENT in bitcoin and DONATION_RECIPIENT not in bitcoin
-    assert 'Bitcoin Mainnet' in bitcoin and 'network fee is paid in BTC' in bitcoin
-    assert DONATION_TOKEN_CONTRACT not in guide
+    assert '(SUPPORT.md)' in readme and 'sonjoo donate' not in readme
+    assert 'equivalent of **$5**. **Even $1 matters.**' in guide
+    assert guide.count('## ') == len(WALLETS)
+    for name, (assets, fee, recipient) in WALLETS.items():
+        section = guide.split(f'## {name} Mainnet\n')[1].split('\n## ')[0]
+        assert recipient not in readme and guide.count(recipient) == 1
+        assert f'**{assets}** · Network fee in **{fee}**' in section
+        assert f'```text\n{recipient}\n```' in section
+        assert f'](docs/site/public/donations/{name.lower()}.svg)' in section
+        for token in TOKEN_IDS.get(name, {}).values():
+            assert token not in guide
 
 
 def verify_donation_instructions(cli, request, target):
     verify_donation_docs()
     terminal = cli(['donate']).stdout
     page = request('/donate')[0].decode('utf-8')
-    for instructions in (terminal, page):
-        verify_usdt_destination(instructions, DONATION_RECIPIENT)
-    assert '5 USDT' in terminal and 'Even 1 USDT matters' in terminal
-    shared_intro, _ = page.split('<div class="donation-methods">', 1)
-    assert shared_intro.index('<strong>Even $1 matters.</strong>') < shared_intro.index('equivalent of <strong>$5</strong> in USDT or BTC.')
+    assert 'equivalent of $5' in terminal and 'Even $1 matters' in terminal
+    shared_intro, wallets = page.split('<div class="donation-methods">', 1)
+    assert shared_intro.index('<strong>Even $1 matters.</strong>') < shared_intro.index('equivalent of <strong>$5</strong>.')
     assert 'Donations are optional.' in shared_intro and 'fee may exceed a small donation' in shared_intro
-    assert DONATION_TOKEN_CONTRACT in page
-    assert DONATION_TOKEN_CONTRACT not in terminal
-    for placeholder in ('donation_wallet', 'bitcoin_wallet', 'usdt_contract'):
-        assert '{{' + placeholder + '}}' not in page
-    assert 'Donations are optional' in terminal
-    assert 'Ethereum network fees are paid in ETH' in terminal
+    assert 'Donations are optional' in terminal and '{{' not in wallets
+    assert 'Network fee in ETH\nChain ID 1\n' in terminal
+    assert wallets.count('<section ') == len(WALLETS)
+    for name, (assets, fee, recipient) in WALLETS.items():
+        key = name.lower()
+        card = wallets.split(f'aria-labelledby="wallet-{key}"')[1].split('</section>')[0]
+        assert f'{name} Mainnet · {assets}\nRecipient wallet\n{recipient}\nNetwork fee in {fee}' in terminal
+        assert terminal.count(recipient) == wallets.count(recipient) == 1
+        assert f'>{name} Mainnet</h2><p>{assets}</p>' in card and f'Network fee in <strong>{fee}</strong>' in card
+        assert f'id="{key}-recipient" dir="ltr">{recipient}</code>' in card
+        assert f'data-copy-address="{key}-recipient"' in card
+        assert f'src="/workbench/{key}.svg"' in card
+        assert request(f'/workbench/{key}.svg')[0] == (ROOT / f'docs/site/public/donations/{key}.svg').read_bytes()
+        for label, token in TOKEN_IDS.get(name, {}).items():
+            assert token not in terminal and wallets.count(token) == 1
+            assert f'{label}<code dir="ltr">{token}</code>' in card.split('<details>')[1].split('</details>')[0]
     assert request('/license?format=text')[0] == (ROOT / 'LICENSE').read_bytes()
     license_page = request('/license', headers={'Accept': 'text/html'})[0].decode('utf-8')
     assert '<h1>MIT License</h1>' in license_page
@@ -276,7 +288,7 @@ def main():
             request('/api/info',status=401,auth=False);checks.append('API rejects missing token')
             request('/api/info',headers={'X-Sonjoo-Token':'wrong'},status=401);checks.append('API rejects wrong token')
             request('/api/info',headers={'Origin':'https://attacker.example'},status=403);request('/api/info',headers={'Host':'attacker.example'},status=403);request('/',headers={'Sec-Fetch-Dest':'iframe'},status=403);checks.append('Origin, Host and frame guards reject cross-origin requests')
-            info,_=request('/api/info');assert info['name']=='Sonjoo' and info['ruleCount']==399 and info['categoryCount']==20;assert isinstance(info['capabilities']['browserRender'],bool);checks.append('Product name, 399-rule registry, 20 categories and honest capabilities')
+            info,_=request('/api/info');assert info['name']=='Sonjoo' and info['ruleCount']==400 and info['categoryCount']==20;assert isinstance(info['capabilities']['browserRender'],bool);checks.append('Product name, 400-rule registry, 20 categories and honest capabilities')
             request('/api/audits?limit=0',status=400);request('/api/runs','POST',{'url':'file:///etc/passwd'},status=400);request('/api/runs','POST',{'url':target,'maxpages':5},status=400);request('/api/runs','POST',{'url':target,'timeout':1},status=400);checks.append('Invalid URLs, unknown options and out-of-range limits reject')
             for categories in [['unknown-category'], ['core', 'unknown-category']]:
                 error,_=request('/api/runs','POST',{'url':target,'categories':categories},status=400)
@@ -304,7 +316,7 @@ def main():
                 assert state['status']=='complete',state
                 result,_=request(f'/api/runs/{run_id}/result')
                 categories=result['result']['categoryResults']
-                if save:assert sum(len(c['results']) for c in categories)==399
+                if save:assert sum(len(c['results']) for c in categories)==400
                 else:
                     assert result['result']['run']['scoringVersion'] == 11
                     assert [c['categoryId'] for c in categories] == ['core', 'mobile']
@@ -351,7 +363,7 @@ def main():
             explained=json.loads(cli(['explain','core-title-present','--json']).stdout);assert explained['id']=='core-title-present'
             crawled=cli(['crawl',target,'--max-pages','1']);assert '1' in crawled.stdout and 'crawl' in crawled.stdout.lower()
             analyzed=json.loads(cli(['analyze','--latest','--json','--no-save','--fail-under','70'],1).stdout)
-            assert analyzed['crawledPages']==1 and sum(len(c['results']) for c in analyzed['categoryResults'])==399
+            assert analyzed['crawledPages']==1 and sum(len(c['results']) for c in analyzed['categoryResults'])==400
             assert analyzed['scoreReliability']['state']=='incomplete'
             assert analyzed['gate']['exitCode']==1 and analyzed['gate']['scoreGateApplied'] is False
             assert any(row['url'] == target and row['status'] == 200

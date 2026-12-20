@@ -3,8 +3,6 @@ import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
-import { Client as LegacyClient } from '@modelcontextprotocol/sdk/client/index.js';
-import { StdioClientTransport as LegacyTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
 const [command, origin, configPath] = process.argv.slice(2);
 const workspace = dirname(configPath);
@@ -27,22 +25,18 @@ async function audit(call, arguments_) {
 }
 
 const modes = [
-  { name: 'typescript-v1', client: new LegacyClient(clientInfo), Transport: LegacyTransport },
   {
     name: 'typescript-auto',
     client: new Client(clientInfo, { versionNegotiation: { mode: 'auto' } }),
-    Transport: StdioClientTransport,
   },
   {
     name: 'typescript-modern',
     client: new Client(clientInfo, { versionNegotiation: { mode: { pin: modernVersion } } }),
-    Transport: StdioClientTransport,
   },
 ];
 
-for (const { name, client, Transport } of modes) {
-  const legacy = client instanceof LegacyClient;
-  const connection = new Transport({
+for (const { name, client } of modes) {
+  const connection = new StdioClientTransport({
     command,
     args: ['mcp', '--allow-host', new URL(origin).host, '--config', configPath],
     cwd: workspace,
@@ -52,13 +46,9 @@ for (const { name, client, Transport } of modes) {
   try {
     await client.connect(connection, requestOptions);
     assert.equal(client.getServerVersion()?.name, 'sonjoo');
-    if (legacy) {
-      await client.ping(requestOptions);
-    } else {
-      assert.equal(client.getProtocolEra(), 'modern');
-      assert.equal(client.getNegotiatedProtocolVersion(), modernVersion);
-      assert.ok(client.getDiscoverResult());
-    }
+    assert.equal(client.getProtocolEra(), 'modern');
+    assert.equal(client.getNegotiatedProtocolVersion(), modernVersion);
+    assert.deepEqual(client.getDiscoverResult().supportedVersions, [modernVersion]);
     const { tools } = await client.listTools(undefined, requestOptions);
     const catalog = new Map(tools.map((tool) => [tool.name, tool]));
     for (const tool of ['audit_url', 'audit_status', 'get_audit', 'get_findings', 'get_rule_pages', 'list_audits', 'list_rules']) {
@@ -66,10 +56,7 @@ for (const { name, client, Transport } of modes) {
     }
 
     function invoke(tool, arguments_) {
-      const params = { name: tool, arguments: arguments_ };
-      return legacy
-        ? client.callTool(params, undefined, requestOptions)
-        : client.callTool(params, requestOptions);
+      return client.callTool({ name: tool, arguments: arguments_ }, requestOptions);
     }
 
     async function call(tool, arguments_) {
@@ -81,13 +68,14 @@ for (const { name, client, Transport } of modes) {
       return result.structuredContent;
     }
 
-    const { summary } = await audit(call, { url: titleUrl, categories: ['core'], save: true });
-    assert.ok(summary.auditId);
-    const { findings } = await call('get_findings', { id: summary.auditId, ruleId: titleRule });
+    const { auditId, summary } = await audit(call, { url: titleUrl, categories: ['core'], save: true });
+    assert.ok(auditId);
+    assert.equal(summary.schemaVersion, 3);
+    const { findings } = await call('get_findings', { id: auditId, ruleId: titleRule });
     assert.ok(findings.some(({ ruleId, status, pages }) => ruleId === titleRule && status === 'fail' && pages.includes(titleUrl)));
 
     if (name === 'typescript-modern') {
-      const report = await invoke('get_audit', { id: summary.auditId });
+      const report = await invoke('get_audit', { id: auditId });
       assert.ok(!report.isError, JSON.stringify(report));
       assert.match(report.structuredContent.report, /^<seo-audit /);
       assert.equal(report.content.find((part) => part.type === 'text').text, report.structuredContent.report);
@@ -97,7 +85,7 @@ for (const { name, client, Transport } of modes) {
       assert.ok(search.items.every(({ id, name }) => /title/i.test(id) || /title/i.test(name)));
 
       const unsaved = await audit(call, { url: titleUrl, categories: ['core'], save: false });
-      assert.equal(unsaved.summary.auditId, null);
+      assert.equal(unsaved.auditId, null);
       const { pages, total } = await call('get_rule_pages', { runId: unsaved.runId, ruleId: titleRule, limit: 1 });
       assert.equal(total, 1);
       assert.equal(pages[0].pageUrl, titleUrl);
@@ -106,9 +94,14 @@ for (const { name, client, Transport } of modes) {
       const grouped = await call('get_findings', { runId: unsaved.runId, ruleId: titleRule });
       assert.deepEqual(grouped.findings, findings);
       const { items } = await call('list_audits', {});
-      assert.deepEqual(items.map(({ auditId }) => auditId), [summary.auditId]);
+      assert.deepEqual(items.map(({ auditId }) => auditId), [auditId]);
 
       const crawl = { url: crawlUrl, crawl: true, categories: ['core'], save: false };
+      for (const maxPages of [0, -1, 1.5, 1e30]) {
+        const invalid = await invoke('audit_url', { ...crawl, maxPages });
+        assert.equal(invalid.isError, true);
+        assert.equal(JSON.parse(invalid.content[0].text).code, 'invalid-arguments');
+      }
       const configured = await audit(call, crawl);
       assert.equal(configured.summary.pages, 1);
 

@@ -83,7 +83,7 @@
     },
     {
       "rule_id": "content-reading-level",
-      "behavior": "Use the Flesch Reading Ease estimate only for explicitly English text and adequate samples.",
+      "behavior": "Estimate Flesch Reading Ease for eligible English text. For Persian, describe sentence length without assigning a grade.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -99,7 +99,7 @@
           "basis": "observation"
         }
       ],
-      "evidence": "Language/word and sentence counts, formula score and recommendation.",
+      "evidence": "Observed word and sentence counts, average words per sentence and method. Only English samples receive a Flesch score.",
       "required_modes": [
         "context"
       ],
@@ -132,15 +132,15 @@
           ]
         }
       },
-      "policy": "At least 50 English words are required. Flesch pass band is 50 through 80, with sub-band 60 through 70 reported as optimal. Scores outside 50–80 warn. The rule does not judge actual readability.",
+      "policy": "At least 50 English words are required. Flesch pass band is 50 through 80, with sub-band 60 through 70 reported as optimal. Scores outside 50–80 warn. The rule does not judge actual readability. With at least 50 Persian words, report Unicode word and sentence counts and mean sentence length. The grade remains unmeasured because no Persian grade model is used.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "c9166e98816de31db482f5a350974596b77659cd0b21a70f84793ef38d2d73cc",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Independently computed the Flesch threshold samples using single-syllable duck and two-syllable rabbit counts and exact sentence counts. The fixtures cover 50/80 severity, 60/70 interpretation, the minimum word count, Persian, and unknown language.",
+        "content_digest": "020fda7fa6486ac00c32a6a90ebe961e8942a97b7ad205cd5adfc4c9898242e6",
+        "reviewer": "contract_review",
+        "date": "2026-12-20",
+        "note": "Counted 60 ZWNJ-joined Persian words in one sentence, with an unmeasured grade. Recomputed the English Flesch boundaries at 50, 60, 70 and 80 from exact word, sentence and syllable counts.",
         "case_ids": [
           "content-reading-level.complex-english",
           "content-reading-level.english-sample",
@@ -215,15 +215,15 @@
           ]
         }
       },
-      "policy": "The existing English stopword and density heuristic requires an English sample and at least 200 content words. Repetition is a review signal.",
+      "policy": "English and Persian samples require at least 200 content words after filtering. Persian comparison folds yeh, kaf, diacritics and half-spaces. Repetition is a review signal.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "15abe48e4cc79429e25ed36d5deefa5bda4d1c6f80ec2663f72edec26c08594a",
-        "reviewer": "Static multilingual fixture review",
-        "date": "2026-12-06",
-        "note": "The mixed-script sample asserts the specific reason the English density heuristic could not run. The English density cases retain their exact outcomes.",
+        "content_digest": "185434b29ac624cf4e5b7db2155f93f505ea51043a2c1c3d257baa0848c2bc92",
+        "reviewer": "contract_review",
+        "date": "2026-12-20",
+        "note": "Checked the 20 Persian and 180 English tokens in the inconclusive sample, eligibility at 200 words and the English 4%, 8% and 10% density boundaries.",
         "case_ids": [
           "content-keyword-stuffing.density-19",
           "content-keyword-stuffing.density-20",
@@ -2574,7 +2574,10 @@
         "evidence": {
           "/details/pageUrl": "https://example.test/",
           "/details/language": "fa-IR",
-          "/details/method": "Flesch Reading Ease"
+          "/details/method": "Persian sentence length",
+          "/details/wordCount": 60,
+          "/details/sentenceCount": 1,
+          "/details/avgWordsPerSentence": 60
         },
         "advisory": false,
         "reason": "not-applicable"
@@ -2637,7 +2640,7 @@
           "/details/pageUrl": "https://example.test/"
         },
         "advisory": false,
-        "message_contains": "requires an English text sample",
+        "message_contains": "English or Persian",
         "reason": "could-not-verify"
       },
       "input": {

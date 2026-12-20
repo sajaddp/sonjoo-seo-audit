@@ -46,7 +46,7 @@ impl Rules {
                 self.groups.entry(id.to_owned()).or_default()
             }
         };
-        // A legacy row can be unscored and still retain a literal failure in
+        // A diagnostic can be unscored and still retain a literal failure in
         // the evidence sample. Keep its recorded status separate from coverage.
         let status = &row["status"];
         let status_rank = rank(status.as_str().unwrap_or(""));
@@ -259,7 +259,7 @@ pub(super) fn spooled(report: &engine::SpooledAudit, deferred: &mut Deferred) ->
     } else if let Some(value) = raw["extras"].get_mut("linkScores") {
         *value = deferred.capture(|out| Ok(serde_json::to_writer(out, value)?))?;
     }
-    if !summary::refresh_legacy(&mut raw) {
+    if !raw["reportSummary"].is_object() {
         raw["reportSummary"] = report.report_summary.clone();
     }
     let categories = raw["categoryResults"]
@@ -397,7 +397,7 @@ pub(super) fn read(
     input: impl Read,
     projection: Projection,
     pages: Option<&mut CoveragePages<'_>>,
-) -> Result<Option<StoredDetail>> {
+) -> Result<StoredDetail> {
     read_with_fields(input, projection, pages, None)
 }
 
@@ -406,27 +406,22 @@ pub(super) fn read_with_fields<'a>(
     projection: Projection,
     pages: Option<&'a mut CoveragePages<'_>>,
     deferred: Option<&'a mut Deferred>,
-) -> Result<Option<StoredDetail>> {
+) -> Result<StoredDetail> {
     let mut scan = Scan::new(projection, engine::rule_count(), pages);
     scan.deferred = deferred;
     let mut parser = serde_json::Deserializer::from_reader(crate::resource::json::input(input));
-    let result = Seed {
+    let mut raw = Seed {
         scan: &mut scan,
         part: Part::Report,
     }
-    .deserialize(&mut parser);
-    if scan.fallback {
-        // Preserve last-key-wins behavior for duplicate results in legacy data.
-        return Ok(None);
-    }
-    let mut raw = result?;
+    .deserialize(&mut parser)?;
     parser.end()?;
     let finding_count = scan.counts.iter().sum();
     if projection == Projection::Dashboard {
         if !raw["ruleCoverage"].is_object() {
             raw["ruleCoverage"] = scan.coverage.finish();
         }
-        if !summary::refresh_legacy(&mut raw) {
+        if !raw["reportSummary"].is_object() {
             raw["reportSummary"] = scan.summary.try_finish(&raw, |index| scan.counts[index])?;
         }
     }
@@ -440,13 +435,12 @@ pub(super) fn read_with_fields<'a>(
         apply_recorded_impacts(&mut raw);
     }
     raw["coverage"]["detail"] = json!("aggregated");
-    Ok(Some(StoredDetail { raw, finding_count }))
+    Ok(StoredDetail { raw, finding_count })
 }
 
 struct Scan<'a, 'db> {
     deferred: Option<&'a mut Deferred>,
     projection: Projection,
-    fallback: bool,
     rules: Vec<Rules>,
     counts: Vec<usize>,
     coverage: summary::RuleCoverage,
@@ -462,7 +456,6 @@ impl<'a, 'db> Scan<'a, 'db> {
     ) -> Self {
         Self {
             projection,
-            fallback: false,
             deferred: None,
             rules: Vec::new(),
             counts: Vec::new(),
@@ -549,7 +542,6 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                     pages.reset(false).map_err(M::Error::custom)?;
                 }
                 if matches!(part, Part::Categories | Part::Rows) && fields.contains_key(&key) {
-                    self.scan.fallback = true;
                     return Err(M::Error::custom("Duplicate results in stored audit"));
                 }
                 fields.insert(
@@ -650,11 +642,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
                 while input.next_element::<DiscardJson>()?.is_some() {}
                 Ok(Value::Null)
             }
-            _ => {
-                // Older reports could store a non-object extras or crawl index.
-                self.scan.fallback = true;
-                Err(S::Error::custom("Legacy audit extras layout"))
-            }
+            _ => Err(S::Error::custom("Invalid stored audit layout")),
         }
     }
 
@@ -670,8 +658,7 @@ impl<'de> Visitor<'de> for Seed<'_, '_, '_> {
         if matches!(self.part, Part::Coverage | Part::CoveredPages) {
             return Ok(Value::Null);
         }
-        self.scan.fallback = true;
-        Err(E::custom("Legacy audit extras layout"))
+        Err(E::custom("Invalid stored audit layout"))
     }
 
     fn visit_i64<E: serde::de::Error>(self, _: i64) -> Result<Value, E> {
@@ -699,6 +686,18 @@ fn crawl_index(index: &Value) -> Value {
 mod tests {
     use super::*;
     use crate::storage::detail;
+
+    #[test]
+    fn rejects_ambiguous_results_and_invalid_extras() {
+        for raw in [
+            r#"{"categoryResults":[],"categoryResults":[]}"#,
+            r#"{"categoryResults":[{"results":[],"results":[]}]}"#,
+            r#"{"categoryResults":[],"extras":[]}"#,
+            r#"{"categoryResults":[],"extras":{"crawlIndex":true}}"#,
+        ] {
+            assert!(read(raw.as_bytes(), Projection::Dashboard, None).is_err());
+        }
+    }
 
     #[test]
     fn discarded_comparison_fields_keep_full_json_validation() {
@@ -746,9 +745,7 @@ mod tests {
             "url":own
         });
         let stream = serde_json::to_vec(&raw).unwrap();
-        let aggregate = read(stream.as_slice(), Projection::Dashboard, None)
-            .unwrap()
-            .unwrap();
+        let aggregate = read(stream.as_slice(), Projection::Dashboard, None).unwrap();
         assert_eq!(aggregate.finding_count, 8);
         let expected = detail(raw, Value::Null);
         assert_eq!(aggregate.raw, expected["result"]);
@@ -796,9 +793,7 @@ mod tests {
                 "run":{"scoringVersion":9}
             });
             let body = serde_json::to_vec(&raw).unwrap();
-            let projected = read(body.as_slice(), Projection::Comparison, Some(into))
-                .unwrap()
-                .unwrap();
+            let projected = read(body.as_slice(), Projection::Comparison, Some(into)).unwrap();
             assert!(projected.raw["coverage"]["pages"].is_null());
             assert_eq!(projected.raw["coverage"]["measured"], 2);
         };

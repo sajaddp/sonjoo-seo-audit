@@ -3165,6 +3165,18 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
     const CSS: &str = "text/css; charset=utf-8";
     const JS: &str = "text/javascript; charset=utf-8";
     Some(match path {
+        "/workbench/ethereum.svg" => (
+            include_bytes!("../docs/site/public/donations/ethereum.svg"),
+            "image/svg+xml",
+        ),
+        "/workbench/bitcoin.svg" => (
+            include_bytes!("../docs/site/public/donations/bitcoin.svg"),
+            "image/svg+xml",
+        ),
+        "/workbench/solana.svg" => (
+            include_bytes!("../docs/site/public/donations/solana.svg"),
+            "image/svg+xml",
+        ),
         "/workbench/base.css" => (include_bytes!("../ui/workbench/base.css"), CSS),
         "/workbench/home.css" => (include_bytes!("../ui/workbench/home.css"), CSS),
         "/workbench/run.css" => (include_bytes!("../ui/workbench/run.css"), CSS),
@@ -4204,10 +4216,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
     let (body, mime) = if let Some(title) = page_title {
         let content = match path.as_str() {
             "/license" => license_content(include_str!("../LICENSE")),
-            "/donate" => include_str!("../ui/workbench/donate.html")
-                .replace("{{donation_wallet}}", crate::donation::RECIPIENT)
-                .replace("{{bitcoin_wallet}}", crate::donation::BITCOIN_RECIPIENT)
-                .replace("{{usdt_contract}}", crate::donation::USDT_CONTRACT),
+            "/donate" => crate::donation::page(),
             _ => "<p class=\"route-loading\" role=\"status\">Loading workspace…</p>".into(),
         };
         (
@@ -5239,12 +5248,22 @@ mod interface_tests {
         });
         let saved = app.store.save(&report, "cli").unwrap();
         let db = rusqlite::Connection::open(&app.store.path).unwrap();
-        db.execute(
-            "UPDATE native_audits SET result=json_remove(result,
-            '$.extras.linkScores', '$.extras.linkScoreSummary') WHERE audit_id=?1",
-            [&saved],
-        )
-        .unwrap();
+        let native: String = db
+            .query_row(
+                "SELECT result FROM native_audits WHERE audit_id=?1",
+                [&saved],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let native: Value = serde_json::from_str(&native).unwrap();
+        assert_eq!(
+            native["extras"]["linkScores"],
+            report["extras"]["linkScores"]
+        );
+        assert_eq!(
+            native["extras"]["linkScoreSummary"],
+            report["extras"]["linkScoreSummary"]
+        );
         let retained = storage::id();
         {
             let mut session = app.inner.lock().unwrap();
@@ -5274,8 +5293,8 @@ mod interface_tests {
         }
         assert_eq!(responses[0], responses[1]);
         db.execute("UPDATE audits SET extras_json=json_remove(extras_json,'$._rulePageRows') WHERE audit_id=?1",[&saved]).unwrap();
-        let legacy = dispatch_inner(app.clone(), request(&saved_path)).await;
-        let bytes = to_bytes(legacy.into_body(), 65_536).await.unwrap();
+        let unindexed = dispatch_inner(app.clone(), request(&saved_path)).await;
+        let bytes = to_bytes(unindexed.into_body(), 65_536).await.unwrap();
         assert_eq!(
             serde_json::from_slice::<Value>(&bytes).unwrap(),
             responses[0]
