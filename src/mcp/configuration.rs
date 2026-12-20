@@ -67,7 +67,14 @@ pub(super) fn schemas(tools: &mut [Value]) {
         let name = tool["name"].as_str().unwrap().to_owned();
         let schema = &mut tool["inputSchema"];
         match name.as_str() {
-            "audit_config" | "audit_url" => *schema = run.clone(),
+            "audit_url" => *schema = run.clone(),
+            "audit_config" => {
+                *schema = run.clone();
+                schema["properties"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("resumeRunId");
+            }
             "manage_profile" => {
                 schema["properties"] = json!({"url":text,"action":{"type":"string","enum":["create","update","delete"]},
                     "confirm":flag,"id":id,"name":text,"isDefault":flag,"config":settings,"options":options});

@@ -21,9 +21,9 @@ Use a local client that supports MCP `2026-07-28` over stdio. Each request carri
 | `audit_config` | Validates and previews the effective run offline. | Same arguments as `audit_url`. |
 | `manage_profile` | Creates, updates or deletes a site profile. | Requires an operator grant for the action and origin plus confirmation. |
 | `manage_schedule` | Creates or updates a local schedule. | Requires a schedule grant for the origin plus confirmation. |
-| `audit_url` | Queues a page audit or bounded crawl and returns its run ID. | Supply `url`. Optional fields include `crawl`, `discoverSitemaps`, `maxPages`, `maxDepth`, `maxDurationS`, `categories`, `respectCrawlDelay`, `render`, `save`, and `waitS` (up to 25 seconds). |
-| `audit_status` | Reports run state, errors, and the summary on completion. | Supply `runId` and poll with a delay and a client-side deadline. |
-| `cancel_run` | Requests cancellation of the specified active run. | Supply `runId` and read the subsequent state to confirm the outcome. |
+| `audit_url` | Starts an audit or resumes an interrupted saved run. | To resume, pass the original `url` and `resumeRunId`. For a new audit, supply `url`. Optional fields include `crawl`, `discoverSitemaps`, `maxPages`, `maxDepth`, `maxDurationS`, `categories`, `respectCrawlDelay`, `render`, `save`, and `waitS` (up to 25 seconds). |
+| `audit_status` | Reports run state, errors, and the summary on completion. | Poll with a delay and a deadline. Saved runs keep their `runId` across local connections. Resume only when `state` is `interrupted`. |
+| `cancel_run` | Requests cancellation of the active run in this process. | Supply `runId` and read the subsequent state to confirm the outcome. |
 | `list_audits` | Lists saved local audits. | Optional domain filter and `limit` of 1–100 (default 20). Use the returned `auditId` to reopen the report. |
 | `get_audit` | Returns an AI-readable text report. | Supply a saved `id` or a retained `runId`. Optional `maxFindings` accepts 1–500 (default 50). |
 | `get_findings` | Returns grouped, paginated findings with counts and up to 20 sample URLs per group. | Supply `id` or `runId`, then filter by rule, URL, or status (`fail`, `warn`, or `not-measured`). Continue with the returned cursor and the same filters. `limit` accepts 1–200 (default 50). |

@@ -35,7 +35,7 @@ fn directories() -> Vec<PathBuf> {
         .map(|root| root.join("crawls"))
         .collect()
 }
-fn valid_id(id: &str) -> bool {
+pub(crate) fn valid_id(id: &str) -> bool {
     regex::Regex::new(r"^\d{4}-\d{2}-\d{2}-[a-z0-9]{1,12}$")
         .unwrap()
         .is_match(id)

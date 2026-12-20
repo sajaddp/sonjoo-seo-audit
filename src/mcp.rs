@@ -1,5 +1,6 @@
 //! Native MCP stdio tools sharing the same engine, network policy and history.
 mod configuration;
+mod saved;
 use crate::{
     config,
     engine::{self, AuditOptions, SpooledAudit},
@@ -8,6 +9,7 @@ use crate::{
 };
 use anyhow::{Result, anyhow, bail};
 use rusqlite::OptionalExtension;
+use saved::Saved;
 use serde_json::{Value, json};
 use std::{
     borrow::Cow,
@@ -123,12 +125,16 @@ impl AuditReport {
         reports::agent::summarize(&self.0.header, Some(&self.0.report_summary))
     }
 
-    fn save(&self, store: &Store, config: &Value) -> Result<String> {
+    fn save(&self, store: &Store, config: &Value, run: &mut Run) -> Result<()> {
         let project = config["project"]["name"]
             .as_str()
             .filter(|s| !s.is_empty())
             .unwrap_or("default");
-        store.save_spooled_with(&self.0, "mcp", Some(project), Some(config))
+        store.publish_spooled(&self.0, "mcp", Some(project), Some(config), |db, id| {
+            run.state["auditId"] = json!(id);
+            Saved::finish(db, run)
+        })?;
+        Ok(())
     }
 }
 fn string<'a>(v: &'a Value, key: &str) -> &'a str {
@@ -398,7 +404,7 @@ impl Service {
     }
 
     fn cancel_and_wait(&self, id: Option<&str>) -> bool {
-        let runs = self.runs.lock().unwrap();
+        let mut runs = self.runs.lock().unwrap();
         let matches = |run: &Run| id.is_none_or(|id| id == run.id);
         let Some(run) = runs.active().filter(|run| matches(run)) else {
             return false;
@@ -407,6 +413,9 @@ impl Service {
             cancel.store(true, Ordering::SeqCst);
             true
         });
+        if cancelled && id.is_some() {
+            runs.latest.as_mut().unwrap().state["explicitCancel"] = json!(true);
+        }
         drop(
             self.finished
                 .wait_while(runs, |runs| runs.active().is_some_and(matches))
@@ -415,11 +424,17 @@ impl Service {
         cancelled
     }
 
+    fn lookup(&self, id: &str) -> Result<Option<Run>> {
+        if let Some(run) = self.runs.lock().unwrap().get(id)? {
+            return Ok(Some(run.into_owned()));
+        }
+        saved::lookup(&self.store, id)
+    }
+
     fn report_source(&self, args: &Value) -> Result<ReportSource, Value> {
         let id = if let Some(run_id) = args["runId"].as_str() {
-            let runs = self.runs.lock().unwrap();
-            let run = runs
-                .get(run_id)
+            let run = self
+                .lookup(run_id)
                 .map_err(|e| unexpected(&e))?
                 .ok_or_else(|| {
                     fail(
@@ -500,16 +515,13 @@ impl Service {
     }
 
     fn status(&self, id: &str, warnings: Vec<String>, restricted: bool) -> Value {
-        let runs = self.runs.lock().unwrap();
-        let run = match runs.get(id) {
+        let run = match self.lookup(id) {
             Ok(Some(run)) => run,
             Err(e) => return unexpected(&e),
             Ok(None) => {
                 return fail(
                     "run-not-found",
-                    format!(
-                        "No run with id {id}. Runs are kept until the server exits; a restart forgets them."
-                    ),
+                    format!("No run with id {id}. Unsaved runs expire when the server exits."),
                     Some(
                         "Call list_audits with the domain and match startedAt before starting a new run.",
                     ),
@@ -519,6 +531,8 @@ impl Service {
         let s = &run.state;
         let status = if run.summary.is_some() {
             "completed"
+        } else if s["status"] == "interrupted" {
+            "interrupted"
         } else if s["status"] == "cancelled" {
             "cancelled"
         } else if run.failure.is_some() {
@@ -543,6 +557,10 @@ impl Service {
                 response["error"] = crate::errors::agent_error(string(error, "code"));
             }
             return ok(response);
+        }
+        if status == "interrupted" {
+            out["nextAction"] =
+                json!({"tool":"audit_url","arguments":{"url":s["url"],"resumeRunId":id}});
         }
         out["diagnostics"] = s["diagnostics"].clone();
         if let Some(resources) = s.get("resources") {
@@ -615,7 +633,14 @@ impl Service {
                 {
                     return Ok(busy);
                 }
-                let plan = match self.plan(args) {
+                let resume = match args["resumeRunId"].as_str() {
+                    Some(id) => match Saved::resume(&self.store, id, args) {
+                        Ok(r) => Some(r),
+                        Err(error) => return Ok(configuration::error(error)),
+                    },
+                    None => None,
+                };
+                let plan = match self.plan(resume.as_ref().map_or(args, |r| &r.args)) {
                     Ok(plan) => plan,
                     Err(error) => return Ok(configuration::error(error)),
                 };
@@ -646,6 +671,32 @@ impl Service {
                 } else {
                     "strict"
                 };
+                config["_runtime"]["network"] =
+                    json!({"mode":mode,"allowHosts":self.options.allow_hosts,"mcp":true});
+                let id = if let Some(r) = &resume {
+                    r.run.id.clone()
+                } else {
+                    let mut id = storage::id();
+                    while self.lookup(&id)?.is_some() {
+                        id = storage::id();
+                    }
+                    id
+                };
+                let scope = format!("mcp:{id}");
+                let request = if opts.save {
+                    crate::crawl_store::CrawlJournal::request_key(&scope, &opts, &config)?
+                } else {
+                    String::new()
+                };
+                if let Some(r) = &resume
+                    && (!opts.save || request != r.request)
+                {
+                    return Ok(fail(
+                        "usage",
+                        "The audit settings or server permissions have changed. Restore them before resuming.",
+                        None,
+                    ));
+                }
                 let fetcher = crate::context::Fetcher::offline(&url, 10000)
                     .with_network_mode(mode, self.options.allow_hosts.clone())
                     .with_network_profile(config["crawler"]["network_profile"].as_str(), true)?;
@@ -720,10 +771,8 @@ impl Service {
                         }
                     }
                 }
-                config["_runtime"]["network"] =
-                    json!({"mode":mode,"allowHosts":self.options.allow_hosts,"mcp":true});
                 let cancel = Arc::new(AtomicBool::new(false));
-                let id = {
+                let owner = {
                     let mut runs = self.runs.lock().unwrap();
                     if self.shutdown.load(Ordering::SeqCst) {
                         return Ok(fail("cancelled", "The MCP server is shutting down.", None));
@@ -731,24 +780,30 @@ impl Service {
                     if let Some(busy) = runs.busy() {
                         return Ok(busy);
                     }
-                    let mut id = storage::id();
-                    while runs.get(&id)?.is_some() {
-                        id = storage::id();
-                    }
-                    runs.start(Run {
+                    let mut run = Run {
                         id: id.clone(),
                         state: json!({"diagnostics":{"maxPages":if opts.crawl{opts.max_pages}else{1},"renderRequested":opts.measure_cwv},"status":"running","phase":if opts.crawl{"crawling"}else{"auditing"},"url":url,"startedAt":engine::now(),"finishedAt":null,"pages":{"completed":0,"total":if opts.crawl{0}else{1}},"auditId":null}),
                         config_path,
                         cancel: Some(cancel.clone()),
                         ..Run::default()
-                    })?;
-                    id
+                    };
+                    let owner = if let Some(r) = resume {
+                        run.state["startedAt"] = r.run.state["startedAt"].clone();
+                        Some(r.owner)
+                    } else if opts.save {
+                        Some(Saved::start(&self.store, &run, args, &request)?)
+                    } else {
+                        None
+                    };
+                    runs.start(run)?;
+                    owner
                 };
                 let service = self.clone();
                 let worker = thread::Builder::new().spawn(move || {
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         let progress = |update: Value| {
-                            if let Some(run) = service.runs.lock().unwrap().latest.as_mut()
+                            let mut runs = service.runs.lock().unwrap();
+                            if let Some(run) = runs.latest.as_mut()
                                 && let Some(fields) = update.as_object()
                             {
                                 for (k, v) in fields {
@@ -757,26 +812,44 @@ impl Service {
                                     }
                                     run.state[k] = v.clone();
                                 }
+                                // Telemetry ticks once per second, independently of page count.
+                                if let Some(owner) = &owner && fields.contains_key("resources") {
+                                    let snapshot = run.clone();
+                                    drop(runs);
+                                    if let Err(e) = owner.progress(&snapshot) {
+                                        eprintln!("Could not update saved audit progress: {e}");
+                                    }
+                                }
                             }
                         };
-                        let mut report = AuditReport(crate::resource::telemetry::monitor(&progress,||engine::audit_for_store(
-                            &opts,
-                            &config,
-                            cancel.clone(),
-                            progress,
-                            opts.save.then_some((service.store.path.as_path(), "mcp")),
-                        ))?);
-                        if let Some(profile)=profile {
-                            report.0.header["run"]["siteProfile"]=profile;
+                        let audit = crate::resource::telemetry::monitor(&progress, || {
+                            engine::audit_for_store(
+                                &opts,
+                                &config,
+                                cancel.clone(),
+                                progress,
+                                opts.save.then_some((service.store.path.as_path(), scope.as_str())),
+                            )
+                        }).map_err(|e| crate::errors::classify_message(&e.to_string()))?;
+                        let mut report = AuditReport(audit);
+                        if let Some(profile) = profile {
+                            report.0.header["run"]["siteProfile"] = profile;
                         }
-                        report.0.apply_gate(&config,None,None);
-let summary = report.summary();
-                        let saved = if opts.save && service.begin_save() {
-                            report.save(&service.store, &config).map(Some)
+                        report.0.apply_gate(&config, None, None);
+                        let mut completed = service.runs.lock().unwrap().latest.clone().unwrap();
+                        completed.cancel = None;
+                        completed.state["status"] = json!("complete");
+                        completed.state["finishedAt"] = json!(engine::now());
+                        completed.state["phase"] = json!("done");
+                        completed.summary = Some(report.summary());
+                        if opts.save && service.begin_save() {
+                            report.save(&service.store, &config, &mut completed).map_err(|error| {
+                                crate::errors::typed("save-failed", &format!("Could not save the audit report: {error}"), None)
+                            })?;
                         } else {
-                            Ok(None)
-                        };
-                        Ok::<_, anyhow::Error>((report, summary, saved))
+                            completed.retained_result = Some(Arc::new(report));
+                        }
+                        Ok::<_, Value>(completed)
                     }));
                     let mut runs = service.runs.lock().unwrap();
                     let run = runs.latest.as_mut().expect("active run");
@@ -787,30 +860,10 @@ let summary = report.summary();
                         run.failure = Some(json!({"code":"aborted","message":"Audit cancelled"}));
                     } else {
                         match result {
-                            Ok(Ok((result, summary, saved))) => {
-                                match saved {
-                                    Ok(id) => {
-                                        run.state["status"] = json!("complete");
-                                        run.state["auditId"] = json!(id);
-                                        run.summary = Some(summary);
-                                        if id.is_none() {
-                                            run.retained_result = Some(Arc::new(result));
-                                        }
-                                    }
-                                    Err(error) => {
-                                        run.state["status"] = json!("error");
-                                        run.failure = Some(crate::errors::typed(
-                                            "save-failed",
-                                            &format!("Could not save the audit report: {error}"),
-                                            None,
-                                        ));
-                                    }
-                                }
-                            }
+                            Ok(Ok(completed)) => *run = completed,
                             Ok(Err(error)) => {
                                 run.state["status"] = json!("error");
-                                run.failure =
-                                    Some(crate::errors::classify_message(&error.to_string()));
+                                run.failure = Some(error);
                             }
                             Err(_) => {
                                 run.state["status"] = json!("error");
@@ -820,8 +873,14 @@ let summary = report.summary();
                             }
                         }
                     }
-                    if let Some(failure)=&run.failure {
-                        crate::run_diagnostics::terminal(&mut run.state,string(failure,"code"));
+                    if let Some(failure) = &run.failure {
+                        crate::run_diagnostics::terminal(&mut run.state, string(failure, "code"));
+                    }
+                    if let Some(owner) = owner {
+                        let interrupted = cancel.load(Ordering::SeqCst) && run.state["explicitCancel"] != true;
+                        if !interrupted && let Err(e) = owner.release(&service.store, run, &request) {
+                            eprintln!("Could not finalize saved audit status: {e}");
+                        }
                     }
                     service.finished.notify_all();
                 });

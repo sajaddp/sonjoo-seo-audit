@@ -162,7 +162,70 @@ async def verify_python(binary, workspace, origin, config, mode):
             altered = dict(response["summary"])
             del altered["scoringVersion"]
             assert not validator.is_valid({**response, "summary": altered}), altered
+    async with Client(parameters, mode=mode, read_timeout_seconds=15) as reader:
+        saved = await reader.call_tool("audit_status", {"runId": run["runId"], "view": view})
+        assert saved.structured_content == status, saved
+        private = await reader.call_tool("audit_status", {"runId": selected["runId"]})
+        assert private.is_error and "run-not-found" in private.content[0].text, private
     print(f"python-{mode}: connection, tool discovery and audit results passed", flush=True)
+
+
+async def verify_reconnect(binary, workspace, origin, config, server):
+    # Kill the actual worker while its second page is blocked. An independent
+    # client must recover the first capture and publish exactly one report.
+    home = workspace / "reconnect"
+    args = ["mcp", "--allow-host", origin.removeprefix("http://"), "--config", str(config)]
+    env = {"SONJOO_HOME": str(home), "NO_PROXY": "127.0.0.1"}
+    params = StdioServerParameters(command=str(binary), args=args, cwd=workspace, env=env)
+    url = f"{origin}/resume"
+    start = {"url": url, "crawl": True, "save": True, "maxPages": 5, "discoverSitemaps": False,
+             "config": {"rules": {"enable": [TITLE_RULE]}}}
+    meta = {"io.modelcontextprotocol/protocolVersion": MODERN_VERSION, "io.modelcontextprotocol/clientCapabilities": {}}
+    request = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+               "params": {"_meta": meta, "name": "audit_url", "arguments": start}}
+    async with asyncio.timeout(45), Client(params, read_timeout_seconds=20) as reader:
+        worker = await asyncio.create_subprocess_exec(
+            binary, *args, cwd=workspace, env={**os.environ, **env},
+            stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        )
+        try:
+            worker.stdin.write((json.dumps(request) + "\n").encode())
+            reply = json.loads(await worker.stdout.readline())["result"]
+            assert not reply.get("isError"), reply
+            run_id = reply["structuredContent"]["runId"]
+            key = {"runId": run_id}
+            resume = {"url": url, "resumeRunId": run_id}
+            async with asyncio.timeout(15):
+                while True:
+                    status = (await reader.call_tool("audit_status", key)).structured_content
+                    assert status["state"] == "running", status
+                    if status["progress"].get("crawled") == 1:
+                        break
+                    await asyncio.sleep(.1)
+            assert (await reader.call_tool("audit_url", resume)).is_error
+        finally:
+            if worker.returncode is None:
+                worker.kill()
+            await worker.wait()
+            server.resume_release.set()
+        stopped = (await reader.call_tool("audit_status", key)).structured_content
+        assert stopped["state"] == "interrupted" and stopped["nextAction"]["arguments"] == resume, stopped
+        assert (await reader.call_tool("audit_url", {**resume, "maxPages": 2})).is_error
+        assert (await reader.call_tool("audit_url", {**resume, "url": origin})).is_error
+        result = await reader.call_tool("audit_url", {**resume, "waitS": 15})
+        run = result.structured_content
+        assert run and run["state"] == "completed" and run["runId"] == run_id, result
+        assert run["diagnostics"]["maxPages"] == 5 and run["summary"]["coverage"]["measured"] == 2, run
+        assert server.resume_requests == 1, server.resume_requests
+    async with Client(params, read_timeout_seconds=15) as reader:
+        assert (await reader.call_tool("audit_url", resume)).is_error
+        status = (await reader.call_tool("audit_status", key)).structured_content
+        assert status["auditId"] == run["auditId"] and status["summary"] == run["summary"]
+        evidence = await reader.call_tool("get_rule_pages", {**key, "ruleId": TITLE_RULE})
+        assert evidence.structured_content["total"] == 2, evidence
+        history = await reader.call_tool("list_audits", {})
+        assert len(history.structured_content["items"]) == 1, history
+    print("Saved MCP run recovered after worker termination", flush=True)
 
 
 def main():
@@ -185,6 +248,7 @@ def main():
             subprocess.run(["node", str(HERE / "verify.mjs"), str(binary), origin, str(config)], check=True, timeout=120)
             asyncio.run(verify_python(binary, workspace, origin, config, "auto"))
             asyncio.run(verify_python(binary, workspace, origin, config, MODERN_VERSION))
+            asyncio.run(verify_reconnect(binary, workspace, origin, config, server))
         finally:
             server.shutdown()
             worker.join()

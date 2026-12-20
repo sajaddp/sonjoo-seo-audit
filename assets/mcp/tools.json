@@ -2,7 +2,7 @@
   {
     "name": "audit_url",
     "title": "Start audit",
-    "description": "Queue a page audit or crawl. Use its ID to read progress.",
+    "description": "Start an audit or resume an interrupted saved run. Check audit_status before retrying.",
     "annotations": {
       "readOnlyHint": false,
       "destructiveHint": true,
@@ -14,6 +14,10 @@
       "properties": {
         "url": {
           "type": "string"
+        },
+        "resumeRunId": {
+          "type": "string",
+          "description": "Resume an interrupted saved run. Supply its original url and resumeRunId, with optional waitS and view only. Sonjoo reuses the saved settings and run ID."
         },
         "crawl": {
           "type": "boolean"
@@ -91,6 +95,7 @@
             "running",
             "completed",
             "failed",
+            "interrupted",
             "cancelled"
           ]
         },
@@ -159,7 +164,7 @@
   {
     "name": "audit_status",
     "title": "Audit progress",
-    "description": "Read the state and result of an audit run.",
+    "description": "Read progress or results by runId. Saved runs survive reconnects. If interrupted, call audit_url with the original url and resumeRunId. While crawling, pagesCompleted can stay zero until analysis starts.",
     "annotations": {
       "readOnlyHint": true,
       "destructiveHint": false,
@@ -198,6 +203,7 @@
             "running",
             "completed",
             "failed",
+            "interrupted",
             "cancelled"
           ]
         },

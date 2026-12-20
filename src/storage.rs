@@ -261,6 +261,17 @@ impl Store {
         project: Option<&str>,
         config: Option<&Value>,
     ) -> Result<String> {
+        self.publish_spooled(result, source, project, config, |_, _| Ok(()))
+    }
+
+    pub(crate) fn publish_spooled(
+        &self,
+        result: &engine::SpooledAudit,
+        source: &str,
+        project: Option<&str>,
+        config: Option<&Value>,
+        on_save: impl FnOnce(&Connection, &str) -> Result<()>,
+    ) -> Result<String> {
         let id = id();
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
@@ -268,6 +279,7 @@ impl Store {
         if let Some(snapshot) = &result.search_console {
             snapshot.insert(&transaction, &id)?;
         }
+        on_save(&transaction, &id)?;
         transaction.commit()?;
         result.published()?;
         Ok(id)
@@ -958,6 +970,7 @@ impl Store {
              DELETE FROM crawl_schedules;
              DELETE FROM audit_comparisons;
              DELETE FROM audits;
+             DELETE FROM mcp_runs;
              DELETE FROM native_audits;",
         )?;
         transaction.commit()?;
@@ -1965,6 +1978,13 @@ CREATE TABLE IF NOT EXISTS url_evidence_imports (
       data TEXT NOT NULL
     );
 CREATE INDEX IF NOT EXISTS evidence_by_audit ON url_evidence_imports(audit_id, id);
+CREATE TABLE IF NOT EXISTS mcp_runs (
+      run_id TEXT PRIMARY KEY NOT NULL,
+      snapshot BLOB NOT NULL,
+      arguments BLOB,
+      request TEXT,
+      audit_id TEXT UNIQUE REFERENCES native_audits(audit_id) ON DELETE CASCADE
+    );
 CREATE TABLE IF NOT EXISTS audit_checkpoints (
       token BLOB PRIMARY KEY NOT NULL,
       audit_id TEXT UNIQUE NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE

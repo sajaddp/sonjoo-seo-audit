@@ -132,7 +132,15 @@ Copy the returned `runId` and call `audit_status`.
 {"runId": "<runId>"}
 ```
 
-Poll with a delay and a client-side timeout until `state` is `completed`, `failed`, or `cancelled`. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`.
+Poll with a delay and a client-side timeout while `state` is `running`. During collection, follow `progress.crawled` and `progress.discovered`. The count of completed page analyses can stay at zero until collection finishes. Use `startedAt` and `finishedAt` to calculate elapsed time. For completed crawls, read `summary.coverage.measured` and `summary.coverage.attempted`, and check `summary.completionState` for partial runs. For failed runs, read `error`.
+
+With `save: true`, keep the `runId` across connections to the same local `SONJOO_HOME`. Check `audit_status` first. A running audit can still be active in another process. A completed audit returns its report ID and summary. If the worker stopped, the state is `interrupted`. To continue, call `audit_url` with the original URL and the saved ID as shown in the default view's `nextAction`.
+
+```json
+{"url": "https://example.org/", "resumeRunId": "<runId>"}
+```
+
+Sonjoo restores the saved arguments and checks the current configuration and network permissions. You can also pass `waitS` or `view`. Use the same ID to follow progress. A crawl reuses committed pages and may retry unfinished requests. A single-page audit restarts its page. Only the owning process can cancel an active audit. Explicitly cancelled runs stay cancelled.
 
 Default status responses can include the latest local `resources` sample and `diagnostics.pacing`. See [run status fields](../../api/runs-and-findings/#follow-a-run-to-completion). Compact `summary-v3` findings can include `affectedRuleIds` and a `relationship` value of `broken-link-target`, `broken-resource`, `redirect-target` or `hypothesis`. Use the full evidence to inspect URLs.
 
@@ -176,7 +184,7 @@ For crawler diagnostics, inspect the `robots-diagnostics` and `simulated-crawler
 
 ### Run without writing audit history
 
-Set `save: false` on `audit_url` to override the project setting for this run. When `save` is omitted, Sonjoo uses `[output].save`. If the result is unsaved or saving reports an error, use `runId` in `get_audit`, `get_findings`, or `get_rule_pages` while the result is still available. These tools accept one identifier per call, either `runId` or `id`. The server retains the latest result until another audit starts or the process exits. A saved report remains available by its audit ID.
+Set `save: false` on `audit_url` to override the project setting for this run. When `save` is omitted, Sonjoo uses `[output].save`. If the result is unsaved, use `runId` in `get_audit`, `get_findings`, or `get_rule_pages` while the result is still available. These tools accept one identifier per call, either `runId` or `id`. The server retains the latest result until another audit starts or the process exits. A saved report remains available by its audit ID.
 
 ```json
 {"runId": "<runId>", "ruleId": "core-title-present"}
@@ -229,7 +237,7 @@ In the default view, inspect `diagnostics` on `audit_url` and `audit_status`. Co
 | `busy` | Poll the existing run or cancel it if you initiated it. Start the next audit after it finishes. |
 | `private-address` | For a trusted local fixture, allow its exact host and port with `--allow-host`. |
 | `render-unavailable` | Install supported Chromium or set `render: false` for HTTP-only collection. |
-| `run-not-found` | Check the run ID and whether the server restarted. Use `list_audits` to recover the ID of a saved audit. |
+| `run-not-found` | Check the run ID and local data directory. Unsaved runs expire on exit. Use `list_audits` to find a saved report. |
 | `run-not-completed` | Check `audit_status` and wait for a completed result before reading findings. |
 | `run-result-expired` | Read an unsaved report before starting the next audit. Run the audit again if you need fresh evidence. |
 | `audit-not-found` | Pass the saved audit ID from the completed run response or `list_audits`. |
