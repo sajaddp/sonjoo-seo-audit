@@ -6,11 +6,10 @@ Sonjoo's development roadmap follows a **user pain point first** approach. Devel
 
 | Phase | Focus | Issues |
 |---:|---|---:|
-| 2 | Audit Coverage and Ease of Use | 6 |
 | 3 | Log File Analyser Accuracy and Scalability | 9 |
 | 4 | Professional Workflows and Software Reliability | 5 |
 | 5 | Advanced Capabilities and Product Differentiation | 6 |
-| | **Total** | **26** |
+| | **Total** | **20** |
 
 ## Development principles
 
@@ -26,29 +25,6 @@ Sonjoo's development roadmap follows a **user pain point first** approach. Devel
 - Remove completed issues from this roadmap and update the counts without renumbering the remaining phases.
 
 The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks development progress. Individual [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) define implementation scope, technical requirements, prerequisites, and acceptance criteria.
-
-## Phase 2 — Audit Coverage and Ease of Use
-
-**User problem**
-
-Users encounter inaccurate findings on multilingual websites, installation friction when working with AI agents, and unnecessary limitations when auditing large websites through MCP.
-
-**Objective**
-
-Expand language-aware auditing capabilities and simplify the installation, maintenance, and operation of Sonjoo across supported AI agent environments.
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 1 | [#112](https://github.com/sajaddp/sonjoo-seo-audit/issues/112) | Detect high-confidence mismatches between declared HTML language and visible content. |
-| 2 | [#115](https://github.com/sajaddp/sonjoo-seo-audit/issues/115) | Extend Persian content analysis across word counts, readability, keyword repetition, and URL stop words. |
-| 3 | [#106](https://github.com/sajaddp/sonjoo-seo-audit/issues/106) | Improve privacy policy and terms of service link detection across seven languages. |
-| 4 | [#105](https://github.com/sajaddp/sonjoo-seo-audit/issues/105) | Remove the fixed 1,000-page limit from MCP audits. |
-| 5 | [#104](https://github.com/sajaddp/sonjoo-seo-audit/issues/104) | Support agent skill installation and updates through the Sonjoo CLI. |
-| 6 | [#108](https://github.com/sajaddp/sonjoo-seo-audit/issues/108) | Check CLI and agent skill compatibility through `sonjoo self doctor`. |
-
-**Expected outcome**
-
-Users can audit multilingual websites more accurately, maintain compatible agent skills, and perform large-scale audits through MCP without an arbitrary page ceiling.
 
 ## Phase 3 — Log File Analyser Accuracy and Scalability
 
