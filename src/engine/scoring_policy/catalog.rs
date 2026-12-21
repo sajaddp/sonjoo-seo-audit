@@ -1155,6 +1155,7 @@ pub(super) fn spec(id: &str) -> Option<Policy> {
         "geo-semantic-html"
         | "geo-content-structure"
         | "geo-ai-bot-access"
+        | "geo-ai-preferences"
         | "geo-noai-signals"
         | "geo-agents-md"
         | "geo-well-known"

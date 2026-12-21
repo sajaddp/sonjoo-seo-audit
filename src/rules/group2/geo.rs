@@ -1,4 +1,5 @@
 use super::*;
+mod aipref;
 use std::collections::HashMap;
 fn html(f: &crate::context::FetchedPage) -> bool {
     matches!(
@@ -91,6 +92,7 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
         llms(ctx),
         schema_drift(ctx),
         signals(ctx),
+        aipref::audit(ctx),
         noai(ctx),
         agents_file(ctx, &origin),
         manifests(ctx, &origin),
@@ -983,7 +985,7 @@ fn signals(ctx: &Context) -> Value {
                 user_agents.push(body.to_ascii_lowercase());
                 continue;
             }
-            "allow" | "disallow" | "crawl-delay" => {
+            "allow" | "disallow" | "crawl-delay" | "content-usage" => {
                 group_has_directives = true;
                 continue;
             }

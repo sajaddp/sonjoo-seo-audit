@@ -305,3 +305,45 @@ fn copyright_compares_with_the_current_calendar_year() {
         format!("Update the footer copyright to {year}.")
     );
 }
+
+#[test]
+fn usage_preferences_do_not_fall_back_to_broader_permission_on_invalid_specific_rules() {
+    let id = "geo-ai-preferences";
+    let mut ctx = context_for(
+        "https://example.com/notes",
+        "<meta name=robots content=noai>",
+        id,
+    );
+    ctx.active_rule_ids = Some(
+        [
+            id,
+            "geo-content-signals",
+            "geo-noai-signals",
+            "geo-rsl-license",
+        ]
+        .map(str::to_string)
+        .into(),
+    );
+    ctx.robots_txt=Some("User-agent: *\nUser-agent: *\nContent-Usage: train-ai=y\nContent-Usage: /n%6Ftes Search=n\nContent-Signal: ai-train=no\nLicense: invalid".into());
+    ctx.headers
+        .insert("content-usage".into(), "ai-use=n;ext=1".into());
+    let result = group2::run(&ctx);
+    let find = |id: &str| result.iter().find(|r| r["ruleId"] == id).unwrap();
+    let row = find(id);
+    assert_eq!(row["status"], "warn");
+    assert_eq!(row["weight"], 0);
+    assert_eq!(row["details"]["scopes"]["*"]["lines"], json!([3, 4]));
+    assert_eq!(
+        row["details"]["scopes"]["*"]["preferences"],
+        json!({"train-ai":"unknown","ai-use":"disallow","search":"unknown"})
+    );
+    assert_eq!(
+        find("geo-content-signals")["details"]["signals"]["ai-train"],
+        "no"
+    );
+    assert_eq!(find("geo-noai-signals")["status"], "pass");
+    assert_eq!(
+        find("geo-rsl-license")["details"]["invalidUrls"],
+        json!(["invalid"])
+    );
+}

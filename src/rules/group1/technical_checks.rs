@@ -766,7 +766,8 @@ pub(super) fn robots_file_valid(url: &str, content: &str) -> Value {
                     ));
                 }
             }
-            "crawl-delay" | "host" | "clean-param" | "request-rate" | "visit-time" | "noindex" => {}
+            "content-usage" | "crawl-delay" | "host" | "clean-param" | "request-rate"
+            | "visit-time" | "noindex" => {}
             _ => issues.push(format!("Line {number}: Unknown directive \"{key}\"")),
         }
     }

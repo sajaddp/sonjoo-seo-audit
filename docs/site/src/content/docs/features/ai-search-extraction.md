@@ -17,7 +17,7 @@ AI Search Evidence (GEO) records public directives, markup and optional represen
 
 | Capability | Evidence Sonjoo checks | Rule examples |
 | --- | --- | --- |
-| Crawler directives | Evaluates the fetched `robots.txt` for the audited URL and distinguishes known search, training, and user-request purposes. Also checks selected content-use directives and meta or response signals. | [AI bot access](../rules/geo/#geo-ai-bot-access), [Content-Signal](../rules/geo/#geo-content-signals), [no-AI signals](../rules/geo/#geo-noai-signals) |
+| Crawler directives | Evaluates the fetched `robots.txt` for the audited URL and distinguishes known search, training, and user-request purposes. Also checks selected content-use directives and meta or response signals. | [AI bot access](../rules/geo/#geo-ai-bot-access), [AI Preferences](../rules/geo/#geo-ai-preferences), [Content-Signal](../rules/geo/#geo-content-signals), [no-AI signals](../rules/geo/#geo-noai-signals) |
 | Content structure and consistency | Inventories semantic elements, headings, paragraphs, lists and tables. Compares selected structured-data claims with visible content. | [Semantic HTML](../rules/geo/#geo-semantic-html), [structured data drift](../rules/geo/#geo-schema-drift) |
 | Optional representations and discovery | Probes for `llms.txt`, `AGENTS.md`, selected well-known endpoints, and Markdown content negotiation or a neighboring Markdown file. | [llms.txt](../rules/geo/#geo-llms-txt), [AGENTS.md](../rules/geo/#geo-agents-md), [agent manifests](../rules/geo/#geo-well-known), [Markdown page](../rules/geo/#geo-markdown-page) |
 | Rights and payment signals | Looks for an advertised RSL license or payment terms on an observed HTTP 402 pay-for-crawl response. | [RSL license](../rules/geo/#geo-rsl-license), [pay-per-crawl signals](../rules/geo/#geo-pay-per-crawl) |
@@ -25,6 +25,12 @@ AI Search Evidence (GEO) records public directives, markup and optional represen
 Review crawler findings by provider and purpose. A robots decision describes the recorded policy for that crawler and URL. Search, training, and user-initiated access have different purposes. Optional files and protocols apply where a site publishes them or intends to support them. The HTTP 402 check needs a recorded challenge. A failed entry URL can end the audit before that rule runs. [OpenAI crawler purposes](https://developers.openai.com/api/docs/bots) · [Robots Exclusion Protocol](https://www.rfc-editor.org/rfc/rfc9309.html) · [HTTP 402](https://www.rfc-editor.org/rfc/rfc9110.html#section-15.5.3)
 
 Google documents index and snippet eligibility for its AI Search features and uses the same SEO fundamentals as Search. Use provider reports to verify actual indexing, AI visibility, or citations. [Google's guide to optimizing for generative AI in Search](https://developers.google.com/search/docs/fundamentals/ai-optimization-guide) · [Google's generative AI performance reports](https://developers.google.com/search/blog/2026/06/gen-ai-performance-reports) · [Bing AI Performance](https://www.bing.com/webmasters/help/ai-performance-9f8e7d6c)
+
+### AI Preferences
+
+The optional `geo-ai-preferences` check follows [draft-ietf-aipref-attach-05](https://www.ietf.org/archive/id/draft-ietf-aipref-attach-05.html) and [draft-ietf-aipref-vocab-09](https://www.ietf.org/archive/id/draft-ietf-aipref-vocab-09.html). It reads the `Content-Usage` response header for the current representation and the longest matching `Content-Usage` path for each eligible robots.txt group. Disallowed paths have no robots preference. At most 128 statements and 64 agents are evaluated.
+
+For example, `Content-Usage: train-ai=n, ai-use=y` declines training, allows AI use and leaves search unknown. Within a dictionary the last value for each key wins. Across applicable declarations a denial prevails over permission. Review the raw values for unknown extensions and conflicts. A missing file differs from an unavailable response. These observations carry no score and establish neither crawler compliance nor indexing or citation likelihood.
 
 ## Local answer passage check
 

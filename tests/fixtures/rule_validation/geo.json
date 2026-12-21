@@ -969,6 +969,78 @@
           "geo-pay-per-crawl.unrelated-url"
         ]
       }
+    },
+    {
+      "rule_id": "geo-ai-preferences",
+      "behavior": "Read Content-Usage statements on the current representation and applicable robots groups. Resolve each usage independently.",
+      "page_types": "HTML documents.",
+      "prerequisites": "An observed response or robots file.",
+      "kinds": [
+        "objective",
+        "conditional",
+        "advisory"
+      ],
+      "sources": [
+        {
+          "url": "https://www.ietf.org/archive/id/draft-ietf-aipref-attach-05.html",
+          "section": "2 and 3",
+          "reviewed": "2026-12-21",
+          "basis": "observation"
+        },
+        {
+          "url": "https://www.ietf.org/archive/id/draft-ietf-aipref-vocab-09.html",
+          "section": "4 through 6.5.2",
+          "reviewed": "2026-12-21",
+          "basis": "observation"
+        }
+      ],
+      "evidence": "Raw dictionary, source, extensions, scope, applied lines, category decisions and conflicts.",
+      "required_modes": [
+        "context",
+        "http"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "Optional statements have zero weight. Conflicting explicit statements disallow the usage. Unknown categories and parameters do not imply permission.",
+      "review": {
+        "content_digest": "41af7a6602b3ba4daabe30d7b229fe1bb4e527bc086aed1a6a688d46c4df99f9",
+        "reviewer": "Independent AIPREF review agent",
+        "date": "2026-12-21",
+        "note": "Checked the six context and HTTP cases against attach-05 and vocab-09. Field duplicates resolve inside a dictionary. Separate matching statements combine per category only in their applicable scopes.",
+        "case_ids": [
+          "geo-ai-preferences.extension",
+          "geo-ai-preferences.missing",
+          "geo-ai-preferences.other",
+          "geo-ai-preferences.restricted",
+          "geo-ai-preferences.scope",
+          "geo-ai-preferences.syntax"
+        ]
+      }
     }
   ],
   "fixtures": {
@@ -4141,6 +4213,180 @@
               ]
             ],
             "body": "<!-- fallback -->"
+          }
+        }
+      }
+    },
+    {
+      "case_id": "geo-ai-preferences.restricted",
+      "rule_id": "geo-ai-preferences",
+      "intent": "healthy",
+      "scenario": "Training restricted while AI use is allowed.",
+      "mode": "context",
+      "prerequisites": "HTML response with controlled policy evidence.",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/scopes/*/preferences": {
+            "train-ai": "disallow",
+            "ai-use": "allow",
+            "search": "unknown"
+          }
+        }
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>",
+        "robots_txt": "User-agent: *\nContent-Usage: train-ai=n, ai-use=y"
+      }
+    },
+    {
+      "case_id": "geo-ai-preferences.syntax",
+      "rule_id": "geo-ai-preferences",
+      "intent": "defect",
+      "scenario": "Uppercase dictionary key invalidates the entire line.",
+      "mode": "context",
+      "prerequisites": "HTML response with controlled policy evidence.",
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/declarations/0/state": "invalid",
+          "/details/scopes/*/applied": []
+        }
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>",
+        "robots_txt": "User-agent: *\nContent-Usage: train-ai=y, Search=n"
+      }
+    },
+    {
+      "case_id": "geo-ai-preferences.extension",
+      "rule_id": "geo-ai-preferences",
+      "intent": "boundary",
+      "scenario": "Duplicate key is replaced by a bare boolean and a quoted token is unknown.",
+      "mode": "context",
+      "prerequisites": "HTML response with controlled policy evidence.",
+      "expected": {
+        "status": "pass",
+        "advisory": true,
+        "evidence": {
+          "/details/declarations/0/state": "unsupported",
+          "/details/declarations/0/extensions": [
+            "future"
+          ]
+        }
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>",
+        "robots_txt": "User-agent: *\nContent-Usage: train-ai=y, train-ai, search=\"n\", future=(x y)"
+      }
+    },
+    {
+      "case_id": "geo-ai-preferences.other",
+      "rule_id": "geo-ai-preferences",
+      "intent": "not-applicable",
+      "scenario": "Other signals are independent of usage preferences.",
+      "mode": "context",
+      "prerequisites": "HTML response with controlled policy evidence.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/robots": "absent",
+          "/details/header/state": "absent"
+        },
+        "reason": "not-applicable"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>",
+        "robots_txt": "User-agent: *\nContent-Signal: ai-train=no\nLicense: https://example.test/rsl.xml"
+      }
+    },
+    {
+      "case_id": "geo-ai-preferences.missing",
+      "rule_id": "geo-ai-preferences",
+      "intent": "unavailable",
+      "scenario": "No robots evidence and no declaration on this response.",
+      "mode": "context",
+      "prerequisites": "HTML response with controlled policy evidence.",
+      "expected": {
+        "status": "not-measured",
+        "advisory": true,
+        "evidence": {
+          "/details/robots": "unavailable"
+        },
+        "reason": "could-not-verify"
+      },
+      "input": {
+        "html": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+      }
+    },
+    {
+      "case_id": "geo-ai-preferences.scope",
+      "rule_id": "geo-ai-preferences",
+      "intent": "defect",
+      "scenario": "Only the longest matching rules apply. A specific excluded agent retains only the HTTP preferences.",
+      "mode": "http",
+      "prerequisites": "HTML response with controlled policy evidence.",
+      "expected": {
+        "status": "warn",
+        "advisory": true,
+        "evidence": {
+          "/details/scopes/*/applied": [
+            3,
+            4
+          ],
+          "/details/scopes/*/preferences": {
+            "search": "disallow",
+            "ai-use": "unknown",
+            "train-ai": "disallow"
+          },
+          "/details/scopes/*/conflicts": [
+            "train-ai",
+            "search"
+          ],
+          "/details/scopes/gptbot/applied": [],
+          "/details/scopes/gptbot/crawlAllowed": false,
+          "/details/scopes/gptbot/preferences/search": "allow",
+          "/details/header/preferences/search": "allow"
+        },
+        "requests": {
+          "/robots.txt": {
+            "min": 1
+          }
+        }
+      },
+      "input": {
+        "route": "/notes",
+        "routes": {
+          "/notes": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Content-Usage",
+                "search=n"
+              ],
+              [
+                "Content-Usage",
+                "search=y"
+              ]
+            ],
+            "body": "<!DOCTYPE html><html lang=\"en\"><head><meta charset=utf-8><title>Garden field notes</title></head><body><main><p>Dragonflies travel between pools.</p></main></body></html>"
+          },
+          "/robots.txt": {
+            "status": 200,
+            "headers": [
+              [
+                "Content-Type",
+                "text/plain"
+              ]
+            ],
+            "body": "User-agent: *\nContent-Usage: ai-use=y\nContent-Usage: /no train-ai=y, search=n\nContent-Usage: /no train-ai=n # comment\nUser-agent: GPTBot\nDisallow: /notes\nContent-Usage: search=n\n"
           }
         }
       }

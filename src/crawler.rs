@@ -231,6 +231,7 @@ struct RobotsRule {
 #[derive(Clone, Debug, Default)]
 struct RobotsGroup {
     agents: Vec<String>,
+    usage: Vec<usize>,
     rules: Vec<RobotsRule>,
     delay: Option<f64>,
     delay_line: Option<usize>,
@@ -292,6 +293,59 @@ fn robots_path(path: &str) -> String {
     }
     normalized
 }
+fn robots_pattern(value: &str, exact: bool) -> Option<(Regex, usize, bool)> {
+    let anchored = value.ends_with('$');
+    let body = if anchored {
+        &value[..value.len() - 1]
+    } else {
+        value.trim_end_matches('*')
+    };
+    let mut collapsed;
+    let body = if body.contains("**") {
+        collapsed = String::with_capacity(body.len());
+        for character in body.chars() {
+            if character != '*' || !collapsed.ends_with('*') {
+                collapsed.push(character);
+            }
+        }
+        collapsed.as_str()
+    } else {
+        body
+    };
+    let normalized;
+    let (body, specificity) = if exact {
+        normalized = robots_path(body);
+        let size = normalized.len() - 2 * normalized.matches('%').count();
+        (normalized.as_str(), size + usize::from(anchored))
+    } else {
+        (body, body.encode_utf16().count() + usize::from(anchored))
+    };
+    let pattern = format!(
+        "^{}{}",
+        body.split('*')
+            .map(regex::escape)
+            .collect::<Vec<_>>()
+            .join(".*"),
+        if anchored { "$" } else { "" }
+    );
+    Some((
+        Regex::new(&pattern).ok()?,
+        specificity,
+        body == "/" && !anchored,
+    ))
+}
+
+pub(crate) fn usage_match(pattern: &str, url: &Url) -> Option<usize> {
+    if pattern.is_empty() {
+        return Some(0);
+    }
+    let (regex, _, _) = robots_pattern(pattern, true)?;
+    let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
+    regex
+        .is_match(&robots_path(path))
+        .then(|| robots_path(pattern).len())
+}
+
 fn robots_seconds(value: &str) -> Option<f64> {
     if value.is_empty() {
         return Some(0.);
@@ -351,6 +405,11 @@ impl RobotsMatcher {
                     .unwrap()
                     .agents
                     .push(value.to_ascii_lowercase());
+            } else if field == "content-usage" {
+                accepting = false;
+                if let Some(group) = groups.last_mut() {
+                    group.usage.push(index + 1);
+                }
             } else if field == "crawl-delay" {
                 if let Some((group, seconds)) = groups.last_mut().zip(
                     robots_seconds(value).filter(|n| (!exact || !value.is_empty()) && *n >= 0.),
@@ -372,46 +431,12 @@ impl RobotsMatcher {
                         .bytes()
                         .any(|byte| byte.is_ascii_control() || byte == b' ')
                 {
-                    let anchored = value.ends_with('$');
-                    let body = if anchored {
-                        &value[..value.len() - 1]
-                    } else {
-                        value.trim_end_matches('*')
-                    };
-                    let mut collapsed;
-                    let body = if body.contains("**") {
-                        collapsed = String::with_capacity(body.len());
-                        for character in body.chars() {
-                            if character != '*' || !collapsed.ends_with('*') {
-                                collapsed.push(character);
-                            }
-                        }
-                        collapsed.as_str()
-                    } else {
-                        body
-                    };
-                    let normalized;
-                    let (body, specificity) = if exact {
-                        normalized = robots_path(body);
-                        let size = normalized.len() - 2 * normalized.matches('%').count();
-                        (normalized.as_str(), size + usize::from(anchored))
-                    } else {
-                        (body, body.encode_utf16().count() + usize::from(anchored))
-                    };
-                    let pattern = format!(
-                        "^{}{}",
-                        body.split('*')
-                            .map(regex::escape)
-                            .collect::<Vec<_>>()
-                            .join(".*"),
-                        if anchored { "$" } else { "" }
-                    );
-                    if let Ok(regex) = Regex::new(&pattern) {
+                    if let Some((regex, specificity, site_wide)) = robots_pattern(value, exact) {
                         accepting = false;
                         group.has_access_directive = true;
                         group.rules.push(RobotsRule {
                             allow: field == "allow",
-                            site_wide: body == "/" && !anchored,
+                            site_wide,
                             pattern: value.into(),
                             line: index + 1,
                             specificity,
@@ -422,6 +447,35 @@ impl RobotsMatcher {
             }
         }
         groups
+    }
+
+    pub(crate) fn usage_scopes(
+        content: &str,
+        url: &Url,
+    ) -> Option<std::collections::BTreeMap<String, (bool, Vec<usize>)>> {
+        let groups = Self::parse(content, true);
+        let mut scopes = std::collections::BTreeMap::new();
+        for group in &groups {
+            for agent in group
+                .agents
+                .iter()
+                .collect::<std::collections::BTreeSet<_>>()
+            {
+                if scopes.len() >= 64 && !scopes.contains_key(agent) {
+                    return None;
+                }
+                let (_, lines) = scopes
+                    .entry(agent.clone())
+                    .or_insert_with(|| (true, Vec::new()));
+                lines.extend_from_slice(&group.usage);
+            }
+        }
+        for (agent, (allowed, _)) in &mut scopes {
+            *allowed = Self::from_groups(&groups, agent, true)
+                .decision(url.as_str())
+                .0;
+        }
+        Some(scopes)
     }
 
     fn from_groups(groups: &[RobotsGroup], agent: &str, exact: bool) -> Self {

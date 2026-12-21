@@ -58,6 +58,7 @@ const clarified = {
   'a11y-object-alt': 'Checks that visible object elements have a title, accessible name or readable fallback content.',
   'a11y-input-image-alt': 'Checks that visible image submit controls have alternative text, a title or an accessible name.',
   'a11y-svg-img-alt': 'Checks that visible SVG elements with an image or graphics role have a direct SVG title or an accessible name.',
+  'geo-ai-preferences': 'Reports Content-Usage preferences on the response and in robots.txt, including scope, invalid statements and conflicts. This optional evidence does not affect scores.',
   'geo-markdown-response': 'Checks for usable Markdown at the origin root through an Accept header probe, then tries the /index.md alternate.',
   'geo-markdown-page': 'Checks for usable Markdown at the audited non-root URL through an Accept header probe, then tries a sibling .md URL. The root has its own check.',
   'geo-pay-per-crawl': 'Looks for payment metadata when an applicable check observes HTTP 402. Sonjoo makes no payments, and a normal entry URL returning 402 fails collection before audit scoring.',
