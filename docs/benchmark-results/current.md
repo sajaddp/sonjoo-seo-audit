@@ -1,4 +1,6 @@
-# Published Sonjoo v1.6.0 benchmark
+# Sonjoo v1.6.0 performance benchmark
+
+**Historical project measurement.** Evidence verified December 16, 2026. See [evidence by release](../METHODOLOGY.md#evidence-by-release) for newer validation and independent evaluations.
 
 The [Linux x64 portable release](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.6.0)
 completed one HTTP-only audit of a deterministic 1,000-page site on loopback.

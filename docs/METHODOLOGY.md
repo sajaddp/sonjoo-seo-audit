@@ -55,6 +55,18 @@ Expected outcomes derive from the fixture’s known properties, an applicable st
 
 The Rust rule runner uses production interpretation in context, HTTP, crawl, and Chromium modes. The separate verifier reconciles the outputs with the registry and reviewed cases. A complete run requires the applicable cases, modes, and intent outcomes, including browser execution for rules that require it. A regression can surface as an incorrect status, missing evidence, unexpected request, or an incomplete validation record. [Validation runner](../tests/rule_validation.rs) · [Artifact verifier](../scripts/verify_rule_validation.py)
 
+## Evidence by release
+
+The latest [stable download](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest) and the most recently evaluated build can differ. Match `sonjoo --version` to the tested build below before citing a result.
+
+| Tested build and date | Source and scope | Settings and evidence |
+| --- | --- | --- |
+| [v1.6.3](https://github.com/sajaddp/sonjoo-seo-audit/releases/tag/v1.6.3) · December 20, 2026 | Project validation of 400 rules in 2,535 fixture cases. No independent detection grade or performance measurement is documented for this release. | [CI run](https://github.com/sajaddp/sonjoo-seo-audit/actions/runs/50674482457/job/156365882618) on Ubuntu 24.04 with Chromium and locked dependencies. Check out `v1.6.3` and repeat the [full validation](#reproducibility-and-regression-prevention) with the [tagged fixtures](https://github.com/sajaddp/sonjoo-seo-audit/tree/v1.6.3/tests/fixtures/rule_validation). |
+| v1.6.0 · evidence verified December 16, 2026 | Project performance trial. One 1,000-page loopback crawl in 26.031 seconds, including storage and export. | Linux x64, HTTP only, concurrency 20, five requests per host, no sitemap discovery or external link checks. [Hardware, commands and receipts](benchmark-results/current.md) |
+| v1.5.0 · December 6, 2026 | Independent CrawlCheck evaluation. 42.5 of 73 points on planted faults, with a clean comparison site. The study credited partial matches and recorded four wrong answers. | Hosted Linux, build `9db68fb1`, headless Chrome and direct access. The graded first run used `sonjoo audit <URL> --crawl --max-pages 200 --no-save --fail-under 0 --format json`. [Method](https://crawlcheck.io/research/best-ai-audit-tool#method) and [grade, raw file names and second command](https://crawlcheck.io/research/best-ai-audit-tool-round-2/evidence/grades/sonjoo.json) |
+
+The independent grade covers only the tested sites and build. A miss in that study needs a new measurement on a newer release before it can be called fixed or still present. Passing project fixtures alone cannot establish that.
+
 ## Detection accuracy
 
 Define one evaluation unit before counting. A unit might be a rule condition on an eligible URL, a condition on an origin, or a unique broken source-to-target link. Record the version, configuration, target population, known positives and negatives, and what qualifies as a match. Derive ground truth without using the detector output as the reference label.

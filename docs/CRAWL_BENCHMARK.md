@@ -245,7 +245,7 @@ parser estimate deliberately charges possible markup inside comments.
 
 ## Isolated Linux measurements
 
-See the [current published executable report](benchmark-results/current.md)
+See the [v1.6.0 project benchmark](benchmark-results/current.md)
 for release measurements and downloadable, checksummed evidence.
 
 Historical source-build results remain at the measured project's earlier

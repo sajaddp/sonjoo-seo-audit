@@ -134,6 +134,16 @@ test('homepage links directly to the published installers, archives, MCP bundle 
   assert.equal(JSON.parse($('script[type="application/ld+json"]').text()).softwareVersion, tag.slice(1));
 });
 
+test('historical results link to the tested builds and their evidence', () => {
+  const section = page('')('.research');
+  assert.match(section.text(), /Independent evaluation of v1\.5\.0/);
+  assert.ok(section.find('a[href$="#evidence-by-release"]').length);
+  const evidence = page('guides/methodology')('#evidence-by-release').parent().nextAll('table').first().text();
+  assert.match(evidence, /v1\.6\.3.*Project validation.*No independent/s);
+  assert.match(evidence, /v1\.6\.0.*Project performance/s);
+  assert.match(evidence, /v1\.5\.0.*Independent CrawlCheck/s);
+});
+
 test('the sitemap and output contain exactly the intended indexable HTML pages', () => {
   const index = load(readBuilt(base + '/sitemap-index.xml'), { xml: true });
   const urls = index('loc').toArray().flatMap((node) => {

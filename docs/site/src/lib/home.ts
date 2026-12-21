@@ -57,7 +57,7 @@ if (!samplePage || !target) throw new Error('The sample finding is missing its s
 
 export const homeSections = {
   report: { id: 'what-a-finding-looks-like', title: 'Explore a real audit report' },
-  benchmark: { id: 'benchmark-results', title: 'Tested on two sites with known faults' },
+  benchmark: { id: 'benchmark-results', title: 'Independent evaluation of v1.5.0' },
   capabilities: { id: 'what-sonjoo-measures', title: 'See what a crawler can reach' },
   download: { id: 'download-sonjoo', title: 'Download Sonjoo' },
   support: { id: 'support-sonjoo', title: 'Support Sonjoo' },
@@ -85,8 +85,8 @@ export function homeMarkdown() {
       `Sonjoo measured ${measured} of ${attempted} attempted URLs. The run selected ${selectedRules} of ${catalogSize} rules in the sample catalog and did not request browser measurements. Its possible score spans ${lowerBound}–${upperBound}.`,
       `[Interactive report](${pageUrl().href}#${report.id}) · [Sample exports and reproduction instructions](${reportGuide}#inspect-a-sample-crawl-report)`,
       `## ${research.title}`,
-      `${benchmark.score} of ${benchmark.total} planted faults detected. ${benchmark.summary} ${benchmark.method}`,
-      `[${benchmark.label}](${benchmark.url}) · [Sonjoo grade sheet](${benchmark.grade})`,
+      `${benchmark.score} of ${benchmark.total} points on planted faults. ${benchmark.summary} ${benchmark.method}`,
+      `[${benchmark.label}](${benchmark.url}) · [Evidence by release](${pageUrl('guides/methodology')}#evidence-by-release) · [Sonjoo grade sheet](${benchmark.grade})`,
       `## ${capabilities.title}`,
       `[Website crawling](${pageUrl('features/crawling')}) · [Technical SEO and indexability](${pageUrl('features/technical-seo')}) · [Rendered-content analysis](${pageUrl('features/accessibility-performance-rendering')}) · [AI Search Evidence (GEO)](${pageUrl('features/ai-search-extraction')}) · [Local execution and data](${pageUrl('features/privacy-installation')})`,
     ].join('\n\n'),
