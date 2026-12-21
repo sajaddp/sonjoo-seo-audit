@@ -239,6 +239,12 @@ impl Cause {
                     address(&d["finalUrl"])?,
                 ));
             }
+            "redirect-navigation-chain" => {
+                return Some(Self::Redirect(
+                    address(&d["sourceUrl"])?,
+                    address(&d["finalUrl"])?,
+                ));
+            }
             "links-redirect-chains" => {
                 let link = if d["redirectingLinkCount"] == 1 {
                     one("redirectingLinks")?
@@ -565,9 +571,15 @@ impl ReportSummary {
                 Cause::Redirect(url, destination) => {
                     group["sharedCause"] =
                         json!({"kind":"redirect-target","url":url,"finalUrl":destination});
-                    group["recommendation"] = json!(
-                        "Confirm the final destination and point each affected reference directly to it."
-                    );
+                    group["recommendation"] = if ids.contains(&"redirect-navigation-chain") {
+                        json!(format!(
+                            "Redirect {url} directly to {destination} and update the affected links."
+                        ))
+                    } else {
+                        json!(
+                            "Confirm the final destination and point each affected reference directly to it."
+                        )
+                    };
                 }
             }
             if ids.len() > 1 {

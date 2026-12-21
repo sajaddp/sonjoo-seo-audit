@@ -814,7 +814,7 @@ mod tests {
     #[test]
     fn weights_and_registry_unique() {
         let rs = registry();
-        assert_eq!(rs.len(), 401);
+        assert_eq!(rs.len(), 402);
         assert_eq!(rule_count(), rs.len());
         assert!(rule_definition("unknown-rule").is_none());
         for entry in &rs {
@@ -828,7 +828,7 @@ mod tests {
                 .map(|r| r["id"].as_str().unwrap())
                 .collect::<HashSet<_>>()
                 .len(),
-            401
+            402
         );
         let evidence_rules = rs
             .iter()

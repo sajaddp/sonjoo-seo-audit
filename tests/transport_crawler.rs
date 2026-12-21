@@ -2928,6 +2928,50 @@ fn list_policy_eviction_keeps_origin_decisions_and_spooled_evidence() {
 }
 
 #[test]
+fn page_and_link_redirects_share_a_repair_for_the_same_chain() {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let site = Server::new(|r| match r.path.as_str() {
+        "/" => Response::html("<a href='/old'>Archive</a>"),
+        "/old" => Response::new(301, "").header("Location", "/via"),
+        "/via" => Response::new(301, "").header("Location", "/current"),
+        "/current" => Response::html("<title>Current</title>"),
+        _ => Response::new(404, ""),
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"rules":{"enable":["links-redirect-chains","redirect-navigation-chain","redirect-type","redirect-broken"]}}),
+    );
+    let opts = AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        discover_sitemaps: Some(false),
+        save: false,
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let audit = engine::audit_spooled(&opts, &config, Arc::default(), |_| {}).unwrap();
+    let actions = audit.report_summary["repairQueue"].as_array().unwrap();
+    assert_eq!(actions.len(), 1, "{actions:?}");
+    assert_eq!(
+        actions[0]["affectedRuleIds"],
+        serde_json::json!(["links-redirect-chains", "redirect-navigation-chain"])
+    );
+    assert_eq!(
+        actions[0]["recommendation"],
+        format!(
+            "Redirect {} directly to {} and update the affected links.",
+            site.url("/old"),
+            site.url("/current")
+        )
+    );
+    assert_eq!(actions[0]["sharedCause"]["url"], site.url("/old"));
+    assert_eq!(actions[0]["sharedCause"]["finalUrl"], site.url("/current"));
+}
+
+#[test]
 fn llms_format_and_declared_links_are_reported_together_once() {
     use sonjoo::{
         config,
