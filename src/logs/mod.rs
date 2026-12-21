@@ -3,6 +3,7 @@ mod activity;
 mod coverage;
 mod crawlers;
 mod display;
+pub(crate) mod export;
 mod formats;
 mod identity;
 mod inputs;
@@ -114,6 +115,9 @@ fn schema(db: &Connection) -> Result<()> {
     db.execute_batch(
         "CREATE TABLE IF NOT EXISTS preferences(id INTEGER PRIMARY KEY,data TEXT NOT NULL)",
     )?;
+    if !db.column_exists(None, "events", "referer")? {
+        db.execute_batch("ALTER TABLE events ADD COLUMN referer TEXT")?;
+    }
     if !db.column_exists(None, "events", "upstream_status")? {
         db.execute_batch("ALTER TABLE events ADD COLUMN upstream_status INTEGER")?;
     }
@@ -580,7 +584,7 @@ fn import_file(
     let mut missing = [0u64; 6];
     let (mut first, mut last) = (i64::MAX, i64::MIN);
     {
-        let mut insert = tx.prepare("INSERT INTO events(source,line,at_us,zone,host,target,status,agent,ip,bytes,duration_us,fingerprint,variant,location,upstream_status,duration_unit,grouped_variant) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
+        let mut insert = tx.prepare("INSERT INTO events(source,line,at_us,zone,host,target,status,agent,ip,bytes,duration_us,fingerprint,variant,location,upstream_status,duration_unit,grouped_variant,referer) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
         let mut forwarded = tx.prepare("INSERT INTO proxy_clients VALUES(?,?,?)")?;
         let mut exists =
             tx.prepare("SELECT source FROM events e JOIN sources s ON s.id=e.source WHERE fingerprint=? AND source<? AND s.stream=? ORDER BY source DESC LIMIT 1")?;
@@ -709,7 +713,8 @@ fn import_file(
                     host.as_deref().unwrap_or_default(),
                     row.target,
                     row.query
-                )
+                ),
+                row.referer.map(|v| policy.catalog.referral(v))
             ])?;
         }
     }

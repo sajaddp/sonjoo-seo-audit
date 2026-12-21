@@ -17,6 +17,7 @@ use std::{
 use url::{Url, form_urlencoded};
 
 pub(super) const LIMIT: usize = 1000;
+pub(crate) const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 const SCOPE: &str = "https://www.googleapis.com/auth/webmasters.readonly";
 const SITES: &str = "https://www.googleapis.com/webmasters/v3/sites";
 pub(crate) const CALLBACK: &str = "/oauth/google";
@@ -156,6 +157,7 @@ pub(crate) enum Session {
     Pending {
         client: DesktopClient,
         verifier: String,
+        scope: &'static str,
         state: String,
         expires: Instant,
     },
@@ -166,7 +168,7 @@ pub(crate) enum Session {
     },
 }
 
-fn client() -> Result<Client> {
+pub(crate) fn client() -> Result<Client> {
     Client::builder()
         .https_only(true)
         .no_proxy()
@@ -255,7 +257,7 @@ fn redirect(port: u16) -> String {
 }
 
 impl Session {
-    fn expire(&mut self) {
+    pub(crate) fn expire(&mut self) {
         if let Self::Pending { expires, .. } | Self::Connected { expires, .. } = self
             && Instant::now() >= *expires
         {
@@ -263,7 +265,12 @@ impl Session {
         }
     }
 
-    fn connect(&mut self, client: DesktopClient, port: u16) -> Result<Value> {
+    pub(crate) fn connect(
+        &mut self,
+        client: DesktopClient,
+        port: u16,
+        scope: &'static str,
+    ) -> Result<Value> {
         ensure!(
             !matches!(self, Self::Connected { .. }),
             "Disconnect before changing accounts."
@@ -276,13 +283,17 @@ impl Session {
         );
         let verifier = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let state = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
+        let state = format!(
+            "{}{}",
+            if scope == DRIVE_SCOPE { "drive." } else { "" },
+            URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>())
+        );
         let mut url = Url::parse("https://accounts.google.com/o/oauth2/v2/auth")?;
         url.query_pairs_mut().extend_pairs([
             ("client_id", client.client_id.as_str()),
             ("redirect_uri", &redirect(port)),
             ("response_type", "code"),
-            ("scope", SCOPE),
+            ("scope", scope),
             ("access_type", "online"),
             ("state", &state),
             ("code_challenge", &challenge),
@@ -291,6 +302,7 @@ impl Session {
         *self = Self::Pending {
             client,
             verifier,
+            scope,
             state,
             expires: Instant::now() + Duration::from_secs(300),
         };
@@ -310,7 +322,10 @@ impl Session {
             "Invalid or expired authorization. Start again from Sonjoo."
         );
         let Self::Pending {
-            client, verifier, ..
+            client,
+            verifier,
+            scope,
+            ..
         } = std::mem::take(self)
         else {
             unreachable!()
@@ -327,13 +342,13 @@ impl Session {
                 ("code", code),
             ],
         )?;
-        self.authorize(send(request)?)
+        self.authorize(send(request)?, scope)
     }
 
-    fn authorize(&mut self, data: Value) -> Result<()> {
+    fn authorize(&mut self, data: Value, scope: &str) -> Result<()> {
         ensure!(
-            data["scope"] == SCOPE && data["token_type"] == "Bearer",
-            "Grant only read-only Search Console access."
+            data["scope"] == scope && data["token_type"] == "Bearer",
+            "Grant only the requested Google permission."
         );
         let token = data["access_token"]
             .as_str()
@@ -392,7 +407,7 @@ impl Session {
     ) -> Result<Value> {
         self.expire();
         match action {
-            Action::Connect { installed } => return self.connect(installed, port),
+            Action::Connect { installed } => return self.connect(installed, port, SCOPE),
             Action::Status => {
                 return Ok(match self {
                     Self::Connected { properties, .. } => {
@@ -771,6 +786,7 @@ mod tests {
                 client_secret: "private".into(),
             },
             4444,
+            SCOPE,
         )?;
         assert!(!result.to_string().contains("private"));
         let url = Url::parse(result["authorizationUrl"].as_str().unwrap())?;
@@ -803,9 +819,9 @@ mod tests {
                 .is_err()
         );
         let mut data = json!({"scope":"write","token_type":"Bearer","access_token":"private","expires_in":3600});
-        assert!(session.authorize(data.clone()).is_err());
+        assert!(session.authorize(data.clone(), SCOPE).is_err());
         data["scope"] = json!(SCOPE);
-        session.authorize(data)?;
+        session.authorize(data, SCOPE)?;
         let (_tmp, store, id) = fixture()?;
         let status = session.run(Action::Status, 4444, &store, &id)?;
         assert_eq!(status, json!({"connected":true,"properties":[]}));

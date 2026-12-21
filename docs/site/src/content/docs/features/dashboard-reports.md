@@ -180,6 +180,7 @@ Completed validations appear in **Reports** alongside the original audit. Their 
 
 | Format | Where to get it | What it provides |
 | --- | --- | --- |
+| Google Sheets | **Export report → Google Sheets** | A new spreadsheet in My Drive with the same tabs as the full Excel report. |
 | Excel (XLSX) | **Export report**, URL inventory **Export**, or **Export issue** | Filterable sheets with frozen headers, recorded measurements and issue evidence. A full crawl workbook includes the page inventory. |
 | PDF | **Export report**, URL inventory **Export**, or **Export issue** | A client-ready executive report, printable inventory, or issue brief with recorded evidence. Requires local Chromium. |
 | HTML | Dashboard and HTTP **Export report**, or CLI `--format html` | A standalone human-readable report suitable for offline review. |
@@ -188,6 +189,17 @@ Completed validations appear in **Reports** alongside the original audit. Their 
 | AI-readable text | Dashboard, HTTP or CLI `--format llm`; MCP can return bounded excerpts | Prioritized text for review by a person or agent. Use JSON or per-rule results when full evidence is required. |
 | Console | CLI `--format console` | Terminal-oriented output. |
 | Crawl CSV | **Crawl Explorer** or its HTTP route | The filtered page inventory, URL rows, or broken-link inlinks. |
+
+### Send an audit to Google Sheets
+
+1. Open a saved report or a completed temporary audit. Choose **Export report → Google Sheets**.
+2. If you already connected Google Sheets in **Log analysis**, the preview opens automatically. Otherwise, enable **Google Drive API** in your Google Cloud project, choose your **Desktop app** JSON file and select **Sign in with Google**. You can reuse the Search Console client file. Sheets needs separate permission. [Connection steps](../log-import/#optional-google-sheets-export)
+3. Check the site, date, tabs and row counts. The full workbook can contain page URLs, findings and custom extraction results. Page inventory may include discovered URLs that were never checked. To rename the file, edit its name and choose **Refresh preview**.
+4. Choose **Create spreadsheet** to send the workbook to Google, then **Open spreadsheet**. Each export creates a new file. Existing spreadsheets stay unchanged.
+
+The preview stays local for five minutes or until you prepare another export. If the workbook exceeds the 10 million cell limit, download Excel instead.
+
+### Download a PDF or a selection
 
 Choose **Client PDF** for a ready-to-share audit summary with prioritized fixes and coverage limitations. **Branded PDF** lets you add an agency name, a client name and a PNG logo for that copy. Branding applies to the downloaded copy.
 

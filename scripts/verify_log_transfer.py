@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Exercise log project transfers over loopback in an isolated dashboard."""
 import argparse
+import csv
+import io
+import xml.etree.ElementTree as ET
+import zipfile
 from contextlib import contextmanager
 import hashlib
 import json
@@ -13,6 +17,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 
 
 @contextmanager
@@ -34,16 +39,19 @@ def dashboard(binary, home):
         token = json.loads((home / 'serve.json').read_text())['token']
         headers = {'X-Sonjoo-Token': token, 'Content-Type': 'application/json', 'Origin': base}
 
-        def request(action, project='shop', failure=False, cancel=False, **kwargs):
+        def request(action, project='shop', failure=False, cancel=False, endpoint='logs', **kwargs):
             body = dict(action=action, **kwargs)
-            if action != 'list':
+            if action != 'list' and endpoint == 'logs':
                 body['project'] = project
             end = time.monotonic() + 60
             while True:
                 assert time.monotonic() < end, (action, project)
-                req = urllib.request.Request(base + '/api/logs', data=json.dumps(body).encode(), headers=headers)
+                req = urllib.request.Request(base + '/api/' + endpoint, data=json.dumps(body).encode(), headers=headers)
                 try:
                     with urllib.request.urlopen(req, timeout=30) as resp:
+                        if resp.headers.get('Content-Disposition'):
+                            assert not failure
+                            return resp.read()
                         result = json.load(resp)
                 except urllib.error.HTTPError as error:
                     data = json.load(error)
@@ -162,6 +170,112 @@ def verify(req, home, token):
         (inbox/'symbolic.sonjoo').symlink_to(file)
         req('restorePreview', 'broken', files=['symbolic.sonjoo'], failure=True)
     print('Corrupt, truncated, unsupported and unsafe archives rejected', flush=True)
+
+    # Export an entire ranked selection even when the user is on a later page.
+    (inbox / 'many.log').write_text(''.join(
+        event('2026-11-01T00:00:00Z', f'/سلام/{i}?token=SENSITIVE', 200 if i < 106 else 404) * (1+i%3)
+        for i in range(110)), encoding='utf-8')
+    req('import', 'many', files=['many.log'])
+    query = dict(group='url', sort='most', reveal=True, status=200, after='50', search='سلام', field='path')
+    def export(fmt, **kwargs):
+        return req('export', 'many', view='crawlers', query=query, format=fmt, **kwargs)
+    raw = export('csv').decode()
+    rows = list(csv.DictReader(io.StringIO(raw)))
+    assert len(rows) == len({row['key'] for row in rows}) == 106
+    assert [int(r['events']) for r in rows] == sorted([1+i%3 for i in range(106)], reverse=True)
+    assert json.loads(rows[0]['filters'])['observedFirst'] == '2026-11-01T00:00:00Z'
+    assert rows[0]['rowCount'] == '106' and json.loads(rows[0]['filters'])['status'] == 200
+    assert not any(v in raw for v in ['سلام','SENSITIVE','10.1.1.1','shop.test','many.log'])
+    def workbook(blob, tab='URLs'):
+        with zipfile.ZipFile(io.BytesIO(blob)) as book:
+            manifest = ET.fromstring(book.read('xl/workbook.xml'))
+            assert [s.get('name') for s in manifest.findall('.//{*}sheet')] == ['Summary', tab, 'Report settings']
+            pages = []
+            for n in range(1, 4):
+                sheet = ET.fromstring(book.read(f'xl/worksheets/sheet{n}.xml'))
+                assert sheet.find('.//{*}f') is None
+                assert sheet.find('.//{*}pane').get('state') == 'frozen'
+                if n == 2:
+                    assert sheet.find('.//{*}autoFilter') is not None
+                    assert any(c.get('min') == '9' and c.get('hidden') == '1' for c in sheet.findall('.//{*}col'))
+                def value(cell):
+                    raw = ''.join(cell.itertext())
+                    if not raw:
+                        return None
+                    if cell.get('t', 'n') == 'n':
+                        return float(raw)
+                    if cell.get('t') == 'b':
+                        return raw == '1'
+                    assert not raw.startswith(('{', '[')), raw
+                    return raw
+                pages.append([[value(cell) for cell in row] for row in sheet.findall('.//{*}row')])
+        return dict(pages[0][1:]), pages[1], dict(pages[2][1:])
+
+    summary, table, settings = workbook(export('xlsx'))
+    assert len(table) == 107 and table[0][:2] == ['URL ID', 'Requests']
+    assert [r[:2] for r in table[1:]] == [[r['key'], int(r['events'])] for r in rows]
+    assert summary['Requests'] == summary['HTTP 200'] == sum(int(r['events']) for r in rows)
+    assert settings['Page addresses'] == 'Hidden' and settings['HTTP status'] == 200
+    assert settings['First observed (UTC)'] == '2026-11-01T00:00:00Z'
+    assert all(v not in str((summary,table,settings)) for v in ['سلام','SENSITIVE','10.1.1.1','shop.test','many.log'])
+    _, addresses, settings = workbook(export('xlsx', includePaths=True))
+    assert settings['Page addresses'] == 'Host and path only'
+    assert addresses[0][0] == 'Host and path'
+    assert {r[0] for r in addresses[1:]} == {f'shop.test/سلام/{i}' for i in range(106)}
+    assert all(v not in str(addresses) for v in ['SENSITIVE','10.1.1.1','many.log','?token'])
+    assert 'shop.test' not in export('csv', includePaths=True).decode()
+    def sheets(action, **kwargs):
+        return req(action, endpoint='sheets', **kwargs)
+    assert sheets('status') == dict(connected=False, pending=False)
+    title = 'گزارش' * 24
+    assert '120 characters' in export('preview', title=title + 'x', failure=True)
+    preview = export('preview', title=title)
+    assert preview['title'] == title
+    assert preview['rows'] == 106 and len(preview['sample']) == 3 and 'سلام' not in str(preview)
+    sheets('upload', id='wrong', confirm=True, failure=True)
+    sheets('upload', id=preview['id'], confirm=False, failure=True)
+    assert 'Connect' in sheets('upload', id=preview['id'], confirm=True, failure=True)
+    assert not sheets('status')['connected']
+    assert 'Connect' in sheets('upload', id=preview['id'], confirm=True, failure=True)
+    (inbox / 'many.csv').write_text('url,title\n' + ''.join(
+        f'https://shop.test/extra/{i},"=PRIVATE, نمودار\ntext"\n' for i in range(62)),encoding='utf-8')
+    req('dataset', 'many', dataset=dict(name='pages',file='many.csv',date='2026-11-01',csv=True))
+    raw = req('export', 'many', view='coverage', format='csv',
+              query=dict(dataset='pages',filter='unobserved',reveal=True)).decode()
+    assert len(list(csv.DictReader(io.StringIO(raw)))) == 62
+    assert 'PRIVATE' not in raw and 'shop.test' not in raw
+    coverage = req('export', 'many', view='coverage', format='preview', includePaths=True,
+                   title='Pages', query=dict(dataset='pages',filter='unobserved'))
+    assert coverage['sample'][0][0].startswith('shop.test/extra/')
+    assert 'PRIVATE' not in str(coverage)
+    auth = sheets('connect', installed={'client_id':'local.apps.googleusercontent.com','client_secret':'PRIVATE'})
+    assert 'PRIVATE' not in auth['authorizationUrl']
+    assert urllib.parse.parse_qs(urllib.parse.urlparse(auth['authorizationUrl']).query)['scope'] == ['https://www.googleapis.com/auth/drive.file']
+    assert sheets('status') == dict(connected=False, pending=True)
+    assert sheets('disconnect')['connected'] is False
+    assert sheets('status') == dict(connected=False, pending=False)
+    assert 'Preview' in sheets('upload', id=preview['id'], confirm=True, failure=True)
+    assert req('sample', 'sample-logs')['events'] == 100
+    assert 'already exists' in req('sample', 'sample-logs', failure=True)
+    example = req('export', 'sample-logs', view='crawlers', query={'group':'variant'},
+                  format='preview', title='Sample')
+    assert example['rows'] == 100 and not example['includePaths'] and 'example.test' not in str(example)
+    assert dict(example['summary']) == {'Requests':100, 'Matching rows':100, 'HTTP 200':91,
+                                       'HTTP 301':3, 'HTTP 404':5, 'HTTP 503':1}
+    _, sample, _ = workbook(req('export', 'sample-logs', view='crawlers', query={'group':'variant'},
+                                format='xlsx', includePaths=True))
+    assert len(sample) == 101 and sample[0][:3] == ['Host and path', 'Requests', 'Latest HTTP status']
+    assert {row[0] for row in sample[1:]} == {f'example.test/page-{i}' for i in range(1,101)}
+    for row in sample[1:]:
+        assert row[2] in {200,301,404,503}
+        assert row[sample[0].index('Multiple HTTP statuses')] is False
+        assert row[sample[0].index('Mean duration (µs)')] == int(row[0].split('-')[-1]) * 10000
+    _, groups, _ = workbook(req('export', 'sample-logs', view='crawlers', query={'group':'day'},
+                                format='xlsx', includePaths=True), 'Activity')
+    assert 'example.test' not in str(groups) and groups[1][1] == 100
+    req('delete', 'sample-logs', confirm=True)
+    req('delete','many', confirm=True)
+    print('Complete redacted CSV, XLSX, Sheets preview and coverage exports OK', flush=True)
 
     large = inbox / 'large.log'
     large.write_text(event('2026-11-01T00:00:00Z', '/' + 'large' * 90, 200) * 6500)

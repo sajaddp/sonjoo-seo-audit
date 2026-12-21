@@ -15,6 +15,7 @@ const DAY: i64 = 86_400_000_000;
 pub enum Group {
     #[default]
     Bot,
+    Ai,
     Agent,
     Device,
     Country,
@@ -140,7 +141,7 @@ pub struct Query {
     sort: Sort,
     /// Continue with the previous page's next token and identical filters.
     #[arg(long)]
-    after: Option<String>,
+    pub(super) after: Option<String>,
     /// Allow HTTPS range downloads and public crawler IP lookups through DNS.
     #[arg(long)]
     verify: bool,
@@ -206,6 +207,14 @@ fn directory(url: &str) -> &str {
 
 impl Project {
     pub(super) fn crawlers(&self, q: &Query, cancel: &AtomicBool) -> Result<Value> {
+        self.crawlers_report(q, cancel, None)
+    }
+    pub(super) fn crawlers_report(
+        &self,
+        q: &Query,
+        cancel: &AtomicBool,
+        export: Option<&mut export::Rows>,
+    ) -> Result<Value> {
         ensure!(self.path.is_file(), "Unknown log project");
         let mut db = Connection::open(&self.path)?;
         crate::resource::configure_database(&db)?;
@@ -227,7 +236,7 @@ impl Project {
             [&q.client, &q.after, &q.url, &q.requests_for]
                 .into_iter()
                 .flatten()
-                .all(|v| v.len() <= 64)
+                .all(|v| v.len() <= if q.group == Group::Ai { 512 } else { 64 })
                 && q.status.is_none_or(|s| (100..=599).contains(&s))
                 && from.zip(until).is_none_or(|(a, b)| a < b),
             "Invalid log filter or interval"
@@ -300,10 +309,11 @@ impl Project {
         let tx = db.transaction()?;
         let events = q.individual || q.requests_for.is_some() || q.group == Group::Event;
         let mut insert = tx.prepare("INSERT INTO scope VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)")?;
+        let mut ai = AiTraffic::default();
         let mut stmt = tx.prepare(
             "SELECT agent,at_us,status,host,target,
                 CASE WHEN p.source IS NULL THEN e.ip ELSE p.client END, p.source IS NOT NULL,
-                e.event_id,e.source,e.line,bytes,duration_us,variant,coalesce(grouped_variant,variant)
+                e.event_id,e.source,e.line,bytes,duration_us,variant,coalesce(grouped_variant,variant),referer
             FROM counted e LEFT JOIN proxy_clients p USING(source,line)
             WHERE at_us>=? AND at_us<?",
         )?;
@@ -356,7 +366,28 @@ impl Project {
             }
             let line = row.get::<_, i64>(9)?;
             let event_key = || format!("{source:010}:{line:010}");
+            let raw = row.get_ref(14)?.as_str_or_null()?;
+            let referral = raw.and_then(|h| catalog.provider(h).map(|p| (p, h)));
             let key = match q.group {
+                Group::Ai => {
+                    let label = match (bot, referral) {
+                        ("Unknown", Some((provider, host))) if !agent.is_empty() => {
+                            format!("{provider} · {host}")
+                        }
+                        ("Unknown" | "Ambiguous", Some(_)) => {
+                            "Unknown agent or conflicting claims".into()
+                        }
+                        (_, Some(_)) => format!("{bot} · bot with Referer"),
+                        (_, None) => catalog
+                            .crawler_provider(bot)
+                            .map_or_else(|| "Other requests".into(), |p| format!("{p} · {bot}")),
+                    };
+                    if label == "Other requests" {
+                        label
+                    } else {
+                        format!("{label} · {} · {url_key}", utc_day(day)?)
+                    }
+                }
                 Group::Country => countries.estimate(ip).into(),
                 Group::Bot => bot.into(),
                 Group::Device => crawlers::device(agent).into(),
@@ -397,6 +428,9 @@ impl Project {
             if q.identity.is_some_and(|s| s != identity) {
                 continue;
             }
+            if q.group == Group::Ai {
+                ai.record(&catalog, bot, agent, raw, referral);
+            }
             checks.record_owner(ip);
             let provenance = match (row.get::<_, bool>(6)?, ip.is_some()) {
                 (true, true) => "trustedProxy",
@@ -427,6 +461,9 @@ impl Project {
         tx.commit()?;
         check()?;
         let overview = overview(&db, from, until, &clock)?;
+        if q.group == Group::Ai {
+            ai.filtered_import = db.query_row("SELECT EXISTS(SELECT 1 FROM policies p JOIN sources s ON s.id=p.source WHERE json_extract(p.settings,'$.bot') IS NOT NULL AND (?1 IS NULL OR s.id=?1) AND s.end_us>=?2 AND s.start_us<?3)",params![q.source,from.unwrap_or(i64::MIN),until.unwrap_or(i64::MAX)],|r|r.get(0))?;
+        }
         if let Some(code) = q.observed_status {
             let (same, different): (u64, u64) = db.query_row(
                 "SELECT count(*) FILTER(WHERE status=?1), count(*) FILTER(WHERE status!=?1)
@@ -442,7 +479,7 @@ impl Project {
             .map(|step| step.collect(&db, q, &clock, from, until, &check))
             .transpose()?;
         let group = if events { Group::Event } else { q.group };
-        let (page, next) = page(&db, q, group, &salt, &check, &clock)?;
+        let (page, next) = page(&db, q, group, &salt, &check, &clock, export)?;
         check()?;
         // A mistyped key can contain a raw path or address. Only echo filters
         // that actually matched a project key or recognized product.
@@ -452,6 +489,7 @@ impl Project {
             "state": "complete", "importState": state,
             "thresholds": {"bytes": 1048576, "durationUs": 1000000},
             "advisory": "Recorded requests only. Repeats and costs do not establish crawl budget, indexing or AI citations. Errors do not prove broken links, and differences do not prove cloaking. Server durations are not browser timings.",
+            "aiTraffic": (q.group == Group::Ai).then(||ai.report(q)),
             "group": group, "matched": matched,"matchingGroups":db.query_row("SELECT count(DISTINCT k) FROM scope",[],|r|r.get::<_,u64>(0))?,
             "zone":clock.name,"countries":countries.summary(),"searchField":(!needle.is_empty()).then_some(field), "overview": overview, "series":series,
             "observation": observation, "rows": page, "next": next,
@@ -463,6 +501,72 @@ impl Project {
             },
             "verification": checks.summary(), "provenance": self.provenance(&db)?
         }))
+    }
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AiTraffic {
+    providers: BTreeMap<String, Provider>,
+    filtered_import: bool,
+    not_collected: u64,
+    missing: u64,
+    ambiguous: u64,
+    unknown_agent: u64,
+    bot_referrals: u64,
+}
+
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Provider {
+    crawlers: u64,
+    referrals: u64,
+    requests_per_referral: Option<f64>,
+}
+
+impl AiTraffic {
+    fn record(
+        &mut self,
+        catalog: &crawlers::Catalog,
+        bot: &str,
+        agent: &str,
+        raw: Option<&str>,
+        referral: Option<(&str, &str)>,
+    ) {
+        if let Some(name) = catalog.crawler_provider(bot) {
+            self.providers.entry(name.into()).or_default().crawlers += 1;
+        }
+        if let Some((name, _)) = referral {
+            let provider = self.providers.entry(name.into()).or_default();
+            match bot {
+                "Ambiguous" => self.ambiguous += 1,
+                "Unknown" if agent.is_empty() => self.unknown_agent += 1,
+                "Unknown" => provider.referrals += 1,
+                _ => self.bot_referrals += 1,
+            }
+        } else {
+            match raw {
+                None => self.not_collected += 1,
+                Some("missing") => self.missing += 1,
+                Some("other") => (),
+                _ => self.ambiguous += 1,
+            }
+        }
+    }
+    fn report(mut self, q: &Query) -> Self {
+        if !self.filtered_import
+            && self.not_collected == 0
+            && !q.bots_only
+            && q.bot.is_none()
+            && q.identity.is_none()
+            && q.requests_for.is_none()
+            && q.search.as_deref().is_none_or(str::is_empty)
+        {
+            for p in self.providers.values_mut().filter(|p| p.referrals > 0) {
+                p.requests_per_referral = Some(p.crawlers as f64 / p.referrals as f64);
+            }
+        }
+        self
     }
 }
 
@@ -585,6 +689,7 @@ fn page(
     salt: &[u8],
     check: &impl Fn() -> Result<()>,
     clock: &display::Clock,
+    mut export: Option<&mut export::Rows>,
 ) -> Result<(Vec<Value>, Option<String>)> {
     let order = match q.sort {
         Sort::Key => "k",
@@ -598,17 +703,109 @@ fn page(
         (_, Some(cursor)) => ("", cursor.parse::<u32>().context("Invalid ranking cursor")?),
         _ => ("", 0),
     };
+    if export.is_some() {
+        db.execute_batch(
+            "CREATE INDEX scope_key ON scope(k); CREATE INDEX scope_time ON scope(at_us)",
+        )?;
+    }
+    let enrich = |page: &mut Vec<Value>, positions: &BTreeMap<String, usize>| -> Result<()> {
+        let keys = serde_json::to_string(&positions.keys().collect::<Vec<_>>())?;
+        let mut stmt = db.prepare(
+            "SELECT k,status,identity,provenance,count(*) FROM scope
+        WHERE k IN (SELECT value FROM json_each(?)) GROUP BY k,status,identity,provenance",
+        )?;
+        let mut rows = stmt.query([keys])?;
+        while let Some(row) = rows.next()? {
+            check()?;
+            let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
+            let status = row
+                .get::<_, Option<u16>>(1)?
+                .map_or_else(|| "missing".into(), |s| s.to_string());
+            for (field, key) in [
+                ("outcomes", status.as_str()),
+                ("identities", row.get_ref(2)?.as_str()?),
+                ("addressSources", row.get_ref(3)?.as_str()?),
+            ] {
+                let count = &mut item[field][key];
+                *count = json!(count.as_u64().unwrap_or_default() + row.get::<_, u64>(4)?);
+            }
+        }
+        if group == Group::Variant {
+            let reference = clock.bound(&q.until)?.map(|t| t - 1).or(db.query_row(
+                "SELECT max(at_us) FROM scope",
+                [],
+                |row| row.get(0),
+            )?);
+            if let Some(end) = reference {
+                let day = clock.day(end)?;
+                for item in page.iter_mut() {
+                    let statuses = item["outcomes"]
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .filter(|s| *s != "missing")
+                        .count();
+                    item["inconsistent"] = json!(
+                        (!item["key"].as_str().unwrap().ends_with(":unknown"))
+                            .then_some(statuses > 1)
+                    );
+                    item["referenceDate"] = json!(utc_day(day)?);
+                    item["daysSinceLastCrawl"] = json!(
+                        day - clock.day(
+                            item["last"]
+                                .as_str()
+                                .unwrap()
+                                .parse::<Timestamp>()?
+                                .as_microsecond()
+                        )?
+                    );
+                    item["latestStatus"] = Value::Null;
+                    item["latestStatusAt"] = Value::Null;
+                }
+                let mut last=db.prepare("SELECT k,status,at_us FROM (
+              SELECT k,status,at_us,row_number() OVER(PARTITION BY k ORDER BY at_us DESC,source DESC,id DESC) pos
+              FROM scope WHERE status IS NOT NULL AND k IN (SELECT value FROM json_each(?))) WHERE pos=1")?;
+                let mut records = last.query([serde_json::to_string(
+                    &positions.keys().collect::<Vec<_>>(),
+                )?])?;
+                while let Some(row) = records.next()? {
+                    check()?;
+                    let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
+                    item["latestStatus"] = json!(row.get::<_, u16>(1)?);
+                    item["latestStatusAt"] = json!(timestamp(row.get(2)?)?);
+                    item["localLatestStatusAt"] = json!(clock.display(row.get(2)?)?);
+                }
+            }
+        }
+        Ok(())
+    };
     let mut stmt = db.prepare(&format!(
         "SELECT {METRICS},k,min(id),sum(bytes >> 32), sum(bytes & 4294967295)
         FROM scope WHERE k>? GROUP BY k ORDER BY {order} LIMIT ? OFFSET ?"
     ))?;
-    let mut rows = stmt.query(params![after, PAGE + 1, offset])?;
+    let mut rows = stmt.query(params![
+        after,
+        if export.is_some() {
+            -1
+        } else {
+            (PAGE + 1) as i32
+        },
+        offset
+    ])?;
     let mut page = Vec::new();
     let mut next = None;
     let mut positions = BTreeMap::new();
     while let Some(row) = rows.next()? {
         check()?;
-        if page.len() == PAGE {
+        if page.len() == PAGE
+            && let Some(out) = &mut export
+        {
+            enrich(&mut page, &positions)?;
+            for item in page.drain(..) {
+                out.push(item)?;
+            }
+            positions.clear();
+        } else if page.len() == PAGE {
             next = Some(if q.sort == Sort::Key {
                 positions.keys().next_back().cloned().unwrap()
             } else {
@@ -623,77 +820,32 @@ fn page(
         item["outcomes"] = json!({});
         item["identities"] = json!({});
         item["addressSources"] = json!({});
-        if q.reveal || matches!(group, Group::Event | Group::Source) {
-            details(db, row.get(23)?, group, q.reveal, salt, &mut item)?;
+        if export.as_ref().is_some_and(|out| out.include_paths)
+            && matches!(group, Group::Url | Group::Variant | Group::Event)
+        {
+            // Only project the host and path. Never enable the general private detail view.
+            let path: String = db
+                .prepare_cached("SELECT coalesce(host,'') || target FROM events WHERE rowid=?")?
+                .query_row([row.get::<_, i64>(23)?], |r| r.get(0))?;
+            item["address"] = json!(export::address(&path));
+        }
+        if (q.reveal && export.is_none()) || matches!(group, Group::Event | Group::Source) {
+            details(
+                db,
+                row.get(23)?,
+                group,
+                q.reveal && export.is_none(),
+                salt,
+                &mut item,
+            )?;
         }
         positions.insert(key, page.len());
         page.push(item);
     }
-    let keys = serde_json::to_string(&positions.keys().collect::<Vec<_>>())?;
-    let mut stmt = db.prepare(
-        "SELECT k,status,identity,provenance,count(*) FROM scope
-        WHERE k IN (SELECT value FROM json_each(?)) GROUP BY k,status,identity,provenance",
-    )?;
-    let mut rows = stmt.query([keys])?;
-    while let Some(row) = rows.next()? {
-        check()?;
-        let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
-        let status = row
-            .get::<_, Option<u16>>(1)?
-            .map_or_else(|| "missing".into(), |s| s.to_string());
-        for (field, key) in [
-            ("outcomes", status.as_str()),
-            ("identities", row.get_ref(2)?.as_str()?),
-            ("addressSources", row.get_ref(3)?.as_str()?),
-        ] {
-            let count = &mut item[field][key];
-            *count = json!(count.as_u64().unwrap_or_default() + row.get::<_, u64>(4)?);
-        }
-    }
-    if group == Group::Variant {
-        let reference = clock.bound(&q.until)?.map(|t| t - 1).or(db.query_row(
-            "SELECT max(at_us) FROM scope",
-            [],
-            |row| row.get(0),
-        )?);
-        if let Some(end) = reference {
-            let day = clock.day(end)?;
-            for item in &mut page {
-                let statuses = item["outcomes"]
-                    .as_object()
-                    .unwrap()
-                    .keys()
-                    .filter(|s| *s != "missing")
-                    .count();
-                item["inconsistent"] = json!(
-                    (!item["key"].as_str().unwrap().ends_with(":unknown")).then_some(statuses > 1)
-                );
-                item["referenceDate"] = json!(utc_day(day)?);
-                item["daysSinceLastCrawl"] = json!(
-                    day - clock.day(
-                        item["last"]
-                            .as_str()
-                            .unwrap()
-                            .parse::<Timestamp>()?
-                            .as_microsecond()
-                    )?
-                );
-                item["latestStatus"] = Value::Null;
-                item["latestStatusAt"] = Value::Null;
-            }
-            let mut last=db.prepare("SELECT k,status,at_us FROM (
-              SELECT k,status,at_us,row_number() OVER(PARTITION BY k ORDER BY at_us DESC,source DESC,id DESC) pos
-              FROM scope WHERE status IS NOT NULL AND k IN (SELECT value FROM json_each(?))) WHERE pos=1")?;
-            let mut records = last.query([serde_json::to_string(
-                &positions.keys().collect::<Vec<_>>(),
-            )?])?;
-            while let Some(row) = records.next()? {
-                check()?;
-                let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
-                item["latestStatus"] = json!(row.get::<_, u16>(1)?);
-                item["latestStatusAt"] = json!(timestamp(row.get(2)?)?);
-                item["localLatestStatusAt"] = json!(clock.display(row.get(2)?)?);
-            }
+    enrich(&mut page, &positions)?;
+    if let Some(out) = export {
+        for item in page.drain(..) {
+            out.push(item)?;
         }
     }
     Ok((page, next))
@@ -795,6 +947,7 @@ fn details(
                 .as_str_or_null()?
                 .and_then(|v| v.parse::<std::net::IpAddr>().ok())
                 .map(|v| v.to_canonical().to_string()),
+            Group::Ai if item["key"] != "Other requests" => Some(url),
             Group::Url | Group::Variant | Group::Event => Some(url),
             Group::Directory => Some(directory(&url).to_owned()),
             Group::Source => Some(row.get::<_, String>(9)?),

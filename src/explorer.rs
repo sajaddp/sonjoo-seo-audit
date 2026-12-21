@@ -1604,7 +1604,7 @@ pub(crate) fn write_csv(
     write_csv_rows(inventory, &selected, export, &extraction_columns, output)
 }
 
-fn safe_cell(value: Cow<'_, str>) -> Cow<'_, str> {
+pub(crate) fn safe_cell(value: Cow<'_, str>) -> Cow<'_, str> {
     if value.starts_with(['\t', '\r', '\n'])
         || value
             .trim_start()

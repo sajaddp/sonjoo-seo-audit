@@ -76,7 +76,7 @@ pub struct Query {
     #[arg(long)]
     filter: Option<String>,
     #[arg(long)]
-    after: Option<String>,
+    pub(super) after: Option<String>,
     /// Include private paths and imported field values.
     #[arg(long)]
     reveal: bool,
@@ -421,6 +421,14 @@ impl Project {
 
 impl Project {
     pub(super) fn coverage(&self, q: &Query, cancel: &AtomicBool) -> Result<Value> {
+        self.coverage_report(q, cancel, None)
+    }
+    pub(super) fn coverage_report(
+        &self,
+        q: &Query,
+        cancel: &AtomicBool,
+        mut export: Option<&mut export::Rows>,
+    ) -> Result<Value> {
         ensure!(self.path.is_file(), "Unknown log project");
         let mut db = Connection::open(&self.path)?;
         crate::resource::configure_database(&db)?;
@@ -599,6 +607,15 @@ impl Project {
             tx.execute("DELETE FROM results WHERE k IN excluded", [])?;
             tx.commit()?;
         }
+        let observed = if export.is_some() {
+            let (start, end): (Option<i64>, Option<i64>) =
+                db.query_row("SELECT min(first),max(last) FROM hits", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?))
+                })?;
+            json!({"first":start.map(timestamp).transpose()?,"last":end.map(timestamp).transpose()?})
+        } else {
+            Value::Null
+        };
         let matched = db.query_row(
             &format!(
                 "SELECT count(*) FROM results r WHERE ?1 IS NULL OR ({})",
@@ -620,13 +637,14 @@ impl Project {
             FROM results r LEFT JOIN hits h USING(k) LEFT JOIN events e ON e.rowid=h.id
             LEFT JOIN evidence a ON a.name=?3 AND a.k=r.k
             LEFT JOIN evidence b ON b.name=?4 AND b.k=r.k
-            WHERE r.k>?1 AND ({filter}) ORDER BY r.k LIMIT 51"
+            WHERE r.k>?1 AND ({filter}) ORDER BY r.k LIMIT ?5"
         ))?;
         let mut rows = stmt.query(params![
             q.after.as_deref().unwrap_or(""),
             q.filter,
             q.dataset,
-            q.compare
+            q.compare,
+            if export.is_some() { -1 } else { 51 }
         ])?;
         let mut page = Vec::<Value>::new();
         let mut next = Value::Null;
@@ -650,12 +668,23 @@ impl Project {
                         .transpose()?
                 );
             }
-            if q.reveal {
+            if (q.reveal && export.is_none())
+                || export.as_ref().is_some_and(|out| out.include_paths)
+            {
                 let host = row.get_ref(7)?.as_str_or_null()?.unwrap_or_default();
                 let path = row.get_ref(8)?.as_str_or_null()?.unwrap_or_default();
-                item["detail"] = json!({"path":row.get_ref(13)?.as_str_or_null()?.map_or_else(||format!("{host}{path}"),str::to_owned)});
+                let address = row
+                    .get_ref(13)?
+                    .as_str_or_null()?
+                    .map_or_else(|| format!("{host}{path}"), str::to_owned);
+                if export.is_some() {
+                    item["address"] = json!(export::address(&address));
+                } else {
+                    item["detail"] = json!({"path":address});
+                }
             }
             if q.reveal
+                && export.is_none()
                 && variant == "plain"
                 && !matches!(state, "ambiguous" | "unresolved")
                 && let Some(scheme) = row.get_ref(14)?.as_str_or_null()?
@@ -670,17 +699,21 @@ impl Project {
                         let data: Value = serde_json::from_str(row.get_ref(i + 1)?.as_str()?)?;
                         if meta.is_some_and(|m| m["kind"] == "audit") {
                             item[field]["audit"] = data;
-                        } else if q.reveal {
+                        } else if q.reveal && export.is_none() {
                             item["detail"][field] = data;
                         }
                     }
                 }
             }
-            page.push(item);
+            if let Some(out) = &mut export {
+                out.push(item)?
+            } else {
+                page.push(item);
+            }
         }
         check()?;
         Ok(
-            json!({"state":"complete","importState":state,"dataset":base,"comparison":other,
+            json!({"state":"complete","importState":state,"overview":observed,"dataset":base,"comparison":other,
             "zone":clock.name,"matched":matched,"searchField":(!needle.is_empty()).then_some(field),"counts":counts,"rows":page,"next":next,"provenance":self.provenance(&db)?,
             "verification":checks.summary(),
             "scope":{"identity":q.identity,"selection":if q.identity.is_some(){"filtered"}else{"all claims, including unverified requests"},"from":q.from,"until":q.until,"previousFrom":q.previous_from,"previousUntil":q.previous_until,

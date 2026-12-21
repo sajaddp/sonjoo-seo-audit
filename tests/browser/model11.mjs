@@ -36,7 +36,7 @@ try {
         const { result } = await json(`/api${path}`);
         assert.equal(result.scoringVersion, 11);
         assert.equal(result.crawledPages, 10);
-        assert.equal(result.ruleCoverage.selectedRules, 400);
+        assert.equal(result.ruleCoverage.selectedRules, 401);
         return { result, path, runId };
       }
       assert.equal(state.status, 'running', JSON.stringify(state));

@@ -6,8 +6,8 @@ Sonjoo's development roadmap follows a **user pain point first** approach. Devel
 
 | Phase | Focus | Issues |
 |---:|---|---:|
-| 5 | Advanced Capabilities and Product Differentiation | 6 |
-| | **Total** | **6** |
+| 5 | Advanced Capabilities and Product Differentiation | 3 |
+| | **Total** | **3** |
 
 ## Development principles
 
@@ -28,7 +28,7 @@ The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks develop
 
 **User problem**
 
-Advanced users need deeper AI-related insights, customizable content analysis, flexible reporting destinations, and broader browser compatibility.
+Advanced users need multilingual writing checks, customizable content analysis, and broader browser compatibility.
 
 **Objective**
 
@@ -36,16 +36,13 @@ Extend Sonjoo with advanced, optional capabilities while preserving the independ
 
 | Order | Issue | Scope |
 |---:|---|---|
-| 1 | [#127](https://github.com/sajaddp/sonjoo-seo-audit/issues/127) | Measure AI referral traffic alongside crawler requests by provider. |
-| 2 | [#139](https://github.com/sajaddp/sonjoo-seo-audit/issues/139) | Add dedicated IETF AI Preferences (AIPREF) policy auditing. |
-| 3 | [#131](https://github.com/sajaddp/sonjoo-seo-audit/issues/131) | Export complete filtered log reports to CSV, Excel, and optionally Google Sheets. |
 | 4 | [#82](https://github.com/sajaddp/sonjoo-seo-audit/issues/82) | Provide multilingual spelling and grammar diagnostics. |
 | 5 | [#84](https://github.com/sajaddp/sonjoo-seo-audit/issues/84) | Support optional per-page AI prompts using local models and authorized external providers. |
 | 6 | [#81](https://github.com/sajaddp/sonjoo-seo-audit/issues/81) | Support optional Firefox and WebKit rendering. |
 
 **Expected outcome**
 
-Users can perform specialized audits, investigate AI-related traffic, customize content analysis, and evaluate browser-specific behavior through optional capabilities.
+Users can check spelling and grammar, customize content analysis, and evaluate browser-specific behavior through optional capabilities.
 
 ## Phase completion requirements
 

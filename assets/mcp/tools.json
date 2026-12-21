@@ -977,7 +977,7 @@
             "urls": { "type": "array", "items": { "type": "string", "pattern": "^url-[0-9a-f]{24}$" }, "maxItems": 6 },
             "separate": { "type": "boolean" },
             "individual": { "type": "boolean" },
-            "group": { "type": "string", "enum": ["bot", "agent", "device", "country", "ip", "url", "variant", "directory", "day", "hour", "source", "status", "event"] },
+            "group": { "type": "string", "enum": ["bot", "ai", "agent", "device", "country", "ip", "url", "variant", "directory", "day", "hour", "source", "status", "event"] },
             "sort": { "type": "string", "enum": ["key", "most", "least", "bytes", "duration"] },
             "botsOnly": { "type": "boolean" },
             "from": { "type": "string", "description": "Inclusive local time in the selected zone or timestamp with explicit offset" },

@@ -1,3 +1,4 @@
+import { exportButton, sheetDialog } from './sheets.js';
 import { api, el, pageHeader } from './core.js';
 
 function counting(value) {
@@ -24,8 +25,8 @@ function importScope(data) {
     el('p', {}, 'URL coverage uses exact requests. To change grouping or restore excluded events, reimport the original files into a new project.'));
 }
 
-function logRequest(body) {
-  return api('/api/logs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+function logRequest(body, signal) {
+  return api('/api/logs', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 
 const nameHint = 'Use 1–64 lowercase letters, digits, hyphens or underscores.';
@@ -55,6 +56,14 @@ export function renderLogs(main) {
   const format = el('select', { name: 'format' }, ...['auto', 'common', 'w3c', 'elb', 'haproxy', 'json', 'csv', 'tsv'].map(value => el('option', { value }, value)));
   const header = el('input', { type: 'checkbox', name: 'header' });
   const start = el('button', { type: 'submit', class: 'button primary' }, 'Import logs');
+  const sample = el('button', { type: 'button', onclick: () => {
+    if ((dirty || evidence.hasDraft() || project.value) && !window.confirm('Replace these entries with a new sample project?')) return;
+    resetProject('');
+    let name = 'sample-logs';
+    for (let i = 2; names.has(name); i++) name = 'sample-logs-' + i;
+    project.value = name;
+    run('sample', true);
+  } }, 'Try 100 sample URLs');
   const status = el('button', { type: 'button', class: 'button', onclick: () => run('status') }, 'Check status');
   const stop = el('button', { type: 'button', class: 'button', hidden: true, onclick: () => {
     cancelling = true;
@@ -78,7 +87,7 @@ export function renderLogs(main) {
   const optionsByPage = {
     Overview: ['day', 'key', 'frequency'], Crawlers: ['bot', 'key', 'frequency'], URLs: ['variant', 'most', 'frequency'],
     'Response Codes': ['status', 'most', 'responses'], 'Crawl Budget': ['url', 'most', 'budget'],
-    Performance: ['url', 'duration', 'cost'],
+    Performance: ['url', 'duration', 'cost'], 'AI traffic': ['ai', 'most', 'frequency'],
   };
   const preferences = {};
   const activity = crawlerActivity(project, field, preferences, charts =>
@@ -124,7 +133,7 @@ export function renderLogs(main) {
     const limit = Number(budget.value);
     let request = { action, project: target, files: [archive.value], checksum, confirm: true, options: { storageMib: limit, inputMib: limit } };
     controls.disabled = workspace.inert = management.inert = true;
-    picker.disabled = status.disabled = true;
+    sample.disabled = picker.disabled = status.disabled = true;
     transferResult.textContent = 'Checking project…';
     try {
       let result = await logRequest(request);
@@ -148,7 +157,7 @@ export function renderLogs(main) {
     } catch (error) {
       transferResult.textContent = error.message;
     } finally {
-      controls.disabled = workspace.inert = management.inert = picker.disabled = status.disabled = false;
+      controls.disabled = workspace.inert = management.inert = sample.disabled = picker.disabled = status.disabled = false;
       cancelTransfer.hidden = true;
       cancelTransfer.disabled = false;
     }
@@ -159,7 +168,7 @@ export function renderLogs(main) {
   main.replaceChildren(pageHeader({ title: 'Log analysis',
     description: 'See which pages crawlers request, how often they visit and what your server returns.' }),
     el('section', { class: 'panel log-panel log-header' },
-      el('div', { class: 'row log-project' }, savedProjects, newProject, status, stop, management),
+      el('div', { class: 'row log-project' }, savedProjects, newProject, sample, status, stop, management),
       hint, listError, timeLabel, output, transfers), workspace);
   function show(label, load = true) {
     switcher.value = label;
@@ -186,7 +195,7 @@ export function renderLogs(main) {
   }, true);
   function selectProject(name) {
     project.value = picker.value = name;
-    newProject.hidden = hint.hidden = !!name;
+    sample.hidden = newProject.hidden = hint.hidden = !!name;
     management.hidden = timeLabel.hidden = !name;
     status.hidden = !name && !listError.textContent;
     management.open = transfers.open = false;
@@ -259,7 +268,7 @@ export function renderLogs(main) {
     cancelling = false;
     const trigger = document.activeElement;
     workspace.inert = transfers.inert = true;
-    for (const control of [start, status, project, picker, files, remove]) control.disabled = true;
+    for (const control of [start, sample, status, project, picker, files, remove]) control.disabled = true;
     output.replaceChildren('Checking project…');
     try {
       let body = request;
@@ -332,9 +341,11 @@ export function renderLogs(main) {
     } finally {
       stop.hidden = true;
       workspace.inert = transfers.inert = false;
-      for (const control of [start, status, project, picker, files, remove, stop]) control.disabled = false;
-      if (output.contains(resultLink) && open) show('Overview');
-      else if (!activity.form.hidden && output.contains(resultLink)) show(switcher.value);
+      for (const control of [start, sample, status, project, picker, files, remove, stop]) control.disabled = false;
+      if (output.contains(resultLink) && open) {
+        show(action === 'sample' ? 'URLs' : 'Overview');
+        if (action === 'sample') activity.focus();
+      } else if (!activity.form.hidden && output.contains(resultLink)) show(switcher.value);
       if (document.activeElement === document.body) {
         if (action === 'delete' && !project.value) project.focus();
         else if (action === 'import' && !resultLink.hidden && output.contains(resultLink)) resultLink.focus();
@@ -345,9 +356,24 @@ export function renderLogs(main) {
   }
 }
 
+function aiSummary(data) {
+  const entries = Object.entries(data.providers);
+  return el('section', {}, el('h3', {}, 'AI traffic by provider'),
+    el('p', {}, 'Independent requests in this selection. Crawler claims and referrals do not prove visits by unique people, rankings or citations.'),
+    (data.providers.Gemini || data.providers.Copilot) && el('p', {}, 'GoogleOther and Google-CloudVertexBot count as Google activity, bingbot as Microsoft activity. A request cannot prove use by Gemini or Copilot.'),
+    data.filteredImport && el('p', {}, 'A crawler filter was applied at import. Referral coverage is incomplete.'),
+    entries.length ? el('div', { class: 'table-scroll' }, el('table', {},
+      el('thead', {}, el('tr', {}, ['Provider', 'Crawler requests', 'Observed referrals', 'Requests per referral'].map(name => el('th', { scope: 'col' }, name)))),
+      el('tbody', {}, entries.map(([name, p]) => el('tr', {}, el('th', { scope: 'row' }, name),
+        el('td', {}, p.crawlers), el('td', {}, p.referrals), el('td', {}, p.requestsPerReferral?.toFixed(2) ?? '—')))))) :
+      el('p', {}, 'No matching provider signals.'),
+    el('p', {}, `Referer not collected · ${data.notCollected} / Empty · ${data.missing} / Ambiguous · ${data.ambiguous} / Missing agent · ${data.unknownAgent} / Excluded bot referrals · ${data.botReferrals}`),
+    el('p', { class: 'muted' }, 'A dash means no observed referrals, incomplete collection or a filter that can separate the two signals.'));
+}
+
 function crawlerActivity(project, field, preferences, saveCharts, compare) {
   const select = options => el('select', {}, Object.entries(options).map(([value, name]) => el('option', { value }, name)));
-  const groups = { bot: 'Crawler', agent: 'Unrecognized agents', device: 'Googlebot device', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
+  const groups = { bot: 'Crawler', ai: 'AI source, day and landing page', agent: 'Unrecognized agents', device: 'Googlebot device', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
     country: 'Estimated country', day: 'Day', hour: 'Hour', status: 'Status code', source: 'Source file', event: 'Request' };
   const group = select(groups);
   const search = el('input', { type: 'search', maxlength: 256 });
@@ -569,13 +595,16 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
         el('p', { class: 'muted' }, 'Checked ' + data.verification.checkedAt),
         ...evidenceSources(data.verification));
       notes.open = !!data.observation || info.firstMissingRanges.length > 0 || info.unknownVariants > 0;
+      const exports = exportReport(project.value, 'crawlers', query, data.matchingGroups, title.textContent);
       output.replaceChildren(...[
         back && el('div', { class: 'row' }, back),
         active.length && el('p', { class: 'log-active' }, active.join(' · ')),
-        summary, !back && !trends.hidden && trends, chart, notes,
+        summary, exports,
+        data.aiTraffic && aiSummary(data.aiTraffic), !back && !trends.hidden && trends, chart, notes,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Crawler activity results' }, table),
         el('div', { class: 'row' }, download, data.next && action('Next groups', () => load(data.next, requestsFor, back, bucket))),
       ].filter(Boolean));
+      if (exports && !focusResult && document.activeElement === title) exports.scrollIntoView({ block: 'nearest' });
     } catch (error) {
       if (pending.isConnected) {
         output.replaceChildren(el('p', { role: 'alert' }, error.message));
@@ -682,6 +711,52 @@ function activityChart(series, charts, drill) {
     box.append(figure);
   }
   return box;
+}
+
+function exportReport(project, view, query, count, label) {
+  if (!count) return '';
+  const selection = { project, view, query };
+  const hasPaths = view === 'coverage' || query.individual || query.requestsFor || ['url', 'variant', 'event'].includes(query.group);
+  const excelPaths = el('input', { type: 'checkbox', autocomplete: 'off' });
+  const feedback = el('span', { role: 'status' });
+  const rows = count.toLocaleString() + (count === 1 ? ' row' : ' rows');
+  const controls = el('div', { class: 'row' },
+    el('strong', {}, 'Export all ' + rows),
+    exportButton('Google Sheets', () => sheetDialog({
+      label, hasPaths, description: label + ' · ' + rows + ' across all pages with the current filters.',
+      prepare: (title, includePaths, signal) => logRequest({ action: 'export', format: 'preview', ...selection, title, includePaths }, signal),
+    }), 'primary'),
+    exportButton('Download CSV', () => download('csv')), exportButton('Download Excel', () => download('xlsx')));
+  let controller;
+  const cancel = exportButton('Cancel export', () => controller?.abort());
+  cancel.hidden = true;
+  async function download(format) {
+    const includePaths = format === 'xlsx' && excelPaths.checked;
+    excelPaths.checked = false;
+    controller = new AbortController();
+    const { signal } = controller;
+    cancel.hidden = false;
+    controls.inert = true;
+    feedback.textContent = 'Preparing export…';
+    try {
+      const name = 'sonjoo-logs.' + format;
+      const handle = window.showSaveFilePicker && await window.showSaveFilePicker({ suggestedName: name });
+      const response = await fetch('/api/logs', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'export', format, ...selection, includePaths }) });
+      if (!response.ok) throw new Error((await response.json()).error.message);
+      if (handle) await response.body.pipeTo(await handle.createWritable(), { signal });
+      else {
+        const href = URL.createObjectURL(await response.blob());
+        el('a', { href, download: name }).click();
+        setTimeout(() => URL.revokeObjectURL(href), 10000);
+      }
+      feedback.textContent = 'Report ready.';
+    } catch (error) {
+      feedback.textContent = signal.aborted || error.name === 'AbortError' ? 'Cancelled.' : error.message;
+    } finally { controller = null; controls.inert = false; cancel.hidden = true; }
+  }
+  return el('div', { class: 'stack' }, el('div', { class: 'row' }, controls, cancel, feedback),
+    hasPaths && el('label', {}, excelPaths, ' Include hosts and paths in this Excel download (no query strings)'));
 }
 
 function exportPage(data, filename) {
@@ -871,7 +946,8 @@ function evidenceViews(project, field, drill) {
             el('button', { type: 'button', onclick: event => drill(row, query, event.currentTarget) }, row.events === 1 ? '1 request' : row.events + ' requests') : String(row.events)),
           el('td', {}, row.previous && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: event => drill(row, { ...query, from: query.previousFrom, until: query.previousUntil }, event.currentTarget) }, row.previous + ' previous') : row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
-      output.replaceChildren(importScope(data) ?? '', el('p', {}, 'Import ' + data.importState), el('p', {}, data.matched + ' matching URLs · ' + data.zone), el('p', {}, counting(data.provenance.counting)),
+      output.replaceChildren(importScope(data) ?? '', el('p', {}, 'Import ' + data.importState), el('p', {}, data.matched + ' matching URLs · ' + data.zone),
+        exportReport(project.value, 'coverage', query, data.matched, 'Coverage'), el('p', {}, counting(data.provenance.counting)),
         el('p', {}, (query.identity || 'All claims · unfiltered') + ' · Checked ' + data.verification.checkedAt + '. Current evidence cannot prove historical identity.'),
         ...evidenceSources(data.verification),
         el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),

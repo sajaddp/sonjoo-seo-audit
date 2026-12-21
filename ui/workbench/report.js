@@ -1,3 +1,4 @@
+import { sheetDialog } from './sheets.js';
 import { renderSearchConsole } from './search-console.js';
 import { api, siteMark, sharedDestination, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, icon, pageHeader, provisionalScore, repairName, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
@@ -182,7 +183,7 @@ function brandingDialog(context, restoreFocus) {
   return dialog;
 }
 
-function reportTools(context) {
+function reportTools(context, site) {
   const actions = el('div', { class: 'row report-tools' }, rerunLink(context));
   const toggle = el('summary', { class: 'button' }, 'Export report');
   const exports = el('details', { class: 'report-downloads' }, toggle);
@@ -192,6 +193,17 @@ function reportTools(context) {
     anchor.addEventListener('click', () => { exports.open = false; toggle.focus(); });
     formats.append(el('li', {}, anchor));
   }
+  formats.append(el('li', {}, el('button', { type: 'button', onClick: () => {
+    exports.open = false;
+    toggle.focus();
+    sheetDialog({
+      label: ('Audit · ' + (site || context.id)).slice(0, 110),
+      description: 'Create a new spreadsheet from this audit. Existing files stay unchanged.',
+      prepare: (title, _, signal) => api(context.base + '/export?format=sheets', {
+        signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title }),
+      }),
+    });
+  } }, 'Google Sheets')));
   addFormat('AI-readable text', 'llm');
   if (context.pdfAvailable) {
     const branding = brandingDialog(context, toggle);
@@ -1309,7 +1321,7 @@ export async function renderReport(main, route) {
   const titleAddress = context.result.url ?? context.audit?.startUrl;
   const site = domain || (safeAddress(titleAddress) ? new URL(titleAddress).host : null);
   const header = pageHeader({ title: 'Audit report', description: titleAddress ? address(titleAddress) : null,
-    actions: reportTools(context) });
+    actions: reportTools(context, site) });
   if (site) {
     header.querySelector('h1').className = 'sr-only';
     header.querySelector('.page-heading').prepend(link(historyUrl, site, 'report-site'));

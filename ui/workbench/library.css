@@ -255,6 +255,16 @@
 }
 
 .log-workspace { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.sheets-dialog { width: min(32rem, 94vw); max-height: 92dvh; padding: 20px; color: var(--ink); overflow-wrap: anywhere; }
+.sheets-dialog::backdrop { background: rgb(10 24 48 / 44%); }
+.sheets-dialog .stack { grid-template-columns: minmax(0, 1fr); }
+.sheets-dialog h2 { flex: 1; }
+.sheets-dialog summary { font-weight: 650; }
+.sheets-dialog details p { margin-top: 8px; }
+.sheets-dialog dl { display: grid; grid-template-columns: 2fr 3fr; gap: 8px; max-height: 30dvh; overflow: auto; }
+.sheets-dialog .sheets-tabs { grid-template-columns: minmax(0, 1fr) auto; margin: 0; padding-block: 12px; border-block: 1px solid var(--line); }
+.sheets-dialog .sheets-tabs dd { text-align: end; }
+.sheets-dialog dd { margin: 0; color: var(--muted); }
 .log-header { margin-block-end: 16px; }
 .log-header small, .log-header .stack:not(:empty), .log-header details p { display: block; margin-block-start: 8px; }
 .log-header .stack { font-size: .88rem; color: var(--muted); }

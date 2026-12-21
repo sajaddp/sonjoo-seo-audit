@@ -362,6 +362,7 @@ geo-ai-bot-access	geo	A
 geo-llms-txt	geo	A
 geo-schema-drift	geo	A
 geo-content-signals	geo	A
+geo-ai-preferences	geo	A
 geo-noai-signals	geo	A
 geo-agents-md	geo	A
 geo-well-known	geo	A

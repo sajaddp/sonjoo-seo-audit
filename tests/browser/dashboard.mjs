@@ -93,6 +93,8 @@ try {
   assert.doesNotMatch(await page.locator('main').innerText(), /undefined|null|falsefalse/);
   await page.getByRole('button', { name: 'Back to groups' }).press('Enter');
   assert(await day.evaluate(node => document.activeElement === node));
+  await page.getByLabel('Log view', { exact: true }).selectOption('AI traffic');
+  await page.getByText('AI traffic by provider').waitFor();
   await page.getByLabel('Log view', { exact: true }).selectOption('Crawlers');
   await activity.getByRole('button', { name: 'Googlebot' }).waitFor();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -114,6 +116,71 @@ try {
   await page.getByRole('button', { name: 'Export redacted page' }).click();
   const body = await readFile(await (await exported).path(), 'utf8');
   assert.equal(JSON.parse(body).matched, 1);
+  const sheets = page.getByRole('button', { name: 'Google Sheets', exact: true });
+  const sheetDialog = page.getByRole('dialog', { name: 'Export to Google Sheets' });
+  const createSheet = sheetDialog.getByRole('button', { name: 'Create spreadsheet' });
+  await sheets.click();
+  const clientFile = sheetDialog.locator('input[type=file]');
+  await sheetDialog.getByText('Choose JSON file').waitFor();
+  assert.equal(await createSheet.count(), 0);
+  await clientFile.setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('SECRET') });
+  await sheetDialog.getByText('Choose a valid Desktop app JSON file.').waitFor();
+  const client = { installed: { client_id: 'test.apps.googleusercontent.com', client_secret: 'SECRET' } };
+  const uploadClient = () => clientFile.setInputFiles({
+    name: 'desktop.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(client)),
+  });
+  await uploadClient();
+  const signIn = sheetDialog.getByRole('link', { name: 'Sign in with Google' });
+  const auth = new URL(await signIn.getAttribute('href'));
+  assert.equal(auth.origin, 'https://accounts.google.com');
+  assert.equal(auth.searchParams.get('scope'), 'https://www.googleapis.com/auth/drive.file');
+  assert(!auth.href.includes('SECRET'));
+  const denied = await page.request.get(base + '/oauth/google?error=access_denied&state=' + auth.searchParams.get('state'));
+  assert.equal(denied.status(), 400);
+  await sheetDialog.getByText(/Sign-in cancelled or expired/).waitFor();
+  assert.equal(await signIn.count(), 0);
+  let uploads = 0;
+  // Only simulate Google authorization and the final write. Preview the actual local workbook.
+  await page.route('**/api/sheets', route => {
+    const input = route.request().postDataJSON();
+    if (input.action === 'status') return route.fulfill({ json: { connected: true } });
+    if (input.action === 'upload') {
+      assert(input.id && input.confirm);
+      uploads++;
+      return route.fulfill({ json: { url: 'https://docs.google.com/spreadsheets/d/example' } });
+    }
+    return route.continue();
+  });
+  await uploadClient();
+  await createSheet.waitFor();
+  await sheetDialog.getByText(/Preview all columns/).click();
+  assert.doesNotMatch(await sheetDialog.innerText(), /private-entry|SECRET|8\.8\.8\.8/);
+  await sheetDialog.getByText('Summary · URLs · Report settings').waitFor();
+  const sharePaths = sheetDialog.getByLabel('Include hosts and paths in Google Sheets');
+  assert(!await sharePaths.isChecked());
+  await sharePaths.check();
+  await sheetDialog.getByText('First address · site.test/private-entry', { exact: true }).waitFor();
+  assert.doesNotMatch(await sheetDialog.innerText(), /SECRET|8\.8\.8\.8/);
+  const sheetName = sheetDialog.getByLabel('New spreadsheet name');
+  await sheetName.fill('گزارش');
+  await sheetName.press('Enter');
+  assert.equal(await sheetName.inputValue(), 'گزارش');
+  assert(!await createSheet.isVisible());
+  await sheetDialog.getByText('Refresh preview').click();
+  await createSheet.waitFor();
+  assert.equal(uploads, 0);
+  assert(await sharePaths.isChecked());
+  await sharePaths.uncheck();
+  await sheetDialog.getByText(/Page addresses stay private/).waitFor();
+  assert.doesNotMatch(await sheetDialog.innerText(), /private-entry|SECRET/);
+  await createSheet.click();
+  assert.equal(await sheetDialog.getByRole('link', { name: 'Open spreadsheet' }).getAttribute('href'),
+    'https://docs.google.com/spreadsheets/d/example');
+  assert.equal(uploads, 1);
+  await page.keyboard.press('Escape');
+  await sheetDialog.waitFor({ state: 'detached' });
+  assert(await sheets.evaluate(node => document.activeElement === node));
+  await page.unroute('**/api/sheets');
   assert.equal(JSON.parse(body).provenance.projectSources[0].first, '2000-10-10T20:55:36Z');
   assert.doesNotMatch(body, /detail|private-entry|SECRET|8\.8\.8\.8/);
   await filters.click();
@@ -181,6 +248,24 @@ try {
   assert.equal(await page.getByLabel('Access log filenames').inputValue(), '');
   assert.equal(await page.getByLabel('Show private IP').isChecked(), false);
   assert.equal(await page.getByLabel('Allow downloading official IP lists').isChecked(), false);
+
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.getByRole('button', { name: 'Try 100 sample URLs' }).click();
+  await page.getByText('Export all 100 rows').waitFor();
+  assert(await sheets.evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
+  const excelPaths = page.getByLabel('Include hosts and paths in this Excel download');
+  assert(!await excelPaths.isChecked());
+  await excelPaths.check();
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  const excel = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download Excel' }).click();
+  assert.equal(await (await excel).failure(), null);
+  assert(!await excelPaths.isChecked());
+  await sheets.click();
+  await sheetDialog.getByText('Choose JSON file').waitFor();
+  assert(await sheetDialog.evaluate(node => node.scrollWidth <= node.clientWidth));
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await page.goto(base);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
