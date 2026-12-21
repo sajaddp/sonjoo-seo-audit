@@ -1248,12 +1248,32 @@ pub(super) fn evidence_lines(details: &Value) -> Vec<String> {
         ));
     }
     if let Some(state) = details["direct"]["state"].as_str() {
-        lines.push(format!("Direct /llms.txt · {state}"));
+        let opening = details["direct"]["openingLine"]
+            .as_u64()
+            .map(|line| format!(" · line {line}"))
+            .unwrap_or_default();
+        lines.push(format!("Direct /llms.txt · {state}{opening}"));
         for reference in array(details, "references") {
             lines.push(format!(
                 "{} · {}",
                 s(reference, "reference"),
                 s(reference, "state")
+            ));
+        }
+        for link in array(details, "declaredLinks") {
+            if link["state"] == "ok" {
+                continue;
+            }
+            let observation = match link["response"]["status"].as_u64() {
+                Some(status) if status > 0 => format!("HTTP {status} · {}", s(link, "state")),
+                _ if link["state"] == "unmeasured" => "unchecked".into(),
+                _ => s(link, "state").to_owned(),
+            };
+            lines.push(format!(
+                "{} · line {} · {} · {observation}",
+                s(link, "source"),
+                link["position"],
+                s(link, "declared")
             ));
         }
     }
