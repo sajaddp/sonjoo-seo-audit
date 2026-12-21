@@ -1,13 +1,19 @@
 {
   "assets": [
     "SHA256SUMS",
-    "sonjoo-v1.6.0-aarch64-apple-darwin.dmg",
-    "sonjoo-v1.6.0-aarch64-apple-darwin.tar.gz",
-    "sonjoo-v1.6.0-x86_64-pc-windows-msvc.msi",
-    "sonjoo-v1.6.0-x86_64-unknown-linux-gnu.deb",
-    "sonjoo-v1.6.0-x86_64-unknown-linux-gnu.tar.gz",
-    "sonjoo-v1.6.0.mcpb",
-    "sonjoo-v1.6.0.mcpb.sha256"
+    "sonjoo-v1.6.3-aarch64-apple-darwin.dmg",
+    "sonjoo-v1.6.3-aarch64-apple-darwin.tar.gz",
+    "sonjoo-v1.6.3-aarch64-pc-windows-msvc.msi",
+    "sonjoo-v1.6.3-aarch64-unknown-linux-gnu.deb",
+    "sonjoo-v1.6.3-aarch64-unknown-linux-gnu.tar.gz",
+    "sonjoo-v1.6.3-x86_64-apple-darwin.dmg",
+    "sonjoo-v1.6.3-x86_64-apple-darwin.tar.gz",
+    "sonjoo-v1.6.3-x86_64-pc-windows-msvc.msi",
+    "sonjoo-v1.6.3-x86_64-unknown-linux-gnu.deb",
+    "sonjoo-v1.6.3-x86_64-unknown-linux-gnu.tar.gz",
+    "sonjoo-v1.6.3.mcpb",
+    "sonjoo-v1.6.3.mcpb.sha256"
   ],
-  "tag": "v1.6.0"
+  "publishedAt": "2026-12-20T20:28:48Z",
+  "tag": "v1.6.3"
 }

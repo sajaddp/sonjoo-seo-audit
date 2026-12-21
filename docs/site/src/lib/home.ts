@@ -37,7 +37,11 @@ if (!/^v\d+\.\d+\.\d+$/.test(version) || !installers.length || !release.assets.i
 }
 
 export const licenseUrl = `${repo}/blob/main/LICENSE`;
-export const releasesUrl = `${repo}/releases/latest`;
+export const releasesUrl = `${repo}/releases/tag/${version}`;
+export const publishedAt = release.publishedAt;
+export const releaseDate = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'long', timeZone: 'UTC',
+}).format(new Date(publishedAt));
 export const supportUrl = pageUrl('contribute/support').pathname;
 
 export const sampleRule = 'links-broken-internal';
@@ -72,7 +76,7 @@ export function homeMarkdown() {
       intro,
       `[MIT licensed](${licenseUrl}). ${accountInfo}. Runs on macOS, Windows, and Linux.`,
       `## ${download.title}`,
-      `[${version} on GitHub](${repo}/releases/tag/${version}) · [Installation instructions](${pageUrl('start/install')}#desktop-installers-and-portable-cli-packages) · [SHA256SUMS](${checksums})`,
+      `**Latest stable release ${version}** · ${releaseDate} · [Release notes](${releasesUrl}) · [Installation instructions](${pageUrl('start/install')}#desktop-installers-and-portable-cli-packages) · [SHA256SUMS](${checksums})`,
       [...installers, ...archives].map(({ os, cpu, format, url }) =>
         `- [${os} ${cpu} ${format === 'tar.gz' ? 'portable CLI' : 'installer'} (.${format})](${url})`).join('\n'),
       ...(mcpb ? [`[Download the MCP bundle](${mcpb})`] : []),

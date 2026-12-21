@@ -1,7 +1,7 @@
 ---
 import { Icon } from '@astrojs/starlight/components';
 import { pageUrl, repo } from '../../../site.config.mjs';
-import { archives, checksums, homeSections, installers, mcpb, platforms, releasesUrl, version } from '../../lib/home';
+import { archives, checksums, homeSections, installers, mcpb, platforms, publishedAt, releaseDate, releasesUrl, version } from '../../lib/home';
 
 const install = pageUrl('start/install').pathname;
 ---
@@ -9,8 +9,9 @@ const install = pageUrl('start/install').pathname;
 <section class="download-panel" aria-labelledby={homeSections.download.id}>
   <div class="download-heading">
     <h2 id={homeSections.download.id}>{homeSections.download.title}</h2>
-    <a href={releasesUrl} aria-label={`Latest release on GitHub, ${version}`}>{version} <Icon name="external" size="0.95rem" /></a>
+    <a href={releasesUrl}>Release notes <Icon name="external" size="0.95rem" /></a>
   </div>
+  <strong>Latest stable release {version}</strong> · <time datetime={publishedAt}>{releaseDate}</time>
   <p>Desktop installers include the CLI and local MCP server.</p>
   <ul class="installers" role="list">
     {platforms.map((os) => {
