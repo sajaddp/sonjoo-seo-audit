@@ -1,7 +1,7 @@
-//! Dashboard-only exports. Snapshot the redacted projection under the same
+//! Dashboard-only exports. Snapshot the selected projection under the same
 //! project lock as imports, then release the lock before encoding or sending.
 use super::*;
-use rust_xlsxwriter::Workbook;
+mod workbook;
 use std::io::{BufWriter, Write};
 
 pub(crate) const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -12,20 +12,27 @@ pub(super) struct Rows {
     columns: Vec<String>,
     count: u64,
     bytes: u64,
+    pub(super) include_paths: bool,
+    workbook: Option<workbook::Totals>,
 }
 impl Rows {
-    pub(super) fn push(&mut self, row: &Value) -> Result<()> {
+    pub(super) fn push(&mut self, mut row: Value) -> Result<()> {
         let fields = row.as_object().context("Expected a log result")?;
         ensure!(
-            !fields.contains_key("detail") && !fields.contains_key("destinationDetail"),
+            !fields.contains_key("detail")
+                && !fields.contains_key("destinationDetail")
+                && (self.include_paths || !fields.contains_key("address")),
             "Private results cannot be exported"
         );
-        for key in fields.keys() {
+        if let Some(totals) = &mut self.workbook {
+            totals.project(&mut row);
+        }
+        for key in row.as_object().unwrap().keys() {
             if !self.columns.contains(key) {
                 self.columns.push(key.clone());
             }
         }
-        let bytes = serde_json::to_vec(row)?;
+        let bytes = serde_json::to_vec(&row)?;
         self.bytes += bytes.len() as u64 + 1;
         ensure!(
             self.bytes <= MAX,
@@ -36,6 +43,10 @@ impl Rows {
         self.count += 1;
         Ok(())
     }
+}
+
+pub(super) fn address(path: &str) -> &str {
+    path.split(['?', '#']).next().unwrap_or_default()
 }
 
 pub(crate) struct Download {
@@ -74,6 +85,8 @@ pub(crate) fn prepare(
         columns: vec!["key".into(), "events".into()],
         count: 0,
         bytes: 0,
+        include_paths: excel && input["includePaths"] == true,
+        workbook: excel.then(|| workbook::Totals::new(sheets)),
     };
     let store = Project::acquire(&service::root(), project)?;
     let mut report = match input["view"].as_str() {
@@ -122,90 +135,50 @@ pub(crate) fn prepare(
         scope["source"] = json!("all");
     }
     let generated = crate::engine::now();
-    let metadata = [
-        generated.clone(),
-        rows.count.to_string(),
-        cell(&report["zone"]),
-        scope.to_string(),
-    ];
-    let mut columns = rows.columns.clone();
-    columns.extend(["generatedUtc", "rowCount", "zone", "filters"].map(String::from));
-    ensure!(
-        !sheets || (rows.count + 1) * columns.len() as u64 <= 10_000_000,
-        "Google Sheets supports 10 million cells. Narrow the selection."
-    );
-    let mut file = tempfile::tempfile()?;
-    let mut workbook = Workbook::new();
-    let mut csv = csv::Writer::from_writer(&mut file);
-    let mut sheet = if excel {
-        Some(workbook.add_worksheet_with_constant_memory()?)
-    } else {
-        None
-    };
-    let mut preview = Vec::new();
-    let mut write = |index: u32, cells: &[String]| -> Result<()> {
-        check(cancel)?;
-        if let Some(ws) = &mut sheet {
-            for (i, text) in cells.iter().enumerate() {
-                ensure!(
-                    text.encode_utf16().count() <= 32767,
-                    "Cell exceeds the Excel limit of 32,767 characters. Use CSV."
-                );
-                if index > 0
-                    && matches!(
-                        columns[i].as_str(),
-                        "events"
-                            | "previous"
-                            | "rowCount"
-                            | "status"
-                            | "distinctPaths"
-                            | "distinctUrls"
-                            | "totalBytes"
-                            | "line"
-                            | "source"
-                    )
-                    && let Ok(n) = text.parse::<u64>()
-                    && n < 1_000_000_000_000_000
-                {
-                    ws.write_number(index, i as u16, n as f64)?;
-                } else {
-                    ws.write_string(index, i as u16, text)?;
-                }
-            }
-        } else {
-            csv.write_record(cells)?;
-        }
-        Ok(())
-    };
-    write(0, &columns)?;
     rows.file.rewind()?;
-    let mut total = 0;
-    for (i, line) in BufReader::new(rows.file.into_inner()?).lines().enumerate() {
-        let item: Value = serde_json::from_str(&line?)?;
-        let mut cells = rows
-            .columns
-            .iter()
-            .map(|k| cell(&item[k]))
-            .collect::<Vec<_>>();
-        cells.extend_from_slice(&metadata);
-        total += cells.iter().map(String::len).sum::<usize>() as u64;
-        ensure!(total <= MAX, "Export exceeds 1 GiB. Narrow the selection.");
-        write(i as u32 + 1, &cells)?;
-        if sheets && i < 3 {
-            preview.push(cells);
+    let mut file = tempfile::tempfile()?;
+    let preview = if let Some(totals) = rows.workbook.take() {
+        let mut description =
+            totals.write(&mut file, rows, scope, &report["zone"], &generated, cancel)?;
+        description["title"] = json!(title);
+        description
+    } else {
+        let metadata = [
+            generated,
+            rows.count.to_string(),
+            cell(&report["zone"]),
+            scope.to_string(),
+        ];
+        let mut csv = csv::Writer::from_writer(&mut file);
+        csv.write_record(rows.columns.iter().map(String::as_str).chain([
+            "generatedUtc",
+            "rowCount",
+            "zone",
+            "filters",
+        ]))?;
+        let mut total = 0;
+        for line in BufReader::new(rows.file.into_inner()?).lines() {
+            check(cancel)?;
+            let item: Value = serde_json::from_str(&line?)?;
+            let cells = rows
+                .columns
+                .iter()
+                .map(|k| cell(&item[k]))
+                .collect::<Vec<_>>();
+            total += cells
+                .iter()
+                .chain(&metadata)
+                .map(String::len)
+                .sum::<usize>() as u64;
+            ensure!(total <= MAX, "Export exceeds 1 GiB. Narrow the selection.");
+            csv.write_record(cells.iter().chain(&metadata))?;
         }
-    }
-    csv.flush()?;
-    drop(csv);
-    if excel {
-        workbook.save_to_writer(&mut file)?;
-    }
+        csv.flush()?;
+        Value::Null
+    };
     check(cancel)?;
     file.rewind()?;
-    Ok(Download {
-        file,
-        preview: json!({"title":title,"columns":columns,"sample":preview,"rows":rows.count,"generated":generated}),
-    })
+    Ok(Download { file, preview })
 }
 
 use crate::explorer::evidence::search_console::{Session, client};

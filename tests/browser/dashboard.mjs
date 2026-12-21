@@ -155,6 +155,12 @@ try {
   await createSheet.waitFor();
   await sheetDialog.getByText(/Preview all columns/).click();
   assert.doesNotMatch(await sheetDialog.innerText(), /private-entry|SECRET|8\.8\.8\.8/);
+  await sheetDialog.getByText('Summary · URLs · Report settings').waitFor();
+  const sharePaths = sheetDialog.getByLabel('Include hosts and paths in Google Sheets');
+  assert(!await sharePaths.isChecked());
+  await sharePaths.check();
+  await sheetDialog.getByText('First address · site.test/private-entry', { exact: true }).waitFor();
+  assert.doesNotMatch(await sheetDialog.innerText(), /SECRET|8\.8\.8\.8/);
   const sheetName = sheetDialog.getByLabel('New spreadsheet name');
   await sheetName.fill('گزارش');
   await sheetName.press('Enter');
@@ -163,6 +169,10 @@ try {
   await sheetDialog.getByText('Refresh preview').click();
   await createSheet.waitFor();
   assert.equal(uploads, 0);
+  assert(await sharePaths.isChecked());
+  await sharePaths.uncheck();
+  await sheetDialog.getByText(/Page addresses stay private/).waitFor();
+  assert.doesNotMatch(await sheetDialog.innerText(), /private-entry|SECRET/);
   await createSheet.click();
   assert.equal(await sheetDialog.getByRole('link', { name: 'Open spreadsheet' }).getAttribute('href'),
     'https://docs.google.com/spreadsheets/d/example');
@@ -243,6 +253,14 @@ try {
   await page.getByRole('button', { name: 'Try 100 sample URLs' }).click();
   await page.getByText('Export all 100 rows').waitFor();
   assert(await sheets.evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
+  const excelPaths = page.getByLabel('Include hosts and paths in this Excel download');
+  assert(!await excelPaths.isChecked());
+  await excelPaths.check();
+  await page.evaluate(() => { window.showSaveFilePicker = undefined; });
+  const excel = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download Excel' }).click();
+  assert.equal(await (await excel).failure(), null);
+  assert(!await excelPaths.isChecked());
   await sheets.click();
   await sheetDialog.getByText('Choose JSON file').waitFor();
   assert(await sheetDialog.evaluate(node => node.scrollWidth <= node.clientWidth));

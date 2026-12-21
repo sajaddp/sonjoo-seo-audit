@@ -304,9 +304,18 @@ pub(crate) fn request(value: Value) -> Result<Value> {
             );
             let mut sample = tempfile::NamedTempFile::new()?;
             for i in 1..=100 {
+                let status = match i {
+                    1..=5 => 404,
+                    6..=8 => 301,
+                    9 => 503,
+                    _ => 200,
+                };
+                let minute = i % 60;
+                let bytes = 512 * i;
+                let micros = 10_000 * i;
                 writeln!(
                     sample,
-                    r#"{{"time":"2026-03-01T10:00:00Z","ip":"192.0.2.1","host":"example.test","agent":"Example","status":200,"target":"/page-{i}"}}"#
+                    r#"{{"time":"2026-03-01T10:{minute:02}:00Z","ip":"192.0.2.1","host":"example.test","agent":"Example","status":{status},"bytes":{bytes},"micros":{micros},"target":"/page-{i}"}}"#
                 )?;
             }
             store.import(

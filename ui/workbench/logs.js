@@ -719,16 +719,20 @@ function exportButton(text, onclick, style) {
 function exportReport(project, view, query, count, label) {
   if (!count) return '';
   const selection = { project, view, query };
+  const hasPaths = view === 'coverage' || query.individual || query.requestsFor || ['url', 'variant', 'event'].includes(query.group);
+  const excelPaths = el('input', { type: 'checkbox', autocomplete: 'off' });
   const feedback = el('span', { role: 'status' });
   const rows = count.toLocaleString() + (count === 1 ? ' row' : ' rows');
   const controls = el('div', { class: 'row' },
     el('strong', {}, 'Export all ' + rows),
-    exportButton('Google Sheets', () => sheetDialog(selection, label, rows), 'primary'),
+    exportButton('Google Sheets', () => sheetDialog(selection, label, rows, hasPaths), 'primary'),
     exportButton('Download CSV', () => download('csv')), exportButton('Download Excel', () => download('xlsx')));
   let controller;
   const cancel = exportButton('Cancel export', () => controller?.abort());
   cancel.hidden = true;
   async function download(format) {
+    const includePaths = format === 'xlsx' && excelPaths.checked;
+    excelPaths.checked = false;
     controller = new AbortController();
     const { signal } = controller;
     cancel.hidden = false;
@@ -738,7 +742,7 @@ function exportReport(project, view, query, count, label) {
       const name = 'sonjoo-logs.' + format;
       const handle = window.showSaveFilePicker && await window.showSaveFilePicker({ suggestedName: name });
       const response = await fetch('/api/logs', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'export', format, ...selection }) });
+        body: JSON.stringify({ action: 'export', format, ...selection, includePaths }) });
       if (!response.ok) throw new Error((await response.json()).error.message);
       if (handle) await response.body.pipeTo(await handle.createWritable(), { signal });
       else {
@@ -751,12 +755,14 @@ function exportReport(project, view, query, count, label) {
       feedback.textContent = signal.aborted || error.name === 'AbortError' ? 'Cancelled.' : error.message;
     } finally { controller = null; controls.inert = false; cancel.hidden = true; }
   }
-  return el('div', { class: 'row' }, controls, cancel, feedback);
+  return el('div', { class: 'stack' }, el('div', { class: 'row' }, controls, cancel, feedback),
+    hasPaths && el('label', {}, excelPaths, ' Include hosts and paths in this Excel download (no query strings)'));
 }
 
-function sheetDialog(selection, label, rows) {
+function sheetDialog(selection, label, rows, hasPaths) {
   const link = (href, text) => el('a', { class: 'button primary', href, target: '_blank', rel: 'noopener noreferrer' }, text);
   const credentials = el('input', { type: 'file', accept: '.json', hidden: true, 'aria-label': 'Google Desktop app JSON' });
+  const paths = el('input', { type: 'checkbox', autocomplete: 'off', onchange: () => preview() });
   const title = el('input', { value: 'Sonjoo · ' + label, maxlength: 120, required: true });
   const feedback = el('p', { role: 'status' });
   const content = el('div', { class: 'stack' });
@@ -845,8 +851,8 @@ function sheetDialog(selection, label, rows) {
     if (!title.value.trim()) title.value = 'Sonjoo · ' + label;
     busy('Preparing a private preview…');
     try {
-      const data = await request('preview', { ...selection, title: title.value });
-      feedback.textContent = 'Connected. Review the report before sending it to My Drive.';
+      const data = await request('preview', { ...selection, title: title.value, includePaths: paths.checked });
+      feedback.textContent = 'Summary · ' + data.sheet + ' · Report settings';
       const create = exportButton('Create spreadsheet', () => upload(data.id), 'primary');
       const refresh = exportButton('Refresh preview', preview);
       refresh.hidden = true;
@@ -867,9 +873,18 @@ function sheetDialog(selection, label, rows) {
       if (signal.aborted) return;
       timer = setTimeout(expire, 300000);
       content.replaceChildren(el('label', { class: 'field' }, 'New spreadsheet name', title),
-        el('strong', {}, data.rows.toLocaleString() + (data.rows === 1 ? ' redacted row' : ' redacted rows') + ' · ' + data.columns.length + ' columns'),
-        el('p', { class: 'muted' }, 'Private request details and search text stay local.'),
-        el('div', { class: 'row' }, create, refresh), sample, el('div', { class: 'row' }, disconnect));
+        el('strong', {}, data.rows.toLocaleString() + (data.rows === 1 ? ' row' : ' rows') + ' · ' + data.columns.length + ' columns'),
+        hasPaths && el('label', {}, paths, ' Include hosts and paths in Google Sheets'),
+        el('p', { class: 'muted' }, data.includePaths
+          ? 'Google will receive page addresses without query strings. Check for sensitive paths before sharing.'
+          : 'Page addresses stay private. URL IDs can be matched across exports.'),
+        data.includePaths && el('p', {}, 'First address · ', el('strong', {}, data.sample[0][0])),
+        el('div', { class: 'row' }, create, refresh), sample,
+        el('details', {}, el('summary', {}, 'Preview summary and settings'),
+          el('dl', {}, [...data.summary, ...data.settings].map(([key, value]) => [
+            el('dt', {}, key), el('dd', {}, String(value)),
+          ]))),
+        el('div', { class: 'row' }, disconnect));
     } catch (error) {
       if (signal.aborted) return;
       feedback.textContent = error.message;

@@ -802,7 +802,7 @@ fn page(
         {
             enrich(&mut page, &positions)?;
             for item in page.drain(..) {
-                out.push(&item)?;
+                out.push(item)?;
             }
             positions.clear();
         } else if page.len() == PAGE {
@@ -820,6 +820,15 @@ fn page(
         item["outcomes"] = json!({});
         item["identities"] = json!({});
         item["addressSources"] = json!({});
+        if export.as_ref().is_some_and(|out| out.include_paths)
+            && matches!(group, Group::Url | Group::Variant | Group::Event)
+        {
+            // Only project the host and path. Never enable the general private detail view.
+            let path: String = db
+                .prepare_cached("SELECT coalesce(host,'') || target FROM events WHERE rowid=?")?
+                .query_row([row.get::<_, i64>(23)?], |r| r.get(0))?;
+            item["address"] = json!(export::address(&path));
+        }
         if (q.reveal && export.is_none()) || matches!(group, Group::Event | Group::Source) {
             details(
                 db,
@@ -836,7 +845,7 @@ fn page(
     enrich(&mut page, &positions)?;
     if let Some(out) = export {
         for item in page.drain(..) {
-            out.push(&item)?;
+            out.push(item)?;
         }
     }
     Ok((page, next))

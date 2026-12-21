@@ -766,7 +766,7 @@ fn shortened(original: &str, marker: &str) -> String {
     format!("{}{marker}", &original[..preview])
 }
 
-enum Cell<'a> {
+pub(crate) enum Cell<'a> {
     Blank,
     Text(Cow<'a, str>),
     Number(f64),
@@ -808,7 +808,7 @@ impl<'a> From<&'a Value> for Cell<'a> {
     }
 }
 
-struct Table<'a> {
+pub(crate) struct Table<'a> {
     sheet: &'a mut Worksheet,
     row: u32,
     last_column: u16,
@@ -820,7 +820,7 @@ struct Table<'a> {
 }
 
 impl<'a> Table<'a> {
-    fn new<'head>(
+    pub(crate) fn new<'head>(
         workbook: &'a mut Workbook,
         name: &str,
         headers: impl IntoIterator<Item = (&'head str, u16)>,
@@ -862,7 +862,10 @@ impl<'a> Table<'a> {
         self.wraps = columns;
     }
 
-    fn write<'value>(&mut self, values: impl IntoIterator<Item = Cell<'value>>) -> Result<()> {
+    pub(crate) fn write<'value>(
+        &mut self,
+        values: impl IntoIterator<Item = Cell<'value>>,
+    ) -> Result<()> {
         if self.row > EXCEL_LAST_ROW {
             bail!("The export exceeds the Excel worksheet row limit.");
         }
@@ -908,7 +911,13 @@ impl<'a> Table<'a> {
         self.write([label.into(), value, note.into()])
     }
 
-    fn filter(&mut self) -> Result<()> {
+    pub(crate) fn collapse_details(&mut self, first: u16) -> Result<()> {
+        self.sheet
+            .group_columns_collapsed(first, self.last_column)?;
+        Ok(())
+    }
+
+    pub(crate) fn filter(&mut self) -> Result<()> {
         self.sheet
             .autofilter(0, 0, self.row - 1, self.last_column)?;
         Ok(())

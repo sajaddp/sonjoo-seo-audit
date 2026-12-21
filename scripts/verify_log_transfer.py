@@ -186,12 +186,44 @@ def verify(req, home, token):
     assert json.loads(rows[0]['filters'])['observedFirst'] == '2026-11-01T00:00:00Z'
     assert rows[0]['rowCount'] == '106' and json.loads(rows[0]['filters'])['status'] == 200
     assert not any(v in raw for v in ['سلام','SENSITIVE','10.1.1.1','shop.test','many.log'])
-    with zipfile.ZipFile(io.BytesIO(export('xlsx'))) as book:
-        sheet = ET.fromstring(book.read('xl/worksheets/sheet1.xml'))
-        assert sheet.find('.//{*}f') is None
-        cells = sheet.findall('.//{*}row')
-        assert len(cells) == 107
-        assert [''.join(r[0].itertext()) for r in cells[1:]] == [r['key'] for r in rows]
+    def workbook(blob, tab='URLs'):
+        with zipfile.ZipFile(io.BytesIO(blob)) as book:
+            manifest = ET.fromstring(book.read('xl/workbook.xml'))
+            assert [s.get('name') for s in manifest.findall('.//{*}sheet')] == ['Summary', tab, 'Report settings']
+            pages = []
+            for n in range(1, 4):
+                sheet = ET.fromstring(book.read(f'xl/worksheets/sheet{n}.xml'))
+                assert sheet.find('.//{*}f') is None
+                assert sheet.find('.//{*}pane').get('state') == 'frozen'
+                if n == 2:
+                    assert sheet.find('.//{*}autoFilter') is not None
+                    assert any(c.get('min') == '9' and c.get('hidden') == '1' for c in sheet.findall('.//{*}col'))
+                def value(cell):
+                    raw = ''.join(cell.itertext())
+                    if not raw:
+                        return None
+                    if cell.get('t', 'n') == 'n':
+                        return float(raw)
+                    if cell.get('t') == 'b':
+                        return raw == '1'
+                    assert not raw.startswith(('{', '[')), raw
+                    return raw
+                pages.append([[value(cell) for cell in row] for row in sheet.findall('.//{*}row')])
+        return dict(pages[0][1:]), pages[1], dict(pages[2][1:])
+
+    summary, table, settings = workbook(export('xlsx'))
+    assert len(table) == 107 and table[0][:2] == ['URL ID', 'Requests']
+    assert [r[:2] for r in table[1:]] == [[r['key'], int(r['events'])] for r in rows]
+    assert summary['Requests'] == summary['HTTP 200'] == sum(int(r['events']) for r in rows)
+    assert settings['Page addresses'] == 'Hidden' and settings['HTTP status'] == 200
+    assert settings['First observed (UTC)'] == '2026-11-01T00:00:00Z'
+    assert all(v not in str((summary,table,settings)) for v in ['سلام','SENSITIVE','10.1.1.1','shop.test','many.log'])
+    _, addresses, settings = workbook(export('xlsx', includePaths=True))
+    assert settings['Page addresses'] == 'Host and path only'
+    assert addresses[0][0] == 'Host and path'
+    assert {r[0] for r in addresses[1:]} == {f'shop.test/سلام/{i}' for i in range(106)}
+    assert all(v not in str(addresses) for v in ['SENSITIVE','10.1.1.1','many.log','?token'])
+    assert 'shop.test' not in export('csv', includePaths=True).decode()
     assert export('status') == dict(connected=False, pending=False)
     title = 'گزارش' * 24
     assert '120 characters' in export('preview', title=title + 'x', failure=True)
@@ -210,6 +242,10 @@ def verify(req, home, token):
               query=dict(dataset='pages',filter='unobserved',reveal=True)).decode()
     assert len(list(csv.DictReader(io.StringIO(raw)))) == 62
     assert 'PRIVATE' not in raw and 'shop.test' not in raw
+    coverage = req('export', 'many', view='coverage', format='preview', includePaths=True,
+                   title='Pages', query=dict(dataset='pages',filter='unobserved'))
+    assert coverage['sample'][0][0].startswith('shop.test/extra/')
+    assert 'PRIVATE' not in str(coverage)
     auth = req('export','many',format='connect', installed={'client_id':'local.apps.googleusercontent.com','client_secret':'PRIVATE'})
     assert 'PRIVATE' not in auth['authorizationUrl']
     assert urllib.parse.parse_qs(urllib.parse.urlparse(auth['authorizationUrl']).query)['scope'] == ['https://www.googleapis.com/auth/drive.file']
@@ -221,7 +257,20 @@ def verify(req, home, token):
     assert 'already exists' in req('sample', 'sample-logs', failure=True)
     example = req('export', 'sample-logs', view='crawlers', query={'group':'variant'},
                   format='preview', title='Sample')
-    assert example['rows'] == 100
+    assert example['rows'] == 100 and not example['includePaths'] and 'example.test' not in str(example)
+    assert dict(example['summary']) == {'Requests':100, 'Matching rows':100, 'HTTP 200':91,
+                                       'HTTP 301':3, 'HTTP 404':5, 'HTTP 503':1}
+    _, sample, _ = workbook(req('export', 'sample-logs', view='crawlers', query={'group':'variant'},
+                                format='xlsx', includePaths=True))
+    assert len(sample) == 101 and sample[0][:3] == ['Host and path', 'Requests', 'Latest HTTP status']
+    assert {row[0] for row in sample[1:]} == {f'example.test/page-{i}' for i in range(1,101)}
+    for row in sample[1:]:
+        assert row[2] in {200,301,404,503}
+        assert row[sample[0].index('Multiple HTTP statuses')] is False
+        assert row[sample[0].index('Mean duration (µs)')] == int(row[0].split('-')[-1]) * 10000
+    _, groups, _ = workbook(req('export', 'sample-logs', view='crawlers', query={'group':'day'},
+                                format='xlsx', includePaths=True), 'Activity')
+    assert 'example.test' not in str(groups) and groups[1][1] == 100
     req('delete', 'sample-logs', confirm=True)
     req('delete','many', confirm=True)
     print('Complete redacted CSV, XLSX, Sheets preview and coverage exports OK', flush=True)

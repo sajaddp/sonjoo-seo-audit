@@ -668,10 +668,20 @@ impl Project {
                         .transpose()?
                 );
             }
-            if q.reveal && export.is_none() {
+            if (q.reveal && export.is_none())
+                || export.as_ref().is_some_and(|out| out.include_paths)
+            {
                 let host = row.get_ref(7)?.as_str_or_null()?.unwrap_or_default();
                 let path = row.get_ref(8)?.as_str_or_null()?.unwrap_or_default();
-                item["detail"] = json!({"path":row.get_ref(13)?.as_str_or_null()?.map_or_else(||format!("{host}{path}"),str::to_owned)});
+                let address = row
+                    .get_ref(13)?
+                    .as_str_or_null()?
+                    .map_or_else(|| format!("{host}{path}"), str::to_owned);
+                if export.is_some() {
+                    item["address"] = json!(export::address(&address));
+                } else {
+                    item["detail"] = json!({"path":address});
+                }
             }
             if q.reveal
                 && export.is_none()
@@ -696,7 +706,7 @@ impl Project {
                 }
             }
             if let Some(out) = &mut export {
-                out.push(&item)?
+                out.push(item)?
             } else {
                 page.push(item);
             }

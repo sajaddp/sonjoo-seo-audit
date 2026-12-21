@@ -88,7 +88,7 @@ sonjoo logs crawlers shop --bot Googlebot --group ip --verify
 sonjoo logs crawlers shop --group url --client ip-0123456789abcdef01234567 --status 404 > paths.json
 ~~~
 
-Use the address key from the IP report as `--client`. Each page holds up to 50 groups. Pass `next` as `--after` with the same filters to continue. `matched` counts all matching events. The dashboard exports the current page with project-specific pseudonyms for IPs and URLs. The same masking applies to CLI and HTTP results by default. Only enable **Show private IP addresses, request paths, destinations and filenames**, `--reveal` or HTTP `query.reveal` when you can protect the raw output. Dashboard downloads always omit those details.
+Use the address key from the IP report as `--client`. Each page holds up to 50 groups. Pass `next` as `--after` with the same filters to continue. `matched` counts all matching events. The dashboard exports the current page with project-specific pseudonyms for IPs and URLs. The same masking applies to CLI and HTTP results by default. Only enable **Show private IP addresses, request paths, destinations and filenames**, `--reveal` or HTTP `query.reveal` when you can protect the raw output. CSV and JSON downloads always omit those details. Excel and Google Sheets have a separate option to include hosts and paths.
 
 ### URL response history
 
@@ -247,7 +247,11 @@ Coverage matches the recorded host, path and exact query fingerprint. Provide a 
 
 Look for **Export all … rows** above the activity or coverage table. Choose **Download CSV** or **Download Excel** to save every matching row in the displayed order, including earlier and later pages. **Export redacted page** still saves just the current page as JSON. Leave online identity checks off to work offline.
 
-Exports use a single project snapshot. They include the generation time, row count, time zone, requested and observed time bounds, source selection and filters. A missing observed time means no requests were observed. Search text, private paths, raw agents, IPs, filenames and imported private fields stay out even if you revealed them on screen. Review the report before sharing. Project-specific keys can link activity across exports.
+Exports use a single project snapshot. They include the generation time, row count, time zone, requested and observed time bounds, source selection and filters. A missing observed time means no requests were observed. Search text, raw agents, client IPs, filenames and private imported fields stay out even if you revealed them on screen. Project-specific IDs can link activity across exports.
+
+Excel and Google Sheets use three tabs. **Summary** shows counts for the selection. **URLs** lists the matching pages, or **Activity** or **Requests** shows other groupings. **Report settings** records the filters and time window once. Use the filters in the header row to sort or narrow the results. In wide reports, expand the column group after column H to see the technical details.
+
+Page addresses are hidden by default. For URL, individual request and coverage reports, select **Include hosts and paths in this Excel download** before downloading, or **Include hosts and paths in Google Sheets** in the preview. Each choice applies to that export only. Addresses omit query strings and fragments. The report keeps IDs to distinguish variants and does not guess the protocol. Paths can contain private information, so check them before sharing.
 
 Use **Cancel export** to stop. Temporary export files are discarded. Limit the selection if the snapshot or cell data exceeds 1 GiB. Excel allows 1,048,575 data rows and 32,767 characters per cell. Use CSV for larger tables.
 
@@ -258,7 +262,7 @@ To try an export without your own logs, open **Log analysis → Try 100 sample U
 1. Choose **Google Sheets** above the results. The export includes every row matching the current filters, even across multiple pages.
 2. On the first connection, click **Choose JSON file**. Use the same Desktop app client JSON as Search Console if you have one. Enable **Google Drive API** in that project. To get a new file, open **Google Auth Platform → Clients** in Google Cloud, create a **Desktop app** client and download its JSON.
 3. Select **Sign in with Google**, grant access in the new tab and return to Sonjoo. Sheets uses a separate session with only the `drive.file` permission. Credentials stay in memory.
-4. The preview appears automatically. Check the row count and expand **Preview all columns** to inspect the first few rows. If you change the name, choose **Refresh preview**. Each preview replaces the previous one and expires after five minutes.
+4. The preview appears automatically. Check the row count and expand **Preview all columns** to inspect the first few rows. Changing the address option refreshes the preview automatically. Use **Preview summary and settings** to inspect the other tabs. If you change the name, choose **Refresh preview**. Each preview replaces the previous one and expires after five minutes.
 5. Choose **Create spreadsheet** to send the previewed workbook to Google Drive. Select **Open spreadsheet** to see it in My Drive. Existing spreadsheets are never modified.
 
 Google Sheets allows up to 10 million cells. If you stop the upload or lose the connection, check My Drive before retrying. Reconnect if access expired. **Disconnect and revoke access** may affect other Google permissions granted to the same project.
