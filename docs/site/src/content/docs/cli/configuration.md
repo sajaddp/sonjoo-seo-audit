@@ -102,7 +102,7 @@ Observed statuses and selected headers remain available when a body could not be
 
 If a simulated crawler gets an unexpected error, challenge, or rate limit, review the server or CDN logs for the sampled URL before changing access rules. If the HTTP path or text differs, check whether User-Agent routing or content variation explains it. These observations are diagnostic and carry no scoring weight.
 
-The separate `extras.robotsDiagnostics` section explains observed access decisions, relevant source lines, possible token misspellings, and extension handling. Review a proposed token correction against provider documentation. A robots permission does not establish that a crawler actually fetched or indexed a page. [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) · [Google robots.txt interpretation](https://developers.google.com/search/docs/crawling-indexing/robots/robots_txt) · [OpenAI crawler identities](https://platform.openai.com/docs/bots)
+The separate `extras.robotsDiagnostics` section explains observed access decisions, relevant source lines, possible token misspellings, and extension handling. For Googlebot, Googlebot-Image and Storebot-Google, compare the site root with the audited URL. A wildcard group can apply when the crawler has no matching group. An unavailable file gives no observed decision. Review a proposed token correction against provider documentation. A robots permission does not establish that a crawler actually fetched or indexed a page. [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html) · [Google robots.txt interpretation](https://developers.google.com/search/docs/crawling-indexing/robots/robots_txt) · [OpenAI crawler identities](https://platform.openai.com/docs/bots)
 
 ### Configure Chromium capture
 

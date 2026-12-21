@@ -119,7 +119,7 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     let url = context.document_url();
     let mut report = json!({"url":url.join("/robots.txt").ok(), "statusCode":context.robots_response_status,
         "interpretation":"RFC 9309 access rules. Providers may handle extensions differently."});
-    let Some(body) = robots(context) else {
+    let Some(body) = robots(context).filter(|_| context.robots_response_status == Some(200)) else {
         report["state"] = json!("unavailable");
         return report;
     };
@@ -128,7 +128,12 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     let known = constants("geo/ai-bot-access.ts", "AI_BOTS_BY_PURPOSE");
     let agents = crawler_agents();
     let agents = agents.as_object().expect("registered crawler User-Agents");
-    let mut products: Vec<_> = agents.keys().map(String::as_str).collect();
+    // Policy profiles do not add simulated HTTP requests.
+    let profiles = agents
+        .keys()
+        .map(String::as_str)
+        .chain(["Googlebot-Image", "Storebot-Google"]);
+    let mut products: Vec<_> = profiles.clone().collect();
     for purpose in ["citation", "training"] {
         products.extend(
             known[purpose]
@@ -216,7 +221,7 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     }
     let root = url.join("/").expect("HTTP document origin");
     report["notes"] = json!(notes);
-    let selected = agents.keys().map(String::as_str).chain(
+    let selected = profiles.clone().chain(
         products
             .into_iter()
             .filter(|product| {
@@ -225,8 +230,8 @@ pub(crate) fn robots_report(context: &Context) -> Value {
                         .agents
                         .iter()
                         .any(|agent| agent.eq_ignore_ascii_case(product))
-                }) && !agents
-                    .keys()
+                }) && !profiles
+                    .clone()
                     .any(|selected| selected.eq_ignore_ascii_case(product))
             })
             .take(5),
@@ -561,6 +566,52 @@ pub(crate) fn compare(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn storebot_has_its_own_policy_and_falls_back_only_to_the_wildcard() {
+        let access = |path: &str, body: &str, crawler: &str| {
+            let mut page = Context::from_html(&format!("https://example.test{path}"), "");
+            page.robots_response_status = Some(200);
+            page.robots_txt = Some(body.into());
+            robots_report(&page)["crawlerAccess"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|row| row["crawler"] == crawler)
+                .unwrap()
+                .clone()
+        };
+        let store = "Storebot-Google";
+        let all = "User-agent: Storebot-Google\nDisallow: /";
+        let row = access("/shop", all, store);
+        assert_eq!(row["siteWideRestriction"], true);
+        assert_eq!(row["root"]["matchedGroup"], "storebot-google");
+        assert_eq!(row["root"]["directive"]["line"], 2);
+        for crawler in ["Googlebot", "Googlebot-Image"] {
+            assert_eq!(access("/shop", all, crawler)["page"]["state"], "allowed");
+        }
+        let paths = "User-agent: Storebot-Google\nDisallow: /shop\nAllow: /shop/open";
+        let row = access("/shop/cart", paths, store);
+        assert_eq!(row["siteWideRestriction"], false);
+        assert_eq!(row["root"]["state"], "allowed");
+        assert_eq!(row["page"]["state"], "disallowed");
+        assert_eq!(row["page"]["directive"]["value"], "/shop");
+        let allowed = access("/shop/open", paths, store);
+        assert_eq!(allowed["page"]["state"], "allowed");
+        assert_eq!(allowed["page"]["directive"]["line"], 3);
+        let google = "User-agent: Googlebot\nDisallow: /";
+        assert_eq!(access("/shop", google, store)["page"]["state"], "allowed");
+        let fallback = access("/shop", "User-agent: *\nDisallow: /shop", store);
+        assert_eq!(fallback["page"]["matchedGroup"], "*");
+        assert_eq!(fallback["page"]["state"], "disallowed");
+        let mut page = Context::from_html("https://example.test/shop", "");
+        for status in [None, Some(404), Some(503)] {
+            page.robots_response_status = status;
+            let report = robots_report(&page);
+            assert_eq!(report["state"], "unavailable");
+            assert!(report.get("crawlerAccess").is_none());
+        }
+    }
 
     #[test]
     fn robots_report_preserves_malformed_tokens_and_the_effective_group() {
