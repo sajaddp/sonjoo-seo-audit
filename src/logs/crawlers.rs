@@ -160,7 +160,8 @@ impl Catalog {
         };
         if !matches!(scheme.to_ascii_lowercase().as_str(), "https" | "http")
             || rest.starts_with('/')
-            || value.contains(['\\', ','])
+            || value.contains('\\')
+            || value.split(',').skip(1).any(|s| s.contains("://"))
             || value.contains(char::is_whitespace)
         {
             return "ambiguous";
@@ -172,6 +173,12 @@ impl Catalog {
             return "other";
         };
         let host = host.strip_suffix('.').unwrap_or(host);
+        if host
+            .split('.')
+            .any(|label| label.is_empty() || label.starts_with('-') || label.ends_with('-'))
+        {
+            return "ambiguous";
+        }
         let mut matches = self
             .hosts()
             .filter(|(h, _)| host == *h || host.strip_suffix(h).is_some_and(|s| s.ends_with('.')));
@@ -221,7 +228,10 @@ impl Catalog {
             );
             if let Some(host) = &item.referral_host {
                 ensure!(
-                    host.len() <= 253
+                    !PROVIDERS
+                        .iter()
+                        .any(|(name, _, _)| name.eq_ignore_ascii_case(&item.name))
+                        && host.len() <= 253
                         && host.contains('.')
                         && host.split('.').all(|label| (1..=63).contains(&label.len())
                             && !label.starts_with('-')
@@ -327,6 +337,8 @@ mod tests {
             r#"[{"name":"LocalBot","groups":["search","training"]},{"name":"Off","disabled":true}]"#,
         )?;
         let c = Catalog::load(dir.path())?;
+        assert_eq!(c.referral("https://chatgpt.com/a,b"), "chatgpt.com");
+        assert_eq!(c.referral("https://.chatgpt.com/"), "ambiguous");
         let filter = c.select(Some("LocalBot,@search,@training"), false)?;
         assert!(filter.matches(c.identify("localbot/1.0")));
         assert_eq!(c.identify("LocalBot;Googlebot"), "Ambiguous");

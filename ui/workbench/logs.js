@@ -349,6 +349,7 @@ function aiSummary(data) {
   const entries = Object.entries(data.providers);
   return el('section', {}, el('h3', {}, 'AI traffic by provider'),
     el('p', {}, 'Independent requests in this selection. Crawler claims and referrals do not prove visits by unique people, rankings or citations.'),
+    data.filteredImport && el('p', {}, 'A crawler filter was applied at import. Referral coverage is incomplete.'),
     entries.length ? el('div', { class: 'table-scroll' }, el('table', {},
       el('thead', {}, el('tr', {}, ['Provider', 'Crawler requests', 'Observed referrals', 'Requests per referral'].map(name => el('th', { scope: 'col' }, name)))),
       el('tbody', {}, entries.map(([name, p]) => el('tr', {}, el('th', { scope: 'row' }, name),

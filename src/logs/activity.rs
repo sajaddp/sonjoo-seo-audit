@@ -453,6 +453,9 @@ impl Project {
         tx.commit()?;
         check()?;
         let overview = overview(&db, from, until, &clock)?;
+        if q.group == Group::Ai {
+            ai.filtered_import = db.query_row("SELECT EXISTS(SELECT 1 FROM policies p JOIN sources s ON s.id=p.source WHERE json_extract(p.settings,'$.bot') IS NOT NULL AND (?1 IS NULL OR s.id=?1) AND s.end_us>=?2 AND s.start_us<?3)",params![q.source,from.unwrap_or(i64::MIN),until.unwrap_or(i64::MAX)],|r|r.get(0))?;
+        }
         if let Some(code) = q.observed_status {
             let (same, different): (u64, u64) = db.query_row(
                 "SELECT count(*) FILTER(WHERE status=?1), count(*) FILTER(WHERE status!=?1)
@@ -497,6 +500,7 @@ impl Project {
 #[serde(rename_all = "camelCase")]
 struct AiTraffic {
     providers: BTreeMap<String, Provider>,
+    filtered_import: bool,
     not_collected: u64,
     missing: u64,
     ambiguous: u64,
@@ -542,7 +546,8 @@ impl AiTraffic {
         }
     }
     fn report(mut self, q: &Query) -> Self {
-        if self.not_collected == 0
+        if !self.filtered_import
+            && self.not_collected == 0
             && !q.bots_only
             && q.bot.is_none()
             && q.identity.is_none()
