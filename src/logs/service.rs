@@ -296,6 +296,26 @@ pub(crate) fn request(value: Value) -> Result<Value> {
         options.validate()?;
     }
     match action.as_str() {
+        "sample" => {
+            use std::io::Write;
+            ensure!(
+                !store.path.try_exists()?,
+                "Project already exists. Choose a new name."
+            );
+            let mut sample = tempfile::NamedTempFile::new()?;
+            for i in 1..=100 {
+                writeln!(
+                    sample,
+                    r#"{{"time":"2026-03-01T10:00:00Z","ip":"192.0.2.1","host":"example.test","agent":"Example","status":200,"target":"/page-{i}"}}"#
+                )?;
+            }
+            store.import(
+                &[sample.path().to_owned()],
+                &Options::default(),
+                &AtomicBool::new(false),
+                &|_| {},
+            )
+        }
         "preferences" => store.preferences(preferences.context("Expected project preferences")?),
         "preview" => store.preview(
             &files

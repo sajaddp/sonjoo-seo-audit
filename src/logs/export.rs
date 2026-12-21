@@ -64,8 +64,9 @@ pub(crate) fn prepare(
 ) -> Result<Download> {
     let title = input["title"].as_str().unwrap_or("").trim();
     ensure!(
-        !sheets || ((1..=120).contains(&title.len()) && !title.contains(char::is_control)),
-        "Name the new spreadsheet (up to 120 bytes)."
+        !sheets
+            || ((1..=120).contains(&title.chars().count()) && !title.contains(char::is_control)),
+        "Name the new spreadsheet (up to 120 characters)."
     );
     let project = input["project"].as_str().context("Select a log project")?;
     let mut rows = Rows {
@@ -244,12 +245,13 @@ impl Preview {
         let Session::Connected { token, .. } = session else {
             bail!("Connect Google Sheets and preview the report again.")
         };
+        let token = token.clone();
         let http = client()?;
         let size = self.file.metadata()?.len();
         let body = json!({"name":self.title,"mimeType":"application/vnd.google-apps.spreadsheet"});
         let start = http
             .post("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id")
-            .bearer_auth(&*token)
+            .bearer_auth(&token)
             .header("Content-Type", "application/json")
             .header("X-Upload-Content-Type", XLSX)
             .header("X-Upload-Content-Length", size)
@@ -278,7 +280,7 @@ impl Preview {
             check(cancel)?;
             let n = (size - offset).min(MIB) as usize;
             let end = offset + n as u64;
-            let request = http.put(location.clone());
+            let request = http.put(location.clone()).bearer_auth(&token);
             let request = if probe {
                 request
                     .header("Content-Length", 0)

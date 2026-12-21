@@ -2680,16 +2680,28 @@ async fn log_export(app: &App, input: Value) -> Response {
     let cancel = Arc::new(AtomicBool::new(false));
     let _stop = CancelOnDrop(cancel.clone());
     let format = input["format"].as_str().unwrap_or_default();
+    if format == "status" {
+        let mut session = app.sheets.lock().await;
+        session.expire();
+        return good(json!({
+            "connected": matches!(*session, search_console::Session::Connected { .. }),
+            "pending": matches!(*session, search_console::Session::Pending { .. }),
+        }));
+    }
     if matches!(format, "connect" | "disconnect" | "upload") {
         let Ok(mut session) = app.sheets.clone().try_lock_owned() else {
             return option_error("Google Sheets is busy.");
         };
+        session.expire();
         let mut preview = app.sheet_preview.lock().await;
         let port = app.port;
         let store = app.store.clone();
         let pending = if format == "upload" {
             if !preview.as_ref().is_some_and(|p| p.matches(&input)) {
                 return option_error("Preview the report again before sending.");
+            }
+            if !matches!(*session, search_console::Session::Connected { .. }) {
+                return option_error("Connect Google Sheets before creating a spreadsheet.");
             }
             preview.take()
         } else {
@@ -2698,7 +2710,6 @@ async fn log_export(app: &App, input: Value) -> Response {
         };
         drop(preview);
         return match tokio::task::spawn_blocking(move || {
-            session.expire();
             if let Some(preview) = pending {
                 return preview.upload(&mut session, &cancel);
             }

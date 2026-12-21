@@ -192,12 +192,17 @@ def verify(req, home, token):
         cells = sheet.findall('.//{*}row')
         assert len(cells) == 107
         assert [''.join(r[0].itertext()) for r in cells[1:]] == [r['key'] for r in rows]
-    preview = export('preview', title='گزارش')
+    assert export('status') == dict(connected=False, pending=False)
+    title = 'گزارش' * 24
+    assert '120 characters' in export('preview', title=title + 'x', failure=True)
+    preview = export('preview', title=title)
+    assert preview['title'] == title
     assert preview['rows'] == 106 and len(preview['sample']) == 3 and 'سلام' not in str(preview)
     req('export', 'many', format='upload', id='wrong', confirm=True, failure=True)
     req('export', 'many', format='upload', id=preview['id'], confirm=False, failure=True)
     assert 'Connect' in req('export', 'many', format='upload', id=preview['id'], confirm=True, failure=True)
-    assert 'Preview' in req('export', 'many', format='upload', id=preview['id'], confirm=True, failure=True)
+    assert not export('status')['connected']
+    assert 'Connect' in req('export', 'many', format='upload', id=preview['id'], confirm=True, failure=True)
     (inbox / 'many.csv').write_text('url,title\n' + ''.join(
         f'https://shop.test/extra/{i},"=PRIVATE, نمودار\ntext"\n' for i in range(62)),encoding='utf-8')
     req('dataset', 'many', dataset=dict(name='pages',file='many.csv',date='2026-11-01',csv=True))
@@ -208,7 +213,16 @@ def verify(req, home, token):
     auth = req('export','many',format='connect', installed={'client_id':'local.apps.googleusercontent.com','client_secret':'PRIVATE'})
     assert 'PRIVATE' not in auth['authorizationUrl']
     assert urllib.parse.parse_qs(urllib.parse.urlparse(auth['authorizationUrl']).query)['scope'] == ['https://www.googleapis.com/auth/drive.file']
+    assert export('status') == dict(connected=False, pending=True)
     assert req('export','many',format='disconnect')['connected'] is False
+    assert export('status') == dict(connected=False, pending=False)
+    assert 'Preview' in req('export', 'many', format='upload', id=preview['id'], confirm=True, failure=True)
+    assert req('sample', 'sample-logs')['events'] == 100
+    assert 'already exists' in req('sample', 'sample-logs', failure=True)
+    example = req('export', 'sample-logs', view='crawlers', query={'group':'variant'},
+                  format='preview', title='Sample')
+    assert example['rows'] == 100
+    req('delete', 'sample-logs', confirm=True)
     req('delete','many', confirm=True)
     print('Complete redacted CSV, XLSX, Sheets preview and coverage exports OK', flush=True)
 

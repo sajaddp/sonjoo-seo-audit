@@ -245,7 +245,7 @@ Coverage matches the recorded host, path and exact query fingerprint. Provide a 
 
 ## Export a complete selection
 
-Below any activity or coverage table, open **Export all matching rows**. Choose **Download CSV** or **Download Excel** to save every matching row in the displayed order, including earlier and later pages. **Export redacted page** still saves just the current page as JSON. Leave online identity checks off to work offline.
+Look for **Export all … rows** above the activity or coverage table. Choose **Download CSV** or **Download Excel** to save every matching row in the displayed order, including earlier and later pages. **Export redacted page** still saves just the current page as JSON. Leave online identity checks off to work offline.
 
 Exports use a single project snapshot. They include the generation time, row count, time zone, requested and observed time bounds, source selection and filters. A missing observed time means no requests were observed. Search text, private paths, raw agents, IPs, filenames and imported private fields stay out even if you revealed them on screen. Review the report before sharing. Project-specific keys can link activity across exports.
 
@@ -253,11 +253,15 @@ Use **Cancel export** to stop. Temporary export files are discarded. Limit the s
 
 ### Optional Google Sheets export
 
-1. Enable the Google Drive API in your own Google Cloud project. Under **Google Auth Platform → Clients**, create a Desktop app client and download its JSON file.
-2. Open **Send to Google Sheets**, select that file and click **Connect Google Sheets**. Follow **Sign in with Google**. This separate session requests only `drive.file` access. Credentials are held in memory.
-3. Return to Sonjoo and name a **new spreadsheet in My Drive**. Choose **Preview data**. Check the columns, sample and total. Nothing is uploaded until you confirm creation. The preview expires in five minutes and the latest preview replaces the previous one.
-4. Choose **Create** to send the previewed workbook to Google Drive for conversion. Google Sheets allows up to 10 million cells. Existing spreadsheets are never modified. Interrupted uploads use the confirmed byte offset. If quota or network errors persist, check Drive before starting a new export. Reconnect if access expired or was revoked.
-5. Choose **Disconnect and revoke access** when finished. Revoking access may affect other Google permissions granted to the same project.
+To try an export without your own logs, open **Log analysis → Try 100 sample URLs**. Sonjoo creates a separate local project and opens the URLs view. You can delete it later under **Manage project**.
+
+1. Choose **Google Sheets** above the results. The export includes every row matching the current filters, even across multiple pages.
+2. On the first connection, click **Choose JSON file**. Use the same Desktop app client JSON as Search Console if you have one. Enable **Google Drive API** in that project. To get a new file, open **Google Auth Platform → Clients** in Google Cloud, create a **Desktop app** client and download its JSON.
+3. Select **Sign in with Google**, grant access in the new tab and return to Sonjoo. Sheets uses a separate session with only the `drive.file` permission. Credentials stay in memory.
+4. The preview appears automatically. Check the row count and expand **Preview all columns** to inspect the first few rows. If you change the name, choose **Refresh preview**. Each preview replaces the previous one and expires after five minutes.
+5. Choose **Create spreadsheet** to send the previewed workbook to Google Drive. Select **Open spreadsheet** to see it in My Drive. Existing spreadsheets are never modified.
+
+Google Sheets allows up to 10 million cells. If you stop the upload or lose the connection, check My Drive before retrying. Reconnect if access expired. **Disconnect and revoke access** may affect other Google permissions granted to the same project.
 
 ## Limits and recovery
 

@@ -24,8 +24,8 @@ function importScope(data) {
     el('p', {}, 'URL coverage uses exact requests. To change grouping or restore excluded events, reimport the original files into a new project.'));
 }
 
-function logRequest(body) {
-  return api('/api/logs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+function logRequest(body, signal) {
+  return api('/api/logs', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
 }
 
 const nameHint = 'Use 1–64 lowercase letters, digits, hyphens or underscores.';
@@ -55,6 +55,14 @@ export function renderLogs(main) {
   const format = el('select', { name: 'format' }, ...['auto', 'common', 'w3c', 'elb', 'haproxy', 'json', 'csv', 'tsv'].map(value => el('option', { value }, value)));
   const header = el('input', { type: 'checkbox', name: 'header' });
   const start = el('button', { type: 'submit', class: 'button primary' }, 'Import logs');
+  const sample = el('button', { type: 'button', onclick: () => {
+    if ((dirty || evidence.hasDraft() || project.value) && !window.confirm('Replace these entries with a new sample project?')) return;
+    resetProject('');
+    let name = 'sample-logs';
+    for (let i = 2; names.has(name); i++) name = 'sample-logs-' + i;
+    project.value = name;
+    run('sample', true);
+  } }, 'Try 100 sample URLs');
   const status = el('button', { type: 'button', class: 'button', onclick: () => run('status') }, 'Check status');
   const stop = el('button', { type: 'button', class: 'button', hidden: true, onclick: () => {
     cancelling = true;
@@ -124,7 +132,7 @@ export function renderLogs(main) {
     const limit = Number(budget.value);
     let request = { action, project: target, files: [archive.value], checksum, confirm: true, options: { storageMib: limit, inputMib: limit } };
     controls.disabled = workspace.inert = management.inert = true;
-    picker.disabled = status.disabled = true;
+    sample.disabled = picker.disabled = status.disabled = true;
     transferResult.textContent = 'Checking project…';
     try {
       let result = await logRequest(request);
@@ -148,7 +156,7 @@ export function renderLogs(main) {
     } catch (error) {
       transferResult.textContent = error.message;
     } finally {
-      controls.disabled = workspace.inert = management.inert = picker.disabled = status.disabled = false;
+      controls.disabled = workspace.inert = management.inert = sample.disabled = picker.disabled = status.disabled = false;
       cancelTransfer.hidden = true;
       cancelTransfer.disabled = false;
     }
@@ -159,7 +167,7 @@ export function renderLogs(main) {
   main.replaceChildren(pageHeader({ title: 'Log analysis',
     description: 'See which pages crawlers request, how often they visit and what your server returns.' }),
     el('section', { class: 'panel log-panel log-header' },
-      el('div', { class: 'row log-project' }, savedProjects, newProject, status, stop, management),
+      el('div', { class: 'row log-project' }, savedProjects, newProject, sample, status, stop, management),
       hint, listError, timeLabel, output, transfers), workspace);
   function show(label, load = true) {
     switcher.value = label;
@@ -186,7 +194,7 @@ export function renderLogs(main) {
   }, true);
   function selectProject(name) {
     project.value = picker.value = name;
-    newProject.hidden = hint.hidden = !!name;
+    sample.hidden = newProject.hidden = hint.hidden = !!name;
     management.hidden = timeLabel.hidden = !name;
     status.hidden = !name && !listError.textContent;
     management.open = transfers.open = false;
@@ -259,7 +267,7 @@ export function renderLogs(main) {
     cancelling = false;
     const trigger = document.activeElement;
     workspace.inert = transfers.inert = true;
-    for (const control of [start, status, project, picker, files, remove]) control.disabled = true;
+    for (const control of [start, sample, status, project, picker, files, remove]) control.disabled = true;
     output.replaceChildren('Checking project…');
     try {
       let body = request;
@@ -332,9 +340,11 @@ export function renderLogs(main) {
     } finally {
       stop.hidden = true;
       workspace.inert = transfers.inert = false;
-      for (const control of [start, status, project, picker, files, remove, stop]) control.disabled = false;
-      if (output.contains(resultLink) && open) show('Overview');
-      else if (!activity.form.hidden && output.contains(resultLink)) show(switcher.value);
+      for (const control of [start, sample, status, project, picker, files, remove, stop]) control.disabled = false;
+      if (output.contains(resultLink) && open) {
+        show(action === 'sample' ? 'URLs' : 'Overview');
+        if (action === 'sample') activity.focus();
+      } else if (!activity.form.hidden && output.contains(resultLink)) show(switcher.value);
       if (document.activeElement === document.body) {
         if (action === 'delete' && !project.value) project.focus();
         else if (action === 'import' && !resultLink.hidden && output.contains(resultLink)) resultLink.focus();
@@ -584,14 +594,16 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
         el('p', { class: 'muted' }, 'Checked ' + data.verification.checkedAt),
         ...evidenceSources(data.verification));
       notes.open = !!data.observation || info.firstMissingRanges.length > 0 || info.unknownVariants > 0;
+      const exports = exportReport(project.value, 'crawlers', query, data.matchingGroups, title.textContent);
       output.replaceChildren(...[
         back && el('div', { class: 'row' }, back),
         active.length && el('p', { class: 'log-active' }, active.join(' · ')),
-        summary, data.aiTraffic && aiSummary(data.aiTraffic), !back && !trends.hidden && trends, chart, notes,
+        summary, exports,
+        data.aiTraffic && aiSummary(data.aiTraffic), !back && !trends.hidden && trends, chart, notes,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Crawler activity results' }, table),
-        exportReport(project.value, 'crawlers', query, data.matchingGroups),
         el('div', { class: 'row' }, download, data.next && action('Next groups', () => load(data.next, requestsFor, back, bucket))),
       ].filter(Boolean));
+      if (exports && !focusResult && document.activeElement === title) exports.scrollIntoView({ block: 'nearest' });
     } catch (error) {
       if (pending.isConnected) {
         output.replaceChildren(el('p', { role: 'alert' }, error.message));
@@ -700,81 +712,181 @@ function activityChart(series, charts, drill) {
   return box;
 }
 
-function exportReport(project, view, query, count) {
-  const button = (label, onclick) => el('button', { type: 'button', onclick }, label);
-  const title = el('input', { value: 'Sonjoo log report', maxlength: 120 });
-  const credentials = el('input', { type: 'file', accept: '.json' });
-  const feedback = el('div', { role: 'status' });
-  const sample = el('div', { class: 'stack' });
+function exportButton(text, onclick, style) {
+  return el('button', { type: 'button', onclick, class: style }, text);
+}
+
+function exportReport(project, view, query, count, label) {
+  if (!count) return '';
+  const selection = { project, view, query };
+  const feedback = el('span', { role: 'status' });
+  const rows = count.toLocaleString() + (count === 1 ? ' row' : ' rows');
+  const controls = el('div', { class: 'row' },
+    el('strong', {}, 'Export all ' + rows),
+    exportButton('Google Sheets', () => sheetDialog(selection, label, rows), 'primary'),
+    exportButton('Download CSV', () => download('csv')), exportButton('Download Excel', () => download('xlsx')));
   let controller;
-  const cancel = button('Cancel export', () => controller?.abort());
+  const cancel = exportButton('Cancel export', () => controller?.abort());
   cancel.hidden = true;
-  const controls = el('div', { class: 'stack' },
-    el('div', { class: 'row' }, button('Download CSV', () => run('csv')), button('Download Excel', () => run('xlsx'))),
-    el('details', {}, el('summary', {}, 'Send to Google Sheets'),
-      el('p', {}, 'Optional. Enable the Google Drive API and choose a Desktop OAuth JSON file. Sign in, then return here. Sonjoo can only access files created or opened with the app.'),
-      el('label', { class: 'field' }, 'Google Desktop app JSON', credentials),
-      el('div', { class: 'row' }, button('Connect Google Sheets', () => run('connect')),
-        button('Disconnect and revoke access', () => run('disconnect'))),
-      el('label', { class: 'field' }, 'New spreadsheet in My Drive', title),
-      button('Preview data', () => run('preview')), sample));
-  title.oninput = () => sample.replaceChildren();
-  async function run(format, id) {
-    if (controller) return;
+  async function download(format) {
     controller = new AbortController();
     const { signal } = controller;
     cancel.hidden = false;
     controls.inert = true;
     feedback.textContent = 'Preparing export…';
-    sample.replaceChildren();
     try {
-      const body = { action: 'export', format };
-      if (['csv', 'xlsx', 'preview'].includes(format)) Object.assign(body, { project, view, query });
-      if (format === 'preview') body.title = title.value;
-      if (format === 'upload') Object.assign(body, { id, confirm: true });
-      if (format === 'connect') {
-        const file = credentials.files[0];
-        credentials.value = '';
-        if (!file || file.size > 16384) throw new Error('Choose a Desktop app JSON file up to 16 KiB.');
-        let installed;
-        try { installed = JSON.parse(await file.text()).installed; }
-        catch { throw new Error('Choose a valid Desktop app JSON file.'); }
-        if (!installed?.client_id || !installed.client_secret) throw new Error('Choose a Google Desktop app client.');
-        body.installed = { client_id: installed.client_id, client_secret: installed.client_secret };
-      }
-      const local = format === 'csv' || format === 'xlsx';
       const name = 'sonjoo-logs.' + format;
-      const handle = local && window.showSaveFilePicker && await window.showSaveFilePicker({ suggestedName: name });
-      const response = await fetch('/api/logs', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const handle = window.showSaveFilePicker && await window.showSaveFilePicker({ suggestedName: name });
+      const response = await fetch('/api/logs', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'export', format, ...selection }) });
       if (!response.ok) throw new Error((await response.json()).error.message);
-      if (local) {
-        if (handle) await response.body.pipeTo(await handle.createWritable(), { signal });
-        else {
-          const href = URL.createObjectURL(await response.blob());
-          el('a', { href, download: name }).click();
-          setTimeout(() => URL.revokeObjectURL(href), 10000);
-        }
-        feedback.textContent = 'Report ready.';
-        return;
+      if (handle) await response.body.pipeTo(await handle.createWritable(), { signal });
+      else {
+        const href = URL.createObjectURL(await response.blob());
+        el('a', { href, download: name }).click();
+        setTimeout(() => URL.revokeObjectURL(href), 10000);
       }
-      const data = await response.json();
-      const link = (href, label) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label);
-      if (format === 'preview') {
-        feedback.textContent = '';
-        sample.append(el('p', {}, 'First ' + data.sample.length + ' of ' + data.rows + ' redacted rows. Only the displayed columns will be sent. Preview expires in five minutes.'),
-          el('div', { class: 'table-scroll', tabindex: 0 }, el('table', { class: 'lib-table' },
-            el('thead', {}, el('tr', {}, data.columns.map(k => el('th', { scope: 'col' }, k)))),
-            el('tbody', {}, data.sample.map(row => el('tr', {}, row.map(v => el('td', {}, v))))))),
-          button('Create “' + data.title + '” in Google Sheets', () => run('upload', data.id)));
-      } else if (data.authorizationUrl) feedback.replaceChildren(link(data.authorizationUrl, 'Sign in with Google'));
-      else if (data.url) feedback.replaceChildren(link(data.url, 'Open spreadsheet'));
-      else feedback.textContent = 'Disconnected.';
+      feedback.textContent = 'Report ready.';
     } catch (error) {
       feedback.textContent = signal.aborted || error.name === 'AbortError' ? 'Cancelled.' : error.message;
     } finally { controller = null; controls.inert = false; cancel.hidden = true; }
   }
-  return el('details', {}, el('summary', {}, 'Export all matching rows (' + count + ')'),
-    el('p', {}, 'Includes the current filters and sort order. Private request details and search text stay hidden.'), controls, cancel, feedback);
+  return el('div', { class: 'row' }, controls, cancel, feedback);
+}
+
+function sheetDialog(selection, label, rows) {
+  const link = (href, text) => el('a', { class: 'button primary', href, target: '_blank', rel: 'noopener noreferrer' }, text);
+  const credentials = el('input', { type: 'file', accept: '.json', hidden: true, 'aria-label': 'Google Desktop app JSON' });
+  const title = el('input', { value: 'Sonjoo · ' + label, maxlength: 120, required: true });
+  const feedback = el('p', { role: 'status' });
+  const content = el('div', { class: 'stack' });
+  const close = exportButton('Close', () => dialog.close());
+  const dialog = el('dialog', { class: 'panel log-sheets', 'aria-labelledby': 'sheets-heading' },
+    el('div', { class: 'stack' },
+      el('div', { class: 'row' }, el('h2', { id: 'sheets-heading' }, 'Export to Google Sheets'), close),
+      el('p', { class: 'muted' }, label + ' · ' + rows + ' across all pages with the current filters.'),
+      feedback, credentials, content));
+  const controller = new AbortController();
+  const { signal } = controller;
+  let timer;
+  dialog.onclose = () => {
+    clearTimeout(timer);
+    controller.abort();
+    dialog.remove();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+  const request = (format, values) => logRequest({ action: 'export', format, ...values }, signal);
+  const choose = exportButton('Choose JSON file', () => credentials.click(), 'primary');
+  const disconnect = exportButton('Disconnect and revoke access', async () => {
+    if (!window.confirm('Revoke access? This may also disconnect other Google services in this project.')) return;
+    busy('Disconnecting…');
+    try {
+      await request('disconnect');
+      setup('Disconnected.');
+    } catch (error) { retry(error); }
+  });
+
+  function busy(message) {
+    clearTimeout(timer);
+    feedback.textContent = message;
+    content.replaceChildren();
+  }
+  function retry(error) {
+    if (signal.aborted) return;
+    feedback.textContent = error.message;
+    content.replaceChildren(el('div', { class: 'row' }, exportButton('Check connection', () => check(false))));
+  }
+  function setup(message) {
+    feedback.textContent = message;
+    content.replaceChildren(
+      el('p', {}, 'Choose your Google Desktop app JSON file. You can use the same file as Search Console. Sheets needs separate permission.'),
+      el('div', { class: 'row' }, choose),
+      el('details', {}, el('summary', {}, 'Where do I get the JSON file?'),
+        el('p', {}, 'In Google Cloud, enable Google Drive API. Open Google Auth Platform → Clients, create a Desktop app client and download its JSON file.')),
+      el('small', { class: 'muted' }, 'Credentials stay in memory. Google only grants access to files created or opened with this app.'));
+  }
+  credentials.onchange = async () => {
+    const file = credentials.files[0];
+    credentials.value = '';
+    if (!file) return;
+    busy('Checking your file…');
+    try {
+      let installed;
+      if (file.size <= 16384) {
+        try { installed = JSON.parse(await file.text())?.installed; } catch { /* Report a safe error below. */ }
+      }
+      if (!installed?.client_id || !installed.client_secret) throw new Error('Choose a valid Desktop app JSON file.');
+      const data = await request('connect', { installed: { client_id: installed.client_id, client_secret: installed.client_secret } });
+      feedback.textContent = 'Select Sign in with Google, then return here. Your preview will appear automatically.';
+      content.replaceChildren(el('div', { class: 'row' }, link(data.authorizationUrl, 'Sign in with Google'),
+        exportButton('Change file', () => credentials.click())));
+      scheduleCheck();
+    } catch (error) { setup(error.message); }
+  };
+  function scheduleCheck() {
+    clearTimeout(timer);
+    if (!signal.aborted) timer = setTimeout(() => check(true), 1500);
+  }
+  async function check(waiting) {
+    if (!waiting) busy('Checking connection…');
+    const step = content.firstChild;
+    try {
+      const state = await request('status');
+      if (signal.aborted || step !== content.firstChild) return;
+      if (state.connected) return preview();
+      if (state.pending) {
+        if (!waiting) setup('Waiting for Google. Finish signing in or choose your JSON file again.');
+        scheduleCheck();
+      } else setup(waiting ? 'Sign-in cancelled or expired. Choose the file to try again.' : 'Connect your Google account');
+    } catch (error) { if (step === content.firstChild) retry(error); }
+  }
+  async function preview() {
+    if (!title.value.trim()) title.value = 'Sonjoo · ' + label;
+    busy('Preparing a private preview…');
+    try {
+      const data = await request('preview', { ...selection, title: title.value });
+      feedback.textContent = 'Connected. Review the report before sending it to My Drive.';
+      const create = exportButton('Create spreadsheet', () => upload(data.id), 'primary');
+      const refresh = exportButton('Refresh preview', preview);
+      refresh.hidden = true;
+      title.oninput = () => {
+        create.hidden = title.value.trim() !== data.title;
+        refresh.hidden = !create.hidden;
+      };
+      const sample = el('details', {}, el('summary', {}, 'Preview all columns · first ' + data.sample.length + (data.sample.length === 1 ? ' row' : ' rows')),
+        el('dl', {}, data.columns.map((key, index) => [
+          el('dt', {}, key), el('dd', {}, data.sample.map(row => row[index] || '—').join(' · ')),
+        ])));
+      const expire = () => {
+        title.oninput = null;
+        create.hidden = true;
+        refresh.hidden = false;
+        feedback.textContent = 'Preview expired. Refresh to check the latest data.';
+      };
+      if (signal.aborted) return;
+      timer = setTimeout(expire, 300000);
+      content.replaceChildren(el('label', { class: 'field' }, 'New spreadsheet name', title),
+        el('strong', {}, data.rows.toLocaleString() + (data.rows === 1 ? ' redacted row' : ' redacted rows') + ' · ' + data.columns.length + ' columns'),
+        el('p', { class: 'muted' }, 'Private request details and search text stay local.'),
+        el('div', { class: 'row' }, create, refresh), sample, el('div', { class: 'row' }, disconnect));
+    } catch (error) {
+      if (signal.aborted) return;
+      feedback.textContent = error.message;
+      content.replaceChildren(el('label', { class: 'field' }, 'New spreadsheet name', title),
+        el('div', { class: 'row' }, exportButton('Retry preview', preview), disconnect));
+    }
+  }
+  async function upload(id) {
+    busy('Creating your spreadsheet…');
+    content.append(el('small', {}, 'Closing stops the upload. Check My Drive before retrying.'));
+    try {
+      const data = await request('upload', { id, confirm: true });
+      feedback.textContent = 'Spreadsheet created in My Drive.';
+      content.replaceChildren(el('div', { class: 'row' }, link(data.url, 'Open spreadsheet'), disconnect));
+    } catch (error) { retry(error); }
+  }
+  check(false);
 }
 
 function exportPage(data, filename) {
@@ -964,7 +1076,8 @@ function evidenceViews(project, field, drill) {
             el('button', { type: 'button', onclick: event => drill(row, query, event.currentTarget) }, row.events === 1 ? '1 request' : row.events + ' requests') : String(row.events)),
           el('td', {}, row.previous && row.variant !== 'unknown' ?
             el('button', { type: 'button', onclick: event => drill(row, { ...query, from: query.previousFrom, until: query.previousUntil }, event.currentTarget) }, row.previous + ' previous') : row.previous ?? '—'), el('td', {}, evidence(row, 'primary')), el('td', {}, evidence(row, 'comparison'))))));
-      output.replaceChildren(importScope(data) ?? '', el('p', {}, 'Import ' + data.importState), el('p', {}, data.matched + ' matching URLs · ' + data.zone), el('p', {}, counting(data.provenance.counting)),
+      output.replaceChildren(importScope(data) ?? '', el('p', {}, 'Import ' + data.importState), el('p', {}, data.matched + ' matching URLs · ' + data.zone),
+        exportReport(project.value, 'coverage', query, data.matched, 'Coverage'), el('p', {}, counting(data.provenance.counting)),
         el('p', {}, (query.identity || 'All claims · unfiltered') + ' · Checked ' + data.verification.checkedAt + '. Current evidence cannot prove historical identity.'),
         ...evidenceSources(data.verification),
         el('p', {}, [data.dataset, data.comparison].filter(Boolean).map(d => d.name + ' · ' + d.observed).join(' / ')),
@@ -972,7 +1085,6 @@ function evidenceViews(project, field, drill) {
         el('p', { class: 'muted' }, data.matching + ' ' + data.advisory),
         el('p', { class: 'muted' }, 'Show private paths to select inventory URLs on this page. Only unambiguous addresses with a known protocol and no hidden query can be audited.'), audit,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Coverage results' }, table),
-        exportReport(project.value, 'coverage', query, data.matched),
         el('div', { class: 'row' }, exportPage(data, 'log-coverage.json'), data.next &&
           el('button', { type: 'button', onclick: () => load(data.next) }, 'Next URLs')));
     } catch (error) {
