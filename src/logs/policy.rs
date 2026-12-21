@@ -2,7 +2,8 @@ use super::*;
 use regex::{Regex, RegexBuilder};
 
 pub(super) struct Policy {
-    selected: Option<(crawlers::Catalog, crawlers::Selection)>,
+    pub catalog: crawlers::Catalog,
+    selected: Option<crawlers::Selection>,
     include: Option<Regex>,
     exclude: Option<Regex>,
     pub settings: Value,
@@ -37,12 +38,12 @@ impl Policy {
             "Expected up to 64 exact query keys"
         );
         let mut settings = json!({});
+        let catalog = crawlers::Catalog::load(project.path.parent().unwrap())?;
         let selected = if let Some(spec) = &opt.bot {
-            let catalog = crawlers::Catalog::load(project.path.parent().unwrap())?;
             let bots = catalog.select(Some(spec), false)?;
             settings["bot"] = json!(bots.names());
             settings["definitions"] = catalog.summary();
-            Some((catalog, bots))
+            Some(bots)
         } else {
             None
         };
@@ -62,6 +63,7 @@ impl Policy {
         };
         Ok(Self {
             selected,
+            catalog,
             include: compile(&opt.include_url)?,
             exclude: compile(&opt.exclude_url)?,
             settings,
@@ -69,8 +71,8 @@ impl Policy {
         })
     }
     pub fn keeps(&self, row: &parse::Event<'_>) -> bool {
-        if let Some((catalog, bots)) = &self.selected
-            && !bots.matches(catalog.identify(row.agent.unwrap_or_default()))
+        if let Some(bots) = &self.selected
+            && !bots.matches(self.catalog.identify(row.agent.unwrap_or_default()))
         {
             return false;
         }

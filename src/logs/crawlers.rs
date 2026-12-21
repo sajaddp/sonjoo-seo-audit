@@ -10,6 +10,12 @@ struct Product {
     groups: Vec<String>,
     #[serde(default)]
     disabled: bool,
+    #[serde(
+        default,
+        rename = "referralHost",
+        skip_serializing_if = "Option::is_none"
+    )]
+    referral_host: Option<String>,
 }
 
 #[derive(Default)]
@@ -24,6 +30,8 @@ const BUILTINS: &[(&str, &str)] = &[
     ("Googlebot-Video", "search"),
     ("Googlebot-News", "search"),
     ("bingbot", "search"),
+    ("GoogleOther", "retrieval"),
+    ("Google-CloudVertexBot", "retrieval"),
     ("GPTBot", "training"),
     ("OAI-SearchBot", "search"),
     ("ChatGPT-User", "retrieval"),
@@ -91,7 +99,89 @@ pub(super) fn device(agent: &str) -> &'static str {
     }
 }
 
+// Keep only the reviewed domain, never arbitrary subdomains, paths or query strings.
+const PROVIDERS: &[(&str, &[&str], &[&str])] = &[
+    (
+        "ChatGPT",
+        &["chatgpt.com", "chat.openai.com"],
+        &["GPTBot", "OAI-SearchBot", "ChatGPT-User"],
+    ),
+    (
+        "Perplexity",
+        &["perplexity.ai"],
+        &["PerplexityBot", "Perplexity-User"],
+    ),
+    (
+        "Gemini",
+        &["gemini.google.com"],
+        &["GoogleOther", "Google-CloudVertexBot"],
+    ),
+    (
+        "Claude",
+        &["claude.ai"],
+        &["ClaudeBot", "Claude-SearchBot", "Claude-User"],
+    ),
+    ("Mistral", &["chat.mistral.ai"], &["MistralAI-User"]),
+    ("Copilot", &["copilot.microsoft.com"], &["bingbot"]),
+];
+
 impl Catalog {
+    fn hosts(&self) -> impl Iterator<Item = (&str, &str)> {
+        PROVIDERS
+            .iter()
+            .flat_map(|(name, hosts, _)| hosts.iter().map(|h| (*h, *name)))
+            .chain(
+                self.custom
+                    .iter()
+                    .filter(|p| !p.disabled)
+                    .filter_map(|p| Some((p.referral_host.as_deref()?, p.name.as_str()))),
+            )
+    }
+    pub fn provider(&self, host: &str) -> Option<&str> {
+        self.hosts().find_map(|(h, p)| (host == h).then_some(p))
+    }
+    pub fn crawler_provider<'a>(&'a self, bot: &'a str) -> Option<&'a str> {
+        PROVIDERS
+            .iter()
+            .find_map(|(name, _, bots)| bots.contains(&bot).then_some(*name))
+            .or_else(|| {
+                self.custom
+                    .iter()
+                    .find(|p| p.name == bot && !p.disabled && p.referral_host.is_some())
+                    .map(|p| p.name.as_str())
+            })
+    }
+    pub fn referral(&self, value: &str) -> &str {
+        if matches!(value, "" | "-") {
+            return "missing";
+        }
+        let Some((scheme, rest)) = value.split_once("://") else {
+            return "ambiguous";
+        };
+        if !matches!(scheme.to_ascii_lowercase().as_str(), "https" | "http")
+            || rest.starts_with('/')
+            || value.contains(['\\', ','])
+            || value.contains(char::is_whitespace)
+        {
+            return "ambiguous";
+        }
+        let Ok(url) = url::Url::parse(value) else {
+            return "ambiguous";
+        };
+        let Some(host) = url.domain() else {
+            return "other";
+        };
+        let host = host.strip_suffix('.').unwrap_or(host);
+        let mut matches = self
+            .hosts()
+            .filter(|(h, _)| host == *h || host.strip_suffix(h).is_some_and(|s| s.ends_with('.')));
+        match (matches.next(), matches.next()) {
+            (Some((domain, _)), None) => domain,
+            (None, _) => "other",
+            _ => "ambiguous",
+        }
+    }
+
     pub fn load(root: &Path) -> Result<Self> {
         let path = root.join("crawlers.json");
         let custom: Vec<Product> = match path.symlink_metadata() {
@@ -129,6 +219,19 @@ impl Catalog {
                 item.groups.len() <= 8 && item.groups.iter().all(|g| valid_name(g)),
                 "Use up to eight lowercase groups per crawler"
             );
+            if let Some(host) = &item.referral_host {
+                ensure!(
+                    host.len() <= 253
+                        && host.contains('.')
+                        && host.split('.').all(|label| (1..=63).contains(&label.len())
+                            && !label.starts_with('-')
+                            && !label.ends_with('-')
+                            && label.bytes().all(|b| b.is_ascii_lowercase()
+                                || b.is_ascii_digit()
+                                || b == b'-')),
+                    "Use a lowercase referral hostname"
+                );
+            }
             if !item.disabled {
                 for group in &item.groups {
                     catalog

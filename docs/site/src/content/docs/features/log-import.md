@@ -61,7 +61,7 @@ Use an explicit time offset except for W3C and HAProxy. Nested JSON, arrays, mul
 Whitespace separates columns. Quoted and bracketed values each count as one column. Use `-` to skip a column. For a combined log with an extra Nginx request duration in seconds, run
 
 ~~~sh
-sonjoo logs import shop --fields 'ip,-,-,time,request,status,bytes,-,agent,seconds' access.log
+sonjoo logs import shop --fields 'ip,-,-,time,request,status,bytes,referer,agent,seconds' access.log
 ~~~
 
 Use `time` with an Apache numeric offset or an ISO timestamp with an explicit offset and no bracketed annotations. Choose either `request` for a quoted request line or `target` for just the request target. Optional columns include `ip`, `host`, `status`, `agent`, `bytes` and either `seconds` or `micros` for duration. Source offsets are retained. The summary shows the earliest and latest recorded instants in UTC. Missing values are counted separately from recorded zeros. Status `000` means unavailable.
@@ -126,6 +126,14 @@ sonjoo logs crawlers shop --group directory --sort most --source 1
 Search runs before pagination. For example, `sonjoo logs crawlers shop --field status --search 404 --group url` matches requests across all pages. Coverage can match URL keys or states. Searching paths, IPs or imported metadata requires private details to be visible. Dashboard downloads omit private details and the search text.
 
 For optional country estimates, place `countries.csv` in the Sonjoo data directory under `logs/`. Start with `# YYYY-MM-DD` (database date), then `network,country` and one canonical, non-overlapping CIDR and uppercase two-letter code per line. Limit the file to 32 MiB and 500,000 rows. Use `--group country` to see the vintage and results. The lookup uses the resolved client address locally. Private, unresolved and unmatched addresses, missing data and dates in the future or over 365 days old give **Unknown**. Estimates do not identify visitors.
+
+### AI traffic
+
+Select **AI traffic** or run `sonjoo logs crawlers shop --group ai`. Compare crawler claims with observed referral requests in the same selection. Each referral row groups a recognized source domain, local day and masked landing page. Use **Requests** to inspect times. Counts do not identify people or establish rankings, citations or causation.
+
+Combined logs, W3C `cs(Referer)`, CSV, TSV and flat JSON support Referer. Map a custom column as `referer`. Only a recognized domain or a state is retained. Subdomains roll up to the configured domain. Empty values, unknown sources and ambiguous inputs stay separate. Reimport files into a new project if collection was unavailable. Referrals exclude recognized bots, conflicting claims and absent agents. A dash means no referrals, incomplete collection or a filter that could separate the signals.
+
+ChatGPT, Perplexity, Gemini, Claude, Mistral and Copilot are included. GoogleOther and Google-CloudVertexBot represent Google activity and bingbot represents Microsoft activity. These counts cannot establish a specific use of the content. To include another provider, add `{"name":"ExampleBot","referralHost":"assistant.example.org"}` to the local `logs/crawlers.json` array before importing. Use a distinct domain.
 
 Totals include unknown agents by default. `botEvents` counts recognized claims regardless of verification. Use `--bots-only` to apply that restriction to every metric. Combine `--bot`, `--identity` and `--source` to narrow the selection. Use the crawler name without a version and an existing source number. The `Unknown` group cannot be combined with `--bots-only`. The `event` group includes individual requests. Use `--group hour` for hourly totals and `--group day` for daily totals.
 

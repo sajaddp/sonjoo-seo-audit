@@ -55,6 +55,28 @@ def verify(binary, root):
     for result in [report, coverage, events]:
         assert len(result["provenance"]["projectSources"]) == 3
         assert not any(raw in json.dumps(result) for raw in ["site.test", "SECRET", "8.8.8.8", "/new"])
+    traffic = root / "traffic.csv"
+    traffic.write_text("time,target,agent,http_referer\n" + "".join(
+        f"2000-10-13T00:00:0{i}Z,/page,{bot},{ref}\n"
+        for i, (bot, ref) in enumerate([
+            ("GPTBot", "-"), ("OAI-SearchBot", "https://chatgpt.com"),
+            ("Browser", "https://user:SECRET@www.ChatGPT.com./private?secret#fragment"),
+            ("Browser", "https://notchatgpt.com"), ("Browser", "https://chatgpt.com.fake.test"),
+            ("Browser", "broken"), ("PerplexityBot", "-"),
+            ("Browser", "https://gemini.google.com/"), ("", "https://chatgpt.com/"),
+        ])))
+    run("import", traffic)
+    ai = run("crawlers", "--group", "ai", "--from", "2000-10-13T00:00:00Z")
+    stats = ai["aiTraffic"]
+    assert stats["providers"]["ChatGPT"] == {"crawlers": 2, "referrals": 1, "requestsPerReferral": 2}
+    assert stats["providers"]["Perplexity"]["requestsPerReferral"] is None
+    assert stats["providers"]["Gemini"]["referrals"] == 1
+    assert stats["missing"] == 2 and stats["notCollected"] == 0
+    assert stats["botReferrals"] == stats["ambiguous"] == stats["unknownAgent"] == 1
+    assert any("chatgpt.com · 2000-10-13 · url-" in row["key"] for row in ai["rows"])
+    assert "private" not in json.dumps(ai) and "SECRET" not in json.dumps(ai)
+    mixed = run("crawlers", "--group", "ai")["aiTraffic"]
+    assert mixed["notCollected"] == 3 and mixed["providers"]["ChatGPT"]["requestsPerReferral"] is None
     run("delete", "--confirm")
     assert not (root / "logs/project-sample.db").exists() and first.exists()
 

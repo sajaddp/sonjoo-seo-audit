@@ -188,7 +188,14 @@ impl Project {
                 if line.is_empty() {
                     break;
                 }
-                let row: Vec<Value> = serde_json::from_str(&line)?;
+                let mut row: Vec<Value> = serde_json::from_str(&line)?;
+                // Version 1 archives can predate Referer collection.
+                if *table == "events" && row.len() + 1 == fields.len() {
+                    row.insert(
+                        fields.partition_point(|(name, _)| name.as_str() < "referer"),
+                        Value::Null,
+                    );
+                }
                 ensure!(row.len() == fields.len(), "Incompatible backup row");
                 let cells = row
                     .into_iter()

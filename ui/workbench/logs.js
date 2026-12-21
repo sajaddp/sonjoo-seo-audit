@@ -78,7 +78,7 @@ export function renderLogs(main) {
   const optionsByPage = {
     Overview: ['day', 'key', 'frequency'], Crawlers: ['bot', 'key', 'frequency'], URLs: ['variant', 'most', 'frequency'],
     'Response Codes': ['status', 'most', 'responses'], 'Crawl Budget': ['url', 'most', 'budget'],
-    Performance: ['url', 'duration', 'cost'],
+    Performance: ['url', 'duration', 'cost'], 'AI traffic': ['ai', 'most', 'frequency'],
   };
   const preferences = {};
   const activity = crawlerActivity(project, field, preferences, charts =>
@@ -345,9 +345,22 @@ export function renderLogs(main) {
   }
 }
 
+function aiSummary(data) {
+  const entries = Object.entries(data.providers);
+  return el('section', {}, el('h3', {}, 'AI traffic by provider'),
+    el('p', {}, 'Independent requests in this selection. Crawler claims and referrals do not prove visits by unique people, rankings or citations.'),
+    entries.length ? el('div', { class: 'table-scroll' }, el('table', {},
+      el('thead', {}, el('tr', {}, ['Provider', 'Crawler requests', 'Observed referrals', 'Requests per referral'].map(name => el('th', { scope: 'col' }, name)))),
+      el('tbody', {}, entries.map(([name, p]) => el('tr', {}, el('th', { scope: 'row' }, name),
+        el('td', {}, p.crawlers), el('td', {}, p.referrals), el('td', {}, p.requestsPerReferral?.toFixed(2) ?? '—')))))) :
+      el('p', {}, 'No matching provider signals.'),
+    el('p', {}, `Referer not collected · ${data.notCollected} / Empty · ${data.missing} / Ambiguous · ${data.ambiguous} / Missing agent · ${data.unknownAgent} / Excluded bot referrals · ${data.botReferrals}`),
+    el('p', { class: 'muted' }, 'A dash means no observed referrals, incomplete collection or a filter that can separate the two signals.'));
+}
+
 function crawlerActivity(project, field, preferences, saveCharts, compare) {
   const select = options => el('select', {}, Object.entries(options).map(([value, name]) => el('option', { value }, name)));
-  const groups = { bot: 'Crawler', agent: 'Unrecognized agents', device: 'Googlebot device', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
+  const groups = { bot: 'Crawler', ai: 'AI source, day and landing page', agent: 'Unrecognized agents', device: 'Googlebot device', ip: 'IP address', url: 'URL path', variant: 'URL variant', directory: 'Directory',
     country: 'Estimated country', day: 'Day', hour: 'Hour', status: 'Status code', source: 'Source file', event: 'Request' };
   const group = select(groups);
   const search = el('input', { type: 'search', maxlength: 256 });
@@ -572,7 +585,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
       output.replaceChildren(...[
         back && el('div', { class: 'row' }, back),
         active.length && el('p', { class: 'log-active' }, active.join(' · ')),
-        summary, !back && !trends.hidden && trends, chart, notes,
+        summary, data.aiTraffic && aiSummary(data.aiTraffic), !back && !trends.hidden && trends, chart, notes,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Crawler activity results' }, table),
         el('div', { class: 'row' }, download, data.next && action('Next groups', () => load(data.next, requestsFor, back, bucket))),
       ].filter(Boolean));

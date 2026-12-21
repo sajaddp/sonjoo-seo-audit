@@ -61,6 +61,7 @@ fn alias(name: &str) -> Option<&'static str> {
         "target" | "uri" | "path" | "url" | "request_uri" | "cs-uri-stem" => "target",
         "query" | "cs-uri-query" | "args" => "query",
         "request" | "request_line" => "request",
+        "referer" | "referrer" | "http_referer" | "cs(referer)" => "referer",
         "agent" | "user_agent" | "user-agent" | "http_user_agent" | "cs(user-agent)" => "agent",
         "status" | "status_code" | "sc-status" | "elb_status_code" => "status",
         "upstream" | "upstream_status" | "target_status_code" => "upstream",
@@ -265,6 +266,7 @@ impl<'a> Decoder<'a> {
             let value = match v {
                 serde_json::Value::String(s) => s,
                 serde_json::Value::Number(n) => n.to_string(),
+                serde_json::Value::Null if name == "referer" => String::new(),
                 serde_json::Value::Null => continue,
                 _ => return None,
             };

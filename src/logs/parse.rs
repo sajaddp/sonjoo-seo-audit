@@ -14,6 +14,7 @@ pub(super) struct Event<'a> {
     pub query: Option<&'a str>,
     pub ip: Option<IpAddr>,
     pub forwarded: Option<&'a str>,
+    pub referer: Option<&'a str>,
     pub agent: Option<&'a str>,
     pub bytes: Option<i64>,
     pub micros: Option<i64>,
@@ -26,7 +27,7 @@ pub(super) struct Format<'a> {
 }
 
 const COMBINED: &[&str] = &[
-    "ip", "-", "-", "time", "request", "status", "bytes", "-", "agent",
+    "ip", "-", "-", "time", "request", "status", "bytes", "referer", "agent",
 ];
 
 impl<'a> Format<'a> {
@@ -54,6 +55,7 @@ impl<'a> Format<'a> {
                             | "millis"
                             | "bytes"
                             | "agent"
+                            | "referer"
                             | "seconds"
                             | "micros"
                             | "-"
@@ -118,6 +120,10 @@ impl<'a> Format<'a> {
             ..Default::default()
         };
         for (key, value) in fields {
+            if key == "referer" {
+                row.referer = Some(value);
+                continue;
+            }
             if value.contains(char::is_control) {
                 return None;
             }
