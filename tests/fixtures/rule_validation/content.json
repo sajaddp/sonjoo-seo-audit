@@ -1043,7 +1043,7 @@
     },
     {
       "rule_id": "content-duplicate-description",
-      "behavior": "Compare normalized descriptions of eligible pages in a crawl and warn on duplication or insufficient description length.",
+      "behavior": "Compare nonempty meta descriptions across distinct eligible documents.",
       "page_types": "Pages served as HTML.",
       "prerequisites": "HTML source was collected.",
       "kinds": [
@@ -1072,8 +1072,7 @@
         },
         "defect": {
           "outcomes": [
-            "warn",
-            "fail"
+            "warn"
           ]
         },
         "boundary": {
@@ -1083,7 +1082,9 @@
           ]
         },
         "not-applicable": {
-          "exemption": "The rule measures an observable property even when the signal is absent."
+          "outcomes": [
+            "not-measured"
+          ]
         },
         "unavailable": {
           "outcomes": [
@@ -1091,17 +1092,17 @@
           ]
         }
       },
-      "policy": "Warn on repeated descriptions or length under 50 UTF-16 units. Fail missing local description. A crawl is needed for uniqueness claims.",
+      "policy": "Warn only for shared nonempty descriptions after normalizing whitespace and case. A missing or blank value makes uniqueness inapplicable. Length is checked separately.",
       "binary_defect_statuses": [
-        "warn",
-        "fail"
+        "warn"
       ],
       "review": {
-        "content_digest": "0be22dd4c8cdb498f418586d8cdd01074cc7709ab43e2ff984c161ddf67be54b",
-        "reviewer": "Independent images, links and security implementation agent",
-        "date": "2026-11-26",
-        "note": "Distinct and repeated authored description strings provide independent crawl labels. The fixtures assert affected routes, the 50-unit threshold, missing text, and default versus overridden pagination/indexability.",
+        "content_digest": "ce20ede2b0ca6fda7449ed9d40113dd7bb8d793ecc10af7cc4243db226868b58",
+        "reviewer": "Independent Codex fixture reviewer (review_evidence)",
+        "date": "2026-12-21",
+        "note": "Independently parsed the HTML and verified description lengths, missing and blank exclusions, peer URL evidence, and case-insensitive matches. Pagination and noindex overrides change eligibility. A short unique value alone does not establish a duplicate.",
         "case_ids": [
+          "content-duplicate-description.blank",
           "content-duplicate-description.duplicate",
           "content-duplicate-description.length-49",
           "content-duplicate-description.length-50",
@@ -4744,19 +4745,40 @@
     {
       "case_id": "content-duplicate-description.missing",
       "rule_id": "content-duplicate-description",
-      "intent": "defect",
-      "scenario": "No local description can guide a snippet.",
+      "intent": "not-applicable",
+      "scenario": "A missing description has no value to compare.",
       "mode": "context",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "fail",
+        "status": "not-measured",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/description": null
         },
-        "advisory": false
+        "advisory": false,
+        "reason": "not-applicable"
       },
       "fixture": "plain"
+    },
+    {
+      "case_id": "content-duplicate-description.blank",
+      "rule_id": "content-duplicate-description",
+      "intent": "not-applicable",
+      "scenario": "A whitespace-only description has no value to compare.",
+      "mode": "context",
+      "prerequisites": "HTML source was collected.",
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/pageUrl": "{{url}}",
+          "/details/description": null
+        },
+        "advisory": false,
+        "reason": "not-applicable"
+      },
+      "input": {
+        "html": "<meta name=\"description\" content=\"   \">"
+      }
     },
     {
       "case_id": "content-duplicate-description.length-49",
@@ -4766,7 +4788,7 @@
       "mode": "crawl",
       "prerequisites": "HTML source was collected.",
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
           "/details/pageUrl": "{{url}}",
           "/details/length": 49

@@ -216,6 +216,7 @@ impl Serialize for Finding<'_> {
 #[derive(Clone, Copy)]
 pub(crate) enum Comparison {
     Title,
+    Description,
     Heading,
     Content,
     Social(&'static str),
@@ -223,7 +224,7 @@ pub(crate) enum Comparison {
 
 impl Comparison {
     pub(crate) fn identity(self, url: &str) -> String {
-        if matches!(self, Self::Title) {
+        if matches!(self, Self::Title | Self::Description) {
             document(url)
         } else {
             url.to_owned()
