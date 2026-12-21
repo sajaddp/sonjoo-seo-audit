@@ -141,10 +141,10 @@ try {
   assert.equal(await signIn.count(), 0);
   let uploads = 0;
   // Only simulate Google authorization and the final write. Preview the actual local workbook.
-  await page.route('**/api/logs', route => {
+  await page.route('**/api/sheets', route => {
     const input = route.request().postDataJSON();
-    if (input.format === 'status') return route.fulfill({ json: { connected: true } });
-    if (input.format === 'upload') {
+    if (input.action === 'status') return route.fulfill({ json: { connected: true } });
+    if (input.action === 'upload') {
       assert(input.id && input.confirm);
       uploads++;
       return route.fulfill({ json: { url: 'https://docs.google.com/spreadsheets/d/example' } });
@@ -180,7 +180,7 @@ try {
   await page.keyboard.press('Escape');
   await sheetDialog.waitFor({ state: 'detached' });
   assert(await sheets.evaluate(node => document.activeElement === node));
-  await page.unroute('**/api/logs');
+  await page.unroute('**/api/sheets');
   assert.equal(JSON.parse(body).provenance.projectSources[0].first, '2000-10-10T20:55:36Z');
   assert.doesNotMatch(body, /detail|private-entry|SECRET|8\.8\.8\.8/);
   await filters.click();

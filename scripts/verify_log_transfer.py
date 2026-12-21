@@ -39,14 +39,14 @@ def dashboard(binary, home):
         token = json.loads((home / 'serve.json').read_text())['token']
         headers = {'X-Sonjoo-Token': token, 'Content-Type': 'application/json', 'Origin': base}
 
-        def request(action, project='shop', failure=False, cancel=False, **kwargs):
+        def request(action, project='shop', failure=False, cancel=False, endpoint='logs', **kwargs):
             body = dict(action=action, **kwargs)
-            if action != 'list':
+            if action != 'list' and endpoint == 'logs':
                 body['project'] = project
             end = time.monotonic() + 60
             while True:
                 assert time.monotonic() < end, (action, project)
-                req = urllib.request.Request(base + '/api/logs', data=json.dumps(body).encode(), headers=headers)
+                req = urllib.request.Request(base + '/api/' + endpoint, data=json.dumps(body).encode(), headers=headers)
                 try:
                     with urllib.request.urlopen(req, timeout=30) as resp:
                         if resp.headers.get('Content-Disposition'):
@@ -224,17 +224,19 @@ def verify(req, home, token):
     assert {r[0] for r in addresses[1:]} == {f'shop.test/سلام/{i}' for i in range(106)}
     assert all(v not in str(addresses) for v in ['SENSITIVE','10.1.1.1','many.log','?token'])
     assert 'shop.test' not in export('csv', includePaths=True).decode()
-    assert export('status') == dict(connected=False, pending=False)
+    def sheets(action, **kwargs):
+        return req(action, endpoint='sheets', **kwargs)
+    assert sheets('status') == dict(connected=False, pending=False)
     title = 'گزارش' * 24
     assert '120 characters' in export('preview', title=title + 'x', failure=True)
     preview = export('preview', title=title)
     assert preview['title'] == title
     assert preview['rows'] == 106 and len(preview['sample']) == 3 and 'سلام' not in str(preview)
-    req('export', 'many', format='upload', id='wrong', confirm=True, failure=True)
-    req('export', 'many', format='upload', id=preview['id'], confirm=False, failure=True)
-    assert 'Connect' in req('export', 'many', format='upload', id=preview['id'], confirm=True, failure=True)
-    assert not export('status')['connected']
-    assert 'Connect' in req('export', 'many', format='upload', id=preview['id'], confirm=True, failure=True)
+    sheets('upload', id='wrong', confirm=True, failure=True)
+    sheets('upload', id=preview['id'], confirm=False, failure=True)
+    assert 'Connect' in sheets('upload', id=preview['id'], confirm=True, failure=True)
+    assert not sheets('status')['connected']
+    assert 'Connect' in sheets('upload', id=preview['id'], confirm=True, failure=True)
     (inbox / 'many.csv').write_text('url,title\n' + ''.join(
         f'https://shop.test/extra/{i},"=PRIVATE, نمودار\ntext"\n' for i in range(62)),encoding='utf-8')
     req('dataset', 'many', dataset=dict(name='pages',file='many.csv',date='2026-11-01',csv=True))
@@ -246,13 +248,13 @@ def verify(req, home, token):
                    title='Pages', query=dict(dataset='pages',filter='unobserved'))
     assert coverage['sample'][0][0].startswith('shop.test/extra/')
     assert 'PRIVATE' not in str(coverage)
-    auth = req('export','many',format='connect', installed={'client_id':'local.apps.googleusercontent.com','client_secret':'PRIVATE'})
+    auth = sheets('connect', installed={'client_id':'local.apps.googleusercontent.com','client_secret':'PRIVATE'})
     assert 'PRIVATE' not in auth['authorizationUrl']
     assert urllib.parse.parse_qs(urllib.parse.urlparse(auth['authorizationUrl']).query)['scope'] == ['https://www.googleapis.com/auth/drive.file']
-    assert export('status') == dict(connected=False, pending=True)
-    assert req('export','many',format='disconnect')['connected'] is False
-    assert export('status') == dict(connected=False, pending=False)
-    assert 'Preview' in req('export', 'many', format='upload', id=preview['id'], confirm=True, failure=True)
+    assert sheets('status') == dict(connected=False, pending=True)
+    assert sheets('disconnect')['connected'] is False
+    assert sheets('status') == dict(connected=False, pending=False)
+    assert 'Preview' in sheets('upload', id=preview['id'], confirm=True, failure=True)
     assert req('sample', 'sample-logs')['events'] == 100
     assert 'already exists' in req('sample', 'sample-logs', failure=True)
     example = req('export', 'sample-logs', view='crawlers', query={'group':'variant'},

@@ -1,3 +1,4 @@
+import { exportButton, sheetDialog } from './sheets.js';
 import { api, el, pageHeader } from './core.js';
 
 function counting(value) {
@@ -712,10 +713,6 @@ function activityChart(series, charts, drill) {
   return box;
 }
 
-function exportButton(text, onclick, style) {
-  return el('button', { type: 'button', onclick, class: style }, text);
-}
-
 function exportReport(project, view, query, count, label) {
   if (!count) return '';
   const selection = { project, view, query };
@@ -725,7 +722,10 @@ function exportReport(project, view, query, count, label) {
   const rows = count.toLocaleString() + (count === 1 ? ' row' : ' rows');
   const controls = el('div', { class: 'row' },
     el('strong', {}, 'Export all ' + rows),
-    exportButton('Google Sheets', () => sheetDialog(selection, label, rows, hasPaths), 'primary'),
+    exportButton('Google Sheets', () => sheetDialog({
+      label, hasPaths, description: label + ' · ' + rows + ' across all pages with the current filters.',
+      prepare: (title, includePaths, signal) => logRequest({ action: 'export', format: 'preview', ...selection, title, includePaths }, signal),
+    }), 'primary'),
     exportButton('Download CSV', () => download('csv')), exportButton('Download Excel', () => download('xlsx')));
   let controller;
   const cancel = exportButton('Cancel export', () => controller?.abort());
@@ -757,151 +757,6 @@ function exportReport(project, view, query, count, label) {
   }
   return el('div', { class: 'stack' }, el('div', { class: 'row' }, controls, cancel, feedback),
     hasPaths && el('label', {}, excelPaths, ' Include hosts and paths in this Excel download (no query strings)'));
-}
-
-function sheetDialog(selection, label, rows, hasPaths) {
-  const link = (href, text) => el('a', { class: 'button primary', href, target: '_blank', rel: 'noopener noreferrer' }, text);
-  const credentials = el('input', { type: 'file', accept: '.json', hidden: true, 'aria-label': 'Google Desktop app JSON' });
-  const paths = el('input', { type: 'checkbox', autocomplete: 'off', onchange: () => preview() });
-  const title = el('input', { value: 'Sonjoo · ' + label, maxlength: 120, required: true });
-  const feedback = el('p', { role: 'status' });
-  const content = el('div', { class: 'stack' });
-  const close = exportButton('Close', () => dialog.close());
-  const dialog = el('dialog', { class: 'panel log-sheets', 'aria-labelledby': 'sheets-heading' },
-    el('div', { class: 'stack' },
-      el('div', { class: 'row' }, el('h2', { id: 'sheets-heading' }, 'Export to Google Sheets'), close),
-      el('p', { class: 'muted' }, label + ' · ' + rows + ' across all pages with the current filters.'),
-      feedback, credentials, content));
-  const controller = new AbortController();
-  const { signal } = controller;
-  let timer;
-  dialog.onclose = () => {
-    clearTimeout(timer);
-    controller.abort();
-    dialog.remove();
-  };
-  document.body.append(dialog);
-  dialog.showModal();
-  const request = (format, values) => logRequest({ action: 'export', format, ...values }, signal);
-  const choose = exportButton('Choose JSON file', () => credentials.click(), 'primary');
-  const disconnect = exportButton('Disconnect and revoke access', async () => {
-    if (!window.confirm('Revoke access? This may also disconnect other Google services in this project.')) return;
-    busy('Disconnecting…');
-    try {
-      await request('disconnect');
-      setup('Disconnected.');
-    } catch (error) { retry(error); }
-  });
-
-  function busy(message) {
-    clearTimeout(timer);
-    feedback.textContent = message;
-    content.replaceChildren();
-  }
-  function retry(error) {
-    if (signal.aborted) return;
-    feedback.textContent = error.message;
-    content.replaceChildren(el('div', { class: 'row' }, exportButton('Check connection', () => check(false))));
-  }
-  function setup(message) {
-    feedback.textContent = message;
-    content.replaceChildren(
-      el('p', {}, 'Choose your Google Desktop app JSON file. You can use the same file as Search Console. Sheets needs separate permission.'),
-      el('div', { class: 'row' }, choose),
-      el('details', {}, el('summary', {}, 'Where do I get the JSON file?'),
-        el('p', {}, 'In Google Cloud, enable Google Drive API. Open Google Auth Platform → Clients, create a Desktop app client and download its JSON file.')),
-      el('small', { class: 'muted' }, 'Credentials stay in memory. Google only grants access to files created or opened with this app.'));
-  }
-  credentials.onchange = async () => {
-    const file = credentials.files[0];
-    credentials.value = '';
-    if (!file) return;
-    busy('Checking your file…');
-    try {
-      let installed;
-      if (file.size <= 16384) {
-        try { installed = JSON.parse(await file.text())?.installed; } catch { /* Report a safe error below. */ }
-      }
-      if (!installed?.client_id || !installed.client_secret) throw new Error('Choose a valid Desktop app JSON file.');
-      const data = await request('connect', { installed: { client_id: installed.client_id, client_secret: installed.client_secret } });
-      feedback.textContent = 'Select Sign in with Google, then return here. Your preview will appear automatically.';
-      content.replaceChildren(el('div', { class: 'row' }, link(data.authorizationUrl, 'Sign in with Google'),
-        exportButton('Change file', () => credentials.click())));
-      scheduleCheck();
-    } catch (error) { setup(error.message); }
-  };
-  function scheduleCheck() {
-    clearTimeout(timer);
-    if (!signal.aborted) timer = setTimeout(() => check(true), 1500);
-  }
-  async function check(waiting) {
-    if (!waiting) busy('Checking connection…');
-    const step = content.firstChild;
-    try {
-      const state = await request('status');
-      if (signal.aborted || step !== content.firstChild) return;
-      if (state.connected) return preview();
-      if (state.pending) {
-        if (!waiting) setup('Waiting for Google. Finish signing in or choose your JSON file again.');
-        scheduleCheck();
-      } else setup(waiting ? 'Sign-in cancelled or expired. Choose the file to try again.' : 'Connect your Google account');
-    } catch (error) { if (step === content.firstChild) retry(error); }
-  }
-  async function preview() {
-    if (!title.value.trim()) title.value = 'Sonjoo · ' + label;
-    busy('Preparing a private preview…');
-    try {
-      const data = await request('preview', { ...selection, title: title.value, includePaths: paths.checked });
-      feedback.textContent = 'Summary · ' + data.sheet + ' · Report settings';
-      const create = exportButton('Create spreadsheet', () => upload(data.id), 'primary');
-      const refresh = exportButton('Refresh preview', preview);
-      refresh.hidden = true;
-      title.oninput = () => {
-        create.hidden = title.value.trim() !== data.title;
-        refresh.hidden = !create.hidden;
-      };
-      const sample = el('details', {}, el('summary', {}, 'Preview all columns · first ' + data.sample.length + (data.sample.length === 1 ? ' row' : ' rows')),
-        el('dl', {}, data.columns.map((key, index) => [
-          el('dt', {}, key), el('dd', {}, data.sample.map(row => row[index] || '—').join(' · ')),
-        ])));
-      const expire = () => {
-        title.oninput = null;
-        create.hidden = true;
-        refresh.hidden = false;
-        feedback.textContent = 'Preview expired. Refresh to check the latest data.';
-      };
-      if (signal.aborted) return;
-      timer = setTimeout(expire, 300000);
-      content.replaceChildren(el('label', { class: 'field' }, 'New spreadsheet name', title),
-        el('strong', {}, data.rows.toLocaleString() + (data.rows === 1 ? ' row' : ' rows') + ' · ' + data.columns.length + ' columns'),
-        hasPaths && el('label', {}, paths, ' Include hosts and paths in Google Sheets'),
-        el('p', { class: 'muted' }, data.includePaths
-          ? 'Google will receive page addresses without query strings. Check for sensitive paths before sharing.'
-          : 'Page addresses stay private. URL IDs can be matched across exports.'),
-        data.includePaths && el('p', {}, 'First address · ', el('strong', {}, data.sample[0][0])),
-        el('div', { class: 'row' }, create, refresh), sample,
-        el('details', {}, el('summary', {}, 'Preview summary and settings'),
-          el('dl', {}, [...data.summary, ...data.settings].map(([key, value]) => [
-            el('dt', {}, key), el('dd', {}, String(value)),
-          ]))),
-        el('div', { class: 'row' }, disconnect));
-    } catch (error) {
-      if (signal.aborted) return;
-      feedback.textContent = error.message;
-      content.replaceChildren(el('label', { class: 'field' }, 'New spreadsheet name', title),
-        el('div', { class: 'row' }, exportButton('Retry preview', preview), disconnect));
-    }
-  }
-  async function upload(id) {
-    busy('Creating your spreadsheet…');
-    content.append(el('small', {}, 'Closing stops the upload. Check My Drive before retrying.'));
-    try {
-      const data = await request('upload', { id, confirm: true });
-      feedback.textContent = 'Spreadsheet created in My Drive.';
-      content.replaceChildren(el('div', { class: 'row' }, link(data.url, 'Open spreadsheet'), disconnect));
-    } catch (error) { retry(error); }
-  }
-  check(false);
 }
 
 function exportPage(data, filename) {

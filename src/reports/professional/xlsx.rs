@@ -2,7 +2,7 @@
 
 use super::{ExportIssue, ExportReport, inventory_columns};
 use anyhow::{Context, Result, bail};
-use rust_xlsxwriter::{Color, Format, FormatAlign, Workbook, Worksheet};
+use rust_xlsxwriter::{Color, Format, FormatAlign, Worksheet};
 use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::io::Write;
@@ -17,12 +17,47 @@ const EXCEL_LAST_ROW: u32 = 1_048_575;
 const WORKBOOK_TITLE: &str = "Sonjoo SEO audit";
 const INVENTORY_SHEET: &str = "Page inventory";
 
+#[derive(serde::Serialize)]
+pub(crate) struct Tab {
+    name: String,
+    rows: u32,
+    columns: u16,
+}
+
+#[derive(Default)]
+pub(crate) struct Workbook {
+    inner: rust_xlsxwriter::Workbook,
+    tabs: Vec<Tab>,
+}
+
+impl Workbook {
+    pub(crate) fn save(mut self, writer: impl Write + Send, sheets: bool) -> Result<Vec<Tab>> {
+        if sheets {
+            let cells: u64 = self
+                .tabs
+                .iter()
+                .map(|tab| (u64::from(tab.rows) + 1) * u64::from(tab.columns))
+                .sum();
+            anyhow::ensure!(cells <= 10_000_000, crate::sheets::CellLimit);
+        }
+        self.inner
+            .save_to_writer(writer)
+            .context("Write Excel export")?;
+        Ok(self.tabs)
+    }
+}
+
 /// Each sheet spools its rows to a private temporary file, and the final ZIP
 /// streams straight to the supplied writer. Strings are always literal cells.
 pub(crate) fn write(report: &ExportReport, writer: impl Write + Send) -> Result<()> {
-    let mut workbook = Workbook::new();
-    workbook.set_zip_compression_level(3);
-    workbook.set_properties(
+    build(report)?.save(writer, false)?;
+    Ok(())
+}
+
+pub(crate) fn build(report: &ExportReport) -> Result<Workbook> {
+    let mut workbook = Workbook::default();
+    workbook.inner.set_zip_compression_level(3);
+    workbook.inner.set_properties(
         &rust_xlsxwriter::DocProperties::new()
             .set_title(WORKBOOK_TITLE)
             .set_author("Sonjoo"),
@@ -47,9 +82,7 @@ pub(crate) fn write(report: &ExportReport, writer: impl Write + Send) -> Result<
             custom_extraction(&mut workbook, &inventory.rows)?;
         }
     }
-    workbook
-        .save_to_writer(writer)
-        .context("Write Excel export")
+    Ok(workbook)
 }
 
 fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
@@ -810,7 +843,7 @@ impl<'a> From<&'a Value> for Cell<'a> {
 
 pub(crate) struct Table<'a> {
     sheet: &'a mut Worksheet,
-    row: u32,
+    tab: &'a mut Tab,
     last_column: u16,
     plain: Format,
     striped: Format,
@@ -826,7 +859,7 @@ impl<'a> Table<'a> {
         headers: impl IntoIterator<Item = (&'head str, u16)>,
         frozen_columns: u16,
     ) -> Result<Self> {
-        let sheet = workbook.add_worksheet_with_constant_memory()?;
+        let sheet = workbook.inner.add_worksheet_with_constant_memory()?;
         sheet.set_name(name)?;
         sheet.set_freeze_panes(1, frozen_columns)?;
         sheet.set_tab_color(BLUE).set_screen_gridlines(false);
@@ -846,9 +879,14 @@ impl<'a> Table<'a> {
             .set_font_color(NAVY)
             .set_align(FormatAlign::Top);
         let striped = plain.clone().set_background_color(STRIPE);
+        let tab = workbook.tabs.push_mut(Tab {
+            name: name.into(),
+            columns: last_column + 1,
+            rows: 0,
+        });
         Ok(Self {
             sheet,
-            row: 1,
+            tab,
             last_column,
             wrapped: plain.clone().set_text_wrap(),
             wrapped_striped: striped.clone().set_text_wrap(),
@@ -866,10 +904,11 @@ impl<'a> Table<'a> {
         &mut self,
         values: impl IntoIterator<Item = Cell<'value>>,
     ) -> Result<()> {
-        if self.row > EXCEL_LAST_ROW {
+        let row = self.tab.rows + 1;
+        if row > EXCEL_LAST_ROW {
             bail!("The export exceeds the Excel worksheet row limit.");
         }
-        let is_striped = self.row.is_multiple_of(2);
+        let is_striped = row.is_multiple_of(2);
         for (column, value) in values.into_iter().enumerate() {
             let column = column.try_into()?;
             let format = match (is_striped, self.wraps.contains(&column)) {
@@ -879,22 +918,22 @@ impl<'a> Table<'a> {
                 (false, false) => &self.plain,
             };
             match value {
-                Cell::Blank => self.sheet.write_blank(self.row, column, format)?,
+                Cell::Blank => self.sheet.write_blank(row, column, format)?,
                 Cell::Text(text) => self.sheet.write_string_with_format(
-                    self.row,
+                    row,
                     column,
                     display_text(&text).as_ref(),
                     format,
                 )?,
                 Cell::Number(n) => self
                     .sheet
-                    .write_number_with_format(self.row, column, n, format)?,
+                    .write_number_with_format(row, column, n, format)?,
                 Cell::Boolean(value) => self
                     .sheet
-                    .write_boolean_with_format(self.row, column, value, format)?,
+                    .write_boolean_with_format(row, column, value, format)?,
             };
         }
-        self.row += 1;
+        self.tab.rows = row;
         Ok(())
     }
 
@@ -919,7 +958,7 @@ impl<'a> Table<'a> {
 
     pub(crate) fn filter(&mut self) -> Result<()> {
         self.sheet
-            .autofilter(0, 0, self.row - 1, self.last_column)?;
+            .autofilter(0, 0, self.tab.rows, self.last_column)?;
         Ok(())
     }
 }
@@ -931,6 +970,28 @@ mod tests {
     use std::io::{Cursor, Read};
 
     type Zip<'a> = zip::ZipArchive<Cursor<&'a [u8]>>;
+
+    #[test]
+    fn sheets_limit_counts_every_tab_and_header() {
+        let workbook = Workbook {
+            tabs: vec![
+                Tab {
+                    name: "Pages".into(),
+                    rows: 999_999,
+                    columns: 10,
+                },
+                Tab {
+                    name: "Summary".into(),
+                    rows: 0,
+                    columns: 1,
+                },
+            ],
+            ..Default::default()
+        };
+        assert!(
+            matches!(workbook.save(Vec::new(), true), Err(error) if error.is::<crate::sheets::CellLimit>())
+        );
+    }
 
     fn entry(archive: &mut Zip<'_>, name: &str) -> String {
         let mut xml = String::new();

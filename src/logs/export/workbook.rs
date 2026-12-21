@@ -1,7 +1,6 @@
 //! One workbook for local Excel downloads and Drive conversion.
 use super::*;
-use crate::reports::professional::xlsx::{Cell, Table};
-use rust_xlsxwriter::Workbook;
+use crate::reports::professional::xlsx::{Cell, Table, Workbook};
 use std::collections::BTreeMap;
 
 #[derive(Default)]
@@ -163,13 +162,7 @@ impl Totals {
                 }
             })
             .collect();
-        let cells = (rows.count + 1) * headers.len() as u64
-            + 2 * (summary.len() + settings.len() + 2) as u64;
-        ensure!(
-            !self.sheets || cells <= 10_000_000,
-            "Google Sheets supports 10 million cells. Narrow the selection."
-        );
-        let mut book = Workbook::new();
+        let mut book = Workbook::default();
         pairs(&mut book, "Summary", "Metric", &summary)?;
         let mut table = Table::new(
             &mut book,
@@ -224,7 +217,7 @@ impl Totals {
         table.filter()?;
         pairs(&mut book, "Report settings", "Setting", &settings)?;
         check(cancel)?;
-        book.save_to_writer(file)?;
+        book.save(file, self.sheets)?;
         Ok(
             json!({"columns":headers,"sample":sample,"rows":rows.count,"generated":generated,"sheet":name,"includePaths":paths,"summary":summary,"settings":settings}),
         )

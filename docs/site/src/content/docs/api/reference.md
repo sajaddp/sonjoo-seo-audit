@@ -21,7 +21,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/runs/:runId/result` | Read the report envelope for a retained run. Findings are aggregated per rule. |
 | `GET` | `/api/runs/:runId/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a retained run. |
 | `GET` | `/api/runs/:runId/export` | Download a retained report or an individual issue. |
-| `POST` | `/api/runs/:runId/export` | Download a branded PDF for a retained report. |
+| `POST` | `/api/runs/:runId/export` | Download a branded PDF or preview a retained report for Google Sheets. |
 | `GET` | `/api/runs/:runId/crawl` | Browse a retained crawl's URLs or export its inventory. |
 | `POST` | `/api/runs/:runId/save` | Save a retained result that is still unsaved and return its `auditId`. |
 | `GET` | `/api/events` | Stream progress via server-sent events. |
@@ -31,7 +31,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/database/clear` | Clear all saved audits, comparisons, crawl schedules, and the retained report. Send `{"confirm":true}` as JSON. Returns `204` on success or `409` while an audit is running. |
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
 | `GET` | `/api/audits/:id/export` | Download a saved report or an individual issue. |
-| `POST` | `/api/audits/:id/export` | Download a branded PDF for a saved report. |
+| `POST` | `/api/audits/:id/export` | Download a branded PDF or preview a saved report for Google Sheets. |
 | `GET` | `/api/audits/:id/captures` | List private artifacts for an exact `url`, read an `item`, download it with `download=1` or stream the archive with `export=warc`. |
 | `DELETE` | `/api/audits/:id/captures` | Delete all private captures for this audit. |
 | `POST` | `/api/search-console` | [Manage the Google Search Console session](#google-search-console). |
@@ -51,6 +51,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/profiles/:id` | Read a saved crawl profile. |
 | `PATCH` | `/api/profiles/:id` | Update a saved crawl profile. |
 | `DELETE` | `/api/profiles/:id` | Remove a saved crawl profile. |
+| `POST` | `/api/sheets` | Manage Google Sheets access and confirm uploads from audit or log previews. |
 | `POST` | `/api/logs` | [Import local access logs](../../features/log-import/), poll status, cancel, inspect [crawler activity](../../features/log-import/#crawler-activity), manage [URL datasets and coverage](../../features/log-import/#url-datasets-and-coverage) or delete a log project. |
 | `POST` | `/api/robots/compare` | [Compare two local robots.txt policies](#local-robotstxt-comparison) for a URL without fetching it. |
 | `POST` | `/api/extraction/preview` | Test one rule on sample HTML or an authorized same-origin URL. |
@@ -157,6 +158,8 @@ Treat missing measurements as unknown. JSON can omit fields or return null. Spre
 ## Professional downloads
 
 - Use `GET /api/audits/:id/export?format=xlsx` or `format=pdf` for the whole report. For a retained report use `/api/runs/:runId/export` with the same query. The same routes also support `html`, `markdown`, `json`, `json.gz` and `llm`. The `json.gz` response is gzip-compressed JSON.
+- To preview a full report for Google Sheets, send `POST` to the saved or retained export route with `format=sheets` and `{"title":"Site audit"}` (1–120 characters). The response includes the target, audit time, tabs, row counts and a single-use `id`. Only the latest preview across audits and logs is valid for up to five minutes.
+- Use `POST /api/sheets` with `{"action":"status"}` to check the connection. [Connect in the dashboard](../../features/dashboard-reports/#send-an-audit-to-google-sheets) or send `action: connect` with the Desktop client’s `installed` object and open the returned `authorizationUrl`. After reviewing the preview, send `{"action":"upload","id":"<preview-id>","confirm":true}`. The response includes the new spreadsheet’s `url`. Use `{"action":"disconnect"}` to revoke access.
 - Add `&ruleId=core-title-present` to an XLSX or PDF export to download an individual issue. Use the same parameter with an advisory rule ID to download its recorded observations, including measured and unmeasured rows. Scored issue exports list affected URLs and suggested fixes. Exports label sampled evidence when individual page results are unavailable.
 - Use `GET /api/audits/:id/crawl?export=inventory&format=xlsx&statusClass=2xx`, or the retained crawl route, to export the current selection. The same filters, search and sort apply to all matching rows regardless of pagination. Use `format=pdf` for a printable inventory with the primary page columns.
 - Send `POST` to the report export route with `format=pdf` and an `application/json` body for optional report branding. `agency` and `client` are plain text names of up to 100 characters. `logo` is a base64-encoded static PNG of up to 256 KiB and 2048 × 2048 pixels. The body applies to this download only.

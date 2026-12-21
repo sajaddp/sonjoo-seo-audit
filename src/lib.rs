@@ -17,6 +17,7 @@ pub mod rules;
 mod run_diagnostics;
 mod schedule;
 pub mod server;
+mod sheets;
 pub mod storage;
 mod validation;
 

@@ -70,11 +70,68 @@ with ZipFile(argv[1]) as archive:
     return JSON.parse(execFileSync(python, ['-c', parse, path], { encoding: 'utf8' }));
   }
 
+  async function checkSheets(source, fixture) {
+    const dialog = page.getByRole('dialog', { name: 'Export to Google Sheets' });
+    const create = dialog.getByRole('button', { name: 'Create spreadsheet' });
+    const endpoint = base + '/api' + source + '/export?format=sheets';
+    async function open() {
+      await exportReport.click();
+      await main.getByRole('button', { name: 'Google Sheets', exact: true }).click();
+    }
+    async function close() {
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'detached' });
+      assert(await exportReport.evaluate(node => document.activeElement === node));
+    }
+    if (fixture === 'report') {
+      await open();
+      await dialog.getByRole('button', { name: 'Choose JSON file' }).waitFor();
+      assert.equal(await create.count(), 0);
+      await close();
+      assert.equal((await page.request.post(endpoint, { data: { title: '  ' } })).status(), 400);
+      assert.equal((await page.request.post(endpoint + '&ruleId=core-title-present', { data: { title: 'Test' } })).status(), 400);
+    }
+    const uploads = [];
+    await page.route('**/api/sheets', route => {
+      const body = route.request().postDataJSON();
+      if (body.action === 'status') return route.fulfill({ json: { connected: true } });
+      assert.equal(body.action, 'upload');
+      uploads.push(body);
+      return route.fulfill({ json: { url: 'https://docs.google.com/spreadsheets/d/example' } });
+    });
+    const pending = page.waitForResponse(endpoint);
+    await open();
+    const response = await pending;
+    assert(response.ok(), await response.text());
+    const preview = await response.json();
+    await create.waitFor();
+    assert.equal(preview.pages, 3);
+    // The sitemap contributes a fourth, unvisited URL to the inventory.
+    assert.equal(preview.tabs.find(tab => tab.name === 'Page inventory')?.rows, 4);
+    for (const name of ['Summary', 'Categories', 'Issues', 'Page inventory']) {
+      await dialog.getByText(name, { exact: true }).waitFor();
+    }
+    assert.equal(await dialog.getByLabel('New spreadsheet name').inputValue(), preview.title);
+    assert(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth));
+    await page.screenshot({ path: join(artifacts, fixture + '-sheets.png') });
+    const refused = await page.request.post(base + '/api/sheets', {
+      data: { action: 'upload', id: preview.id, confirm: false },
+    });
+    assert.equal(refused.status(), 400);
+    assert.equal(uploads.length, 0);
+    await create.click();
+    await dialog.getByRole('link', { name: 'Open spreadsheet' }).waitFor();
+    assert.deepEqual(uploads, [{ action: 'upload', id: preview.id, confirm: true }]);
+    await close();
+    await page.unroute('**/api/sheets');
+  }
+
   const saved = await audit(true);
   await page.goto(base + saved);
   const exportReport = main.getByText('Export report', { exact: true });
   await exportReport.press('Enter');
   await download(main.getByRole('link', { name: 'Excel workbook', exact: true }), 'report', 'xlsx');
+  await checkSheets(saved, 'report');
   await exportReport.click();
   await download(main.getByRole('link', { name: 'Client PDF', exact: true }), 'report', 'pdf');
   await exportReport.click();
@@ -119,6 +176,7 @@ with ZipFile(argv[1]) as archive:
   await page.goto(base + retained);
   await exportReport.click();
   await download(main.getByRole('link', { name: 'Excel workbook', exact: true }), 'retained', 'xlsx');
+  await checkSheets(retained, 'retained');
 
   await page.setViewportSize({ width: 1360, height: 900 });
   const found = new URL('/healthy', target).href;
@@ -162,7 +220,7 @@ with ZipFile(argv[1]) as archive:
     assert.deepEqual(scoredHeaders.slice(0, 5), ['Affected URL', 'Outcome', 'Score', 'Recorded observation', 'Recommended fix']);
     assert.deepEqual(scoredRecords.map((record) => record.slice(0, 3)), [[brokenReference, 'warn', '90']]);
   }
-  console.log('Playwright verified report, branded PDF, scored issues, advisory evidence, filtered inventory and retained exports.');
+  console.log('Playwright verified Google Sheets previews, report, branded PDF, scored issues, advisory evidence, filtered inventory and retained exports.');
 } finally {
   await browser.close();
 }

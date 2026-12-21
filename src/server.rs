@@ -139,7 +139,7 @@ struct App {
     extraction_preview_slots: Arc<Semaphore>,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
     sheets: Arc<tokio::sync::Mutex<search_console::Session>>,
-    sheet_preview: Arc<tokio::sync::Mutex<Option<crate::logs::export::Preview>>>,
+    sheet_preview: Arc<tokio::sync::Mutex<Option<crate::sheets::Preview>>>,
     search_console: Arc<tokio::sync::Mutex<search_console::Session>>,
     stream_shutdown: watch::Sender<bool>,
     verbose: bool,
@@ -466,7 +466,7 @@ fn routes() -> Value {
      {"method":"DELETE","path":"/api/audits/:id","purpose":"Delete one stored audit and everything under it"},
      {"method":"GET","path":"/api/audits/:id/rules/:ruleId/pages","purpose":"Every page one rule ran on, for the per-rule drill-down"},
      {"method":"GET","path":"/api/audits/:id/export","purpose":"Download an audit or recorded issue as XLSX or PDF, or a full audit in an existing format"},
-     {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded PDF for a saved audit"},
+     {"method":"POST","path":"/api/audits/:id/export","purpose":"Download a branded PDF or preview a saved audit for Google Sheets"},
      {"method":"GET","path":"/api/audits/:id/crawl","purpose":"Filter crawl URLs, inspect links, export CSV, or compare against another saved crawl"},
      {"method":"GET","path":"/api/audits/:id/captures","purpose":"Inspect or export private crawl captures"},
      {"method":"DELETE","path":"/api/audits/:id/captures","purpose":"Delete private captures for this audit"},
@@ -479,6 +479,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/audits/:id/compare","purpose":"Compare an audit with the one before it, or with ?against=<id>"},
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
+     {"method":"POST","path":"/api/sheets","purpose":"Manage Google Sheets access or confirm creation from a local workbook preview"},
      {"method":"POST","path":"/api/logs","purpose":"Import access logs, manage log projects or inspect crawler activity"},
      {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
      {"method":"POST","path":"/api/extraction/preview","purpose":"Test an extraction rule on sample HTML or a same-origin URL"},
@@ -497,7 +498,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/runs/:runId/result","purpose":"A finished run's detail from memory, for a result that was not saved"},
      {"method":"GET","path":"/api/runs/:runId/rules/:ruleId/pages","purpose":"Every page one rule ran on in a retained report"},
      {"method":"GET","path":"/api/runs/:runId/export","purpose":"Download a retained audit or issue, including XLSX and PDF"},
-     {"method":"POST","path":"/api/runs/:runId/export","purpose":"Download a branded PDF for a retained audit"},
+     {"method":"POST","path":"/api/runs/:runId/export","purpose":"Download a branded PDF or preview a retained audit for Google Sheets"},
      {"method":"GET","path":"/api/runs/:runId/crawl","purpose":"Inspect or export the crawl from a retained run"},
      {"method":"POST","path":"/api/runs/:runId/save","purpose":"Store a finished run that could not be saved the first time"},
      {"method":"GET","path":"/api/events","purpose":"Live run progress as Server-Sent Events"}
@@ -1000,6 +1001,7 @@ fn export_attachment(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProfessionalFormat {
     Xlsx,
+    Sheets,
     Pdf,
 }
 
@@ -1014,10 +1016,7 @@ impl ProfessionalFormat {
 
     fn download_type(self) -> (&'static str, &'static str) {
         match self {
-            Self::Xlsx => (
-                "xlsx",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            ),
+            Self::Xlsx | Self::Sheets => ("xlsx", crate::sheets::XLSX),
             Self::Pdf => ("pdf", "application/pdf"),
         }
     }
@@ -1102,7 +1101,20 @@ async fn professional_download(
     {
         return option_error("Choose the page inventory and pass its search, sort or filters.");
     }
-    let branding = if req.method() == "POST" {
+    let mut sheet_title = None;
+    let branding = if format == ProfessionalFormat::Sheets {
+        if rule.is_some() || is_inventory {
+            return option_error("Choose a full audit report for Google Sheets.");
+        }
+        let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+            return option_error("Send a spreadsheet title as JSON.");
+        };
+        match crate::sheets::title(&input) {
+            Ok(title) => sheet_title = Some(title.to_owned()),
+            Err(error) => return option_error(error),
+        }
+        Branding::default()
+    } else if req.method() == "POST" {
         if format != ProfessionalFormat::Pdf || rule.is_some() {
             return option_error("Branding is available for the full PDF report.");
         }
@@ -1168,6 +1180,7 @@ async fn professional_download(
     // Dropping the request future must also stop the blocking renderer.
     let guard = CancelOnDrop(Arc::new(AtomicBool::new(false)));
     let cancel = guard.0.clone();
+    let store = app.store.clone();
     let output = tokio::task::spawn_blocking(move || {
         let _pdf_permit = pdf_permit;
         let inventory = if is_inventory {
@@ -1186,7 +1199,7 @@ async fn professional_download(
             None => ExportInventory::All,
         };
         let report = source
-            .professional(&app.store, rule.as_deref(), scope)
+            .professional(&store, rule.as_deref(), scope)
             .map_err(|error| {
                 if matches!(
                     error.downcast_ref::<rusqlite::Error>(),
@@ -1217,12 +1230,21 @@ async fn professional_download(
                 "This issue was not recorded in the audit.",
             )));
         }
-        let write_file = || -> Result<(File, u64)> {
+        let write_file = || -> Result<(File, u64, Option<Value>)> {
             let mut file = tempfile::tempfile()?;
+            let mut preview = None;
             {
                 let mut writer = BufWriter::new(&mut file);
                 match format {
                     ProfessionalFormat::Xlsx => professional::xlsx::write(&report, &mut writer)?,
+                    ProfessionalFormat::Sheets => {
+                        let book = professional::xlsx::build(&report)?;
+                        let tabs = book.save(&mut writer, true)?;
+                        preview = Some(json!({
+                            "title":sheet_title, "tabs":tabs, "target":report.header["url"],
+                            "auditedAt":report.header["timestamp"], "pages":report.header["crawledPages"]
+                        }));
+                    }
                     ProfessionalFormat::Pdf => {
                         professional::pdf::write(report, branding, &mut writer, cancel)?
                     }
@@ -1231,11 +1253,14 @@ async fn professional_download(
             }
             let length = file.stream_position()?;
             file.rewind()?;
-            Ok((file, length))
+            Ok((file, length, preview))
         };
         write_file()
-            .map(|(file, length)| (file, length, permit))
+            .map(|(file, length, preview)| (file, length, permit, preview))
             .map_err(|error| {
+                if error.is::<crate::sheets::CellLimit>() {
+                    return Box::new(option_error(error));
+                }
                 if app.verbose {
                     eprintln!("Could not render report export: {error:#}");
                 }
@@ -1247,7 +1272,7 @@ async fn professional_download(
             })
     })
     .await;
-    let (file, length, permit) = match output {
+    let (file, length, permit, preview) = match output {
         Ok(Ok(value)) => value,
         Ok(Err(response)) => return *response,
         Err(_) => {
@@ -1258,6 +1283,9 @@ async fn professional_download(
             );
         }
     };
+    if let Some(description) = preview {
+        return hold_sheet_preview(&app, file, description).await;
+    }
     let stream =
         ReaderStream::with_capacity(tokio::fs::File::from_std(file), 64 * 1024).map(move |chunk| {
             let _lease = &permit;
@@ -2614,6 +2642,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/appearance.js" => (include_bytes!("../ui/workbench/appearance.js"), JS),
         "/workbench/app.js" => (include_bytes!("../ui/workbench/app.js"), JS),
         "/workbench/core.js" => (include_bytes!("../ui/workbench/core.js"), JS),
+        "/workbench/sheets.js" => (include_bytes!("../ui/workbench/sheets.js"), JS),
         "/workbench/logs.js" => (include_bytes!("../ui/workbench/logs.js"), JS),
         "/workbench/home.js" => (include_bytes!("../ui/workbench/home.js"), JS),
         "/workbench/live.js" => (include_bytes!("../ui/workbench/live.js"), JS),
@@ -2675,12 +2704,29 @@ async fn search_console_request<T: Send + 'static>(
     }
 }
 
-async fn log_export(app: &App, input: Value) -> Response {
-    use crate::logs::export;
+async fn hold_sheet_preview(app: &App, file: File, description: Value) -> Response {
+    let (preview, description) = match crate::sheets::Preview::new(file, description) {
+        Ok(preview) => preview,
+        Err(error) => return option_error(error),
+    };
+    *app.sheet_preview.lock().await = Some(preview);
+    let pending = app.sheet_preview.clone();
+    let id = description["id"].clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(300)).await;
+        let mut slot = pending.lock().await;
+        if slot.as_ref().is_some_and(|p| p.expired(&id)) {
+            slot.take();
+        }
+    });
+    good(description)
+}
+
+async fn sheet_action(app: &App, input: Value) -> Response {
     let cancel = Arc::new(AtomicBool::new(false));
     let _stop = CancelOnDrop(cancel.clone());
-    let format = input["format"].as_str().unwrap_or_default();
-    if format == "status" {
+    let action = input["action"].as_str().unwrap_or_default();
+    if action == "status" {
         let mut session = app.sheets.lock().await;
         session.expire();
         return good(json!({
@@ -2688,7 +2734,7 @@ async fn log_export(app: &App, input: Value) -> Response {
             "pending": matches!(*session, search_console::Session::Pending { .. }),
         }));
     }
-    if matches!(format, "connect" | "disconnect" | "upload") {
+    if matches!(action, "connect" | "disconnect" | "upload") {
         let Ok(mut session) = app.sheets.clone().try_lock_owned() else {
             return option_error("Google Sheets is busy.");
         };
@@ -2696,7 +2742,7 @@ async fn log_export(app: &App, input: Value) -> Response {
         let mut preview = app.sheet_preview.lock().await;
         let port = app.port;
         let store = app.store.clone();
-        let pending = if format == "upload" {
+        let pending = if action == "upload" {
             if !preview.as_ref().is_some_and(|p| p.matches(&input)) {
                 return option_error("Preview the report again before sending.");
             }
@@ -2713,7 +2759,7 @@ async fn log_export(app: &App, input: Value) -> Response {
             if let Some(preview) = pending {
                 return preview.upload(&mut session, &cancel);
             }
-            if input["format"] == "disconnect" {
+            if input["action"] == "disconnect" {
                 return session.run(search_console::Action::Disconnect, port, &store, "");
             }
             let installed = serde_json::from_value(input["installed"].clone())
@@ -2727,9 +2773,17 @@ async fn log_export(app: &App, input: Value) -> Response {
             Err(_) => option_error("Google Sheets request interrupted."),
         };
     }
+    option_error("Choose a Google Sheets action.")
+}
+
+async fn log_export(app: &App, input: Value) -> Response {
+    use crate::logs::export;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let _stop = CancelOnDrop(cancel.clone());
+    let format = input["format"].as_str().unwrap_or_default();
     let (mime, extension) = match format {
         "csv" => ("text/csv; charset=utf-8", "csv"),
-        "xlsx" | "preview" => (export::XLSX, "xlsx"),
+        "xlsx" | "preview" => (crate::sheets::XLSX, "xlsx"),
         _ => return option_error("Choose CSV, Excel or Google Sheets."),
     };
     let sheets = format == "preview";
@@ -2748,18 +2802,7 @@ async fn log_export(app: &App, input: Value) -> Response {
         Err(_) => return option_error("Log export interrupted."),
     };
     if sheets {
-        let (preview, description) = export::Preview::new(download);
-        *app.sheet_preview.lock().await = Some(preview);
-        let pending = app.sheet_preview.clone();
-        let id = description["id"].clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_secs(300)).await;
-            let mut slot = pending.lock().await;
-            if slot.as_ref().is_some_and(|p| p.expired(&id)) {
-                slot.take();
-            }
-        });
-        return good(description);
+        return hold_sheet_preview(app, download.file, download.preview).await;
     }
     let stream = ReaderStream::with_capacity(tokio::fs::File::from_std(download.file), 64 * 1024)
         .map(move |chunk| {
@@ -2894,6 +2937,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             .map(good)
             .unwrap_or_else(|response| response);
         }
+        if path == "/api/sheets" {
+            let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+                return option_error("Expected a Google Sheets request.");
+            };
+            return sheet_action(&app, input).await;
+        }
         if path == "/api/logs" {
             let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
                 return option_error("Expected a log project request.");
@@ -2954,12 +3003,21 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             {
                 return crawl_architecture(app, id, *source == "runs", query).await;
             }
-            let format = ProfessionalFormat::parse(field(&query, "format"));
+            let format = if *section == "export"
+                && method == "POST"
+                && field(&query, "format") == Some("sheets")
+            {
+                Some(ProfessionalFormat::Sheets)
+            } else {
+                ProfessionalFormat::parse(field(&query, "format"))
+            };
             if (*section == "export" && (method == "POST" || format.is_some()))
                 || (*section == "crawl" && method == "GET" && format.is_some())
             {
                 let Some(format) = format else {
-                    return option_error("Choose format=pdf for a branded PDF download.");
+                    return option_error(
+                        "Choose format=pdf for a branded PDF or format=sheets for a Google Sheets preview.",
+                    );
                 };
                 return professional_download(
                     app,
