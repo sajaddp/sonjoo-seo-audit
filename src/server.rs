@@ -138,6 +138,8 @@ struct App {
     pdf_slot: Arc<Semaphore>,
     extraction_preview_slots: Arc<Semaphore>,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
+    sheets: Arc<tokio::sync::Mutex<search_console::Session>>,
+    sheet_preview: Arc<tokio::sync::Mutex<Option<crate::logs::export::Preview>>>,
     search_console: Arc<tokio::sync::Mutex<search_console::Session>>,
     stream_shutdown: watch::Sender<bool>,
     verbose: bool,
@@ -2673,6 +2675,94 @@ async fn search_console_request<T: Send + 'static>(
     }
 }
 
+async fn log_export(app: &App, input: Value) -> Response {
+    use crate::logs::export;
+    let cancel = Arc::new(AtomicBool::new(false));
+    let _stop = CancelOnDrop(cancel.clone());
+    let format = input["format"].as_str().unwrap_or_default();
+    if matches!(format, "connect" | "disconnect" | "upload") {
+        let Ok(mut session) = app.sheets.clone().try_lock_owned() else {
+            return option_error("Google Sheets is busy.");
+        };
+        let mut preview = app.sheet_preview.lock().await;
+        let port = app.port;
+        let store = app.store.clone();
+        let pending = if format == "upload" {
+            if !preview.as_ref().is_some_and(|p| p.matches(&input)) {
+                return option_error("Preview the report again before sending.");
+            }
+            preview.take()
+        } else {
+            preview.take();
+            None
+        };
+        drop(preview);
+        return match tokio::task::spawn_blocking(move || {
+            session.expire();
+            if let Some(preview) = pending {
+                return preview.upload(&mut session, &cancel);
+            }
+            if input["format"] == "disconnect" {
+                return session.run(search_console::Action::Disconnect, port, &store, "");
+            }
+            let installed = serde_json::from_value(input["installed"].clone())
+                .map_err(|_| anyhow::anyhow!("Select a Desktop app OAuth client JSON."))?;
+            session.connect(installed, port, search_console::DRIVE_SCOPE)
+        })
+        .await
+        {
+            Ok(Ok(value)) => good(value),
+            Ok(Err(e)) => option_error(e),
+            Err(_) => option_error("Google Sheets request interrupted."),
+        };
+    }
+    let (mime, extension) = match format {
+        "csv" => ("text/csv; charset=utf-8", "csv"),
+        "xlsx" | "preview" => (export::XLSX, "xlsx"),
+        _ => return option_error("Choose CSV, Excel or Google Sheets."),
+    };
+    let sheets = format == "preview";
+    let Ok(permit) = app.export_slots.clone().try_acquire_owned() else {
+        return option_error("Two exports are running. Retry after a download finishes.");
+    };
+    let result = tokio::task::spawn_blocking(move || {
+        let download = export::prepare(input, extension == "xlsx", sheets, &cancel)?;
+        let len = download.file.metadata()?.len();
+        Ok::<_, anyhow::Error>((download, len, permit))
+    })
+    .await;
+    let (download, len, permit) = match result {
+        Ok(Ok(result)) => result,
+        Ok(Err(err)) => return option_error(err),
+        Err(_) => return option_error("Log export interrupted."),
+    };
+    if sheets {
+        let (preview, description) = export::Preview::new(download);
+        *app.sheet_preview.lock().await = Some(preview);
+        let pending = app.sheet_preview.clone();
+        let id = description["id"].clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(300)).await;
+            let mut slot = pending.lock().await;
+            if slot.as_ref().is_some_and(|p| p.expired(&id)) {
+                slot.take();
+            }
+        });
+        return good(description);
+    }
+    let stream = ReaderStream::with_capacity(tokio::fs::File::from_std(download.file), 64 * 1024)
+        .map(move |chunk| {
+            let _lease = &permit;
+            chunk
+        });
+    export_attachment(
+        (Body::from_stream(stream), Some(len)),
+        mime,
+        extension,
+        "logs",
+    )
+}
+
 async fn dispatch_inner(app: App, req: Request) -> Response {
     // Google returns by cross-site navigation. Only this one-use, state-bound
     // loopback callback may run without the dashboard cookie and origin guard.
@@ -2683,13 +2773,19 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             .get(header::HOST)
             .is_some_and(|h| *h == format!("127.0.0.1:{}", app.port))
     {
-        let Ok(mut session) = app.search_console.try_lock_owned() else {
+        let drive = url::form_urlencoded::parse(req.uri().query().unwrap_or_default().as_bytes())
+            .any(|(k, v)| k == "state" && v.starts_with("drive."));
+        let session = if drive {
+            app.sheets
+        } else {
+            app.search_console
+        };
+        let Ok(mut session) = session.try_lock_owned() else {
             return StatusCode::CONFLICT.into_response();
         };
         let query = req.uri().query().unwrap_or_default().to_owned();
         return match tokio::task::spawn_blocking(move || session.callback(&query, app.port)).await {
-            Ok(Ok(())) => "Connected. Close this tab and return to Sonjoo to select a property."
-                .into_response(),
+            Ok(Ok(())) => "Connected. Close this tab and return to Sonjoo.".into_response(),
             Ok(Err(error)) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
             Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         };
@@ -2791,6 +2887,9 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
                 return option_error("Expected a log project request.");
             };
+            if input["action"] == "export" {
+                return log_export(&app, input).await;
+            }
             return match tokio::task::spawn_blocking(move || crate::logs::request(input)).await {
                 Ok(Ok(value)) => good(value),
                 Ok(Err(error)) => option_error(error),
@@ -3753,6 +3852,8 @@ async fn serve_dashboard(
         pdf_slot: Arc::new(Semaphore::new(1)),
         extraction_preview_slots: Arc::new(Semaphore::new(2)),
         architecture: Arc::new(Mutex::new(None)),
+        sheets: Arc::default(),
+        sheet_preview: Arc::default(),
         search_console: Arc::default(),
         stream_shutdown: watch::channel(false).0,
         verbose,
@@ -4303,6 +4404,8 @@ mod interface_tests {
             pdf_slot: Arc::new(Semaphore::new(1)),
             extraction_preview_slots: Arc::new(Semaphore::new(2)),
             architecture: Arc::new(Mutex::new(None)),
+            sheets: Arc::default(),
+            sheet_preview: Arc::default(),
             search_console: Arc::default(),
             stream_shutdown: watch::channel(false).0,
             verbose: false,

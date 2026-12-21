@@ -430,19 +430,18 @@ impl RobotsMatcher {
                     && !value
                         .bytes()
                         .any(|byte| byte.is_ascii_control() || byte == b' ')
+                    && let Some((regex, specificity, site_wide)) = robots_pattern(value, exact)
                 {
-                    if let Some((regex, specificity, site_wide)) = robots_pattern(value, exact) {
-                        accepting = false;
-                        group.has_access_directive = true;
-                        group.rules.push(RobotsRule {
-                            allow: field == "allow",
-                            site_wide,
-                            pattern: value.into(),
-                            line: index + 1,
-                            specificity,
-                            regex,
-                        });
-                    }
+                    accepting = false;
+                    group.has_access_directive = true;
+                    group.rules.push(RobotsRule {
+                        allow: field == "allow",
+                        site_wide,
+                        pattern: value.into(),
+                        line: index + 1,
+                        specificity,
+                        regex,
+                    });
                 }
             }
         }

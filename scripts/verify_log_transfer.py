@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Exercise log project transfers over loopback in an isolated dashboard."""
 import argparse
+import csv
+import io
+import xml.etree.ElementTree as ET
+import zipfile
 from contextlib import contextmanager
 import hashlib
 import json
@@ -13,6 +17,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import urllib.parse
 
 
 @contextmanager
@@ -44,6 +49,9 @@ def dashboard(binary, home):
                 req = urllib.request.Request(base + '/api/logs', data=json.dumps(body).encode(), headers=headers)
                 try:
                     with urllib.request.urlopen(req, timeout=30) as resp:
+                        if resp.headers.get('Content-Disposition'):
+                            assert not failure
+                            return resp.read()
                         result = json.load(resp)
                 except urllib.error.HTTPError as error:
                     data = json.load(error)
@@ -162,6 +170,47 @@ def verify(req, home, token):
         (inbox/'symbolic.sonjoo').symlink_to(file)
         req('restorePreview', 'broken', files=['symbolic.sonjoo'], failure=True)
     print('Corrupt, truncated, unsupported and unsafe archives rejected', flush=True)
+
+    # Export an entire ranked selection even when the user is on a later page.
+    (inbox / 'many.log').write_text(''.join(
+        event('2026-11-01T00:00:00Z', f'/سلام/{i}?token=SENSITIVE', 200 if i < 106 else 404) * (1+i%3)
+        for i in range(110)), encoding='utf-8')
+    req('import', 'many', files=['many.log'])
+    query = dict(group='url', sort='most', reveal=True, status=200, after='50', search='سلام', field='path')
+    def export(fmt, **kwargs):
+        return req('export', 'many', view='crawlers', query=query, format=fmt, **kwargs)
+    raw = export('csv').decode()
+    rows = list(csv.DictReader(io.StringIO(raw)))
+    assert len(rows) == len({row['key'] for row in rows}) == 106
+    assert [int(r['events']) for r in rows] == sorted([1+i%3 for i in range(106)], reverse=True)
+    assert json.loads(rows[0]['filters'])['observedFirst'] == '2026-11-01T00:00:00Z'
+    assert rows[0]['rowCount'] == '106' and json.loads(rows[0]['filters'])['status'] == 200
+    assert not any(v in raw for v in ['سلام','SENSITIVE','10.1.1.1','shop.test','many.log'])
+    with zipfile.ZipFile(io.BytesIO(export('xlsx'))) as book:
+        sheet = ET.fromstring(book.read('xl/worksheets/sheet1.xml'))
+        assert sheet.find('.//{*}f') is None
+        cells = sheet.findall('.//{*}row')
+        assert len(cells) == 107
+        assert [''.join(r[0].itertext()) for r in cells[1:]] == [r['key'] for r in rows]
+    preview = export('preview', title='گزارش')
+    assert preview['rows'] == 106 and len(preview['sample']) == 3 and 'سلام' not in str(preview)
+    req('export', 'many', format='upload', id='wrong', confirm=True, failure=True)
+    req('export', 'many', format='upload', id=preview['id'], confirm=False, failure=True)
+    assert 'Connect' in req('export', 'many', format='upload', id=preview['id'], confirm=True, failure=True)
+    assert 'Preview' in req('export', 'many', format='upload', id=preview['id'], confirm=True, failure=True)
+    (inbox / 'many.csv').write_text('url,title\n' + ''.join(
+        f'https://shop.test/extra/{i},"=PRIVATE, نمودار\ntext"\n' for i in range(62)),encoding='utf-8')
+    req('dataset', 'many', dataset=dict(name='pages',file='many.csv',date='2026-11-01',csv=True))
+    raw = req('export', 'many', view='coverage', format='csv',
+              query=dict(dataset='pages',filter='unobserved',reveal=True)).decode()
+    assert len(list(csv.DictReader(io.StringIO(raw)))) == 62
+    assert 'PRIVATE' not in raw and 'shop.test' not in raw
+    auth = req('export','many',format='connect', installed={'client_id':'local.apps.googleusercontent.com','client_secret':'PRIVATE'})
+    assert 'PRIVATE' not in auth['authorizationUrl']
+    assert urllib.parse.parse_qs(urllib.parse.urlparse(auth['authorizationUrl']).query)['scope'] == ['https://www.googleapis.com/auth/drive.file']
+    assert req('export','many',format='disconnect')['connected'] is False
+    req('delete','many', confirm=True)
+    print('Complete redacted CSV, XLSX, Sheets preview and coverage exports OK', flush=True)
 
     large = inbox / 'large.log'
     large.write_text(event('2026-11-01T00:00:00Z', '/' + 'large' * 90, 200) * 6500)

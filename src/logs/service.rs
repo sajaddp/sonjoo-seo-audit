@@ -62,7 +62,7 @@ pub enum Command {
     },
 }
 
-fn root() -> PathBuf {
+pub(super) fn root() -> PathBuf {
     crate::storage::home().join("logs")
 }
 

@@ -34,6 +34,10 @@ impl Kind {
     }
 }
 
+#[expect(
+    clippy::large_enum_variant,
+    reason = "Each record is consumed immediately. Boxing allocates for every valid log line."
+)]
 pub(super) enum Record<'a> {
     Header,
     Invalid,

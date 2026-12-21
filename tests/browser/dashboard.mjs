@@ -93,6 +93,8 @@ try {
   assert.doesNotMatch(await page.locator('main').innerText(), /undefined|null|falsefalse/);
   await page.getByRole('button', { name: 'Back to groups' }).press('Enter');
   assert(await day.evaluate(node => document.activeElement === node));
+  await page.getByLabel('Log view', { exact: true }).selectOption('AI traffic');
+  await page.getByText('AI traffic by provider').waitFor();
   await page.getByLabel('Log view', { exact: true }).selectOption('Crawlers');
   await activity.getByRole('button', { name: 'Googlebot' }).waitFor();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -114,6 +116,13 @@ try {
   await page.getByRole('button', { name: 'Export redacted page' }).click();
   const body = await readFile(await (await exported).path(), 'utf8');
   assert.equal(JSON.parse(body).matched, 1);
+  await page.getByText('Export all matching rows (1)').first().click();
+  await page.getByText('Send to Google Sheets').first().click();
+  await page.getByRole('button', { name: 'Preview data', exact: true }).click();
+  const preview = page.getByText(/First 1 of 1 redacted rows/);
+  await preview.waitFor();
+  assert.doesNotMatch(await preview.locator('..').innerText(), /private-entry|SECRET|8\.8\.8\.8/);
+  await page.getByText('Export all matching rows (1)').first().click();
   assert.equal(JSON.parse(body).provenance.projectSources[0].first, '2000-10-10T20:55:36Z');
   assert.doesNotMatch(body, /detail|private-entry|SECRET|8\.8\.8\.8/);
   await filters.click();

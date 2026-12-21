@@ -77,6 +77,11 @@ def verify(binary, root):
     assert "private" not in json.dumps(ai) and "SECRET" not in json.dumps(ai)
     mixed = run("crawlers", "--group", "ai")["aiTraffic"]
     assert mixed["notCollected"] == 3 and mixed["providers"]["ChatGPT"]["requestsPerReferral"] is None
+    filtered = root / "limited.csv"
+    filtered.write_text("time,target,agent,referer\n2000-10-14T00:00:00Z,/page,GPTBot,-\n")
+    run("import", "--bot", "GPTBot", filtered)
+    limited = run("crawlers", "--group", "ai", "--from", "2000-10-13T00:00:00Z")["aiTraffic"]
+    assert limited["filteredImport"] and limited["providers"]["ChatGPT"]["requestsPerReferral"] is None
     run("delete", "--confirm")
     assert not (root / "logs/project-sample.db").exists() and first.exists()
 

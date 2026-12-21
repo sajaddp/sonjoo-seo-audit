@@ -243,6 +243,22 @@ Coverage matches the recorded host, path and exact query fingerprint. Provide a 
 
 **Potential orphans** require a saved audit's orphan candidate finding, zero recorded internal inlinks and an indexable URL. A log-only URL alone cannot establish that a page is orphaned. Filter by `added` or `removed` to see changes in observed traffic between two bounded periods. Check the date of each snapshot before interpreting differences. Both intervals use inclusive starts and exclusive ends. Coverage totals describe the selection before the result filter. Use `next` as `--after` for another page of up to 50 URL variants. Use `--reveal` locally for private paths and imported values.
 
+## Export a complete selection
+
+Below any activity or coverage table, open **Export all matching rows**. Choose **Download CSV** or **Download Excel** to save every matching row in the displayed order, including earlier and later pages. **Export redacted page** still saves just the current page as JSON. Leave online identity checks off to work offline.
+
+Exports use a single project snapshot. They include the generation time, row count, time zone, requested and observed time bounds, source selection and filters. A missing observed time means no requests were observed. Search text, private paths, raw agents, IPs, filenames and imported private fields stay out even if you revealed them on screen. Review the report before sharing. Project-specific keys can link activity across exports.
+
+Use **Cancel export** to stop. Temporary export files are discarded. Limit the selection if the snapshot or cell data exceeds 1 GiB. Excel allows 1,048,575 data rows and 32,767 characters per cell. Use CSV for larger tables.
+
+### Optional Google Sheets export
+
+1. Enable the Google Drive API in your own Google Cloud project. Under **Google Auth Platform → Clients**, create a Desktop app client and download its JSON file.
+2. Open **Send to Google Sheets**, select that file and click **Connect Google Sheets**. Follow **Sign in with Google**. This separate session requests only `drive.file` access. Credentials are held in memory.
+3. Return to Sonjoo and name a **new spreadsheet in My Drive**. Choose **Preview data**. Check the columns, sample and total. Nothing is uploaded until you confirm creation. The preview expires in five minutes and the latest preview replaces the previous one.
+4. Choose **Create** to send the previewed workbook to Google Drive for conversion. Google Sheets allows up to 10 million cells. Existing spreadsheets are never modified. Interrupted uploads use the confirmed byte offset. If quota or network errors persist, check Drive before starting a new export. Reconnect if access expired or was revoked.
+5. Choose **Disconnect and revoke access** when finished. Revoking access may affect other Google permissions granted to the same project.
+
 ## Limits and recovery
 
 | CLI flag | JSON option | Default | Scope |

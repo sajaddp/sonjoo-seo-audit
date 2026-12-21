@@ -141,7 +141,7 @@ pub struct Query {
     sort: Sort,
     /// Continue with the previous page's next token and identical filters.
     #[arg(long)]
-    after: Option<String>,
+    pub(super) after: Option<String>,
     /// Allow HTTPS range downloads and public crawler IP lookups through DNS.
     #[arg(long)]
     verify: bool,
@@ -207,6 +207,14 @@ fn directory(url: &str) -> &str {
 
 impl Project {
     pub(super) fn crawlers(&self, q: &Query, cancel: &AtomicBool) -> Result<Value> {
+        self.crawlers_report(q, cancel, None)
+    }
+    pub(super) fn crawlers_report(
+        &self,
+        q: &Query,
+        cancel: &AtomicBool,
+        export: Option<&mut export::Rows>,
+    ) -> Result<Value> {
         ensure!(self.path.is_file(), "Unknown log project");
         let mut db = Connection::open(&self.path)?;
         crate::resource::configure_database(&db)?;
@@ -471,7 +479,7 @@ impl Project {
             .map(|step| step.collect(&db, q, &clock, from, until, &check))
             .transpose()?;
         let group = if events { Group::Event } else { q.group };
-        let (page, next) = page(&db, q, group, &salt, &check, &clock)?;
+        let (page, next) = page(&db, q, group, &salt, &check, &clock, export)?;
         check()?;
         // A mistyped key can contain a raw path or address. Only echo filters
         // that actually matched a project key or recognized product.
@@ -681,6 +689,7 @@ fn page(
     salt: &[u8],
     check: &impl Fn() -> Result<()>,
     clock: &display::Clock,
+    mut export: Option<&mut export::Rows>,
 ) -> Result<(Vec<Value>, Option<String>)> {
     let order = match q.sort {
         Sort::Key => "k",
@@ -694,17 +703,109 @@ fn page(
         (_, Some(cursor)) => ("", cursor.parse::<u32>().context("Invalid ranking cursor")?),
         _ => ("", 0),
     };
+    if export.is_some() {
+        db.execute_batch(
+            "CREATE INDEX scope_key ON scope(k); CREATE INDEX scope_time ON scope(at_us)",
+        )?;
+    }
+    let enrich = |page: &mut Vec<Value>, positions: &BTreeMap<String, usize>| -> Result<()> {
+        let keys = serde_json::to_string(&positions.keys().collect::<Vec<_>>())?;
+        let mut stmt = db.prepare(
+            "SELECT k,status,identity,provenance,count(*) FROM scope
+        WHERE k IN (SELECT value FROM json_each(?)) GROUP BY k,status,identity,provenance",
+        )?;
+        let mut rows = stmt.query([keys])?;
+        while let Some(row) = rows.next()? {
+            check()?;
+            let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
+            let status = row
+                .get::<_, Option<u16>>(1)?
+                .map_or_else(|| "missing".into(), |s| s.to_string());
+            for (field, key) in [
+                ("outcomes", status.as_str()),
+                ("identities", row.get_ref(2)?.as_str()?),
+                ("addressSources", row.get_ref(3)?.as_str()?),
+            ] {
+                let count = &mut item[field][key];
+                *count = json!(count.as_u64().unwrap_or_default() + row.get::<_, u64>(4)?);
+            }
+        }
+        if group == Group::Variant {
+            let reference = clock.bound(&q.until)?.map(|t| t - 1).or(db.query_row(
+                "SELECT max(at_us) FROM scope",
+                [],
+                |row| row.get(0),
+            )?);
+            if let Some(end) = reference {
+                let day = clock.day(end)?;
+                for item in page.iter_mut() {
+                    let statuses = item["outcomes"]
+                        .as_object()
+                        .unwrap()
+                        .keys()
+                        .filter(|s| *s != "missing")
+                        .count();
+                    item["inconsistent"] = json!(
+                        (!item["key"].as_str().unwrap().ends_with(":unknown"))
+                            .then_some(statuses > 1)
+                    );
+                    item["referenceDate"] = json!(utc_day(day)?);
+                    item["daysSinceLastCrawl"] = json!(
+                        day - clock.day(
+                            item["last"]
+                                .as_str()
+                                .unwrap()
+                                .parse::<Timestamp>()?
+                                .as_microsecond()
+                        )?
+                    );
+                    item["latestStatus"] = Value::Null;
+                    item["latestStatusAt"] = Value::Null;
+                }
+                let mut last=db.prepare("SELECT k,status,at_us FROM (
+              SELECT k,status,at_us,row_number() OVER(PARTITION BY k ORDER BY at_us DESC,source DESC,id DESC) pos
+              FROM scope WHERE status IS NOT NULL AND k IN (SELECT value FROM json_each(?))) WHERE pos=1")?;
+                let mut records = last.query([serde_json::to_string(
+                    &positions.keys().collect::<Vec<_>>(),
+                )?])?;
+                while let Some(row) = records.next()? {
+                    check()?;
+                    let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
+                    item["latestStatus"] = json!(row.get::<_, u16>(1)?);
+                    item["latestStatusAt"] = json!(timestamp(row.get(2)?)?);
+                    item["localLatestStatusAt"] = json!(clock.display(row.get(2)?)?);
+                }
+            }
+        }
+        Ok(())
+    };
     let mut stmt = db.prepare(&format!(
         "SELECT {METRICS},k,min(id),sum(bytes >> 32), sum(bytes & 4294967295)
         FROM scope WHERE k>? GROUP BY k ORDER BY {order} LIMIT ? OFFSET ?"
     ))?;
-    let mut rows = stmt.query(params![after, PAGE + 1, offset])?;
+    let mut rows = stmt.query(params![
+        after,
+        if export.is_some() {
+            -1
+        } else {
+            (PAGE + 1) as i32
+        },
+        offset
+    ])?;
     let mut page = Vec::new();
     let mut next = None;
     let mut positions = BTreeMap::new();
     while let Some(row) = rows.next()? {
         check()?;
-        if page.len() == PAGE {
+        if page.len() == PAGE
+            && let Some(out) = &mut export
+        {
+            enrich(&mut page, &positions)?;
+            for item in page.drain(..) {
+                out.push(&item)?;
+            }
+            positions.clear();
+        } else if page.len() == PAGE {
             next = Some(if q.sort == Sort::Key {
                 positions.keys().next_back().cloned().unwrap()
             } else {
@@ -719,77 +820,23 @@ fn page(
         item["outcomes"] = json!({});
         item["identities"] = json!({});
         item["addressSources"] = json!({});
-        if q.reveal || matches!(group, Group::Event | Group::Source) {
-            details(db, row.get(23)?, group, q.reveal, salt, &mut item)?;
+        if (q.reveal && export.is_none()) || matches!(group, Group::Event | Group::Source) {
+            details(
+                db,
+                row.get(23)?,
+                group,
+                q.reveal && export.is_none(),
+                salt,
+                &mut item,
+            )?;
         }
         positions.insert(key, page.len());
         page.push(item);
     }
-    let keys = serde_json::to_string(&positions.keys().collect::<Vec<_>>())?;
-    let mut stmt = db.prepare(
-        "SELECT k,status,identity,provenance,count(*) FROM scope
-        WHERE k IN (SELECT value FROM json_each(?)) GROUP BY k,status,identity,provenance",
-    )?;
-    let mut rows = stmt.query([keys])?;
-    while let Some(row) = rows.next()? {
-        check()?;
-        let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
-        let status = row
-            .get::<_, Option<u16>>(1)?
-            .map_or_else(|| "missing".into(), |s| s.to_string());
-        for (field, key) in [
-            ("outcomes", status.as_str()),
-            ("identities", row.get_ref(2)?.as_str()?),
-            ("addressSources", row.get_ref(3)?.as_str()?),
-        ] {
-            let count = &mut item[field][key];
-            *count = json!(count.as_u64().unwrap_or_default() + row.get::<_, u64>(4)?);
-        }
-    }
-    if group == Group::Variant {
-        let reference = clock.bound(&q.until)?.map(|t| t - 1).or(db.query_row(
-            "SELECT max(at_us) FROM scope",
-            [],
-            |row| row.get(0),
-        )?);
-        if let Some(end) = reference {
-            let day = clock.day(end)?;
-            for item in &mut page {
-                let statuses = item["outcomes"]
-                    .as_object()
-                    .unwrap()
-                    .keys()
-                    .filter(|s| *s != "missing")
-                    .count();
-                item["inconsistent"] = json!(
-                    (!item["key"].as_str().unwrap().ends_with(":unknown")).then_some(statuses > 1)
-                );
-                item["referenceDate"] = json!(utc_day(day)?);
-                item["daysSinceLastCrawl"] = json!(
-                    day - clock.day(
-                        item["last"]
-                            .as_str()
-                            .unwrap()
-                            .parse::<Timestamp>()?
-                            .as_microsecond()
-                    )?
-                );
-                item["latestStatus"] = Value::Null;
-                item["latestStatusAt"] = Value::Null;
-            }
-            let mut last=db.prepare("SELECT k,status,at_us FROM (
-              SELECT k,status,at_us,row_number() OVER(PARTITION BY k ORDER BY at_us DESC,source DESC,id DESC) pos
-              FROM scope WHERE status IS NOT NULL AND k IN (SELECT value FROM json_each(?))) WHERE pos=1")?;
-            let mut records = last.query([serde_json::to_string(
-                &positions.keys().collect::<Vec<_>>(),
-            )?])?;
-            while let Some(row) = records.next()? {
-                check()?;
-                let item = &mut page[positions[row.get_ref(0)?.as_str()?]];
-                item["latestStatus"] = json!(row.get::<_, u16>(1)?);
-                item["latestStatusAt"] = json!(timestamp(row.get(2)?)?);
-                item["localLatestStatusAt"] = json!(clock.display(row.get(2)?)?);
-            }
+    enrich(&mut page, &positions)?;
+    if let Some(out) = export {
+        for item in page.drain(..) {
+            out.push(&item)?;
         }
     }
     Ok((page, next))

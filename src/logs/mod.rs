@@ -3,6 +3,7 @@ mod activity;
 mod coverage;
 mod crawlers;
 mod display;
+pub(crate) mod export;
 mod formats;
 mod identity;
 mod inputs;

@@ -589,6 +589,7 @@ function crawlerActivity(project, field, preferences, saveCharts, compare) {
         active.length && el('p', { class: 'log-active' }, active.join(' · ')),
         summary, data.aiTraffic && aiSummary(data.aiTraffic), !back && !trends.hidden && trends, chart, notes,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Crawler activity results' }, table),
+        exportReport(project.value, 'crawlers', query, data.matchingGroups),
         el('div', { class: 'row' }, download, data.next && action('Next groups', () => load(data.next, requestsFor, back, bucket))),
       ].filter(Boolean));
     } catch (error) {
@@ -697,6 +698,83 @@ function activityChart(series, charts, drill) {
     box.append(figure);
   }
   return box;
+}
+
+function exportReport(project, view, query, count) {
+  const button = (label, onclick) => el('button', { type: 'button', onclick }, label);
+  const title = el('input', { value: 'Sonjoo log report', maxlength: 120 });
+  const credentials = el('input', { type: 'file', accept: '.json' });
+  const feedback = el('div', { role: 'status' });
+  const sample = el('div', { class: 'stack' });
+  let controller;
+  const cancel = button('Cancel export', () => controller?.abort());
+  cancel.hidden = true;
+  const controls = el('div', { class: 'stack' },
+    el('div', { class: 'row' }, button('Download CSV', () => run('csv')), button('Download Excel', () => run('xlsx'))),
+    el('details', {}, el('summary', {}, 'Send to Google Sheets'),
+      el('p', {}, 'Optional. Enable the Google Drive API and choose a Desktop OAuth JSON file. Sign in, then return here. Sonjoo can only access files created or opened with the app.'),
+      el('label', { class: 'field' }, 'Google Desktop app JSON', credentials),
+      el('div', { class: 'row' }, button('Connect Google Sheets', () => run('connect')),
+        button('Disconnect and revoke access', () => run('disconnect'))),
+      el('label', { class: 'field' }, 'New spreadsheet in My Drive', title),
+      button('Preview data', () => run('preview')), sample));
+  title.oninput = () => sample.replaceChildren();
+  async function run(format, id) {
+    if (controller) return;
+    controller = new AbortController();
+    const { signal } = controller;
+    cancel.hidden = false;
+    controls.inert = true;
+    feedback.textContent = 'Preparing export…';
+    sample.replaceChildren();
+    try {
+      const body = { action: 'export', format };
+      if (['csv', 'xlsx', 'preview'].includes(format)) Object.assign(body, { project, view, query });
+      if (format === 'preview') body.title = title.value;
+      if (format === 'upload') Object.assign(body, { id, confirm: true });
+      if (format === 'connect') {
+        const file = credentials.files[0];
+        credentials.value = '';
+        if (!file || file.size > 16384) throw new Error('Choose a Desktop app JSON file up to 16 KiB.');
+        let installed;
+        try { installed = JSON.parse(await file.text()).installed; }
+        catch { throw new Error('Choose a valid Desktop app JSON file.'); }
+        if (!installed?.client_id || !installed.client_secret) throw new Error('Choose a Google Desktop app client.');
+        body.installed = { client_id: installed.client_id, client_secret: installed.client_secret };
+      }
+      const local = format === 'csv' || format === 'xlsx';
+      const name = 'sonjoo-logs.' + format;
+      const handle = local && window.showSaveFilePicker && await window.showSaveFilePicker({ suggestedName: name });
+      const response = await fetch('/api/logs', { signal, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error((await response.json()).error.message);
+      if (local) {
+        if (handle) await response.body.pipeTo(await handle.createWritable(), { signal });
+        else {
+          const href = URL.createObjectURL(await response.blob());
+          el('a', { href, download: name }).click();
+          setTimeout(() => URL.revokeObjectURL(href), 10000);
+        }
+        feedback.textContent = 'Report ready.';
+        return;
+      }
+      const data = await response.json();
+      const link = (href, label) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label);
+      if (format === 'preview') {
+        feedback.textContent = '';
+        sample.append(el('p', {}, 'First ' + data.sample.length + ' of ' + data.rows + ' redacted rows. Only the displayed columns will be sent. Preview expires in five minutes.'),
+          el('div', { class: 'table-scroll', tabindex: 0 }, el('table', { class: 'lib-table' },
+            el('thead', {}, el('tr', {}, data.columns.map(k => el('th', { scope: 'col' }, k)))),
+            el('tbody', {}, data.sample.map(row => el('tr', {}, row.map(v => el('td', {}, v))))))),
+          button('Create “' + data.title + '” in Google Sheets', () => run('upload', data.id)));
+      } else if (data.authorizationUrl) feedback.replaceChildren(link(data.authorizationUrl, 'Sign in with Google'));
+      else if (data.url) feedback.replaceChildren(link(data.url, 'Open spreadsheet'));
+      else feedback.textContent = 'Disconnected.';
+    } catch (error) {
+      feedback.textContent = signal.aborted || error.name === 'AbortError' ? 'Cancelled.' : error.message;
+    } finally { controller = null; controls.inert = false; cancel.hidden = true; }
+  }
+  return el('details', {}, el('summary', {}, 'Export all matching rows (' + count + ')'),
+    el('p', {}, 'Includes the current filters and sort order. Private request details and search text stay hidden.'), controls, cancel, feedback);
 }
 
 function exportPage(data, filename) {
@@ -894,6 +972,7 @@ function evidenceViews(project, field, drill) {
         el('p', { class: 'muted' }, data.matching + ' ' + data.advisory),
         el('p', { class: 'muted' }, 'Show private paths to select inventory URLs on this page. Only unambiguous addresses with a known protocol and no hidden query can be audited.'), audit,
         el('div', { class: 'table-scroll', tabindex: 0, role: 'region', 'aria-label': 'Coverage results' }, table),
+        exportReport(project.value, 'coverage', query, data.matched),
         el('div', { class: 'row' }, exportPage(data, 'log-coverage.json'), data.next &&
           el('button', { type: 'button', onclick: () => load(data.next) }, 'Next URLs')));
     } catch (error) {
