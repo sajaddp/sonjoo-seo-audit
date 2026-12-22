@@ -46,3 +46,23 @@ export const qrImages = {
     },
   },
 };
+
+// Let separators inherit the code block’s foreground instead of rendering a
+// styled span for each space, quote and delimiter. Keep the source text intact.
+export const compactCode = {
+  name: 'docs-compact-code',
+  hooks: {
+    postprocessAnnotations({ codeBlock }) {
+      for (const line of codeBlock.getLines()) {
+        for (const annotation of [...line.getAnnotations()]) {
+          if (annotation.name !== 'Inline style' || annotation.renderPhase !== 'earliest' || !annotation.inlineRange) continue;
+          if (annotation.bgColor || annotation.bold || annotation.italic || annotation.underline || annotation.strikethrough) continue;
+          const { columnStart, columnEnd } = annotation.inlineRange;
+          if (!/[\p{L}\p{N}]/u.test(line.text.slice(columnStart, columnEnd))) {
+            line.deleteAnnotation(annotation);
+          }
+        }
+      }
+    },
+  },
+};

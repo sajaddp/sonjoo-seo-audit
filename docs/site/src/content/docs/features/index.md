@@ -7,6 +7,8 @@ Sonjoo audits a web page, a bounded set of linked pages, or a submitted URL list
 
 ## Find a capability
 
+If you have server logs, start with a [log import](log-import/) and [compare crawler activity with your URL inventory](log-activity/). This shows which requests reached the server during the recorded period. A fresh crawl answers a different question. It shows which pages Sonjoo can reach today by following links from your starting URL.
+
 | Task | Capability |
 | --- | --- |
 | Choose URLs, limit a crawl, resume collection or analyze a saved snapshot | [Website crawling and crawl management](./crawling/) |
@@ -30,5 +32,7 @@ The feature pages describe implemented behavior in the documented checkout. Chec
 Simulated interaction and heuristic checks identify their measurement limits. Use the [rule catalog](rules/) to see each check's evidence and prerequisites.
 
 ## Cite the evidence
+
+When you [work with an AI assistant](../ai/), decide whether it needs to collect new evidence or read an existing export. A report already contains the scope and results of the original run. Running another crawl can return different pages if links or limits have changed.
 
 For the product behavior, link to the most specific feature heading or [stable rule ID](./rules/#use-a-rule-id). For the result of an actual run, cite the URL, rule ID, observed evidence, and applicable page or rule coverage. Use the page’s **View as Markdown** action or the [documentation map](../docs_map.md) to find the same material in a readable text format. See [reviewing reports with an assistant](../ai/review-reports/) for a workflow.

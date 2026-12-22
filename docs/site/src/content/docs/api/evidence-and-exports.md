@@ -1,0 +1,115 @@
+---
+title: Audit evidence and exports via HTTP
+description: Use the local Sonjoo API to read scores, add URL and Search Console data, and export reports, crawl inventories and sitemaps.
+---
+
+Use the [local API token](../authentication/) for every request. Choose the [route](../reference/#routes) for your report. A retained run uses its `runId` and a saved audit uses its `auditId`. The examples below use `:id` for the saved audit ID.
+
+## Scoring model fields
+
+Use the scoring model recorded with the report. The field path depends on the route and whether the response is a report view or a download.
+
+| Response | Scoring model field |
+| --- | --- |
+| Retained report view (`GET /api/runs/:runId/result`) | `audit.scoringVersion` and `result.run.scoringVersion` |
+| Saved report view (`GET /api/audits/:id`) | `audit.scoringVersion`, `audit.run.scoringVersion`, and `result.scoringVersion` |
+| Retained JSON download | `run.scoringVersion` |
+| Saved JSON download | `result.run.scoringVersion` |
+| Saved audit list and domain trend | `scoringVersion` on each row |
+| Domain list | `latest.scoringVersion` on each row |
+| Comparison | `current.scoringVersion` and `previous.scoringVersion` |
+
+On per-URL evidence rows, `scoringRole` can be `measured`, `diagnostic`, `advisory`, `unmeasured`, `not-applicable` or `unknown-applicability`. Rule-page rows expose `advisory` and a numeric or null `score` without a weight field. In current report views, `result.categoryResults[].scoreCoverage` records nominal, applicable and measured weights, observation counts, and numeric or null bounds. Category `scoreState` can be `measured`, `incomplete`, `unavailable` or `not-applicable`. `scoringRulesSelected` indicates whether the selected scope contains an eligible scoring construct. It can be true even when the score is unavailable. Saved views can expose the selection under `result` and `audit.run`. Historical reports retain their recorded scores. A trend's `score` is `null` when the saved coverage shows that no score was measured. [Overall score fields](../runs-and-findings/#read-findings-and-url-evidence) · [Score calculation and history](../../guides/scoring-methodology/)
+
+## Crawl inventory filters
+
+Crawl inventory routes default to `limit=25` and `offset=0`. Filter rows with `status`, `indexability`, `canonical`, `path`, `source` or `orphans=true`. Additional filters include `statusClass`, `canonicalState`, `measurement`, `titleState`, `descriptionState`, `h1State`, `contentType`, `maxDepth` and `minInlinks`. Use `q` to search, `sort` and `order` to change the order, or `url` to read one URL and its links. Add `view=detail` to its request for captured evidence and paginated findings and links. Set `export` to `inventory`, `urls` or `broken-inlinks` for a CSV download. Compare saved crawls with `against=<auditId>`. [Inventory query examples](../runs-and-findings/#query-the-page-inventory) · [URL detail options](../runs-and-findings/#inspect-one-url)
+
+For a saved audit or retained run, add `export=sitemap` or `export=image-sitemap` to the crawl inventory route to download a ZIP of [verified URLs and coverage](../../features/crawling/#generate-local-sitemaps). Filters select rows across pages. Repeat `exclude` to omit additional paths, for example `?export=sitemap&exclude=/private/**`.
+
+Use `source=sitemap` for sitemap discoveries and `source=javascript` for links made crawlable by rendering. `coverage.discovery` reports eligible, measured, and unmeasured URL counts overall and by discovery source. A URL may appear in multiple source counts.
+
+Add `view=architecture` to get a bounded view of the recorded internal link graph, including folder and depth groups, structural issue counts, and the incoming and outgoing links of an optional focused URL. [Architecture queries](../runs-and-findings/#explore-site-architecture)
+
+The saved-audit list defaults to `limit=50` and `offset=0`. The audit list, crawl inventory and rule-pages routes accept limit values from 1–200 and offsets from 0–1,000,000. The domain trend route returns the most recent scores in chronological order and accepts `limit` from 1–100, with a default of 10. For report shapes and retained results, see [runs and findings](../runs-and-findings/).
+
+## Local URL evidence
+
+Send JSON to `POST /api/audits/:id/evidence` using `format` set to `csv` or `list`. Supply a source label of up to 120 bytes and the observation date in YYYY-MM-DD format. A successful response returns the numeric `batch` ID. Each request creates a separate import. [Input limits and matching](../../features/dashboard-reports/#import-local-url-evidence)
+
+```json
+{"source":"Local analytics","date":"2026-03-01","format":"csv","input":"url,visits\nhttps://example.com/,42"}
+```
+
+`GET /api/audits/:id/evidence` lists `imports` newest first and returns the selected import's `columns`, `rows` and unfiltered `counts`. Each row follows the column order. Values preserve source text. The following query parameters are optional.
+
+| Parameter | Meaning |
+| --- | --- |
+| `batch` | Import ID from this report. Defaults to the latest import. |
+| `against` | Another import ID from this report. Specify both IDs for a comparison. |
+| `outcome` | `matched`, `duplicate`, `invalid`, `ambiguous`, `unmatched`, `missing` or `previous-only`. |
+| `q` | Case-insensitive substring in any result cell. |
+| `export=csv` | Download the filtered selection with provenance. Formula-like cells receive a leading apostrophe. |
+
+## Google Search Console
+
+To include search performance in a single page or crawl, add a top-level `searchConsole` object to `POST /api/runs`. Omit it to skip Search Console. It is excluded from replay options, profiles and exported reports.
+
+```json
+{"url":"https://example.com/","searchConsole":{"method":"csv","input":"Top pages,Clicks,Impressions,CTR,Position\nhttps://example.com/,5,100,5%,2.4"}}
+```
+
+For a connected account, load verified properties first. Use one covering the target URL.
+
+```json
+{"url":"https://example.com/","searchConsole":{"method":"google","property":"sc-domain:example.com","start":"2026-03-01","end":"2026-03-31"}}
+```
+
+The server validates the file or requests the selected period before starting the audit. Read the latest available `performance` and `inspection` from `GET /api/audits/:id/search-console` or `GET /api/runs/:runId/search-console`. Each includes the source, coverage note, field names and URL evidence rows. Missing results are omitted.
+
+To import a local [Pages.csv export](../../features/dashboard-reports/#google-search-console), send its UTF-8 text to `POST /api/audits/:id/evidence`. No Google credentials are needed. Sonjoo records the import date in UTC.
+
+```json
+{"format":"search-console","input":"Top pages,Clicks,Impressions,CTR,Position\nhttps://example.com/,5,100,5%,2.4"}
+```
+
+Use the [dashboard connection](../../features/dashboard-reports/#google-search-console) or send JSON to `POST /api/search-console`. For `action` set to `connect`, include the Desktop app JSON's `installed` object. Open the returned `authorizationUrl` in the local browser within five minutes. Never log the request or the authorization URL. The read-only session is shared across this dashboard's saved reports.
+
+Use `status` to check the local session, `properties` to load verified properties from Google and `disconnect` to clear access and request revocation. Use a returned property exactly as listed. To add data to an existing saved crawl, send the following actions to `POST /api/audits/:id/search-console`. A successful import returns a `batch` ID for the [evidence endpoint](#local-url-evidence).
+
+```json
+{"action":"analytics","property":"sc-domain:example.com","start":"2026-03-01","end":"2026-03-31"}
+```
+
+To request the indexed version of one saved inventory URL, submit its exact address. Google receives the full address, including any query string. The result is a saved snapshot with its own lookup time. The operation does not run a live test.
+
+```json
+{"action":"inspect","property":"sc-domain:example.com","url":"https://example.com/products"}
+```
+
+## Match inventory columns across JSON, CSV and Excel
+
+Read `inventoryExport` from `GET /api` to import the same fields into a dashboard from any of the three formats. Its `sheet` names the Excel worksheet. Each entry in `columns` pairs a JSON row key and CSV header (`key`) with its Excel heading (`xlsxHeader`) in export order. For example, `wordCount` appears as **Word count** in Excel.
+
+With the [Node.js request helper](../quickstart/#nodejs), map Excel headers back to the field names your dashboard uses.
+
+```js
+const { inventoryExport } = await request('/api');
+const keyByHeader = new Map(inventoryExport.columns.map(({ key, xlsxHeader }) => [xlsxHeader, key]));
+console.log(inventoryExport.sheet, keyByHeader.get('Word count')); // Page inventory, wordCount
+```
+
+Apply the same filters and sort to the saved or retained crawl route. Page through JSON `rows` with `offset` and `limit`. Both `?export=inventory` (CSV) and `?export=inventory&format=xlsx` (Excel) include all matching rows.
+
+Treat missing measurements as unknown. JSON can omit fields or return null. Spreadsheets use blank cells and join lists such as discovery sources with commas. CSV protects formula-like text with a leading apostrophe, and Excel redacts recognized secrets. Custom extractions follow the standard columns in CSV and use a separate **Custom extraction** sheet in Excel.
+
+## Professional downloads
+
+- Use `GET /api/audits/:id/export?format=xlsx` or `format=pdf` for the whole report. For a retained report use `/api/runs/:runId/export` with the same query. The same routes also support `html`, `markdown`, `json`, `json.gz` and `llm`. The `json.gz` response is gzip-compressed JSON.
+- To preview a full report for Google Sheets, send `POST` to the saved or retained export route with `format=sheets` and `{"title":"Site audit"}` (1–120 characters). The response includes the target, audit time, tabs, row counts and a single-use `id`. Only the latest preview across audits and logs is valid for up to five minutes.
+- Use `POST /api/sheets` with `{"action":"status"}` to check the connection. [Connect in the dashboard](../../features/dashboard-reports/#send-an-audit-to-google-sheets) or send `action: connect` with the Desktop client’s `installed` object and open the returned `authorizationUrl`. After reviewing the preview, send `{"action":"upload","id":"<preview-id>","confirm":true}`. The response includes the new spreadsheet’s `url`. Use `{"action":"disconnect"}` to revoke access.
+- Add `&ruleId=core-title-present` to an XLSX or PDF export to download an individual issue. Use the same parameter with an advisory rule ID to download its recorded observations, including measured and unmeasured rows. Scored issue exports list affected URLs and suggested fixes. Exports label sampled evidence when individual page results are unavailable.
+- Use `GET /api/audits/:id/crawl?export=inventory&format=xlsx&statusClass=2xx`, or the retained crawl route, to export the current selection. The same filters, search and sort apply to all matching rows regardless of pagination. Use `format=pdf` for a printable inventory with the primary page columns.
+- Send `POST` to the report export route with `format=pdf` and an `application/json` body for optional report branding. `agency` and `client` are plain text names of up to 100 characters. `logo` is a base64-encoded static PNG of up to 256 KiB and 2048 × 2048 pixels. The body applies to this download only.
+
+Downloads use recorded data and are generated locally. PDFs require supported local Chromium. The server returns `503` if Chromium is unavailable and `429` if two professional downloads are already active or another PDF is being rendered. The new formats omit private configuration and redact recognized secrets in recorded evidence. Use the existing JSON export for raw analysis inside a trusted environment. [Dashboard reporting formats](../../features/dashboard-reports/#choose-a-report-format)

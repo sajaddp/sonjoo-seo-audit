@@ -109,6 +109,49 @@ test('every public page has unique metadata, working resources and real HTML nav
   }
 });
 
+test('documentation stays within the Sonjoo DOM limit and preserves code examples', () => {
+  for (const slug of slugs) {
+    const doc = page(slug);
+    const nodes = doc.querySelectorAll('body *').length;
+    assert.ok(nodes <= 1500, `${slug} has ${nodes} body elements`);
+
+    const expected = [];
+    visit(parseMarkdown.parse(readBuilt(markdownPath(slug))), 'code', ({ value }) => {
+      expected.push(value);
+    });
+    const blocks = doc.querySelectorAll('.sl-markdown-content .expressive-code pre code');
+    const displayed = [...blocks].map((block) =>
+      [...block.querySelectorAll('.ec-line .code')]
+        .map((line) => line.textContent.replace(/^\n$/, ''))
+        .join('\n'));
+    assert.deepEqual(displayed, expected, slug);
+  }
+});
+
+test('existing reference fragments lead to the corresponding detailed sections', () => {
+  for (const [source, destination, fragments] of [
+    ['api/reference', 'api/evidence-and-exports', [
+      'scoring-model-fields', 'local-url-evidence', 'google-search-console',
+      'match-inventory-columns-across-json-csv-and-excel', 'professional-downloads',
+    ]],
+    ['features/log-import', 'features/log-activity', [
+      'crawler-activity', 'url-response-history', 'frequency-and-coverage', 'ai-traffic',
+      'crawler-names-and-groups', 'http-outcomes-and-separate-observations',
+      'crawl-budget-and-request-cost', 'interpret-range-checks', 'local-verification-sources',
+      'url-datasets-and-coverage',
+    ]],
+  ]) {
+    for (const id of fragments) {
+      const heading = page(source).getElementById(id);
+      assert.ok(heading, `${source}#${id}`);
+      const links = heading.parentElement.nextElementSibling.querySelectorAll('a[href]');
+      assert.ok([...links].some((link) =>
+        new URL(link.getAttribute('href'), pageUrl(source)).href === pageUrl(destination).href + '#' + id
+      ), `${source}#${id} → ${destination}`);
+    }
+  }
+});
+
 test('public pages name data tables and reserve image space before scripts run', () => {
   for (const slug of slugs) {
     const doc = page(slug);

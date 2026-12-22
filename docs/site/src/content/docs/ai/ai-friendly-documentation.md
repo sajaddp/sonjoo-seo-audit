@@ -27,3 +27,7 @@ If the source is missing a detail, say what remains unverified.
 ```
 
 For a finding from an audit report, include the rule ID, affected URL, evidence, and coverage. See [Review reports with AI](/sonjoo-seo-audit/ai/review-reports/).
+
+## Verify a citation
+
+Open the canonical URL from the Markdown file and follow the cited heading. In the example above, check whether the answer distinguishes a failed gate from a command that stopped before writing a report. Compare the command options with the help for your installed binary. If a page gives no version, record the version you tested and keep that observation separate from the documentation citation.
