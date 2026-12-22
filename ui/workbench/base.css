@@ -190,19 +190,20 @@ td a { font-weight: 650; }
   background: var(--surface);
 }
 .legal-copy p { margin-block-start: 18px; }
-.settings-database, .settings-confirm { padding: clamp(17px, 3vw, 26px); }
+.settings-database, .deletion-dialog { padding: clamp(17px, 3vw, 26px); }
 .settings-appearance { justify-content: space-between; margin-block-end: 18px; padding: clamp(17px, 3vw, 26px); }
 .settings-appearance select { width: 10rem; }
-.settings-database p, .settings-confirm p { text-wrap: pretty; }
-.settings-confirm {
+.settings-database { border-inline-start: 3px solid var(--danger); }
+.settings-database p, .deletion-dialog p { text-wrap: pretty; }
+.deletion-dialog {
   inline-size: min(28rem, calc(100% - 30px));
   max-block-size: calc(100% - 30px);
   color: var(--ink);
 }
-.settings-confirm::backdrop { background: color-mix(in srgb, #071932 65%, transparent); }
-.settings-confirm-actions { justify-content: flex-end; }
-.settings-clear-error { color: var(--danger); }
-.settings-clear-error:empty { position: absolute; }
+.deletion-dialog::backdrop { background: color-mix(in srgb, #071932 65%, transparent); }
+.deletion-dialog-actions { justify-content: flex-end; }
+.deletion-error { color: var(--danger); }
+.deletion-error:empty { position: absolute; }
 
 @media (max-width: 990px) {
   :root { --topline-height: 58px; }
@@ -312,21 +313,21 @@ td a { font-weight: 650; }
 .context-nav .report-nav-count { margin-inline-start: auto; }
 @media (min-width: 991px) {
   body.compact { --sidebar-width: 56px; }
-  body:is(.compact, :has(.context-nav)) .sidebar {
+  body:is(.compact, :has(.context-nav:not([hidden]))) .sidebar {
     width: 56px;
     padding: 14px 6px;
     scrollbar-width: thin;
     background: var(--nav);
   }
-  body:is(.compact, :has(.context-nav)) .sidebar :is(.wordmark, a, summary) {
+  body:is(.compact, :has(.context-nav:not([hidden]))) .sidebar :is(.wordmark, a, summary) {
     justify-content: center;
     font-size: 0;
     gap: 0;
     padding: 0;
     min-height: 42px;
   }
-  body:is(.compact, :has(.context-nav)) .wordmark { margin: 0 auto 15px; }
-  body:is(.compact, :has(.context-nav)) .sidebar :is(.sidebar-foot, summary span:last-child) { display: none; }
+  body:is(.compact, :has(.context-nav:not([hidden]))) .wordmark { margin: 0 auto 15px; }
+  body:is(.compact, :has(.context-nav:not([hidden]))) .sidebar :is(.sidebar-foot, summary span:last-child) { display: none; }
   body:not(.compact) .context-nav {
     position: fixed;
     z-index: 3;

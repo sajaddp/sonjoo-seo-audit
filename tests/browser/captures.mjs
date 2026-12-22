@@ -83,9 +83,11 @@ try {
     })),
   });
   await page.getByText('target-size', { exact: true }).waitFor();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByText('Manage captures for this audit', { exact: true }).click();
   await page.getByRole('button', { name: 'Delete all captures for this audit' }).click();
+  const deletion = page.getByRole('dialog', { name: 'Delete all private captures for this audit?' });
+  assert(await deletion.getByRole('button', { name: 'Cancel' }).evaluate(node => node === document.activeElement));
+  await deletion.getByRole('button', { name: 'Delete captures' }).click();
   await page.getByText('Private captures deleted.').waitFor();
   assert.equal((await client.get(endpoint + '?item=1')).ok(), false);
   assert((await client.get(api + '/crawl')).ok());

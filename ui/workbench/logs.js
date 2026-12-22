@@ -1,5 +1,5 @@
 import { exportButton, sheetDialog } from './sheets.js';
-import { api, el, pageHeader } from './core.js';
+import { api, confirmDeletion, el, pageHeader } from './core.js';
 
 function counting(value) {
   return value.raw + ' raw project requests · ' + value.adjusted + ' counted. ' +
@@ -70,7 +70,9 @@ export function renderLogs(main) {
     stop.disabled = true;
   } }, 'Cancel import');
   const remove = el('button', { type: 'button', class: 'button danger', onclick: () => {
-    if (project.reportValidity() && window.confirm(`Delete log project ${project.value}? Source files will remain on disk.`)) run('delete');
+    if (project.reportValidity()) confirmDeletion(`Delete log project ${project.value}?`,
+      'This removes the imported events and project settings. Source logs and exported backups remain on disk.',
+      'Delete project', () => run('delete'));
   } }, 'Delete project');
   const output = el('section', { class: 'stack', 'aria-live': 'polite' });
   const form = el('form', { class: 'panel stack log-panel', onsubmit: (event) => {
@@ -100,7 +102,7 @@ export function renderLogs(main) {
     });
   });
   const views = [...Object.keys(optionsByPage), 'Coverage', 'Data Import'];
-  const panels = el('div', { class: 'log-tabs', role: 'group', 'aria-label': 'Log views' },
+  const panels = el('div', { class: 'context-nav log-tabs', 'data-heading': 'Log analysis', role: 'group', 'aria-label': 'Log views' },
     views.map(label => el('button', { type: 'button', onclick: () => show(label) }, label)));
   const switcher = el('select', { 'aria-label': 'Log view', class: 'log-switcher',
     onchange: () => show(switcher.value) }, views.map(label => el('option', {}, label)));
@@ -172,6 +174,7 @@ export function renderLogs(main) {
       hint, listError, timeLabel, output, transfers), workspace);
   function show(label, load = true) {
     switcher.value = label;
+    if (!panels.hidden) document.getElementById('topline-route').textContent = project.value + ' / ' + label;
     for (const button of panels.children) {
       const selected = button.textContent === label;
       button.setAttribute('aria-pressed', String(selected));
@@ -195,6 +198,7 @@ export function renderLogs(main) {
   }, true);
   function selectProject(name) {
     project.value = picker.value = name;
+    document.getElementById('topline-route').textContent = name ? name + ' / ' + switcher.value : 'Log analysis';
     sample.hidden = newProject.hidden = hint.hidden = !!name;
     management.hidden = timeLabel.hidden = !name;
     status.hidden = !name && !listError.textContent;
@@ -760,12 +764,14 @@ function exportReport(project, view, query, count, label) {
 }
 
 function exportPage(data, filename) {
-  return el('button', { type: 'button', onclick: () => {
+  const button = el('button', { type: 'button', onclick: () => {
     const json = JSON.stringify(data, (key, value) => key === 'detail' || key === 'destinationDetail' ? undefined : value, 2);
     const href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
     el('a', { href, download: filename }).click();
     setTimeout(() => URL.revokeObjectURL(href), 1000);
   } }, 'Export redacted page');
+  return el('div', { class: 'row' }, button,
+    el('small', { class: 'muted' }, 'JSON · ' + data.rows.length.toLocaleString() + (data.rows.length === 1 ? ' row' : ' rows') + ' on this page'));
 }
 
 function evidenceViews(project, field, drill) {

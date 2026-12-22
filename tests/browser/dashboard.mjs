@@ -241,9 +241,15 @@ try {
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Remove links' }).click();
   await page.getByText('links removed', { exact: true }).waitFor();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByText('Manage project', { exact: true }).click();
-  await page.getByRole('button', { name: 'Delete project' }).click();
+  const removeProject = page.getByRole('button', { name: 'Delete project' });
+  await removeProject.click();
+  const removal = page.getByRole('dialog', { name: 'Delete log project fixture?' });
+  assert(await removal.getByRole('button', { name: 'Cancel' }).evaluate(node => document.activeElement === node));
+  await page.keyboard.press('Escape');
+  await removal.waitFor({ state: 'hidden' });
+  await removeProject.click();
+  await removal.getByRole('button', { name: 'Delete project' }).click();
   await page.getByText('fixture · deleted').waitFor();
   assert.equal(await page.getByLabel('Access log filenames').inputValue(), '');
   assert.equal(await page.getByLabel('Show private IP').isChecked(), false);

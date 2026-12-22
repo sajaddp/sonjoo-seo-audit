@@ -1,4 +1,4 @@
-import { api, crawlReachability, el, icon, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
+import { api, confirmDeletion, crawlReachability, el, icon, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
 import { extractionEvidence } from './extraction-results.js';
 import { fixValidationAction } from './validation.js';
 
@@ -385,13 +385,12 @@ function privateEvidence(base, url) {
     root.append(preview, el('details', { class: 'capture-management' },
       el('summary', {}, 'Manage captures for this audit'),
       el('p', {}, 'Deleting captures removes private files for every page in this audit. Text samples and downloaded exports remain.'),
-      el('button', { type: 'button', class: 'danger', onclick: async () => {
-      if (!confirm('Delete all private captures for this audit?')) return;
-      try {
-        await api(endpoint, { method: 'DELETE' });
-        root.textContent = 'Private captures deleted.';
-      } catch (error) { status.textContent = error.message; }
-    } }, 'Delete all captures for this audit')));
+      el('button', { type: 'button', class: 'danger', onclick: () => confirmDeletion('Delete all private captures for this audit?',
+        'This removes private captures for every page in this audit. Report text samples and downloaded exports remain.',
+        'Delete captures', async () => {
+          await api(endpoint, { method: 'DELETE' });
+          root.textContent = 'Private captures deleted.';
+        }) }, 'Delete all captures for this audit')));
   }).catch(error => { root.textContent = error.message; });
   return root;
 }

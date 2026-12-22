@@ -31,6 +31,36 @@ export function el(tag, attributes = {}, ...children) {
   return element;
 }
 
+export function confirmDeletion(title, description, label, action) {
+  const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel');
+  const confirm = el('button', { type: 'button', class: 'danger' }, label);
+  const error = el('p', { class: 'deletion-error', role: 'alert' });
+  const dialog = el('dialog', { class: 'panel deletion-dialog',
+    'aria-labelledby': 'delete-title', 'aria-describedby': 'delete-description' },
+    el('div', { class: 'stack' }, el('h2', { id: 'delete-title' }, title),
+      el('p', { id: 'delete-description' }, description + ' This cannot be undone.'),
+      error, el('div', { class: 'row deletion-dialog-actions' }, cancel, confirm)));
+  dialog.onclose = () => dialog.remove();
+  dialog.oncancel = event => { if (confirm.disabled) event.preventDefault(); };
+  confirm.onclick = async () => {
+    confirm.disabled = cancel.disabled = true;
+    confirm.textContent = 'Deleting…';
+    error.textContent = '';
+    try {
+      await action();
+      dialog.close();
+    } catch (failure) {
+      error.textContent = failure.message || 'Could not delete the data. Try again.';
+      confirm.disabled = cancel.disabled = false;
+      confirm.textContent = label;
+      cancel.focus();
+    }
+  };
+  document.querySelector('main').append(dialog);
+  dialog.showModal();
+  cancel.focus();
+}
+
 const iconPaths = {
   panel: 'M3 4h18v16H3z M9 4v16',
   issues: 'M12 3 2 21h20Z M12 9v5m0 3v.2',

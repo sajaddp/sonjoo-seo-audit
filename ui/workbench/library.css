@@ -276,8 +276,8 @@
 .log-header .stack > details { margin-top: 5px; }
 .log-header .stack > details[open] { margin-bottom: 5px; }
 .log-manage summary, .log-filters > summary { padding-block: 10px; color: var(--accent); }
-.log-tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 .log-tabs button:not(.icon-button) {
+  justify-content: flex-start;
   background: transparent;
   border-color: transparent;
   padding-inline: 10px;
@@ -330,7 +330,7 @@
 .log-chart button span { overflow-wrap: anywhere; }
 .log-chart meter { width: 100%; min-width: 0; accent-color: var(--accent); }
 
-@media (max-width: 1100px) {
+@media (max-width: 990px) {
   .log-tabs { display: none; }
   .log-switcher { display: block; }
 }

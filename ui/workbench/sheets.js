@@ -16,6 +16,7 @@ export function sheetDialog({ label, description, prepare, hasPaths = false }) {
     el('div', { class: 'stack' },
       el('div', { class: 'row' }, el('h2', { id: 'sheets-heading' }, 'Export to Google Sheets'), close),
       el('p', { class: 'muted' }, description),
+      el('p', {}, 'Review the data locally. Only Create spreadsheet sends these rows to Google Drive.'),
       feedback, credentials, content));
   const controller = new AbortController();
   const { signal } = controller;
