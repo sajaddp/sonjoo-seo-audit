@@ -51,11 +51,13 @@ function ruleEditor(rule, site, network, remove) {
   const target = text('', { placeholder: origin + '/page', spellcheck: 'false', autocomplete: 'off' });
   const fetchPage = action('Preview URL', () => runTest(true));
   const sampleHint = el('p', { class: 'muted' });
-  const preview = disclosure('Test rule', field('Sample HTML', sample),
-    sampleHint, el('div', { class: 'row' }, test),
-    field('Page URL', target),
-    el('p', { class: 'muted' }, 'Preview URL contacts this site and checks robots.txt. Only preview pages you are authorized to access.'),
-    el('div', { class: 'row' }, fetchPage), status, values);
+  const preview = disclosure('Test rule',
+    el('div', { class: 'profile-grid extraction-tests' },
+      el('div', { class: 'stack' }, field('Sample HTML', sample), sampleHint, test),
+      el('div', { class: 'stack' }, field('Page URL', target),
+        el('p', { class: 'muted' }, 'Preview URL contacts this site and checks robots.txt. Only preview pages you are authorized to access.'),
+        fetchPage)),
+    status, values);
   const removeButton = action('Remove rule', () => {
     pending?.abort();
     remove();

@@ -4,3 +4,7 @@ try {
 } catch {
   // The system preference remains available without browser storage.
 }
+
+try {
+  if (localStorage.getItem('sonjoo-compact.v1') === 'true') document.documentElement.classList.add('compact');
+} catch { /* Start expanded when preferences are unavailable. */ }

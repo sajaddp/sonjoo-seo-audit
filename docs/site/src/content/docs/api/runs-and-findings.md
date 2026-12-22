@@ -12,7 +12,7 @@ A run tracks one execution. Its `runId` is available as soon as the server accep
 3. When `status` is `complete`, fetch `GET /api/runs/:runId/result`. For `cancelled` or `error`, stop polling and inspect the returned state.
 4. If the state includes `auditId`, it can be used for a durable lookup at `GET /api/audits/:id`.
 
-Sonjoo runs one audit at a time. A second start request returns HTTP `409` while a run is active. `DELETE /api/runs/current` requests cancellation. The run status records when cancellation completes.
+Sonjoo runs one audit at a time. A second start request returns HTTP `409` while a run is active. `DELETE /api/runs/current` requests cancellation. Pass the displayed run ID in `DELETE /api/runs/current?runId=<id>` to avoid cancelling a different run. A mismatch returns HTTP `409` with `run-changed` and leaves the active run untouched. The run status records when cancellation completes.
 
 During an audit, `resources` contains the latest local sample, normally updated once a second. In `cpu`, read `intervalMs` with `sonjooPercent`, `browserPercent` and `combinedPercent`. Each logical CPU counts as 100%. Very short intervals and unavailable counters have null values. On Linux, macOS and Windows, browser CPU covers the registered browser and its descendants. A missing or decreasing counter can leave a sample empty when a process exits.
 
@@ -61,7 +61,7 @@ Read `result.scoreReliability.state` before using `result.overallScoreExact`. Th
 
 New reports include `result.reportSummary.repairQueue` with prioritized actionable findings. When exact counts are available, `failedPages` and `warningPages` give the distinct URL counts at each severity. An action can include `sharedCause` when the recorded evidence identifies a broken destination shared by multiple sources. Use the per-rule pages endpoint to check individual URL evidence and each row's `scoringRole`. [Scoring fields](../reference/#routes) · [Dashboard repair workflow](../../features/dashboard-reports/#prioritize-and-investigate-findings)
 
-Grouped repairs include `affectedRuleIds` and up to five `affectedUrlExamples`. For verified groups, `sharedCause` records the observed target and its HTTP error or final URL. A `hypothesis` identifies an unverified relationship. Across rules, `affectedUrls` counts distinct sources and `estimatedPoints` is null.
+Grouped repairs include `affectedRuleIds` and up to five `affectedUrlExamples`. For verified groups, `sharedCause` records the observed target and its HTTP error or final URL. A `hypothesis` identifies an unverified relationship. For example, response security headers with consistent failures on one origin and matching priority settings may share a server policy. Inspect each ID in `affectedRuleIds` to verify its evidence. Across rules, `affectedUrls` counts distinct sources and `estimatedPoints` is null.
 
 ## Query the page inventory
 

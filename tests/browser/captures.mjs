@@ -71,11 +71,11 @@ try {
   const inventory = await (await client.get(api + '/crawl')).json();
   assert.equal(inventory.rows.filter(row => row.mobileLayout?.viewportWidth).length, 2, JSON.stringify(inventory.rows.slice(0,2)));
   await page.goto(base + audit + '#crawl-url=' + encodeURIComponent(url));
-  await page.getByText('Private captures', { exact: true }).click();
+  await page.locator('#crawl-url-view summary').getByText('Private captures', { exact: true }).click();
   await page.getByRole('link', { name: 'Export crawl WARC' }).waitFor();
   await page.getByRole('button', { name: 'Inspect HTTP HTML' }).click();
   await page.locator('#crawl-url-view pre').filter({ hasText: 'Crawl branch' }).waitFor();
-  await page.getByText('Mobile lab diagnostics', { exact: true }).click();
+  await page.locator('#crawl-url-view summary').getByText('Mobile lab diagnostics', { exact: true }).click();
   await page.locator('#crawl-url-view input[type=file]').setInputFiles({
     name: 'lab.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({
       lighthouseVersion: '13', finalDisplayedUrl: url, configSettings: { formFactor: 'mobile' },
@@ -83,9 +83,11 @@ try {
     })),
   });
   await page.getByText('target-size', { exact: true }).waitFor();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByText('Manage captures for this audit', { exact: true }).click();
   await page.getByRole('button', { name: 'Delete all captures for this audit' }).click();
+  const deletion = page.getByRole('dialog', { name: 'Delete all private captures for this audit?' });
+  assert(await deletion.getByRole('button', { name: 'Cancel' }).evaluate(node => node === document.activeElement));
+  await deletion.getByRole('button', { name: 'Delete captures' }).click();
   await page.getByText('Private captures deleted.').waitFor();
   assert.equal((await client.get(endpoint + '?item=1')).ok(), false);
   assert((await client.get(api + '/crawl')).ok());

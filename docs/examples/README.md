@@ -9,7 +9,7 @@ These four exports come from one saved model-11 audit of the repository's synthe
 | [Markdown](crawl-report.md) | Review or quote findings in a ticket. |
 | [AI-readable text](crawl-report.txt) | Give an assistant an evidence-focused export. |
 
-Start with `links-broken-internal`. The fixture page `/broken` contains a link to `/gone`, which returns HTTP 404. Point the link on `/broken` to a working URL or remove it. In the saved JSON export, find the rule in `result.reportSummary.repairQueue`, then open the row under `result.categoryResults[].results[]` for the URL and status evidence. A live CLI export exposes these fields at the top level. Use the JSON for the exact target and HTTP status. In the dashboard, **Crawl Explorer** shows the URL inventory and inlinks. The report describes the attempted scope and the selected rules.
+Start with `links-broken-internal`. The fixture page `/broken` contains a link to `/gone`, which returns HTTP 404. Point the link on `/broken` to a working URL or remove it. In the saved JSON export, find the rule in `result.reportSummary.repairQueue`, then open the row under `result.categoryResults[].results[]` for the URL and status evidence. A live CLI export exposes these fields at the top level.
 
 ## Run the same crawl locally
 
@@ -37,4 +37,12 @@ sonjoo audit http://127.0.0.1:18765/crawl --crawl --max-pages 4 --max-duration 3
   --fail-under 0 --no-save --format json --output crawl-report.json
 ```
 
-Compare the four-page coverage and the `links-broken-internal` evidence. To generate a different format, replace `json` with `html`, `markdown`, or `llm`, and change the output extension. To export several formats from one stored report, use `--save` and select **Export report** in the dashboard, or call the [saved-audit export route](https://sajaddehshiri.ir/sonjoo-seo-audit/api/reference/#routes). [Report interpretation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/)
+Compare the four-page coverage and the `links-broken-internal` evidence. To generate a different format, replace `json` with `html`, `markdown`, or `llm`, and change the output extension.
+
+## Reproduce the dashboard screenshot
+
+1. Replace `--no-save` with `--save` in the audit command above. Run it and open **Reports** in the same Sonjoo workspace.
+2. Open the saved crawl and select **Architecture → Link distance**. Follow the arrows from `/crawl` through `/broken` to `/gone`.
+3. Select `/gone`. **Recorded link check** shows **HTTP 404**. The four-page limit left this fifth URL outside the page audit, so the inspector also shows **Not fetched**.
+
+Use **Export report** to download other formats from this saved audit, or call the [saved-audit export route](https://sajaddehshiri.ir/sonjoo-seo-audit/api/reference/#routes). [Report interpretation guide](https://sajaddehshiri.ir/sonjoo-seo-audit/guides/reports-and-coverage/)

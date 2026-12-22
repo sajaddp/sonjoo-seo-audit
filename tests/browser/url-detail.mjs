@@ -121,6 +121,11 @@ try {
   await detail.getByRole('heading', { name: 'SEO issues', exact: true }).waitFor();
   await detail.getByText('Suggested fix', { exact: true }).first().waitFor();
   await capture('desktop');
+  assert(await inventory.isVisible(), 'A wide inspector keeps the filtered inventory alongside the evidence');
+  assert.equal(await inventoryLink.getAttribute('aria-current'), 'location');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await inventory.isHidden() && await detail.isVisible(), 'A phone shows the selected page alone');
+  await page.setViewportSize({ width: 1360, height: 900 });
 
   const headings = await openPanel('Headings');
   await headings.getByRole('cell', { name: 'Stored evidence', exact: true }).waitFor();
@@ -136,9 +141,20 @@ try {
   const image = fixture('/asset.png');
   await declared.getByText(image, { exact: true }).waitFor();
   await observed.getByText(image, { exact: true }).waitFor();
-  const performance = await openPanel('Performance');
+  await detail.getByRole('combobox', { name: 'URL evidence section' }).selectOption({ label: 'Performance' });
+  await detail.getByRole('button', { name: 'Jump to section' }).press('Enter');
+  const performance = panel('Performance');
+  assert(await focusIs(performance.locator('summary')), 'The shortcut focuses the selected evidence');
+  assert(await performance.evaluate(node => node.open));
   await performance.getByText('First Contentful Paint', { exact: true }).waitFor();
   await performance.getByText(/\d ms$/).first().waitFor();
+  const { ttfbMs, fcpMs, lcpMs } = recorded.evidence.performance;
+  const milestones = [ttfbMs, fcpMs, lcpMs ?? recorded.row.lcpMs].filter(Number.isFinite);
+  assert(milestones.length >= 2 && Math.max(...milestones) > 0);
+  const widths = await performance.locator('.url-timing .bucket-line').evaluateAll(nodes =>
+    nodes.map(node => parseFloat(node.style.width)));
+  assert.equal(widths.length, milestones.length);
+  assert(widths.every((width, i) => Math.abs(width - 100 * milestones[i] / Math.max(...milestones)) < .001));
   const http = await openPanel('HTTP response and redirects');
   await http.getByRole('cell', { name: 'content-type', exact: true }).waitFor();
   const inlinks = detail.getByRole('region', { name: 'Internal inlinks' });
@@ -156,7 +172,7 @@ try {
   assert.equal(laterQuery.get('url'), article);
   assert.equal(laterQuery.get('offset'), '25');
   await outlinks.getByRole('link', { name: `Inspect URL ${queued}`, exact: true }).waitFor();
-  const affected = detail.locator('.url-detail-issue').filter({ has: page.getByRole('heading', { name: brokenIssue.ruleName, exact: true }) });
+  const affected = detail.locator('.url-detail-issue').filter({ has: page.getByRole('heading', { name: 'Fix broken internal links', exact: true }) });
   if (!await affected.isVisible() && await panel('More issues').count()) await openPanel('More issues');
   await affected.getByText(/Update each broken link to a working destination/).waitFor();
   const brokenResource = affected.getByRole('link', { name: fixture('/missing'), exact: true });
@@ -172,6 +188,7 @@ try {
   await selected(article).waitFor();
 
   await detail.getByRole('link', { name: 'Back to URL list', exact: true }).press('Enter');
+  await detail.waitFor({ state: 'hidden' });
   await inventoryLink.waitFor();
   assert(await focusIs(inventoryLink), 'URL list restores focus to the searched row');
 
@@ -232,6 +249,7 @@ try {
   await page.goto(base + retained + route(article));
   await selected(article).waitFor();
   await (await openPanel('Performance')).getByText('Browser performance was not measured for this URL.', { exact: true }).waitFor();
+  assert.equal(await detail.locator('.url-timing').count(), 0, 'No chart for unmeasured pages');
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await checkAccessibility('mobile retained URL detail');
   await title.scrollIntoViewIfNeeded();
@@ -254,6 +272,31 @@ try {
   await selected(article).waitFor();
   await detail.getByText('This evidence is unavailable in this report.', { exact: true }).first().waitFor();
   await (await openPanel('Headings')).getByText('This evidence is unavailable in this report.', { exact: true }).waitFor();
+
+  await page.setViewportSize({ width: 1360, height: 900 });
+  await page.goto(base + saved + '#report-findings');
+  const allChecks = main.locator('#report-findings');
+  const checkSearch = allChecks.getByRole('searchbox', { name: 'Search findings' });
+  const selectedRule = allChecks.locator('.report-issue-row[aria-current]');
+  await checkSearch.fill('title');
+  await allChecks.locator('.report-issue-row').nth(1).click();
+  await page.waitForURL(/#finding-/);
+  await checkSearch.fill('no-such-recorded-check');
+  await page.waitForURL('**#report-findings');
+  await page.goBack();
+  assert.equal(await checkSearch.inputValue(), 'title');
+  await selectedRule.waitFor();
+  await page.goForward();
+  assert.equal(await checkSearch.inputValue(), 'no-such-recorded-check');
+  await checkSearch.clear();
+  await allChecks.locator('.report-issue-row').nth(1).click();
+  await page.waitForURL(/#finding-/);
+  await allChecks.getByRole('button', { name: 'Next rules' }).click();
+  const nextHash = await selectedRule.getAttribute('href');
+  assert.equal(new URL(page.url()).hash, nextHash);
+  await page.reload();
+  await allChecks.locator(nextHash).waitFor();
+  assert.equal(await selectedRule.getAttribute('href'), nextHash);
   assert.equal(await countFixtureRequests(), before, 'Inspecting reports never re-fetches the audited website');
   assert.deepEqual(errors, [], 'No uncaught errors while investigating URL evidence');
   console.log('URL detail: saved and retained reports, exact variants, graph and evidence, fix routing, no replay, mobile, keyboard and axe');

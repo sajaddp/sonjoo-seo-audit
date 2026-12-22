@@ -7,13 +7,15 @@ Use saved reports to track changes in the same domain over time. Sonjoo stores a
 
 ## Save and reopen an audit
 
-Leave **Save report to history** enabled in the dashboard, use the CLI with `--save`, or send `save: true` through the HTTP API. Open **Reports** to browse saved audits. The **Domain** filter scopes the saved reports, score history and scheduled crawls to the selected domain. Copy the filtered page URL to reopen that view. `sonjoo report --list --format json` lists saved records and `sonjoo report <audit-id> --format json` reads one. The local API supports domain or status filtering and pagination.
+Leave **Save report to history** enabled in the dashboard, use the CLI with `--save`, or send `save: true` through the HTTP API. In **Sites**, choose a domain for its latest audit, suggested repair and score history. Use **Switch site** beside the domain name in the header to find another site. Press Enter for a single match. The latest report link opens that specific audit. Check the full website address before choosing a profile or schedule, because a domain can have more than one origin.
+
+Open **Reports** to browse saved audits. The **Domain** filter scopes the saved reports, score history and scheduled crawls to the selected domain. Copy the filtered page URL to reopen that view. `sonjoo report --list --format json` lists saved records and `sonjoo report <audit-id> --format json` reads one. The local API supports domain or status filtering and pagination.
 
 When saving is disabled or automatic saving fails in the dashboard, export the result or use **Save report** while it is still retained. The result stays available for up to 15 minutes, until a new run starts, or until the server exits, whichever comes first. Keep the saved `auditId` for later access. To remove an audit, use the HTTP history API. Previously exported files and existing crawl schedules are independent of that record. [Report and compare commands](../../cli/commands/#report-and-compare) · [HTTP history routes](../../api/reference/#routes)
 
 ## Save crawl profiles for a site
 
-Open **Sites** and choose **Manage crawl profiles**. Enter the website address, then create a named profile for a single page, linked pages, or a reusable list of URLs. Each website can have its own default and additional named profiles. Websites are identified by their scheme, hostname and port. URL lists in a saved profile use the same origin as the profile.
+Open **Sites → Manage crawl profiles**. Enter the website address, select **Show profiles**, then choose **New crawl profile**. You can save settings for a single page, linked pages, or a reusable list of URLs. Each website can have its own default and additional named profiles. Websites are identified by their scheme, hostname and port. URL lists in a saved profile use the same origin as the profile.
 
 Open **New audit** and enter a website to load its default. Choose a different saved profile or **Application defaults** from **Crawl profile**. Change fields in **New audit** to override them for this run. This leaves the saved profile intact. The order is application defaults, the selected or default site profile, then your run-specific overrides. CLI and MCP configuration files keep their existing precedence.
 
@@ -27,7 +29,9 @@ Dashboard reports keep a copy of the options and configuration that ran. **Audit
 
 ## Compare audit findings and score trends
 
-Open a saved report and use **Compare audits** to choose another audit for the same domain. The comparison shows overall score changes, category deltas, improved and regressed rule outcomes, and newly or no-longer measured rules. Use the linked rule details to check the affected evidence before acting.
+Open **Sites** and select a domain for its score history. **Minimum** marks the lower bound supported by the recorded evidence. **Insufficient evidence** means the audit cannot support a headline number. Open **View recorded scores** to inspect individual runs, including those omitted from the trend.
+
+Open a saved report and use **Compare → Audits** to choose another audit for the same domain. The comparison shows overall score changes, category deltas, improved and regressed rule outcomes, and newly or no-longer measured rules. Use the linked rule details to check the affected evidence before acting.
 
 Run `sonjoo compare example.com --json` for CLI comparisons. Use `--against <audit-id>` for a particular baseline or `--trend` for saved score history. The dashboard API also accepts an explicit `against` audit ID and can select a preceding completed same-domain audit when a baseline is omitted. Check runtime profile and version differences such as rules, rendering, limits or staging. The same issue can appear or disappear when the two runs cover different pages or measure different rules. [Report coverage](../dashboard-reports/#distinguish-crawl-results-from-rule-results) · [CI regression gating](../../guides/ci-gates/)
 
@@ -35,15 +39,15 @@ Saved values remain tied to `run.scoringVersion`. Compatible measured reports wi
 
 ## Filter and compare crawl inventories
 
-For a report with a captured crawl or URL-list inventory, open **Crawl Explorer**. Filter by HTTP status, indexability classification, canonical target, path, discovery source or orphan candidates. Open a URL row to inspect recorded status, final URL, canonical, depth, inlinks, outlinks and fetch errors where available. Failed, invalid or unmeasured input can remain visible so gaps are traceable. Orphan candidates reflect the observed graph and depend on crawl limits and discoveries.
+In a crawl or URL-list report with an inventory, open **Pages** to use **Crawl Explorer**. Filter by HTTP status, indexability classification, canonical target, path, discovery source or orphan candidates. Open a URL row to inspect recorded status, final URL, canonical, depth, inlinks, outlinks and fetch errors where available. Failed, invalid or unmeasured input can remain visible so gaps are traceable. Orphan candidates reflect the observed graph and depend on crawl limits and discoveries.
 
-Use **URL rows CSV** to export the filtered inventory, or **Broken-link inlinks CSV** to find recorded incoming links for targets with a broken final HTTP status in that inventory. Targets checked only by a rule probe can be absent from the CSV. Review the corresponding findings for that evidence. The local HTTP crawl routes offer the same CSV exports. [Crawl inputs and limits](../crawling/) · [HTTP filter and export parameters](../../api/reference/#routes)
+Open **Export** and choose **URL rows CSV** to download the filtered inventory or **Broken-link inlinks CSV** to find recorded incoming links for targets with a broken final HTTP status in that inventory. Targets checked only by a rule probe can be absent from the CSV. Review the corresponding findings for that evidence. The local HTTP crawl routes offer the same CSV exports. [Crawl inputs and limits](../crawling/) · [HTTP filter and export parameters](../../api/reference/#routes)
 
 Use **Compare → Crawl URLs** in a saved crawl with inventory and choose a saved baseline that also has inventory. Sonjoo reports added and removed observed URLs, changes in initial or final HTTP status, final URL, canonical, indexability, and recorded incoming links. It also shows scope, coverage and run setting differences. Check these differences before treating an inventory removal as evidence that the page disappeared from the site.
 
 ## Schedule a recurring website crawl
 
-Open a saved website report and choose **Schedule this crawl**, or create a schedule in **Activity → Schedules**. Select daily (every 24 hours) or weekly (every 168 hours). Sonjoo supports one schedule per website origin. A saved single-page report can seed a linked-page crawl using the normal page and concurrency defaults. A URL-list report cannot seed a schedule.
+Open a saved website report and choose **Schedule this crawl**, or open **Schedules → Create a schedule**. Use the date, ID and website address to identify the saved audit. Select daily (every 24 hours) or weekly (every 168 hours). Sonjoo supports one schedule per website origin. A saved single-page report can seed a linked-page crawl using the normal page and concurrency defaults. A URL-list report cannot seed a schedule.
 
 Choose **Follow site default**, **Keep saved audit settings**, or a named linked-page profile. Following a profile resolves its current settings when each run begins. With no site default, the schedule uses saved audit settings. If a followed default changes to a non-linked scope, or a named profile becomes unavailable, Sonjoo records a failed occurrence and preserves the cadence. Existing schedules keep their saved settings until you change the binding.
 
@@ -57,6 +61,6 @@ Mappings apply to the baseline before selection, including canonical targets, fi
 
 ## Local regression alerts
 
-Open **Activity → Schedules** and expand **Local regression alerts**. Set a minimum score drop in points or a minimum count of distinct URLs with a worse measured rule. Either threshold can trigger an alert. Zero disables a threshold and both are off by default. Thresholds apply when a scheduled result is saved. No notification leaves the device.
+Open **Schedules** and expand **Local regression alerts**. Set a minimum score drop in points or a minimum count of distinct URLs with a worse measured rule. Either threshold can trigger an alert. Zero disables a threshold and both are off by default. Thresholds apply when a scheduled result is saved. No notification leaves the device.
 
 **Recent runs** links to both reports. Up to 20 examples prioritize failures and rules affecting more pages. Only scored, non-advisory outcomes on the same rule and URL count. Incompatible scoring versions, scope changes, incomplete or aggregate evidence can prevent a comparison. Missing observations never count as a newly failed check. Technical impact does not measure popularity or traffic.

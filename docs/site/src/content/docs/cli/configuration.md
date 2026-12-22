@@ -156,7 +156,7 @@ Provide the local Sonjoo process with a **single** `SONJOO_NETWORK_PROFILE` envi
 
 ### Test a local robots.txt policy
 
-In **Sites → Crawl profiles → Local robots.txt simulation**, paste an original and proposed policy, enter a URL, then select **Compare local policies**. This uses the crawl parser locally. It shows the matched group, deciding directive, line and permission. Testing alone neither authorizes a crawl nor publishes a file.
+Open **Sites → Manage crawl profiles**, enter the website address and select **Show profiles**. Create or edit a crawl profile and expand **Local robots.txt simulation**. Paste the original and proposed policies, enter a URL and select **Compare local policies**. This uses the crawl parser locally. It shows the matched group, deciding directive, line and permission. Testing alone neither authorizes a crawl nor publishes a file.
 
 For an authorized website crawl, select the authorization checkbox or use this configuration with `sonjoo audit https://example.com/ --crawl`.
 

@@ -31,7 +31,43 @@ export function el(tag, attributes = {}, ...children) {
   return element;
 }
 
+export function confirmDeletion(title, description, label, action) {
+  const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel');
+  const confirm = el('button', { type: 'button', class: 'danger' }, label);
+  const error = el('p', { class: 'deletion-error', role: 'alert' });
+  const dialog = el('dialog', { class: 'panel deletion-dialog',
+    'aria-labelledby': 'delete-title', 'aria-describedby': 'delete-description' },
+    el('div', { class: 'stack' }, el('h2', { id: 'delete-title' }, title),
+      el('p', { id: 'delete-description' }, description + ' This cannot be undone.'),
+      error, el('div', { class: 'row deletion-dialog-actions' }, cancel, confirm)));
+  dialog.onclose = () => dialog.remove();
+  dialog.oncancel = event => { if (confirm.disabled) event.preventDefault(); };
+  confirm.onclick = async () => {
+    confirm.disabled = cancel.disabled = true;
+    confirm.textContent = 'Deleting…';
+    error.textContent = '';
+    try {
+      await action();
+      dialog.close();
+    } catch (failure) {
+      error.textContent = failure.message || 'Could not delete the data. Try again.';
+      confirm.disabled = cancel.disabled = false;
+      confirm.textContent = label;
+      cancel.focus();
+    }
+  };
+  document.querySelector('main').append(dialog);
+  dialog.showModal();
+  cancel.focus();
+}
+
 const iconPaths = {
+  summary: 'M3 4h7v7H3z M14 4h7v4h-7z M3 15h7v5H3z M14 12h7v8h-7z',
+  panel: 'M3 4h18v16H3z M9 4v16',
+  issues: 'M12 3 2 21h20Z M12 9v5m0 3v.2',
+  compare: 'M4 7h15m-4-4 4 4-4 4m5 6H5m4-4-4 4 4 4',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
+  check: 'M3 12l6 6L21 5',
   overview: 'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
   help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3c-1 .4-1 1-1 2m0 3v.1',
   sites: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M2 12h20 M12 2c3 3 4 6 4 10s-1 7-4 10c-3-3-4-6-4-10s1-7 4-10z',
@@ -100,6 +136,12 @@ export function formatDate(value) {
   return value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : '—';
 }
 
+export function auditStamp(auditId, value) {
+  return el('span', { class: 'audit-stamp' },
+    el('time', { datetime: value }, formatDate(value)),
+    auditId && el('small', { dir: 'ltr', title: auditId }, '#' + auditId.split('-').at(-1)));
+}
+
 export function scoringModelLabel(version) {
   return Number.isInteger(version) && version > 0 ? `Scoring model v${version}` : 'Scoring model unrecorded';
 }
@@ -130,6 +172,24 @@ export function conservativeScoreBounds(report) {
   };
 }
 
+export function issueAction({ ruleId, status }) {
+  if (status !== 'fail' && status !== 'warn') return null;
+  switch (ruleId) {
+    case 'core-viewport-present': return 'Add a mobile viewport tag';
+    case 'links-broken-internal': return 'Fix broken internal links';
+    case 'links-internal-present': return 'Add internal links';
+    case 'links-invalid': return 'Fix invalid links';
+    default: return null;
+  }
+}
+
+export function issueAdvice({ ruleId, status }, recommendation) {
+  if (ruleId === 'core-viewport-present' && status === 'fail') {
+    return 'Set the viewport in the page’s <head>. Add or update a single <meta name="viewport" content="width=device-width, initial-scale=1"> tag.';
+  }
+  return /^Resolve the condition described in the evidence and rerun the .+ check\.$/.test(recommendation) ? null : recommendation;
+}
+
 export function repairName(fix) {
   const cause = fix.sharedCause?.kind ?? fix.relationship;
   if (fix.status === 'fail') {
@@ -140,6 +200,9 @@ export function repairName(fix) {
       case 'js-rendered-title': return 'Add a title to the rendered page';
       case 'core-description-present': return 'Add a meta description';
       case 'links-localhost': return 'Replace links that point to localhost';
+      case 'security-https-redirect': return 'Redirect HTTP requests to HTTPS';
+      case 'content-duplicate-near': return 'Review near-duplicate content';
+      case 'crawl-isolated-url': return 'Review isolated URLs';
       case 'security-https': return 'Serve the page over HTTPS';
       case 'images-alt-present': return 'Add missing image alternatives';
     }
@@ -148,7 +211,7 @@ export function repairName(fix) {
   if (cause === 'redirect-target') return 'Update references to a redirected URL';
   if (cause === 'broken-link-target') return 'Fix links to a broken page';
   if (fix.ruleId === 'core-title-unique' && fix.status === 'warn') return 'Give pages distinct titles';
-  return fix.ruleName || fix.ruleId;
+  return issueAction(fix) || fix.ruleName || fix.ruleId;
 }
 
 export function sharedDestination(fix) {
@@ -161,7 +224,7 @@ export function sharedDestination(fix) {
   return el('div', { class: 'link-map' }, sources,
     el('div', { class: 'link-target', title: cause.url },
       el('strong', {}, cause.finalUrl ? 'Redirect' : 'HTTP ' + cause.statusCode), el('bdi', {}, path(cause.url))),
-    el('small', { class: 'muted' }, fix.affectedUrls + ' affected URL' + (fix.affectedUrls === 1 ? '' : 's') +
+    el('small', { class: 'muted' }, fix.affectedUrls + ' referring page' + (fix.affectedUrls === 1 ? '' : 's') +
       ' · One shared destination'));
 }
 
@@ -173,11 +236,14 @@ export function boundLabel(report, bounds) {
 export function historyScoreNote(report, compact = false) {
   const bounds = conservativeScoreBounds(report);
   const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
+  if (insufficient) return 'Insufficient evidence';
   if (bounds) {
-    if (compact) return boundLabel(report, bounds);
+    if (compact) return provisionalScore(report)
+      ? el('span', {}, el('span', {}, `${bounds.lower} / 100`), ' minimum')
+      : boundLabel(report, bounds);
     return `${boundLabel(report, bounds)} · Conservative lower bound ${bounds.lower} / 100`;
   }
-  if (insufficient || provisionalScore(report)) return 'Insufficient evidence';
+  if (provisionalScore(report)) return 'Insufficient evidence';
   return null;
 }
 
@@ -230,18 +296,18 @@ export function siteArchitectureHref({ url, issue } = {}) {
   return '#site-architecture' + (query.size ? '?' + query : '');
 }
 
-export function urlDetailHref(url, from) {
-  const fragment = '#crawl-url=' + encodeURIComponent(url);
-  return from ? fragment + '&from=' + encodeURIComponent(from) : fragment;
+export function urlDetailHref(url, from, ruleId) {
+  return '#crawl-url=' + encodeURIComponent(url) + (from ? '&from=' + encodeURIComponent(from) : '')
+    + (ruleId ? '&rule=' + encodeURIComponent(ruleId) : '');
 }
 
 export function urlDetailRoute(fragment) {
   const raw = fragment.replace(/^#/, '');
   if (!raw.startsWith('crawl-url=')) return null;
-  const [, encoded, source] = /^crawl-url=(.+?)(?:&from=((?:fix|finding)-[a-z0-9-]+|search-console|site-architecture(?:%3[fF][^&]+)?))?$/.exec(raw) ?? [];
+  const [, encoded, source, ruleId] = /^crawl-url=(.+?)(?:&from=((?:fix|finding)-[a-z0-9-]+|validation-[a-zA-Z0-9_-]+|search-console|site-architecture(?:%3[fF][^&]+)?)(?:&rule=([a-z0-9-]+))?)?$/.exec(raw) ?? [];
   if (!encoded) return null;
   try {
-    return { url: decodeURIComponent(encoded), from: source ? decodeURIComponent(source) : undefined };
+    return { url: decodeURIComponent(encoded), from: source ? decodeURIComponent(source) : undefined, ruleId };
   } catch {
     return null;
   }
@@ -270,4 +336,64 @@ export function savedSegments(key) {
     const entries = JSON.parse(localStorage.getItem(key));
     return Array.isArray(entries) ? entries.filter((entry) => typeof entry?.name === 'string' && typeof entry.query === 'string').slice(0, 50) : [];
   } catch { return []; }
+}
+
+export const indexabilityNames = {
+  indexable: 'Indexable',
+  noindex: 'Noindex',
+  'robots-blocked': 'Blocked by robots.txt',
+  'canonical-elsewhere': 'Canonical elsewhere',
+  redirect: 'Redirect',
+  'redirect-loop': 'Redirect loop',
+  'http-status': 'HTTP status',
+  'non-html': 'Non-HTML or empty',
+  'not-fetched': 'Not fetched',
+};
+
+export const statusClasses = { '1xx': '1xx Informational', '2xx': '2xx Success', '3xx': '3xx Redirect', '4xx': '4xx Client error', '5xx': '5xx Server error', none: 'No page crawl status' };
+
+export function chartPoints(history) {
+  return latestModelHistory(history).filter(point => !historyScoreNote(point)
+    && Number.isFinite(Date.parse(point.date)) && Number.isFinite(point.score));
+}
+
+export function scoreChart(points) {
+  const view = el('div', { class: 'lib-history-plot' });
+  const namespace = 'http://www.w3.org/2000/svg';
+  const draw = (tag, attributes) => {
+    const element = document.createElementNS(namespace, tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    return element;
+  };
+  const description = points.map(point => formatDate(point.date) + ' · ' + point.score).join(', ');
+  const axis = draw('svg', { viewBox: '0 0 640 160', role: 'img', preserveAspectRatio: 'none',
+    'aria-label': 'Audit score over time on a scale from 0 to 100. ' + description });
+  const span = 626;
+  const firstTime = Date.parse(points[0].date);
+  const duration = Date.parse(points.at(-1).date) - firstTime;
+  const coordinates = points.map((point, index) => ({
+    x: points.length === 1 ? 320 : 7 + (duration > 0 ? (Date.parse(point.date) - firstTime) / duration : index / (points.length - 1)) * span,
+    y: 138 - Math.min(100, Math.max(0, point.score)) * 1.24,
+  }));
+  for (const value of [100, 50, 0]) {
+    const y = 138 - value * 1.24;
+    axis.append(draw('line', { x1: 7, x2: 633, y1: y, y2: y, class: 'lib-grid-line' }));
+  }
+  if (coordinates.length > 1) {
+    axis.append(draw('polyline', { points: coordinates.map(({ x, y }) => x + ',' + y).join(' '), class: 'lib-chart-line' }));
+  }
+  coordinates.forEach(({ x, y }, i) => {
+    const point = draw('circle', { cx: x, cy: y, r: coordinates.length > 40 ? 2 : 4, class: 'lib-chart-point' });
+    const label = draw('title', {});
+    label.textContent = formatDate(points[i].date) + ' · ' + points[i].score + ' / 100';
+    point.append(label);
+    axis.append(point);
+  });
+  const labels = el('div', { class: 'lib-chart-labels', 'aria-hidden': 'true' }, el('span', {}, '100'), el('span', {}, '50'), el('span', {}, '0'));
+  const times = el('div', { class: 'lib-chart-times' }, el('span', {}, formatDate(points[0].date)),
+    points.length > 1 && el('span', {}, formatDate(points.at(-1).date)));
+  view.append(el('div', { class: 'lib-chart-axes' }, labels, axis), times,
+    points.length > 1 && el('p', { class: 'muted lib-meta' },
+      'Each point is a saved audit. Check scope and measurement settings before comparing scores.'));
+  return view;
 }

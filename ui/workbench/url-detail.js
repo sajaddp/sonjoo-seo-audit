@@ -1,4 +1,4 @@
-import { api, crawlReachability, el, icon, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
+import { api, confirmDeletion, crawlReachability, el, icon, issueAction, issueAdvice, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
 import { extractionEvidence } from './extraction-results.js';
 import { fixValidationAction } from './validation.js';
 
@@ -17,7 +17,7 @@ function missing(text = 'Unavailable') {
 
 function pairs(values, className = '') {
   return el('dl', { class: `url-detail-facts ${className}` }, values.map(([label, value]) =>
-    el('div', {}, el('dt', {}, label), el('dd', {}, value ?? missing()))));
+    el('div', {}, el('dt', {}, label), el('dd', { dir: 'auto' }, value ?? missing()))));
 }
 
 function address(value, label) {
@@ -61,7 +61,7 @@ function sectionMessage(section, empty) {
   return empty;
 }
 
-function pagedSection(initial, render, { label, empty, load, start = 0, limit = pageSize } = {}) {
+function pagedSection(initial, render, { label, empty, load, start = 0, limit = pageSize, initialOffset = start } = {}) {
   const content = el('div', { class: 'url-detail-page-content', tabindex: '-1' });
   const status = el('p', { class: 'url-detail-page-status', role: 'status' });
   const previous = el('button', { type: 'button', onclick: () => change(Math.max(start, offset - limit)) }, 'Previous');
@@ -73,7 +73,7 @@ function pagedSection(initial, render, { label, empty, load, start = 0, limit = 
   const retry = el('button', { type: 'button' }, 'Retry');
   failure.append(errorMessage, retry);
   const surface = el('div', { class: 'url-detail-paged-section' }, content, navigation, failure);
-  let offset = start;
+  let offset = initialOffset;
   let current = initial;
   let pending = false;
 
@@ -96,7 +96,7 @@ function pagedSection(initial, render, { label, empty, load, start = 0, limit = 
     status.textContent = 'Loading…';
     failure.hidden = true;
     try {
-      const result = to === start ? initial : await load(to, limit);
+      const result = to === initialOffset ? initial : await load(to, limit);
       if (!surface.isConnected) return;
       current = observation(result);
       offset = to;
@@ -166,14 +166,15 @@ function renderIssue(issue, row, ruleHref, context) {
   const failed = issue.status === 'fail';
   const outcome = advisory ? 'Advisory' : failed ? 'Failed' : issue.status === 'warn' ? 'Warning' : 'Finding';
   const destination = ruleHref?.(issue);
-  const name = issue.ruleName || issue.ruleId || 'Finding';
+  const name = issueAction(issue) || issue.ruleName || issue.ruleId || 'Finding';
+  const advice = issueAdvice(issue, issue.recommendation);
   const hasEvidence = issue.details && Object.keys(issue.details).some((key) => key !== 'pageUrl');
   const item = el('li', { class: 'url-detail-issue' },
     el('div', { class: 'url-detail-issue-head' }, el('h4', {}, name),
       el('span', { class: `pill ${advisory ? '' : failed ? 'danger' : 'warning'}` }, outcome)),
     issue.message && el('p', {}, issue.message),
-    issue.recommendation && el('p', { class: 'url-detail-recommendation' },
-      el('strong', {}, 'Suggested fix'), ' ', issue.recommendation));
+    advice && el('p', { class: 'url-detail-recommendation' },
+      el('strong', {}, 'Suggested fix'), ' ', advice));
   const resources = affectedResources(issue.details, row.finalUrl ?? row.url);
   if (resources.length) {
     item.append(el('div', { class: 'url-detail-issue-resources' },
@@ -203,9 +204,9 @@ function renderIssue(issue, row, ruleHref, context) {
   return item;
 }
 
-function findingsSection(section, { row, ruleHref, loadSection, context }) {
+function findingsSection(section, { row, ruleHref, loadSection, context, selectedRule }) {
   const { counts: measured = {}, total, items = [] } = section;
-  const title = el('h3', { id: 'crawl-url-findings-title' }, 'SEO issues');
+  const title = el('h3', { id: 'crawl-url-findings-title', tabindex: '-1' }, 'SEO issues');
   const root = el('section', { class: 'url-detail-section', 'aria-labelledby': title.id }, title);
   if (section.state !== 'measured') {
     root.append(el('p', { class: 'url-detail-note' }, sectionMessage(section)));
@@ -220,8 +221,18 @@ function findingsSection(section, { row, ruleHref, loadSection, context }) {
     root.append(el('p', { class: 'url-detail-note' }, total ? 'Issue evidence is unavailable.' : 'No issues were recorded on this URL.'));
     return root;
   }
-  const render = (values) => el('ul', { class: 'url-detail-issues' }, values.map((issue) =>
-    renderIssue(issue, row, ruleHref, context)));
+  const render = (values) => el('ul', { class: 'url-detail-issues' }, values.map((issue) => {
+    const item = renderIssue(issue, row, ruleHref, context);
+    if (selectedRule && issue.ruleId === selectedRule) item.dataset.selected = '';
+    return item;
+  }));
+  if (selectedRule) {
+    root.append(pagedSection(section, render, {
+      label: 'SEO issues', empty: 'No issues were recorded on this URL.', initialOffset: section.offset,
+      load: (offset, limit) => loadSection('findings', offset, limit),
+    }));
+    return root;
+  }
   const previewSize = Math.min(3, items.length);
   root.append(render(items.slice(0, previewSize)));
   if (total > previewSize) {
@@ -309,11 +320,24 @@ function resourcesEvidence(data, markupState, browserState) {
 
 function performanceEvidence(row, data, state) {
   data ??= {};
+  const milestones = [
+    ['Time to First Byte', data.ttfbMs], ['First Contentful Paint', data.fcpMs],
+    ['Largest Contentful Paint', data.lcpMs ?? row.lcpMs],
+  ];
+  const measured = milestones.map(([, value]) => value).filter(Number.isFinite);
+  const scale = measured.length > 1 ? Math.max(...measured) : 0;
   const values = [
-    ['Largest Contentful Paint', time(data.lcpMs ?? row.lcpMs)], ['Cumulative Layout Shift',
+    ...milestones.map(([label, value]) => {
+      if (!Number.isFinite(value) || !scale) return [label, time(value)];
+      const bar = el('span', { class: 'bucket-line' });
+      bar.style.width = 100 * value / scale + '%';
+      return [label, el('span', { class: 'url-timing' },
+        el('span', { class: 'bucket-track', 'aria-hidden': 'true' }, bar), time(value))];
+    }),
+    ['Cumulative Layout Shift',
       Number.isFinite(data.cls ?? row.cls) ? decimals.format(data.cls ?? row.cls) : null],
     ['Interaction to Next Paint', data.inpSynthetic && Number.isFinite(data.inpMs) ? `${time(data.inpMs)} (synthetic interaction)` : time(data.inpMs ?? row.inpMs)],
-    ['First Contentful Paint', time(data.fcpMs)], ['Time to First Byte', time(data.ttfbMs)], ['Total Blocking Time', time(data.tbtMs)],
+    ['Total Blocking Time', time(data.tbtMs)],
     ['LCP resource', observedAddress({ url: data.lcpResourceUrl, queryRedacted: data.lcpResourceQueryRedacted })],
     ['LCP candidate type', data.lcpCandidateType],
   ];
@@ -323,7 +347,7 @@ function performanceEvidence(row, data, state) {
   }
   return el('div', { class: 'url-detail-subsections' },
     el('p', { class: 'url-detail-note' }, 'Lab measurements from the recorded browser run.'),
-    pairs(values, 'url-detail-facts-bordered'));
+    pairs(values, 'url-detail-metrics'));
 }
 
 function mobileLab(row) {
@@ -385,13 +409,12 @@ function privateEvidence(base, url) {
     root.append(preview, el('details', { class: 'capture-management' },
       el('summary', {}, 'Manage captures for this audit'),
       el('p', {}, 'Deleting captures removes private files for every page in this audit. Text samples and downloaded exports remain.'),
-      el('button', { type: 'button', class: 'danger', onclick: async () => {
-      if (!confirm('Delete all private captures for this audit?')) return;
-      try {
-        await api(endpoint, { method: 'DELETE' });
-        root.textContent = 'Private captures deleted.';
-      } catch (error) { status.textContent = error.message; }
-    } }, 'Delete all captures for this audit')));
+      el('button', { type: 'button', class: 'danger', onclick: () => confirmDeletion('Delete all private captures for this audit?',
+        'This removes private captures for every page in this audit. Report text samples and downloaded exports remain.',
+        'Delete captures', async () => {
+          await api(endpoint, { method: 'DELETE' });
+          root.textContent = 'Private captures deleted.';
+        }) }, 'Delete all captures for this audit')));
   }).catch(error => { root.textContent = error.message; });
   return root;
 }
@@ -453,7 +476,7 @@ export function renderUrlDetail(host, payload, options = {}) {
     ], 'url-detail-facts-bordered')),
     disclosure('Headings', () => headingEvidence(row, evidence?.headings ?? { state: markupState }), { size: evidence?.headings?.total }),
     disclosure('Structured data', () => schemaEvidence(evidence?.structuredData, markupState)),
-    extractions.length && disclosure('Custom extraction', () => extractionEvidence(extractions), { size: extractions.length }),
+    extractions.length > 0 && disclosure('Custom extraction', () => extractionEvidence(extractions), { size: extractions.length }),
     el('div', { id: 'crawl-url-links', class: 'url-detail-sections' },
       linkSection('inlinks', observation(payload.inlinks), options),
       linkSection('outlinks', observation(payload.outlinks), { ...options, distinctOutlinks: row.internalOutlinkCount }),
@@ -468,8 +491,21 @@ export function renderUrlDetail(host, payload, options = {}) {
     disclosure('Mobile lab diagnostics', () => mobileLab(row)),
     disclosure('Page resources', () => resourcesEvidence(evidence?.resources, markupState, browserState)),
     disclosure('Performance', () => performanceEvidence(row, evidence?.performance, browserState)));
+  const issues = findingsSection(observation(payload.findings), { ...options, row });
+  const targets = [issues.querySelector('h3'), ...advanced.querySelectorAll('summary')];
+  const section = el('select', { 'aria-label': 'URL evidence section' },
+    targets.map(target => el('option', {}, target.firstElementChild?.textContent ?? target.textContent)));
+  const jump = el('form', { class: 'url-evidence-jump' }, section, el('button', { type: 'submit' }, 'Jump to section'));
+  jump.onsubmit = event => {
+    event.preventDefault();
+    const target = targets[section.selectedIndex];
+    if (!target) return;
+    if (target.matches('summary')) target.parentElement.open = true;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+  };
   host.replaceChildren(
-    el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices, facts,
-      recheck, findingsSection(observation(payload.findings), { ...options, row }), advanced));
+    el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices,
+      el('div', { class: 'url-detail-tools' }, jump, recheck), facts, issues, advanced));
   return title;
 }

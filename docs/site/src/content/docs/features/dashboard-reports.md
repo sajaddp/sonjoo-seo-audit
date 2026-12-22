@@ -3,9 +3,15 @@ title: Dashboard, scoring and report exports
 description: Use the Sonjoo local dashboard, interpret weighted audit scores and coverage, inspect prioritized findings, and export reports.
 ---
 
-On your first visit, **Home** shows the audit form. After you save a report, Home shows recent reports and the next suggested repair when one is available. Choose **Review fix** to inspect the evidence or **Open report** for the summary. A shared broken destination can explain failures across several linking pages.
+On your first visit, **Home** shows the audit form. Enter a URL to start without creating a project. Once you save an audit, Home shows recent reports, the latest audit’s page check results and suggested repairs. Select **Review fix** for evidence or **Open report** for the full summary. With multiple sites, use the site filter to narrow the overview. Your selection stays in the URL.
 
-Use **Sites** to manage websites and crawl profiles, **Reports** to find saved audits, and **Activity → Schedules** for recurring crawls. Report data is also available through the CLI, HTTP API, and MCP.
+Use **Sites** to open a site's latest audit, issues, page inventory, score history, profiles and scheduling. Use the arrow beside the site name in the header to search for another domain. **Reports** lists saved audits, **Activity** shows live runs, and **Schedules** manages recurring crawls. **Log analysis** has independent projects that can span multiple hosts.
+
+On desktop, site, report and log tools appear below the workspace links. **Collapse navigation** and **Expand navigation** control the width throughout the app. On small screens, use the menu for the workspace and the **Report section** or **Log view** selector for the current tool.
+
+Open the date beside the site name in a saved report to switch to a recent audit of that domain. Check the URL and audit ID when two audits have the same timestamp. Use **Reports** to browse the full history.
+
+Report data is also available through the CLI, HTTP API, and MCP.
 
 ## Start and monitor a dashboard audit
 
@@ -15,7 +21,7 @@ Google Search Console is optional. Leave **Without Search Console** selected, ch
 
 Review the scope, page limit, collection method and rules in **Run plan**. Open **Checks and collection** and use **Find a setting** for advanced options. Review any saved page text, private captures and WARC options before starting. To keep a report only temporarily, turn off **Save report to history**.
 
-**Fetch and crawl settings** includes timeout, crawl duration, and concurrency. Rendering settings appear when Sonjoo detects a supported browser. **Local answer check** accepts a question for the entry page. Follow progress or cancel a run in **Activity**. The report opens when an audit you started from **New audit** finishes. **Audit again** restores recorded settings and retained URL-list seeds for review. [Crawl modes and options](../crawling/) · [Install and open the dashboard](../../start/install/#open-the-dashboard)
+**Fetch and crawl settings** includes timeout, crawl duration, and concurrency. Rendering settings appear when Sonjoo detects a supported browser. **Local answer check** accepts a question for the entry page. Follow progress in **Activity**. **Cancel audit** only stops the run whose ID you see. If another audit has started, open Activity again to review it. The report opens when an audit you started from **New audit** finishes. **Audit again** restores recorded settings and retained URL-list seeds for review. [Crawl modes and options](../crawling/) · [Install and open the dashboard](../../start/install/#open-the-dashboard)
 
 Open **Collection details** during a run for collection evidence and available CPU and memory measurements. In **Activity**, the current operation and elapsed time are visible while an audit runs. During collection, the discovered and fetched counts describe the crawl so far. The page-check meter uses the number of pages available for checks after collection. The last checked category can appear while a page is still being processed.
 
@@ -33,13 +39,23 @@ Saved audits retain the original score and evidence. Numeric deltas require comp
 
 ## Distinguish crawl results from rule results
 
+**Summary** counts distinct rules by outcome. Select **Failed rules** or **Rules with warnings** to open the corresponding results in **Issues → All checks**. One rule can produce results on many pages. **Recorded outcomes** counts these individual results. A single prioritized repair can cover several rules.
+
+For a crawl, select a bar in **HTTP status** or **Indexability** to open **Pages** with that filter applied. HTTP groups use the first response recorded during the page crawl, including redirects. **No page crawl status** means the crawl recorded no response for that page. A separate link check may still have recorded a response such as HTTP 404. Choose **Review broken links** to see the referring pages and destinations when available.
+
 Open **Crawler diagnostics** in the report summary to review recorded robots permissions and any simulated crawler responses. Check the sample state and skip reason before acting on a difference. [Enable and interpret response comparisons](../../cli/configuration/#compare-crawler-responses)
 
 Page coverage relates measured pages to the crawl's attempted set, which can include queued URLs left unfetched by a deadline or abandoned host. Rule coverage counts selected rule IDs and separates scored measurements, advisory results, and results without usable measurements. A rule can produce multiple results in a crawl. The result for simulated INP retains its own evidence; it carries no score weight. A short crawl, unavailable Chromium, or a missing cross-page observation can change coverage without changing the site. Check `completionState`, stop reasons, and any limits before drawing site-wide conclusions. [Coverage fields and examples](../../guides/reports-and-coverage/#what-does-coverage-mean)
 
 ## Prioritize and investigate findings
 
-Review **Start with these fixes** in **Summary** or open **Issues → Prioritized fixes** for the searchable list. It includes scored failures and warnings and actionable diagnostic findings that do not affect the audit-health score. The order uses your reporting priorities, observed severity, strength of evidence, and affected URL count. Open an action to see why it matters, which URLs were affected, how to fix it, and how to verify the change. When multiple pages are known to link to the same broken destination, the action can show that destination alongside the affected pages.
+**Summary** shows up to three suggested repairs. Open **Issues → Prioritized fixes** for the full list, including actionable diagnostics. If a finding needs confirmation, the list is called **Prioritized issues**. Check the evidence for any item marked **Needs verification** before changing your site.
+
+Search for a broken link by its destination, a path such as `/gone`, or a response code such as `404`. Search results keep their original priority numbers. Choose **Reset filters** after an empty search or **All issues** in the summary to see the full queue.
+
+Category weights determine how much each category contributes to the score. Your repair preferences set the first level of priority. Within a level, confirmed delivery, indexing and immediate safety risks come first. A public page returning HTTP 500 and a confirmed broken internal link take precedence over missing response security headers, even when those headers affect more pages. Sonjoo can group repeated header failures on one origin under **Review server security headers**. Check each rule before changing the server or CDN configuration. The shared cause is a hypothesis.
+
+When several pages link to the same broken destination, select **Inspect referring pages** to see the sources ten at a time. For a broken internal link, **Export issue → All broken inlinks CSV** downloads the crawl’s source and destination pairs. When a repair covers multiple rules, follow each rule to check its evidence. A sampled destination count only includes the broken targets retained in the evidence.
 
 A verified shared destination can connect several rules. For example, a broken link and image may reference the same missing URL. Open the affected rules to review each source page. Sonjoo counts overlapping URLs once and leaves the combined point estimate empty. A repeated title can suggest a shared template. Check the source of each title before treating that hypothesis as a cause.
 
@@ -53,7 +69,9 @@ In **Issues → All checks**, search by rule ID, name or message and filter by c
 
 Open **Pages** in a saved or retained crawl report to use **Crawl Explorer**. Search across the collected inventory by URL or page metadata. Open **Filter URLs** to combine evidence such as HTTP status, indexability, discovery source, canonical state, missing metadata, and crawl depth. Select a column heading to sort, or use the page number to move directly to another part of the results.
 
-Open **Columns** to show optional metadata, directives, link counts, response evidence, or recorded browser measurements. Drag a column edge or use its width control to resize it. The browser remembers column visibility, widths, and page size. Select a URL for its captured evidence and internal inlinks and outlinks.
+Open **Columns** to show optional metadata, directives, link counts, response evidence, or recorded browser measurements. Drag a column edge or use its width control to resize it. Choose **Compact rows** to fit more URLs on screen. The browser remembers density, column visibility, widths and page size.
+
+Select a URL for its captured evidence and internal links. On wide screens, you can select another row alongside the details. On narrow screens the details take the full width. Use **Back to URL list** or press Escape in the inspector to return to the selected row. Reloading the list in the same tab keeps its filters and position. **Export** shows the matching URL count across all pages.
 
 When the audit collected [custom extraction](../ai-search-extraction/#save-extraction-rules-in-the-dashboard), enable its optional inventory column to inspect a preview or sort by the number of matched rules. Open a URL to see its recorded values and outcomes. Inventory CSV and Excel downloads include the recorded extraction evidence for the selected URLs.
 
@@ -94,7 +112,7 @@ Topics use the nearest qualifying seed in URL order. A page below the threshold 
 
 ### Import local URL evidence
 
-In a saved report, open **Pages → URL evidence → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+In a saved crawl report, open **Pages → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
 
 ```csv
 url,visits,orders
@@ -112,7 +130,9 @@ Choose how to include search performance in **New audit** before you select **Ru
 
 Open **Search Console** in the resulting report to review clicks, impressions, click-through rate (CTR) and average position by page. Totals use matched pages only. This works for a single page or a crawl, including temporary reports. Saving a temporary report also saves its search data. The data stays separate from audit scores and report downloads. Each new audit starts without search data, even when you repeat an audit.
 
-To investigate a page with many impressions and few clicks, filter by its URL. **View issues** opens the findings already recorded for that page. **Back to Search Console** returns to the filtered crawl results. Pages without a recorded HTTP status offer **View details** instead.
+Filter the list by match and URL. **In both** shows URLs in this audit and the Google data. **Search Console only** shows Google URLs outside the audit. **No Google match** means the audit URL has no corresponding row in the selected data. Its clicks and impressions are unknown. The totals above the table still cover all matched pages.
+
+To find a page with many impressions and few clicks, choose **Most impressions** and check its CTR. You can also sort by **Most clicks**, **Lowest CTR** or **Best position**. **View issues** opens the findings recorded for that page. **Back to Search Console** returns to the filtered results in the same order. Pages without a recorded HTTP status offer **View details** instead.
 
 **Audit URL** starts a new single-page audit immediately, including for URLs found only in Search Console. It does not request new Google data. Save a temporary report first if you want to keep it, because starting another audit replaces it.
 
@@ -142,7 +162,7 @@ Each successful lookup creates a dated local snapshot. **View inspection results
 
 ## Explore site architecture
 
-Open **Architecture** in a crawl report or from the URL inventory. The depth view uses the shortest observed internal-link path from the entry when that evidence is recorded. When link evidence is missing, the view can show the recorded scheduling depth. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or use the URL list and its buttons to explore without using the graph. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
+Open **Architecture** in a crawl report or choose **Open Site Architecture** in **Pages**. **Link distance** shows the shortest observed path from the starting URL. When link evidence is missing, the view can show **Recorded crawl depth** instead. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or select **Jump to URL table** to inspect the same selection with the keyboard. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
 
 Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in **Issues → Prioritized fixes** when one was recorded. **Orphan candidates** have no recorded incoming links from the pages checked. A group can have internal links while no path connects it to the entry in the recorded graph. Exclusions, limits, and gaps in measurements affect which relationships Sonjoo can verify. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
 
@@ -160,7 +180,7 @@ Open **Private captures** in the URL inspector to view inert text and PNGs or do
 
 ## Inspect a URL
 
-Select an inventory URL, or choose **Inspect URL** beside a page under **Issues → Prioritized fixes**. The URL explorer opens with the recorded HTTP status, indexability, metadata and findings for that URL. Open the sections below to review response headers and redirects, headings and structured data, internal and external links, page resources, and available browser performance readings.
+Select an inventory URL, or choose **Inspect URL** beside a page under **Issues → Prioritized fixes**. The URL explorer opens with the recorded HTTP status, indexability, metadata and findings for that URL. Use **Jump to section** to go straight to response headers and redirects, headings and structured data, internal and external links, page resources, and available browser performance readings.
 
 Each issue shows its observation and any recorded suggested fix. Expand **Technical evidence** to see more, or follow the issue’s link to its rule in the report. The back link returns to the inventory, Site Architecture, prioritized fixes, or finding that opened the explorer. An inventory link can also be reopened directly from the report's URL fragment.
 
@@ -168,11 +188,13 @@ The explorer reads stored evidence from the audit. A recorded zero means the obs
 
 ## Validate a fix
 
-After making a correction, choose **Validate fix** in the original report’s **Issues → Prioritized fixes** or on a diagnostic failure or warning in **Issues → All checks**. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. For a temporary report, choose **Save report** first. Review the proposed scope, then choose **Start validation**.
+After making a correction, choose **Validate fix** in the original report’s **Issues → Prioritized fixes**. The same action is available in **Issues → All checks** for prioritized repairs and diagnostic failures or warnings. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. For a temporary report, choose **Save report** first. Review the proposed scope, then choose **Start validation**.
 
 Sonjoo rechecks the affected URLs for rules that can run independently. Rules that compare pages or rely on the internal link graph repeat the original linked crawl within its configured limits. A rule that needs wider evidence stays inconclusive when the original scope or the recheck cannot provide that evidence.
 
 The **Validation** tab shows both observations and links to the original and new reports. A comparable warning or failure followed by a pass is **Resolved**. The same severity is **Persistent**, a failure that becomes a warning is **Improved**, and a warning that becomes a failure is **Regressed**. An issue that appears in comparable new evidence is **Newly detected**. Missing measurements, changed document identity, or incomplete required coverage can make a result **Inconclusive**.
+
+For an original failure or warning with URL evidence, choose **Open original evidence** to go straight to that issue on the recorded page. Choose **Back to validation** to return to the comparison.
 
 Completed validations appear in **Reports** alongside the original audit. Their scores cover the selected checks. Site trends and automatic comparisons use ordinary audits. If the run could not collect any usable evidence, **Activity** explains the inconclusive result and links back to the original audit. [Fix validation API](../../api/runs-and-findings/#validate-a-fix)
 
@@ -188,7 +210,7 @@ Completed validations appear in **Reports** alongside the original audit. Their 
 | JSON | Dashboard, HTTP or CLI `--format json` | Structured categories, coverage and recorded details for automation. Includes a CLI gate result when recorded. |
 | AI-readable text | Dashboard, HTTP or CLI `--format llm`; MCP can return bounded excerpts | Prioritized text for review by a person or agent. Use JSON or per-rule results when full evidence is required. |
 | Console | CLI `--format console` | Terminal-oriented output. |
-| Crawl CSV | **Crawl Explorer** or its HTTP route | The filtered page inventory, URL rows, or broken-link inlinks. |
+| Crawl CSV | **Pages → Export** or its HTTP route | The filtered page inventory, URL rows, or broken-link inlinks. |
 
 ### Send an audit to Google Sheets
 

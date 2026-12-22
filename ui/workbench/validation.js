@@ -111,8 +111,8 @@ export function fixValidationAction(context, selection, label = 'Validate fix', 
 function observation(row) {
   if (!row) return el('span', { class: 'muted' }, 'Evidence unavailable');
   return el('div', { class: 'validation-observation' },
-    el('strong', {}, ruleStates[row.status] ?? 'Evidence unavailable'),
-    row.message && el('p', {}, row.message));
+    el('strong', { 'data-status': row.status }, ruleStates[row.status] ?? 'Evidence unavailable'),
+    row.message && el('p', { dir: 'auto' }, row.message));
 }
 
 export function renderFixValidation(host, context) {
@@ -120,16 +120,35 @@ export function renderFixValidation(host, context) {
   const { counts = {}, items = [], status, coverage } = outcome;
   const baseline = reportHref(baselineAuditId);
   const heading = el('h2', { tabindex: '-1' }, 'Fix validation');
-  const stats = el('dl', { class: 'validation-counts' }, outcomes.map(([, key, label]) =>
-    el('div', {}, el('dt', {}, label), el('dd', {}, number.format(counts[key] ?? 0)))));
-  host.append(el('header', { class: 'report-section-heading' }, heading,
-    el('p', {}, 'Compared with the original audit.')), el('div', { class: 'row validation-links' },
-    outcomePill(status), link(baseline, 'Open original audit')),
-    el('p', { class: 'muted validation-scope' }, planScope(plan)), stats);
+  const filters = el('div', { class: 'validation-counts', role: 'group', 'aria-label': 'Filter validation evidence' });
+  const saved = history.state?.validation;
+  let selected = items.some(item => item.status === saved?.selected) ? saved.selected : '';
+  let visible = selected ? items.filter(item => item.status === selected) : items;
+  let offset = saved?.offset < visible.length ? saved.offset : 0;
+  function remember(link) {
+    history.replaceState({ validation: { selected, offset, link } }, '');
+  }
+  for (const [id, key, label, tone] of outcomes) {
+    const size = Number.isFinite(counts[key]) ? number.format(counts[key]) : '—';
+    const canFilter = items.some(item => item.status === id);
+    const content = [el('span', {}, label), el('strong', { class: canFilter ? tone : '' }, size)];
+    filters.append(canFilter ? button(content, () => {
+      selected = selected === id ? '' : id;
+      for (const control of filters.querySelectorAll('button')) {
+        control.setAttribute('aria-pressed', String(control.dataset.outcome === selected));
+      }
+      visible = selected ? items.filter(item => item.status === selected) : items;
+      offset = 0;
+      redraw();
+      remember();
+    }, { 'aria-pressed': selected === id, dataset: { outcome: id } }) : el('div', {}, content));
+  }
+  host.append(el('header', { class: 'row validation-links' }, heading, outcomePill(status),
+    el('span', { class: 'muted' }, planScope(plan) + ' · Selected checks only'), link(baseline, 'Open original audit')));
 
   if (coverage?.reason) host.append(el('p', { class: 'validation-coverage' }, coverage.reason));
   if (!items.length) {
-    host.append(el('p', { class: 'muted' }, 'No comparable issue evidence is available.'));
+    host.append(filters, el('p', { class: 'muted' }, 'No comparable issue evidence is available.'));
     return;
   }
 
@@ -139,38 +158,54 @@ export function renderFixValidation(host, context) {
   const previous = button('Previous', () => change(-1));
   const next = button('Next', () => change(1));
   const pagination = el('nav', { class: 'row validation-pagination', 'aria-label': 'Validation evidence pages' }, previous, paginationStatus, next);
-  let offset = 0;
+  grid.addEventListener('click', event => {
+    const anchor = event.target.closest('a');
+    if (anchor) remember([...grid.querySelectorAll('a')].indexOf(anchor));
+  });
 
   function change(direction) {
     offset += direction * pageSize;
     redraw();
+    remember();
     if ((direction > 0 ? next : previous).disabled) resultsHeading.focus();
   }
 
   function redraw() {
-    const shown = items.slice(offset, offset + pageSize);
+    const shown = visible.slice(offset, offset + pageSize);
     grid.replaceChildren(table(['Check and URL', 'Result', 'Original audit', 'Validation audit'], shown.map((item) => {
       const { url, ruleId, ruleName } = item;
-      const original = plan.baselineHasInventory === true && url
-        ? baseline + urlDetailHref(url) : `${baseline}#finding-${encodeURIComponent(ruleId)}`;
-      const current = context.result.extras.crawlIndex?.available && url
-        ? urlDetailHref(url) : `#finding-${encodeURIComponent(ruleId)}`;
+      const evidenceHref = (hasInventory, result) => hasInventory && url && ['fail', 'warn'].includes(result?.status)
+        ? urlDetailHref(url, 'validation-' + context.id, ruleId) : '#finding-' + encodeURIComponent(ruleId);
+      const original = baseline + evidenceHref(plan.baselineHasInventory, item.before);
+      const current = evidenceHref(context.result.extras.crawlIndex?.available, item.after);
       return [el('div', { class: 'validation-observation' }, el('strong', {}, ruleName || ruleId),
         url && el('p', { class: 'investigation-address' }, url)),
-      el('div', { class: 'validation-observation' }, outcomePill(item.status), item.reason && el('p', {}, item.reason)),
-      el('div', { class: 'validation-observation' }, observation(item.before), item.before && link(original, 'Open original evidence',
+      el('div', { class: 'validation-observation' }, outcomePill(item.status),
+        item.reason && item.reason !== coverage?.reason && el('p', {}, item.reason)),
+      el('div', { class: 'validation-observation' }, el('strong', { class: 'validation-mobile-label' }, 'Original audit'),
+        observation(item.before), item.before && link(original, 'Open original evidence',
         { 'aria-label': `Open original evidence for ${ruleName || ruleId} on ${url}` })),
-      el('div', { class: 'validation-observation' }, observation(item.after), item.after && link(current, 'Open validation evidence',
+      el('div', { class: 'validation-observation' }, el('strong', { class: 'validation-mobile-label' }, 'Validation audit'),
+        observation(item.after), item.after && link(current, 'Open validation evidence',
         { 'aria-label': `Open validation evidence for ${ruleName || ruleId} on ${url}` }))];
     }), { label: 'Before and after evidence' }));
-    paginationStatus.textContent = `Showing ${number.format(offset + 1)}–${number.format(offset + shown.length)} of ${number.format(items.length)}`;
+    paginationStatus.textContent = visible.length === 1 ? '1 result' :
+      `Showing ${number.format(offset + 1)}–${number.format(offset + shown.length)} of ${number.format(visible.length)}`;
     previous.disabled = offset <= 0;
-    next.disabled = offset + pageSize >= items.length;
+    next.disabled = offset + pageSize >= visible.length;
+    previous.hidden = next.hidden = visible.length <= pageSize;
   }
 
   redraw();
   host.append(el('section', { class: 'validation-evidence', 'aria-labelledby': resultsHeading.id },
-    resultsHeading,
+    resultsHeading, filters,
     outcome.truncated && el('p', { class: 'muted' }, `Showing evidence for ${number.format(items.length)} of ${number.format(outcome.total)} recorded outcomes.`),
-    grid, items.length > pageSize && pagination));
+    grid, pagination));
+  return () => {
+    const anchor = grid.querySelectorAll('a')[history.state?.validation?.link];
+    if (!anchor) return false;
+    anchor.focus({ preventScroll: true });
+    anchor.scrollIntoView({ block: 'center' });
+    return true;
+  };
 }

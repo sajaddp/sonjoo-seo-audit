@@ -1,4 +1,4 @@
-import { api, sharedDestination, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, latestModelHistory, pageHeader, provisionalScore, repairName, reportHref, scoringModelLabel, table } from './core.js';
+import { api, auditStamp, emptyState, sharedDestination, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, chartPoints, pageHeader, repairName, reportHref, scoreChart, scoringModelLabel, table } from './core.js';
 import { subscribeRun } from './live.js';
 
 const addAudit = () => el('a', { class: 'button primary', href: '/run' }, icon('plus', 17), 'New audit');
@@ -7,12 +7,12 @@ const reportTitle = (audit) => audit.startUrl || audit.domain || 'Saved audit';
 
 function renderTable(rows) {
   return table(['Website', 'Date', 'Pages', 'Score'], rows.map((audit) => {
-    const time = el('time', { datetime: audit.startedAt }, formatDate(audit.startedAt));
+    const time = auditStamp(audit.auditId, audit.startedAt);
     const validation = audit.source === 'validation';
     const note = !validation && historyScoreNote(audit);
     return [
       el('div', {},
-        el('a', { href: reportHref(audit.auditId) + (validation ? '#fix-validation' : '') }, siteMark(reportTitle(audit)), el('span', {}, reportTitle(audit))),
+        el('a', { href: reportHref(audit.auditId) + (validation ? '#fix-validation' : '') }, siteMark(reportTitle(audit)), el('bdi', {}, reportTitle(audit))),
         el('small', { class: 'overview-pages muted' }, audit.pagesAudited + (audit.pagesAudited === 1 ? ' page' : ' pages')),
         (validation || audit.source === 'schedule') && el('span', { class: 'overview-origin muted' }, validation ? 'Fix validation' : 'Scheduled crawl')),
       time,
@@ -24,7 +24,7 @@ function renderTable(rows) {
   }), { label: 'Recent audit reports' });
 }
 
-async function priorities(host, audit) {
+export async function priorities(host, audit) {
   const href = reportHref(audit.auditId);
   const items = el('div', { role: 'status' }, 'Looking for fixes…');
   host.replaceChildren(items);
@@ -47,47 +47,45 @@ async function priorities(host, audit) {
         detailLink(href + '#report-findings', 'Review all checks'));
     }
   } catch {
-    items.textContent = 'Could not load suggestions. Open Issues to review the report.';
+    items.replaceChildren('Could not load suggestions. ', detailLink(href + '#fix-queue', 'Open Issues'));
   }
 }
 
-function healthChart(points) {
-  const width = 460;
-  const height = 152;
-  const left = 32;
-  const right = width - 18;
-  const top = 14;
-  const bottom = height - 19;
-  const range = right - left;
-  const pointsXY = points.map(({ score }, i) => [
-    left + i / (points.length - 1) * range,
-    bottom - (bottom - top) * Math.max(0, Math.min(score, 100)) / 100,
-  ]);
-  const make = (name, attributes, text) => {
-    const node = document.createElementNS('http://www.w3.org/2000/svg', name);
-    for (const [key, val] of Object.entries(attributes)) node.setAttribute(key, val);
-    if (text) node.textContent = text;
-    return node;
-  };
-  const svg = make('svg', { viewBox: `0 0 ${width} ${height}`, 'aria-hidden': 'true', focusable: 'false' });
-  for (const label of [100, 50, 0]) {
-    const y = bottom - label / 100 * (bottom - top);
-    svg.append(make('line', { class: 'plot-rule', x1: left, x2: right, y1: y, y2: y }),
-      make('text', { class: 'plot-label', x: 23, y: y + 4, 'text-anchor': 'end' }, String(label)));
+export function latestOutcomes(row) {
+  const values = [['Failed', 'fail', row.failedCount], ['Warnings', 'warn', row.warningCount], ['Passed', 'pass', row.passedCount]];
+  if (!values.every(([, , n]) => Number.isInteger(n) && n >= 0)) return null;
+  const total = values.reduce((sum, [, , n]) => sum + n, 0);
+  if (!total) return null;
+  const meter = el('div', { class: 'outcome-track', 'aria-hidden': 'true' });
+  const legend = el('dl', { class: 'outcome-legend' });
+  for (const [label, tone, n] of values) {
+    const part = el('span', { class: tone });
+    part.style.flexGrow = String(n);
+    meter.append(part);
+    legend.append(el('div', { class: tone }, el('dt', {}, label), el('dd', {}, n.toLocaleString())));
   }
-  svg.append(make('polyline', { class: 'plot-series', points: pointsXY.map(pair => pair.join(',')).join(' ') }));
-  for (const [x, y] of pointsXY) svg.append(make('circle', { class: 'plot-point', cx: x, cy: y, r: 4 }));
-  const formatDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' });
-  const day = (value) => Number.isFinite(Date.parse(value)) ? formatDay.format(new Date(value)) : '';
-  const first = day(points[0].date);
-  const last = day(points.at(-1).date);
-  return el('figure', { class: 'health-chart' },
-    el('figcaption', {}, `Recorded scores from ${points.length} audits`),
-    svg,
-    el('div', { class: 'chart-dates', 'aria-hidden': 'true' }, first, last !== first && el('span', {}, last)),
-    el('p', { class: 'health-chart-note' }, 'Scope and settings can differ between audits.'),
-    el('ol', { class: 'sr-only', 'aria-label': 'Audit scores oldest to newest' }, points.map((point) =>
-      el('li', {}, `${formatDate(point.date)} · ${point.score} out of 100`))));
+  return el('div', { class: 'audit-outcomes' },
+    el('div', { class: 'overview-subhead' }, el('h3', {}, 'Scored checks across pages'),
+      detailLink(reportHref(row.auditId) + '#report-findings', 'All checks')), meter, legend);
+}
+
+function siteSnapshot(domains) {
+  const items = domains.filter(item => item.latest).slice(0, 6);
+  return el('section', { class: 'overview-sites', 'aria-labelledby': 'portfolio-title' },
+    el('header', {}, el('h2', { id: 'portfolio-title' }, 'Latest results by site'), detailLink('/sites', 'All sites')),
+    table(['Site', 'Pages', 'Latest score', 'Change', 'History'], items.map(({ domain, latest, scoreDelta, auditCount, scoringModelChanged }) => {
+      const report = reportHref(latest.auditId);
+      const note = historyScoreNote(latest, true);
+      const change = Number.isFinite(scoreDelta) && !scoringModelChanged;
+      return [
+        el('a', { class: 'site-anchor', href: '/sites?' + new URLSearchParams({ domain }) }, siteMark(domain), el('bdi', {}, domain)),
+        [latest.pagesAudited, el('span', { class: 'overview-unit' }, latest.pagesAudited === 1 ? ' page' : ' pages')],
+        el('a', { href: report, class: note ? 'uncertain' : '' }, note ?? (latest.overallScore == null ? 'No score' : latest.overallScore + ' / 100')),
+        change ? el('a', { href: report + '#audit-comparison', title: 'Compare scopes and settings before interpreting score changes' },
+          (scoreDelta > 0 ? '+' : '') + scoreDelta + ' pts') : el('span', { class: 'muted' }, scoringModelChanged ? 'Model changed' : '—'),
+        el('a', { href: '/history?' + new URLSearchParams({ domain }) }, auditCount + (auditCount === 1 ? ' audit' : ' audits')),
+      ];
+    }), { label: 'Recent sites' }));
 }
 
 function scheduledCard(host, schedules) {
@@ -129,31 +127,51 @@ export function renderHome(main) {
   const savedReports = el('dd', {}, '—');
   const activeSchedules = el('dd', {}, '—');
   const health = el('section', { class: 'health-panel', 'aria-label': 'Latest audit' });
+  const sites = el('div', { class: 'overview-site-list', hidden: true });
+  const filterDomain = () => new URLSearchParams(location.hash.slice(1)).get('site') || '';
+  let domains = [];
+  const siteError = el('div');
   const next = el('div', { class: 'overview-operational' });
   const activity = el('div', { class: 'overview-operational', role: 'status' });
   const reports = el('div', { class: 'overview-report-body' });
-  const site = el('select', { 'aria-label': 'Filter audits by site', hidden: true, onchange: () => {
+  const site = el('select', { 'aria-label': 'Filter audits by site', hidden: true, onchange: changeScope });
+  function selectDomain(domain) {
+    if (domain && ![...site.options].some(option => option.value === domain)) site.add(new Option(domain, domain));
+    site.value = domain;
+    site.hidden = !domain && domains.length < 2;
+    const link = document.getElementById('project-link');
+    link.textContent = domain || 'All sites';
+    link.href = domain ? '/sites?' + new URLSearchParams({ domain }) : '/sites';
+  }
+  function changeScope() {
+    selectDomain(site.value);
+    history.replaceState(null, '', site.value ? '/#' + new URLSearchParams({ site: site.value }) : '/');
     latest = null;
+    sites.hidden = !!site.value || domains.length < 2;
+    counts.hidden = board.hidden = true;
+    trend.replaceChildren();
     loadReports();
-  } });
+  }
   const allReports = detailLink('/history', 'All reports');
   const suggestions = el('aside', { class: 'overview-suggestions' });
   const counts = el('dl', { class: 'overview-counts', 'aria-label': 'All sites', hidden: true },
-    el('div', {}, el('dt', {}, icon('sites', 19), 'Audited sites'), activeSites),
-    el('div', {}, el('dt', {}, icon('reports', 19), 'Saved audits'), savedReports),
-    el('div', {}, el('dt', {}, icon('schedule', 19), 'Active schedules'), activeSchedules));
+    el('div', {}, el('dt', {}, icon('sites', 19), el('a', { href: '/sites' }, 'Audited sites')), activeSites),
+    el('div', {}, el('dt', {}, icon('reports', 19), el('a', { href: '/history' }, 'Audits excluding validations')), savedReports),
+    el('div', {}, el('dt', {}, icon('schedule', 19), el('a', { href: '/schedules?state=active' }, 'Active schedules')), activeSchedules));
   const recent = el('section', { class: 'overview-reports', 'aria-labelledby': 'recent-audits-title', hidden: true },
     el('header', {}, el('h2', { id: 'recent-audits-title' }, 'Recent reports'), allReports), reports);
-  const operations = el('aside', { class: 'panel overview-operations', 'aria-label': 'Operations' },
-    el('section', { hidden: true }, el('h2', {}, 'Latest activity'), activity),
-    el('section', { hidden: true }, el('h2', {}, 'Next scheduled crawl'), next, detailLink('/schedules', 'Manage schedules')));
+  const operations = el('aside', { class: 'overview-operations', 'aria-label': 'Operations' },
+    el('section', { hidden: true }, el('h2', {}, 'Workspace activity'), activity),
+    el('section', { hidden: true }, el('h2', {}, 'Next workspace crawl'), next, detailLink('/schedules', 'Manage schedules')));
   const heading = pageHeader({ title: 'Audit overview', actions: [site, el('div', { class: 'overview-mobile-action' }, addAudit())] });
-  const board = el('div', { class: 'panel overview-board' }, health, suggestions);
+  const board = el('div', { class: 'overview-board' });
   const setup = el('div', { hidden: true });
   const trend = el('div', { class: 'health-plot' });
-  main.replaceChildren(heading, setup, board, recent, counts, trend, operations);
+  board.append(el('div', { class: 'overview-investigation' }, health, suggestions), trend);
+  main.replaceChildren(heading, siteError, setup, counts, operations, board, sites, recent);
 
   let generation = 0;
+  let domainGeneration = 0;
   let latest;
   let activityKey;
   let outcome;
@@ -165,18 +183,29 @@ export function renderHome(main) {
   }
 
   async function loadDomains() {
+    const request = ++domainGeneration;
     try {
-      const domains = await api('/api/domains');
-      const selected = site.value;
+      const data = await api('/api/domains');
+      if (request !== domainGeneration) return;
+      domains = data;
+      siteError.replaceChildren();
+      const selected = filterDomain();
       if (domains.length !== site.options.length - 1 || domains.some((item, i) => item.domain !== site.options[i + 1].value)) {
         site.replaceChildren(new Option('All sites', ''), ...domains.map(item => new Option(item.domain, item.domain)));
-        site.hidden = domains.length < 2;
-        if (selected && !site.hidden && domains.some(item => item.domain === selected)) site.value = selected;
-        else if (selected) site.onchange();
+      }
+      selectDomain(selected);
+      sites.hidden = !!site.value || domains.length < 2;
+      if (domains.length > 1) {
+        const active = sites.contains(document.activeElement) ? document.activeElement.getAttribute('href') : null;
+        sites.replaceChildren(siteSnapshot(domains));
+        if (active) [...sites.querySelectorAll('a')].find(item => item.getAttribute('href') === active)?.focus({ preventScroll: true });
       }
       activeSites.textContent = domains.length;
       savedReports.textContent = domains.reduce((sum, item) => sum + item.auditCount, 0);
     } catch {
+      if (request !== domainGeneration) return;
+      sites.hidden = true;
+      showError(siteError, 'Could not load the site list.', loadDomains);
       activeSites.textContent = '—';
       savedReports.textContent = '—';
     }
@@ -205,6 +234,7 @@ export function renderHome(main) {
       suggestions.replaceChildren();
       recent.hidden = true;
     }
+    if (!health.hasChildNodes()) board.hidden = false;
     if (!health.hasChildNodes()) health.append(el('p', { class: 'overview-feedback', role: 'status' }, 'Loading latest audit…'));
     try {
       const rows = await api('/api/audits?limit=6' + filter);
@@ -228,34 +258,50 @@ export function renderHome(main) {
       trend.replaceChildren();
       if (welcome && !setup.hasChildNodes()) {
         const { renderSetup } = await import('./run.js');
-        if (!setup.hasChildNodes()) renderSetup(setup, { url: new URL(location.href), welcome: true });
+        if (!setup.hasChildNodes() && request === generation) renderSetup(setup, { url: new URL(location.href), welcome: true });
       }
       if (!audit) {
+        if (domain && !rows.length) {
+          health.replaceChildren(emptyState('No saved audits for ' + domain,
+            'Choose another site or start an audit.', detailLink('/', 'All sites')));
+          suggestions.replaceChildren();
+          board.hidden = false;
+        }
         return;
       }
       const fixes = el('div', { class: 'overview-priorities' });
       suggestions.replaceChildren(fixes);
       priorities(fixes, audit);
+      const report = reportHref(audit.auditId);
       const compare = detailLink(reportHref(audit.auditId) + '#audit-comparison', 'Compare audits');
       compare.hidden = true;
       health.replaceChildren(el('div', { class: 'health-current' },
-        siteMark(reportTitle(audit)),
-        el('div', { class: 'health-site' }, el('h2', {}, audit.domain || reportTitle(audit)),
-          el('p', { class: 'health-date muted' }, formatDate(audit.startedAt),
-            Number.isFinite(audit.pagesAudited) && ` · ${audit.pagesAudited} ${audit.pagesAudited === 1 ? 'page' : 'pages'}`)),
-        el('div', { class: 'row health-actions' }, compare,
-          el('a', { class: 'button', href: reportHref(audit.auditId) }, 'Open report', icon('chevron', 16)))));
+        el('div', { class: 'health-identity' }, siteMark(reportTitle(audit)),
+          el('div', {}, el('span', { class: 'muted' }, 'Latest audit'),
+            el('h2', {}, el('a', { href: '/sites?' + new URLSearchParams({ domain: audit.domain }) }, audit.domain || reportTitle(audit))))),
+        el('a', { href: report, class: 'button' }, 'Open report', icon('arrow', 16))),
+        el('div', { class: 'health-meta muted' },
+          el('strong', { class: historyScoreNote(audit) ? 'uncertain' : '' }, historyScoreNote(audit, true)
+            ?? (Number.isFinite(audit.overallScore) ? audit.overallScore + ' / 100' : 'No score')),
+          el('time', { datetime: audit.startedAt }, formatDate(audit.startedAt)),
+          Number.isFinite(audit.pagesAudited) && (audit.hasCrawlInventory
+            ? el('a', { href: report + '#crawl-explorer' }, audit.pagesAudited + (audit.pagesAudited === 1 ? ' page checked' : ' pages checked'))
+            : el('span', {}, audit.pagesAudited + (audit.pagesAudited === 1 ? ' page checked' : ' pages checked')))),
+        latestOutcomes(audit));
+      const history = detailLink('/history?' + new URLSearchParams({ domain: audit.domain }), 'Score history');
       try {
         const points = await api(domainTrendPath(audit.domain, 8));
         if (request !== generation) return;
         compare.hidden = points.length < 2;
-        const eligible = latestModelHistory(points).filter(point => !historyScoreNote(point) && Number.isFinite(point.score));
-        if (eligible.length > 1) trend.replaceChildren(healthChart(eligible));
-        else trend.replaceChildren(el('p', {}, provisionalScore(audit)
-          ? 'This score is provisional. The trend needs two comparable scores from the same model.'
-          : 'The trend appears after two comparable scores for this site using the same scoring model.'));
+        const eligible = chartPoints(points);
+        if (eligible.length > 1) {
+          trend.replaceChildren(el('div', { class: 'overview-subhead' },
+            el('h3', {}, audit.domain + ' · ' + eligible.length + ' scored audits'), history, compare), scoreChart(eligible));
+        } else {
+          health.append(el('div', { class: 'row health-links' }, history, compare));
+        }
       } catch {
-        if (request === generation) trend.replaceChildren(el('p', {}, 'Score history is unavailable.'));
+        if (request === generation) health.append(el('p', { class: 'muted' }, 'Score history is unavailable.'));
       }
     } catch {
       if (request !== generation || latest) return;
@@ -266,7 +312,15 @@ export function renderHome(main) {
   }
 
   const refresh = () => { loadDomains(); loadReports(); loadSchedules(); };
+  site.add(new Option('All sites', ''));
+  selectDomain(filterDomain());
   refresh();
+  window.addEventListener('hashchange', () => {
+    if (filterDomain() !== site.value) {
+      selectDomain(filterDomain());
+      changeScope();
+    }
+  });
   subscribeRun((run) => {
     const key = JSON.stringify([run?.runId, run?.status, run?.auditId, run?.activity, run?.pages?.completed]);
     if (key !== activityKey) {
@@ -274,8 +328,7 @@ export function renderHome(main) {
       const retainFocus = activity.contains(document.activeElement);
       activity.parentElement.hidden = !run?.runId;
       const urgent = run?.status === 'running' || (run?.status === 'complete' && !run.auditId);
-      if (urgent && heading.nextSibling !== operations) heading.after(operations);
-      else if (!urgent && operations.nextSibling) main.append(operations);
+      operations.classList.toggle('has-live-run', urgent);
       runCard(activity, run);
       if (retainFocus) {
         const updatedLink = activity.querySelector('a');

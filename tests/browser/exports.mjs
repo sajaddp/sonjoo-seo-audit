@@ -129,6 +129,16 @@ with ZipFile(argv[1]) as archive:
   const saved = await audit(true);
   await page.goto(base + saved);
   const exportReport = main.getByText('Export report', { exact: true });
+  async function checkMenu(toggle) {
+    const menu = toggle.locator('..');
+    await toggle.press('Enter');
+    await menu.locator('a').first().press('Escape');
+    assert(await toggle.evaluate(node => node === document.activeElement && !node.parentElement.open));
+    await toggle.press('Enter');
+    await menu.locator('a,button').last().press('Tab');
+    assert(await menu.evaluate(node => !node.open && !node.contains(document.activeElement)));
+  }
+  await checkMenu(exportReport);
   await exportReport.press('Enter');
   await download(main.getByRole('link', { name: 'Excel workbook', exact: true }), 'report', 'xlsx');
   await checkSheets(saved, 'report');
@@ -154,8 +164,13 @@ with ZipFile(argv[1]) as archive:
   assert.equal(await exportReport.evaluate(node => document.activeElement === node), true);
 
   await page.goto(base + saved + '#fix-core-title-present');
-  await main.getByText('Export issue', { exact: true }).click();
+  const exportIssue = main.getByText('Export issue', { exact: true });
+  await checkMenu(exportIssue);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await exportIssue.click();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await download(main.getByRole('link', { name: 'Issue Excel workbook', exact: true }), 'issue', 'xlsx');
+  await exportIssue.click();
   await download(main.getByRole('link', { name: 'Issue PDF', exact: true }), 'issue', 'pdf');
   const unknown = await page.request.get(base + '/api' + saved + '/export?format=xlsx&ruleId=nonexistent-rule');
   assert.equal(unknown.status(), 404);
@@ -193,6 +208,7 @@ with ZipFile(argv[1]) as archive:
     assert.deepEqual(headers.slice(0, 5), ['Recorded URL', 'Outcome', 'Recorded status', 'Recorded observation', 'Guidance']);
     assert.deepEqual(records.map(([url, outcome, status]) => [url, outcome, status]).sort(),
       [[brokenReference, 'Advisory', 'warn'], [found, 'Advisory', 'pass']].sort());
+    await main.getByText('Export evidence', { exact: true }).press('Enter');
     await download(main.getByRole('link', { name: 'Evidence PDF', exact: true }), name, 'pdf');
 
     const response = await page.request.get(base + '/api' + source + '/rules/geo-llms-txt/pages');

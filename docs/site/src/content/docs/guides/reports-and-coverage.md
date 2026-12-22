@@ -3,11 +3,13 @@ title: Read Sonjoo findings and coverage
 description: Interpret a Sonjoo score, review prioritized fixes, distinguish page coverage from rule coverage, and find URL evidence.
 ---
 
-Start with **Issues → Prioritized fixes**, then check **Rule coverage** before drawing conclusions. The queue ranks actionable findings using your preferences, severity, evidence, and scope. Check estimated score impact separately where available. Coverage shows how much Sonjoo could measure.
+Open **Issues** to see the [prioritized repair queue](../../features/dashboard-reports/#prioritize-and-investigate-findings). Check **Summary → Rule coverage** to see what Sonjoo measured.
 
 ## Inspect a sample crawl report
 
-These four exports come from one saved model-11 audit of the repository's synthetic loopback fixture. Sonjoo measured all four attempted URLs. The score is provisional because the run selected Core and Links. Find `links-broken-internal` to see the HTTP 404 observed for `/gone`, linked from `/broken`. Use the reproduction instructions to generate fresh exports with your installed version.
+These four exports come from one saved model-11 audit of the repository's synthetic loopback fixture. Sonjoo measured all four attempted URLs. The score is provisional because the run selected Core and Links. Find `links-broken-internal` to see which page links to a missing destination.
+
+If you save the sample crawl, open **Architecture → Link distance** and follow the red arrow from `/broken` to `/gone`. Select `/gone` to see **HTTP 404** under **Recorded link check**. Sonjoo checked the link from `/broken` even though the four-page limit kept `/gone` outside the page audit.
 
 [HTML](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.html) (download and open offline) · [JSON](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.json) · [Markdown](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.md) · [AI-readable text](https://github.com/sajaddp/sonjoo-seo-audit/blob/main/docs/examples/crawl-report.txt) · [Reproduce the sample crawl](https://github.com/sajaddp/sonjoo-seo-audit/tree/main/docs/examples)
 
@@ -28,7 +30,7 @@ In JSON, look in `reportSummary.repairQueue` and `categoryResults[].results[]`. 
 
 In JSON, `coverage.browser` records the state, attempted pages and usable rendered pages (`measured`). A missing browser measurement never counts as a pass. A failed CI gate has its own explanation in `gate.reason`.
 
-**URL discovery coverage** is available in Crawl Explorer and in `coverage.discovery` when sitemap or JavaScript discovery is active. It counts eligible URLs observed from those sources, including eligible URLs that did not return an HTTP response within the crawl. A URL can count for both sources and counts once toward the unique total. The report also shows sitemap documents attempted and eligible pages where Chromium could not provide discovery evidence. Use the URL detail to see whether a URL was fetched, filtered, blocked by robots, or discovered only through a `nofollow` link.
+**URL discovery coverage** is available under **Pages** in Crawl Explorer and in `coverage.discovery` when sitemap or JavaScript discovery is active. It counts eligible URLs observed from those sources, including eligible URLs that did not return an HTTP response within the crawl. A URL can count for both sources and counts once toward the unique total. The report also shows sitemap documents attempted and eligible pages where Chromium could not provide discovery evidence. Use the URL detail to see whether a URL was fetched, filtered, blocked by robots, or discovered only through a `nofollow` link.
 
 **Sitemap validation** can run with URL discovery off. Read `coverage.sitemapComplete` when present for inventory completeness and `coverage.sitemapGaps` for recorded gaps in collecting or parsing that inventory. Valid sitemap entries remain available when another document fails. For each gap, check its `kind` and any accompanying URL, HTTP status, or reason.
 
@@ -36,7 +38,7 @@ In JSON, `coverage.browser` records the state, attempted pages and usable render
 
 A crawl can reach its requested page or depth limit and still have a measurable score for that scope. A limited crawl describes the URLs it recorded. Check for gaps within that scope separately, such as unfinished collection or missing requested browser measurements.
 
-Your high, low and ignore preferences take precedence. Within each priority, verified barriers to crawling, indexing or delivering public pages and immediate safety risks come first. Sonjoo then considers severity, evidence, and the number of distinct affected URLs. Rule IDs break remaining ties. A `noindex` on a private login page alone does not establish a public indexing problem. When a repair moves up for a verified risk, `priorityReason` explains why. Estimated score gains do not determine this order.
+Your high, low and ignore preferences take precedence. Within each priority, verified barriers to crawling, indexing or delivering public pages and immediate safety risks come first. A confirmed 5xx error or broken internal link comes before missing security headers, even when many pages share the header problem. Severity, evidence and distinct affected URLs also influence the order. Rule IDs break remaining ties. A `noindex` on a private login page alone does not establish a public indexing problem. When a repair moves up for a verified risk, `priorityReason` explains why. Estimated score gains do not determine this order.
 
 **Needs verification** means the audit found evidence but cannot determine what you intended. For a possible soft 404, open the URL and check whether the expected content loads. For a sitemap URL with `noindex`, first decide whether it belongs in search. These items appear once in the repair list with `reviewState: "needs-verification"`. They have no rule weight or estimated point gain. Open the issue to check the original evidence for each URL.
 
@@ -44,9 +46,9 @@ Measured outcomes contribute to the score. Diagnostic findings can still warrant
 
 ## Understand score reliability
 
-A measured score describes technical audit health within the recorded scope. When measurements are provisional, the report shows the **Conservative lower bound** and the possible range. The lower bound rounds downward to two decimal places. The measured-subset estimate is secondary. Wide ranges still show **Insufficient evidence**. A range of 0–100 establishes a lower bound of 0.00, with no evidence for a useful positive minimum. When the report has no valid numerical basis, no lower bound is shown.
+A measured score describes technical audit health within the recorded scope. When measurements are incomplete but support a useful minimum, the dashboard shows that minimum rounded down to two decimal places. For example, a lower bound of 69.859 appears as **69.85 / 100**. Open **Score coverage** to see which measurements are missing and how much of the audit was measured. If the evidence cannot support a headline score, the dashboard shows **Insufficient evidence**.
 
-A high measured-subset score can coexist with serious findings outside scoring or gaps in coverage. Review the **Issues → Prioritized fixes** and **Issues → All checks**, and check any recorded score cap for verified indexing or delivery blockers. In JSON, check `completionState` and any recorded CLI `gate`. Compare scores only across compatible scoring models, crawl scopes, browser settings, and rule selections. [Scoring methodology](../scoring-methodology/) · [Score fields for integrations](../../api/runs-and-findings/#read-findings-and-url-evidence)
+A high measured-subset score can coexist with serious findings outside scoring or gaps in coverage. Open **Issues → All checks** to see results beyond the repair queue. Check any recorded score cap for verified indexing or delivery blockers. In JSON, check `completionState` and any recorded CLI `gate`. Compare scores only across compatible scoring models, crawl scopes, browser settings, and rule selections. [Scoring methodology](../scoring-methodology/) · [Score fields for integrations](../../api/runs-and-findings/#read-findings-and-url-evidence)
 
 ## Why was a rule not measured?
 

@@ -136,6 +136,8 @@ struct Repair {
     direct_evidence: bool,
     priority_reason: Option<&'static str>,
     cause: Option<Cause>,
+    broken_destinations: u64,
+    sampled_destinations: bool,
     has_scored: bool,
     has_diagnostic: bool,
 }
@@ -187,6 +189,15 @@ impl Repair {
             // Do not collapse a rule whose other rows would lose their own repair.
             self.cause = None;
         }
+        if matches!(
+            s(row, "ruleId"),
+            "links-broken-internal" | "links-external-valid"
+        ) {
+            let links = array(details, "brokenLinks");
+            self.sampled_destinations |= details["brokenCount"].as_u64()
+                != Some(links.len() as u64)
+                || links.iter().any(|target| s(target, "href").is_empty());
+        }
         self.fix.pages.record(row);
     }
 }
@@ -196,12 +207,25 @@ enum Cause {
     Broken(String, u16),
     Redirect(String, String),
     Title(String),
+    SecurityHeaders {
+        origin: String,
+        priority: &'static str,
+    },
 }
 
 impl Cause {
     fn from_row(row: &Value) -> Option<Self> {
         let d = &row["details"];
-        d["pageUrl"].as_str()?;
+        let page = d["pageUrl"].as_str()?;
+        if security_header(s(row, "ruleId")) {
+            return Some(Self::SecurityHeaders {
+                origin: crate::context::validate_url(page)
+                    .ok()?
+                    .origin()
+                    .ascii_serialization(),
+                priority: repair_preference(row).0,
+            });
+        }
         let one = |list: &str| {
             let entries = array(d, list);
             (entries.len() == 1).then(|| &entries[0])
@@ -277,6 +301,27 @@ impl Cause {
     }
 }
 
+fn security_header(rule: &str) -> bool {
+    matches!(
+        rule,
+        "security-hsts"
+            | "security-csp"
+            | "security-x-frame-options"
+            | "security-x-content-type-options"
+            | "security-permissions-policy"
+            | "security-referrer-policy"
+            | "security-coop"
+    )
+}
+
+fn repair_preference(row: &Value) -> (&'static str, u8) {
+    match s(&row["overridden"], "priority") {
+        "high" => ("high", 0),
+        "low" => ("low", 2),
+        _ => ("normal", 1),
+    }
+}
+
 fn priority_reason(row: &Value) -> Option<&'static str> {
     let details = &row["details"];
     match s(row, "accessBlocker") {
@@ -285,6 +330,11 @@ fn priority_reason(row: &Value) -> Option<&'static str> {
         "emptyHtml" => Some("A public page returned an empty HTML response."),
         "httpStatus" => Some("An HTTP error prevented access to a public page."),
         _ => match s(row, "ruleId") {
+            "technical-server-error"
+                if matches!(details["statusCode"].as_u64(), Some(500..=599)) =>
+            {
+                Some("The server returned a 5xx error when this page was requested.")
+            }
             "security-password-http"
                 if details["isHttps"] == false
                     && details["passwordInputCount"]
@@ -406,6 +456,7 @@ struct CategorySummary {
     fixes: BTreeMap<String, Fix>,
     repairs: BTreeMap<String, Repair>,
     observations: BTreeMap<String, Observation>,
+    inconsistent_headers: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -454,17 +505,29 @@ impl ReportSummary {
         rule: &str,
         url: Option<&str>,
         mask: u8,
+        broken: &[Value],
     ) -> anyhow::Result<()> {
         if self.audience.is_none() {
             let db = crate::resource::scratch()?;
             db.execute_batch(
                 "CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT UNIQUE);
+                CREATE TABLE broken_targets(category INTEGER,rule TEXT,url TEXT,
+                PRIMARY KEY(category,rule,url)) WITHOUT ROWID;
                 CREATE TABLE audience(category INTEGER,rule TEXT,page INTEGER,mask INTEGER,
                 PRIMARY KEY(category,rule,page)) WITHOUT ROWID",
             )?;
             self.audience = Some(db);
         }
         let db = self.audience.as_ref().unwrap();
+        if !broken.is_empty() {
+            let mut add =
+                db.prepare_cached("INSERT OR IGNORE INTO broken_targets VALUES(?1,?2,?3)")?;
+            for target in broken {
+                if let Some(href) = target["href"].as_str().filter(|s| !s.is_empty()) {
+                    add.execute(rusqlite::params![category, rule, href])?;
+                }
+            }
+        }
         let page = if let Some(url) = url {
             if let Some((_, id)) = self.last_url.as_ref().filter(|(last, _)| last == url) {
                 *id
@@ -516,18 +579,33 @@ impl ReportSummary {
                 repair.fix.pages.counts = (row.get(5)?, row.get(6)?, row.get(7)?);
             }
         }
+        let mut targets =
+            db.prepare("SELECT category,rule,count(*) FROM broken_targets GROUP BY category,rule")?;
+        let mut counts = targets.query([])?;
+        while let Some(row) = counts.next()? {
+            let cat = &mut self.categories[row.get::<_, usize>(0)?];
+            if let Some(repair) = cat.repairs.get_mut(row.get_ref(1)?.as_str()?) {
+                repair.broken_destinations = row.get(2)?;
+            }
+        }
         let mut related: BTreeMap<&Cause, Vec<&str>> = BTreeMap::new();
         for category in &self.categories {
             for (id, repair) in &category.repairs {
                 if repair.fix.pages.exact(result)
                     && let Some(cause) = &repair.cause
                 {
+                    if category.inconsistent_headers.contains(id) {
+                        continue;
+                    }
                     related.entry(cause).or_default().push(id);
                 }
             }
         }
         // Count each source once across rules. Page evidence stays on disk.
         for (cause, mut ids) in related {
+            if matches!(cause, Cause::SecurityHeaders { .. }) && ids.len() < 2 {
+                continue;
+            }
             ids.sort_unstable();
             let mut query = db.prepare_cached(
                 "SELECT u.url,max(a.mask&4)>0,max(a.mask&8)>0
@@ -552,6 +630,15 @@ impl ReportSummary {
             let mut group = json!({"affectedRuleIds":ids,"affectedUrlExamples":examples,
                 "affectedUrls":count,"failedPages":failed,"warningPages":warned});
             match cause {
+                Cause::SecurityHeaders { .. } => {
+                    group["ruleName"] = json!("Review server security headers");
+                    group["hypothesis"] = json!(
+                        "These header issues appeared on the same origin. Check whether the pages share a server or CDN configuration."
+                    );
+                    group["recommendation"] = json!(
+                        "Review each affected header in the server or CDN response policy. Test the changes on the affected pages and rerun the audit."
+                    );
+                }
                 Cause::Title(_) => {
                     group["hypothesis"] = json!(
                         "The repeated title may come from a shared template. Check the title source on each page before changing it."
@@ -642,6 +729,15 @@ impl ReportSummary {
             }
         }
         let status = s(row, "status");
+        // A passing or inconclusive check can indicate a route-specific policy.
+        // HTTP error pages where this check does not apply are outside that comparison.
+        if !matches!(status, "fail" | "warn")
+            && security_header(rule)
+            && row["scoringRole"] != "not-applicable"
+            && !category.inconsistent_headers.contains(rule)
+        {
+            category.inconsistent_headers.insert(rule.to_owned());
+        }
         if advisory
             || !matches!(status, "fail" | "warn")
             || row["overridden"]["priority"] == "ignore"
@@ -665,7 +761,13 @@ impl ReportSummary {
         let mask = (u8::from(scored_fix) | (u8::from(repair) << 2)) << rank;
         let url = row["details"]["pageUrl"].as_str().or(report_url);
         if self.error.is_none() {
-            self.error = self.mark(category_index, rule, url, mask).err();
+            let broken =
+                if repair && matches!(rule, "links-broken-internal" | "links-external-valid") {
+                    array(&row["details"], "brokenLinks")
+                } else {
+                    &[]
+                };
+            self.error = self.mark(category_index, rule, url, mask, broken).err();
         }
         let category = &mut self.categories[category_index];
         if scored_fix {
@@ -739,11 +841,7 @@ impl ReportSummary {
                     .expect("repair retains an example");
                 let rule_name = super::rule_name(&rule);
                 let (affected, failed, warned) = repair.fix.pages.counts;
-                let (preference, preference_rank) = match s(&row["overridden"], "priority") {
-                    "high" => ("high", 0),
-                    "low" => ("low", 2),
-                    _ => ("normal", 1),
-                };
+                let (preference, preference_rank) = repair_preference(row);
                 let role = if repair.has_scored && repair.has_diagnostic {
                     "mixed"
                 } else {
@@ -772,12 +870,20 @@ impl ReportSummary {
                 if let Some(fields) = self.groups.get(&rule).and_then(Value::as_object) {
                     action.as_object_mut().unwrap().extend(fields.clone());
                 }
+                if repair.broken_destinations > 0 && action["sharedCause"].is_null() {
+                    action["brokenDestinations"] = json!({
+                        "observed":repair.broken_destinations,
+                        "sampled":repair.sampled_destinations || !repair.fix.pages.exact(result)
+                    });
+                }
                 let blocks_access = action["sharedCause"]["statusCode"].is_number()
-                    || (rule == "redirect-loop" && repair.fix.severity == severity("fail"));
+                    || (matches!(rule.as_str(), "redirect-loop" | "links-broken-internal")
+                        && repair.fix.severity == severity("fail"));
                 repairs.push((
                     (
                         preference_rank,
                         repair.priority_reason.is_none(),
+                        security_header(&rule),
                         repair.fix.severity,
                         !repair.direct_evidence,
                         action["reviewState"] == "needs-verification",
@@ -1404,6 +1510,138 @@ mod tests {
             "run":{"scoringVersion":crate::engine::SCORING_VERSION},
             "categoryResults":categories.iter().map(|id| json!({"categoryId":id})).collect::<Vec<_>>(),
         })
+    }
+
+    #[test]
+    fn server_errors_and_broken_links_outrank_repeated_security_headers() {
+        for (pages, sources) in [(1, 1), (3, 1), (3, 2), (15, 1)] {
+            let mut result = report(&["security", "links", "technical"]);
+            result["crawledPages"] = json!(pages);
+            let mut summary = ReportSummary::default();
+            for page in 0..pages {
+                let url = format!("https://example.test/{page}");
+                for id in [
+                    "security-x-frame-options",
+                    "security-x-content-type-options",
+                ] {
+                    summary.record(
+                        0,
+                        &json!({"ruleId":id,"status":"fail","scoringRole":"measured",
+                        "details":{"pageUrl":url,"url":url}}),
+                        &url,
+                    );
+                }
+                if page < sources {
+                    summary.record(1, &json!({"ruleId":"links-broken-internal","status":"fail","scoringRole":"measured",
+                        "details":{"pageUrl":url,"brokenCount":1,"brokenLinks":[{"href":"https://example.test/gone","statusCode":404}]}}), &url);
+                }
+            }
+            // A linked page can return 500 even without a sitemap or an accessBlocker flag.
+            summary.record(
+                2,
+                &json!({"ruleId":"technical-server-error","status":"fail","scoringRole":"measured",
+                "details":{"pageUrl":"https://example.test/0","statusCode":500}}),
+                "https://example.test/",
+            );
+            let recorded = summary.try_finish(&result, |_| pages).unwrap();
+            let queue = array(&recorded, "repairQueue");
+            assert_eq!(queue[0]["ruleId"], "technical-server-error");
+            assert_eq!(queue[1]["ruleId"], "links-broken-internal");
+            assert_eq!(queue[1]["affectedUrls"], sources);
+            assert_eq!(queue.len(), 3);
+            let headers = &queue[2];
+            assert_eq!(
+                headers["affectedRuleIds"],
+                json!([
+                    "security-x-content-type-options",
+                    "security-x-frame-options"
+                ])
+            );
+            assert_eq!(headers["affectedUrls"], pages);
+            assert_eq!(headers["failedPages"], pages);
+            assert!(headers["estimatedPoints"].is_null());
+            assert!(headers["hypothesis"].is_string());
+            assert!(headers["sharedCause"].is_null());
+            assert_eq!(array(&recorded, "fixQueue").len(), 4);
+        }
+    }
+
+    #[test]
+    fn header_groups_respect_origin_priority_and_route_specific_results() {
+        for (page, priority, status, role, groups) in [
+            (
+                "https://example.test/other",
+                "normal",
+                "skip",
+                "not-applicable",
+                1,
+            ),
+            (
+                "https://example.test/other",
+                "high",
+                "skip",
+                "not-applicable",
+                2,
+            ),
+            ("https://other.test/", "normal", "skip", "not-applicable", 2),
+            (
+                "https://example.test/other",
+                "normal",
+                "pass",
+                "measured",
+                2,
+            ),
+            (
+                "https://example.test/other",
+                "normal",
+                "skip",
+                "not-measured",
+                2,
+            ),
+        ] {
+            let mut summary = ReportSummary::default();
+            let url = "https://example.test/";
+            summary.record(
+                0,
+                &json!({"ruleId":"security-x-frame-options","status":"fail",
+                "scoringRole":"measured","details":{"pageUrl":url}}),
+                url,
+            );
+            summary.record(0, &json!({"ruleId":"security-x-content-type-options","status":"fail",
+                "scoringRole":"measured","overridden":{"priority":priority},"details":{"pageUrl":page}}), page);
+            summary.record(
+                0,
+                &json!({"ruleId":"security-x-frame-options","status":status,
+                "scoringRole":role,"details":{"pageUrl":page}}),
+                page,
+            );
+            let result = summary.try_finish(&report(&["security"]), |_| 2).unwrap();
+            assert_eq!(
+                array(&result, "repairQueue").len(),
+                groups,
+                "{page} {priority} {status} {role}"
+            );
+        }
+    }
+
+    #[test]
+    fn broken_links_count_unique_targets_separately_from_source_pages() {
+        for (total, sampled) in [(2, false), (12, true)] {
+            let mut summary = ReportSummary::default();
+            for source in ["a", "b", "b", "c"] {
+                let row = json!({"ruleId":"links-broken-internal","weight":1,"scoringRole":"measured","status":"fail",
+                    "details":{"brokenCount":total,"pageUrl":format!("https://example.test/{source}"),
+                        "brokenLinks":[{"href":"https://example.test/one"},{"href":"https://example.test/two"}]}});
+                summary.record(0, &row, "https://example.test/");
+            }
+            let recorded = summary.try_finish(&report(&["links"]), |_| 4).unwrap();
+            let action = &recorded["repairQueue"][0];
+            assert_eq!(action["affectedUrls"], 3);
+            assert_eq!(
+                action["brokenDestinations"],
+                json!({"observed":2,"sampled":sampled})
+            );
+        }
     }
 
     #[test]

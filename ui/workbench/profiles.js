@@ -1,4 +1,4 @@
-import { api, el, getInfo } from './core.js';
+import { api, el, getInfo, icon } from './core.js';
 import { extractionProfile } from './extraction-profile.js';
 
 const endpoint = '/api/profiles';
@@ -20,7 +20,7 @@ export function normalizeWebsiteAddress(value) {
 
 export function settingsSearch() {
   const search = el('input', { type: 'search', placeholder: 'Find a setting', 'aria-label': 'Find a setting' });
-  const matches = el('div', { class: 'setting-matches' });
+  const matches = el('div', { class: 'setting-matches', 'aria-live': 'polite' });
   search.addEventListener('input', () => {
     matches.replaceChildren();
     const term = search.value.trim().toLowerCase();
@@ -28,7 +28,7 @@ export function settingsSearch() {
     for (const group of search.form.querySelectorAll('details')) {
       const heading = group.querySelector('summary');
       if (!heading || group.closest('[hidden]')) continue;
-      const labels = [...group.querySelectorAll('label')].filter(label => label.closest('details') === group);
+      const labels = [...group.querySelectorAll('label')].filter(label => label.closest('details') === group && !label.closest('[hidden]'));
       const match = labels.find(label => label.textContent.toLowerCase().includes(term));
       if (!match && !heading.textContent.toLowerCase().includes(term)) continue;
       const name = heading.textContent.trim();
@@ -48,7 +48,7 @@ export function settingsSearch() {
       matches.querySelector('button')?.click();
     }
   });
-  return el('div', { class: 'setting-search' }, search, matches);
+  return el('div', { class: 'setting-search' }, icon('search', 17), search, matches);
 }
 
 export function profileHref(url) {
@@ -337,12 +337,13 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const status = el('p', { class: 'profile-error', role: 'alert', tabindex: '-1' });
   const submit = el('button', { type: 'submit', class: 'button primary' }, 'Save profile');
   const title = el('h3', { tabindex: '-1' }, profile ? 'Edit crawl profile' : 'New crawl profile');
-  const form = el('form', { class: 'profile-editor' }, title,
-    el('p', { class: 'muted' }, 'Saving changes updates this profile and future schedules that follow it. Saved audit settings stay unchanged.'),
-    settingsSearch(),
+  const form = el('form', { class: 'profile-editor' },
+    el('header', {}, title, el('p', { class: 'muted' },
+      'Changes apply to future audits and schedules using this profile. Saved reports stay unchanged.')),
     grid(field('Profile name', name), field('Starting URL', address), field('Crawl scope', scope),
       field('Page limit', maxPages)), listLabel,
     el('div', { class: 'profile-toggles' }, preferred.label, rendering.label, sitemaps.label, mobile.label, interaction.label),
+    el('div', { class: 'profile-find' }, el('h4', {}, 'Crawl configuration'), settingsSearch()),
     disclose('Fetch and network settings',
       grid(field('Concurrent requests', concurrency), field('Request timeout (milliseconds)', timeout),
         field('Crawl time limit (seconds)', duration), depthField, field('Concurrent requests per host', perHost),
@@ -355,7 +356,12 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
       field('Simulated policy', simulated, 'An empty policy permits all paths. Only an authorized simulation is saved. The live file is never edited.'),
       field('URL to test', testUrl), compare, result, override.label),
     ...ruleFields.sections, extraction.element,
-    status, el('div', { class: 'row profile-actions' }, submit, action('Cancel', onCancel)));
+    el('div', { class: 'row profile-actions' }, submit, action('Cancel', onCancel), status));
+  form.addEventListener('invalid', event => {
+    for (let section = event.target.closest('details'); section; section = section.parentElement.closest('details')) {
+      section.open = true;
+    }
+  }, true);
 
   function sync() {
     const linked = scope.value === 'crawl';
@@ -465,17 +471,17 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   return form;
 }
 
-export function renderCrawlProfiles(initialUrl = '') {
+export function renderCrawlProfiles(initialUrl, onSite) {
   const heading = el('h2', { id: 'crawl-profiles-title' }, 'Crawl profiles');
   const input = el('input', { type: 'text', inputmode: 'url', autocomplete: 'url', spellcheck: 'false', required: true,
     maxlength: 2048, placeholder: 'https://example.com', value: initialUrl });
   const open = el('button', { type: 'submit', class: 'button' }, 'Show profiles');
-  const picker = el('form', { class: 'lib-toolbar profile-site-picker' }, field('Website for profiles', input), open);
+  const picker = el('form', { class: 'profile-site-picker' }, field('Website for profiles', input), open);
   const status = el('p', { class: 'profile-status muted', role: 'status' });
   const error = el('p', { class: 'profile-status profile-error', role: 'alert' });
   const content = el('div', { class: 'profile-content' });
-  const panel = el('section', { class: 'panel lib-panel profile-panel', id: 'crawl-profiles', 'aria-labelledby': heading.id },
-    el('div', { class: 'lib-panel-head' }, heading), picker, status, error, content);
+  const panel = el('section', { class: 'profile-panel', id: 'crawl-profiles', 'aria-labelledby': heading.id },
+    heading, picker, status, error, content);
   let serial = 0;
   let site;
   let profiles = [];
@@ -483,6 +489,7 @@ export function renderCrawlProfiles(initialUrl = '') {
 
   function display(focus = false) {
     const create = action('New crawl profile', () => edit());
+    create.classList.add('primary');
     const label = el('h3', { tabindex: '-1' }, new URL(site).origin);
     const rows = profiles.map((profile) => {
       const scope = { list: 'URL list', single: 'Single page', crawl: 'Website crawl' }[profileScope(profile.options)];
@@ -492,10 +499,11 @@ export function renderCrawlProfiles(initialUrl = '') {
       editButton.setAttribute('aria-label', `Edit ${profile.name}`);
       const use = el('a', { class: 'button', href: '/run?' + new URLSearchParams({ url: profile.url, profileId: profile.id }),
         'aria-label': `Use profile ${profile.name} for a new audit` }, 'Use profile');
-      return el('li', { class: 'profile-list-row' }, el('div', {}, el('strong', {}, profile.name),
+      return el('li', { class: 'profile-list-row' }, el('div', {}, el('strong', {}, el('bdi', {}, profile.name)),
         profile.isDefault && el('span', { class: 'pill ok profile-default' }, 'Site default'),
-        el('p', { class: 'muted' }, [scope, collection, count && `${count} extraction ${count === 1 ? 'rule' : 'rules'}`]
-          .filter(Boolean).join(' · '))),
+        el('p', { class: 'muted' }, el('bdi', {}, profile.url))),
+      el('div', {}, scope, el('p', { class: 'muted' }, [collection, count && `${count} extraction ${count === 1 ? 'rule' : 'rules'}`]
+        .filter(Boolean).join(' · '))),
       el('div', { class: 'row profile-actions' }, editButton, use));
     });
     content.replaceChildren(el('div', { class: 'profile-list-head' }, label, create),
@@ -530,6 +538,7 @@ export function renderCrawlProfiles(initialUrl = '') {
       const records = await loadCrawlProfiles(selected);
       if (token !== serial) return;
       site = selected;
+      onSite(site);
       profiles = records;
       if (!keepStatus) status.textContent = '';
       display(focus);

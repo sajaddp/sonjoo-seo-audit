@@ -3298,6 +3298,13 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 if !app.active.load(Ordering::SeqCst) {
                     return StatusCode::NO_CONTENT.into_response();
                 }
+                if field(&query, "runId").is_some_and(|id| s.state["runId"] != id) {
+                    return fail(
+                        StatusCode::CONFLICT,
+                        "run-changed",
+                        "Another audit is running. Nothing was cancelled.",
+                    );
+                }
                 s.cancel.store(true, Ordering::SeqCst);
                 s.state["activity"] = json!("Cancelling audit…");
                 notify(&app, s.state.clone());
@@ -4686,6 +4693,23 @@ mod interface_tests {
         );
         assert_eq!(rows[2]["latest"]["auditId"], "old");
         assert_eq!(rows[2]["auditCount"], 1);
+    }
+
+    #[tokio::test]
+    async fn stale_cancel_does_not_stop_a_new_run() {
+        let app = app();
+        let cancel = |id: &str| {
+            let mut req = request(&format!("/api/runs/current?runId={id}"));
+            *req.method_mut() = axum::http::Method::DELETE;
+            dispatch_inner(app.clone(), req)
+        };
+        assert_eq!(cancel("a").await.status(), StatusCode::NO_CONTENT);
+        app.inner.lock().unwrap().state = json!({"runId":"b","status":"running"});
+        app.active.store(true, Ordering::SeqCst);
+        assert_eq!(cancel("a").await.status(), StatusCode::CONFLICT);
+        assert!(!app.inner.lock().unwrap().cancel.load(Ordering::SeqCst));
+        assert_eq!(cancel("b").await.status(), StatusCode::ACCEPTED);
+        assert!(app.inner.lock().unwrap().cancel.load(Ordering::SeqCst));
     }
 
     #[tokio::test]

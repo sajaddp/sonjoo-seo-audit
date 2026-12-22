@@ -28,7 +28,7 @@ try {
     ['/runs/2026-01-01-404404', 'Report unavailable'], ['/donate', 'Support Sonjoo'], ['/license', 'MIT License'],
   ];
 
-  for (const width of [320, 390, 760, 761, 1024, 1440]) {
+  for (const width of [320, 390, 760, 761, 920, 1024, 1280, 1360, 1440, 1720, 1920]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [path, title] of routes) {
       const response = await page.goto(base + path);
@@ -38,6 +38,8 @@ try {
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${path} fits at ${width}px`);
       assert.equal(await page.locator('.route-loading').count(), 0, `Route finished loading: ${path}`);
       assert.equal(await page.locator('main').count(), 1);
+      assert.equal(await page.locator('#sidebar').evaluate(node => node.offsetWidth), width <= 920 ? 0 : 216,
+        'Only the viewport and user preference determine navigation width on ' + path);
     }
   }
 
@@ -81,6 +83,16 @@ try {
   const logView = name => page.getByRole('group', { name: 'Log views' }).getByRole('button', { name, exact: true }).click();
   const activity = page.getByRole('region', { name: 'Crawler activity results' });
   const day = page.getByRole('figure').getByRole('button', { name: /2000-10-10/ });
+  await day.waitFor();
+  await logView('URLs');
+  await picker.selectOption('');
+  await page.goBack();
+  await day.waitFor();
+  assert.equal(await picker.inputValue(), 'fixture');
+  await page.goForward();
+  await page.getByLabel('Access log filenames').waitFor();
+  assert.equal(await picker.inputValue(), '');
+  await picker.selectOption('fixture');
   await day.waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   assert(await page.locator('.log-summary').evaluate(node => node.getBoundingClientRect().bottom <= innerHeight));
@@ -241,9 +253,15 @@ try {
   page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Remove links' }).click();
   await page.getByText('links removed', { exact: true }).waitFor();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByText('Manage project', { exact: true }).click();
-  await page.getByRole('button', { name: 'Delete project' }).click();
+  const removeProject = page.getByRole('button', { name: 'Delete project' });
+  await removeProject.click();
+  const removal = page.getByRole('dialog', { name: 'Delete log project fixture?' });
+  assert(await removal.getByRole('button', { name: 'Cancel' }).evaluate(node => document.activeElement === node));
+  await page.keyboard.press('Escape');
+  await removal.waitFor({ state: 'hidden' });
+  await removeProject.click();
+  await removal.getByRole('button', { name: 'Delete project' }).click();
   await page.getByText('fixture · deleted').waitFor();
   assert.equal(await page.getByLabel('Access log filenames').inputValue(), '');
   assert.equal(await page.getByLabel('Show private IP').isChecked(), false);
@@ -269,9 +287,45 @@ try {
 
   await page.goto(base);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Home', 'Sites', 'Reports', 'Activity', 'Log analysis']);
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Home', 'Sites', 'Reports', 'Activity', 'Schedules', 'Log analysis']);
   assert.equal(await nav.getByRole('link', { name: 'Home' }).getAttribute('aria-current'), 'page');
   await page.getByRole('link', { name: 'Settings', exact: true }).waitFor();
+  const collapse = page.getByRole('button', { name: 'Collapse navigation' });
+  await collapse.click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Expand navigation' }).waitFor();
+  assert.equal(await page.locator('.sidebar').evaluate(node => node.offsetWidth), 56);
+  await page.goto(base + report);
+  const summaryLink = page.locator('.report-nav a[href="#report"]');
+  await summaryLink.waitFor();
+  await summaryLink.focus();
+  assert.equal(await page.locator('.nav-hint').innerText(), 'Summary');
+  assert.equal(await page.locator('#sidebar').evaluate(node => node.offsetWidth), 56);
+  await page.locator('.report-nav a[href="#fix-queue"]').click();
+  await page.locator('#fix-queue').waitFor();
+  await page.goBack();
+  await page.locator('#report-overview').waitFor();
+  await page.goForward();
+  await page.locator('#fix-queue').waitFor();
+  assert.equal(await page.locator('#sidebar').evaluate(node => node.offsetWidth), 56);
+  await page.goto(base);
+  await nav.getByRole('link', { name: 'Sites' }).focus();
+  await page.getByRole('button', { name: 'Expand navigation' }).click();
+  assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
+  const sitePicker = page.getByRole('button', { name: 'Switch site', exact: true });
+  await sitePicker.press('Enter');
+  const domainSearch = page.getByRole('searchbox', { name: 'Find a site' });
+  assert(await domainSearch.evaluate(node => document.activeElement === node));
+  await domainSearch.fill('no-matching-domain.invalid');
+  await page.getByText('No matching sites.').waitFor();
+  await domainSearch.press('Escape');
+  await page.waitForFunction(() => document.activeElement?.getAttribute('aria-controls') === 'project-picker');
+  await sitePicker.click();
+  await domainSearch.fill(saved[0].domain);
+  await page.locator('#project-results a').first().click();
+  await page.locator('.site-nav').waitFor();
+  assert.equal(await page.locator('#sidebar').evaluate(node => node.offsetWidth), 216);
+  await page.goBack();
   await page.locator('.sidebar-meta summary').click();
   assert.equal(await page.getByRole('link', { name: 'Documentation' }).getAttribute('href'), 'https://sajaddehshiri.ir/sonjoo-seo-audit/');
   assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');

@@ -109,6 +109,12 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
   const controls = el('button', { type: 'button', 'aria-controls': settings.id, 'aria-expanded': false },
     'Columns', icon('chevronDown', 15));
   const reset = el('button', { type: 'button' }, 'Reset columns');
+  const compact = el('input', { type: 'checkbox', onChange: () => {
+    table.classList.toggle('dense', compact.checked);
+    try { localStorage.setItem('sonjoo.inventory.compact.v1', String(compact.checked)); } catch { /* Per-view only. */ }
+  } });
+  try { compact.checked = localStorage.getItem('sonjoo.inventory.compact.v1') === 'true'; } catch { /* Use regular rows. */ }
+  table.classList.toggle('dense', compact.checked);
   const narrow = matchMedia(narrowView);
   const checkboxes = new Map();
 
@@ -122,6 +128,8 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
 
   function defaultWidth(column) {
     if (!narrow.matches) {
+      // Keep short headers legible when the inspector shares the viewport.
+      if (viewportWidth && viewportWidth < 860 && column.mobile) return column.width;
       return column.essential && viewportWidth
         ? clampWidth(Math.floor(column.width * viewportWidth / defaultTotalWidth), column)
         : column.width;
@@ -137,7 +145,11 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
   function updateTableWidth() {
     const width = activeColumns.reduce((sum, column) => sum + widthFor(column), 0);
     table.style.width = `${width}px`;
-    scrollHint.hidden = !narrow.matches || !viewportWidth || width <= viewportWidth;
+    const urlWidth = widthFor(columns[0]);
+    const pinned = viewportWidth >= 660 && width > viewportWidth && urlWidth < viewportWidth / 2;
+    table.classList.toggle('pin-url', pinned);
+    wrap.style.scrollPaddingInlineStart = pinned ? `${urlWidth}px` : '';
+    scrollHint.hidden = !viewportWidth || width <= viewportWidth;
   }
 
   function syncWidthField() {
@@ -239,12 +251,11 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
       link.title = value;
       try {
         const url = new URL(value);
-        link.replaceChildren(
-          el('span', { class: 'inventory-url-full' }, value),
-          el('span', { class: 'inventory-url-mobile' },
-            el('span', {}, url.pathname + url.search + url.hash), el('small', {}, url.origin)));
+        if (value.startsWith(url.origin)) {
+          link.replaceChildren(el('span', {}, el('span', { class: 'inventory-origin' }, url.origin), value.slice(url.origin.length)));
+        }
       } catch {
-        // Legacy rows can contain addresses the browser cannot shorten.
+        // Keep the recorded text for addresses the browser cannot parse.
       }
       return link;
     }
@@ -333,6 +344,7 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
       }
     } });
   settings.append(
+    el('label', { class: 'row' }, compact, 'Compact rows'),
     el('div', { class: 'inventory-column-heading' }, el('h4', { id: 'inventory-column-title' }, 'Columns'), reset), find,
     el('fieldset', { class: 'inventory-column-choices' }, el('legend', {}, 'Visible columns'), choices),
     el('div', { class: 'inventory-width-controls' },

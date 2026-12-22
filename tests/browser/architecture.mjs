@@ -105,9 +105,11 @@ try {
   assert.equal((await page.request.get(base + `/api${saved}/crawl?view=architecture&limit=400`)).status(), 400);
 
   await page.goto(base + saved + '#crawl-explorer');
-  await main.getByRole('link', { name: 'Architecture', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Architecture', exact: true }).click();
   await heading.waitFor();
   await graphNode(entry).waitFor();
+  await main.getByRole('button', { name: 'Jump to URL table' }).press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'architecture-urls-title');
   assert.equal(await main.getByRole('button', { name: 'Link distance', exact: true }).getAttribute('aria-pressed'), 'true');
   await inspector.getByText('Shortest observed link distance', { exact: true }).waitFor();
   await inspector.getByText('Crawl scheduling depth', { exact: true }).waitFor();
@@ -136,11 +138,26 @@ try {
     assert(rects.length && rects.length === new Set(rects).size);
   }
 
+  const depths = main.getByRole('group', { name: 'URLs by link distance', exact: true });
+  const threeClicks = depths.getByRole('button', { name: '1 URL 3 clicks', exact: true });
+  await threeClicks.press('Enter');
+  await graphNode(entry).waitFor({ state: 'hidden' });
+  await graphNode(deep).waitFor();
+  assert.equal(await threeClicks.getAttribute('aria-pressed'), 'true');
+  assert(await threeClicks.evaluate(node => document.activeElement === node), 'The current depth retains keyboard focus');
+  await threeClicks.press('Enter');
+  await graphNode(entry).waitFor();
+  assert.equal(await threeClicks.getAttribute('aria-pressed'), 'false');
   await main.getByText('Filters', { exact: true }).click();
   await main.getByLabel('URL folder', { exact: true }).selectOption('/architecture-guides');
   await main.getByRole('combobox', { name: 'Link distance', exact: true }).selectOption('3');
   await page.waitForFunction(() => document.querySelectorAll('.architecture-map-viewport [data-architecture-url]').length === 1);
   await graphNode(deep).waitFor();
+  await page.reload();
+  await graphNode(deep).waitFor();
+  assert.equal(await nodes.count(), 1);
+  assert.equal(await main.getByLabel('URL folder', { exact: true }).inputValue(), '/architecture-guides');
+  assert.equal(await main.getByRole('combobox', { name: 'Link distance', exact: true }).inputValue(), '3');
   await main.getByRole('button', { name: 'Clear filters', exact: true }).click();
   await graphNode(entry).waitFor();
   await main.getByText('Filters', { exact: true }).click();
