@@ -460,7 +460,7 @@ main:has(.product-home) > .content-panel {
   padding: 1rem clamp(1rem, 3vw, 1.75rem) 1.3rem;
 }
 
-.sample-report .finding-body h4,
+.sample-report .finding-label,
 .sample-report .report-scope h4 {
   margin-block-start: 0.95rem;
   margin-block-end: 0.3rem;

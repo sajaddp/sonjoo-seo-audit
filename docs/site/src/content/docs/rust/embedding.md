@@ -1,6 +1,6 @@
 ---
 title: Embed Sonjoo in a Rust application
-description: Add Sonjoo as a Cargo path dependency, run a blocking audit from Rust, and extract an evidence-backed finding.
+description: Add Sonjoo as a Cargo path dependency, run a blocking audit from Rust, and extract the evidence for a finding from the report.
 ---
 
 Use the Sonjoo library when your Rust process should run the audit directly. Pass `AuditOptions`, a shared cancellation flag, and a progress callback to `engine::audit`. It returns the report as a JSON value.

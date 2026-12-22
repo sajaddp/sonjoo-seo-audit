@@ -1,6 +1,6 @@
 ---
 title: Read audit runs, findings, and coverage
-description: Follow Sonjoo run states, distinguish runId from auditId, and retrieve per-URL evidence and saved reports.
+description: Follow Sonjoo audit runs through the local API, distinguish runId from auditId, and retrieve per-URL evidence and saved reports.
 ---
 
 A run tracks one execution. Its `runId` is available as soon as the server accepts the request. A saved report gets a separate `auditId` for history and exports.

@@ -16,4 +16,4 @@ Start with the symptom and check the suggested diagnostic before changing the au
 | A rule is unmeasured | Open **Rule coverage** and read the reason. The rule may require browser rendering, a crawl, or data from a successful fetch. |
 | Browser checks lack results | Run `sonjoo self doctor` to check local prerequisites. If needed, set `SONJOO_CHROMIUM` to your Chromium executable and rerun with browser rendering enabled. |
 
-If a problem persists, run `sonjoo --version`, capture the exact command and error, and reproduce with an isolated `SONJOO_HOME` or the [local fixture](/sonjoo-seo-audit/start/first-audit/). Share a sanitized reproduction in [GitHub Issues](https://github.com/sajaddp/sonjoo-seo-audit/issues).
+Check the [frequently asked questions](../faq/) for setup and coverage examples. If a problem persists, run `sonjoo --version`, capture the exact command and error, and reproduce with an isolated `SONJOO_HOME` or the [local fixture](/sonjoo-seo-audit/start/first-audit/). Share a sanitized reproduction in [GitHub Issues](https://github.com/sajaddp/sonjoo-seo-audit/issues).

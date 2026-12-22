@@ -108,5 +108,20 @@ The runner finds `target/debug/sonjoo` or `target/debug/sonjoo.exe`. Pass
 
 [GitHub Pages publishing guide](https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site) · [Astro Pages deployment guide](https://docs.astro.build/en/guides/deploy/github/)
 
+### Check the public domain after deployment
+
+- Check that HTTP requests redirect to the matching HTTPS path. Review HSTS
+  for the whole host with its owner before enabling it. Check the HTML response
+  for `X-Content-Type-Options: nosniff` and an appropriate framing policy
+  (`Content-Security-Policy: frame-ancestors` or `X-Frame-Options`). These
+  settings belong to the host or CDN and cannot be set by this Pages build.
+- The project sitemap is [sitemap-index.xml](https://sajaddehshiri.ir/sonjoo-seo-audit/sitemap-index.xml).
+  To make it discoverable from the host, advertise that URL in the domain's
+  root `robots.txt` alongside the existing sitemap.
+- Inspect the raw HTML of the agent skills guide. Pinned package names such
+  as `skills@1.9.1` must stay intact in code examples. The template uses
+  [Cloudflare's email obfuscation exclusions](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/)
+  and the deployment check detects rewritten links inside code.
+
 The site uses Sonjoo's existing logo and local font assets. The build includes
 the [font licenses](../../ui/fonts/) as `font-licenses.txt`.

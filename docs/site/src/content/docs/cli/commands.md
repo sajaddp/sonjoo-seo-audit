@@ -1,6 +1,6 @@
 ---
 title: Sonjoo CLI command reference
-description: Find Sonjoo audit, crawl, report, and configuration commands with their main arguments, defaults, and examples.
+description: Find Sonjoo CLI commands for audits, crawls, reports, and configuration with their main arguments, defaults, and examples.
 ---
 
 Run `sonjoo --help` to list commands and `sonjoo <command> --help` to check the flags supported by your installed version. [Install Sonjoo](../../start/install/) to get the CLI.

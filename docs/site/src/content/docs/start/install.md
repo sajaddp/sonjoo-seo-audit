@@ -1,6 +1,6 @@
 ---
-title: Install Sonjoo
-description: Install the Sonjoo dashboard on macOS, Windows, or Linux, or build the CLI and local MCP server from source.
+title: Install the Sonjoo dashboard and CLI
+description: Install the Sonjoo dashboard on macOS, Windows, or Linux, or build the CLI and local MCP server from source and verify setup.
 ---
 
 The Sonjoo dashboard runs locally in your browser. Download the package for your platform from the [latest stable release](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest). Desktop installers include the Sonjoo CLI and the local MCP server.

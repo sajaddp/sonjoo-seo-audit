@@ -1,6 +1,6 @@
 ---
 title: Install the Sonjoo agent skill
-description: Install and verify the sonjoo-audit skill for Codex, Claude Code, and Google Antigravity using the CLI, npx or a plugin marketplace.
+description: Install and verify the sonjoo-audit skill for Codex, Claude Code, and Google Antigravity via CLI, npx or a plugin marketplace.
 ---
 
 Install the `sonjoo-audit` skill to let a compatible coding agent run audits, review reports, and cite finding evidence. It applies to authorized technical SEO, including crawlability, indexability, broken internal links, and pre-deployment checks. It can also explain existing Sonjoo reports. For keyword research or general SEO strategy, choose a workflow designed for that task. For a fresh audit, install the [Sonjoo CLI](/sonjoo-seo-audit/start/install/) or connect an existing [local MCP server](../mcp/). To check a CLI setup, run `sonjoo --version` in the agent's terminal.

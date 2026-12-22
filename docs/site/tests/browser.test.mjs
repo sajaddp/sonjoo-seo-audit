@@ -107,6 +107,10 @@ test('desktop navigation, keyboard skip, Markdown copy and missing-page recovery
     await page.waitForURL((url) => url.hash === '#find-the-right-reference');
     await page.getByRole('main').getByRole('link', { name: 'Install Sonjoo', exact: true }).click();
     await page.waitForURL(docs('start/install/'));
+    const main = await page.getByRole('main').boundingBox();
+    const toc = await page.locator('starlight-toc nav').boundingBox();
+    assert.ok(main && toc && toc.width > 0 && toc.x >= main.x + main.width - 1);
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Sonjoo contributors' }).waitFor();
     const sidebar = page.locator('#starlight__sidebar');
     await sidebar.locator('summary').filter({ hasText: 'Build with AI' }).click();
     await sidebar.getByRole('link', { name: 'AI workflows', exact: true }).click();
@@ -263,7 +267,7 @@ test('representative pages pass automated accessibility checks in both color sch
       for (const route of ['', 'api/quickstart/', 'ai/ai-friendly-documentation/', 'compare/seo-audit-tools/']) {
         await page.goto(docs(route));
         const result = await new AxeBuilder({ page }).withTags([
-          'wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa',
+          'wcag2a', 'wcag2aa', 'wcag2aaa', 'wcag21a', 'wcag21aa', 'wcag22aa',
         ]).analyze();
         assert.deepEqual(result.violations.map(({ id, nodes }) => ({
           id,

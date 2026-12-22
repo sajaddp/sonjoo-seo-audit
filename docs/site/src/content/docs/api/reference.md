@@ -1,6 +1,6 @@
 ---
 title: Local HTTP API reference
-description: Look up the Sonjoo HTTP API routes, run options, limits, status codes, and error responses.
+description: Look up Sonjoo HTTP API routes, request options, limits, status codes, and error responses for local audit integrations.
 ---
 
 The local HTTP API serves `/api` on the Sonjoo dashboard's loopback listener. Send [the local token header](../authentication/) with each API request. `GET /api` lists the routes in the running build. `GET /api/info` reports the version, category IDs, and capabilities available on that machine.
@@ -60,6 +60,8 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `PATCH` | `/api/schedules/:scheduleId` | Update `enabled`, `intervalHours` or the crawl profile binding. |
 
 The rule-pages routes return `{ "total": number, "pages": [...] }`. Each row includes `pageUrl`, `status`, `score`, `message`, `details`, `advisory`, and `notMeasured`. Rows also include `scoringRole` and `reason` when recorded. Pagination defaults to `limit=100` and `offset=0`. Use `status=issues` to select recorded warnings and failures outside the advisory results. Omitting that filter includes diagnostic, advisory and unmeasured rows. Other `status` values leave the results unfiltered, and the HTTP routes ignore `url`. For an exact URL filter on per-rule evidence, use [MCP `get_rule_pages`](../../features/mcp-agent-skills/#mcp-tool-capabilities).
+
+## Scoring model fields
 
 Use the scoring model recorded with the report. The field path depends on the route and whether the response is a report view or a download.
 

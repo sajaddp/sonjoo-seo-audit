@@ -1,6 +1,6 @@
 ---
 title: Authenticate to the local HTTP API
-description: Find the Sonjoo API port and token, use the X-Sonjoo-Token header, and diagnose local authentication errors.
+description: Find the local Sonjoo API port and token, send the X-Sonjoo-Token header, and diagnose authentication errors in your requests.
 ---
 
 Sonjoo serves the local HTTP API at `http://127.0.0.1:<port>`. Send the running server's token in the `X-Sonjoo-Token` header on every scripted API request, including `GET /api` and `GET /api/info`.

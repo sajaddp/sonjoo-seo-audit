@@ -85,8 +85,9 @@ function rulesIn({ id, name }) {
     throw new Error('Rule contract category does not match the registry: ' + id);
   }
 
+  const count = entries.length === 1 ? '1 check' : `${entries.length} checks`;
   const paragraphs = [
-    `Sonjoo groups ${entries.length} checks under **${name}** (\`${id}\`). Select this category with \`sonjoo audit <url> --categories ${id}\`, or pass the category ID in an [HTTP audit request](../../../api/reference/#start-request-options).`,
+    `Sonjoo groups ${count} under **${name}** (\`${id}\`). Select this category with \`sonjoo audit <url> --categories ${id}\`, or pass the category ID in an [HTTP audit request](../../../api/reference/#start-request-options).`,
     ['eeat', 'geo'].includes(id)
       ? 'This category provides advisory evidence.'
       : 'Report rows indicate whether the evidence contributes to a scored construct or provides diagnostic or advisory context. See [the scoring methodology](../../../guides/scoring-methodology/).',
@@ -110,13 +111,15 @@ function rulesIn({ id, name }) {
     paragraphs.push(`## ${ruleId}`, sentence(clarified[ruleId] ?? contract.behavior), details.join('\n\n'));
   }
 
-  return document(`${name} audit rules`,
-    `Find all ${entries.length} Sonjoo ${name} rules by ID, with the evidence and inputs each check uses.`, paragraphs);
+  const description = name.length > 13
+    ? `Look up Sonjoo audit rules for ${name} by ID. Check the inputs each rule needs and read its evidence in a report.`
+    : `Find Sonjoo audit rules in the ${name} category by ID. See what each check measures and how to read its evidence in a report.`;
+  return document(`${name} audit rules`, description, paragraphs);
 }
 
 const categoryLinks = ruleCategories.map(({ id, name }) => `| [${name}](./${id}/) | \`${id}\` | ${rules.get(id).length} |`);
 const pages = new Map([['index.md', document('Sonjoo audit rule catalog',
-  'Look up Sonjoo audit rules by stable ID and runtime category. See what each check measures and what evidence it needs.', [
+  'Find Sonjoo audit rules by stable ID and category. See what each check measures and what evidence to look for in a report.', [
     `The Sonjoo audit catalog contains **${ids.size} rules across ${ruleCategories.length} categories**. Each rule page lists the stable IDs reported by Sonjoo and describes the collected evidence.`,
     '## Browse by category',
     ['| Category | Category ID | Rules |', '| --- | --- | ---: |', ...categoryLinks].join('\n'),

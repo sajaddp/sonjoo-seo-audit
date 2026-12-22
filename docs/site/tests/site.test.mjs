@@ -74,14 +74,24 @@ test('every public page has unique metadata, working resources and real HTML nav
     const description = doc.querySelector('meta[name=description]').getAttribute('content');
     assert.ok(title && !titles.has(title), 'Duplicate or empty title for ' + slug);
     assert.ok(description && !descriptions.has(description), 'Duplicate or empty description for ' + slug);
+    assert.ok(title.length >= 30 && title.length <= 60, 'Title length for ' + url.pathname);
+    assert.ok(description.length >= 120 && description.length <= 160, 'Description length for ' + url.pathname);
     titles.add(title);
     descriptions.add(description);
     assert.equal(doc.querySelector('html').getAttribute('lang'), 'en', slug);
     assert.equal(doc.querySelectorAll('main h1').length, 1, slug);
+    assert.equal(doc.querySelector('h1,h2,h3,h4,h5,h6'), doc.querySelector('main h1'), slug);
     assert.equal(doc.querySelectorAll('head link[rel=canonical]').length, 1, slug);
     assert.equal(doc.querySelector('head link[rel=canonical]').getAttribute('href'), url.href, slug);
     assert.doesNotMatch(doc.querySelector('meta[name=robots]')?.getAttribute('content') ?? '', /noindex/i, slug);
     assert.equal(doc.querySelector('docs-markdown-actions a').getAttribute('href'), markdownPath(slug), slug);
+    assert.equal(doc.querySelector('link[rel=alternate][type="text/markdown"]').getAttribute('href'), markdownPath(slug), slug);
+    assert.equal(doc.querySelectorAll('meta[property="og:image"]').length, 1, slug);
+    const preview = doc.querySelector('meta[property="og:image"]').getAttribute('content');
+    assert.equal(new URL(preview).origin, site, slug);
+    checkLink(preview, url);
+    assert.ok(doc.querySelector('meta[property="og:image:alt"]').getAttribute('content').trim(), slug);
+    assert.equal(doc.querySelector('meta[name="twitter:card"]').getAttribute('content'), 'summary_large_image', slug);
     assert.ok([...doc.querySelectorAll('nav a[href]')].some((node) => new URL(node.getAttribute('href'), url).href === pageUrl('ai').href),
       'Missing Build with AI link on ' + url.pathname);
     assert.ok(doc.querySelectorAll('link[rel~=icon]').length, 'Missing favicon on ' + url.pathname);
@@ -97,6 +107,35 @@ test('every public page has unique metadata, working resources and real HTML nav
       assert.equal(breadcrumbs.itemListElement.at(-1).item, url.href);
     }
   }
+});
+
+test('public pages name data tables and reserve image space before scripts run', () => {
+  for (const slug of slugs) {
+    const doc = page(slug);
+    const captions = new Set();
+    for (const table of doc.querySelectorAll('main table')) {
+      const caption = table.querySelector('caption')?.textContent.trim();
+      assert.ok(caption && !captions.has(caption), 'Missing or repeated table caption on ' + slug);
+      captions.add(caption);
+      for (const cell of table.querySelectorAll('th')) {
+        assert.equal(cell.getAttribute('scope'), cell.closest('thead') ? 'col' : 'row', slug);
+      }
+    }
+    for (const img of doc.querySelectorAll('img')) {
+      assert.ok(Number(img.getAttribute('width')) > 0 && Number(img.getAttribute('height')) > 0, slug);
+    }
+    assert.ok(doc.querySelector('.site-title img[srcset]'), slug);
+  }
+});
+
+test('pinned skills commands remain readable without the Cloudflare email decoder', () => {
+  const html = readBuilt(pageUrl('ai/agent-skills').pathname);
+  const start = html.indexOf('<!--email_off-->');
+  const end = html.indexOf('<!--/email_off-->');
+  assert.ok(start >= 0 && end > start);
+  const command = /skills@\d+\.\d+\.\d+/;
+  assert.match(html.slice(start, end), command);
+  assert.doesNotMatch(html.slice(0, start) + html.slice(end), command);
 });
 
 test('the homepage publishes product metadata and uses only saved sample findings', () => {
@@ -116,6 +155,8 @@ test('the homepage publishes product metadata and uses only saved sample finding
   assert.equal(app.image, social);
   assert.equal(app.license, repo + '/blob/main/LICENSE');
   assert.equal(app.isAccessibleForFree, true);
+  assert.equal(app.offers.price, 0);
+  assert.equal(app.offers.url, app.downloadUrl);
   assert.equal(doc.querySelectorAll('a[href="' + app.downloadUrl + '"]').length, 1);
   assert.ok(doc.querySelectorAll('a[href="' + pageUrl('contribute/support').pathname + '"]').length);
 
@@ -126,6 +167,7 @@ test('the homepage publishes product metadata and uses only saved sample finding
   for (const entry of queue) {
     const row = rows.find((element) => element.querySelector('.finding-title code').textContent === entry.ruleId);
     assert.ok(row, entry.ruleId);
+    assert.ok(row.querySelector('a.report-link').textContent.includes(entry.ruleId));
     assert.equal(row.getAttribute('data-status'), entry.status);
     assert.equal(row.getAttribute('data-category'), entry.categoryName);
     assert.ok(row.textContent.includes(entry.recommendation));
@@ -184,6 +226,7 @@ test('the sitemap and output contain exactly the intended indexable HTML pages',
   const notFound = new DOMParser().parseFromString(readBuilt(base + '/404.html'), 'text/html');
   assert.equal(notFound.querySelector('meta[name=robots]').getAttribute('content'), 'noindex');
   assert.equal(notFound.querySelectorAll('link[rel=canonical], meta[property="og:url"]').length, 0);
+  assert.equal(notFound.querySelectorAll('link[type="text/markdown"], meta[property="og:image"]').length, 0);
 });
 
 test('AI discovery files cover all public Markdown copies and resolve to rendered headings', () => {

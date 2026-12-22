@@ -23,7 +23,8 @@ const guide = pageUrl('compare/seo-audit-tools').pathname;
   </label>
   {summary ? (
     <>
-      <table aria-labelledby={comparison.id}>
+      <table>
+        <caption class="sr-only">{comparison.title}</caption>
         <thead><tr>{columns.map(name => <th scope="col">{name}</th>)}</tr></thead>
         <tbody>
           {highlights.map(([name, ...values]) => (
@@ -37,7 +38,8 @@ const guide = pageUrl('compare/seo-audit-tools').pathname;
       </div>
       <h3 id={recommendations.id}>{recommendations.title}</h3>
       <p>Our recommendations for free, local audits. Sonjoo opens in your browser after installation.</p>
-      <table aria-labelledby={recommendations.id}>
+      <table>
+        <caption class="sr-only">{recommendations.title}</caption>
         <thead><tr>{pickColumns.map(name => <th scope="col">{name}</th>)}</tr></thead>
         <tbody>
           {picks.map(([need, pick, reason]) => (

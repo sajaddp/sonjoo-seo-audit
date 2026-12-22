@@ -1,5 +1,5 @@
 ---
-title: Sonjoo features
+title: Sonjoo audit features
 description: Find the Sonjoo capabilities for crawling sites, auditing technical SEO, interpreting evidence and integrating local automation.
 ---
 

@@ -1,22 +1,22 @@
-/* Match the light and dark dashboard colors in ui/workbench/base.css. */
+/* Dashboard palette adapted for enhanced text contrast on documentation surfaces. */
 :root {
   --color-canvas: light-dark(#f7f9fc, #101b2c);
   --color-surface: light-dark(#fff, #162439);
   --color-nav: light-dark(#eff3fa, #142135);
   --color-soft: light-dark(#f5f8fc, #1c2d45);
   --color-ink: light-dark(#132644, #f1f6ff);
-  --color-muted: light-dark(#51637b, #b5c6de);
+  --color-muted: light-dark(#3d4f68, #b5c6de);
   --color-line: light-dark(#dae2ed, #34455d);
   --color-control-line: light-dark(#8496ae, #7d94b5);
-  --color-accent: light-dark(#1656cc, #94beff);
-  --color-accent-hover: light-dark(#1245ab, #b6d4ff);
+  --color-accent: light-dark(#103fa4, #94beff);
+  --color-accent-hover: light-dark(#0d368d, #b6d4ff);
   --color-accent-soft: light-dark(#e1ebff, #203e6d);
-  --color-primary: light-dark(#1557d5, #255fda);
-  --color-primary-hover: light-dark(#1245ab, #1550ca);
+  --color-primary: light-dark(#1149b7, #174ab7);
+  --color-primary-hover: light-dark(#0d368d, #103b96);
   --color-accent-ink: #fff;
-  --color-warning: light-dark(#8a5109, #ffce82);
+  --color-warning: light-dark(#734308, #ffce82);
   --color-warning-soft: light-dark(#fff4d9, #433422);
-  --color-danger: light-dark(#b22c37, #ffa6a9);
+  --color-danger: light-dark(#952230, #ffa6a9);
   --color-danger-soft: light-dark(#fff0ef, #46252f);
 }
 
@@ -24,14 +24,14 @@
   font-family: 'DM Sans';
   src: url('../../../../ui/fonts/dm-sans.woff2') format('woff2');
   font-weight: 100 1000;
-  font-display: swap;
+  font-display: optional;
 }
 
 @font-face {
   font-family: 'Bricolage Grotesque';
   src: url('../../../../ui/fonts/bricolage-grotesque.woff2') format('woff2');
   font-weight: 200 800;
-  font-display: swap;
+  font-display: optional;
 }
 
 :root {

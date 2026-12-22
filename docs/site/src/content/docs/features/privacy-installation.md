@@ -1,6 +1,6 @@
 ---
 title: Sonjoo installation, local data, and security
-description: Choose a Sonjoo package for macOS, Windows, or Linux and understand what audits store, which services are local, and when Chromium is required.
+description: Choose a Sonjoo package for macOS, Windows, or Linux. Learn what audits store, what runs locally, and when you need Chromium.
 ---
 
 Sonjoo runs on your computer. The desktop launcher opens the local dashboard in your default browser. The same executable provides the CLI and local stdio MCP server. A normal HTML audit needs network access to the authorized target; local rendering and lab measurements additionally need Chromium or Chrome.

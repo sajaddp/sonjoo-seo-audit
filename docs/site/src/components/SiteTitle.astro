@@ -1,0 +1,22 @@
+---
+import { Image } from 'astro:assets';
+import mark from '../../../../ui/images/sonjoo-mark.png';
+
+const { id, siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
+---
+
+<a href={siteTitleHref} class="site-title sl-flex">
+  <Image src={mark} width={32} densities={[1, 2]} loading="eager" alt="" />
+  <span translate="no">{id ? siteTitle : 'Sonjoo'}</span>
+</a>
+
+<style>
+  .site-title {
+    align-items: center;
+    font-size: var(--sl-text-h4);
+    text-decoration: none;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  span { overflow: hidden; }
+</style>

@@ -7,10 +7,13 @@ import ProductDetails from './home/ProductDetails.astro';
 import { pageUrl } from '../../site.config.mjs';
 import { homeSections, supportCopy, supportUrl } from '../lib/home';
 
-const isHome = !Astro.locals.starlightRoute.id;
+const { id } = Astro.locals.starlightRoute;
+// Cloudflare otherwise turns the pinned npm package in install commands into
+// an email-protection link, breaking the examples without JavaScript.
+const hasPackageCommands = id === 'ai/agent-skills';
 ---
 
-{isHome ? (
+{!id ? (
   <div class="product-home product-sections">
     <SampleReport />
     <Comparison summary />
@@ -32,6 +35,12 @@ const isHome = !Astro.locals.starlightRoute.id;
       </div>
     </section>
   </div>
-) : Astro.locals.starlightRoute.id === 'compare/seo-audit-tools' ? (
+) : id === 'compare/seo-audit-tools' ? (
   <Comparison><StarlightContent><slot /></StarlightContent></Comparison>
-) : <StarlightContent><slot /></StarlightContent>}
+) : (
+  <StarlightContent>
+    {hasPackageCommands && <Fragment set:html="<!--email_off-->" />}
+    <slot />
+    {hasPackageCommands && <Fragment set:html="<!--/email_off-->" />}
+  </StarlightContent>
+)}

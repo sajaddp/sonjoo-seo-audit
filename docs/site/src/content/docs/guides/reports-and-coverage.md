@@ -1,6 +1,6 @@
 ---
 title: Read Sonjoo findings and coverage
-description: Interpret a Sonjoo score, review prioritized fixes, distinguish page coverage from rule coverage, and find URL evidence.
+description: Interpret a Sonjoo score, review prioritized fixes, distinguish page coverage from rule coverage, and find evidence for a URL.
 ---
 
 Open **Issues** to see the [prioritized repair queue](../../features/dashboard-reports/#prioritize-and-investigate-findings). Check **Summary → Rule coverage** to see what Sonjoo measured.
@@ -52,7 +52,7 @@ A high measured-subset score can coexist with serious findings outside scoring o
 
 ## Why was a rule not measured?
 
-Open the rule's measurement reason. Common examples include a rule that needs Chromium rendering, a comparison that requires multiple pages, and a page unavailable within the crawl limits. An advisory result is an observation to review separately from scored findings. An unmeasured check supplies no pass or fail evidence.
+Open the rule’s measurement reason. The [audit glossary](../../resources/glossary/) explains the terms used in the report. Common examples include a rule that needs Chromium rendering, a comparison that requires multiple pages, and a page unavailable within the crawl limits. An advisory result is an observation to review separately from scored findings. An unmeasured check supplies no pass or fail evidence.
 
 Browser measurements are lab observations from the run. Verify actual indexing, real-user performance, and AI citations with evidence from the relevant external systems.
 

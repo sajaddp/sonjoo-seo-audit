@@ -1,6 +1,6 @@
 ---
 title: Run SEO checks in CI
-description: Set reproducible Sonjoo score, rule, and crawl coverage gates and keep the JSON report available when a check fails.
+description: Set reproducible Sonjoo score, rule, and crawl coverage gates in CI and keep the JSON report available when a check fails.
 ---
 
 Run a bounded Sonjoo audit, keep the JSON report as an artifact, and propagate the CLI exit code to the job. Pin the Sonjoo version and commit the configuration used by the job so you can compare runs.

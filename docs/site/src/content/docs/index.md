@@ -1,6 +1,6 @@
 ---
 title: Free & open-source SEO audit tool
-description: Crawl sites, find indexability issues, and inspect evidence for technical SEO and AI search. Sonjoo is MIT licensed and runs on macOS, Windows, and Linux.
+description: Crawl websites and find indexing problems with Sonjoo, a free, open-source SEO audit tool for macOS, Windows, and Linux.
 template: splash
 tableOfContents: false
 head:
@@ -12,26 +12,6 @@ head:
     attrs:
       property: og:title
       content: Sonjoo | Free & open-source SEO audit tool
-  - tag: meta
-    attrs:
-      property: og:image
-      content: https://sajaddehshiri.ir/sonjoo-seo-audit/sonjoo-social-preview.jpg
-  - tag: meta
-    attrs:
-      property: og:image:alt
-      content: Sonjoo’s free open-source SEO audit tool with a broken internal link finding from a saved crawl.
-  - tag: meta
-    attrs:
-      property: og:image:width
-      content: "1200"
-  - tag: meta
-    attrs:
-      property: og:image:height
-      content: "630"
-  - tag: meta
-    attrs:
-      name: twitter:card
-      content: summary_large_image
 ---
 
 ## Find the right reference
