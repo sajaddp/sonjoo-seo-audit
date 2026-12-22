@@ -69,6 +69,27 @@ class WorkflowRoutingTests(unittest.TestCase):
             self.assertEqual(select_jobs(path.parent, "pull_request", path, workflow_selection=True),
                              (ALL, "unavailable-diff"))
 
+    def test_package_scope_depends_on_event_and_complete_diff(self):
+        for event, path, reason in (
+            ("push", "Cargo.toml", "manifest-change"),
+            ("push", "ui/fonts/font.woff", "changed-files"),
+            ("pull_request", "ui/fonts/font.woff", "package-smoke"),
+            ("pull_request", "assets/mcp/tools.json", "package-smoke"),
+            ("pull_request", "scripts/packaging/windows/Sonjoo.wxs", "changed-files"),
+            ("pull_request", "Cargo.lock", "changed-files"),
+            ("pull_request", "scripts/smoke_release.py", "changed-files"),
+            ("pull_request", ".github/workflows/checks.yml", "workflow-change"),
+            ("release_tag", "ui/fonts/font.woff", "unhandled-event"),
+        ):
+            with self.subTest(event=event, path=path), patch.object(Path, "read_text", return_value="{}"), patch(
+                "ci_changes.changed_paths", return_value={path, "assets/browser/NOTICE.md"},
+            ):
+                selected, actual = select_jobs(Path.cwd(), event, Path("event"), workflow_selection=True)
+                self.assertIn("package", selected)
+                self.assertEqual(actual, reason)
+                if reason in ("manifest-change", "unhandled-event", "workflow-change"):
+                    self.assertEqual(selected, ALL)
+
     def test_draft_cli_only_reports_fast_checks_and_never_selects_nothing(self):
         argv = ["ci_changes.py", "--event", "pull_request", "--event-path", "event.json",
                 "--workflow-selection", "--draft"]

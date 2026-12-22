@@ -50,6 +50,7 @@ jobs:
       examples: ${{ steps.classify.outputs.examples }}
       mcp: ${{ steps.classify.outputs.mcp }}
       package: ${{ steps.classify.outputs.package }}
+      package-scope: ${{ steps.classify.outputs.reason }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -330,6 +331,7 @@ jobs:
     uses: ./.github/workflows/release-packages.yml
     with:
       release-candidate: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(toJSON(needs.changes.outputs), '"false"') }}
+      full-installers: ${{ needs.changes.outputs.package-scope != 'package-smoke' }}
       verify-macos-mcp: ${{ needs.changes.outputs.mcp == 'true' }}
 
   lean:

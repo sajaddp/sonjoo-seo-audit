@@ -3,6 +3,10 @@ name: Build and verify Sonjoo release packages
 on:
   workflow_call:
     inputs:
+      full-installers:
+        description: Exercise upgrades and the full Linux compatibility matrix
+        type: boolean
+        default: true
       release-candidate:
         description: Mark a comprehensive main build for reuse by a matching tag
         type: boolean
@@ -108,7 +112,9 @@ jobs:
           if [[ "$TARGET" == aarch64-* ]]; then options+=(--mcp-receipt packages/darwin.json); fi
           python scripts/smoke_release.py --archive "packages/$package.tar.gz" "${options[@]}"
           export SONJOO_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-          python scripts/package_macos.py verify --target "$TARGET" --dmg "packages/$package.dmg" --version "$VERSION"
+          options=()
+          if [[ "${{ inputs.full-installers }}" != true ]]; then options+=(--fresh-install); fi
+          python scripts/package_macos.py verify --target "$TARGET" --dmg "packages/$package.dmg" --version "$VERSION" "${options[@]}"
       - uses: actions/setup-node@v7.1.0
         if: runner.os == 'macOS' && inputs.verify-macos-mcp
         with:
@@ -150,6 +156,7 @@ jobs:
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
       CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
       TARGET: ${{ matrix.target }}
+      FULL_INSTALLERS: ${{ inputs.full-installers }}
       BIN_DIR: target/${{ matrix.target }}/release
     steps:
       - uses: actions/checkout@v7.0.1
@@ -212,8 +219,10 @@ jobs:
           $package = @('scripts/package_windows.py', 'package', '--target', $env:TARGET,
                        '--binary', $binary, '--launcher', $launcher, '--cargo-metadata', 'cargo-metadata.json')
           if ('${{ matrix.arch }}' -eq 'arm64') {
-            python @package --version 0.0.1 --output-dir upgrade
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($env:FULL_INSTALLERS -eq 'true') {
+              python @package --version 0.0.1 --output-dir upgrade
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
             python @package --version $env:VERSION --output-dir packages
           } else {
             python @package --version $env:VERSION --output-dir packages --mcpb-dir mcpb-windows
@@ -230,7 +239,10 @@ jobs:
           $installer = "packages/sonjoo-v$env:VERSION-$env:TARGET.msi"
           $options = @{}
           if ('${{ matrix.arch }}' -eq 'arm64') {
-            $options.PreviousInstaller = 'upgrade/sonjoo-v0.0.1-aarch64-pc-windows-msvc.msi'
+            if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne 'Arm64') { throw 'Expected native Windows ARM64' }
+            if ($env:FULL_INSTALLERS -eq 'true') {
+              $options.PreviousInstaller = 'upgrade/sonjoo-v0.0.1-aarch64-pc-windows-msvc.msi'
+            }
             $env:SONJOO_CHROMIUM = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe').'(default)'
             if (-not (Test-Path -LiteralPath $env:SONJOO_CHROMIUM -PathType Leaf)) { throw 'Microsoft Edge executable missing' }
           } else {
@@ -315,48 +327,25 @@ jobs:
           [[ "$BUNDLE_ID" =~ ^[0-9]+$ && "$CHECKSUMS_ID" =~ ^[0-9]+$ ]]
 
   verify:
-    name: Smoke-test package (${{ matrix.name }})
+    name: Smoke-test package (${{ matrix.image }} ${{ matrix.arch }})
     needs: assemble
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        image: ${{ fromJSON(inputs.full-installers && '["ubuntu:22.04","ubuntu:24.04","ubuntu:26.04","debian:bookworm-slim"]' || '["ubuntu:22.04","debian:bookworm-slim"]') }}
+        arch: [amd64, arm64]
         include:
-          - name: Ubuntu 22.04 x64
-            mcpb: true
+          - arch: amd64
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            image: ubuntu:22.04
-          - name: Ubuntu 24.04 x64
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            image: ubuntu:24.04
-          - name: Ubuntu 26.04 x64
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            image: ubuntu:26.04
-          - name: Debian 12 x64
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
-            image: debian:bookworm-slim
-          - name: Ubuntu 22.04 ARM64
+          - arch: arm64
             runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
-            image: ubuntu:22.04
-          - name: Ubuntu 24.04 ARM64
-            runner: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-            image: ubuntu:24.04
-          - name: Ubuntu 26.04 ARM64
-            runner: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-            image: ubuntu:26.04
-          - name: Debian 12 ARM64
-            runner: ubuntu-22.04-arm
-            target: aarch64-unknown-linux-gnu
-            image: debian:bookworm-slim
     env:
+      CHECK_MCPB: ${{ matrix.image == 'ubuntu:22.04' && matrix.arch == 'amd64' }}
+      FULL_INSTALLERS: ${{ inputs.full-installers }}
       ARCHIVE: release/sonjoo-v${{ needs.assemble.outputs.version }}-${{ matrix.target }}.tar.gz
       INSTALLER: release/sonjoo-v${{ needs.assemble.outputs.version }}-${{ matrix.target }}.deb
       VERSION: ${{ needs.assemble.outputs.version }}
@@ -365,34 +354,34 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
-        if: matrix.mcpb
+        if: env.CHECK_MCPB == 'true'
         with:
           artifact-ids: ${{ needs.assemble.outputs.bundle-id }}
           path: release
       - uses: actions/download-artifact@v8
-        if: ${{ !matrix.mcpb }}
+        if: env.CHECK_MCPB != 'true'
         with:
           name: sonjoo-build-${{ matrix.target }}
           path: release
       - uses: actions/download-artifact@v8
-        if: ${{ !matrix.mcpb }}
+        if: env.CHECK_MCPB != 'true'
         with:
           artifact-ids: ${{ needs.assemble.outputs.checksums-id }}
           path: release
       - uses: actions/setup-python@v7.1.0
-        if: matrix.mcpb
+        if: env.CHECK_MCPB == 'true'
         with:
           python-version: '3.13'
       - name: Verify the packaged native MCP server over stdio
-        if: matrix.mcpb
+        if: env.CHECK_MCPB == 'true'
         run: python scripts/smoke_mcpb.py --directory release --version "${{ env.VERSION }}"
       - uses: actions/setup-node@v7.1.0
-        if: matrix.mcpb
+        if: env.CHECK_MCPB == 'true'
         with:
           node-version: 24
           package-manager-cache: false
       - name: Validate the bundled manifest and icon with the MCPB CLI
-        if: matrix.mcpb
+        if: env.CHECK_MCPB == 'true'
         run: |
           unzip "release/sonjoo-v$VERSION.mcpb" manifest.json icon.png -d mcpb-validation
           npx --yes --ignore-scripts @anthropic-ai/mcpb@2.1.2 validate mcpb-validation/manifest.json
@@ -400,12 +389,9 @@ jobs:
         env:
           IMAGE: ${{ matrix.image }}
         run: |
-          arch=amd64
-          if [[ "${{ matrix.target }}" == aarch64-* ]]; then
-            arch=arm64
-            test "$(uname -m)" = aarch64
-          fi
-          docker run --rm --platform "linux/$arch" -e ARCH="$arch" \
+          arch="${{ matrix.arch }}"
+          if [[ "$arch" == arm64 ]]; then test "$(uname -m)" = aarch64; fi
+          docker run --rm --platform "linux/$arch" -e ARCH="$arch" -e FULL_INSTALLERS \
             -v "$GITHUB_WORKSPACE/release:/release:ro" \
             -v "$GITHUB_WORKSPACE/scripts/smoke_release.py:/smoke_release.py:ro" \
             --mount type=bind,src=/etc/ssl/certs/ca-certificates.crt,dst=/runner-ca-certificates.crt,readonly \
@@ -430,7 +416,7 @@ jobs:
               # Stock container images may exclude /usr/share/doc at install time.
               dpkg-deb -R "/$INSTALLER" /tmp/previous
               test -s /tmp/previous/usr/share/doc/sonjoo/RUST-DEPENDENCIES.txt
-              if [ "$ARCH" = arm64 ]; then
+              if [ "$ARCH" = arm64 ] && [ "$FULL_INSTALLERS" = true ]; then
                 sed -i "s/^Version:.*/Version: 0.0.1/" /tmp/previous/DEBIAN/control
                 dpkg-deb -Zgzip --build /tmp/previous /tmp/previous.deb
                 apt-get install -y -qq --no-install-recommends /tmp/previous.deb >/dev/null
