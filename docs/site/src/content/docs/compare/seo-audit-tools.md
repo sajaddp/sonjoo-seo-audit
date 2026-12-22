@@ -137,7 +137,7 @@ Sonjoo's [scheduler](../../features/history-scheduling/) needs the local service
 
 ## Which tool should you choose?
 
-These are our recommendations for readers who want free local audits. They reflect Sonjoo's priorities. We did not run a head-to-head accuracy or usability study.
+We recommend trying the tools side by side. No comparison is more reliable than the one you make yourself.
 
 | Your requirement | Our pick | Why |
 | --- | --- | --- |
@@ -177,7 +177,7 @@ Use the same URL list, browser settings and crawl limits. Check a sample of find
 
 ## Method and sources
 
-We compared Sonjoo, Screaming Frog SEO Spider, Sitebulb Desktop and Ahrefs Site Audit using their published workflows, free allowances and integration guides. We name cloud options where relevant. A feature in a separate product is identified by name. Prices are public annual rates at the review date. Check the vendor before purchase. See [Sonjoo's validation methodology](../../guides/methodology/) for version-specific test results.
+The sources below cover each tool's workflows, free usage limits and integrations. We name cloud options where relevant. A feature in a separate product is identified by name. Prices are public annual rates at the review date. Check the vendor before purchase. See [Sonjoo's validation methodology](../../guides/methodology/) for version-specific test results.
 
 ### Sources
 
