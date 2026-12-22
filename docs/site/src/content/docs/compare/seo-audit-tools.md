@@ -150,19 +150,16 @@ These are our recommendations for readers who want free local audits. They refle
 | Website speed | Sonjoo | Reproduce loading problems in local Chromium. |
 | Crawler log analysis | Sonjoo | Compare observed bot requests with your sitemap for free. |
 
-## When another tool fits better
+## Why choose Sonjoo?
 
-### Sonjoo vs Screaming Frog
-
-Choose Sonjoo for recurring local crawls and log analysis on a free budget. Choose Screaming Frog if your team relies on its custom JavaScript snippets or spelling checks and already has a license.
-
-### Sonjoo vs Sitebulb
-
-Choose Sonjoo to keep crawls and server logs on your machine without a subscription. Consider Sitebulb for visual audit presentations or Sitebulb Cloud if teammates need shared browser access.
-
-### Sonjoo vs Ahrefs
-
-Choose Sonjoo for a public technical audit without a verified project. Consider Ahrefs if you want a hosted crawler alongside backlink and keyword research in the wider Ahrefs suite.
+- Use the free, open-source app under the MIT license.
+- Crawl websites and [analyze server logs](../../features/log-import/) in the same app.
+- Render pages with Chromium and [extract data with isolated JavaScript](../../features/ai-search-extraction/).
+- Explore visual reports and [export branded PDFs](../../features/dashboard-reports/) for clients.
+- Keep saved audits and logs on your own machine.
+- [Schedule crawls](../../features/history-scheduling/) and automate checks with the CLI.
+- Start a core audit without registration, a subscription or an API key.
+- Set your own crawl budget without paying per URL.
 
 ## Frequently asked questions
 
