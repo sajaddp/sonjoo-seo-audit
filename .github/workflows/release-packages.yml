@@ -79,10 +79,11 @@ jobs:
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target "$TARGET"
       - uses: Swatinem/rust-cache@v2
         with:
-          key: release-sources-${{ matrix.runner }}-${{ matrix.target }}
-          cache-targets: false
+          key: release-${{ matrix.runner }}-${{ matrix.target }}
+          cache-targets: ${{ runner.os == 'macOS' }}
+          cache-workspace-crates: false
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag') }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Build and package with locked dependencies
         env:
           VERSION: ${{ steps.version.outputs.value }}
@@ -184,7 +185,7 @@ jobs:
           key: release-sources-${{ matrix.runner }}-${{ env.TARGET }}
           cache-targets: false
           cache-bin: false
-          save-if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'push' && github.ref_type == 'tag') }}
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Build Windows CLI with locked dependencies
         shell: bash
         run: |

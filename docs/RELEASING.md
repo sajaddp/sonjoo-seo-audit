@@ -21,7 +21,7 @@ The workflow checks `SHA256SUMS` against the final files. The portable checks ex
 
 The package workflow uses Python 3.13 to build `sonjoo-vX.Y.Z.mcpb` once from the Apple silicon and Linux x64 archives and the Windows x64 CLI and notices staged for the MSI. On Intel Macs and on ARM64 Windows or Linux, configure your MCP client to run the matching installed CLI with `mcp` over stdio. It reads the version from `Cargo.toml` and the tools from `assets/mcp/tools.json`. Both the bundle and its `.mcpb.sha256` file appear in `SHA256SUMS`.
 
-The workflow validates the manifest and icon with the MCPB CLI. Native runners on macOS, Linux and Windows check the hash, run the packaged server over stdio and compare its version and tool catalog with the manifest. Manual runs leave the verified files in `sonjoo-release-bundle`. The existing tag workflow attaches them to the GitHub Release. MCP Registry submission remains separate.
+The workflow validates the manifest and icon with the MCPB CLI. The macOS and Windows build runners test the native server over stdio. Assembly checks the final MCPB commands, permissions, executable hashes, versions and tool catalogs against those results. Ubuntu 22.04 x64 runs the server directly from the final MCPB. Manual runs leave the verified files in `sonjoo-release-bundle`. The existing tag workflow attaches them to the GitHub Release. MCP Registry submission remains separate.
 
 ## Prepare a release
 
@@ -37,7 +37,9 @@ git tag -a "v$version" -m "Sonjoo $version"
 git push origin "v$version"
 ```
 
-The tag must match the Cargo version. A matching tag push runs all development, documentation, MCP, and package checks. GitHub publishes after the Sonjoo CI gate passes. The publisher downloads the immutable bundle from that validation run, checks every packaged file against `SHA256SUMS`, and confirms the live tag still resolves to the validated commit. Pull requests with packaging changes, manual runs, and tagged releases use the same unsigned Windows MSI build and installer test. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
+The tag must match the Cargo version. A change to `Cargo.toml` on `main` runs all checks. A tag push looks for a successful, comprehensive **Development checks** push on `main` at that exact commit. If the run is active, the tag waits up to an hour. Retry the tag workflow if the wait times out. A missing, expired or ineligible candidate triggers full validation on the tag. PR artifacts and manual builds are never eligible.
+
+The publisher downloads the immutable bundle by run and artifact ID, checks every packaged file against `SHA256SUMS`, and confirms the live tag still resolves to the validated commit. Pull requests with packaging changes, manual runs, and tagged releases use the same unsigned Windows MSI build and installer test. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
 
 ## Download and run
 

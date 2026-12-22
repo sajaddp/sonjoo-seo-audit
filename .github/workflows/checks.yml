@@ -58,6 +58,7 @@ jobs:
           persist-credentials: false
       - run: |
           python3 -B scripts/test_release_candidate.py
+          python3 -B scripts/test_retry_runner.py
           python3 -B scripts/test_ci_changes.py
           python3 -B scripts/test_ci_workflow_selection.py
       - name: Classify the complete change set
