@@ -260,7 +260,7 @@ test('representative pages pass automated accessibility checks in both color sch
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme });
     try {
       const page = await context.newPage();
-      for (const route of ['', 'api/quickstart/', 'ai/ai-friendly-documentation/']) {
+      for (const route of ['', 'api/quickstart/', 'ai/ai-friendly-documentation/', 'compare/seo-audit-tools/']) {
         await page.goto(docs(route));
         const result = await new AxeBuilder({ page }).withTags([
           'wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa',
@@ -384,6 +384,31 @@ test('recipient wallets fit beside their copy controls on small screens', async 
     for (const wallet of await wallets.all()) {
       assert(await wallet.locator('pre').evaluate(node => node.scrollWidth <= node.clientWidth));
       assert(await wallet.locator('button').evaluate(node => Number(getComputedStyle(node).opacity) > 0));
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('readers can compare each rival at 320px without JavaScript and see all four tools on desktop', async () => {
+  const page = await browser.newPage({ javaScriptEnabled: false });
+  try {
+    for (const route of ['', 'compare/seo-audit-tools/']) {
+      await page.setViewportSize({ width: 320, height: 720 });
+      await page.goto(docs(route));
+      const picker = page.locator('.compare-picker select');
+      const table = page.locator('.comparison table').first();
+      for (const label of ['Screaming Frog', 'Sitebulb', 'Ahrefs']) {
+        await picker.selectOption({ label });
+        assert.deepEqual(await table.locator('thead th:visible').allTextContents(), ['Sonjoo', label]);
+        const picks = page.locator('.comparison table').last();
+        assert.deepEqual(await picks.locator('thead th:visible').allTextContents(), ['Our pick', 'Why']);
+        assert.equal(await picks.locator('tbody tr:first-child > :visible').count(), 3);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+      assert.equal(await picker.isVisible(), false);
+      assert.equal(await table.locator('thead th:visible').count(), 5);
     }
   } finally {
     await page.close();

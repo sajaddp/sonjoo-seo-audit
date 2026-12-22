@@ -34,6 +34,7 @@ export const sidebar = [
       { label: 'Introduction', slug: '' },
       { label: 'Install Sonjoo', slug: 'start/install' },
       { label: 'First audit', slug: 'start/first-audit' },
+      { label: 'Compare SEO tools', slug: 'compare/seo-audit-tools' },
     ],
   },
   {

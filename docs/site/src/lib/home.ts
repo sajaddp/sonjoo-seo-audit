@@ -1,3 +1,4 @@
+import { columns, highlights, pickColumns, picks, tableMarkdown } from './comparison';
 import { pageUrl, repo } from '../../site.config.mjs';
 import { frontmatter as benchmark } from '../../../benchmark-results/external.md';
 import release from './release.json';
@@ -57,6 +58,8 @@ if (!samplePage || !target) throw new Error('The sample finding is missing its s
 
 export const homeSections = {
   report: { id: 'what-a-finding-looks-like', title: 'Explore a real audit report' },
+  comparison: { id: 'compare-seo-tools', title: 'Sonjoo vs Screaming Frog vs Sitebulb vs Ahrefs' },
+  recommendations: { id: 'which-tool', title: 'Which SEO audit tool fits your needs?' },
   benchmark: { id: 'benchmark-results', title: 'Independent evaluation of v1.5.0' },
   capabilities: { id: 'what-sonjoo-measures', title: 'See what a crawler can reach' },
   download: { id: 'download-sonjoo', title: 'Download Sonjoo' },
@@ -84,6 +87,12 @@ export function homeMarkdown() {
       `In the pre-generated crawl of a synthetic test site, \`${sampleRule}\` failed on \`${samplePage}\` because \`${target.href}\` returned HTTP ${target.statusCode}.`,
       `Sonjoo measured ${measured} of ${attempted} attempted URLs. The run selected ${selectedRules} of ${catalogSize} rules in the sample catalog and did not request browser measurements. Its possible score spans ${lowerBound}–${upperBound}.`,
       `[Interactive report](${pageUrl().href}#${report.id}) · [Sample exports and reproduction instructions](${reportGuide}#inspect-a-sample-crawl-report)`,
+      `## ${homeSections.comparison.title}`,
+      tableMarkdown(columns, highlights),
+      `[Explore the full comparison and sources](${pageUrl('compare/seo-audit-tools')})`,
+      `### ${homeSections.recommendations.title}`,
+      'Our recommendations for free, local audits.',
+      tableMarkdown(pickColumns, picks),
       `## ${research.title}`,
       `${benchmark.score} of ${benchmark.total} points on planted faults. ${benchmark.summary} ${benchmark.method}`,
       `[${benchmark.label}](${benchmark.url}) · [Evidence by release](${pageUrl('guides/methodology')}#evidence-by-release) · [Sonjoo grade sheet](${benchmark.grade})`,

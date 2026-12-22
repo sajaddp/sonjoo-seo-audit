@@ -271,3 +271,32 @@ test('Support publishes the same recipient text, copy values and QR files as SUP
     assert.equal(readBuilt(base + qr), readFileSync(new URL('../public' + qr, import.meta.url), 'utf8'));
   });
 });
+
+test('the homepage shortlist and recommendations match the published comparison', () => {
+  const guide = 'compare/seo-audit-tools';
+  const home = page('')('.comparison');
+  assert.equal(home.find('a').first().attr('href'), pageUrl(guide).pathname);
+  function rows(table) {
+    return table.find('tbody tr').toArray().map(row =>
+      Array.from(row.children).filter(cell => cell.type === 'tag')
+        .map(cell => load(cell).text().trim()));
+  }
+  const tables = page(guide)('.comparison table');
+  assert.equal(tables.length, 11);
+  const full = rows(tables.slice(0, 10));
+  const short = rows(home.find('table').first());
+  assert.equal(full.length, 62);
+  assert.equal(short.length, 10);
+  assert.equal(full[0][0], 'Server log analysis');
+  assert.deepEqual(short[0], full[0]);
+  for (const row of short) assert.deepEqual(row, full.find(([label]) => label === row[0]));
+  const picks = rows(tables.last());
+  assert.equal(picks.length, 8);
+  assert.deepEqual(rows(home.find('table').last()), picks);
+  assert.ok(picks.every(([, pick]) => pick === 'Sonjoo'));
+  for (const slug of ['', guide]) {
+    const markdown = readBuilt(markdownPath(slug));
+    assert.match(markdown, /Server log analysis/);
+    assert.match(markdown, /Crawler log analysis/);
+  }
+});
