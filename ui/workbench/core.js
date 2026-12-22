@@ -276,3 +276,17 @@ export function savedSegments(key) {
     return Array.isArray(entries) ? entries.filter((entry) => typeof entry?.name === 'string' && typeof entry.query === 'string').slice(0, 50) : [];
   } catch { return []; }
 }
+
+export const indexabilityNames = {
+  indexable: 'Indexable',
+  noindex: 'Noindex',
+  'robots-blocked': 'Blocked by robots.txt',
+  'canonical-elsewhere': 'Canonical elsewhere',
+  redirect: 'Redirect',
+  'redirect-loop': 'Redirect loop',
+  'http-status': 'HTTP status',
+  'non-html': 'Non-HTML or empty',
+  'not-fetched': 'Not fetched',
+};
+
+export const statusClasses = { '1xx': '1xx Informational', '2xx': '2xx Success', '3xx': '3xx Redirect', '4xx': '4xx Client error', '5xx': '5xx Server error', none: 'No HTTP response' };

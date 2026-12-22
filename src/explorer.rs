@@ -602,6 +602,9 @@ pub(crate) fn capture_from_source(
     }
     let mut membership = json!({"missing":0,"redirected":0,"nonIndexable":0,"indexable":0,"unknown":0,
         "linkReachability":"not-assessed"});
+    // Count the same final inventory rows and buckets used by the Pages filters.
+    let mut by_status = json!({});
+    let mut by_indexability = json!({});
     staged::for_items(&db, "base", |key, mut row| {
         let url = normalize(text(&row, "url"));
         let parents: usize = db
@@ -610,6 +613,10 @@ pub(crate) fn capture_from_source(
         row["inlinkCount"] = json!(parents);
         let link_distance = graph.as_ref().and_then(|graph| graph.distance_for(&url));
         let indexability = text(&row, "indexability");
+        let class = status_class(recorded_status(&row["status"]));
+        for count in [&mut by_status[class], &mut by_indexability[indexability]] {
+            *count = json!(count.as_u64().unwrap_or_default() + 1);
+        }
         let excluded = matches!(
             indexability,
             "robots-blocked" | "noindex" | "canonical-elsewhere" | "redirect" | "non-html"
@@ -668,7 +675,8 @@ pub(crate) fn capture_from_source(
     let mut result = json!({
         "rows":null, "links":null, "invalidRows":opts.invalid_seeds,
         "scope":{"entry":opts.url,"seeds":opts.seed_urls,"mode":if opts.sitemap_only{"sitemap"}else if opts.seed_urls.is_empty(){"linked"}else{"list"}},
-        "coverage":{"anchorScope":"http-links","attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
+        "coverage":{"anchorScope":"http-links","statusClass":by_status,"indexability":by_indexability,
+            "attempted":coverage["attempted"],"measured":coverage["measured"],"notFetched":coverage["notFetched"]}
     });
     if opts.sitemap_only {
         result["coverage"]["unclassifiedMembers"] = membership["unknown"].clone();
@@ -1905,6 +1913,18 @@ mod tests {
         assert_eq!(row["cls"].as_f64(), Some(0.0));
         assert!(row.get("inpMs").is_none());
         assert!(!inventory.to_string().contains("private=secret"));
+        for key in ["statusClass", "indexability"] {
+            let counts = inventory["coverage"][key].as_object().unwrap();
+            let mut total = 0;
+            for (bucket, count) in counts {
+                let filter =
+                    InventoryQuery::parse(|name| (name == key).then_some(bucket.as_str())).unwrap();
+                let matched = filter.select(&inventory).len();
+                assert_eq!(*count, matched);
+                total += matched;
+            }
+            assert_eq!(total, inventory["rows"].as_array().unwrap().len());
+        }
         let unfetched = &inventory["rows"][1];
         assert_eq!(unfetched["indexability"], "not-fetched");
         assert!(unfetched.get("title").is_none());

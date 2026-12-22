@@ -179,6 +179,26 @@
   outline-style: dashed;
 }
 
+.report-id { font: .78rem var(--mono); margin-inline-start: auto; }
+.rule-total { color: inherit; text-decoration-thickness: 1px; }
+.rule-total:hover { color: var(--accent); }
+.inventory-bucket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-content: space-between;
+  align-items: center;
+  gap: 5px 12px;
+  padding-block: 9px;
+  color: var(--ink);
+  text-decoration: none;
+  background: linear-gradient(var(--line), var(--line)) left bottom 9px / 100% 5px no-repeat;
+}
+.inventory-bucket:hover span:first-child { text-decoration: underline; }
+.inventory-bucket strong { color: var(--accent); }
+.bucket-line { grid-column: 1 / -1; height: 5px; background: var(--accent); border-radius: 4px; }
+.bucket-line:is([data-value='2xx'], [data-value='indexable']) { background: var(--ok); }
+.bucket-line:is([data-value='4xx'], [data-value='5xx'], [data-value='http-status']) { background: var(--danger); }
+.bucket-line:is([data-value='none'], [data-value='not-fetched']) { background: var(--muted); }
 .report-snapshot {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
@@ -242,7 +262,8 @@
 
 .report-metrics > div {
   padding: 8px 12px;
-  text-align: center;
+  text-align: start;
+  padding-inline-start: clamp(12px, 2vw, 32px);
 }
 
 .report-metrics dt {
@@ -262,7 +283,7 @@
   margin-top: 6px;
   color: var(--muted);
   font: 500 .78rem/1.45 "DM Sans", system-ui, sans-serif;
-  text-wrap: balance;
+  line-height: 1.4;
 }
 
 .report-metrics > div:nth-child(2) dd {
@@ -949,6 +970,7 @@
     min-inline-size: min(12rem, 100%);
   }
 
+  .report-id { margin-inline-start: 0; }
   .report-header .page-description {
     font-size: .85rem;
   }

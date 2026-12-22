@@ -1,17 +1,5 @@
-import { api, savedSegments, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, statusClasses, indexabilityNames, savedSegments, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
-
-const indexabilityNames = {
-  indexable: 'Indexable',
-  noindex: 'Noindex',
-  'robots-blocked': 'Blocked by robots.txt',
-  'canonical-elsewhere': 'Canonical elsewhere',
-  redirect: 'Redirect',
-  'redirect-loop': 'Redirect loop',
-  'http-status': 'HTTP status',
-  'non-html': 'Non-HTML or empty',
-  'not-fetched': 'Not fetched',
-};
 
 const discoveryNames = {
   entry: 'Starting URL',
@@ -34,7 +22,6 @@ const discoveryMeasurements = {
 };
 const canonicalStates = { self: 'Self-referencing', other: 'Points elsewhere', missing: 'Missing', unmeasured: 'Unmeasured' };
 const metadataStates = { present: 'Present', missing: 'Missing', unmeasured: 'Unmeasured' };
-const statusClasses = { '2xx': '2xx Success', '3xx': '3xx Redirect', '4xx': '4xx Client error', '5xx': '5xx Server error', none: 'No HTTP response' };
 const pageSizes = [25, 50, 100];
 const pageSizeKey = 'sonjoo.inventory.page-size';
 
@@ -504,7 +491,8 @@ export function renderInventory(host, context) {
     el('a', { id: 'crawl-broken-csv', class: 'investigation-download' }, icon('download', 16), 'Broken-link inlinks CSV'),
   ];
   const inventoryExcel = el('a', { class: 'investigation-download' }, 'Page inventory XLSX');
-  const inventoryPdf = context.pdfAvailable ? el('a', { class: 'investigation-download' }, 'Page inventory PDF') : null;
+  const inventoryPdf = el('a', { class: 'investigation-download', hidden: true }, 'Page inventory PDF');
+  context.pdfAvailable.then(available => { inventoryPdf.hidden = !available; });
   const exclusions = el('textarea', { rows: 2, placeholder: '/private/**', 'aria-label': 'Exclude sitemap paths' });
   const sitemapLinks = ['XML sitemap ZIP', 'Image sitemap ZIP'].map((name, index) => {
     const link = el('a', { class: 'investigation-download' }, name);
@@ -743,10 +731,8 @@ export function renderInventory(host, context) {
     exportQuery.set('export', 'inventory');
     exportQuery.set('format', 'xlsx');
     inventoryExcel.href = `${endpoint}?${exportQuery}`;
-    if (inventoryPdf) {
-      exportQuery.set('format', 'pdf');
-      inventoryPdf.href = `${endpoint}?${exportQuery}`;
-    }
+    exportQuery.set('format', 'pdf');
+    inventoryPdf.href = `${endpoint}?${exportQuery}`;
     for (const item of sitemapLinks) item.update();
     exports.hidden = !rows.length;
     renderActiveFilters();
@@ -771,7 +757,7 @@ export function renderInventory(host, context) {
       if (listController !== controller) return;
       if (total == null) {
         coverage = data.coverage;
-        const scope = data.scope?.mode === 'list' ? 'Submitted URLs' : 'Linked pages';
+        const scope = { sitemap: 'XML sitemap', list: 'Submitted URLs', linked: 'Linked pages' }[data.scope?.mode] ?? 'Unknown';
         source.append(...options(items(data.sources).map((value) => [value, discoveryNames[value] ?? value])));
         dimensions.replaceChildren(definitionList([
           ['Crawl scope', scope],
@@ -924,7 +910,13 @@ export function renderInventory(host, context) {
       selectedUrl = null;
       renderedTitle = null;
     }
-    if (!rosterStarted) {
+    const drill = /^crawl-explorer\?(statusClass|indexability)=([a-z0-9-]+)$/.exec(hash);
+    if (drill && Object.hasOwn(drill[1] === 'statusClass' ? statusClasses : indexabilityNames, drill[2])) {
+      rosterStarted = true;
+      const selection = new URLSearchParams({ [drill[1]]: drill[2] });
+      loadFiltersFrom(selection);
+      loadList(selection);
+    } else if (!rosterStarted) {
       rosterStarted = true;
       loadList();
     }
