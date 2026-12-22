@@ -411,7 +411,7 @@ jobs:
               fi
               apt-get update -qq --error-on=any
               apt-get install -y -qq --no-install-recommends python3 desktop-file-utils >/dev/null
-              python3 /smoke_release.py --archive "$ARCHIVE" --checksum-file release/SHA256SUMS
+              python3 /smoke_release.py --archive "$ARCHIVE" --checksum-file release/SHA256SUMS --mcp-receipt /tmp/portable.json
               python3 /smoke_release.py --archive "$INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
               # Stock container images may exclude /usr/share/doc at install time.
               dpkg-deb -R "/$INSTALLER" /tmp/previous
@@ -429,7 +429,7 @@ jobs:
                 export SONJOO_CHROMIUM=/usr/bin/chromium-headless-shell SONJOO_CHROMIUM_NO_SANDBOX=1
               fi
               desktop-file-validate /usr/share/applications/io.github.sajaddp.sonjoo.desktop
-              python3 /smoke_release.py --installed-binary /usr/bin/sonjoo --version "$VERSION"
+              python3 /smoke_release.py --installed-binary /usr/bin/sonjoo --version "$VERSION" --tested-portable /tmp/portable.json
               apt-get remove -y -qq sonjoo >/dev/null
               test ! -e /usr/bin/sonjoo
               test ! -e /usr/share/applications/io.github.sajaddp.sonjoo.desktop

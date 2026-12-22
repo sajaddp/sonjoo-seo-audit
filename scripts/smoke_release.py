@@ -203,7 +203,23 @@ def smoke_audit(binary, work, env, timeout):
             raise ValueError(f"Missing Chromium evidence for the local fixture: {details}")
 
 
-def smoke_binary(binary, expected_version, work, timeout):
+def verified_tools(binary, version, work, env, timeout, portable):
+    if portable:
+        receipt = json.loads(portable.read_bytes())
+        if receipt["sha256"] != sha256_file(binary) or receipt["version"] != version or not receipt["tools"]:
+            raise ValueError("Installed CLI does not match the tested portable executable")
+        tools = receipt["tools"]
+    else:
+        tools = mcp_tools(binary, version, work, env)
+        if not tools:
+            raise ValueError("The packaged MCP server reported no tools")
+    # The Debian ARM64 install adds Chromium after the portable audit.
+    if not portable or os.environ.get("SONJOO_CHROMIUM"):
+        smoke_audit(binary, work, env, timeout)
+    return tools
+
+
+def smoke_binary(binary, expected_version, work, timeout, portable):
     env, data = clean_environment(work)
     version = subprocess.run(
         [binary, "--version"], cwd=work, env=env, capture_output=True, timeout=timeout,
@@ -214,10 +230,7 @@ def smoke_binary(binary, expected_version, work, timeout):
         raise RuntimeError(f"The executable exited with {version.returncode} on --version{suffix}")
     if version.stdout.strip() != f"sonjoo {expected_version}".encode():
         raise RuntimeError(f"The executable did not report Sonjoo {expected_version}")
-    tools = mcp_tools(binary, expected_version, work, env)
-    if not tools:
-        raise ValueError("The packaged MCP server reported no tools")
-    smoke_audit(binary, work, env, timeout)
+    tools = verified_tools(binary, expected_version, work, env, timeout, portable)
     with subprocess.Popen(
         [binary, "serve", "--no-open", "--port", "0"], cwd=work, env=env,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -246,12 +259,15 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--archive", type=Path)
     source.add_argument("--installed-binary", type=Path)
-    parser.add_argument("--mcp-receipt", type=Path, help="Record native executable evidence for MCPB assembly")
+    parser.add_argument("--mcp-receipt", type=Path, help="Record native executable evidence after a successful smoke")
+    parser.add_argument("--tested-portable", type=Path, help="Require a matching portable receipt from this container")
     parser.add_argument("--version", help="Expected version for --installed-binary")
     parser.add_argument("--checksum-file", type=Path)
     parser.add_argument("--checksum-only", action="store_true")
     parser.add_argument("--timeout", type=int, default=20)
     args = parser.parse_args()
+    if args.tested_portable and (not args.installed_binary or args.mcp_receipt):
+        parser.error("--tested-portable requires --installed-binary and cannot produce another receipt")
     if args.timeout < 1:
         parser.error("--timeout must be a positive number of seconds")
     if args.checksum_only and not (args.archive and args.checksum_file):
@@ -277,7 +293,7 @@ def main():
             else:
                 version = args.version
                 binary = args.installed_binary.resolve(strict=True)
-            tools = smoke_binary(binary, version, work, args.timeout)
+            tools = smoke_binary(binary, version, work, args.timeout, args.tested_portable)
             if args.mcp_receipt:
                 receipt = {"version": version, "tools": tools, "sha256": sha256_file(binary)}
                 args.mcp_receipt.write_text(json.dumps(receipt), encoding="utf-8")

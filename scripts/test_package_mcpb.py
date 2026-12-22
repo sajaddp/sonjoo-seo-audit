@@ -2,17 +2,19 @@
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 
 from package_mcpb import validate_notices
 from package_release import INSTALLERS, NOTICES, TARGETS, archive_name, checksums
 from package_windows import check_executable
 from smoke_mcpb import verify
-from smoke_release import PACKAGES, verify_checksum
+from smoke_release import PACKAGES, sha256_file, verified_tools, verify_checksum
 
 
 class BundleTests(unittest.TestCase):
@@ -49,6 +51,23 @@ class BundleTests(unittest.TestCase):
                 validate_notices([*names, extra])
         with self.assertRaises(ValueError):
             validate_notices(names[1:])
+
+    def test_only_identical_executables_can_share_a_smoke(self):
+        with tempfile.TemporaryDirectory() as temp, patch("smoke_release.smoke_audit") as audit, patch.dict(
+            os.environ, SONJOO_CHROMIUM="",
+        ):
+            binary = Path(temp) / "sonjoo"
+            binary.write_bytes(b"cli")
+            receipt = Path(temp) / "portable.json"
+            receipt.write_text(json.dumps(dict(sha256=sha256_file(binary), version="1", tools=["test"])))
+            self.assertEqual(verified_tools(binary, "1", temp, {}, 20, receipt), ["test"])
+            audit.assert_not_called()
+            os.environ["SONJOO_CHROMIUM"] = "chromium"
+            verified_tools(binary, "1", temp, {}, 20, receipt)
+            audit.assert_called_once()
+            binary.write_bytes(b"different")
+            with self.assertRaisesRegex(ValueError, "Installed CLI"):
+                verified_tools(binary, "1", temp, {}, 20, receipt)
 
     def test_final_servers_must_match_native_smoke_tests(self):
         with tempfile.TemporaryDirectory() as temp:

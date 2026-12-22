@@ -14,7 +14,7 @@ import tempfile
 from pathlib import Path, PurePosixPath
 
 from package_release import ROOT, release_version
-from smoke_release import clean_environment, mcp_tools, request, smoke_audit
+from smoke_release import clean_environment, mcp_tools, request, sha256_file, smoke_audit
 
 
 APP = "Sonjoo.app"
@@ -152,15 +152,16 @@ def build(target, version, binary, archive, output):
     print(destination)
 
 
-def launch_installed_app(app, version, work):
+def launch_installed_app(app, version, work, *, check_cli=True):
     env, data = clean_environment(work)
     cli = app / CLI
     installed_version = run(cli, "--version", env=env, capture_output=True, timeout=15)
     if installed_version.strip() != f"sonjoo {version}":
         raise ValueError(f"Unexpected installed version: {installed_version.strip()}")
-    if not mcp_tools(cli, version, work, env):
-        raise ValueError("The installed app reported no MCP tools")
-    smoke_audit(cli, work, env, 30)
+    if check_cli:
+        if not mcp_tools(cli, version, work, env):
+            raise ValueError("The installed app reported no MCP tools")
+        smoke_audit(cli, work, env, 30)
     try:
         run(app / LAUNCHER, env=env, timeout=30)
         connection = json.loads((data / "desktop.json").read_text(encoding="utf-8"))
@@ -209,9 +210,12 @@ def verify(target, dmg, version, fresh_install):
                 # Exercise Finder's Replace operation with an existing stopped app.
                 first = work / "first-launch"
                 first.mkdir()
-                launch_installed_app(installed, version, first)
+                original = sha256_file(installed / CLI)
+                launch_installed_app(installed, version, first, check_cli=False)
                 shutil.rmtree(installed)
                 run("ditto", mount / APP, installed)
+                if sha256_file(installed / CLI) != original:
+                    raise ValueError("Replacing the app changed the CLI")
         finally:
             run("hdiutil", "detach", "-quiet", mount)
         for executable in (CLI, LAUNCHER):
