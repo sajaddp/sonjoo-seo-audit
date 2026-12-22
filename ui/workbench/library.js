@@ -1,4 +1,5 @@
 import { api, conservativeScoreBounds, differentScoringModel, domainTrendPath, el, emptyState, formatDate, historyScoreNote, icon, latestModelHistory, pageHeader, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel } from './core.js';
+import { priorities } from './home.js';
 import { subscribeRun } from './live.js';
 import { loadCrawlProfiles, profileHref, profileLabel, renderCrawlProfiles } from './profiles.js';
 
@@ -80,7 +81,7 @@ function gridTable(label, labels, rows, className = '') {
 function siteName(domain, detail) {
   return el('div', { class: 'lib-identity' },
     el('span', { class: 'lib-site-icon', 'aria-hidden': 'true' }, icon('sites', 17)),
-    el('div', {}, localLink(pathFor('/history', { domain }), domain, 'lib-strong-link'), detail));
+    el('div', {}, localLink(pathFor('/sites', { domain }), domain, 'lib-strong-link'), detail));
 }
 
 function scheduleState(schedule) {
@@ -88,8 +89,21 @@ function scheduleState(schedule) {
   return schedule.enabled ? pill(schedule.intervalHours === 24 ? 'Daily' : 'Weekly', 'positive') : pill('Paused', 'warning');
 }
 
+function sparkline(values) {
+  if (!Array.isArray(values) || values.length < 2 || !values.every(Number.isFinite)) return null;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 92 30');
+  svg.setAttribute('class', 'site-trend');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Recent scores, oldest first: ' + values.join(', '));
+  const line = document.createElementNS(svg.namespaceURI, 'polyline');
+  line.setAttribute('points', values.map((value, i) => (1 + 90 * i / (values.length - 1)) + ',' + (29 - value * .28)).join(' '));
+  svg.append(line);
+  return svg;
+}
+
 function siteRows(domains, schedules) {
-  return domains.map(({ domain, latest, auditCount, scoreDelta, scoringModelChanged }) => {
+  return domains.map(({ domain, latest, auditCount, scoreDelta, scoringModelChanged, sparkline: scores }) => {
     const report = latest?.auditId ? reportHref(latest.auditId) : null;
     let delta = el('span', { class: 'muted' }, 'No comparison');
     if (report && scoringModelChanged) {
@@ -121,20 +135,79 @@ function siteRows(domains, schedules) {
       ]),
       el('div', {}, latestScore, latest && el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion)),
         el('div', { class: 'lib-site-compact lib-site-difference' }, delta.cloneNode(true))),
-      delta,
-      el('span', { class: 'lib-number' }, auditCount),
-      schedule ?? '—',
+      el('div', {}, delta, sparkline(scores)),
+      localLink(pathFor('/history', { domain }), auditCount, 'lib-number', { 'aria-label': count(auditCount, 'audit') + ' for ' + domain }),
+      el('div', {}, schedule ?? '—', target && el('small', { class: 'lib-meta' }, websiteOrigin(target))),
       newAudit ?? '—',
     ];
   });
 }
 
+function siteMenu(domain, active, origin) {
+  const links = [
+    ['Overview', 'overview', pathFor('/sites', { domain })],
+    ['Audit history', 'reports', pathFor('/history', { domain })],
+    ['Schedules', 'schedule', pathFor('/schedules', { domain })],
+    ['Crawl profiles', 'settings', profileHref(origin || '')],
+  ];
+  return el('nav', { class: 'context-nav site-nav', 'aria-label': 'Site sections', 'data-heading': 'Site' },
+    links.map(([name, symbol, href]) => localLink(href, [icon(symbol, 17), name], '',
+      { 'aria-current': active === name ? 'page' : null })));
+}
+
+async function siteOverview(main, domain) {
+  const body = el('div', {}, loading('Loading site…'));
+  const picker = el('select', { 'aria-label': 'Switch site', disabled: true,
+    onChange: () => location.assign(pathFor('/sites', { domain: picker.value })) });
+  const title = pageHeader({ title: domain, description: 'Site overview',
+    actions: [picker, localLink('/sites', 'All sites', 'button')] });
+  main.replaceChildren(title, body);
+  try {
+    const domains = await api('/api/domains');
+    const site = domains.find(row => row.domain === domain);
+    if (!site?.latest) {
+      body.replaceChildren(emptyState('Site unavailable', 'No completed audits for this domain.', localLink('/sites', 'All sites')));
+      return;
+    }
+    const { latest, auditCount } = site;
+    picker.replaceChildren(...domains.map(row => new Option(row.domain, row.domain)));
+    picker.value = domain;
+    picker.disabled = false;
+    const origin = websiteOrigin(latest.startUrl);
+    const menu = siteMenu(domain, 'Overview', origin);
+    title.after(menu);
+    const fixes = el('div', { class: 'overview-priorities' });
+    const trend = el('div');
+    body.replaceChildren(el('section', { class: 'panel lib-panel' },
+      el('div', { class: 'lib-panel-head' }, el('h2', {}, 'Latest audit'),
+        localLink(pathFor('/history', { domain }), count(auditCount, 'audit'))),
+      el('div', { class: 'lib-trend-details' },
+        el('div', {}, el('strong', { dir: 'ltr' }, origin ?? domain), date(latest.startedAt)),
+        count(latest.pagesAudited, 'page'),
+        origin && localLink(pathFor('/run', { url: origin }), 'New audit', 'button'),
+        localLink(reportHref(latest.auditId), 'Open report', 'button primary')),
+      el('div', { class: 'overview-suggestions' }, fixes)),
+    el('section', { class: 'panel lib-panel lib-trend' },
+      el('div', { class: 'lib-panel-head' }, el('h2', {}, 'Score history')), trend));
+    priorities(fixes, latest);
+    await loadTrend(domain, trend);
+  } catch (error) {
+    body.replaceChildren(errorPanel('Could not load site.', error, () => siteOverview(main, domain)));
+  }
+}
+
 export async function renderSites(main, { url }) {
   if (url.hash === '#crawl-profiles' || url.searchParams.has('profileSite')) {
     main.append(pageHeader({ title: 'Sites', actions: localLink('/sites', 'All sites', 'button') }),
-      renderCrawlProfiles(url.searchParams.get('profileSite') || ''));
+      renderCrawlProfiles(url.searchParams.get('profileSite') || '', site => {
+        main.querySelector('.site-nav')?.remove();
+        const { hostname, origin } = new URL(site);
+        main.querySelector('header').after(siteMenu(hostname, 'Crawl profiles', origin));
+      }));
     return;
   }
+  const domain = url.searchParams.get('domain');
+  if (domain) return siteOverview(main, domain);
   const search = el('input', { type: 'search', placeholder: 'Search domains', value: url.searchParams.get('q') || '', 'aria-label': 'Search domains' });
   const order = options('Sort sites', [['recent', 'Most recent'], ['domain', 'Domain A–Z'], ['score', 'Lowest score'], ['change', 'Lowest score difference']], url.searchParams.get('sort'));
   const filter = options('Schedule state', [['', 'All schedules'], ['active', 'Active'], ['paused', 'Paused'], ['none', 'Unscheduled']], url.searchParams.get('state'));
@@ -211,7 +284,7 @@ export async function renderSites(main, { url }) {
     const active = schedules ? [...schedules.values()].filter(({ enabled }) => enabled).length : '—';
     for (const control of [search, order]) control.disabled = false;
     filter.disabled = !schedules;
-    summary.replaceChildren(...[['Audited domains', domains.length], ['Saved reports', total], ['Active schedules', active]].map(([label, value]) =>
+    summary.replaceChildren(...[['Audited domains', domains.length], ['Audits excluding validations', total], ['Active schedules', active]].map(([label, value]) =>
       el('div', {}, el('dt', {}, label), el('dd', {}, value))));
     summary.hidden = !domains.length;
     update();
@@ -274,6 +347,51 @@ function scoreChart(points) {
   return view;
 }
 
+async function loadTrend(domain, trend) {
+  trend.setAttribute('aria-busy', 'true');
+  trend.replaceChildren(loading('Loading score history…'));
+  try {
+    const recorded = await api(domainTrendPath(domain, 100));
+    if (!recorded.length) {
+      trend.replaceChildren(el('p', { class: 'lib-state muted' }, 'No completed audits with a recorded score.'));
+      return;
+    }
+    const latest = recorded.at(-1);
+    const previous = recorded.at(-2);
+    const points = latestModelHistory(recorded).filter(({ date, score }) => Number.isFinite(Date.parse(date)) && Number.isFinite(score));
+    const modelChanged = previous && differentScoringModel(previous, latest);
+    let difference;
+    if (previous && !modelChanged && Number.isFinite(latest.score) && Number.isFinite(previous.score)) {
+      const comparison = await api(`/api${reportHref(latest.auditId)}/compare?` + new URLSearchParams({ against: previous.auditId }))
+        .catch(() => null);
+      difference = comparison?.scoreDelta;
+    }
+    const detail = el('div', { class: 'lib-trend-details' },
+      el('div', {}, el('span', { class: 'lib-meta' }, 'Latest audit'), historyScoreNote(latest) ?? score(latest.score),
+        el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion))),
+      Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, 'Difference from previous audit'),
+        el('strong', {}, `${magnitude(difference)} points`)),
+      modelChanged && el('p', { class: 'muted' }, 'Scoring model changed since the previous audit.'),
+      previous ? localLink(`${reportHref(latest.auditId)}#audit-comparison`, 'Compare last two audits', 'button lib-small-button') :
+        localLink(reportHref(latest.auditId), 'Open latest report', 'button lib-small-button'));
+    const records = recorded.filter((point) => Number.isFinite(point.score) || conservativeScoreBounds(point)).reverse().map((point) => [
+      localLink(reportHref(point.auditId), date(point.date), 'lib-strong-link'), historyScoreNote(point) ?? score(point.score),
+      scoringModelLabel(point.scoringVersion),
+      point.engineVersion || '—',
+    ]);
+    trend.replaceChildren(detail, points.length ? scoreChart(points)
+      : el('p', { class: 'lib-state muted' }, 'No comparable scores available to plot.'));
+    if (records.length) {
+      trend.append(el('details', { class: 'lib-history-detail' }, el('summary', {}, `View ${count(records.length, 'recorded score')}`),
+        gridTable('Recorded scores', [['Date and time'], ['Score'], ['Scoring model'], ['Engine version']], records)));
+    }
+  } catch (error) {
+    trend.replaceChildren(errorPanel('Could not load score history.', error, () => loadTrend(domain, trend)));
+  } finally {
+    trend.setAttribute('aria-busy', 'false');
+  }
+}
+
 export async function renderLibrary(main, { url }) {
   const domain = url.searchParams.get('domain') || '';
   const number = Number(url.searchParams.get('page'));
@@ -298,6 +416,11 @@ export async function renderLibrary(main, { url }) {
     picker.disabled = true;
     try {
       const domains = await api('/api/domains');
+      if (domain) {
+        const origin = websiteOrigin(domains.find(item => item.domain === domain)?.latest?.startUrl);
+        main.querySelector('.site-nav')?.remove();
+        main.querySelector('header').after(siteMenu(domain, 'Audit history', origin));
+      }
       if (domain && !domains.some((item) => item.domain === domain)) domains.push({ domain });
       domains.sort((a, b) => a.domain.localeCompare(b.domain));
       picker.replaceChildren(new Option('All domains', ''), ...domains.map((item) => new Option(item.domain, item.domain)));
@@ -339,52 +462,7 @@ export async function renderLibrary(main, { url }) {
     }
   }
 
-  async function loadTrend() {
-    trend.setAttribute('aria-busy', 'true');
-    trend.replaceChildren(loading('Loading score history…'));
-    try {
-      const recorded = await api(domainTrendPath(domain, 100));
-      if (!recorded.length) {
-        trend.replaceChildren(el('p', { class: 'lib-state muted' }, 'No completed audits with a recorded score.'));
-        return;
-      }
-      const latest = recorded.at(-1);
-      const previous = recorded.at(-2);
-      const points = latestModelHistory(recorded).filter(({ date, score }) => Number.isFinite(Date.parse(date)) && Number.isFinite(score));
-      const modelChanged = previous && differentScoringModel(previous, latest);
-      let difference;
-      if (previous && !modelChanged && Number.isFinite(latest.score) && Number.isFinite(previous.score)) {
-        const comparison = await api(`/api${reportHref(latest.auditId)}/compare?` + new URLSearchParams({ against: previous.auditId }))
-          .catch(() => null);
-        difference = comparison?.scoreDelta;
-      }
-      const detail = el('div', { class: 'lib-trend-details' },
-        el('div', {}, el('span', { class: 'lib-meta' }, 'Latest audit'), historyScoreNote(latest) ?? score(latest.score),
-          el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion))),
-        Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, 'Difference from previous audit'),
-          el('strong', {}, `${magnitude(difference)} points`)),
-        modelChanged && el('p', { class: 'muted' }, 'Scoring model changed since the previous audit.'),
-        previous ? localLink(`${reportHref(latest.auditId)}#audit-comparison`, 'Compare last two audits', 'button lib-small-button') :
-          localLink(reportHref(latest.auditId), 'Open latest report', 'button lib-small-button'));
-      const records = recorded.filter((point) => Number.isFinite(point.score) || conservativeScoreBounds(point)).reverse().map((point) => [
-        localLink(reportHref(point.auditId), date(point.date), 'lib-strong-link'), historyScoreNote(point) ?? score(point.score),
-        scoringModelLabel(point.scoringVersion),
-        point.engineVersion || '—',
-      ]);
-      trend.replaceChildren(detail, points.length ? scoreChart(points)
-        : el('p', { class: 'lib-state muted' }, 'No comparable scores available to plot.'));
-      if (records.length) {
-        trend.append(el('details', { class: 'lib-history-detail' }, el('summary', {}, `View ${count(records.length, 'recorded score')}`),
-          gridTable('Recorded scores', [['Date and time'], ['Score'], ['Scoring model'], ['Engine version']], records)));
-      }
-    } catch (error) {
-      trend.replaceChildren(errorPanel('Could not load score history.', error, loadTrend));
-    } finally {
-      trend.setAttribute('aria-busy', 'false');
-    }
-  }
-
-  await Promise.all([loadDomains(), loadReports(), ...(domain ? [loadTrend()] : [])]);
+  await Promise.all([loadDomains(), loadReports(), ...(domain ? [loadTrend(domain, trend)] : [])]);
 }
 
 function scheduleOutcome(run) {
@@ -795,7 +873,12 @@ export async function renderSchedules(main, { url }) {
     try {
       const [domains, schedules] = await Promise.allSettled([api('/api/domains'), api('/api/schedules')]);
       const choices = new Set([...(domains.status === 'fulfilled' ? domains.value : []), ...(schedules.status === 'fulfilled' ? schedules.value : [])].map((item) => item.domain));
-      if (domain) choices.add(domain);
+      if (domain) {
+        choices.add(domain);
+        const origin = websiteOrigin(domains.value?.find(item => item.domain === domain)?.latest?.startUrl);
+        main.querySelector('.site-nav')?.remove();
+        main.querySelector('header').after(siteMenu(domain, 'Schedules', origin));
+      }
       picker.replaceChildren(new Option('All domains', ''), ...[...choices].sort().map((value) => new Option(value, value)));
       picker.value = domain;
       picker.disabled = !choices.size;

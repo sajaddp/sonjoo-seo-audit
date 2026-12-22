@@ -24,7 +24,7 @@ function renderTable(rows) {
   }), { label: 'Recent audit reports' });
 }
 
-async function priorities(host, audit) {
+export async function priorities(host, audit) {
   const href = reportHref(audit.auditId);
   const items = el('div', { role: 'status' }, 'Looking for fixes…');
   host.replaceChildren(items);
@@ -134,14 +134,16 @@ export function renderHome(main) {
   const reports = el('div', { class: 'overview-report-body' });
   const site = el('select', { 'aria-label': 'Filter audits by site', hidden: true, onchange: () => {
     latest = null;
+    counts.hidden = board.hidden = true;
+    trend.replaceChildren();
     loadReports();
   } });
   const allReports = detailLink('/history', 'All reports');
   const suggestions = el('aside', { class: 'overview-suggestions' });
   const counts = el('dl', { class: 'overview-counts', 'aria-label': 'All sites', hidden: true },
-    el('div', {}, el('dt', {}, icon('sites', 19), 'Audited sites'), activeSites),
-    el('div', {}, el('dt', {}, icon('reports', 19), 'Saved audits'), savedReports),
-    el('div', {}, el('dt', {}, icon('schedule', 19), 'Active schedules'), activeSchedules));
+    el('div', {}, el('dt', {}, icon('sites', 19), el('a', { href: '/sites' }, 'Audited sites')), activeSites),
+    el('div', {}, el('dt', {}, icon('reports', 19), el('a', { href: '/history' }, 'Audits excluding validations')), savedReports),
+    el('div', {}, el('dt', {}, icon('schedule', 19), el('a', { href: '/schedules?state=active' }, 'Active schedules')), activeSchedules));
   const recent = el('section', { class: 'overview-reports', 'aria-labelledby': 'recent-audits-title', hidden: true },
     el('header', {}, el('h2', { id: 'recent-audits-title' }, 'Recent reports'), allReports), reports);
   const operations = el('aside', { class: 'panel overview-operations', 'aria-label': 'Operations' },
@@ -151,7 +153,8 @@ export function renderHome(main) {
   const board = el('div', { class: 'panel overview-board' }, health, suggestions);
   const setup = el('div', { hidden: true });
   const trend = el('div', { class: 'health-plot' });
-  main.replaceChildren(heading, setup, board, recent, counts, trend, operations);
+  main.replaceChildren(heading, setup, counts, board,
+    el('div', { class: 'overview-history' }, recent, trend), operations);
 
   let generation = 0;
   let latest;
@@ -205,6 +208,7 @@ export function renderHome(main) {
       suggestions.replaceChildren();
       recent.hidden = true;
     }
+    if (!health.hasChildNodes()) board.hidden = false;
     if (!health.hasChildNodes()) health.append(el('p', { class: 'overview-feedback', role: 'status' }, 'Loading latest audit…'));
     try {
       const rows = await api('/api/audits?limit=6' + filter);
@@ -240,7 +244,8 @@ export function renderHome(main) {
       compare.hidden = true;
       health.replaceChildren(el('div', { class: 'health-current' },
         siteMark(reportTitle(audit)),
-        el('div', { class: 'health-site' }, el('h2', {}, audit.domain || reportTitle(audit)),
+        el('div', { class: 'health-site' }, el('span', { class: 'muted health-label' }, 'Latest audit'),
+          el('h2', {}, el('a', { href: '/sites?' + new URLSearchParams({ domain: audit.domain }) }, audit.domain || reportTitle(audit))),
           el('p', { class: 'health-date muted' }, formatDate(audit.startedAt),
             Number.isFinite(audit.pagesAudited) && ` · ${audit.pagesAudited} ${audit.pagesAudited === 1 ? 'page' : 'pages'}`)),
         el('div', { class: 'row health-actions' }, compare,

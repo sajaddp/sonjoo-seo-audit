@@ -1,3 +1,6 @@
+.site-nav { margin-block-end: 16px; }
+.site-trend { display: block; width: 92px; max-width: 100%; fill: none; stroke: var(--accent); stroke-width: 2; }
+.lib-trend-details, .page-heading, .lib-sites-table .lib-meta { overflow-wrap: anywhere; }
 .lib-panel { min-width: 0; margin-block-end: 22px; overflow: clip; }
 .lib-panel-head {
   display: flex;

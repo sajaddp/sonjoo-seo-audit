@@ -465,7 +465,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   return form;
 }
 
-export function renderCrawlProfiles(initialUrl = '') {
+export function renderCrawlProfiles(initialUrl, onSite) {
   const heading = el('h2', { id: 'crawl-profiles-title' }, 'Crawl profiles');
   const input = el('input', { type: 'text', inputmode: 'url', autocomplete: 'url', spellcheck: 'false', required: true,
     maxlength: 2048, placeholder: 'https://example.com', value: initialUrl });
@@ -530,6 +530,7 @@ export function renderCrawlProfiles(initialUrl = '') {
       const records = await loadCrawlProfiles(selected);
       if (token !== serial) return;
       site = selected;
+      onSite(site);
       profiles = records;
       if (!keepStatus) status.textContent = '';
       display(focus);

@@ -193,7 +193,12 @@ try {
   await page.waitForFunction((value) => new URL(location.href).searchParams.get('q') === value, alternate.hostname);
   assert.equal(await portfolio.getByText(domain, { exact: true }).count(), 0);
 
-  await open(`/history?domain=${encodeURIComponent(domain)}`, 'Reports');
+  await open('/sites', 'Sites');
+  await portfolio.getByRole('link', { name: domain, exact: true }).click();
+  await main.getByRole('heading', { name: domain, exact: true }).waitFor();
+  assert.equal(await main.getByRole('link', { name: 'Open report' }).getAttribute('href'), crawl);
+  await main.getByRole('link', { name: 'Audit history' }).click();
+  await main.getByRole('heading', { name: 'Reports', exact: true }).waitFor();
   await main.locator(`a[href="${crawl}"]:visible`).first().waitFor();
   assert.equal(await main.locator(`a[href="${otherReport}"]`).count(), 0);
   await main.getByRole('link', { name: 'Compare last two audits' }).waitFor();
