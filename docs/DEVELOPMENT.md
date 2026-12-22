@@ -74,6 +74,25 @@ The workflow runner starts a local fixture and a temporary dashboard. It
 exercises saved reports, downloads, and HTTP access controls. The Playwright
 check repeats an audit and verifies history and filtering at a narrow viewport.
 
+### Dashboard interaction checks
+
+Use an isolated `SONJOO_HOME` and the local fixture server. Save a single-page
+audit of `/healthy` and two crawls of `/inventory` with a 25-page limit. Run
+`BASE_URL=http://127.0.0.1:7360 CAPTURE_DIR=/tmp/sonjoo-views node tests/browser/dashboard-baseline.mjs`
+with the Chromium path above. Keep captures out of the repository. Compare the
+same fixture, browser, viewport and build profile across runs. The timings
+include browser automation and the heap samples are snapshots, not peaks.
+
+Check these tasks in both themes with a keyboard and at phone width.
+
+- Start a single-page audit without a project. Identify any missing measurements.
+- Find the latest full crawl for a site, open its broken link and identify the
+  referring pages. Return to the same selection and locate fix validation.
+- Filter the inventory, inspect a URL and return. Check focus, ordering and the
+  exported row count against the entire filtered selection.
+- Switch between two runs in separate tabs. A stale cancellation must leave
+  the newer run active. Check temporary reports separately from saved ones.
+
 ## GitHub Actions checks
 
 **Sonjoo CI** is the aggregate review-ready check. See the [CI guide](CI.md)
