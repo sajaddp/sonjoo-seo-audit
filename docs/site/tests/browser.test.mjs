@@ -82,6 +82,28 @@ test('homepage search keeps both platform shortcuts clear of its label', { timeo
   }
 });
 
+test('homepage headline and benchmark score stay in their columns with web and fallback fonts', { timeout: 30_000 }, async () => {
+  for (const fallback of [false, true]) {
+    const page = await browser.newPage();
+    try {
+      if (fallback) await page.route('**/*.woff2', (route) => route.abort());
+      await page.goto(docs());
+      await page.evaluate(() => document.fonts.ready);
+      for (const width of [320, 390, 751, 752, 959, 960, 1024, 1280, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        const context = `${width}px, fallback fonts: ${fallback}`;
+        for (const selector of ['.intro-copy h1', '.research-number']) {
+          const overflow = await page.locator(selector).evaluate((el) => el.scrollWidth - el.clientWidth);
+          assert.ok(overflow <= 1, `${selector} overflows by ${overflow}px at ${context}`);
+        }
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), context);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('desktop navigation, keyboard skip, Markdown copy and missing-page recovery', { timeout: 30_000 }, async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
