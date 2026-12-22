@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { load } from 'cheerio';
+import { DOMParser } from 'linkedom';
 import remarkGfm from 'remark-gfm';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
@@ -49,21 +49,21 @@ async function checkDoc(slug, origin) {
   const url = new URL(canonical.pathname, origin);
   const md = new URL(markdownPath(slug), origin);
   const response = await get(url);
-  const $ = load(await response.text());
-  const headings = $('main h1');
-  const canonicals = $('head link[rel~=canonical]');
-  const robots = $('head meta[name]').toArray()
-    .filter((node) => /^(?:robots|googlebot|bingbot)$/i.test($(node).attr('name')));
-  check(headings.length === 1 && headings.text().trim(), 'Expected a public documentation heading on ' + url.href);
-  check(canonicals.length === 1 && canonicals.attr('href') === canonical.href, 'Unexpected canonical URL on ' + url.href);
+  const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+  const headings = doc.querySelectorAll('main h1');
+  const canonicals = doc.querySelectorAll('head link[rel~=canonical]');
+  const robots = [...doc.querySelectorAll('head meta[name]')]
+    .filter((node) => /^(?:robots|googlebot|bingbot)$/i.test(node.getAttribute('name')));
+  check(headings.length === 1 && headings[0].textContent.trim(), 'Expected a public documentation heading on ' + url.href);
+  check(canonicals.length === 1 && canonicals[0].getAttribute('href') === canonical.href, 'Unexpected canonical URL on ' + url.href);
   check(!noindex.test(response.headers.get('x-robots-tag') ?? '') &&
-    !robots.some((node) => noindex.test($(node).attr('content') ?? '')), 'Unexpected noindex on ' + url.href);
-  check($('docs-markdown-actions a').attr('href') === md.pathname, 'Missing Markdown download link on ' + url.href);
+    !robots.some((node) => noindex.test(node.getAttribute('content') ?? '')), 'Unexpected noindex on ' + url.href);
+  check(doc.querySelector('docs-markdown-actions a').getAttribute('href') === md.pathname, 'Missing Markdown download link on ' + url.href);
   const text = await (await get(md)).text();
-  check(text.startsWith('# ' + headings.text().trim() + '\n') &&
+  check(text.startsWith('# ' + headings[0].textContent.trim() + '\n') &&
     text.includes('Canonical documentation: <' + canonical.href + '>') &&
     !text.includes('docs-test:'), 'Unexpected Markdown content at ' + md.href);
-  return [canonical.href, new Set($('[id]').toArray().map((node) => $(node).attr('id')))];
+  return [canonical.href, new Set([...doc.querySelectorAll('[id]')].map((node) => node.getAttribute('id')))];
 }
 
 async function allDocs(origin) {
@@ -85,16 +85,16 @@ async function allDocs(origin) {
 
 async function checkSitemap(origin, pages) {
   const indexUrl = new URL(base + '/sitemap-index.xml', origin);
-  const index = load(await (await get(indexUrl)).text(), { xml: true });
-  const locations = index('sitemapindex > sitemap > loc').toArray().map((node) => index(node).text().trim());
+  const index = new DOMParser().parseFromString(await (await get(indexUrl)).text(), 'text/xml');
+  const locations = [...index.querySelectorAll('sitemapindex > sitemap > loc')].map((node) => node.textContent.trim());
   check(locations.length > 0, 'Missing sitemap links in ' + indexUrl.href);
   const inventory = [];
   for (const location of locations) {
     const canonical = new URL(location);
     check(canonical.origin === site && canonical.pathname.startsWith(base + '/'),
       'Unexpected sitemap URL ' + canonical.href);
-    const sitemap = load(await (await get(new URL(canonical.pathname, origin))).text(), { xml: true });
-    const entries = sitemap('urlset > url > loc').toArray().map((node) => sitemap(node).text().trim());
+    const sitemap = new DOMParser().parseFromString(await (await get(new URL(canonical.pathname, origin))).text(), 'text/xml');
+    const entries = [...sitemap.querySelectorAll('urlset > url > loc')].map((node) => node.textContent.trim());
     check(entries.length > 0, 'Missing page URLs in ' + canonical.href);
     inventory.push(...entries);
   }
@@ -164,12 +164,12 @@ async function checkSearch(origin) {
 
 async function checkNotFound(origin) {
   const url = new URL(base + '/missing-page-' + randomUUID() + '/', origin);
-  const $ = load(await (await get(url, 404)).text());
-  check($('main h1').text().trim() === 'Page not found' &&
-    $('main a[href]').toArray().some((node) => $(node).attr('href') === base + '/'),
+  const doc = new DOMParser().parseFromString(await (await get(url, 404)).text(), 'text/html');
+  check(doc.querySelector('main h1').textContent.trim() === 'Page not found' &&
+    [...doc.querySelectorAll('main a[href]')].some((node) => node.getAttribute('href') === base + '/'),
     'Expected the Sonjoo custom 404 with a link to the docs home at ' + url.href);
-  check(noindex.test($('head meta[name=robots]').attr('content') ?? '') &&
-    !$('head link[rel~=canonical], head meta[property="og:url"]').length,
+  check(noindex.test(doc.querySelector('head meta[name=robots]').getAttribute('content') ?? '') &&
+    !doc.querySelectorAll('head link[rel~=canonical], head meta[property="og:url"]').length,
     'Unexpected indexing signals on the Sonjoo 404');
 }
 
