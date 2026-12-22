@@ -32,6 +32,11 @@ export function el(tag, attributes = {}, ...children) {
 }
 
 const iconPaths = {
+  panel: 'M3 4h18v16H3z M9 4v16',
+  issues: 'M12 3 2 21h20Z M12 9v5m0 3v.2',
+  compare: 'M4 7h15m-4-4 4 4-4 4m5 6H5m4-4-4 4 4 4',
+  search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
+  check: 'M3 12l6 6L21 5',
   overview: 'M3 10 12 3l9 7v11h-6v-7H9v7H3Z',
   help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3c-1 .4-1 1-1 2m0 3v.1',
   sites: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M2 12h20 M12 2c3 3 4 6 4 10s-1 7-4 10c-3-3-4-6-4-10s1-7 4-10z',

@@ -119,42 +119,10 @@
 .report-branding-form .report-feedback:empty { display: none; }
 .report-branding-form input[type='file'] { width: 100%; }
 
-.report-nav {
-  position: sticky;
-  z-index: 3;
-  top: 0;
-  display: inline-flex;
-  width: 100%;
-  max-width: 100%;
-  gap: 18px;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
-  scrollbar-width: thin;
-}
-
 .report-body :is(a, button, input, select, summary, [tabindex='-1']) {
   scroll-margin-block-start: 3.75rem;
 }
 
-.report-nav a {
-  position: relative;
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  min-height: 41px;
-  padding: 10px 3px;
-  border-radius: 6px;
-  color: var(--muted);
-  font-size: .9rem;
-  font-weight: 680;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.report-nav a:is(:hover, [aria-current]) { color: var(--accent); }
-.report-nav a[aria-current]::after { position: absolute; inset: auto 0 0; height: 3px; background: currentColor; content: ""; }
 .issue-views { display: flex; gap: 3px; width: fit-content; background: var(--nav); padding: 4px; margin-top: 14px; border-radius: 9px; }
 .issue-views a { font-weight: 600; text-decoration: none; color: var(--muted); padding: 8px 12px; border-radius: 6px; }
 .issue-views a[aria-current] { color: var(--accent); background: var(--surface); }
@@ -985,24 +953,6 @@
     font-size: .85rem;
   }
 
-  .report-nav {
-    gap: 2px;
-    justify-content: space-between;
-  }
-
-  .report-nav a {
-    padding-inline: 6px;
-    font-size: .79rem;
-  }
-
-  .report-nav a[aria-current]::after {
-    inset-inline: 8px;
-  }
-
-  .report-nav-count {
-    display: none;
-  }
-
   .report-snapshot {
     grid-template-columns: minmax(0, 1fr);
     padding: 14px;
@@ -1024,28 +974,10 @@
 }
 
 @media (max-width: 540px) {
-  .report-nav { position: static; }
-  .report-nav:has(a:nth-child(5)) {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .report-nav:has(a:nth-child(5)) a { justify-content: center; white-space: normal; text-align: center; }
   .report-metrics { align-items: start; }
 }
 
 @media (max-width: 380px) {
-  .report-nav {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 2px;
-  }
-
-  .report-nav a {
-    justify-content: center;
-    min-height: 36px;
-    white-space: nowrap;
-  }
-
   .report-body :is(a, button, input, select, summary, [tabindex='-1']) {
     scroll-margin-block-start: 7.5rem;
   }

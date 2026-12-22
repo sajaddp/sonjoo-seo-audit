@@ -272,6 +272,14 @@ try {
   assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Home', 'Sites', 'Reports', 'Activity', 'Log analysis']);
   assert.equal(await nav.getByRole('link', { name: 'Home' }).getAttribute('aria-current'), 'page');
   await page.getByRole('link', { name: 'Settings', exact: true }).waitFor();
+  const collapse = page.getByRole('button', { name: 'Collapse navigation' });
+  await collapse.click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Expand navigation' }).waitFor();
+  assert.equal(await page.locator('.sidebar').evaluate(node => node.offsetWidth), 56);
+  await nav.getByRole('link', { name: 'Sites' }).focus();
+  await page.getByRole('button', { name: 'Expand navigation' }).click();
+  assert.equal(await collapse.getAttribute('aria-expanded'), 'true');
   await page.locator('.sidebar-meta summary').click();
   assert.equal(await page.getByRole('link', { name: 'Documentation' }).getAttribute('href'), 'https://sajaddehshiri.ir/sonjoo-seo-audit/');
   assert.equal(await page.getByRole('link', { name: 'GitHub' }).getAttribute('href'), 'https://github.com/sajaddp/sonjoo-seo-audit');

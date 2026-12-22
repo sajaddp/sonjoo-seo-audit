@@ -1362,9 +1362,11 @@ export async function renderReport(main, route) {
   const findingRules = new Set(entries.map(({ id: ruleId }) => ruleId));
   context.ruleHref = ({ ruleId }) => fixRules.has(ruleId) ? fixHash(ruleId)
     : findingRules.has(ruleId) ? findingHash(ruleId) : null;
-  const nav = el('nav', { class: 'report-nav', 'aria-label': 'Report sections' });
+  const nav = el('nav', { class: 'context-nav report-nav', 'aria-label': 'Report sections', 'data-heading': 'Audit report' });
   const body = el('div', { class: 'report-body' });
   const sections = new Map();
+  const symbols = { report: 'reports', 'fix-validation': 'check', 'fix-queue': 'issues', 'search-console': 'search',
+    'crawl-explorer': 'book', 'site-architecture': 'scope-crawl', 'audit-comparison': 'compare' };
   const tabs = [
     ['report', 'Summary'],
     ['fix-validation', 'Validation', null, !validation],
@@ -1379,6 +1381,7 @@ export async function renderReport(main, route) {
   for (const [key, title, count, unavailable] of tabs) {
     if (unavailable) continue;
     const anchor = link('#' + key, title);
+    if (symbols[key]) anchor.prepend(icon(symbols[key], 17));
     if (count > 0) anchor.append(el('span', { class: 'report-nav-count', 'aria-hidden': 'true' }, count));
     const host = el('section', { class: 'report-section', id: key === 'report' ? 'report-overview' : key, tabindex: '-1' });
     host.hidden = true;

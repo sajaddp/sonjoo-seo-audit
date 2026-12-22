@@ -19,6 +19,21 @@ function initializeShell() {
   const shade = select('.nav-shade');
   const sidebar = select('#sidebar');
   const content = select('.workarea');
+  const collapse = select('.rail-toggle');
+  for (const item of sidebar.querySelectorAll('a, summary')) {
+    item.title = item.getAttribute('aria-label') || item.textContent.trim();
+  }
+  function setCompact(compact) {
+    document.body.classList.toggle('compact', compact);
+    collapse.setAttribute('aria-expanded', String(!compact));
+    collapse.setAttribute('aria-label', compact ? 'Expand navigation' : 'Collapse navigation');
+  }
+  try { setCompact(localStorage.getItem('sonjoo-compact') === 'true'); } catch { setCompact(false); }
+  collapse.onclick = () => {
+    const compact = !document.body.classList.contains('compact');
+    setCompact(compact);
+    try { localStorage.setItem('sonjoo-compact', String(compact)); } catch { /* Per-page preference. */ }
+  };
   const phone = matchMedia('(max-width: 990px)');
   const setMenu = (open, restore = true) => {
     if (open && !phone.matches) return;
