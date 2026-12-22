@@ -149,7 +149,6 @@ export function renderSetup(main, { url, welcome = false }) {
     el('span', { class: 'run-hint', id: 'audit-page-limit-hint' }, 'The crawl stops collecting pages at this limit.'));
   const searchConsole = searchConsoleOptions();
   const targetPanel = el('section', { class: 'panel run-panel run-target', 'aria-labelledby': 'audit-target-title' },
-    targetField,
     el('h2', { id: 'audit-target-title' }, 'Audit scope'),
     el('fieldset', { class: 'run-modes' }, el('legend', { class: 'run-sr-only' }, 'Audit mode'),
       ...modes.map(([id, name, description]) => {
@@ -159,7 +158,7 @@ export function renderSetup(main, { url, welcome = false }) {
         return el('label', { class: 'run-mode' }, radio, icon(`scope-${id}`, 21), el('strong', {}, name),
           el('small', { id: `audit-mode-${id}-hint` }, description));
       })),
-    listFields, profileControls, searchConsole.panel,
+    targetField, listFields, profileControls, searchConsole.panel,
     el('a', { class: 'run-jump', href: '#audit-review-title' }, 'Review and run', icon('arrow', 16)));
 
   const chromium = toggle('Render with Chromium', 'audit-render', 'Include JavaScript-rendered content and browser measurements.');
@@ -236,6 +235,8 @@ export function renderSetup(main, { url, welcome = false }) {
   const save = toggle('Save report to history', 'audit-save', 'Saved reports support comparisons and recurring crawls.');
   save.input.checked = query.get('save') !== 'false';
   const scopeSummary = el('span');
+  const planMode = el('strong', { class: 'run-plan-mode' });
+  const scopeHint = el('p', { class: 'run-hint' });
   const evidenceSummary = el('span');
   const evidencePlan = term('Keep evidence', evidenceSummary);
   const collectionSummary = el('span');
@@ -251,6 +252,7 @@ export function renderSetup(main, { url, welcome = false }) {
   const activeNotice = statusMessage('run-feedback run-notice', 'status');
   const review = el('aside', { class: 'panel run-review', 'aria-labelledby': 'audit-review-title' },
     el('h2', { id: 'audit-review-title', tabindex: -1 }, 'Run plan'),
+    el('div', { class: 'run-intent', 'aria-live': 'polite' }, planMode, scopeHint),
     el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary),
       term('Search Console', searchConsole.summary), evidencePlan,
       term('Rules', ruleSummary), term('Crawl profile', profileSummary), memoryPlan, extractionPlan),
@@ -405,6 +407,13 @@ export function renderSetup(main, { url, welcome = false }) {
     const discoverLinks = mode === 'crawl';
     const fileSelected = listing && Boolean(file.files[0]);
     const rendering = chromium.input.checked && !chromium.input.disabled;
+    planMode.textContent = modes.find(([key]) => key === mode)[1];
+    scopeHint.textContent = {
+      single: 'Check one URL. Site-wide checks need a website crawl.',
+      crawl: 'Follow internal links from your starting page.',
+      sitemap: 'Check pages listed in the sitemap without following their links.',
+      list: 'Check only the URLs you provide. Links will not expand the list.',
+    }[mode];
     targetField.hidden = listing && !profileOrigin;
     listFields.hidden = !listing;
     targetUrl.disabled = targetField.hidden || restoring;
@@ -414,6 +423,7 @@ export function renderSetup(main, { url, welcome = false }) {
     limitField.hidden = !crawling || listing;
     targetField.querySelector('.run-hint').textContent = mode === 'sitemap'
       ? 'Enter the full URL of one XML sitemap or sitemap index. Links on listed pages do not expand the crawl.'
+      : mode === 'single' ? 'Enter the exact page you want to check.'
       : 'Enter a domain or the full address of a page.';
     decrease.setAttribute('aria-disabled', String(maxPages.valueAsNumber <= Number(maxPages.min)));
     increase.setAttribute('aria-disabled', String(maxPages.valueAsNumber >= Number(maxPages.max)));

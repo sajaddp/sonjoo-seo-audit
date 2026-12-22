@@ -190,7 +190,8 @@ export function searchConsoleOptions() {
   };
   return {
     summary,
-    panel: el('fieldset', { id: 'audit-google', tabindex: -1, class: 'run-google stack' }, el('legend', {}, 'Google Search Console'), choices, csv, google),
+    panel: el('fieldset', { id: 'audit-google', tabindex: -1, class: 'run-google stack' }, el('legend', {}, 'Google Search Console'),
+      el('small', { class: 'muted' }, 'Optional. Add clicks and impressions from a Pages.csv file or your Google account.'), choices, csv, google),
     get field() { return method() === 'csv' ? pages : choices.querySelector(':checked'); },
     refresh: () => account?.refresh(),
     async input() {
