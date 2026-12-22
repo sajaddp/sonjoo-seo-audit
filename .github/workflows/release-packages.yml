@@ -3,6 +3,10 @@ name: Build and verify Sonjoo release packages
 on:
   workflow_call:
     inputs:
+      release-candidate:
+        description: Mark a comprehensive main build for reuse by a matching tag
+        type: boolean
+        default: false
       verify-macos-mcp:
         description: Run the macOS SDK checks with the packaged release CLI
         type: boolean
@@ -262,7 +266,7 @@ jobs:
       - id: bundle
         uses: actions/upload-artifact@v7
         with:
-          name: sonjoo-release-bundle
+          name: ${{ inputs.release-candidate && 'sonjoo-release-candidate' || 'sonjoo-release-bundle' }}
           path: release/*
           compression-level: 0
           if-no-files-found: error

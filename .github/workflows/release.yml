@@ -13,9 +13,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  validate:
-    name: Validate the tagged release
+  prepare:
+    name: Find a validated build for the tag
     if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run-id: ${{ steps.lookup.outputs.run-id }}
+      bundle-id: ${{ steps.lookup.outputs.bundle-id }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/package_release.py version --tag "$GITHUB_REF_NAME"
+      - id: lookup
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/release_candidate.py
+
+  validate:
+    needs: prepare
+    name: Validate the tagged release
+    if: needs.prepare.outputs.bundle-id == ''
     uses: ./.github/workflows/checks.yml
 
   package:
@@ -25,19 +47,22 @@ jobs:
 
   publish:
     name: Publish verified release
-    needs: validate
+    needs: [prepare, validate]
     if: >-
       ${{
         !cancelled() && github.event_name == 'push' && github.ref_type == 'tag' &&
-        needs.validate.result == 'success'
+        needs.prepare.result == 'success' &&
+        ((needs.prepare.outputs.bundle-id != '' && needs.validate.result == 'skipped') ||
+         (needs.prepare.outputs.bundle-id == '' && needs.validate.result == 'success'))
       }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      actions: read
     steps:
       - name: Require the verified bundle ID
         env:
-          BUNDLE_ID: ${{ needs.validate.outputs.bundle-id }}
+          BUNDLE_ID: ${{ needs.prepare.outputs.bundle-id || needs.validate.outputs.bundle-id }}
         run: |
           if [[ ! "$BUNDLE_ID" =~ ^[0-9]+$ ]]; then
             echo 'Release validation did not produce an artifact ID.' >&2
@@ -45,7 +70,9 @@ jobs:
           fi
       - uses: actions/download-artifact@v8
         with:
-          artifact-ids: ${{ needs.validate.outputs.bundle-id }}
+          artifact-ids: ${{ needs.prepare.outputs.bundle-id || needs.validate.outputs.bundle-id }}
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.prepare.outputs.run-id || github.run_id }}
           path: release
       - name: Publish GitHub Release from the existing tag
         env:

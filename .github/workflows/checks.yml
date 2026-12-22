@@ -56,6 +56,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: |
+          python3 -B scripts/test_release_candidate.py
           python3 -B scripts/test_ci_changes.py
           python3 -B scripts/test_ci_workflow_selection.py
       - name: Classify the complete change set
@@ -328,6 +329,7 @@ jobs:
     if: needs.changes.outputs.package == 'true'
     uses: ./.github/workflows/release-packages.yml
     with:
+      release-candidate: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(toJSON(needs.changes.outputs), '"false"') }}
       verify-macos-mcp: ${{ needs.changes.outputs.mcp == 'true' }}
 
   lean:

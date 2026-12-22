@@ -210,6 +210,8 @@ def select_jobs(repo, event_name, event_path, *, workflow_selection=False):
         paths = changed_paths(repo, event_name, event)
     except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
         return ALL, "unavailable-diff"
+    if workflow_selection and event_name == "push" and "Cargo.toml" in paths:
+        return ALL, "manifest-change"
     return classify(paths, workflow_selection=workflow_selection)
 
 
