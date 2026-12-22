@@ -1,6 +1,6 @@
 ---
-title: Sonjoo glossary
-description: Define Sonjoo report terms including rule ID, evidence, coverage, run ID, audit ID, advisory findings, AEO, and GEO.
+title: Sonjoo audit glossary
+description: Find definitions of Sonjoo report terms including rule ID, evidence, coverage, run ID, audit ID, advisory findings, AEO, and GEO.
 ---
 
 Use these definitions when reading a report or exchanging results between the CLI, local HTTP API, and MCP.

@@ -1,5 +1,5 @@
 ---
-title: Build with AI
+title: Build with AI and Sonjoo
 description: Give an AI assistant Sonjoo documentation and audit evidence, install the Sonjoo agent skill, or connect Sonjoo over local MCP.
 tableOfContents: false
 ---

@@ -82,6 +82,28 @@ test('homepage search keeps both platform shortcuts clear of its label', { timeo
   }
 });
 
+test('homepage headline and benchmark score stay in their columns with web and fallback fonts', { timeout: 30_000 }, async () => {
+  for (const fallback of [false, true]) {
+    const page = await browser.newPage();
+    try {
+      if (fallback) await page.route('**/*.woff2', (route) => route.abort());
+      await page.goto(docs());
+      await page.evaluate(() => document.fonts.ready);
+      for (const width of [320, 390, 751, 752, 959, 960, 1024, 1280, 1440, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        const context = `${width}px, fallback fonts: ${fallback}`;
+        for (const selector of ['.intro-copy h1', '.research-number']) {
+          const overflow = await page.locator(selector).evaluate((el) => el.scrollWidth - el.clientWidth);
+          assert.ok(overflow <= 1, `${selector} overflows by ${overflow}px at ${context}`);
+        }
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), context);
+      }
+    } finally {
+      await page.close();
+    }
+  }
+});
+
 test('desktop navigation, keyboard skip, Markdown copy and missing-page recovery', { timeout: 30_000 }, async () => {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   try {
@@ -107,6 +129,10 @@ test('desktop navigation, keyboard skip, Markdown copy and missing-page recovery
     await page.waitForURL((url) => url.hash === '#find-the-right-reference');
     await page.getByRole('main').getByRole('link', { name: 'Install Sonjoo', exact: true }).click();
     await page.waitForURL(docs('start/install/'));
+    const main = await page.getByRole('main').boundingBox();
+    const toc = await page.locator('starlight-toc nav').boundingBox();
+    assert.ok(main && toc && toc.width > 0 && toc.x >= main.x + main.width - 1);
+    await page.getByRole('contentinfo').getByRole('link', { name: 'Sonjoo contributors' }).waitFor();
     const sidebar = page.locator('#starlight__sidebar');
     await sidebar.locator('summary').filter({ hasText: 'Build with AI' }).click();
     await sidebar.getByRole('link', { name: 'AI workflows', exact: true }).click();
@@ -263,7 +289,7 @@ test('representative pages pass automated accessibility checks in both color sch
       for (const route of ['', 'api/quickstart/', 'ai/ai-friendly-documentation/', 'compare/seo-audit-tools/']) {
         await page.goto(docs(route));
         const result = await new AxeBuilder({ page }).withTags([
-          'wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa',
+          'wcag2a', 'wcag2aa', 'wcag2aaa', 'wcag21a', 'wcag21aa', 'wcag22aa',
         ]).analyze();
         assert.deepEqual(result.violations.map(({ id, nodes }) => ({
           id,

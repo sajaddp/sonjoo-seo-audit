@@ -1,5 +1,5 @@
 ---
-title: On-page SEO, internal links, and structured data
+title: On-page SEO, links, and structured data
 description: Audit page metadata, copy, images, social previews, navigation, and structured data. Use crawl evidence to find cross-page issues.
 ---
 

@@ -1,0 +1,47 @@
+---
+import { repo } from '../../site.config.mjs';
+
+const { toc } = Astro.locals.starlightRoute;
+---
+
+<!-- Keep the page title ahead of the navigation heading in reading order. -->
+<div class:list={{ 'docs-columns': toc }}>
+  <div class="main-pane">
+    <slot />
+    <footer class="docs-credits" data-pagefind-ignore>
+      <a href={repo + '/graphs/contributors'} rel="author">Sonjoo contributors</a>
+      <a href={repo + '/issues'}>Report a documentation issue</a>
+    </footer>
+  </div>
+  {toc && <aside class="right-sidebar print:hidden"><slot name="right-sidebar" /></aside>}
+</div>
+
+<style>
+  .main-pane { isolation: isolate; min-width: 0; }
+  .docs-credits {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem 1.5rem;
+    padding: 1.5rem;
+    font-size: var(--sl-text-sm);
+    border-top: 1px solid var(--sl-color-hairline);
+  }
+  @media screen and (min-width: 72rem) {
+    .docs-columns {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) max(
+        var(--sl-sidebar-width),
+        (100% - var(--sl-content-width) + var(--sl-sidebar-width)) / 2
+      );
+      --sl-content-margin-inline: auto 0;
+    }
+    .right-sidebar {
+      position: sticky;
+      top: var(--sl-nav-height);
+      height: calc(100vh - var(--sl-nav-height));
+      overflow-y: auto;
+      border-inline-start: 1px solid var(--sl-color-hairline);
+    }
+  }
+</style>

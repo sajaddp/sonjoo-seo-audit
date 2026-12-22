@@ -1,6 +1,6 @@
 ---
-title: Sonjoo automation, CI gates, and Rust embedding
-description: Run reproducible SEO checks in CI and integrate the same local audit engine and report tools into a Rust application.
+title: CI gates, automation, and Rust integration
+description: Run reproducible SEO checks in CI, set score and coverage gates, and use the Sonjoo audit engine from a Rust application.
 ---
 
 Sonjoo exposes the same audit engine through several interfaces. Use the CLI for shell and CI jobs, the authenticated local HTTP API for a separate process with live progress, stdio MCP for tool-calling agents, or a Cargo dependency when the audit must run in your Rust process.

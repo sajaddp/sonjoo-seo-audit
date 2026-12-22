@@ -1,4 +1,5 @@
 ---
+import { Image } from 'astro:assets';
 import { Icon } from '@astrojs/starlight/components';
 import { pageUrl } from '../../../site.config.mjs';
 import dashboard from '../../../../images/sonjoo-overview.webp';
@@ -57,8 +58,8 @@ const capabilities = [
     </div>
     <figure class="dashboard-image">
       <a href={dashboard.src} aria-label="Open the full-size Sonjoo dashboard screenshot">
-        <img src={dashboard.src} alt="Sonjoo’s Architecture view shows the link from /broken to /gone, where the link check returned HTTP 404."
-          width={dashboard.width} height={dashboard.height} loading="lazy" decoding="async" />
+        <Image src={dashboard} alt="Sonjoo’s Architecture view shows the link from /broken to /gone, where the link check returned HTTP 404."
+          width={800} widths={[480, 800, 1200, 1600]} sizes="(min-width: 58rem) min(50vw, 42rem), 92vw" loading="lazy" />
       </a>
       <figcaption>
         <span>The local Sonjoo dashboard</span>

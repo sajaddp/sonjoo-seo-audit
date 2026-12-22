@@ -40,7 +40,7 @@ const { lowerBound, upperBound } = report.scoreReliability;
     <div class="findings">
       <header class="findings-head">
         <div>
-          <h3>Findings</h3>
+          <h3>Audit findings</h3>
           <p data-result-count role="status">{findings.length} findings in the fix queue</p>
         </div>
         <div class="filters" data-filters hidden>
@@ -86,7 +86,7 @@ const { lowerBound, upperBound } = report.scoreReliability;
                 <span>{finding.categoryName}</span>
                 <span>{finding.scoringRole === 'diagnostic' ? 'Diagnostic finding' : 'Measured finding'}</span>
               </p>
-              <h4>Affected URLs and evidence</h4>
+              <p class="finding-label">Affected URLs and evidence</p>
               <ul class="evidence-list">
                 {evidence.map(({ details, message }) => (
                   <li>
@@ -102,9 +102,9 @@ const { lowerBound, upperBound } = report.scoreReliability;
                   </li>
                 ))}
               </ul>
-              <h4>How to fix it</h4>
+              <p class="finding-label">How to fix it</p>
               <p>{finding.recommendation}</p>
-              <a class="report-link" href={`${pageUrl(`features/rules/${finding.categoryId}`).pathname}#${finding.ruleId}`}>Read the rule definition</a>
+              <a class="report-link" href={`${pageUrl(`features/rules/${finding.categoryId}`).pathname}#${finding.ruleId}`}>Read the {finding.ruleId} rule</a>
             </div>
           </details>
         );

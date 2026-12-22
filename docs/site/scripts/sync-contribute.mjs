@@ -9,40 +9,40 @@ const pages = [
   {
     source: '../SUPPORT.md',
     slug: 'support',
-    title: 'Support Sonjoo',
-    description: 'Choose a donation network and verify the wallet address, supported assets and fee currency before sending.',
+    title: 'Support Sonjoo development',
+    description: 'Choose a donation network and verify the wallet address, supported assets and fee currency before sending a donation to Sonjoo.',
   },
   {
     source: 'DEVELOPMENT.md',
     slug: 'development',
-    title: 'Develop Sonjoo',
-    description: 'Build Sonjoo, run the Rust and browser test suites, and work on the dashboard and agent skill.',
+    title: 'Develop Sonjoo locally',
+    description: 'Build Sonjoo from source, run the Rust and browser test suites, and work on the dashboard and the bundled Sonjoo audit skill.',
   },
   {
     source: 'RULE_VALIDATION.md',
     slug: 'rule-validation',
     title: 'Independent rule validation',
-    description: 'Understand the Sonjoo rule validation test lab, fixture strategy, coverage gates, and verification commands.',
+    description: 'Explore the Sonjoo rule validation lab, its fixture strategy and coverage gates, and the commands to verify audit results.',
   },
   {
     source: 'METHODOLOGY.md',
     section: 'guides',
     slug: 'methodology',
     title: 'Audit & Validation Methodology',
-    description: 'How Sonjoo collects evidence, validates rule outcomes, scores audit health, and measures resource use and uncertainty.',
+    description: 'Learn how Sonjoo collects evidence, validates rule outcomes, scores audit health, and measures resource use and uncertainty.',
   },
   {
     source: 'SCORING.md',
     section: 'guides',
     slug: 'scoring-methodology',
     title: 'Technical website audit-health scoring',
-    description: 'See how Sonjoo weighs applicable measurements, presents provisional scores, and compares saved audit health.',
+    description: 'See how Sonjoo weighs applicable measurements, presents provisional scores, and compares audit health across saved reports.',
   },
   {
     source: 'CRAWL_BENCHMARK.md',
     slug: 'crawl-benchmark',
     title: 'Crawl benchmark lab',
-    description: 'Reproduce Sonjoo large crawl benchmarks, inspect memory and recovery results, and interpret workload limits.',
+    description: 'Reproduce large Sonjoo crawl benchmarks, inspect memory and recovery results, and interpret the limits of each workload.',
   },
 ];
 

@@ -118,7 +118,7 @@ export const sidebar = [
       { label: 'Dashboard, scoring and reports', slug: 'features/dashboard-reports' },
       { label: 'History, comparison and scheduling', slug: 'features/history-scheduling' },
       { label: 'CLI and configuration', slug: 'features/cli-configuration' },
-      { label: 'Local HTTP API', slug: 'features/http-api' },
+      { label: 'HTTP API features', slug: 'features/http-api' },
       { label: 'MCP and agent skills', slug: 'features/mcp-agent-skills' },
       { label: 'Automation and Rust integration', slug: 'features/automation-extensibility' },
       { label: 'Privacy and installation', slug: 'features/privacy-installation' },

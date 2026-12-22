@@ -1,11 +1,13 @@
 ---
 import StarlightHead from '@astrojs/starlight/components/Head.astro';
-import { pageUrl, repo, trailFor } from '../../site.config.mjs';
+import { markdownPath, pageUrl, repo, trailFor } from '../../site.config.mjs';
 import { licenseUrl, platforms, publishedAt, releasesUrl, version } from '../lib/home';
+import bodyFont from '../../../../ui/fonts/dm-sans.woff2?url';
 import homeStyles from '../styles/product-home.css?url';
 
 const { head, id, isFallback } = Astro.locals.starlightRoute;
 const slug = id.replace(/(?:^|\/)index$/, '');
+const previewImage = new URL('sonjoo-social-preview.jpg', pageUrl()).href;
 const trail = trailFor(slug);
 const breadcrumbs = trail.length && !isFallback
   ? {
@@ -33,15 +35,27 @@ const app = !slug ? {
   datePublished: publishedAt,
   downloadUrl: releasesUrl,
   sameAs: repo,
-  image: new URL('sonjoo-social-preview.jpg', pageUrl()).href,
+  image: previewImage,
+  offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD', url: releasesUrl },
 } : null;
 ---
 
+<link rel="preload" href={bodyFont} as="font" type="font/woff2" crossorigin="anonymous" />
 {app && <link rel="stylesheet" href={homeStyles} />}
 {id === '404' ? head
   .filter(({ attrs }) => attrs?.rel !== 'canonical' && attrs?.property !== 'og:url')
   .map(({ tag: Tag, attrs, content }) => <Tag {...attrs} set:html={content} />)
   : <StarlightHead {...Astro.props} />}
+{id !== '404' && (
+  <>
+    <meta name="author" content="Sonjoo contributors" />
+    <link rel="alternate" type="text/markdown" href={markdownPath(slug)} />
+    <meta property="og:image" content={previewImage} />
+    <meta property="og:image:alt" content="Sonjoo’s free open-source SEO audit tool with a broken internal link finding from a saved crawl." />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+  </>
+)}
 {(breadcrumbs ?? app) && (
   <script type="application/ld+json" set:html={JSON.stringify(breadcrumbs ?? app).replace(/</g, '\\u003c')} />
 )}

@@ -1,3 +1,5 @@
+import { satteri } from '@astrojs/markdown-satteri';
+import { qrImages, tableAccessibility } from './scripts/markdown.mjs';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import sitemap from '@astrojs/sitemap';
@@ -9,12 +11,12 @@ export default defineConfig({
   site,
   base,
   output: 'static',
+  markdown: { processor: satteri({ hastPlugins: [tableAccessibility, qrImages] }) },
   trailingSlash: 'always',
   integrations: [
     starlight({
       title: 'Sonjoo Docs',
       description: 'Learn to audit sites with Sonjoo and automate technical SEO with the CLI, local API and agent tools.',
-      logo: { src: '../../ui/images/sonjoo-mark.png', alt: '' },
       favicon: '/favicon.png',
       disable404Route: true,
       expressiveCode: {
@@ -27,6 +29,8 @@ export default defineConfig({
       social: [{ icon: 'github', label: 'Sonjoo on GitHub', href: repo }],
       sidebar,
       components: {
+        SiteTitle: './src/components/SiteTitle.astro',
+        TwoColumnContent: './src/components/TwoColumnContent.astro',
         Head: './src/components/Head.astro',
         Header: './src/components/Header.astro',
         MarkdownContent: './src/components/MarkdownContent.astro',

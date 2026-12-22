@@ -1,6 +1,6 @@
 ---
 title: Sonjoo local HTTP API features
-description: Start and cancel local Sonjoo audits, stream progress, read per-page evidence, compare reports, and manage schedules through the HTTP API.
+description: Start and cancel Sonjoo audits, stream progress, inspect findings, compare reports, and manage schedules via the local HTTP API.
 ---
 
 The Sonjoo local HTTP API lets a shell script or another process on the same computer use the audit engine and dashboard history. Start it with `sonjoo serve --no-open --port 7360` and use `http://127.0.0.1:7360`. `--port 0` selects an available port. Read the actual port and the current `X-Sonjoo-Token` value from `serve.json` in the running process's application home. [Authentication](../../api/authentication/) · [Runnable quickstart](../../api/quickstart/)

@@ -1,6 +1,6 @@
 ---
 title: Run your first SEO audit
-description: Audit one URL in the Sonjoo dashboard or CLI and use the report to verify a missing HTML title.
+description: Audit one URL in the Sonjoo dashboard or CLI, inspect evidence for a missing HTML title, and find the affected URL in the report.
 ---
 
 Start with one URL you want to inspect. Sonjoo checks the fetched page and reports findings, supporting evidence, and which rules it could measure. [Install Sonjoo](../install/) before following either path below.

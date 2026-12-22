@@ -1,6 +1,6 @@
 ---
 title: Frequently asked questions
-description: Get direct answers about Sonjoo setup, audit scope, coverage, CI exit codes, API authentication, and what AEO and GEO results measure.
+description: Get answers about Sonjoo setup, audit scope, coverage, CI exit codes, API authentication, and what AEO and GEO results measure.
 ---
 
 Use these answers to choose an audit workflow and find the relevant Sonjoo reference.

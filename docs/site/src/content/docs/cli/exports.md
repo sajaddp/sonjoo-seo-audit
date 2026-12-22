@@ -1,9 +1,11 @@
 ---
 title: Export Sonjoo audit reports
-description: Choose HTML, Markdown, JSON, or AI-readable exports and find evidence in live and saved Sonjoo JSON reports.
+description: Choose HTML, Markdown, JSON, or AI-readable exports and find the evidence for a rule in live and saved Sonjoo JSON reports.
 ---
 
 Use `--format` for the output format and `--output` for a report file. Without an output file, an explicit `--format json` writes the live audit JSON to standard output. Audit history is controlled separately by `--save`, `--no-save`, and your configuration.
+
+## Report formats
 
 | Format | Use |
 | --- | --- |

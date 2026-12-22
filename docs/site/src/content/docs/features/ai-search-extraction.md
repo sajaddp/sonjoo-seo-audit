@@ -1,5 +1,5 @@
 ---
-title: E-E-A-T, AI search signals, and custom extraction
+title: E-E-A-T, AI search, and custom extraction
 description: Inspect observable trust and AI crawler signals, test an answer passage locally, and configure custom searches and page extraction.
 ---
 

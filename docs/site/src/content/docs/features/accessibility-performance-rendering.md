@@ -1,5 +1,5 @@
 ---
-title: Accessibility, performance, and JavaScript rendering
+title: Accessibility, speed, and JavaScript rendering
 description: Compare raw and rendered HTML, run axe accessibility probes, check mobile parity, and interpret Chromium lab performance metrics.
 ---
 

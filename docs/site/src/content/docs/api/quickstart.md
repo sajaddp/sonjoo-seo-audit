@@ -1,6 +1,6 @@
 ---
 title: Run an audit with the local HTTP API
-description: Start Sonjoo, authenticate a loopback API request, and read an audit finding with cURL, Node.js, or TypeScript.
+description: Start Sonjoo, authenticate a local API request, submit a URL, and read an audit finding with cURL, Node.js, or TypeScript.
 ---
 
 Start Sonjoo on your computer, submit an audit with `POST /api/runs`, then poll by `runId` and read the finished report. The examples run in your terminal and use `save: false` to keep the audit out of history.

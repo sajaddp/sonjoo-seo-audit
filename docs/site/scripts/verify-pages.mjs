@@ -51,6 +51,8 @@ async function checkDoc(slug, origin) {
   const response = await get(url);
   const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
   const headings = doc.querySelectorAll('main h1');
+  check(!doc.querySelector('main code a[href^="/cdn-cgi/l/email-protection"]'),
+    'Cloudflare rewrote a code example as an email address on ' + url.href);
   const canonicals = doc.querySelectorAll('head link[rel~=canonical]');
   const robots = [...doc.querySelectorAll('head meta[name]')]
     .filter((node) => /^(?:robots|googlebot|bingbot)$/i.test(node.getAttribute('name')));

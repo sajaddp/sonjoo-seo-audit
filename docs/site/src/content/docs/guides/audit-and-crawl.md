@@ -1,6 +1,6 @@
 ---
 title: Audit a page or crawl a site
-description: Choose a single-page audit, a bounded site crawl, or a resumable crawl with saved snapshots in Sonjoo.
+description: Choose a single-page audit, a bounded site crawl, or a resumable crawl in Sonjoo. Save snapshots to run checks again offline.
 ---
 
 Use `sonjoo audit` to collect findings immediately. Add `--crawl` to follow internal links up to a page limit. For a crawl you want to pause, resume, or analyze again, run `sonjoo crawl` and then `sonjoo analyze`. The crawl command stores fetched snapshots and the analyze command applies rules to those snapshots.
