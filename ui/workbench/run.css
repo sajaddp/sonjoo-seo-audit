@@ -180,7 +180,9 @@ details.run-options > summary { grid-template-columns: minmax(0, 1fr) 9px; min-h
 .activity-grid[data-run-status='cancelled'] .activity-tag { color: #3d392b; background: #eadbac; }
 .activity-phases { display: flex; flex-wrap: wrap; list-style: none; gap: 8px 6px; padding: 0 0 13px; margin: 0; border-block-end: 1px solid var(--line); }
 .activity-phases li { display: inline-flex; min-height: 30px; align-items: center; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; font-size: .81rem; line-height: 1.3; color: var(--muted); }
-.activity-phases [aria-current] { border-color: var(--accent); border-radius: 7px; color: var(--accent); }
+.activity-phases [aria-current] { background: var(--accent-soft); font-weight: 700; color: var(--accent); }
+.activity-phases [data-finished]::before { content: '✓'; margin-inline-end: 6px; color: var(--ok); }
+.activity-facts bdi { font-family: var(--mono); font-size: .79rem; }
 .activity-phases [data-finished] { color: var(--ink); }
 .activity-stage { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 3px 12px; margin-block: 15px 9px; }
 .activity-message { margin: 0; color: var(--ink); font-weight: 650; overflow-wrap: anywhere; }

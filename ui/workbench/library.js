@@ -675,7 +675,7 @@ function renderScheduleManager(host, { domain, state }) {
       el('summary', {}, `Recent runs (${runs.length})`),
       runs.length ? gridTable(`Recent runs for ${domain}`, [['Due'], ['Outcome'], ['Change from baseline'], ['Saved report']], runs.map(scheduleOutcome)) :
         el('p', { class: 'lib-state muted' }, 'This crawl has no run history yet.'));
-    const tracked = runState?.status === 'running' && runState.url === schedule.url;
+    const tracked = runState?.status === 'running' && runState.source === 'schedule' && runState.url === schedule.url;
     const savedMode = schedule.profileMode ?? 'frozen';
     const profileText = savedMode === 'frozen' ? 'Saved audit settings' : savedMode === 'named'
       ? schedule.profileAvailable === false ? 'Saved profile unavailable' : schedule.profileName || 'Saved crawl profile'
@@ -725,10 +725,10 @@ function renderScheduleManager(host, { domain, state }) {
     return el('article', { class: 'lib-schedule-row', 'aria-label': `Schedule for ${domain}` },
       el('div', { class: 'lib-schedule-top' }, el('div', { class: 'lib-identity' },
         el('span', { class: 'lib-site-icon', 'aria-hidden': 'true' }, icon('clock', 17)), el('div', {},
-          el('h3', {}, localLink(pathFor('/history', { domain }), domain, 'lib-strong-link')),
+          el('h3', {}, localLink(pathFor('/sites', { domain }), domain, 'lib-strong-link')),
           el('p', { class: 'lib-meta' }, schedule.url),
           el('p', { class: 'lib-meta' }, profileText))),
-      el('div', { class: 'lib-schedule-facts' }, tracked ? localLink('/activity', pill('Running', 'positive')) : scheduleState(schedule),
+      el('div', { class: 'lib-schedule-facts' }, tracked ? localLink(pathFor('/activity', { run: runState.runId }), pill('Running', 'positive')) : scheduleState(schedule),
         el('span', { class: 'lib-meta' }, enabled && nextAt ? 'Next run ' : 'Cadence ', enabled && nextAt ? date(nextAt) : frequency))),
       runs[0]?.alert && el('strong', {}, 'Regression alert in the latest run. Review recent runs.'),
       editor, alerts, open,

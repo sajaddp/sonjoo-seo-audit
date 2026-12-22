@@ -16,7 +16,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/rules` | List rule identifiers and names for profile configuration. |
 | `POST` | `/api/runs` | Start an audit. Returns `202` with `runId`, the initial `run` state, and `Location: /api/runs/current`. |
 | `GET` | `/api/runs/current` | Get the active run, or `{ "run": null }` when idle. |
-| `DELETE` | `/api/runs/current` | Request cancellation. Returns `202` if active or `204` if idle. |
+| `DELETE` | `/api/runs/current` | Request cancellation. Returns `202` if active or `204` if idle. An optional `runId` guards against cancelling another run (`409` on mismatch). |
 | `GET` | `/api/runs/:runId` | Read the state of the current or most recent run. |
 | `GET` | `/api/runs/:runId/result` | Read the report envelope for a retained run. Findings are aggregated per rule. |
 | `GET` | `/api/runs/:runId/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a retained run. |

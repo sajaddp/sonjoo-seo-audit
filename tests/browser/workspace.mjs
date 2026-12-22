@@ -399,7 +399,10 @@ try {
   assert.doesNotMatch(samples[2], /CPU|Sampled peak|unavailable/);
   const blockedClear = await page.request.post(base + '/api/database/clear', { data: { confirm: true } });
   assert.equal(blockedClear.status(), 409);
+  const cancelRequest = page.waitForRequest(request => request.method() === 'DELETE'
+    && new URL(request.url()).pathname === '/api/runs/current');
   await main.getByRole('button', { name: 'Cancel audit', exact: true }).click();
+  assert.equal(new URL((await cancelRequest).url()).searchParams.get('runId'), activeRunId);
   const cancel = main.getByRole('dialog');
   if (await cancel.isVisible()) await cancel.getByRole('button', { name: /Cancel audit|Confirm cancellation/ }).click();
   await main.getByRole('heading', { name: 'Audit cancelled' }).waitFor();

@@ -814,6 +814,7 @@ export function renderActivity(main, { url }) {
   const meter = el('progress', { class: 'activity-meter', 'aria-label': 'Pages checked' });
   const scan = el('div', { class: 'activity-scan', 'aria-hidden': 'true' });
   const phaseTrail = el('ol', { class: 'activity-phases', 'aria-label': 'Audit stages' });
+  const runNumber = el('bdi');
   const targetValue = el('span');
   const seenValue = el('span');
   const checkedValue = el('span');
@@ -821,7 +822,7 @@ export function renderActivity(main, { url }) {
   const endValue = el('span');
   const detailPanel = el('aside', { class: 'panel activity-facts', 'aria-labelledby': 'activity-facts-title' },
     el('h2', { id: 'activity-facts-title' }, 'Run details'),
-    el('dl', { class: 'run-plan' }, term('Source', targetValue), term('Discovered URLs', seenValue), term('Pages checked', checkedValue),
+    el('dl', { class: 'run-plan' }, term('Source', targetValue), term('Run ID', runNumber), term('Discovered URLs', seenValue), term('Pages checked', checkedValue),
       term('Started', startValue), term('Finished', endValue)));
   const checksContent = el('div', { class: 'activity-results' });
   const checks = el('section', { class: 'panel run-panel activity-checks', 'aria-labelledby': 'activity-checks-title' },
@@ -869,7 +870,9 @@ export function renderActivity(main, { url }) {
     if (!next?.runId) return;
     const recoverFocus = statePanel.contains(document.activeElement);
     const previous = run;
+    if (previous?.runId !== next.runId) cancellation = false;
     run = next;
+    runNumber.textContent = run.runId;
     const active = run.status === 'running';
     const finalizing = active && run.activity === preparingReport;
     const done = run.status === 'complete';
@@ -1040,12 +1043,27 @@ export function renderActivity(main, { url }) {
 
   cancel.addEventListener('click', async () => {
     if (cancellation || run?.status !== 'running') return;
+    const runId = run.runId;
     cancellation = true;
     message.focus();
     displayRun(run);
     try {
-      await api('/api/runs/current', { method: 'DELETE' });
+      const response = await api('/api/runs/current?' + new URLSearchParams({ runId }), { method: 'DELETE' });
+      if (response || run?.runId !== runId || run.status !== 'running') return;
+      cancellation = false;
+      renderEmpty('This audit has ended', 'No audit is running.', buttonLink('View reports', '/history'));
+      await fetchActivity();
     } catch (error) {
+      if (run?.runId !== runId || run.status !== 'running') return;
+      if (error.code === 'run-changed') {
+        if (byId) renderEmpty('This audit has ended', error.message, buttonLink('View current audit', '/activity', true));
+        else {
+          displayRun(run);
+          setMessage(feedback, error.message);
+          await fetchActivity();
+        }
+        return;
+      }
       cancellation = false;
       displayRun(run);
       setMessage(feedback, error.message);

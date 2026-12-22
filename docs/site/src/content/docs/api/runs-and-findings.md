@@ -12,7 +12,7 @@ A run tracks one execution. Its `runId` is available as soon as the server accep
 3. When `status` is `complete`, fetch `GET /api/runs/:runId/result`. For `cancelled` or `error`, stop polling and inspect the returned state.
 4. If the state includes `auditId`, it can be used for a durable lookup at `GET /api/audits/:id`.
 
-Sonjoo runs one audit at a time. A second start request returns HTTP `409` while a run is active. `DELETE /api/runs/current` requests cancellation. The run status records when cancellation completes.
+Sonjoo runs one audit at a time. A second start request returns HTTP `409` while a run is active. `DELETE /api/runs/current` requests cancellation. Pass the displayed run ID in `DELETE /api/runs/current?runId=<id>` to avoid cancelling a different run. A mismatch returns HTTP `409` with `run-changed` and leaves the active run untouched. The run status records when cancellation completes.
 
 During an audit, `resources` contains the latest local sample, normally updated once a second. In `cpu`, read `intervalMs` with `sonjooPercent`, `browserPercent` and `combinedPercent`. Each logical CPU counts as 100%. Very short intervals and unavailable counters have null values. On Linux, macOS and Windows, browser CPU covers the registered browser and its descendants. A missing or decreasing counter can leave a sample empty when a process exits.
 
