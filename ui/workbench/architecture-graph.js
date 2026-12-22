@@ -246,12 +246,13 @@ export function createArchitectureGraph({ onSelect }) {
   const zoomOut = el('button', { type: 'button', 'aria-label': 'Zoom out' }, '−');
   const fit = el('button', { type: 'button', 'aria-label': 'Fit map to view' }, 'Fit');
   const size = el('output', { class: 'architecture-map-scale', 'aria-label': 'Map zoom', 'aria-live': 'off' }, '100%');
+  const scoreKey = el('span', {}, 'Internal link score / 100');
   const element = el('div', { class: 'architecture-map panel' },
     el('div', { class: 'architecture-map-toolbar' },
       el('div', { class: 'architecture-map-legend', role: 'group', 'aria-label': 'Link legend' },
         el('span', { class: 'architecture-link-marker' }, 'Followed link'),
         el('span', { class: 'architecture-link-marker is-dashed' }, 'Nofollow only'),
-        el('span', { class: 'architecture-link-marker is-broken' }, 'Broken destination')),
+        el('span', { class: 'architecture-link-marker is-broken' }, 'Broken destination'), scoreKey),
       el('div', { class: 'architecture-map-zoom', role: 'group', 'aria-label': 'Map zoom controls' }, zoomOut, size, zoomIn, fit)),
     el('p', { class: 'sr-only', id: 'architecture-map-help' }, 'Arrows point to link destinations. Use arrow keys from a URL to move focus and Enter to inspect it.'),
     frame);
@@ -381,6 +382,7 @@ export function createArchitectureGraph({ onSelect }) {
     anchor = focusUrl;
     graph = architectureLayout(mode, nodes, edges, focusUrl);
     element.hidden = nodes.length === 0;
+    scoreKey.hidden = !nodes.some(node => Number.isFinite(node.linkScore));
     edges = graph.edges ?? edges;
     const edgeKeys = new Set(edges.map((edge) => JSON.stringify([edge.sourceUrl, edge.targetUrl])));
     connections = [];
@@ -406,13 +408,14 @@ export function createArchitectureGraph({ onSelect }) {
       const displayed = node.displayUrl || node.url;
       const label = pathLabel(displayed);
       const score = Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/100` : null;
-      const description = `Inspect ${displayed}, ${evidence.text}, ${depthLabel(architectureDepth(node), Object.hasOwn(node, 'linkDistance'))}${score ? `, internal link score ${score}` : ''}`;
+      const description = `Inspect ${displayed}, ${evidence.text}, ${depthLabel(architectureDepth(node), Object.hasOwn(node, 'linkDistance'))}`;
       const button = el('button', { type: 'button', class: 'architecture-map-node', 'aria-description': description,
         title: displayed, dataset: { architectureUrl: node.url, tone: evidence.tone } },
       el('span', { class: 'architecture-node-path' }, label),
       el('span', { class: 'architecture-node-evidence' }, el('span', { title: evidence.text },
         evidence.text.includes(' · ') ? evidence.text.replace(/^HTTP /, '') : evidence.text),
-        score && el('small', { class: 'architecture-node-strength', title: `Internal link score ${score}` }, score)));
+        score && el('small', { class: 'architecture-node-strength', title: `Internal link score ${score}` },
+          el('span', { class: 'sr-only' }, 'Internal link score '), score)));
       button.style.left = `${x}px`;
       button.style.top = `${y}px`;
       button.addEventListener('click', () => {

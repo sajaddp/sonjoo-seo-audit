@@ -1,4 +1,4 @@
-import { api, safeAddress, savedSegments, crawlReachability, el, recordedCrawlDepth, table, urlDetailHref } from './core.js';
+import { api, safeAddress, savedSegments, crawlReachability, el, icon, recordedCrawlDepth, table, urlDetailHref } from './core.js';
 import { createArchitectureGraph } from './architecture-graph.js';
 
 const pageSize = 36;
@@ -56,7 +56,7 @@ function address(node) {
 function linkedFixes(context, node) {
   const matches = [];
   function add(ruleIds, label) {
-    const rule = ruleIds.find((id) => context.architectureFixes?.has(id));
+    const rule = ruleIds.find((id) => context.fixesByRule?.has(id));
     if (rule) matches.push(el('a', { href: '#fix-' + rule }, label));
   }
   if (node.brokenInlinkCount || node.brokenOutlinkCount) {
@@ -64,7 +64,7 @@ function linkedFixes(context, node) {
   }
   if (node.orphanCandidate) {
     const rules = ['crawl-sitemap-orphan-urls'];
-    if (context.architectureFixes?.get('links-orphan-pages') === 'fail') rules.push('links-orphan-pages');
+    if (context.fixesByRule?.get('links-orphan-pages')?.status === 'fail') rules.push('links-orphan-pages');
     add(rules, 'Review orphan findings');
   }
   if (node.linkDistance > 3) add(['links-depth'], 'Review depth findings');
@@ -74,10 +74,9 @@ function linkedFixes(context, node) {
 export function renderArchitecture(host, context) {
   const endpoint = context.base + '/crawl';
   const header = el('header', { class: 'report-section-heading architecture-header' },
-    el('div', {}, el('h2', { tabindex: '-1' }, 'Site Architecture Explorer'),
-      el('p', {}, 'See how pages are connected, which links fail, and where important pages may need more links.')),
+    el('h2', { tabindex: '-1' }, 'Site Architecture Explorer'),
     el('div', { class: 'row' },
-      el('a', { class: 'button', href: '#crawl-explorer' }, 'Browse URL inventory'),
+      el('a', { href: '#crawl-explorer' }, 'Browse URL inventory'),
       document.fullscreenEnabled && button('Full screen', async event => {
         const control = event.currentTarget;
         try {
@@ -85,11 +84,12 @@ export function renderArchitecture(host, context) {
           else await root.requestFullscreen();
         } catch { control.textContent = 'Full screen unavailable'; }
       })));
-  const overview = el('div', { class: 'architecture-overview', hidden: true });
+  const findings = el('div', { class: 'architecture-findings' });
+  const histogram = el('div', { class: 'architecture-depth', role: 'group', 'aria-label': 'URLs by link distance' });
+  const overview = el('div', { class: 'architecture-overview', hidden: true }, findings, histogram);
   const search = el('input', { id: 'architecture-search', type: 'search', autocomplete: 'off', maxlength: 200,
-    placeholder: 'URL or page title' });
-  const searchBox = el('form', { class: 'architecture-search', role: 'search', 'aria-label': 'Search site architecture' },
-    el('label', { class: 'field', for: search.id }, el('span', {}, 'Search URLs'), search));
+    'aria-label': 'Search URLs', placeholder: 'URL or page title' });
+  const searchBox = el('form', { class: 'architecture-search', role: 'search', 'aria-label': 'Search site architecture' }, search);
   const [httpClass, httpField] = select('architecture-http', 'HTTP status', [
     ['', 'Any status'], ['2xx', '2xx Success'], ['3xx', '3xx Redirect'], ['4xx', '4xx Client error'],
     ['5xx', '5xx Server error'], ['none', 'No HTTP response'],
@@ -109,7 +109,7 @@ export function renderArchitecture(host, context) {
     [['', 'All URLs'], ...segments.map((entry, index) => [String(index), entry.name])]);
   const schedulingDepth = el('input', { id: 'architecture-crawl-depth', type: 'number', min: 0, max: 10000, step: 1 });
   const filterHint = el('p', { class: 'muted', hidden: true });
-  const filters = el('details', { class: 'architecture-filters' }, el('summary', {}, 'Filters'),
+  const filters = el('div', { id: 'architecture-filters', hidden: true },
     el('div', { class: 'architecture-filter-fields' }, groupField, depthField, extraDepthField,
       httpField, indexField, issueField, segmentField,
       el('div', { class: 'field' }, el('label', { for: schedulingDepth.id }, 'Scheduling depth'), schedulingDepth),
@@ -125,7 +125,14 @@ export function renderArchitecture(host, context) {
     layouts.set(id, button(label, () => changeMode(id), { 'aria-pressed': 'false' }));
   }
   const modes = el('div', { class: 'architecture-mode', role: 'group', 'aria-label': 'View by' }, [...layouts.values()]);
-  const controls = el('div', { class: 'architecture-controls panel' }, searchBox, modes, filters);
+  const filterCount = el('span');
+  const filterToggle = button([el('span', {}, 'Filters'), filterCount, icon('chevronDown', 15)], () => {
+    filters.hidden = !filters.hidden;
+    filterToggle.setAttribute('aria-expanded', String(!filters.hidden));
+    rememberView();
+  }, { 'aria-controls': filters.id, 'aria-expanded': 'false' });
+  const controls = el('div', { class: 'architecture-controls' },
+    el('div', { class: 'architecture-toolbar' }, searchBox, filterToggle, modes), filters);
   const fields = { statusClass: httpClass, indexability, issue, group, depth, schedulingDepth, segment };
   const coverage = el('p', { class: 'architecture-note' });
   const progress = el('p', { class: 'architecture-status', role: 'status' }, 'Loading site architecture…');
@@ -142,8 +149,9 @@ export function renderArchitecture(host, context) {
   const results = el('section', { class: 'panel architecture-results', 'aria-labelledby': resultsHeading.id, hidden: true },
     resultsHeading, resultRows, pagination);
   const jump = button('Jump to URL table', () => resultsHeading.focus(), { hidden: true });
-  const root = el('div', { class: 'architecture-explorer' }, header, overview, controls, coverage,
-    el('div', { class: 'row' }, progress, jump), error, workspace, results);
+  const root = el('div', { class: 'architecture-explorer' }, header,
+    el('div', { class: 'architecture-instruments' }, overview, controls,
+      el('div', { class: 'architecture-readout' }, progress, jump), coverage), error, workspace, results);
   root.addEventListener('fullscreenchange', () => {
     header.querySelector('button').textContent = document.fullscreenElement === root ? 'Exit full screen' : 'Full screen';
   });
@@ -170,11 +178,11 @@ export function renderArchitecture(host, context) {
   ].map(([key, field, description]) => {
     const count = el('strong');
     const name = issueNames[key];
-    const control = button([el('span', {}, name), count, el('small', {}, description)], () => {
+    const control = button([el('span', {}, name), count], () => {
       issue.value = issue.value === key ? '' : key;
       refreshView();
-    }, { 'aria-pressed': 'false', dataset: { finding: key } });
-    overview.append(control);
+    }, { 'aria-pressed': 'false', title: description, dataset: { finding: key } });
+    findings.append(control);
     return { key, field, control, count };
   });
 
@@ -218,6 +226,7 @@ export function renderArchitecture(host, context) {
   function selectUrl(url, focus = false) {
     if (!nodes.has(url) || url === selectedUrl && !focus) return;
     selectedUrl = url;
+    rememberView();
     graph.select(url);
     renderInspector();
     for (const row of resultRows.querySelectorAll('button[data-architecture-url]')) {
@@ -228,6 +237,13 @@ export function renderArchitecture(host, context) {
       heading?.focus({ preventScroll: true });
       heading?.scrollIntoView({ block: 'nearest' });
     }
+  }
+
+  function rememberView() {
+    if (host.hidden) return;
+    const values = Object.fromEntries(Object.entries(fields).map(([key, control]) => [key, control.value]));
+    history.replaceState({ architecture: { mode, selectedUrl, focusedUrl, offset, search: search.value, values, observedDistances,
+      expanded: !filters.hidden, segment: segments[segment.value]?.query } }, '');
   }
 
   function replaceOptions(control, first, options) {
@@ -258,6 +274,32 @@ export function renderArchitecture(host, context) {
     issue.querySelector('option[value="deep"]').textContent = distance ? issueNames.deep : 'Recorded depth 4 or more';
     replaceOptions(depth, distance ? 'Any distance' : 'Any recorded depth', distances.map(({ depth, count }) =>
       [depth ?? 'unknown', `${depth == null ? 'Unknown' : depth} (${quantity(count)})`]));
+    const active = Object.values(fields).filter(control => control.value).length;
+    filterCount.textContent = active ? String(active) : '';
+    const label = distance ? 'Link distance' : 'Recorded depth';
+    const limit = 8;
+    const levels = distances.slice(0, limit);
+    const maximum = Math.max(1, ...levels.map(entry => entry.count));
+    const focused = histogram.contains(document.activeElement) ? document.activeElement.dataset.depth : null;
+    histogram.hidden = !levels.length;
+    histogram.setAttribute('aria-label', 'URLs by ' + label.toLowerCase());
+    histogram.replaceChildren(el('span', {}, 'URLs by ' + label.toLowerCase(),
+      el('small', {}, distances.length > limit ? 'First 8 groups' : 'Entire audit')),
+      el('div', {}, levels.map(entry => {
+        const key = String(entry.depth ?? 'unknown');
+        const total = quantity(entry.count);
+        const value = entry.depth == null ? 'Unknown' : distance
+          ? `${entry.depth} ${entry.depth === 1 ? 'click' : 'clicks'}` : `Depth ${entry.depth}`;
+        const name = `${total} ${entry.count === 1 ? 'URL' : 'URLs'} · ${value}`;
+        const bar = el('span', { class: 'bucket-line' });
+        bar.style.height = 100 * entry.count / maximum + '%';
+        return button([el('strong', {}, total), el('span', { class: 'sr-only' }, entry.count === 1 ? 'URL' : 'URLs'),
+          el('span', { class: 'bucket-track', 'aria-hidden': 'true' }, bar), el('span', {}, value)], () => {
+          depth.value = depth.value === key ? '' : key;
+          refreshView();
+        }, { 'aria-pressed': depth.value === key, title: name, dataset: { depth: key } });
+      })));
+    if (focused) histogram.querySelector(`button[data-depth="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     extraDepthField.hidden = !((distance ? data.linkDistanceCount : data.depthCount) > distances.length);
     filterHint.hidden = !(data.groupCount > data.groups.length);
     if (!filterHint.hidden) {
@@ -268,11 +310,11 @@ export function renderArchitecture(host, context) {
     if (mode === 'directory') notes.push('Folders group visible URLs by path up to six levels. Branches show containment only.');
     if (mode === 'force') notes.push('Spacing reflects the visible links only. It is not a measure of page importance.');
     if (unknown) notes.push('No internal-link graph was recorded for this audit. Recorded URL and HTTP data are still available.');
-    else if (data.coverage.limited) notes.push('Crawl coverage is incomplete. Orphan candidates and missing connections reflect only the pages that were checked.');
-    else notes.push('Link relationships and orphan candidates reflect the pages checked in this audit.');
+    else if (data.coverage.limited) notes.push('Crawl coverage is incomplete. Orphan candidates reflect only checked pages.');
+    else notes.push('Link evidence covers checked pages only.');
     if (!distance) notes.push('This saved report shows the depth recorded during scheduling. Shortest link distance is unavailable.');
     else if (data.scope?.mode === 'list') notes.push('A URL list has no single starting page for measuring click distance.');
-    else notes.push('Link distance is the shortest path observed from the starting URL. URLs can be discovered separately through a sitemap.');
+    else notes.push('Link distance counts the shortest observed path from the starting URL.');
     if (issue.value === 'broken') notes.push('Showing recorded broken destinations. Explore a URL’s links to see the referring pages.');
     if (issue.value === 'weak') notes.push('This filter shows indexable pages among the lowest recorded internal link scores for this crawl.');
     coverage.textContent = notes.join(' ');
@@ -325,7 +367,9 @@ export function renderArchitecture(host, context) {
       node.brokenInlinkCount > 0 && (linkCheck
         ? 'A recorded link check observed an error on an incoming link.'
         : 'A recorded internal link points to this URL and its response was an error.'),
-      node.brokenOutlinkCount > 0 && `This URL links to ${quantity(node.brokenOutlinkCount)} recorded destinations that returned errors.`,
+      node.brokenOutlinkCount > 0 && (node.brokenOutlinkCount === 1
+        ? 'One linked destination returned an error.'
+        : `${quantity(node.brokenOutlinkCount)} linked destinations returned errors.`),
       node.orphanCandidate && 'Orphan candidate. No incoming links were recorded from the checked pages.',
       node.reachability === 'unreachable-linked' && 'The checked pages contain links to this URL, but no recorded internal-link path connects it to the starting URL.',
       node.inlinkCount === 1 && node.indexability === 'indexable' && node.url !== data.scope.entry
@@ -338,12 +382,12 @@ export function renderArchitecture(host, context) {
       el('h3', { tabindex: '-1' }, 'URL and links'),
       el('p', { class: 'architecture-inspector-url', title: address(node) }, address(node)),
       ...(node.queryRedacted ? [el('p', { class: 'muted' }, 'Query withheld')] : []),
-      ...(node.title ? [el('p', { class: 'architecture-inspector-title' }, node.title)] : []),
+      ...(node.title ? [el('p', { class: 'architecture-inspector-title', dir: 'auto' }, node.title)] : []),
+      el('div', { class: 'architecture-actions' },
+        el('a', { href: urlDetailHref(node.url, renderedHash ?? scopeHash) }, 'Open URL details'),
+        button('Explore this URL’s links', () => explore(node.url), { disabled: !data.coverage.graphAvailable || focusedUrl === node.url })),
       el('dl', { class: 'architecture-facts' }, facts.map(([key, value]) => el('div', {}, el('dt', {}, key), el('dd', {}, value)))),
       ...notes.filter(Boolean).map((note) => el('p', { class: 'architecture-note' }, note)),
-      el('div', { class: 'architecture-actions' },
-        button('Explore this URL’s links', () => explore(node.url), { disabled: !data.coverage.graphAvailable || focusedUrl === node.url }),
-        el('a', { class: 'button', href: urlDetailHref(node.url, renderedHash ?? scopeHash) }, 'Open URL details')),
       el('div', { class: 'architecture-relationships' }, relationships(node, true), relationships(node, false)),
       el('div', { class: 'architecture-actions' }, linkedFixes(context, node)));
   }
@@ -413,7 +457,9 @@ export function renderArchitecture(host, context) {
       if (!count) progress.textContent = 'No recorded URLs match these filters.';
       else if (lens && !data.coverage.graphAvailable) progress.textContent = 'Showing the selected URL. Link evidence is unavailable.';
       else if (lens) progress.textContent = `${quantity(count)} ${count === 1 ? 'URL' : 'URLs'} shown in the link network.${connections}`;
+      else if (data.matches === 1) progress.textContent = '1 matching URL.' + connections;
       else progress.textContent = `Showing ${quantity(offset + 1)}–${quantity(offset + count)} of ${quantity(data.matches)} matching URLs.${connections}`;
+      rememberView();
       renderInspector();
       renderResults();
       if (focusResults && !host.hidden && count) resultsHeading.focus({ preventScroll: true });
@@ -467,12 +513,29 @@ export function renderArchitecture(host, context) {
       for (const [key, control] of Object.entries(fields)) control.value = key === 'issue' ? params.get('issue') ?? '' : '';
       offset = 0;
       setMode(focusedUrl ? 'network' : 'hierarchy');
+      const saved = history.state?.architecture;
+      if (saved && layouts.has(saved.mode)) {
+        setMode(saved.mode);
+        search.value = saved.search;
+        selectedUrl = saved.selectedUrl;
+        focusedUrl = saved.focusedUrl;
+        observedDistances = saved.observedDistances;
+        offset = saved.offset;
+        filters.hidden = !saved.expanded;
+        filterToggle.setAttribute('aria-expanded', String(!filters.hidden));
+        for (const [key, control] of Object.entries(fields)) {
+          const value = saved.values[key];
+          if (!value) continue;
+          if (control === group || control === depth) control.append(el('option', { value }, value));
+          if (control !== segment || segments[value]?.query === saved.segment) control.value = value;
+        }
+      }
       renderedHash = hash;
       load();
     } else if (!previousRequest) {
       renderedHash = hash;
       load();
-    }
+    } else rememberView();
     return false;
   };
 }

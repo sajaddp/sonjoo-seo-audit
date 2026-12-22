@@ -50,6 +50,7 @@ const targets = new Map([
   ...pages.map(({ source, section = 'contribute', slug }) => [source, `${siteBase}/${section}/${slug}/`]),
   ['AGENT_SKILLS.md#verify-the-package-in-a-client', `${siteBase}/ai/agent-skills/#verify-the-package-in-a-client`],
   ['CI.md', `${repository}/blob/main/docs/CI.md`],
+  ['../DESIGN.md', `${repository}/blob/main/DESIGN.md`],
   ['SCORING_RULE_EVIDENCE.md', `${repository}/blob/main/docs/SCORING_RULE_EVIDENCE.md`],
   ['benchmark-results/current.md', `${repository}/blob/main/docs/benchmark-results/current.md`],
   ['examples/README.md', `${repository}/blob/main/docs/examples/README.md`],

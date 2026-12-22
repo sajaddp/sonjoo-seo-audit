@@ -165,7 +165,7 @@ try {
   await fixQueue.getByRole('button', { name: 'Reset filters' }).click();
   assert.equal(await search.inputValue(), '');
   await search.fill('no-such-repair');
-  await main.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Summary' }).click();
+  await page.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Summary' }).click();
   await report.getByRole('link', { name: 'All issues', exact: true }).click();
   await fixQueue.locator('.report-issue-row').first().waitFor();
   assert.equal(await search.inputValue(), '');
@@ -223,14 +223,21 @@ try {
   await page.setViewportSize({ width: 360, height: 800 });
   await capture('repairs-mobile', fixQueue.getByRole('heading', { name: 'Why it matters', exact: true }));
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-  const navigation = report.getByRole('navigation', { name: 'Report sections', exact: true });
-  assert(await navigation.evaluate((nav) => [nav, ...nav.children].every((item) => item.scrollWidth <= item.clientWidth + 1)),
-    'Report navigation fits within the 360 px viewport');
+  const navigation = main.getByRole('combobox', { name: 'Report section', exact: true });
+  for (const width of [360, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.equal(await navigation.inputValue(), 'fix-queue');
+    assert(await navigation.evaluate(control => {
+      const box = control.getBoundingClientRect();
+      return box.width > 0 && box.left >= 0 && box.right <= innerWidth && document.documentElement.scrollWidth <= innerWidth + 1;
+    }), `Report navigation fits within the ${width} px viewport`);
+  }
   await checkAccessibility('#fix-queue');
-  await page.setViewportSize({ width: 320, height: 800 });
-  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
-  assert(await navigation.evaluate((nav) => [nav, ...nav.children].every((item) => item.scrollWidth <= item.clientWidth + 1)),
-    'Report navigation fits within the 320 px viewport');
+  await navigation.selectOption({ label: 'Summary' });
+  await report.getByRole('heading', { name: 'Summary', exact: true }).waitFor();
+  await navigation.selectOption({ label: 'Issues' });
+  await fixQueue.locator('.report-issue-row[aria-current]').click();
+  await start.waitFor();
 
   await page.setViewportSize({ width: 1360, height: 980 });
   restored = true;
@@ -315,6 +322,22 @@ try {
   await fixQueue.locator('.report-issue-row').first().waitFor();
   assert.deepEqual(await fixQueue.locator('.report-issue-row').evaluateAll(rows => rows.map(row => row.hash)),
     ordered.map(item => '#fix-' + item.ruleId));
+  assert.equal(ordered.length, 2, 'The same server policy is one repair');
+  const headers = ['security-x-content-type-options', 'security-x-frame-options'];
+  assert.deepEqual(ordered[1].affectedRuleIds, headers);
+  await search.fill('X-Frame-Options');
+  assert.equal(await fixQueue.locator('.report-issue-row').count(), 1);
+  const group = fixQueue.locator('.report-issue-details');
+  await group.getByRole('heading', { name: 'Review server security headers' }).waitFor();
+  await group.getByText('Validate fix', { exact: true }).waitFor();
+  for (const id of headers) {
+    await group.getByRole('link', { name: id, exact: true }).click();
+    await main.locator('#finding-' + id).waitFor();
+    await main.locator('#report-findings').getByText('Validate fix', { exact: true }).waitFor();
+    await report.getByRole('link', { name: 'Prioritized fixes', exact: true }).click();
+    await group.locator('h3#fix-' + ordered[1].ruleId).waitFor();
+  }
+  await search.clear();
   await capture('priority', fixQueue.locator('.report-issue-details'));
   assert.deepEqual(errors, [], 'No uncaught errors across the repair workflow');
   console.log('Repair queue: profile priorities, diagnostic scope, shared evidence, developer brief, validation, mobile and axe');

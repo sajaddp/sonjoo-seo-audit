@@ -119,12 +119,13 @@ export function renderSetup(main, { url, welcome = false }) {
     autocapitalize: 'none', spellcheck: 'false', placeholder: 'example.com', maxlength: 2048 });
   targetUrl.value = query.get('url') ?? '';
   if (restoreList || (restoreRun && !targetUrl.value)) targetUrl.placeholder = 'https://example.com';
-  const targetField = labelInput('Website URL', targetUrl, 'Enter a domain or the full address of a page.');
+  const targetField = labelInput('Website URL', targetUrl, 'A domain or a full page URL.');
   const profileSelect = el('select', { id: 'audit-profile' }, el('option', { value: '' }, 'Application defaults'));
   const profileLink = el('a', { hidden: true }, 'Manage profiles for this site');
   const profileStatus = el('p', { class: 'run-hint profile-status', role: 'status' });
   const profileControls = el('div', { class: 'run-profile-controls', hidden: true },
-    labelInput('Crawl profile', profileSelect, 'Changes apply to this audit.'), profileLink, profileStatus);
+    labelInput('Crawl profile', profileSelect), profileLink,
+    el('p', { class: 'run-hint' }, 'Changes to these settings apply only to this audit.'), profileStatus);
   const textarea = el('textarea', { id: 'audit-urls', rows: 5, spellcheck: 'false',
     placeholder: 'https://example.com/about\nhttps://example.com/pricing' });
   const file = el('input', { id: 'audit-csv', type: 'file', accept: '.csv,text/csv' });
@@ -146,20 +147,19 @@ export function renderSetup(main, { url, welcome = false }) {
   const limitField = el('div', { class: 'field run-field' },
     el('label', { for: maxPages.id, class: 'label' }, 'Page limit'),
     el('div', { class: 'run-limit-control' }, decrease, maxPages, increase),
-    el('span', { class: 'run-hint', id: 'audit-page-limit-hint' }, 'The crawl stops collecting pages at this limit.'));
+    el('span', { class: 'run-hint', id: 'audit-page-limit-hint' }, 'Maximum pages to collect.'));
   const searchConsole = searchConsoleOptions();
-  const targetPanel = el('section', { class: 'panel run-panel run-target', 'aria-labelledby': 'audit-target-title' },
+  const targetPanel = el('section', { class: 'run-target', 'aria-labelledby': 'audit-target-title' },
     el('h2', { id: 'audit-target-title' }, 'Audit scope'),
     el('fieldset', { class: 'run-modes' }, el('legend', { class: 'run-sr-only' }, 'Audit mode'),
       ...modes.map(([id, name, description]) => {
         const radio = el('input', { type: 'radio', name: 'audit-mode', value: id,
           'aria-label': name, 'aria-describedby': `audit-mode-${id}-hint` });
         radio.checked = mode === id;
-        return el('label', { class: 'run-mode' }, radio, icon(`scope-${id}`, 21), el('strong', {}, name),
-          el('small', { id: `audit-mode-${id}-hint` }, description));
+        return el('label', { class: 'run-mode', title: description }, radio, icon(`scope-${id}`, 18), name,
+          el('span', { class: 'run-sr-only', id: `audit-mode-${id}-hint` }, description));
       })),
-    targetField, listFields, profileControls, searchConsole.panel,
-    el('a', { class: 'run-jump', href: '#audit-review-title' }, 'Review and run', icon('arrow', 16)));
+    el('div', { class: 'run-destination' }, targetField, limitField), listFields, profileControls);
 
   const chromium = toggle('Render with Chromium', 'audit-render', 'Include JavaScript-rendered content and browser measurements.');
   const chromiumHint = chromium.label.querySelector('small');
@@ -224,19 +224,20 @@ export function renderSetup(main, { url, welcome = false }) {
     if (custom) memorySection.open = options.open = true;
   }
 
-  targetPanel.insertBefore(el('div', { class: 'run-basics' }, limitField,
-    el('div', { class: 'run-browser' }, chromium.label, browserHelp)), searchConsole.panel);
+  targetPanel.append(el('div', { class: 'run-browser' }, chromium.label, browserHelp),
+    searchConsole.panel, el('a', { class: 'run-jump', href: '#audit-review-title' }, 'Review and run', icon('arrow', 16)));
   const advancedSlot = el('div', { class: 'run-profile-advanced' });
-  const options = el('details', { class: 'panel run-panel run-options run-disclosure',
+  const options = el('details', { class: 'run-options run-disclosure',
     open: questionSection.open || networkSection.open || mobile.input.checked || interaction.input.checked },
-    el('summary', {}, el('span', {}, 'Checks and collection')),
-    settingsSearch(), extras, el('div', { class: 'run-browser' }, sitemaps.label, recordText.label, capture.label, storageLabel, warc.label), questionSection, networkSection, memorySection, advancedSlot);
+    el('summary', { title: 'Rendering, evidence, crawl limits and rules' }, el('span', {}, 'Checks and collection')),
+    settingsSearch(), extras, el('div', { class: 'run-evidence' }, sitemaps.label, recordText.label, capture.label, storageLabel, warc.label),
+    questionSection, networkSection, memorySection, advancedSlot);
 
   const save = toggle('Save report to history', 'audit-save', 'Saved reports support comparisons and recurring crawls.');
   save.input.checked = query.get('save') !== 'false';
   const scopeSummary = el('span');
   const planMode = el('strong', { class: 'run-plan-mode' });
-  const planAddress = el('bdi', {});
+  const planAddress = el('bdi', { dir: 'ltr' });
   const planTarget = el('p', { class: 'run-plan-target' }, planAddress,
     el('a', { href: '#audit-address', 'aria-label': 'Edit starting address' }, 'Edit'));
   const scopeHint = el('p', { class: 'run-hint' });
@@ -253,15 +254,16 @@ export function renderSetup(main, { url, welcome = false }) {
   const infoError = statusMessage('run-feedback run-notice', 'status');
   const restoreError = statusMessage('run-feedback run-notice', 'status');
   const activeNotice = statusMessage('run-feedback run-notice', 'status');
-  const review = el('aside', { class: 'panel run-review', 'aria-labelledby': 'audit-review-title' },
+  const review = el('aside', { class: 'run-review', 'aria-labelledby': 'audit-review-title' },
     el('h2', { id: 'audit-review-title', tabindex: -1 }, 'Run plan'),
-    el('div', { class: 'run-intent', 'aria-live': 'polite' }, planMode, scopeHint),
+    el('div', { class: 'run-intent', 'aria-live': 'polite' }, planMode, planTarget, scopeHint),
     el('dl', { class: 'run-plan' }, term('Scope', scopeSummary), term('Collection', collectionSummary),
       term('Search Console', searchConsole.summary), evidencePlan,
       term('Rules', ruleSummary), term('Crawl profile', profileSummary), memoryPlan, extractionPlan),
     save.label, el('p', { class: 'run-temporary run-hint' }, 'An unsaved report stays available for up to 15 minutes or until another audit starts.'),
-    planTarget, fieldError, submit);
-  const form = el('form', { class: 'run-setup', id: 'audit-setup' }, targetPanel, options, review);
+    fieldError, submit);
+  const form = el('form', { class: 'run-setup', id: 'audit-setup' },
+    el('div', { class: 'run-editor' }, targetPanel, options), review);
   form.noValidate = true;
   main.append(pageHeader({ title: welcome ? 'What would you like to audit?' : 'New audit',
     description: 'Only audit sites you have permission to check.' }),
@@ -411,7 +413,15 @@ export function renderSetup(main, { url, welcome = false }) {
     const fileSelected = listing && Boolean(file.files[0]);
     const rendering = chromium.input.checked && !chromium.input.disabled;
     planMode.textContent = modes.find(([key]) => key === mode)[1];
-    planAddress.textContent = listing ? '' : normalizeWebsiteAddress(targetUrl.value);
+    const destination = listing ? '' : normalizeWebsiteAddress(targetUrl.value);
+    planAddress.title = destination;
+    planAddress.textContent = destination;
+    if (/%[89a-f]/i.test(destination)) {
+      try {
+        const readable = decodeURI(destination);
+        if (!/[\p{Cc}\p{Bidi_Control}]/u.test(readable)) planAddress.textContent = readable;
+      } catch { /* Keep the original URL when an escape is incomplete. */ }
+    }
     planTarget.hidden = !planAddress.textContent;
     scopeHint.textContent = {
       single: 'Check one URL. Site-wide checks need a website crawl.',
@@ -429,7 +439,7 @@ export function renderSetup(main, { url, welcome = false }) {
     targetField.querySelector('.run-hint').textContent = mode === 'sitemap'
       ? 'Enter the full URL of one XML sitemap or sitemap index. Links on listed pages do not expand the crawl.'
       : mode === 'single' ? 'Enter the exact page you want to check.'
-      : 'Enter a domain or the full address of a page.';
+      : 'A domain or a full page URL.';
     decrease.setAttribute('aria-disabled', String(maxPages.valueAsNumber <= Number(maxPages.min)));
     increase.setAttribute('aria-disabled', String(maxPages.valueAsNumber >= Number(maxPages.max)));
     crawlControls.hidden = !crawling;
@@ -438,8 +448,8 @@ export function renderSetup(main, { url, welcome = false }) {
     mobile.label.hidden = capabilities?.mobileParity !== true;
     interaction.label.hidden = crawling || capabilities?.simulateInteraction !== true;
     extras.hidden = !rendering || (mobile.label.hidden && interaction.label.hidden);
-    chromiumHint.textContent = discoverLinks ? 'Follow links added by JavaScript and collect browser measurements.'
-      : 'Include JavaScript-rendered content and browser measurements.';
+    chromiumHint.textContent = discoverLinks ? 'Follow JavaScript links and measure browser performance.'
+      : 'Include JavaScript content and browser measurements.';
     capture.label.hidden = recordText.label.hidden = !crawling;
     warc.label.hidden = storageLabel.hidden = !crawling || !capture.input.checked;
     sitemaps.label.hidden = !discoverLinks;
@@ -454,7 +464,8 @@ export function renderSetup(main, { url, welcome = false }) {
     const kept = [recordText.input.checked && 'Page text', capture.input.checked && 'Private captures',
       capture.input.checked && warc.input.checked && 'WARC'].filter(Boolean);
     evidencePlan.hidden = !crawling;
-    evidenceSummary.textContent = kept.join(', ') || 'Off';
+    evidenceSummary.textContent = capture.input.checked && !save.input.checked
+      ? 'Private captures need a saved report' : kept.join(', ') || 'Off';
     const collection = rendering ? 'Chromium rendering' : 'HTTP responses';
     collectionSummary.textContent = discoverLinks && sitemaps.input.checked ? `${collection}, XML sitemaps` : collection;
     const categories = configuration?.categories().length ?? 0;
@@ -552,6 +563,13 @@ export function renderSetup(main, { url, welcome = false }) {
       return;
     }
     const numericInputs = [[timeout, 'Request timeout', false]];
+    if (mode !== 'single' && capture.input.checked) {
+      if (!save.input.checked) {
+        showError('Save this report to keep private captures, or turn off Keep private page evidence in Checks and collection.', save.input);
+        return;
+      }
+      numericInputs.push([storage, 'Capture limit', true]);
+    }
     if (mode === 'sitemap') numericInputs.push([maxPages, 'Page limit', true]);
     if (mode === 'crawl') numericInputs.push([maxPages, 'Page limit', true], [maxDepth, 'Crawl depth limit', false]);
     if (mode !== 'single') numericInputs.push([concurrency, 'Concurrent requests', false], [maxDuration, 'Crawl time limit', false]);
@@ -825,12 +843,14 @@ export function renderActivity(main, { url }) {
   const checkedValue = el('span');
   const startValue = el('span');
   const endValue = el('span');
-  const detailPanel = el('aside', { class: 'panel activity-facts', 'aria-labelledby': 'activity-facts-title' },
+  const fetchedValue = el('span');
+  const fetched = term('Pages fetched', fetchedValue);
+  const detailPanel = el('aside', { class: 'activity-facts', 'aria-labelledby': 'activity-facts-title' },
     el('h2', { id: 'activity-facts-title' }, 'Run details'),
-    el('dl', { class: 'run-plan' }, term('Source', targetValue), term('Run ID', runNumber), term('Discovered URLs', seenValue), term('Pages checked', checkedValue),
-      term('Started', startValue), term('Finished', endValue)));
+    el('dl', { class: 'run-plan' }, term('Source', targetValue), term('Discovered URLs', seenValue), fetched, term('Pages checked', checkedValue),
+      term('Started', startValue), term('Finished', endValue), term('Run ID', runNumber)));
   const checksContent = el('div', { class: 'activity-results' });
-  const checks = el('section', { class: 'panel run-panel activity-checks', 'aria-labelledby': 'activity-checks-title' },
+  const checks = el('section', { class: 'activity-checks', 'aria-labelledby': 'activity-checks-title' },
     el('h2', { id: 'activity-checks-title' }, 'Recent checks'), checksContent);
   const feedback = statusMessage('run-feedback run-error', 'alert');
   const openReport = buttonLink('Open report', '/', true);
@@ -838,11 +858,10 @@ export function renderActivity(main, { url }) {
   const cancel = el('button', { type: 'button', class: 'button danger' }, 'Cancel audit');
   const resources = el('div', { class: 'activity-counts', hidden: true });
   const diagnostics = el('details', { class: 'activity-counts' });
-  const activityCard = el('section', { class: 'panel run-panel activity-card', 'aria-labelledby': 'activity-heading' },
-    el('header', {}, heading, tag), address, phaseTrail,
-    el('div', { class: 'activity-stage' }, message, percentage), currentPage, meter, scan,
-    el('div', { class: 'activity-progress' }, counts, elapsed), diagnostics, feedback,
-    el('div', { class: 'activity-actions' }, openReport, reopen, cancel));
+  const activityCard = el('section', { class: 'activity-card', 'aria-labelledby': 'activity-heading' },
+    el('header', { class: 'row' }, heading, tag, elapsed), address, phaseTrail,
+    el('div', { class: 'activity-stage' }, message, percentage), meter, scan, counts, currentPage,
+    feedback, el('div', { class: 'row activity-actions' }, openReport, reopen, cancel), diagnostics);
   const activity = el('div', { class: 'activity-grid' }, activityCard, detailPanel, checks);
   activity.hidden = true;
   const statePanel = el('div', { class: 'activity-empty', role: 'status' }, 'Loading audit activity…');
@@ -926,9 +945,10 @@ export function renderActivity(main, { url }) {
       identity = trail;
       const phaseIndex = done || finalizing ? phases.length - 1 : run.phase === 'crawling' ? 0 : phases.length - 2;
       phaseTrail.replaceChildren(...phases.map((label, index) => {
-        const item = el('li', {}, label);
+        const complete = done || (active && index < phaseIndex);
+        const item = el('li', {}, el('span', { 'aria-hidden': 'true' }, complete ? icon('check', 15) : index + 1), label);
         if ((active || done) && index === phaseIndex) item.setAttribute('aria-current', 'step');
-        if ((active || done) && index < phaseIndex) item.dataset.finished = 'true';
+        if (complete) item.dataset.finished = 'true';
         return item;
       }));
     }
@@ -956,6 +976,8 @@ export function renderActivity(main, { url }) {
         : `${completed} of ${total} pages checked${run.lastCheckedCategory ? ` · Last checked: ${run.lastCheckedCategory}` : ''}`;
     targetValue.textContent = validation ? 'Fix validation' : run.source === 'schedule' ? 'Scheduled crawl' : 'Manual audit';
     seenValue.textContent = run.crawl?.discovered ?? '—';
+    fetched.hidden = run.crawl?.crawled == null;
+    fetchedValue.textContent = run.crawl?.crawled ?? '';
     checkedValue.textContent = run.pages?.completed ?? '—';
     startValue.textContent = run.startedAt ? formatDate(run.startedAt) : '—';
     endValue.textContent = run.finishedAt ? formatDate(run.finishedAt) : '—';

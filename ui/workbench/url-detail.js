@@ -17,7 +17,7 @@ function missing(text = 'Unavailable') {
 
 function pairs(values, className = '') {
   return el('dl', { class: `url-detail-facts ${className}` }, values.map(([label, value]) =>
-    el('div', {}, el('dt', {}, label), el('dd', {}, value ?? missing()))));
+    el('div', {}, el('dt', {}, label), el('dd', { dir: 'auto' }, value ?? missing()))));
 }
 
 function address(value, label) {
@@ -206,7 +206,7 @@ function renderIssue(issue, row, ruleHref, context) {
 
 function findingsSection(section, { row, ruleHref, loadSection, context, selectedRule }) {
   const { counts: measured = {}, total, items = [] } = section;
-  const title = el('h3', { id: 'crawl-url-findings-title' }, 'SEO issues');
+  const title = el('h3', { id: 'crawl-url-findings-title', tabindex: '-1' }, 'SEO issues');
   const root = el('section', { class: 'url-detail-section', 'aria-labelledby': title.id }, title);
   if (section.state !== 'measured') {
     root.append(el('p', { class: 'url-detail-note' }, sectionMessage(section)));
@@ -320,11 +320,24 @@ function resourcesEvidence(data, markupState, browserState) {
 
 function performanceEvidence(row, data, state) {
   data ??= {};
+  const milestones = [
+    ['Time to First Byte', data.ttfbMs], ['First Contentful Paint', data.fcpMs],
+    ['Largest Contentful Paint', data.lcpMs ?? row.lcpMs],
+  ];
+  const measured = milestones.map(([, value]) => value).filter(Number.isFinite);
+  const scale = measured.length > 1 ? Math.max(...measured) : 0;
   const values = [
-    ['Largest Contentful Paint', time(data.lcpMs ?? row.lcpMs)], ['Cumulative Layout Shift',
+    ...milestones.map(([label, value]) => {
+      if (!Number.isFinite(value) || !scale) return [label, time(value)];
+      const bar = el('span', { class: 'bucket-line' });
+      bar.style.width = 100 * value / scale + '%';
+      return [label, el('span', { class: 'url-timing' },
+        el('span', { class: 'bucket-track', 'aria-hidden': 'true' }, bar), time(value))];
+    }),
+    ['Cumulative Layout Shift',
       Number.isFinite(data.cls ?? row.cls) ? decimals.format(data.cls ?? row.cls) : null],
     ['Interaction to Next Paint', data.inpSynthetic && Number.isFinite(data.inpMs) ? `${time(data.inpMs)} (synthetic interaction)` : time(data.inpMs ?? row.inpMs)],
-    ['First Contentful Paint', time(data.fcpMs)], ['Time to First Byte', time(data.ttfbMs)], ['Total Blocking Time', time(data.tbtMs)],
+    ['Total Blocking Time', time(data.tbtMs)],
     ['LCP resource', observedAddress({ url: data.lcpResourceUrl, queryRedacted: data.lcpResourceQueryRedacted })],
     ['LCP candidate type', data.lcpCandidateType],
   ];
@@ -334,7 +347,7 @@ function performanceEvidence(row, data, state) {
   }
   return el('div', { class: 'url-detail-subsections' },
     el('p', { class: 'url-detail-note' }, 'Lab measurements from the recorded browser run.'),
-    pairs(values, 'url-detail-facts-bordered'));
+    pairs(values, 'url-detail-metrics'));
 }
 
 function mobileLab(row) {
@@ -463,7 +476,7 @@ export function renderUrlDetail(host, payload, options = {}) {
     ], 'url-detail-facts-bordered')),
     disclosure('Headings', () => headingEvidence(row, evidence?.headings ?? { state: markupState }), { size: evidence?.headings?.total }),
     disclosure('Structured data', () => schemaEvidence(evidence?.structuredData, markupState)),
-    extractions.length && disclosure('Custom extraction', () => extractionEvidence(extractions), { size: extractions.length }),
+    extractions.length > 0 && disclosure('Custom extraction', () => extractionEvidence(extractions), { size: extractions.length }),
     el('div', { id: 'crawl-url-links', class: 'url-detail-sections' },
       linkSection('inlinks', observation(payload.inlinks), options),
       linkSection('outlinks', observation(payload.outlinks), { ...options, distinctOutlinks: row.internalOutlinkCount }),
@@ -478,8 +491,21 @@ export function renderUrlDetail(host, payload, options = {}) {
     disclosure('Mobile lab diagnostics', () => mobileLab(row)),
     disclosure('Page resources', () => resourcesEvidence(evidence?.resources, markupState, browserState)),
     disclosure('Performance', () => performanceEvidence(row, evidence?.performance, browserState)));
+  const issues = findingsSection(observation(payload.findings), { ...options, row });
+  const targets = [issues.querySelector('h3'), ...advanced.querySelectorAll('summary')];
+  const section = el('select', { 'aria-label': 'URL evidence section' },
+    targets.map(target => el('option', {}, target.firstElementChild?.textContent ?? target.textContent)));
+  const jump = el('form', { class: 'url-evidence-jump' }, section, el('button', { type: 'submit' }, 'Jump to section'));
+  jump.onsubmit = event => {
+    event.preventDefault();
+    const target = targets[section.selectedIndex];
+    if (!target) return;
+    if (target.matches('summary')) target.parentElement.open = true;
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'start' });
+  };
   host.replaceChildren(
-    el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices, facts,
-      recheck, findingsSection(observation(payload.findings), { ...options, row }), advanced));
+    el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices,
+      el('div', { class: 'url-detail-tools' }, jump, recheck), facts, issues, advanced));
   return title;
 }

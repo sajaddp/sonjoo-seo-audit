@@ -32,8 +32,14 @@ returning users it links to the latest repair and recent reports. Load the
 bounded priority summary here so opening Home does not require the full report.
 Use `/sites?domain=…` for the domain overview. Link to the exact origin for a
 crawl profile and show the origin on schedules. Keep log projects separate.
-Use **Activity** for live runs and schedules.
-The schedules view has its own route at `/schedules`.
+Use **Activity** for live runs and **Schedules** for recurring crawls.
+
+The global links and site picker belong to the application shell. Mount local
+site, report or log tools in `#section-nav`. Give each action an accessible name,
+an icon and a title for compact navigation. The saved desktop preference is
+applied before first paint. Opening a tool must preserve it. For narrow
+layouts provide a local section selector alongside the navigation drawer.
+See the [workbench design guidelines](../DESIGN.md).
 
 Use normal route links between workspaces. Keep report fragments stable so
 links to specific fixes, checks and URLs can be shared locally. **Issues** groups

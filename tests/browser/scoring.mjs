@@ -30,7 +30,7 @@ try {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   const main = page.locator('main');
-  const tabs = main.getByRole('navigation', { name: 'Report sections' });
+  const tabs = page.getByRole('navigation', { name: 'Report sections' });
   const focus = main.getByRole('heading', { name: 'Focus areas', exact: true }).locator('..');
   const exact = (locator, text) => locator.getByText(text, { exact: true });
   const heading = (name) => main.getByRole('heading', { name, level: 1 });
@@ -239,6 +239,7 @@ try {
     scoreReliability: { state: 'incomplete', lowerBound: 69.859, upperBound: 92.18 } }] }));
   await page.goto(base);
   await exact(main.locator('.overview-reports'), '69.85 / 100').waitFor();
+  await exact(main.locator('.overview-reports'), '69.85 / 100 minimum').waitFor();
   await page.unroute(base + recentPath);
 
   const narrowAudit = await audit(labels, 'geo-semantic-html\ngeo-pay-per-crawl');

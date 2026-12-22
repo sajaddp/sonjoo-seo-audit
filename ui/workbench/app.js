@@ -1,4 +1,4 @@
-import { el, getInfo, icon, pageHeader } from './core.js';
+import { api, el, getInfo, icon, pageHeader, siteMark } from './core.js';
 import { subscribeRun } from './live.js';
 
 const select = (query) => document.querySelector(query);
@@ -19,22 +19,44 @@ function initializeShell() {
   const shade = select('.nav-shade');
   const sidebar = select('#sidebar');
   const content = select('.workarea');
+  const phone = matchMedia('(max-width: 920px)');
   const collapse = select('.rail-toggle');
   for (const item of sidebar.querySelectorAll('a, summary')) {
     item.title = item.getAttribute('aria-label') || item.textContent.trim();
   }
+  const hint = el('span', { class: 'nav-hint', 'aria-hidden': 'true', hidden: true });
+  document.body.append(hint);
+  function showHint(event) {
+    const action = event.target.closest('a, summary, button');
+    if (!action || phone.matches || !document.documentElement.classList.contains('compact')) return;
+    hint.textContent = action.title || action.textContent.trim();
+    const box = action.getBoundingClientRect();
+    hint.style.top = Math.min(innerHeight - 36, Math.max(4, box.top)) + 'px';
+    hint.hidden = false;
+  }
+  const hideHint = () => { hint.hidden = true; };
+  sidebar.addEventListener('focusin', showHint);
+  sidebar.addEventListener('focusout', hideHint);
+  sidebar.addEventListener('pointerover', showHint);
+  sidebar.addEventListener('pointerout', hideHint);
+  sidebar.addEventListener('scroll', hideHint);
+  sidebar.addEventListener('click', hideHint);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') hideHint(); });
   function setCompact(compact) {
-    document.body.classList.toggle('compact', compact);
+    hideHint();
+    document.documentElement.classList.toggle('compact', compact);
     collapse.setAttribute('aria-expanded', String(!compact));
     collapse.setAttribute('aria-label', compact ? 'Expand navigation' : 'Collapse navigation');
   }
-  try { setCompact(localStorage.getItem('sonjoo-compact.v1') === 'true'); } catch { setCompact(false); }
+  setCompact(document.documentElement.classList.contains('compact'));
+  window.addEventListener('storage', (event) => {
+    if (event.key === 'sonjoo-compact.v1' || event.key === null) setCompact(event.newValue === 'true');
+  });
   collapse.onclick = () => {
-    const compact = !document.body.classList.contains('compact');
+    const compact = !document.documentElement.classList.contains('compact');
     setCompact(compact);
     try { localStorage.setItem('sonjoo-compact.v1', String(compact)); } catch { /* Per-page preference. */ }
   };
-  const phone = matchMedia('(max-width: 990px)');
   const setMenu = (open, restore = true) => {
     if (open && !phone.matches) return;
     document.body.classList.toggle('nav-open', open);
@@ -70,12 +92,17 @@ function initializeShell() {
     }
   });
   phone.addEventListener('change', () => {
+    hideHint();
     if (phone.matches) return;
     const wasOpen = document.body.classList.contains('nav-open');
     setMenu(false, false);
     if (wasOpen) (sidebar.querySelector('[aria-current]') ?? sidebar.querySelector('.wordmark')).focus();
   });
 
+  sidebar.addEventListener('click', event => {
+    if (phone.matches && event.target.closest('#section-nav :is(a,button)')) setMenu(false);
+  });
+  initializeProjectPicker();
   const appearance = select('.appearance');
   const trigger = appearance.querySelector('summary');
   function applyTheme(value) {
@@ -135,6 +162,61 @@ function initializeShell() {
   });
 }
 
+function initializeProjectPicker() {
+  const trigger = select('[aria-controls="project-picker"]');
+  const dialog = select('#project-picker');
+  const results = select('#project-results');
+  const search = dialog.querySelector('input');
+  let sites = [];
+  let generation = 0;
+  function showSites() {
+    const query = search.value.trim().toLowerCase();
+    const matches = sites.filter(site => site.domain.toLowerCase().includes(query));
+    const links = matches.slice(0, 40).map(({ domain, auditCount }) => {
+      const href = '/sites?' + new URLSearchParams({ domain });
+      return el('a', { href, 'aria-current': href === select('#project-link').getAttribute('href') ? 'true' : null },
+        siteMark(domain), el('bdi', {}, domain), el('small', {}, auditCount + (auditCount === 1 ? ' audit' : ' audits')));
+    });
+    const status = !sites.length ? 'Save an audit to add a site.' : !matches.length ? 'No matching sites.'
+      : matches.length > links.length ? 'Showing the first 40 matches. Refine your search to see more.' : '';
+    results.replaceChildren(...links);
+    if (status) results.append(el('p', { role: 'status' }, status));
+    results.scrollTop = 0;
+  }
+  async function load() {
+    const request = ++generation;
+    sites = [];
+    results.replaceChildren(el('p', { role: 'status' }, 'Loading sites…'));
+    try {
+      const data = await api('/api/domains');
+      if (request !== generation || !dialog.open) return;
+      sites = data;
+      showSites();
+    } catch {
+      if (request !== generation || !dialog.open) return;
+      results.replaceChildren(el('p', { role: 'alert' }, 'Could not load sites.'),
+        el('button', { type: 'button', onclick: load }, 'Retry'));
+    }
+  }
+  trigger.onclick = () => {
+    search.value = '';
+    dialog.showModal();
+    load();
+  };
+  dialog.querySelector('button').onclick = () => dialog.close();
+  search.oninput = () => { if (sites.length) showSites(); };
+  search.onkeydown = event => {
+    if (event.isComposing) return;
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      dialog.close();
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      results.querySelector('a')?.focus();
+    } else if (event.key === 'Enter' && results.childElementCount === 1) results.querySelector('a')?.click();
+  };
+}
+
 async function initializeRoute() {
   const path = controller.pathname;
   let title = select('#topline-route').textContent;
@@ -154,7 +236,6 @@ async function initializeRoute() {
   } else if (path === '/history') {
     render = async () => (await import('./library.js')).renderLibrary(main, context);
   } else if (path === '/schedules') {
-    tab = '/activity';
     render = async () => (await import('./library.js')).renderSchedules(main, context);
   } else if (path === '/logs') {
     render = async () => (await import('./logs.js')).renderLogs(main);

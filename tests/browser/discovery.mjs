@@ -51,7 +51,11 @@ try {
     return { path, result: (await report.json()).result };
   };
   const openCrawl = async () => {
-    await main.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Pages', exact: true }).click();
+    if (page.viewportSize().width <= 920) {
+      await main.getByRole('combobox', { name: 'Report section', exact: true }).selectOption({ label: 'Pages' });
+    } else {
+      await page.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Pages', exact: true }).click();
+    }
     const region = main.getByRole('region', { name: 'Crawl URL inventory' });
     await region.waitFor();
     return region;
@@ -145,7 +149,7 @@ try {
   await page.goto(base + full.path);
   await main.getByRole('heading', { name: 'Audit report', level: 1 }).waitFor();
   assert.deepEqual(googleRequests, []);
-  const tab = main.getByRole('link', { name: 'Search Console', exact: true });
+  const tab = page.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Search Console', exact: true });
   await tab.click();
   const metrics = main.getByRole('region', { name: 'Search performance by page' });
   await metrics.getByRole('cell', { name: '25%' }).waitFor();
@@ -155,9 +159,20 @@ try {
   assert(!JSON.stringify(full.result).includes('Top pages,Clicks'));
   const filter = main.getByRole('searchbox', { name: 'Filter by URL' });
   const match = main.getByRole('combobox', { name: 'Filter by page match' });
+  const sort = main.getByRole('combobox', { name: 'Sort pages by' });
+  await sort.selectOption({ label: 'Most impressions' });
+  const volumes = metrics.locator('tbody meter');
+  assert.deepEqual(await volumes.evaluateAll(nodes => nodes.map(n => [n.value, n.max])), [[10, 10], [8, 10]]);
+  assert((await metrics.locator('tbody tr').first().innerText()).includes(googleOnly));
   await match.selectOption('unmatched');
+  await filter.fill('google-only');
+  await page.reload();
   await metrics.getByRole('button', { name: 'Audit URL ' + googleOnly, exact: true }).waitFor();
+  assert.equal(await sort.inputValue(), '7');
+  assert.equal(await filter.inputValue(), 'google-only');
+  assert.equal(await match.inputValue(), 'unmatched');
   assert.equal(await metrics.getByRole('link').count(), 0);
+  await filter.fill('');
   await match.selectOption('');
   for (const url of [jsUrl, staticUrl]) {
     await filter.fill(url);
@@ -294,7 +309,7 @@ try {
     buffer: Buffer.from('Top pages,Clicks,Impressions,CTR,Position\n' + target + ',1,4,25%,4') });
   await submitPages.click();
   await page.waitForURL('**/runs/*');
-  await tab.click();
+  await main.getByRole('combobox', { name: 'Report section', exact: true }).selectOption({ label: 'Search Console' });
   await metrics.getByRole('cell', { name: 'matched', exact: true }).waitFor();
   assert.equal(await metrics.getByRole('link', { name: 'View issues for ' + target }).getAttribute('href'), '#fix-queue');
   assert(await metrics.evaluate(region => region.scrollWidth <= region.clientWidth));

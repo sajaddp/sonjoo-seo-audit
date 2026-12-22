@@ -3,11 +3,13 @@ title: Dashboard, scoring and report exports
 description: Use the Sonjoo local dashboard, interpret weighted audit scores and coverage, inspect prioritized findings, and export reports.
 ---
 
-On your first visit, **Home** shows the audit form. After you save a report, Home shows recent reports and the next suggested repair when one is available. Choose **Review fix** to inspect the evidence or **Open report** for the summary. A shared broken destination can explain failures across several linking pages.
+On your first visit, **Home** shows the audit form. Enter a URL to start without creating a project. Once you save an audit, Home shows recent reports, the latest audit’s page check results and suggested repairs. Select **Review fix** for evidence or **Open report** for the full summary. With multiple sites, use the site filter to narrow the overview. Your selection stays in the URL.
 
-Select a domain in **Sites** to see its latest audit, score history, schedules and crawl profiles. **Reports** lists saved audits. **Activity** shows the current run and links to **Schedules**. **Log analysis** has its own projects.
+Use **Sites** to open a site's latest audit, issues, page inventory, score history, profiles and scheduling. Use the arrow beside the site name in the header to search for another domain. **Reports** lists saved audits, **Activity** shows live runs, and **Schedules** manages recurring crawls. **Log analysis** has independent projects that can span multiple hosts.
 
-On a wide screen, site and report sections appear beside the main navigation. Choose **Collapse navigation** to give the report more space. On a phone, use the menu for the workspace and the links above the report for its sections.
+On desktop, site, report and log tools appear below the workspace links. **Collapse navigation** and **Expand navigation** control the width throughout the app. On small screens, use the menu for the workspace and the **Report section** or **Log view** selector for the current tool.
+
+Open the date beside the site name in a saved report to switch to a recent audit of that domain. Check the URL and audit ID when two audits have the same timestamp. Use **Reports** to browse the full history.
 
 Report data is also available through the CLI, HTTP API, and MCP.
 
@@ -51,7 +53,7 @@ Page coverage relates measured pages to the crawl's attempted set, which can inc
 
 Search for a broken link by its destination, a path such as `/gone`, or a response code such as `404`. Search results keep their original priority numbers. Choose **Reset filters** after an empty search or **All issues** in the summary to see the full queue.
 
-Category weights determine how much each category contributes to the score. The repair queue starts with your priority settings. Within each level, verified access blockers and safety risks such as a password form over HTTP come first. Severity, evidence and the number of affected URLs also matter. For example, a missing security header across three pages can appear ahead of a broken link on one page, even though Links has a higher scoring weight than Security.
+Category weights determine how much each category contributes to the score. Your repair preferences set the first level of priority. Within a level, confirmed delivery, indexing and immediate safety risks come first. A public page returning HTTP 500 and a confirmed broken internal link take precedence over missing response security headers, even when those headers affect more pages. Sonjoo can group repeated header failures on one origin under **Review server security headers**. Check each rule before changing the server or CDN configuration. The shared cause is a hypothesis.
 
 When several pages link to the same broken destination, select **Inspect referring pages** to see the sources ten at a time. For a broken internal link, **Export issue → All broken inlinks CSV** downloads the crawl’s source and destination pairs. When a repair covers multiple rules, follow each rule to check its evidence. A sampled destination count only includes the broken targets retained in the evidence.
 
@@ -130,7 +132,7 @@ Open **Search Console** in the resulting report to review clicks, impressions, c
 
 Filter the list by match and URL. **In both** shows URLs in this audit and the Google data. **Search Console only** shows Google URLs outside the audit. **No Google match** means the audit URL has no corresponding row in the selected data. Its clicks and impressions are unknown. The totals above the table still cover all matched pages.
 
-To investigate a page with many impressions and few clicks, filter by its URL. **View issues** opens the findings already recorded for that page. **Back to Search Console** returns to the filtered crawl results. Pages without a recorded HTTP status offer **View details** instead.
+To find a page with many impressions and few clicks, choose **Most impressions** and check its CTR. You can also sort by **Most clicks**, **Lowest CTR** or **Best position**. **View issues** opens the findings recorded for that page. **Back to Search Console** returns to the filtered results in the same order. Pages without a recorded HTTP status offer **View details** instead.
 
 **Audit URL** starts a new single-page audit immediately, including for URLs found only in Search Console. It does not request new Google data. Save a temporary report first if you want to keep it, because starting another audit replaces it.
 
@@ -178,7 +180,7 @@ Open **Private captures** in the URL inspector to view inert text and PNGs or do
 
 ## Inspect a URL
 
-Select an inventory URL, or choose **Inspect URL** beside a page under **Issues → Prioritized fixes**. The URL explorer opens with the recorded HTTP status, indexability, metadata and findings for that URL. Open the sections below to review response headers and redirects, headings and structured data, internal and external links, page resources, and available browser performance readings.
+Select an inventory URL, or choose **Inspect URL** beside a page under **Issues → Prioritized fixes**. The URL explorer opens with the recorded HTTP status, indexability, metadata and findings for that URL. Use **Jump to section** to go straight to response headers and redirects, headings and structured data, internal and external links, page resources, and available browser performance readings.
 
 Each issue shows its observation and any recorded suggested fix. Expand **Technical evidence** to see more, or follow the issue’s link to its rule in the report. The back link returns to the inventory, Site Architecture, prioritized fixes, or finding that opened the explorer. An inventory link can also be reopened directly from the report's URL fragment.
 

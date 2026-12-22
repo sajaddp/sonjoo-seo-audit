@@ -8,16 +8,14 @@ export function sheetDialog({ label, description, prepare, hasPaths = false }) {
   const link = (href, text) => el('a', { class: 'button primary', href, target: '_blank', rel: 'noopener noreferrer' }, text);
   const credentials = el('input', { type: 'file', accept: '.json', hidden: true, 'aria-label': 'Google Desktop app JSON' });
   const paths = el('input', { type: 'checkbox', autocomplete: 'off', onchange: () => preview() });
-  const title = el('input', { value: 'Sonjoo · ' + label, maxlength: 120, required: true });
-  const feedback = el('p', { role: 'status' });
+  const title = el('input', { value: 'Sonjoo · ' + label, maxlength: 120, required: true, dir: 'auto' });
+  const feedback = el('p', { role: 'status', class: 'sheets-status' });
   const content = el('div', { class: 'stack' });
   const close = exportButton('Close', () => dialog.close());
-  const dialog = el('dialog', { class: 'panel sheets-dialog', 'aria-labelledby': 'sheets-heading' },
-    el('div', { class: 'stack' },
-      el('div', { class: 'row' }, el('h2', { id: 'sheets-heading' }, 'Export to Google Sheets'), close),
-      el('p', { class: 'muted' }, description),
-      el('p', {}, 'Review the data locally. Only Create spreadsheet sends these rows to Google Drive.'),
-      feedback, credentials, content));
+  const dialog = el('dialog', { class: 'sheets-dialog', 'aria-labelledby': 'sheets-heading' },
+    el('header', { class: 'row' }, el('h2', { id: 'sheets-heading' }, 'Export to Google Sheets'), close),
+    el('div', { class: 'stack sheets-body' },
+      el('p', {}, description), feedback, credentials, content));
   const controller = new AbortController();
   const { signal } = controller;
   let timer;
@@ -58,7 +56,7 @@ export function sheetDialog({ label, description, prepare, hasPaths = false }) {
       el('div', { class: 'row' }, choose),
       el('details', {}, el('summary', {}, 'Where do I get the JSON file?'),
         el('p', {}, 'In Google Cloud, enable Google Drive API. Open Google Auth Platform → Clients, create a Desktop app client and download its JSON file.')),
-      el('small', { class: 'muted' }, 'Credentials stay in memory. Google only grants access to files created or opened with this app.'));
+      el('small', { class: 'muted' }, 'Credentials stay in memory. Google only grants access to files created or opened with this app. You can review your data before sending it.'));
   }
   credentials.onchange = async () => {
     const file = credentials.files[0];
@@ -117,8 +115,9 @@ export function sheetDialog({ label, description, prepare, hasPaths = false }) {
       if (signal.aborted) return;
       timer = setTimeout(expire, 300000);
       content.replaceChildren(el('label', { class: 'field' }, 'New spreadsheet name', title),
-        ...(data.tabs ? auditPreview(data, create, refresh) : logPreview(data, hasPaths, paths, create, refresh)),
-        el('div', { class: 'row' }, disconnect));
+        ...(data.tabs ? auditPreview(data) : logPreview(data, hasPaths, paths)),
+        el('p', { class: 'muted' }, 'Only Create spreadsheet sends these rows to Google Drive.'),
+        el('div', { class: 'row sheets-actions' }, create, refresh, disconnect));
     } catch (error) {
       if (signal.aborted) return;
       feedback.textContent = error.message;
@@ -138,7 +137,7 @@ export function sheetDialog({ label, description, prepare, hasPaths = false }) {
   check(false);
 }
 
-function auditPreview(data, create, refresh) {
+function auditPreview(data) {
   const details = [formatDate(data.auditedAt)];
   if (Number.isInteger(data.pages)) {
     details.push(data.pages.toLocaleString() + (data.pages === 1 ? ' page checked' : ' pages checked'));
@@ -149,11 +148,10 @@ function auditPreview(data, create, refresh) {
       el('dt', {}, tab.name), el('dd', {}, tab.rows.toLocaleString() + (tab.rows === 1 ? ' row' : ' rows')),
     ])),
     el('p', {}, 'The full report includes page URLs, findings and any custom extraction results. Check for private data before sending.'),
-    el('div', { class: 'row' }, create, refresh),
   ];
 }
 
-function logPreview(data, hasPaths, paths, create, refresh) {
+function logPreview(data, hasPaths, paths) {
   const sample = el('details', {}, el('summary', {}, 'Preview all columns · first ' + data.sample.length + (data.sample.length === 1 ? ' row' : ' rows')),
     el('dl', {}, data.columns.map((key, index) => [
       el('dt', {}, key), el('dd', {}, data.sample.map(row => row[index] || '—').join(' · ')),
@@ -165,7 +163,7 @@ function logPreview(data, hasPaths, paths, create, refresh) {
       ? 'Google will receive page addresses without query strings. Check for sensitive paths before sharing.'
       : 'Page addresses stay private. URL IDs can be matched across exports.'),
     data.includePaths && el('p', {}, 'First address · ', el('strong', {}, data.sample[0][0])),
-    el('div', { class: 'row' }, create, refresh), sample,
+    sample,
     el('details', {}, el('summary', {}, 'Preview summary and settings'),
       el('dl', {}, [...data.summary, ...data.settings].map(([key, value]) => [
         el('dt', {}, key), el('dd', {}, String(value)),

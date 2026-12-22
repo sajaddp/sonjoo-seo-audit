@@ -62,6 +62,7 @@ export function confirmDeletion(title, description, label, action) {
 }
 
 const iconPaths = {
+  summary: 'M3 4h7v7H3z M14 4h7v4h-7z M3 15h7v5H3z M14 12h7v8h-7z',
   panel: 'M3 4h18v16H3z M9 4v16',
   issues: 'M12 3 2 21h20Z M12 9v5m0 3v.2',
   compare: 'M4 7h15m-4-4 4 4-4 4m5 6H5m4-4-4 4 4 4',
@@ -135,6 +136,12 @@ export function formatDate(value) {
   return value && Number.isFinite(Date.parse(value)) ? dateFormat.format(new Date(value)) : '—';
 }
 
+export function auditStamp(auditId, value) {
+  return el('span', { class: 'audit-stamp' },
+    el('time', { datetime: value }, formatDate(value)),
+    auditId && el('small', { dir: 'ltr', title: auditId }, '#' + auditId.split('-').at(-1)));
+}
+
 export function scoringModelLabel(version) {
   return Number.isInteger(version) && version > 0 ? `Scoring model v${version}` : 'Scoring model unrecorded';
 }
@@ -193,6 +200,9 @@ export function repairName(fix) {
       case 'js-rendered-title': return 'Add a title to the rendered page';
       case 'core-description-present': return 'Add a meta description';
       case 'links-localhost': return 'Replace links that point to localhost';
+      case 'security-https-redirect': return 'Redirect HTTP requests to HTTPS';
+      case 'content-duplicate-near': return 'Review near-duplicate content';
+      case 'crawl-isolated-url': return 'Review isolated URLs';
       case 'security-https': return 'Serve the page over HTTPS';
       case 'images-alt-present': return 'Add missing image alternatives';
     }
@@ -228,7 +238,9 @@ export function historyScoreNote(report, compact = false) {
   const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
   if (insufficient) return 'Insufficient evidence';
   if (bounds) {
-    if (compact) return provisionalScore(report) ? `${bounds.lower} / 100` : boundLabel(report, bounds);
+    if (compact) return provisionalScore(report)
+      ? el('span', {}, el('span', {}, `${bounds.lower} / 100`), ' minimum')
+      : boundLabel(report, bounds);
     return `${boundLabel(report, bounds)} · Conservative lower bound ${bounds.lower} / 100`;
   }
   if (provisionalScore(report)) return 'Insufficient evidence';
@@ -339,3 +351,49 @@ export const indexabilityNames = {
 };
 
 export const statusClasses = { '1xx': '1xx Informational', '2xx': '2xx Success', '3xx': '3xx Redirect', '4xx': '4xx Client error', '5xx': '5xx Server error', none: 'No page crawl status' };
+
+export function chartPoints(history) {
+  return latestModelHistory(history).filter(point => !historyScoreNote(point)
+    && Number.isFinite(Date.parse(point.date)) && Number.isFinite(point.score));
+}
+
+export function scoreChart(points) {
+  const view = el('div', { class: 'lib-history-plot' });
+  const namespace = 'http://www.w3.org/2000/svg';
+  const draw = (tag, attributes) => {
+    const element = document.createElementNS(namespace, tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    return element;
+  };
+  const description = points.map(point => formatDate(point.date) + ' · ' + point.score).join(', ');
+  const axis = draw('svg', { viewBox: '0 0 640 160', role: 'img', preserveAspectRatio: 'none',
+    'aria-label': 'Audit score over time on a scale from 0 to 100. ' + description });
+  const span = 626;
+  const firstTime = Date.parse(points[0].date);
+  const duration = Date.parse(points.at(-1).date) - firstTime;
+  const coordinates = points.map((point, index) => ({
+    x: points.length === 1 ? 320 : 7 + (duration > 0 ? (Date.parse(point.date) - firstTime) / duration : index / (points.length - 1)) * span,
+    y: 138 - Math.min(100, Math.max(0, point.score)) * 1.24,
+  }));
+  for (const value of [100, 50, 0]) {
+    const y = 138 - value * 1.24;
+    axis.append(draw('line', { x1: 7, x2: 633, y1: y, y2: y, class: 'lib-grid-line' }));
+  }
+  if (coordinates.length > 1) {
+    axis.append(draw('polyline', { points: coordinates.map(({ x, y }) => x + ',' + y).join(' '), class: 'lib-chart-line' }));
+  }
+  coordinates.forEach(({ x, y }, i) => {
+    const point = draw('circle', { cx: x, cy: y, r: coordinates.length > 40 ? 2 : 4, class: 'lib-chart-point' });
+    const label = draw('title', {});
+    label.textContent = formatDate(points[i].date) + ' · ' + points[i].score + ' / 100';
+    point.append(label);
+    axis.append(point);
+  });
+  const labels = el('div', { class: 'lib-chart-labels', 'aria-hidden': 'true' }, el('span', {}, '100'), el('span', {}, '50'), el('span', {}, '0'));
+  const times = el('div', { class: 'lib-chart-times' }, el('span', {}, formatDate(points[0].date)),
+    points.length > 1 && el('span', {}, formatDate(points.at(-1).date)));
+  view.append(el('div', { class: 'lib-chart-axes' }, labels, axis), times,
+    points.length > 1 && el('p', { class: 'muted lib-meta' },
+      'Each point is a saved audit. Check scope and measurement settings before comparing scores.'));
+  return view;
+}

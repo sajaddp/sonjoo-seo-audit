@@ -173,6 +173,15 @@ try {
     baselinePath + openDetails(missing) + '&from=validation-' + narrow.path.split('/').at(-1) + '&rule=' + titleRule);
   await checkAccessibility('#fix-validation', 'desktop before and after evidence');
   await capture('resolved');
+  const resolved = outcome.getByRole('button', { name: 'Resolved 1' });
+  await resolved.press('Enter');
+  const originalEvidence = evidence.getByRole('link', { name: /^Open original evidence for/ });
+  await originalEvidence.press('Enter');
+  await urlView.getByRole('heading', { name: missing, exact: true }).waitFor();
+  await page.goBack();
+  await originalEvidence.waitFor();
+  assert.equal(await resolved.getAttribute('aria-pressed'), 'true');
+  assert(await originalEvidence.evaluate(anchor => document.activeElement === anchor), 'Returning from evidence restores row focus');
 
   // A page missing from the new crawl cannot clear a site-wide finding.
   await phase('gap');
@@ -195,6 +204,13 @@ try {
   assert(getCount(scansAfter, other) > getCount(scansBefore, other), 'Site validation included other linked pages');
   assert.equal(getCount(scansAfter, duplicateB), getCount(scansBefore, duplicateB), 'The comparison is inconclusive when the previous relationship page was not rediscovered');
   await outcome.locator('.validation-links').getByText('Inconclusive', { exact: true }).waitFor();
+  const byOutcome = outcome.getByRole('group', { name: 'Filter validation evidence' });
+  const inconclusive = byOutcome.getByRole('button', { name: 'Inconclusive 2' });
+  await inconclusive.press('Enter');
+  assert.equal(await inconclusive.getAttribute('aria-pressed'), 'true');
+  assert.equal(await evidence.getByText('Inconclusive', { exact: true }).count(), 2);
+  await inconclusive.press('Enter');
+  assert.equal(await inconclusive.getAttribute('aria-pressed'), 'false');
   await page.setViewportSize({ width: 390, height: 844 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert(await evidence.locator('.table-scroll').evaluate(table => table.scrollWidth <= table.clientWidth));

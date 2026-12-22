@@ -19,16 +19,19 @@
   <a class="skip-link" href="#route-content">Skip to content</a>
   <div class="workbench">
     <aside class="sidebar" id="sidebar" tabindex="-1" aria-label="Workspace navigation">
-      <a class="wordmark" href="/" aria-label="Sonjoo workspace"><span class="brand-mark"><img src="/workbench/sonjoo-whiteboard.png" alt="" width="34" height="34"></span><span>Sonjoo</span></a>
+      <a class="wordmark" href="/" aria-label="Sonjoo workspace"><span class="brand-mark"><img src="/workbench/sonjoo-whiteboard.png" alt="" width="30" height="30"></span><span>Sonjoo</span></a>
       <button type="button" class="sidebar-close icon-button" aria-label="Close navigation" data-icon="close" hidden></button>
       <a class="button primary sidebar-new" href="/run"><span data-icon="plus" aria-hidden="true"></span>New audit</a>
+      <div class="rail-label">Workspace</div>
       <nav class="sidebar-nav" aria-label="Main navigation">
         <a href="/"><span data-icon="overview" aria-hidden="true"></span>Home</a>
         <a href="/sites"><span data-icon="sites" aria-hidden="true"></span>Sites</a>
         <a href="/history"><span data-icon="reports" aria-hidden="true"></span>Reports</a>
         <a href="/activity"><span data-icon="activity" aria-hidden="true"></span>Activity</a>
+        <a href="/schedules"><span data-icon="schedule" aria-hidden="true"></span>Schedules</a>
         <a href="/logs"><span data-icon="logs" aria-hidden="true"></span>Log analysis</a>
       </nav>
+      <div id="section-nav"></div>
       <nav class="sidebar-meta" aria-label="Resources">
         <a href="/donate"><span data-icon="heart" aria-hidden="true"></span>Donate to Sonjoo</a>
         <a href="/settings"><span data-icon="settings" aria-hidden="true"></span>Settings</a>
@@ -47,7 +50,13 @@
         <a class="mobile-wordmark" href="/" aria-label="Sonjoo workspace"><span class="brand-mark"><img src="/workbench/sonjoo-whiteboard.png" alt="" width="28" height="28"></span><span>Sonjoo</span></a>
         <div class="topline-path">
           <button type="button" class="rail-toggle icon-button" data-icon="panel" aria-controls="sidebar" aria-label="Collapse navigation" aria-expanded="true"></button>
-          <a href="/">Workspace</a><span aria-hidden="true">/</span><strong id="topline-route">{{title}}</strong></div>
+          <div class="project-switch">
+            <a id="project-link" href="/sites" dir="auto">All sites</a>
+            <button type="button" class="icon-button" aria-label="Switch site" aria-haspopup="dialog" aria-controls="project-picker" data-icon="chevronDown" title="Switch site"></button>
+          </div>
+          <span class="path-separator" aria-hidden="true" data-icon="chevron"></span>
+          <strong id="topline-route">{{title}}</strong>
+        </div>
         <div class="topline-tools">
           <a class="topline-live" href="/activity" hidden><span class="local-dot" aria-hidden="true"></span><span id="topline-live-label">Audit running</span></a>
           <details class="appearance" hidden>
@@ -61,6 +70,15 @@
           </details>
         </div>
       </header>
+      <dialog id="project-picker" aria-labelledby="picker-title">
+        <div class="row">
+          <h2 id="picker-title">Switch site</h2>
+          <button type="button" class="icon-button" data-icon="close" aria-label="Close site picker"></button>
+        </div>
+        <input type="search" aria-label="Find a site" placeholder="Find a domain" autocomplete="off" autofocus>
+        <div id="project-results"></div>
+        <a class="inline-action" href="/sites">Manage all sites<span data-icon="arrow"></span></a>
+      </dialog>
       <main class="route-content" id="route-content" tabindex="-1">{{content}}</main>
       <noscript><p class="noscript">Enable JavaScript to use the dashboard, or run an audit from the Sonjoo command line.</p></noscript>
       <footer class="workbench-footer"><a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a><a href="/license">MIT License</a></footer>

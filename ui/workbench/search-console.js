@@ -18,7 +18,7 @@ function inspection(property) {
     try {
       const rows = await api('/api/audits?status=completed&limit=50&offset=' + offset);
       for (const row of rows) {
-        if (row.hasCrawlInventory) crawl.add(new Option(row.startUrl + ' · ' + formatDate(row.startedAt), row.auditId));
+        if (row.hasCrawlInventory) crawl.add(new Option(row.startUrl + ' · ' + formatDate(row.startedAt) + ' #' + row.auditId.split('-').at(-1), row.auditId));
       }
       offset += rows.length;
       more.hidden = rows.length < 50;
@@ -41,13 +41,13 @@ function inspection(property) {
   const inspect = button('Inspect URL', async () => {
     if (![property, crawl, url].every(input => input.reportValidity())) return;
     const href = reportHref(crawl.value);
-    inspect.disabled = true;
+    inspect.disabled = crawl.disabled = url.disabled = property.disabled = true;
     status.textContent = 'Looking up index status…';
     try {
       await post({ action: 'inspect', property: property.value, url: url.value }, '/api' + href + '/search-console');
       status.replaceChildren(el('a', { href: href + '#search-console' }, 'View inspection results'));
     } catch (error) { status.textContent = error.message; }
-    finally { inspect.disabled = false; }
+    finally { inspect.disabled = crawl.disabled = url.disabled = property.disabled = false; }
   });
   return el('details', { ontoggle: event => {
     if (event.target.open && !offset && !more.disabled) load();
@@ -70,7 +70,7 @@ function connection(settings) {
   connect.classList.add('primary');
   const refresh = button('Refresh status');
   const disconnect = button('Disconnect and revoke access', () => run({ action: 'disconnect' }));
-  const status = el('p', { role: 'status', class: 'muted' });
+  const status = el('p', { role: 'status', class: 'google-status' });
   const feedback = el('p', { role: 'alert' });
   const property = el('select', { id: 'google-property', required: true });
   const start = el('input', { id: 'google-start', type: 'date', required: true });
@@ -83,8 +83,8 @@ function connection(settings) {
     el('div', { class: 'row' }, field('Start date', start), field('End date', end)),
     el('p', { class: 'muted' }, 'Google receives the property and dates in Pacific time. Sonjoo matches up to 1,000 top pages locally.'),
   ]);
-  const panel = el('div', { class: 'stack google-connection' }, setup,
-    el('div', { class: 'row' }, connect, authorize, refresh, disconnect), status, feedback, tools);
+  const panel = el('div', { class: 'stack google-connection' },
+    status, setup, el('div', { class: 'row' }, connect, authorize, refresh, disconnect), feedback, tools);
 
   let pending = false;
   function update(data) {
@@ -100,6 +100,7 @@ function connection(settings) {
     if (!pending) authorize.removeAttribute('href');
     authorize.hidden = !authorize.hasAttribute('href');
     status.textContent = 'Status: ' + (data.connected ? 'Connected' : pending ? 'Waiting for Google' : 'Not connected');
+    status.dataset.connected = String(Boolean(data.connected));
     if (pending) status.textContent += '. After signing in, return here and refresh the status.';
     const sites = data.properties ?? [];
     tools.hidden = !sites.length;
@@ -125,6 +126,7 @@ function connection(settings) {
       }
     } catch (error) {
       if (error.status === 401 || body.action === 'disconnect') update({});
+      else if (body.action === 'status') status.textContent = 'Connection status unavailable';
       feedback.textContent = error.message;
     } finally { panel.inert = false; }
   }
@@ -143,6 +145,7 @@ function connection(settings) {
     if (pending && panel.getClientRects().length) run({ action: 'status' });
   });
   update({});
+  status.textContent = 'Checking connection…';
   run({ action: 'status' });
   return {
     panel, refresh: () => run({ action: 'status' }),
@@ -157,9 +160,9 @@ function connection(settings) {
 }
 
 export function searchConsoleSettings() {
-  return el('section', { class: 'panel stack settings-google', 'aria-labelledby': 'google-title' },
-    el('h2', { id: 'google-title' }, 'Google Search Console'),
-    el('p', { class: 'muted' }, 'Connect your Google account to include search performance data in your audits.'),
+  return el('section', { class: 'settings-google', 'aria-labelledby': 'google-title' },
+    el('div', {}, el('h2', { id: 'google-title' }, 'Google Search Console'),
+      el('p', {}, 'Connect for read-only access to search performance and URL inspection. You can also import Pages.csv when starting an audit.')),
     connection(true).panel);
 }
 
@@ -216,7 +219,8 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
     const total = column => matched.reduce((sum, row) => sum + Number(row[column]), 0);
     const clicks = total(6);
     const impressions = total(7);
-    const count = value => value ? Number(value).toLocaleString() : '—';
+    const measured = value => value != null && value !== '' && Number.isFinite(Number(value));
+    const count = value => measured(value) ? Number(value).toLocaleString() : '—';
     const percent = value => Number(value).toLocaleString(undefined, { style: 'percent', maximumFractionDigits: 2 });
     const metrics = [['Matched pages', matched.length], ['Clicks', matched.length ? clicks : null],
       ['Impressions', matched.length ? impressions : null], ['CTR', impressions ? percent(clicks / impressions) : null]];
@@ -227,7 +231,23 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
           const count = rows.filter(row => row[0] === key).length;
           return count ? [new Option(label + ' (' + count.toLocaleString() + ')', key)] : [];
         }));
+    const order = el('select', { 'aria-label': 'Sort pages by' }, new Option('Report order', ''),
+      new Option('Most impressions', '7'), new Option('Most clicks', '6'), new Option('Lowest CTR', '8'),
+      new Option('Best position', '9'));
     const list = el('div', { class: 'stack google-performance' });
+    const saved = history.state?.searchConsole;
+    if (saved) {
+      search.value = saved.query;
+      match.value = saved.match;
+      order.value = saved.order;
+    }
+    let offset = saved?.offset ?? 0;
+    function remember() {
+      if (location.hash === '#search-console' && host.isConnected) {
+        history.replaceState({ searchConsole: { query: search.value, match: match.value, order: order.value, offset } }, '');
+      }
+    }
+    window.addEventListener('hashchange', remember);
     const labels = ['Page', 'Match', 'Clicks', 'Impressions', 'CTR', 'Avg. position'];
     let starting = false;
     function pageCell(status, url, page, httpStatus) {
@@ -263,38 +283,56 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
       const query = search.value.trim().toLowerCase();
       const selected = rows.filter(row => (!match.value || match.value === row[0])
         && [row[1], row[5]].some(url => url.toLowerCase().includes(query)));
+      offset = start = start < selected.length ? start : 0;
+      remember();
+      const sort = Number(order.value);
+      if (sort) {
+        const direction = sort < 8 ? -1 : 1;
+        selected.sort((a, b) => measured(a[sort]) && measured(b[sort])
+          ? direction * (Number(a[sort]) - Number(b[sort]))
+          : Number(measured(b[sort])) - Number(measured(a[sort])));
+      }
+      const max = selected.reduce((peak, row) => Math.max(peak, Number(row[7]) || 0), 0);
       const end = Math.min(start + 50, selected.length);
       const cells = selected.slice(start, end).map(([status, url, httpStatus, , , page, clicks, impressions, ctr, position]) => {
-        const values = [count(clicks), count(impressions), ctr ? percent(ctr) : '—', position ? Number(position).toFixed(2) : '—'];
-        return [pageCell(status, url, page, httpStatus), status, ...values.map((value, i) =>
+        const volume = el('span', { class: 'google-volume' }, count(impressions),
+          max > 0 && measured(impressions) && el('meter', { 'aria-hidden': 'true', max, value: impressions }));
+        const values = [count(clicks), volume, measured(ctr) ? percent(ctr) : '—', measured(position) ? Number(position).toFixed(2) : '—'];
+        return [pageCell(status, url, page, httpStatus), el('span', { class: 'google-match' }, status), ...values.map((value, i) =>
           [el('span', { class: 'google-stat-label', 'aria-hidden': 'true' }, labels[i + 2]), value])];
       });
-      list.replaceChildren(cells.length ? table(labels, cells,
-        { label: 'Search performance by page' }) : el('p', {}, 'No matching pages.'));
+      const results = cells.length ? table(labels, cells, { label: 'Search performance by page' })
+        : el('p', { role: 'status' }, 'No matching pages. Check the URL or choose a different match filter.');
+      list.replaceChildren(results);
       if (selected.length > 50) {
-        const previous = button('Previous', () => show(start - 50));
-        const next = button('Next', () => show(end));
+        const navigate = offset => {
+          show(offset);
+          list.querySelector('.table-scroll').focus();
+        };
+        const previous = button('Previous', () => navigate(start - 50));
+        const next = button('Next', () => navigate(end));
         previous.disabled = !start;
         next.disabled = end === selected.length;
         list.append(el('div', { class: 'row' }, previous, (start + 1) + '–' + end + ' of ' + selected.length, next));
       }
     }
-    match.onchange = search.oninput = () => show();
-    host.append(el('div', { class: 'panel stack google-results' },
+    order.onchange = match.onchange = search.oninput = () => show();
+    host.append(el('div', { class: 'stack google-results' },
       el('p', { class: 'muted' }, source.endsWith(' · Imported') ? source + ' ' + performance.date + ' UTC' : source),
       el('h3', {}, 'Search performance for matched pages'),
       el('dl', { class: 'google-metrics' }, metrics.map(([name, value]) =>
         el('div', {}, el('dt', { class: 'muted' }, name), el('dd', {}, value?.toLocaleString() ?? '—')))),
-      el('p', { class: 'muted' }, note),
-      rows.length > 0 && el('p', {}, 'View issues from this report or select Audit URL to run a new single-page audit.',
-        retained && el('strong', {}, ' A new audit replaces this temporary report. Save it first to keep it.')),
-      rows.length > 1 && el('div', { class: 'row' }, search, match), list));
-    show();
+      note && el('p', { class: 'muted' }, note),
+      retained && rows.length > 0 && el('strong', {}, 'A new audit replaces this temporary report. Save it first to keep it.'),
+      rows.length > 1 && el('div', { class: 'row google-filters' }, search, match, order),
+      rows.length > 1 && el('small', { class: 'muted' }, 'Filters apply to the table. Bars compare impressions with the highest value in the selection.'),
+      list));
+    show(offset);
   }
   if (inspection) {
     const [row] = inspection.rows;
-    host.append(el('div', { class: 'panel stack google-results' }, el('h3', {}, 'Latest URL inspection'),
-      el('p', {}, row[1]), el('p', { class: 'muted' }, inspection.source),
+    host.append(el('div', { class: 'stack google-results' }, el('h3', {}, 'Latest URL inspection'),
+      el('bdi', {}, row[1]), el('p', { class: 'muted' }, inspection.source),
       table(['Field', 'Result'], inspection.fields.map((name, i) => [name, row[6 + i]])),
       el('p', { class: 'muted' }, inspection.note)));
   }

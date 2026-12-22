@@ -61,7 +61,7 @@ Read `result.scoreReliability.state` before using `result.overallScoreExact`. Th
 
 New reports include `result.reportSummary.repairQueue` with prioritized actionable findings. When exact counts are available, `failedPages` and `warningPages` give the distinct URL counts at each severity. An action can include `sharedCause` when the recorded evidence identifies a broken destination shared by multiple sources. Use the per-rule pages endpoint to check individual URL evidence and each row's `scoringRole`. [Scoring fields](../reference/#routes) · [Dashboard repair workflow](../../features/dashboard-reports/#prioritize-and-investigate-findings)
 
-Grouped repairs include `affectedRuleIds` and up to five `affectedUrlExamples`. For verified groups, `sharedCause` records the observed target and its HTTP error or final URL. A `hypothesis` identifies an unverified relationship. Across rules, `affectedUrls` counts distinct sources and `estimatedPoints` is null.
+Grouped repairs include `affectedRuleIds` and up to five `affectedUrlExamples`. For verified groups, `sharedCause` records the observed target and its HTTP error or final URL. A `hypothesis` identifies an unverified relationship. For example, response security headers with consistent failures on one origin and matching priority settings may share a server policy. Inspect each ID in `affectedRuleIds` to verify its evidence. Across rules, `affectedUrls` counts distinct sources and `estimatedPoints` is null.
 
 ## Query the page inventory
 

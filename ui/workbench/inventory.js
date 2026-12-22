@@ -145,6 +145,10 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
   function updateTableWidth() {
     const width = activeColumns.reduce((sum, column) => sum + widthFor(column), 0);
     table.style.width = `${width}px`;
+    const urlWidth = widthFor(columns[0]);
+    const pinned = viewportWidth >= 660 && width > viewportWidth && urlWidth < viewportWidth / 2;
+    table.classList.toggle('pin-url', pinned);
+    wrap.style.scrollPaddingInlineStart = pinned ? `${urlWidth}px` : '';
     scrollHint.hidden = !viewportWidth || width <= viewportWidth;
   }
 
@@ -247,12 +251,11 @@ export function createInventoryTable({ renderUrl, renderStatus, renderIndexabili
       link.title = value;
       try {
         const url = new URL(value);
-        link.replaceChildren(
-          el('span', { class: 'inventory-url-full' }, value),
-          el('span', { class: 'inventory-url-mobile' },
-            el('span', {}, url.pathname + url.search + url.hash), el('small', {}, url.origin)));
+        if (value.startsWith(url.origin)) {
+          link.replaceChildren(el('span', {}, el('span', { class: 'inventory-origin' }, url.origin), value.slice(url.origin.length)));
+        }
       } catch {
-        // Legacy rows can contain addresses the browser cannot shorten.
+        // Keep the recorded text for addresses the browser cannot parse.
       }
       return link;
     }
