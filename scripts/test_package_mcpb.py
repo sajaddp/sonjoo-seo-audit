@@ -1,13 +1,17 @@
 """Regression tests for the MCPB release inputs and checksum files."""
 
+import hashlib
+import json
 from pathlib import Path
 import struct
 import tempfile
 import unittest
+import zipfile
 
 from package_mcpb import validate_notices
 from package_release import INSTALLERS, NOTICES, TARGETS, archive_name, checksums
 from package_windows import check_executable
+from smoke_mcpb import verify
 from smoke_release import PACKAGES, verify_checksum
 
 
@@ -45,6 +49,29 @@ class BundleTests(unittest.TestCase):
                 validate_notices([*names, extra])
         with self.assertRaises(ValueError):
             validate_notices(names[1:])
+
+    def test_final_servers_must_match_native_smoke_tests(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            manifest = json.loads((Path(__file__).parent / "packaging/mcpb/manifest.json").read_bytes())
+            manifest.update(version="2.3.4", tools=[{"name": "example"}])
+            bundle = root / "sonjoo-v2.3.4.mcpb"
+            with zipfile.ZipFile(bundle, "w") as archive:
+                archive.writestr("manifest.json", json.dumps(manifest))
+                for platform, name in (("darwin", "sonjoo"), ("win32", "sonjoo.exe")):
+                    info = zipfile.ZipInfo(f"server/{platform}/{name}")
+                    info.external_attr = 0o100755 << 16
+                    archive.writestr(info, platform.encode())
+                    receipt = dict(version="2.3.4", tools=manifest["tools"],
+                                   sha256=hashlib.sha256(platform.encode()).hexdigest())
+                    (root / f"{platform}.json").write_text(json.dumps(receipt))
+            for file in ("SHA256SUMS", bundle.name + ".sha256"):
+                (root / file).write_text(f"{hashlib.sha256(bundle.read_bytes()).hexdigest()}  {bundle.name}\n")
+            verify(root, "2.3.4", root / "good", root)
+            for key in ("tools", "sha256", "version"):
+                (root / "win32.json").write_text(json.dumps({**receipt, key: "changed"}))
+                with self.assertRaisesRegex(ValueError, "native win32"):
+                    verify(root, "2.3.4", root / key, root)
 
     def test_release_requires_bundle_and_binds_both_hash_files_to_it(self):
         version = "2.3.4"

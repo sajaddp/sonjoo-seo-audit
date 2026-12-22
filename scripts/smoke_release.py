@@ -36,6 +36,14 @@ def release_info(archive):
     raise ValueError(f"Unexpected release archive name: {archive.name}")
 
 
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def verify_checksum(archive, manifest):
     matches = []
     for line in manifest.read_text(encoding="utf-8").splitlines():
@@ -48,11 +56,7 @@ def verify_checksum(archive, manifest):
             matches.append(entry[1].lower())
     if len(matches) != 1:
         raise ValueError(f"Expected one entry for {archive.name} in {manifest.name}")
-    sha256 = hashlib.sha256()
-    with archive.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            sha256.update(chunk)
-    if sha256.hexdigest() != matches[0]:
+    if sha256_file(archive) != matches[0]:
         raise ValueError(f"SHA-256 mismatch for {archive.name}")
 
 
@@ -210,7 +214,8 @@ def smoke_binary(binary, expected_version, work, timeout):
         raise RuntimeError(f"The executable exited with {version.returncode} on --version{suffix}")
     if version.stdout.strip() != f"sonjoo {expected_version}".encode():
         raise RuntimeError(f"The executable did not report Sonjoo {expected_version}")
-    if not mcp_tools(binary, expected_version, work, env):
+    tools = mcp_tools(binary, expected_version, work, env)
+    if not tools:
         raise ValueError("The packaged MCP server reported no tools")
     smoke_audit(binary, work, env, timeout)
     with subprocess.Popen(
@@ -233,6 +238,7 @@ def smoke_binary(binary, expected_version, work, timeout):
                 raise RuntimeError("The running dashboard did not report the packaged Sonjoo version")
         finally:
             stop(process)
+    return tools
 
 
 def main():
@@ -240,6 +246,7 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--archive", type=Path)
     source.add_argument("--installed-binary", type=Path)
+    parser.add_argument("--mcp-receipt", type=Path, help="Record native executable evidence for MCPB assembly")
     parser.add_argument("--version", help="Expected version for --installed-binary")
     parser.add_argument("--checksum-file", type=Path)
     parser.add_argument("--checksum-only", action="store_true")
@@ -270,7 +277,10 @@ def main():
             else:
                 version = args.version
                 binary = args.installed_binary.resolve(strict=True)
-            smoke_binary(binary, version, work, args.timeout)
+            tools = smoke_binary(binary, version, work, args.timeout)
+            if args.mcp_receipt:
+                receipt = {"version": version, "tools": tools, "sha256": sha256_file(binary)}
+                args.mcp_receipt.write_text(json.dumps(receipt), encoding="utf-8")
     except (
         OSError, ValueError, RuntimeError, http.client.HTTPException,
         tarfile.TarError, subprocess.SubprocessError,

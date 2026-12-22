@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)] [string] $Installer,
     [Parameter(Mandatory)] [string] $Version,
     [string] $PreviousInstaller,
+    [string] $McpReceipt,
     [string] $PortableArchive,
     [switch] $RequireSignature
 )
@@ -72,7 +73,9 @@ try {
         python "$PSScriptRoot/../../package_windows.py" verify-upgrade --target aarch64-pc-windows-msvc --previous 0.0.1 --version $Version
         if ($LASTEXITCODE -ne 0) { throw 'MSI upgrade verification failed.' }
     }
-    python "$PSScriptRoot/../../smoke_release.py" --installed-binary $cli --version $Version
+    $options = @()
+    if ($McpReceipt) { $options += @('--mcp-receipt', $McpReceipt) }
+    python "$PSScriptRoot/../../smoke_release.py" --installed-binary $cli --version $Version @options
     if ($LASTEXITCODE -ne 0) { throw 'Installed CLI verification failed.' }
 
     $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcutPath)

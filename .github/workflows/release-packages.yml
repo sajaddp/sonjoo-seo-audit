@@ -23,7 +23,7 @@ jobs:
   build:
     name: Build (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
@@ -96,6 +96,19 @@ jobs:
             python scripts/package_linux.py --target "$TARGET" --version "$VERSION" --binary "$binary" \
               --cli-archive "$archive" --output-dir packages
           fi
+      - name: Run the portable CLI and install the macOS app from the DMG
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          package="sonjoo-v$VERSION-$TARGET"
+          (cd packages && shasum -a 256 "$package.tar.gz" "$package.dmg" > "$TARGET.sums")
+          options=()
+          if [[ "$TARGET" == aarch64-* ]]; then options+=(--mcp-receipt packages/darwin.json); fi
+          python scripts/smoke_release.py --archive "packages/$package.tar.gz" "${options[@]}"
+          export SONJOO_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          python scripts/package_macos.py verify --target "$TARGET" --dmg "packages/$package.dmg" --version "$VERSION"
       - uses: actions/setup-node@v7.1.0
         if: runner.os == 'macOS' && inputs.verify-macos-mcp
         with:
@@ -118,7 +131,7 @@ jobs:
           overwrite: true
 
   build-windows:
-    name: Build MSI (${{ matrix.target }})
+    name: Build and verify MSI (${{ matrix.target }})
     strategy:
       fail-fast: false
       matrix:
@@ -130,7 +143,7 @@ jobs:
             target: aarch64-pc-windows-msvc
             arch: arm64
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 40
     env:
       RUSTUP_TOOLCHAIN: '1.100.1'
       CARGO_TARGET_DIR: target
@@ -205,13 +218,25 @@ jobs:
           } else {
             python @package --version $env:VERSION --output-dir packages --mcpb-dir mcpb-windows
           }
-      - uses: actions/upload-artifact@v7
-        if: matrix.arch == 'arm64'
-        with:
-          name: sonjoo-upgrade-windows-arm64
-          path: upgrade/*.msi
-          if-no-files-found: error
-          overwrite: true
+      - name: Record the MSI checksum before installation
+        shell: bash
+        working-directory: packages
+        run: sha256sum *.msi > "$TARGET.sums"
+      - name: Install and run the Windows app from the MSI
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $installer = "packages/sonjoo-v$env:VERSION-$env:TARGET.msi"
+          $options = @{}
+          if ('${{ matrix.arch }}' -eq 'arm64') {
+            $options.PreviousInstaller = 'upgrade/sonjoo-v0.0.1-aarch64-pc-windows-msvc.msi'
+            $env:SONJOO_CHROMIUM = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe').'(default)'
+            if (-not (Test-Path -LiteralPath $env:SONJOO_CHROMIUM -PathType Leaf)) { throw 'Microsoft Edge executable missing' }
+          } else {
+            $options.McpReceipt = 'packages/win32.json'
+          }
+          & ./scripts/packaging/windows/smoke.ps1 -Installer $installer -Version "$env:VERSION" @options
       - uses: actions/upload-artifact@v7
         if: matrix.arch == 'amd64'
         with:
@@ -223,7 +248,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: sonjoo-build-${{ matrix.target }}
-          path: packages/sonjoo-v${{ steps.version.outputs.value }}-${{ matrix.target }}.msi
+          path: packages/*
           compression-level: 0
           if-no-files-found: error
           overwrite: true
@@ -261,8 +286,12 @@ jobs:
         run: python -B scripts/test_package_mcpb.py
       - name: Build the cross-platform MCP bundle and checksum the release
         run: |
+          mkdir receipts
+          mv release/{darwin,win32}.json release/*.sums receipts/
+          (cd release && sha256sum --check ../receipts/{aarch64,x86_64}-{apple-darwin,pc-windows-msvc}.sums)
           python scripts/package_mcpb.py --directory release --windows mcpb-windows
           python scripts/package_release.py checksums --directory release
+          python scripts/smoke_mcpb.py --directory release --version "${{ steps.version.outputs.version }}" --receipts receipts
       - id: bundle
         uses: actions/upload-artifact@v7
         with:
@@ -294,80 +323,42 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: macOS arm64
-            mcpb: true
-            runner: macos-15
-            target: aarch64-apple-darwin
-            extension: tar.gz
-            installer: dmg
-            image: ''
-          - name: macOS Intel
-            runner: macos-15-intel
-            target: x86_64-apple-darwin
-            extension: tar.gz
-            installer: dmg
-          - name: Windows x64
-            mcpb: true
-            runner: windows-2022
-            target: x86_64-pc-windows-msvc
-            installer: msi
-            image: ''
-          - name: Windows 11 ARM64
-            runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-            installer: msi
           - name: Ubuntu 22.04 x64
             mcpb: true
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            extension: tar.gz
-            installer: deb
             image: ubuntu:22.04
           - name: Ubuntu 24.04 x64
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            extension: tar.gz
-            installer: deb
             image: ubuntu:24.04
           - name: Ubuntu 26.04 x64
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            extension: tar.gz
-            installer: deb
             image: ubuntu:26.04
           - name: Debian 12 x64
             runner: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            extension: tar.gz
-            installer: deb
             image: debian:bookworm-slim
           - name: Ubuntu 22.04 ARM64
             runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
-            extension: tar.gz
-            installer: deb
             image: ubuntu:22.04
           - name: Ubuntu 24.04 ARM64
             runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
-            extension: tar.gz
-            installer: deb
             image: ubuntu:24.04
           - name: Ubuntu 26.04 ARM64
             runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
-            extension: tar.gz
-            installer: deb
             image: ubuntu:26.04
           - name: Debian 12 ARM64
             runner: ubuntu-22.04-arm
             target: aarch64-unknown-linux-gnu
-            extension: tar.gz
-            installer: deb
             image: debian:bookworm-slim
     env:
-      ARCHIVE: release/sonjoo-v${{ needs.assemble.outputs.version }}-${{ matrix.target }}.${{ matrix.extension }}
-      INSTALLER: release/sonjoo-v${{ needs.assemble.outputs.version }}-${{ matrix.target }}.${{ matrix.installer }}
+      ARCHIVE: release/sonjoo-v${{ needs.assemble.outputs.version }}-${{ matrix.target }}.tar.gz
+      INSTALLER: release/sonjoo-v${{ needs.assemble.outputs.version }}-${{ matrix.target }}.deb
       VERSION: ${{ needs.assemble.outputs.version }}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -389,53 +380,23 @@ jobs:
           artifact-ids: ${{ needs.assemble.outputs.checksums-id }}
           path: release
       - uses: actions/setup-python@v7.1.0
-        if: matrix.mcpb || runner.os != 'Linux'
+        if: matrix.mcpb
         with:
           python-version: '3.13'
       - name: Verify the packaged native MCP server over stdio
         if: matrix.mcpb
         run: python scripts/smoke_mcpb.py --directory release --version "${{ env.VERSION }}"
       - uses: actions/setup-node@v7.1.0
-        if: matrix.mcpb && runner.os == 'Linux'
+        if: matrix.mcpb
         with:
           node-version: 24
           package-manager-cache: false
       - name: Validate the bundled manifest and icon with the MCPB CLI
-        if: matrix.mcpb && runner.os == 'Linux'
+        if: matrix.mcpb
         run: |
           unzip "release/sonjoo-v$VERSION.mcpb" manifest.json icon.png -d mcpb-validation
           npx --yes --ignore-scripts @anthropic-ai/mcpb@2.1.2 validate mcpb-validation/manifest.json
-      - name: Run native package with an isolated home and PATH
-        if: matrix.installer == 'dmg'
-        shell: bash
-        run: python scripts/smoke_release.py --archive "$ARCHIVE" --checksum-file release/SHA256SUMS
-      - name: Install and run the macOS app from the DMG
-        if: matrix.installer == 'dmg'
-        shell: bash
-        run: |
-          python scripts/smoke_release.py --archive "$INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
-          export SONJOO_CHROMIUM="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-          python scripts/package_macos.py verify --target "${{ matrix.target }}" --dmg "$INSTALLER" --version "$VERSION"
-      - uses: actions/download-artifact@v8
-        if: matrix.runner == 'windows-11-arm'
-        with:
-          name: sonjoo-upgrade-windows-arm64
-          path: upgrade
-      - name: Install and run the Windows app from the MSI
-        if: matrix.installer == 'msi'
-        shell: pwsh
-        run: |
-          python scripts/smoke_release.py --archive "$env:INSTALLER" --checksum-file release/SHA256SUMS --checksum-only
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $options = @{}
-          if ('${{ matrix.runner }}' -eq 'windows-11-arm') {
-            $options.PreviousInstaller = 'upgrade/sonjoo-v0.0.1-aarch64-pc-windows-msvc.msi'
-            $env:SONJOO_CHROMIUM = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe').'(default)'
-            if (-not (Test-Path -LiteralPath $env:SONJOO_CHROMIUM -PathType Leaf)) { throw 'Microsoft Edge executable missing' }
-          }
-          & ./scripts/packaging/windows/smoke.ps1 -Installer "$env:INSTALLER" -Version "$env:VERSION" @options
       - name: Run the portable package and install the app in a stock Linux container
-        if: matrix.image != ''
         env:
           IMAGE: ${{ matrix.image }}
         run: |
