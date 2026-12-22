@@ -136,6 +136,8 @@ struct Repair {
     direct_evidence: bool,
     priority_reason: Option<&'static str>,
     cause: Option<Cause>,
+    broken_destinations: u64,
+    sampled_destinations: bool,
     has_scored: bool,
     has_diagnostic: bool,
 }
@@ -186,6 +188,15 @@ impl Repair {
         } else if self.cause.is_some() && self.cause != Cause::from_row(row) {
             // Do not collapse a rule whose other rows would lose their own repair.
             self.cause = None;
+        }
+        if matches!(
+            s(row, "ruleId"),
+            "links-broken-internal" | "links-external-valid"
+        ) {
+            let links = array(details, "brokenLinks");
+            self.sampled_destinations |= details["brokenCount"].as_u64()
+                != Some(links.len() as u64)
+                || links.iter().any(|target| s(target, "href").is_empty());
         }
         self.fix.pages.record(row);
     }
@@ -454,17 +465,29 @@ impl ReportSummary {
         rule: &str,
         url: Option<&str>,
         mask: u8,
+        broken: &[Value],
     ) -> anyhow::Result<()> {
         if self.audience.is_none() {
             let db = crate::resource::scratch()?;
             db.execute_batch(
                 "CREATE TABLE urls(id INTEGER PRIMARY KEY,url TEXT UNIQUE);
+                CREATE TABLE broken_targets(category INTEGER,rule TEXT,url TEXT,
+                PRIMARY KEY(category,rule,url)) WITHOUT ROWID;
                 CREATE TABLE audience(category INTEGER,rule TEXT,page INTEGER,mask INTEGER,
                 PRIMARY KEY(category,rule,page)) WITHOUT ROWID",
             )?;
             self.audience = Some(db);
         }
         let db = self.audience.as_ref().unwrap();
+        if !broken.is_empty() {
+            let mut add =
+                db.prepare_cached("INSERT OR IGNORE INTO broken_targets VALUES(?1,?2,?3)")?;
+            for target in broken {
+                if let Some(href) = target["href"].as_str().filter(|s| !s.is_empty()) {
+                    add.execute(rusqlite::params![category, rule, href])?;
+                }
+            }
+        }
         let page = if let Some(url) = url {
             if let Some((_, id)) = self.last_url.as_ref().filter(|(last, _)| last == url) {
                 *id
@@ -514,6 +537,15 @@ impl ReportSummary {
             }
             if let Some(repair) = cat.repairs.get_mut(rule) {
                 repair.fix.pages.counts = (row.get(5)?, row.get(6)?, row.get(7)?);
+            }
+        }
+        let mut targets =
+            db.prepare("SELECT category,rule,count(*) FROM broken_targets GROUP BY category,rule")?;
+        let mut counts = targets.query([])?;
+        while let Some(row) = counts.next()? {
+            let cat = &mut self.categories[row.get::<_, usize>(0)?];
+            if let Some(repair) = cat.repairs.get_mut(row.get_ref(1)?.as_str()?) {
+                repair.broken_destinations = row.get(2)?;
             }
         }
         let mut related: BTreeMap<&Cause, Vec<&str>> = BTreeMap::new();
@@ -665,7 +697,13 @@ impl ReportSummary {
         let mask = (u8::from(scored_fix) | (u8::from(repair) << 2)) << rank;
         let url = row["details"]["pageUrl"].as_str().or(report_url);
         if self.error.is_none() {
-            self.error = self.mark(category_index, rule, url, mask).err();
+            let broken =
+                if repair && matches!(rule, "links-broken-internal" | "links-external-valid") {
+                    array(&row["details"], "brokenLinks")
+                } else {
+                    &[]
+                };
+            self.error = self.mark(category_index, rule, url, mask, broken).err();
         }
         let category = &mut self.categories[category_index];
         if scored_fix {
@@ -771,6 +809,12 @@ impl ReportSummary {
                     .add_severity(&mut action, result, failed, warned);
                 if let Some(fields) = self.groups.get(&rule).and_then(Value::as_object) {
                     action.as_object_mut().unwrap().extend(fields.clone());
+                }
+                if repair.broken_destinations > 0 && action["sharedCause"].is_null() {
+                    action["brokenDestinations"] = json!({
+                        "observed":repair.broken_destinations,
+                        "sampled":repair.sampled_destinations || !repair.fix.pages.exact(result)
+                    });
                 }
                 let blocks_access = action["sharedCause"]["statusCode"].is_number()
                     || (rule == "redirect-loop" && repair.fix.severity == severity("fail"));
@@ -1404,6 +1448,26 @@ mod tests {
             "run":{"scoringVersion":crate::engine::SCORING_VERSION},
             "categoryResults":categories.iter().map(|id| json!({"categoryId":id})).collect::<Vec<_>>(),
         })
+    }
+
+    #[test]
+    fn broken_links_count_unique_targets_separately_from_source_pages() {
+        for (total, sampled) in [(2, false), (12, true)] {
+            let mut summary = ReportSummary::default();
+            for source in ["a", "b", "b", "c"] {
+                let row = json!({"ruleId":"links-broken-internal","weight":1,"scoringRole":"measured","status":"fail",
+                    "details":{"brokenCount":total,"pageUrl":format!("https://example.test/{source}"),
+                        "brokenLinks":[{"href":"https://example.test/one"},{"href":"https://example.test/two"}]}});
+                summary.record(0, &row, "https://example.test/");
+            }
+            let recorded = summary.try_finish(&report(&["links"]), |_| 4).unwrap();
+            let action = &recorded["repairQueue"][0];
+            assert_eq!(action["affectedUrls"], 3);
+            assert_eq!(
+                action["brokenDestinations"],
+                json!({"observed":2,"sampled":sampled})
+            );
+        }
     }
 
     #[test]

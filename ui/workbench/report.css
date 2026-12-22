@@ -636,6 +636,7 @@
 
 .report-issue-index {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
 }
 
@@ -708,6 +709,7 @@
   background: var(--accent-soft);
 }
 
+.report-issue-row[aria-current] { box-shadow: inset 3px 0 var(--accent); }
 .report-issue-row:focus-visible {
   outline-offset: -2px;
 }
@@ -782,11 +784,28 @@
   overflow-wrap: anywhere;
 }
 
-.report-recommendation {
-  padding: 9px 12px;
-  border-radius: 7px;
-  background: var(--accent-soft);
+.report-recommendation { padding-block: 4px; }
+.suggested-fix {
+  padding: 12px 14px;
+  border-inline-start: 3px solid var(--accent);
+  border-radius: 4px 8px 8px 4px;
+  background: var(--subtle);
 }
+.report-issue-details .report-small-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding-block: 10px;
+  border-block: 1px solid var(--line);
+}
+.report-issue-details .report-small-facts > div {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  border: none;
+  padding: 0;
+}
+.report-issue-details .report-small-facts dd { font-weight: 700; }
 
 .report-recommendation p {
   margin-block-start: 4px;

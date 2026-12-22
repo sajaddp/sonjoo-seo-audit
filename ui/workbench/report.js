@@ -971,20 +971,33 @@ function issueDetails(context, entry, fix, fixQueue) {
   };
   const recommendation = ((fix?.sharedCause || needsReview(fix)) && fix.recommendation) || row.details?.recommendation || row.details?.suggestion
     || brokenLinkFix || (['warn', 'fail'].includes(entry.status) && performanceAdvice[entry.id]) || fix?.recommendation || (!evidenceOnly && entry.metadata?.fix);
+  const refersToTarget = fix?.sharedCause || fix?.brokenDestinations;
+  const destinations = fix?.brokenDestinations;
   const scoreMetadata = [
-    [fixQueue ? 'Observed affected URLs' : 'Affected pages', fix?.affectedUrls ?? row.affectedPages], ['Pages measured', row.measuredPages],
+    [refersToTarget ? 'Referring pages' : fixQueue ? 'Observed affected URLs' : 'Affected pages', fix?.affectedUrls ?? row.affectedPages],
+    [destinations?.sampled ? 'Broken destinations in sample' : 'Broken destinations', destinations?.observed],
+    ['Pages measured', row.measuredPages],
   ];
   const metadata = descriptionList(evidenceOnly ? [['Pages with observations', row.measuredPages]] : scoreMetadata,
     'report-small-facts');
   if (metadata.childElementCount) panel.append(metadata);
+  if (destinations?.sampled) panel.append(el('p', { class: 'muted' },
+    'Only some link targets were recorded. The total number of broken destinations is unknown.'));
   if (fix?.priorityReason) panel.append(el('p', {}, fix.priorityReason));
   if (fix?.whyItMatters && !fix.whyItMatters.startsWith('This condition affects a technical check')) panel.append(el('section', { class: 'report-recommendation' },
     el('h4', {}, 'Why it matters'), el('p', {}, fix.whyItMatters)));
   if (fix?.sharedCause) {
     const cause = fix.sharedCause;
+    const sources = (fix.affectedUrlExamples ?? []).flatMap(url => {
+      const anchor = inspectPageLink(context, entry, url, fixQueue);
+      if (!anchor) return [];
+      anchor.textContent = url;
+      return [el('li', {}, anchor)];
+    });
     panel.append(el('section', { class: 'report-example' }, el('h4', {}, 'Verified shared destination'),
       sharedDestination(fix),
-      el('p', {}, address(cause.url), cause.finalUrl ? ' redirects to ' : ` returned HTTP ${cause.statusCode}.`, cause.finalUrl && address(cause.finalUrl))));
+      el('p', {}, address(cause.url), cause.finalUrl ? ' redirects to ' : ` returned HTTP ${cause.statusCode}.`, cause.finalUrl && address(cause.finalUrl)),
+      sources.length > 0 && disclosure('Inspect referring pages', el('ul', {}, sources))));
   }
   if (fix?.hypothesis) panel.append(el('p', { class: 'report-example' }, 'Hypothesis · ' + fix.hypothesis));
   if (fix?.affectedRuleIds?.length > 1) {
@@ -1014,7 +1027,7 @@ function issueDetails(context, entry, fix, fixQueue) {
   }
   if (observation !== panel && (!fixQueue || needsReview(fix))) panel.append(observation);
   if (recommendation && entry.status !== 'pass' && (!evidenceOnly || row.reason !== 'not-applicable')) {
-    panel.append(el('section', { class: 'report-recommendation' },
+    panel.append(el('section', { class: 'report-recommendation suggested-fix' },
       el('h4', {}, needsReview(fix) ? 'What to check' : evidenceOnly ? 'Guidance' : 'Suggested fix'), el('p', {}, recommendation)));
   }
   const actions = el('div', { class: 'row issue-actions' });
@@ -1165,7 +1178,8 @@ function issueWorkspace(host, context, entries, fixes, fixQueue) {
         const rank = el('span', { class: 'report-issue-rank', 'aria-label': 'Priority ' + (offset + position + 1) },
           offset + position + 1);
         anchor.prepend(rank);
-        anchor.append(el('small', { class: 'report-issue-points' }, counted(fix.affectedUrls, 'observed URL')));
+        anchor.append(el('small', { class: 'report-issue-points' },
+          counted(fix.affectedUrls, fix.sharedCause || fix.brokenDestinations ? 'referring page' : 'observed URL')));
       }
       items.append(el('li', {}, anchor));
     }

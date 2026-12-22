@@ -121,9 +121,9 @@ export function renderFixValidation(host, context) {
   const baseline = reportHref(baselineAuditId);
   const heading = el('h2', { tabindex: '-1' }, 'Fix validation');
   const stats = el('dl', { class: 'validation-counts' }, outcomes.map(([, key, label]) =>
-    el('div', {}, el('dt', {}, label), el('dd', {}, number.format(counts[key] ?? 0)))));
+    el('div', {}, el('dt', {}, label), el('dd', {}, Number.isFinite(counts[key]) ? number.format(counts[key]) : '—'))));
   host.append(el('header', { class: 'report-section-heading' }, heading,
-    el('p', {}, 'Compared with the original audit.')), el('div', { class: 'row validation-links' },
+    el('p', {}, 'Compared with the original audit. Only the selected checks are included.')), el('div', { class: 'row validation-links' },
     outcomePill(status), link(baseline, 'Open original audit')),
     el('p', { class: 'muted validation-scope' }, planScope(plan)), stats);
 

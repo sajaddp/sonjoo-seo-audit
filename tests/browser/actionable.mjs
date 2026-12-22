@@ -178,6 +178,11 @@ try {
     await fixQueue.getByRole('heading', { name, exact: true }).waitFor();
   }
   await fixQueue.locator('.link-map .link-target').getByText('HTTP 410').waitFor();
+  await disclosure(fixQueue, 'Inspect referring pages').click();
+  for (const path of ['/reference', '/handbook']) {
+    await fixQueue.getByRole('link', { name: 'Inspect URL ' + origin + path, exact: true }).first().waitFor();
+  }
+  await disclosure(fixQueue, 'Inspect referring pages').click();
   await fixQueue.getByText('Validate fix', { exact: true }).waitFor();
   await checkAccessibility('#fix-queue');
   await capture('repairs');
