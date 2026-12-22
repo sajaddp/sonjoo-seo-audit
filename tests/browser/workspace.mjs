@@ -334,6 +334,7 @@ try {
   await main.getByLabel('HTTP status', { exact: true }).fill('404');
   await main.getByLabel('Path contains', { exact: true }).fill('/inventory');
   await main.getByRole('button', { name: 'Apply filters' }).click();
+  await main.locator('#crawl-active-filters').getByText('Path contains /inventory').waitFor();
   const missing = fixture('/inventory/missing');
   const crawlRow = inventory.locator(`a[data-crawl-url="${missing}"]`);
   await crawlRow.waitFor();
@@ -350,6 +351,8 @@ try {
   await main.locator('#crawl-url-links summary').filter({ hasText: 'Internal inlinks' }).first().waitFor();
   assert(!await main.getByText('falsenull', { exact: true }).count());
   await main.getByRole('link', { name: 'Back to URL list' }).click();
+  // On wide screens the row stays visible while the detail pane is open.
+  await main.locator('#crawl-url-view').waitFor({ state: 'hidden' });
   await crawlRow.waitFor();
   assert(await crawlRow.evaluate((link) => document.activeElement === link), 'Back restores focus and the filtered URL list');
   const filteredCsv = await main.locator('#crawl-urls-csv').getAttribute('href');

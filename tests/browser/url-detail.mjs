@@ -188,6 +188,7 @@ try {
   await selected(article).waitFor();
 
   await detail.getByRole('link', { name: 'Back to URL list', exact: true }).press('Enter');
+  await detail.waitFor({ state: 'hidden' });
   await inventoryLink.waitFor();
   assert(await focusIs(inventoryLink), 'URL list restores focus to the searched row');
 
