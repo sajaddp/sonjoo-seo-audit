@@ -1016,6 +1016,8 @@
 
 @media (max-width: 540px) {
   .report-metrics { align-items: start; }
+  .report-metrics > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; }
+  .report-metrics dt { align-self: end; }
 }
 
 @media (max-width: 380px) {

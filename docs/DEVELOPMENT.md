@@ -30,7 +30,9 @@ exports can preserve them without cloning the report.
 **Home** reuses the **New audit** form until there is saved history. For
 returning users it links to the latest repair and recent reports. Load the
 bounded priority summary here so opening Home does not require the full report.
-Use **Sites** for crawl profiles and **Activity** for live runs and schedules.
+Use `/sites?domain=…` for the domain overview. Link to the exact origin for a
+crawl profile and show the origin on schedules. Keep log projects separate.
+Use **Activity** for live runs and schedules.
 The schedules view has its own route at `/schedules`.
 
 Use normal route links between workspaces. Keep report fragments stable so

@@ -12,7 +12,7 @@ Sonjoo is a free, open-source technical SEO audit tool and website crawler for w
 
 **[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · [Quick start](#quick-start) · [See a sample report](#sample-reports) · [Capabilities](#what-sonjoo-measures) · [AI agents](#use-audit-reports-with-an-ai-assistant) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
 
-![Sonjoo dashboard showing three pages linking to the same broken URL and a list of recent audits.](docs/images/sonjoo-overview.webp)
+![Sonjoo Home showing three referring pages, one shared HTTP 410 destination and recent audits.](docs/images/sonjoo-overview.webp)
 
 ## Why Sonjoo?
 

@@ -16,6 +16,8 @@ sonjoo logs status shop > shop-summary.json
 
 For the dashboard, place authorized files in the `log-input` directory under Sonjoo home, normally `~/.sonjoo/log-input`. Create this private directory if needed. Open **Log analysis**. For a new project, enter a name and one filename per line, then select **Import logs** and **View results**. For an existing project, choose it under **Saved projects**. Select **Data Import** to add files or **Manage project** to delete the project. The dashboard, HTTP and MCP accept top-level inbox names only. They reject directory traversal and symbolic links.
 
+Once a project is open, choose a report from the side menu or the **Log view** selector on a phone. The active project and report appear together in the desktop header. **Export redacted page** downloads only the current page as JSON. CSV, Excel and Google Sheets use all matching rows across pages. Check the counts before exporting. A spreadsheet upload needs separate confirmation.
+
 ### Back up or move a project
 
 1. Select the saved project, open **Backup and restore** and choose a new `.sonjoo` filename. **Create backup** saves a local file in `log-input`.

@@ -26,6 +26,8 @@ try {
     ['pages', report + '#crawl-explorer', 'a[data-crawl-url]'],
     ['logs', '/logs', 'main h1'],
   ]) {
+    // Give each fragment its own navigation and performance time origin.
+    await page.goto('about:blank');
     await page.goto(base + route);
     await page.locator(ready).first().waitFor();
     const metrics = await page.evaluate(() => ({

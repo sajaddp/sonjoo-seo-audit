@@ -1,5 +1,4 @@
 import { api, conservativeScoreBounds, differentScoringModel, domainTrendPath, el, emptyState, formatDate, historyScoreNote, icon, latestModelHistory, pageHeader, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel } from './core.js';
-import { priorities } from './home.js';
 import { subscribeRun } from './live.js';
 import { loadCrawlProfiles, profileHref, profileLabel, renderCrawlProfiles } from './profiles.js';
 
@@ -163,7 +162,7 @@ async function siteOverview(main, domain) {
     actions: [picker, localLink('/sites', 'All sites', 'button')] });
   main.replaceChildren(title, body);
   try {
-    const domains = await api('/api/domains');
+    const [domains, { priorities }] = await Promise.all([api('/api/domains'), import('./home.js')]);
     const site = domains.find(row => row.domain === domain);
     if (!site?.latest) {
       body.replaceChildren(emptyState('Site unavailable', 'No completed audits for this domain.', localLink('/sites', 'All sites')));

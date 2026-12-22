@@ -179,10 +179,20 @@ try {
   }
   await fixQueue.locator('.link-map .link-target').getByText('HTTP 410').waitFor();
   await disclosure(fixQueue, 'Inspect referring pages').click();
+  const referring = fixQueue.getByRole('list', { name: 'Page evidence' });
+  await referring.getByRole('listitem').nth(1).waitFor();
+  assert.equal(await referring.locator(':scope > li').count(), brokenLink.affectedUrls);
   for (const path of ['/reference', '/handbook']) {
-    await fixQueue.getByRole('link', { name: 'Inspect URL ' + origin + path, exact: true }).first().waitFor();
+    await referring.getByRole('link', { name: 'Inspect URL ' + origin + path, exact: true }).waitFor();
   }
   await disclosure(fixQueue, 'Inspect referring pages').click();
+  await disclosure(fixQueue, 'Export issue').click();
+  const csv = fixQueue.getByRole('link', { name: 'All broken inlinks CSV' });
+  const inlinks = await page.request.get(await csv.evaluate(anchor => anchor.href));
+  assert(inlinks.ok());
+  const csvText = await inlinks.text();
+  for (const path of ['/reference', '/handbook']) assert(csvText.includes(origin + path));
+  await disclosure(fixQueue, 'Export issue').click();
   await fixQueue.getByText('Validate fix', { exact: true }).waitFor();
   await checkAccessibility('#fix-queue');
   await capture('repairs');

@@ -196,7 +196,7 @@ export function sharedDestination(fix) {
   return el('div', { class: 'link-map' }, sources,
     el('div', { class: 'link-target', title: cause.url },
       el('strong', {}, cause.finalUrl ? 'Redirect' : 'HTTP ' + cause.statusCode), el('bdi', {}, path(cause.url))),
-    el('small', { class: 'muted' }, fix.affectedUrls + ' affected URL' + (fix.affectedUrls === 1 ? '' : 's') +
+    el('small', { class: 'muted' }, fix.affectedUrls + ' referring page' + (fix.affectedUrls === 1 ? '' : 's') +
       ' · One shared destination'));
 }
 
@@ -208,11 +208,12 @@ export function boundLabel(report, bounds) {
 export function historyScoreNote(report, compact = false) {
   const bounds = conservativeScoreBounds(report);
   const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
+  if (insufficient) return 'Insufficient evidence';
   if (bounds) {
     if (compact) return boundLabel(report, bounds);
     return `${boundLabel(report, bounds)} · Conservative lower bound ${bounds.lower} / 100`;
   }
-  if (insufficient || provisionalScore(report)) return 'Insufficient evidence';
+  if (provisionalScore(report)) return 'Insufficient evidence';
   return null;
 }
 

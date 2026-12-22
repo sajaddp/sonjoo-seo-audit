@@ -1,4 +1,4 @@
-import { api, sharedDestination, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, latestModelHistory, pageHeader, provisionalScore, repairName, reportHref, scoringModelLabel, table } from './core.js';
+import { api, sharedDestination, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, latestModelHistory, pageHeader, repairName, reportHref, scoringModelLabel, table } from './core.js';
 import { subscribeRun } from './live.js';
 
 const addAudit = () => el('a', { class: 'button primary', href: '/run' }, icon('plus', 17), 'New audit');
@@ -256,9 +256,7 @@ export function renderHome(main) {
         compare.hidden = points.length < 2;
         const eligible = latestModelHistory(points).filter(point => !historyScoreNote(point) && Number.isFinite(point.score));
         if (eligible.length > 1) trend.replaceChildren(healthChart(eligible));
-        else trend.replaceChildren(el('p', {}, provisionalScore(audit)
-          ? 'This score is provisional. The trend needs two comparable scores from the same model.'
-          : 'The trend appears after two comparable scores for this site using the same scoring model.'));
+        else trend.replaceChildren(el('p', {}, 'The trend appears after two comparable scores for this site using the same scoring model.'));
       } catch {
         if (request === generation) trend.replaceChildren(el('p', {}, 'Score history is unavailable.'));
       }
