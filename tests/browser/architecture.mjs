@@ -108,6 +108,8 @@ try {
   await main.getByRole('link', { name: 'Architecture', exact: true }).click();
   await heading.waitFor();
   await graphNode(entry).waitFor();
+  await main.getByRole('button', { name: 'Jump to URL table' }).press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'architecture-urls-title');
   assert.equal(await main.getByRole('button', { name: 'Link distance', exact: true }).getAttribute('aria-pressed'), 'true');
   await inspector.getByText('Shortest observed link distance', { exact: true }).waitFor();
   await inspector.getByText('Crawl scheduling depth', { exact: true }).waitFor();

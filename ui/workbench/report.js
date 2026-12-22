@@ -1439,7 +1439,7 @@ export async function renderReport(main, route) {
     if (count > 0) anchor.append(el('span', { class: 'report-nav-count', 'aria-hidden': 'true' }, count));
     const host = el('section', { class: 'report-section', id: key === 'report' ? 'report-overview' : key, tabindex: '-1' });
     host.hidden = true;
-    sections.set(key, { anchor, host });
+    sections.set(key, { anchor, host, title });
     if (key !== 'report-findings' && key !== 'crawl-comparison') nav.append(anchor);
     body.append(host);
   }
@@ -1492,6 +1492,11 @@ export async function renderReport(main, route) {
     const restoreOpener = focus && activeSection === 'crawl-explorer' && urlOpener?.from === hash
       && urlOpener.element.isConnected;
     activeSection = key;
+    const origin = urlDetailRoute(hash)?.from;
+    const parent = origin ? reportSection(origin)[0] : key;
+    const sectionLabel = sections.get(parent)?.title ?? target.title;
+    document.getElementById('topline-route').textContent =
+      [site, sectionLabel, hash.startsWith('crawl-url=') && 'URL details'].filter(Boolean).join(' / ');
     compareViews.hidden = !sections.has('crawl-comparison') || !['audit-comparison', 'crawl-comparison'].includes(key);
     if (key === 'audit-comparison') compareViews.firstChild.setAttribute('aria-current', 'location');
     else compareViews.firstChild.removeAttribute('aria-current');
@@ -1500,7 +1505,7 @@ export async function renderReport(main, route) {
     else issueViews.firstChild.removeAttribute('aria-current');
     for (const [id, section] of sections) {
       section.host.hidden = id !== key;
-      if (id === key || id === 'fix-queue' && key === 'report-findings' || id === 'audit-comparison' && key === 'crawl-comparison') section.anchor.setAttribute('aria-current', 'location');
+      if (id === parent || id === 'fix-queue' && parent === 'report-findings' || id === 'audit-comparison' && parent === 'crawl-comparison') section.anchor.setAttribute('aria-current', 'location');
       else section.anchor.removeAttribute('aria-current');
     }
     if (!target.mounted) {

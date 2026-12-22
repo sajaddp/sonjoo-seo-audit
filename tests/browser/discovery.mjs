@@ -154,12 +154,18 @@ try {
   assert.equal(await main.locator('#search-console input[type=file], #google-client, #google-pages').count(), 0);
   assert(!JSON.stringify(full.result).includes('Top pages,Clicks'));
   const filter = main.getByRole('searchbox', { name: 'Filter by URL' });
+  const match = main.getByRole('combobox', { name: 'Filter by page match' });
+  await match.selectOption('unmatched');
+  await metrics.getByRole('button', { name: 'Audit URL ' + googleOnly, exact: true }).waitFor();
+  assert.equal(await metrics.getByRole('link').count(), 0);
+  await match.selectOption('');
   for (const url of [jsUrl, staticUrl]) {
     await filter.fill(url);
     const issues = metrics.getByRole('link', { name: 'View issues for ' + url, exact: true });
     await issues.press('Enter');
     await main.getByRole('heading', { name: url, exact: true }).waitFor();
     await page.waitForFunction(() => document.activeElement.id === 'crawl-url-findings-title');
+    assert.equal(await tab.getAttribute('aria-current'), 'location');
     await main.getByRole('link', { name: 'Back to Search Console' }).click();
     await issues.waitFor();
     assert.equal(await filter.inputValue(), url);

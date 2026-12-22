@@ -1256,7 +1256,11 @@ function createComparison(context, crawl, selection = () => []) {
   }
 
   function showResult(data) {
-    output.replaceChildren(crawl ? crawlComparison(data, select.value) : auditComparison(data));
+    if (crawl) {
+      output.replaceChildren(el('div', { class: 'row' },
+        el('a', { href: reportHref(select.value) + '#crawl-explorer' }, 'Baseline · ' + select.selectedOptions[0].textContent),
+        '→', el('a', { href: '#crawl-explorer' }, 'Current · ' + reportOption(context.audit))), crawlComparison(data, select.value));
+    } else output.replaceChildren(auditComparison(data));
     comparisonStatus.textContent = crawl ? 'Crawl comparison ready.' : 'Audit comparison ready.';
   }
 
@@ -1344,7 +1348,7 @@ function createComparison(context, crawl, selection = () => []) {
 export async function renderComparison(host, context, crawl) {
   const compare = createComparison(context, crawl, () => crawl ? context.crawlSelection : undefined);
   if (crawl) context.refreshComparison = compare.refresh;
-  const title = crawl ? heading('Compare crawl URLs', 'Uses the current Pages filters. Review unmatched URLs and coverage before drawing conclusions.')
+  const title = crawl ? heading('Compare crawl URLs', 'Pages filters apply to each crawl separately. A removed URL left the selection and may still exist on the site.')
     : heading('Compare audits', 'Compare scores and see which rules changed.');
   host.replaceChildren(title, compare.root);
   await compare.start();

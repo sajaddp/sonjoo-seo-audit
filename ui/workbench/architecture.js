@@ -141,7 +141,9 @@ export function renderArchitecture(host, context) {
   const pagination = el('nav', { class: 'architecture-actions', 'aria-label': 'Architecture pages' }, previous, next);
   const results = el('section', { class: 'panel architecture-results', 'aria-labelledby': resultsHeading.id, hidden: true },
     resultsHeading, resultRows, pagination);
-  const root = el('div', { class: 'architecture-explorer' }, header, overview, controls, coverage, progress, error, workspace, results);
+  const jump = button('Jump to URL table', () => resultsHeading.focus(), { hidden: true });
+  const root = el('div', { class: 'architecture-explorer' }, header, overview, controls, coverage,
+    el('div', { class: 'row' }, progress, jump), error, workspace, results);
   root.addEventListener('fullscreenchange', () => {
     header.querySelector('button').textContent = document.fullscreenElement === root ? 'Exit full screen' : 'Full screen';
   });
@@ -403,7 +405,7 @@ export function renderArchitecture(host, context) {
       selectedUrl = [selectedUrl, focusedUrl, data.scope.entry].find((url) => nodes.has(url)) ?? nodes.keys().next().value;
       const lens = Boolean(focusedUrl) && data.focused?.url === focusedUrl;
       renderOverview();
-      workspace.hidden = results.hidden = !nodes.size;
+      jump.hidden = workspace.hidden = results.hidden = !nodes.size;
       graphPanel.hidden = !nodes.size;
       graph.update({ mode, nodes: data.nodes, edges: data.edges, focusUrl: focusedUrl, selectedUrl });
       const count = nodes.size;
@@ -419,7 +421,7 @@ export function renderArchitecture(host, context) {
     } catch (issue) {
       if (current.signal.aborted || !root.isConnected) return;
       previousRequest = undefined;
-      workspace.hidden = results.hidden = true;
+      jump.hidden = workspace.hidden = results.hidden = true;
       progress.textContent = '';
       error.hidden = false;
       error.replaceChildren(el('p', { role: 'alert' }, issue.message || 'This view could not be loaded.'),
