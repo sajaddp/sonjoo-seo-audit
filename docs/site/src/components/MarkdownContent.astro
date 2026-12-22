@@ -1,6 +1,7 @@
 ---
 import StarlightContent from '@astrojs/starlight/components/MarkdownContent.astro';
 import MarkdownActions from './MarkdownActions.astro';
+import Comparison from './Comparison.astro';
 import SampleReport from './home/SampleReport.astro';
 import ProductDetails from './home/ProductDetails.astro';
 import { pageUrl } from '../../site.config.mjs';
@@ -12,6 +13,7 @@ const isHome = !Astro.locals.starlightRoute.id;
 {isHome ? (
   <div class="product-home product-sections">
     <SampleReport />
+    <Comparison summary />
     <ProductDetails />
     <div class="home-section docs-paths">
       <nav aria-labelledby="find-the-right-reference">
@@ -30,4 +32,6 @@ const isHome = !Astro.locals.starlightRoute.id;
       </div>
     </section>
   </div>
+) : Astro.locals.starlightRoute.id === 'compare/seo-audit-tools' ? (
+  <Comparison><StarlightContent><slot /></StarlightContent></Comparison>
 ) : <StarlightContent><slot /></StarlightContent>}

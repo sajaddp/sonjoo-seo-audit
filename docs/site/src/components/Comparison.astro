@@ -1,0 +1,151 @@
+---
+import { Icon } from '@astrojs/starlight/components';
+import { pageUrl } from '../../site.config.mjs';
+import { homeSections } from '../lib/home';
+import { columns, highlights, pickColumns, picks } from '../lib/comparison';
+
+const { summary = false } = Astro.props;
+const { comparison, recommendations } = homeSections;
+const guide = pageUrl('compare/seo-audit-tools').pathname;
+---
+<div class="comparison">
+  {summary && (
+    <header>
+      <h2 id={comparison.id}>{comparison.title}</h2>
+      <p class="home-lead">One free desktop app includes a website crawler and a server log analyser. Compare the pages you discovered with the requests bots made to your server.</p>
+    </header>
+  )}
+  <label class="compare-picker">
+    Sonjoo vs
+    <select>
+      {columns.slice(2).map((tool, i) => <option value={i + 3}>{tool}</option>)}
+    </select>
+  </label>
+  {summary ? (
+    <>
+      <table aria-labelledby={comparison.id}>
+        <thead><tr>{columns.map(name => <th scope="col">{name}</th>)}</tr></thead>
+        <tbody>
+          {highlights.map(([name, ...values]) => (
+            <tr><th scope="row">{name}</th>{values.map(value => <td>{value}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+      <div class="compare-links">
+        <a href={guide}>Explore the full comparison <Icon name="right-arrow" size="1rem" /></a>
+        <a href={guide + '#method-and-sources'}>Method and sources</a>
+      </div>
+      <h3 id={recommendations.id}>{recommendations.title}</h3>
+      <p>Our recommendations for free, local audits. Sonjoo opens in your browser after installation.</p>
+      <table aria-labelledby={recommendations.id}>
+        <thead><tr>{pickColumns.map(name => <th scope="col">{name}</th>)}</tr></thead>
+        <tbody>
+          {picks.map(([need, pick, reason]) => (
+            <tr><th scope="row">{need}</th><td><Icon name="check" size="1rem" /> {pick}</td><td>{reason}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      <a class="other-tools" href={guide + '#when-another-tool-fits-better'}>When another tool fits better <Icon name="right-arrow" size="1rem" /></a>
+    </>
+  ) : <slot />}
+</div>
+
+<style is:global>
+  .comparison { container-type: inline-size; min-width: 0; }
+  .comparison .compare-picker { display: none; }
+  .product-home .comparison h3 {
+    margin-top: 2.5rem;
+    font-size: clamp(1.45rem, 3vw, 2rem);
+  }
+  .comparison h3 + p { color: var(--color-muted); margin-top: 0.5rem; }
+  .comparison table {
+    display: table;
+    width: 100%;
+    margin-block: 1.25rem 0;
+    border-collapse: collapse;
+    table-layout: fixed;
+    font-size: clamp(0.9rem, 1.5cqi, 1rem);
+    line-height: 1.45;
+    color: var(--color-ink);
+    font-variant-numeric: tabular-nums;
+  }
+  .comparison table :is(th, td) {
+    padding: 0.8rem clamp(0.45rem, 1.4cqi, 1.15rem);
+    border: 0;
+    border-bottom: 1px solid var(--color-line);
+    text-align: left;
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+    hyphens: manual;
+  }
+  .comparison table thead th { background: var(--color-nav); font-weight: 700; }
+  .comparison tbody tr:hover { background: var(--color-surface); }
+  .comparison table :is(tbody, tr, td, th) { margin: 0; }
+  .comparison tbody tr > :first-child { font-weight: 600; }
+  .comparison table tr > :nth-child(2) {
+    color: var(--sl-color-text-accent);
+    background: color-mix(in srgb, var(--color-accent-soft) 55%, var(--color-canvas));
+    font-weight: 600;
+  }
+  .comparison table thead th:nth-child(2) { background: var(--color-accent-soft); font-weight: 750; }
+  @container (width > 30rem) {
+    .comparison table:not(:has(th:nth-child(4))) th:first-child { width: 32%; }
+    .comparison table:not(:has(th:nth-child(4))) th:nth-child(2) { width: clamp(7rem, 16%, 11rem); }
+  }
+  .comparison td svg { vertical-align: middle; }
+  .compare-links { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; justify-content: space-between; }
+  .compare-links a, .comparison .other-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    min-height: 2.75rem;
+    margin-top: 0.45rem;
+    font-weight: 650;
+  }
+  .compare-links a + a { font-size: 0.9rem; color: var(--color-muted); font-weight: 500; }
+
+  @container (max-width: 42rem) {
+    .comparison .compare-picker {
+      position: sticky;
+      top: calc(var(--sl-nav-height) + var(--sl-mobile-toc-height, 0rem));
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 0.4rem 0.75rem;
+      padding-block: 0.5rem;
+      color: var(--color-ink);
+      background: var(--color-canvas);
+      font-weight: 600;
+      font-size: 0.95rem;
+    }
+    .comparison :is(h2, h3) { scroll-margin-block-start: 4rem; }
+    .compare-picker select {
+      flex: 1;
+      min-height: 2.75rem;
+      max-width: 100%;
+      padding-inline: 0.65rem;
+      border: 1px solid var(--color-control-line);
+      border-radius: 0.5rem;
+      background: var(--color-surface);
+      color: var(--color-ink);
+      font: inherit;
+    }
+    .comparison:not(:has(option[value="3"]:checked)) table:has(th:nth-child(5)) tr > :nth-child(3),
+    .comparison:not(:has(option[value="4"]:checked)) tr > :nth-child(4),
+    .comparison:not(:has(option[value="5"]:checked)) tr > :nth-child(5) {
+      display: none;
+    }
+
+    .comparison td svg { display: none; }
+  }
+  @container (max-width: 30rem) {
+    .comparison table, .comparison table :is(thead, tbody) { display: block; }
+    .comparison table:not(:has(th:nth-child(4))) th:first-child { width: auto; }
+    .comparison table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .comparison table tr > :first-child { grid-column: 1 / -1; }
+    .comparison table thead th:first-child { display: none; }
+    .comparison table tbody tr > :first-child { border-bottom: 0; padding-bottom: 0.45rem; }
+    .comparison table:not(:has(th:nth-child(4))) tr { grid-template-columns: 5rem 1fr; }
+    .comparison table tr > :not(:first-child) { padding-block: 0.55rem; }
+  }
+</style>

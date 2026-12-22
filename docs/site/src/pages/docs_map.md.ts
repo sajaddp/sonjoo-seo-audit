@@ -17,7 +17,10 @@ export const GET: APIRoute = async () => {
     const renderedHeadings = headings.filter(({ depth }) => depth === 2 || depth === 3);
     const homeHeading = ({ id, title }: { id: string; title: string }) => ({ depth: 2, slug: id, text: title });
     const outline = slug ? renderedHeadings : [
-      ...[homeSections.download, homeSections.report, homeSections.benchmark, homeSections.capabilities].map(homeHeading),
+      ...[homeSections.download, homeSections.report, homeSections.comparison].map(homeHeading),
+      { ...homeHeading(homeSections.recommendations), depth: 3 },
+      homeHeading(homeSections.benchmark),
+      homeHeading(homeSections.capabilities),
       ...renderedHeadings,
       homeHeading(homeSections.support),
     ];
