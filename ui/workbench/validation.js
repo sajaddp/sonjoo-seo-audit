@@ -151,16 +151,18 @@ export function renderFixValidation(host, context) {
     const shown = items.slice(offset, offset + pageSize);
     grid.replaceChildren(table(['Check and URL', 'Result', 'Original audit', 'Validation audit'], shown.map((item) => {
       const { url, ruleId, ruleName } = item;
-      const original = plan.baselineHasInventory === true && url
-        ? baseline + urlDetailHref(url) : `${baseline}#finding-${encodeURIComponent(ruleId)}`;
-      const current = context.result.extras.crawlIndex?.available && url
-        ? urlDetailHref(url) : `#finding-${encodeURIComponent(ruleId)}`;
+      const evidenceHref = (hasInventory, result) => hasInventory && url && ['fail', 'warn'].includes(result?.status)
+        ? urlDetailHref(url, 'validation-' + context.id, ruleId) : '#finding-' + encodeURIComponent(ruleId);
+      const original = baseline + evidenceHref(plan.baselineHasInventory, item.before);
+      const current = evidenceHref(context.result.extras.crawlIndex?.available, item.after);
       return [el('div', { class: 'validation-observation' }, el('strong', {}, ruleName || ruleId),
         url && el('p', { class: 'investigation-address' }, url)),
       el('div', { class: 'validation-observation' }, outcomePill(item.status), item.reason && el('p', {}, item.reason)),
-      el('div', { class: 'validation-observation' }, observation(item.before), item.before && link(original, 'Open original evidence',
+      el('div', { class: 'validation-observation' }, el('strong', { class: 'validation-mobile-label' }, 'Original audit'),
+        observation(item.before), item.before && link(original, 'Open original evidence',
         { 'aria-label': `Open original evidence for ${ruleName || ruleId} on ${url}` })),
-      el('div', { class: 'validation-observation' }, observation(item.after), item.after && link(current, 'Open validation evidence',
+      el('div', { class: 'validation-observation' }, el('strong', { class: 'validation-mobile-label' }, 'Validation audit'),
+        observation(item.after), item.after && link(current, 'Open validation evidence',
         { 'aria-label': `Open validation evidence for ${ruleName || ruleId} on ${url}` }))];
     }), { label: 'Before and after evidence' }));
     paginationStatus.textContent = `Showing ${number.format(offset + 1)}–${number.format(offset + shown.length)} of ${number.format(items.length)}`;

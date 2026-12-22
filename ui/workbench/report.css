@@ -590,6 +590,7 @@
 .validation-table { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .validation-table table { min-width: 620px; table-layout: fixed; }
 .validation-table .pill { justify-self: start; }
+.validation-mobile-label { display: none; }
 .validation-pagination { justify-content: space-between; }
 
 .report-schedule-controls {
@@ -785,12 +786,6 @@
 }
 
 .report-recommendation { padding-block: 4px; }
-.suggested-fix {
-  padding: 12px 14px;
-  border-inline-start: 3px solid var(--accent);
-  border-radius: 4px 8px 8px 4px;
-  background: var(--subtle);
-}
 .report-issue-details .report-small-facts {
   display: flex;
   flex-wrap: wrap;
@@ -854,7 +849,7 @@
 #fix-queue .report-issue-points { grid-area: points; justify-self: end; }
 #fix-queue .report-issue-distribution { grid-area: 3 / 2 / 4 / -1; }
 
-#fix-queue .report-recommendation {
+.suggested-fix, #fix-queue .report-recommendation {
   padding: 11px 13px;
   border: 1px solid var(--line);
   border-radius: 10px;
@@ -975,6 +970,20 @@
 }
 
 @media (max-width: 680px) {
+  .report-issue-details .report-downloads[open] { width: 100%; }
+  .report-issue-details .report-download-menu {
+    position: static;
+    min-inline-size: 0;
+    margin-block-start: 6px;
+    box-shadow: none;
+  }
+  .validation-table table, .validation-table tbody { display: block; min-width: 0; }
+  .validation-table thead { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .validation-table tr { display: grid; padding: 12px; gap: 8px; }
+  .validation-table tr + tr { border-block-start: 1px solid var(--line); }
+  .validation-table td { min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+  .validation-mobile-label { display: block; color: var(--muted); font-size: .82rem; }
+
   .report-tools {
     position: relative;
     justify-content: start;

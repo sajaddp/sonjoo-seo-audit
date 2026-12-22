@@ -230,6 +230,16 @@ try {
   await exact(snapshot, '69.85 / 100').waitFor();
   assert.doesNotMatch(await snapshot.innerText(), /Conservative lower bound|Possible range|Provisional|92\.18/);
   assert.equal(await snapshot.getByRole('meter').count(), 0);
+  await main.getByText(/The summary shows the minimum score supported by this audit/).waitFor();
+  const recentPath = '/api/audits?limit=6';
+  const [row] = await json(recentPath);
+  // Home refreshes the list again when the live stream announces the completed audit.
+  await page.route(base + recentPath, route => route.fulfill({ json: [{ ...row,
+    overallScore: 81, scoreHeadlineAvailable: true,
+    scoreReliability: { state: 'incomplete', lowerBound: 69.859, upperBound: 92.18 } }] }));
+  await page.goto(base);
+  await exact(main.locator('.overview-reports'), '69.85 / 100').waitFor();
+  await page.unroute(base + recentPath);
 
   const narrowAudit = await audit(labels, 'geo-semantic-html\ngeo-pay-per-crawl');
   await page.goto(base + '/activity?run=' + narrowAudit.split('/').at(-1));

@@ -1,4 +1,4 @@
-import { api, confirmDeletion, crawlReachability, el, icon, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
+import { api, confirmDeletion, crawlReachability, el, icon, issueAction, issueAdvice, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
 import { extractionEvidence } from './extraction-results.js';
 import { fixValidationAction } from './validation.js';
 
@@ -61,7 +61,7 @@ function sectionMessage(section, empty) {
   return empty;
 }
 
-function pagedSection(initial, render, { label, empty, load, start = 0, limit = pageSize } = {}) {
+function pagedSection(initial, render, { label, empty, load, start = 0, limit = pageSize, initialOffset = start } = {}) {
   const content = el('div', { class: 'url-detail-page-content', tabindex: '-1' });
   const status = el('p', { class: 'url-detail-page-status', role: 'status' });
   const previous = el('button', { type: 'button', onclick: () => change(Math.max(start, offset - limit)) }, 'Previous');
@@ -73,7 +73,7 @@ function pagedSection(initial, render, { label, empty, load, start = 0, limit = 
   const retry = el('button', { type: 'button' }, 'Retry');
   failure.append(errorMessage, retry);
   const surface = el('div', { class: 'url-detail-paged-section' }, content, navigation, failure);
-  let offset = start;
+  let offset = initialOffset;
   let current = initial;
   let pending = false;
 
@@ -96,7 +96,7 @@ function pagedSection(initial, render, { label, empty, load, start = 0, limit = 
     status.textContent = 'Loading…';
     failure.hidden = true;
     try {
-      const result = to === start ? initial : await load(to, limit);
+      const result = to === initialOffset ? initial : await load(to, limit);
       if (!surface.isConnected) return;
       current = observation(result);
       offset = to;
@@ -166,14 +166,15 @@ function renderIssue(issue, row, ruleHref, context) {
   const failed = issue.status === 'fail';
   const outcome = advisory ? 'Advisory' : failed ? 'Failed' : issue.status === 'warn' ? 'Warning' : 'Finding';
   const destination = ruleHref?.(issue);
-  const name = issue.ruleName || issue.ruleId || 'Finding';
+  const name = issueAction(issue) || issue.ruleName || issue.ruleId || 'Finding';
+  const advice = issueAdvice(issue, issue.recommendation);
   const hasEvidence = issue.details && Object.keys(issue.details).some((key) => key !== 'pageUrl');
   const item = el('li', { class: 'url-detail-issue' },
     el('div', { class: 'url-detail-issue-head' }, el('h4', {}, name),
       el('span', { class: `pill ${advisory ? '' : failed ? 'danger' : 'warning'}` }, outcome)),
     issue.message && el('p', {}, issue.message),
-    issue.recommendation && el('p', { class: 'url-detail-recommendation' },
-      el('strong', {}, 'Suggested fix'), ' ', issue.recommendation));
+    advice && el('p', { class: 'url-detail-recommendation' },
+      el('strong', {}, 'Suggested fix'), ' ', advice));
   const resources = affectedResources(issue.details, row.finalUrl ?? row.url);
   if (resources.length) {
     item.append(el('div', { class: 'url-detail-issue-resources' },
@@ -203,7 +204,7 @@ function renderIssue(issue, row, ruleHref, context) {
   return item;
 }
 
-function findingsSection(section, { row, ruleHref, loadSection, context }) {
+function findingsSection(section, { row, ruleHref, loadSection, context, selectedRule }) {
   const { counts: measured = {}, total, items = [] } = section;
   const title = el('h3', { id: 'crawl-url-findings-title' }, 'SEO issues');
   const root = el('section', { class: 'url-detail-section', 'aria-labelledby': title.id }, title);
@@ -220,8 +221,18 @@ function findingsSection(section, { row, ruleHref, loadSection, context }) {
     root.append(el('p', { class: 'url-detail-note' }, total ? 'Issue evidence is unavailable.' : 'No issues were recorded on this URL.'));
     return root;
   }
-  const render = (values) => el('ul', { class: 'url-detail-issues' }, values.map((issue) =>
-    renderIssue(issue, row, ruleHref, context)));
+  const render = (values) => el('ul', { class: 'url-detail-issues' }, values.map((issue) => {
+    const item = renderIssue(issue, row, ruleHref, context);
+    if (selectedRule && issue.ruleId === selectedRule) item.dataset.selected = '';
+    return item;
+  }));
+  if (selectedRule) {
+    root.append(pagedSection(section, render, {
+      label: 'SEO issues', empty: 'No issues were recorded on this URL.', initialOffset: section.offset,
+      load: (offset, limit) => loadSection('findings', offset, limit),
+    }));
+    return root;
+  }
   const previewSize = Math.min(3, items.length);
   root.append(render(items.slice(0, previewSize)));
   if (total > previewSize) {

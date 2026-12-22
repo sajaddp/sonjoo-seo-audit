@@ -23,6 +23,9 @@
 .run-review > h2 { margin: 0; }
 .run-intent { padding: 12px 14px; margin-block: 14px 6px; border-radius: 9px; background: var(--subtle); }
 .run-plan-mode { display: block; color: var(--accent); margin-bottom: 4px; }
+.run-plan-target { display: flex; align-items: baseline; gap: 12px; margin-block: 12px 0; font-size: .9rem; }
+.run-plan-target bdi { overflow-wrap: anywhere; }
+.run-plan-target a { margin-inline-start: auto; }
 .run-setup .run-target { container-type: inline-size; }
 @container (min-width: 640px) {
   .run-target .google-methods { grid-template-columns: 1fr .75fr 1.25fr; }

@@ -39,7 +39,7 @@ Saved audits retain the original score and evidence. Numeric deltas require comp
 
 **Summary** counts distinct rules by outcome. Select **Failed rules** or **Rules with warnings** to open the corresponding results in **Issues → All checks**. One rule can produce results on many pages. **Recorded outcomes** counts these individual results. A single prioritized repair can cover several rules.
 
-For a crawl, select a bar in **HTTP status** or **Indexability** to open **Pages** with that filter applied. The bars include discovered URLs with no HTTP response. HTTP groups use the first recorded response, including redirects.
+For a crawl, select a bar in **HTTP status** or **Indexability** to open **Pages** with that filter applied. HTTP groups use the first response recorded during the page crawl, including redirects. **No page crawl status** means the crawl recorded no response for that page. A separate link check may still have recorded a response such as HTTP 404. Choose **Review broken links** to see the referring pages and destinations when available.
 
 Open **Crawler diagnostics** in the report summary to review recorded robots permissions and any simulated crawler responses. Check the sample state and skip reason before acting on a difference. [Enable and interpret response comparisons](../../cli/configuration/#compare-crawler-responses)
 
@@ -48,6 +48,8 @@ Page coverage relates measured pages to the crawl's attempted set, which can inc
 ## Prioritize and investigate findings
 
 **Summary** shows up to three suggested repairs. Open **Issues → Prioritized fixes** for the full list, including actionable diagnostics. If a finding needs confirmation, the list is called **Prioritized issues**. Check the evidence for any item marked **Needs verification** before changing your site.
+
+Search for a broken link by its destination, a path such as `/gone`, or a response code such as `404`. Search results keep their original priority numbers. Choose **Reset filters** after an empty search or **All issues** in the summary to see the full queue.
 
 Category weights determine how much each category contributes to the score. The repair queue starts with your priority settings. Within each level, verified access blockers and safety risks such as a password form over HTTP come first. Severity, evidence and the number of affected URLs also matter. For example, a missing security header across three pages can appear ahead of a broken link on one page, even though Links has a higher scoring weight than Security.
 
@@ -184,11 +186,13 @@ The explorer reads stored evidence from the audit. A recorded zero means the obs
 
 ## Validate a fix
 
-After making a correction, choose **Validate fix** in the original report’s **Issues → Prioritized fixes** or on a diagnostic failure or warning in **Issues → All checks**. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. For a temporary report, choose **Save report** first. Review the proposed scope, then choose **Start validation**.
+After making a correction, choose **Validate fix** in the original report’s **Issues → Prioritized fixes**. The same action is available in **Issues → All checks** for prioritized repairs and diagnostic failures or warnings. In the URL explorer, use **Re-audit this URL** or open the validation control for one issue. For a temporary report, choose **Save report** first. Review the proposed scope, then choose **Start validation**.
 
 Sonjoo rechecks the affected URLs for rules that can run independently. Rules that compare pages or rely on the internal link graph repeat the original linked crawl within its configured limits. A rule that needs wider evidence stays inconclusive when the original scope or the recheck cannot provide that evidence.
 
 The **Validation** tab shows both observations and links to the original and new reports. A comparable warning or failure followed by a pass is **Resolved**. The same severity is **Persistent**, a failure that becomes a warning is **Improved**, and a warning that becomes a failure is **Regressed**. An issue that appears in comparable new evidence is **Newly detected**. Missing measurements, changed document identity, or incomplete required coverage can make a result **Inconclusive**.
+
+For an original failure or warning with URL evidence, choose **Open original evidence** to go straight to that issue on the recorded page. Choose **Back to validation** to return to the comparison.
 
 Completed validations appear in **Reports** alongside the original audit. Their scores cover the selected checks. Site trends and automatic comparisons use ordinary audits. If the run could not collect any usable evidence, **Activity** explains the inconclusive result and links back to the original audit. [Fix validation API](../../api/runs-and-findings/#validate-a-fix)
 

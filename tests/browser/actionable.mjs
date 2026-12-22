@@ -162,8 +162,18 @@ try {
   const search = fixQueue.getByRole('searchbox', { name: 'Search prioritized fixes' });
   await search.fill('no-such-repair');
   await fixQueue.getByText('No matching fixes', { exact: true }).waitFor();
+  await fixQueue.getByRole('button', { name: 'Reset filters' }).click();
+  assert.equal(await search.inputValue(), '');
+  await search.fill('no-such-repair');
+  await main.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Summary' }).click();
+  await report.getByRole('link', { name: 'All issues', exact: true }).click();
+  await fixQueue.locator('.report-issue-row').first().waitFor();
+  assert.equal(await search.inputValue(), '');
   await search.fill('broken page');
   assert.equal(await fixQueue.locator('.report-issue-row').count(), 1);
+  const rank = queue.indexOf(brokenLink) + 1;
+  assert.equal(await fixQueue.locator('.report-issue-rank').innerText(), String(rank));
+  assert.equal(await fixQueue.locator('.report-issue-rank').getAttribute('aria-label'), 'Priority ' + rank);
   await search.clear();
   await fixQueue.locator(`a[href="#fix-${diagnosticRule}"]`).press('Enter');
   await fixQueue.getByText('Diagnostic only', { exact: true }).waitFor();

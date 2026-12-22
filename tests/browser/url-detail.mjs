@@ -161,7 +161,7 @@ try {
   assert.equal(laterQuery.get('url'), article);
   assert.equal(laterQuery.get('offset'), '25');
   await outlinks.getByRole('link', { name: `Inspect URL ${queued}`, exact: true }).waitFor();
-  const affected = detail.locator('.url-detail-issue').filter({ has: page.getByRole('heading', { name: brokenIssue.ruleName, exact: true }) });
+  const affected = detail.locator('.url-detail-issue').filter({ has: page.getByRole('heading', { name: 'Fix broken internal links', exact: true }) });
   if (!await affected.isVisible() && await panel('More issues').count()) await openPanel('More issues');
   await affected.getByText(/Update each broken link to a working destination/).waitFor();
   const brokenResource = affected.getByRole('link', { name: fixture('/missing'), exact: true });

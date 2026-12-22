@@ -109,6 +109,9 @@ try {
 
   const singlePage = new URLSearchParams({ url: fixture('/healthy?remove-title=1'), crawl: 'false', timeout: '' });
   await open('/run?' + singlePage, 'New audit');
+  await main.locator('.run-plan-target bdi').getByText(singlePage.get('url'), { exact: true }).waitFor();
+  await main.getByRole('link', { name: 'Edit starting address' }).click();
+  assert(await websiteField.evaluate(input => input === document.activeElement));
   assert(await main.getByRole('radio', { name: 'Single page', exact: true }).isChecked());
   await main.getByText('Advanced settings', { exact: true }).click();
   const memoryMode = main.locator('#audit-memory-mode');
@@ -128,7 +131,7 @@ try {
   assert.equal(firstOptions.crawl, false);
   assert.equal(firstOptions.categories, undefined);
   const first = await report();
-  const support = main.locator('.report-snapshot + .report-support');
+  const support = main.locator('.report-snapshot + .report-summary-block + .report-support');
   await support.getByRole('heading', { name: 'You just audited 1 page for free!' }).waitFor();
   assert.equal(await support.getByRole('link', { name: 'Donate to Sonjoo' }).getAttribute('href'), '/donate');
   await support.getByRole('button', { name: 'Maybe later' }).press('Enter');
@@ -141,6 +144,10 @@ try {
   assert.deepEqual(priorities.map(fix => fix.ruleId),
     evidence.result.reportSummary.repairQueue.slice(0, 3).map(fix => fix.ruleId));
   await main.locator('.report-metrics').getByText(/scored · .*diagnostic/).first().waitFor();
+  await tab('Compare').click();
+  await main.getByText('Save another audit to compare.', { exact: true }).waitFor();
+  await page.waitForFunction(() => !document.body.textContent.includes('Finding the preceding audit'));
+  assert.equal(await main.getByText(/Choose a baseline from your saved reports/).count(), 0);
   await open('/', 'Audit overview');
   const firstFix = main.locator('.overview-priorities .primary').first();
   await firstFix.waitFor();
@@ -243,6 +250,12 @@ try {
   await failedRules.click();
   assert.equal(await main.getByRole('combobox', { name: 'Status', exact: true }).inputValue(), 'fail');
   assert.match(await main.locator('#report-findings .report-list-count').innerText(), new RegExp('of ' + failedCount + ' (rules|\\d+ rules)|^' + failedCount + ' of '));
+  const allChecks = main.locator('#report-findings');
+  const brokenRule = allChecks.locator('.report-issue-row[href="#finding-links-broken-internal"]');
+  await brokenRule.click();
+  await allChecks.getByText('Validate fix', { exact: true }).waitFor();
+  await main.getByRole('navigation', { name: 'Issue views' }).getByRole('link', { name: 'Prioritized fixes' }).click();
+  await main.locator('#fix-links-broken-internal').waitFor();
   await open(crawl, 'Audit report');
   const brokenLinkFix = crawlResult.reportSummary.fixQueue.find(({ ruleId }) => ruleId === 'links-broken-internal');
   assert.equal(brokenLinkFix?.status, 'fail');
@@ -250,7 +263,13 @@ try {
   await page.waitForURL(/#fix-queue$/);
   await main.locator('#fix-queue a[href="#fix-links-broken-internal"]').click();
   await page.waitForFunction(() => document.activeElement?.id === 'fix-links-broken-internal');
-  await main.getByRole('heading', { name: brokenLinkFix.ruleName, exact: true }).waitFor();
+  await main.getByRole('heading', { name: 'Fix broken internal links', exact: true }).waitFor();
+  const issueSearch = main.locator('#fix-queue input[type=search]');
+  for (const term of ['404', '/inventory/missing', 'broken link']) {
+    await issueSearch.fill(term);
+    await main.locator('#fix-queue .report-issue-row[href="#fix-links-broken-internal"]').waitFor();
+  }
+  await issueSearch.clear();
   await main.getByText('Update each source link to a working internal URL', { exact: false }).waitFor();
   const pageEvidence = main.locator('#fix-queue .report-evidence-pages');
   await pageEvidence.getByRole('button', { name: 'Load page-level evidence' }).press('Enter');
@@ -269,13 +288,20 @@ try {
     .evaluate((button) => document.activeElement === button), 'Narrowing the viewport preserves evidence focus');
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.goto(`${base}${crawl}#finding-links-broken-internal`, { waitUntil: 'domcontentloaded' });
-  const example = main.getByRole('heading', { name: 'Evidence from one checked page' });
-  await example.waitFor();
-  assert(await example.locator('..').getByRole('link', { name: fixture('/inventory/a'), exact: true }).isVisible());
-  const brokenTargets = main.locator('.report-broken-targets:visible').first();
-  await brokenTargets.getByRole('link', { name: fixture('/inventory/missing'), exact: true }).waitFor();
-  await brokenTargets.getByText('HTTP 404', { exact: true }).waitFor();
+  const example = allChecks.getByRole('heading', { name: 'Evidence from one checked page' });
+  const brokenRow = crawlResult.categoryResults.flatMap(category => category.results)
+    .find(row => row.ruleId === 'links-broken-internal' && row.status === 'fail');
+  // Both sources link to /missing. The first recorded example depends on crawl order.
+  assert([fixture('/inventory/a'), fixture('/inventory/b')].includes(brokenRow.details.pageUrl));
+  await example.locator('..').getByRole('link', { name: brokenRow.details.pageUrl, exact: true }).waitFor();
+  for (const path of ['/inventory/a', '/inventory/b']) {
+    await allChecks.locator('.report-page-results').getByRole('link', { name: fixture(path), exact: true }).waitFor();
+  }
+  const brokenTarget = allChecks.locator('.report-broken-targets').getByRole('link', { name: fixture('/inventory/missing'), exact: true });
+  await brokenTarget.locator('..').getByText('HTTP 404', { exact: true }).waitFor();
   await main.getByRole('navigation', { name: 'Issue views' }).getByRole('link', { name: 'All checks' }).click();
+  await main.getByRole('searchbox', { name: 'Search findings' }).fill('404');
+  await brokenRule.waitFor();
   await main.getByRole('searchbox', { name: 'Search findings' }).fill('does not match any real finding');
   await main.getByRole('heading', { name: 'No findings match these filters' }).waitFor();
   await main.getByRole('button', { name: 'Reset filters', exact: true }).first().click();
@@ -309,6 +335,22 @@ try {
   await main.getByRole('link', { name: 'Back to URL list' }).click();
   await crawlRow.waitFor();
   assert(await crawlRow.evaluate((link) => document.activeElement === link), 'Back restores focus and the filtered URL list');
+  const filteredCsv = await main.locator('#crawl-urls-csv').getAttribute('href');
+  await page.reload();
+  await crawlRow.waitFor();
+  assert.equal(await main.locator('#crawl-urls-csv').getAttribute('href'), filteredCsv);
+  await tab('Summary').click();
+  await errorBucket.click();
+  await main.locator('#crawl-active-filters').getByText('4xx Client error').waitFor();
+  await page.goBack();
+  await tab('Summary').waitFor();
+  await page.goBack();
+  await main.locator('#crawl-active-filters').getByText('Path contains /inventory').waitFor();
+  assert.equal(await main.locator('#crawl-urls-csv').getAttribute('href'), filteredCsv);
+  await page.goForward();
+  await page.goForward();
+  await main.locator('#crawl-active-filters').getByText('4xx Client error').waitFor();
+  assert.equal(new URL(await main.locator('#crawl-urls-csv').getAttribute('href'), base).searchParams.get('statusClass'), '4xx');
 
   const newer = await audit({ website: fixture('/inventory'), crawl: true, limit: 3 });
   const compare = main.getByRole('combobox', { name: 'Baseline audit' });

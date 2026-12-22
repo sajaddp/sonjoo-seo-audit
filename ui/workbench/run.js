@@ -236,6 +236,9 @@ export function renderSetup(main, { url, welcome = false }) {
   save.input.checked = query.get('save') !== 'false';
   const scopeSummary = el('span');
   const planMode = el('strong', { class: 'run-plan-mode' });
+  const planAddress = el('bdi', {});
+  const planTarget = el('p', { class: 'run-plan-target' }, planAddress,
+    el('a', { href: '#audit-address', 'aria-label': 'Edit starting address' }, 'Edit'));
   const scopeHint = el('p', { class: 'run-hint' });
   const evidenceSummary = el('span');
   const evidencePlan = term('Keep evidence', evidenceSummary);
@@ -257,7 +260,7 @@ export function renderSetup(main, { url, welcome = false }) {
       term('Search Console', searchConsole.summary), evidencePlan,
       term('Rules', ruleSummary), term('Crawl profile', profileSummary), memoryPlan, extractionPlan),
     save.label, el('p', { class: 'run-temporary run-hint' }, 'An unsaved report stays available for up to 15 minutes or until another audit starts.'),
-    fieldError, submit);
+    planTarget, fieldError, submit);
   const form = el('form', { class: 'run-setup', id: 'audit-setup' }, targetPanel, options, review);
   form.noValidate = true;
   main.append(pageHeader({ title: welcome ? 'What would you like to audit?' : 'New audit',
@@ -408,6 +411,8 @@ export function renderSetup(main, { url, welcome = false }) {
     const fileSelected = listing && Boolean(file.files[0]);
     const rendering = chromium.input.checked && !chromium.input.disabled;
     planMode.textContent = modes.find(([key]) => key === mode)[1];
+    planAddress.textContent = listing ? '' : normalizeWebsiteAddress(targetUrl.value);
+    planTarget.hidden = !planAddress.textContent;
     scopeHint.textContent = {
       single: 'Check one URL. Site-wide checks need a website crawl.',
       crawl: 'Follow internal links from your starting page.',

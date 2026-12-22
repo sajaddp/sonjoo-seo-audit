@@ -558,6 +558,7 @@ export function renderInventory(host, context) {
   let evidenceController;
   let selectedUrl;
   let detailOrigin;
+  let detailRule;
   let opener;
   let renderedTitle;
 
@@ -740,6 +741,13 @@ export function renderInventory(host, context) {
     renderActiveFilters();
   }
 
+  function rememberList() {
+    if (location.hash !== '#crawl-explorer' && !location.hash.startsWith('#crawl-explorer?')) return;
+    // Keep chart links shareable, but keep custom filters private to this history entry.
+    const hash = location.hash === '#crawl-explorer?' + applied ? location.hash : '#crawl-explorer';
+    history.replaceState({ selection: applied.toString(), offset, limit }, '', hash);
+  }
+
   async function loadList(query = applied, pageOffset = 0, pageLimit = Number(sizeSelect.value), layout = null) {
     if (!section.isConnected) return;
     clearTimeout(searchTimer);
@@ -762,6 +770,7 @@ export function renderInventory(host, context) {
         coverage = data.coverage;
         const scope = { sitemap: 'XML sitemap', list: 'Submitted URLs', linked: 'Linked pages' }[data.scope?.mode] ?? 'Unknown';
         source.append(...options(items(data.sources).map((value) => [value, discoveryNames[value] ?? value])));
+        source.value = query.get('source') ?? '';
         dimensions.replaceChildren(definitionList([
           ['Crawl scope', scope],
           ['Pages checked', quantity(coverage?.measured)],
@@ -800,13 +809,7 @@ export function renderInventory(host, context) {
       if (layout) grid.restore(layout);
       [applied, offset, total, limit] = [query, pageOffset, data.total, pageLimit];
       renderRoster(data);
-      // A filter edited after following a chart is no longer that chart's selection.
-      if (location.hash.startsWith('#crawl-explorer?') && location.hash !== '#crawl-explorer?' + applied) {
-        history.replaceState(null, '', '#crawl-explorer');
-      }
-      if (location.hash === '#crawl-explorer') {
-        history.replaceState({ selection: applied.toString(), offset, limit }, '');
-      }
+      rememberList();
       markSelected();
       if (changed) {
         insights.refresh();
@@ -841,12 +844,12 @@ export function renderInventory(host, context) {
   }
 
   function focusDetail() {
-    if (detailOrigin === 'search-console') {
-      const issues = byIdIn(evidence, 'crawl-url-findings-title');
+    if (detailRule || detailOrigin === 'search-console') {
+      const issues = evidence.querySelector('.url-detail-issue[data-selected] h4') ?? byIdIn(evidence, 'crawl-url-findings-title');
       if (issues) {
         issues.tabIndex = -1;
         issues.focus({ preventScroll: true });
-        issues.scrollIntoView({ block: 'center' });
+        issues.scrollIntoView({ block: detailRule ? 'start' : 'center' });
         return;
       }
     }
@@ -880,10 +883,21 @@ export function renderInventory(host, context) {
       { signal: controller.signal });
     try {
       const [{ renderUrlDetail }, detail] = await Promise.all([import('./url-detail.js'), getDetail()]);
+      // Validation can point to an issue beyond the first page. Keep only the matching page.
+      if (detailRule && detail.findings?.state === 'measured') {
+        let page = detail.findings;
+        for (let offset = 0; page.items.length && offset < page.total; offset += page.items.length) {
+          if (offset) page = await getDetail({ section: 'findings', offset });
+          if (page.items.some(issue => issue.ruleId === detailRule)) {
+            detail.findings = { ...page, offset };
+            break;
+          }
+        }
+      }
       if (evidenceController !== controller || controller.signal.aborted) return;
       const shouldFocus = focus && [pending, document.body].includes(document.activeElement);
       renderedTitle = renderUrlDetail(evidence, detail, {
-        context,
+        context, selectedRule: detailRule,
         coverage, renderStatus: httpStatus, renderIndexability: indexability,
         sourceLabel: discovery, measurementLabel: (value) => discoveryMeasurements[value],
         canonicalLabel: (value) => canonicalStates[value],
@@ -904,19 +918,22 @@ export function renderInventory(host, context) {
   function openHash(hash, focus = true) {
     const detailRoute = urlDetailRoute(hash);
     if (detailRoute) {
-      const { url, from } = detailRoute;
+      const { url, from, ruleId } = detailRoute;
+      const validationId = from?.startsWith('validation-') && from.slice('validation-'.length);
+      const ruleChanged = detailRule !== ruleId;
+      detailRule = ruleId;
       if (from !== detailOrigin) {
         detailOrigin = from;
         for (const link of evidence.querySelectorAll('[data-related-url]')) {
           link.href = urlDetailHref(link.dataset.relatedUrl, from);
         }
       }
-      back.href = from ? '#' + from : '#crawl-explorer';
-      back.querySelector('span').textContent = from === 'search-console' ? 'Back to Search Console'
+      back.href = validationId ? reportHref(validationId) + '#fix-validation' : from ? '#' + from : '#crawl-explorer';
+      back.querySelector('span').textContent = validationId ? 'Back to validation' : from === 'search-console' ? 'Back to Search Console'
         : from?.startsWith('fix-') ? 'Back to prioritized fixes'
         : (from === 'site-architecture' || from?.startsWith('site-architecture?'))
           ? 'Back to Site Architecture' : from ? 'Back to all checks' : 'Back to URL list';
-      if (url === selectedUrl && (renderedTitle || evidence.hasAttribute('aria-busy'))) {
+      if (url === selectedUrl && !ruleChanged && (renderedTitle || evidence.hasAttribute('aria-busy'))) {
         if (focus) focusDetail();
       } else {
         inspect(url, focus);
@@ -934,23 +951,23 @@ export function renderInventory(host, context) {
       markSelected();
     }
     const drill = /^crawl-explorer\?(statusClass|indexability)=([a-z0-9-]+)$/.exec(hash);
-    if (drill && Object.hasOwn(drill[1] === 'statusClass' ? statusClasses : indexabilityNames, drill[2])) {
-      rosterStarted = true;
-      const selection = new URLSearchParams({ [drill[1]]: drill[2] });
+    const chart = drill && Object.hasOwn(drill[1] === 'statusClass' ? statusClasses : indexabilityNames, drill[2]);
+    const saved = history.state;
+    rosterStarted = true;
+    const selection = new URLSearchParams(chart ? { [drill[1]]: drill[2] } : saved?.selection ?? applied);
+    for (const key of [...selection.keys()]) if (!allowed.has(key)) selection.delete(key);
+    const start = Number.isSafeInteger(saved?.offset) && saved.offset >= 0 ? saved.offset : chart ? 0 : offset;
+    const size = pageSizes.includes(saved?.limit) ? saved.limit : limit;
+    if (chart || saved?.selection != null || total == null) {
+      clearTimeout(searchTimer);
       loadFiltersFrom(selection);
-      if (applied.toString() !== selection.toString() || total == null) loadList(selection);
-      if (focus && !returning) focusItem(byIdIn(host, 'crawl-results-title'));
-      if (!returning) return true;
-    } else if (!rosterStarted) {
-      rosterStarted = true;
-      const saved = history.state;
-      const selection = new URLSearchParams();
-      for (const [key, value] of new URLSearchParams(saved?.selection)) {
-        if (allowed.has(key)) selection.set(key, value);
-      }
-      loadFiltersFrom(selection);
-      loadList(selection, Number.isSafeInteger(saved?.offset) && saved.offset > 0 ? saved.offset : 0,
-        pageSizes.includes(saved?.limit) ? saved.limit : limit);
+    }
+    if (total == null || rowsArea.hasAttribute('aria-busy') || applied.toString() !== selection.toString()
+        || offset !== start || limit !== size) loadList(selection, start, size);
+    else rememberList();
+    if (chart && !returning) {
+      if (focus) focusItem(byIdIn(host, 'crawl-results-title'));
+      return true;
     }
     if (returning) {
       if (focus) focusItem(opener?.isConnected ? opener : byIdIn(host, 'crawl-results-title'));
@@ -1215,7 +1232,16 @@ function createComparison(context, crawl, selection = () => []) {
   let loading = false;
   let started;
   let selectedByUser = false;
+  let noEarlierAudit = false;
   let comparisonRequest = 0;
+
+  function showBaselineHint() {
+    if (!noEarlierAudit || selectedByUser) return;
+    comparisonStatus.textContent = added.size ? 'No earlier audit for this domain. Choose a baseline from your saved reports.' : '';
+    defaultFeedback.replaceChildren();
+    if (added.size) defaultFeedback.append(el('p', { class: 'investigation-result-status', 'aria-hidden': 'true' },
+      comparisonStatus.textContent));
+  }
 
   function addReports(reports) {
     for (const audit of reports) {
@@ -1244,6 +1270,7 @@ function createComparison(context, crawl, selection = () => []) {
       more.hidden = reports.length < archivePageSize;
       more.textContent = 'Load more reports';
       listStatus.textContent = !added.size && more.hidden ? `Save another ${crawl ? 'crawl' : 'audit'} to compare.` : '';
+      showBaselineHint();
       if (active && more.hidden) updateFocus(more, select);
     } catch (error) {
       listStatus.textContent = 'Could not load saved reports. ' + error.message;
@@ -1317,9 +1344,8 @@ function createComparison(context, crawl, selection = () => []) {
     } catch (error) {
       if (selectedByUser) return;
       if (error.status === 404 && error.message === 'No earlier audit of this domain') {
-        comparisonStatus.textContent = 'No earlier audit for this domain. Choose a baseline from your saved reports.';
-        defaultFeedback.replaceChildren(el('p', { class: 'investigation-result-status', 'aria-hidden': 'true' },
-          comparisonStatus.textContent));
+        noEarlierAudit = true;
+        showBaselineHint();
       } else {
         comparisonStatus.textContent = '';
         const retry = button('Retry finding previous audit', loadDefault);

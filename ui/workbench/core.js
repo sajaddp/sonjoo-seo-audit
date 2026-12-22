@@ -165,6 +165,24 @@ export function conservativeScoreBounds(report) {
   };
 }
 
+export function issueAction({ ruleId, status }) {
+  if (status !== 'fail' && status !== 'warn') return null;
+  switch (ruleId) {
+    case 'core-viewport-present': return 'Add a mobile viewport tag';
+    case 'links-broken-internal': return 'Fix broken internal links';
+    case 'links-internal-present': return 'Add internal links';
+    case 'links-invalid': return 'Fix invalid links';
+    default: return null;
+  }
+}
+
+export function issueAdvice({ ruleId, status }, recommendation) {
+  if (ruleId === 'core-viewport-present' && status === 'fail') {
+    return 'Set the viewport in the page’s <head>. Add or update a single <meta name="viewport" content="width=device-width, initial-scale=1"> tag.';
+  }
+  return /^Resolve the condition described in the evidence and rerun the .+ check\.$/.test(recommendation) ? null : recommendation;
+}
+
 export function repairName(fix) {
   const cause = fix.sharedCause?.kind ?? fix.relationship;
   if (fix.status === 'fail') {
@@ -183,7 +201,7 @@ export function repairName(fix) {
   if (cause === 'redirect-target') return 'Update references to a redirected URL';
   if (cause === 'broken-link-target') return 'Fix links to a broken page';
   if (fix.ruleId === 'core-title-unique' && fix.status === 'warn') return 'Give pages distinct titles';
-  return fix.ruleName || fix.ruleId;
+  return issueAction(fix) || fix.ruleName || fix.ruleId;
 }
 
 export function sharedDestination(fix) {
@@ -210,7 +228,7 @@ export function historyScoreNote(report, compact = false) {
   const insufficient = scoreHeadlineWithheld(report) || bounds?.uninformative;
   if (insufficient) return 'Insufficient evidence';
   if (bounds) {
-    if (compact) return boundLabel(report, bounds);
+    if (compact) return provisionalScore(report) ? `${bounds.lower} / 100` : boundLabel(report, bounds);
     return `${boundLabel(report, bounds)} · Conservative lower bound ${bounds.lower} / 100`;
   }
   if (provisionalScore(report)) return 'Insufficient evidence';
@@ -266,18 +284,18 @@ export function siteArchitectureHref({ url, issue } = {}) {
   return '#site-architecture' + (query.size ? '?' + query : '');
 }
 
-export function urlDetailHref(url, from) {
-  const fragment = '#crawl-url=' + encodeURIComponent(url);
-  return from ? fragment + '&from=' + encodeURIComponent(from) : fragment;
+export function urlDetailHref(url, from, ruleId) {
+  return '#crawl-url=' + encodeURIComponent(url) + (from ? '&from=' + encodeURIComponent(from) : '')
+    + (ruleId ? '&rule=' + encodeURIComponent(ruleId) : '');
 }
 
 export function urlDetailRoute(fragment) {
   const raw = fragment.replace(/^#/, '');
   if (!raw.startsWith('crawl-url=')) return null;
-  const [, encoded, source] = /^crawl-url=(.+?)(?:&from=((?:fix|finding)-[a-z0-9-]+|search-console|site-architecture(?:%3[fF][^&]+)?))?$/.exec(raw) ?? [];
+  const [, encoded, source, ruleId] = /^crawl-url=(.+?)(?:&from=((?:fix|finding)-[a-z0-9-]+|validation-[a-zA-Z0-9_-]+|search-console|site-architecture(?:%3[fF][^&]+)?)(?:&rule=([a-z0-9-]+))?)?$/.exec(raw) ?? [];
   if (!encoded) return null;
   try {
-    return { url: decodeURIComponent(encoded), from: source ? decodeURIComponent(source) : undefined };
+    return { url: decodeURIComponent(encoded), from: source ? decodeURIComponent(source) : undefined, ruleId };
   } catch {
     return null;
   }
@@ -320,4 +338,4 @@ export const indexabilityNames = {
   'not-fetched': 'Not fetched',
 };
 
-export const statusClasses = { '1xx': '1xx Informational', '2xx': '2xx Success', '3xx': '3xx Redirect', '4xx': '4xx Client error', '5xx': '5xx Server error', none: 'No HTTP response' };
+export const statusClasses = { '1xx': '1xx Informational', '2xx': '2xx Success', '3xx': '3xx Redirect', '4xx': '4xx Client error', '5xx': '5xx Server error', none: 'No page crawl status' };

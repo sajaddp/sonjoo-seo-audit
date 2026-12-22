@@ -169,7 +169,8 @@ try {
   }
   await evidence.getByText('Failed', { exact: true }).waitFor();
   await evidence.getByText('Passed', { exact: true }).waitFor();
-  assert.equal(await evidence.getByRole('link', { name: /^Open original evidence for/ }).getAttribute('href'), baselinePath + openDetails(missing));
+  assert.equal(await evidence.getByRole('link', { name: /^Open original evidence for/ }).getAttribute('href'),
+    baselinePath + openDetails(missing) + '&from=validation-' + narrow.path.split('/').at(-1) + '&rule=' + titleRule);
   await checkAccessibility('#fix-validation', 'desktop before and after evidence');
   await capture('resolved');
 
@@ -196,6 +197,7 @@ try {
   await outcome.locator('.validation-links').getByText('Inconclusive', { exact: true }).waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert(await evidence.locator('.table-scroll').evaluate(table => table.scrollWidth <= table.clientWidth));
   await checkAccessibility('#fix-validation', 'mobile inconclusive evidence');
   await outcome.getByRole('heading', { name: 'Fix validation', exact: true }).scrollIntoViewIfNeeded();
   await capture('inconclusive-mobile');
@@ -242,6 +244,10 @@ try {
   await evidence.getByRole('link', { name: /^Open original evidence for/ }).press('Enter');
   await urlView.getByRole('heading', { name: missing, exact: true }).waitFor();
   assert.equal(new URL(page.url()).pathname, baselinePath);
+  await titleIssue.locator('h4:focus').waitFor();
+  await urlView.getByRole('link', { name: 'Back to validation' }).click();
+  await page.waitForURL(base + narrow.path + '#fix-validation');
+  await evidence.getByText('Passed', { exact: true }).waitFor();
   assert.deepEqual(errors, [], 'No uncaught errors across the validation workflow');
   console.log('Fix validation: exact URL recheck, no unrelated crawl, linked scope, non-resolution after coverage loss, saved history, keyboard and axe');
 } finally {
