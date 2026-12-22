@@ -28,11 +28,11 @@ function initializeShell() {
     collapse.setAttribute('aria-expanded', String(!compact));
     collapse.setAttribute('aria-label', compact ? 'Expand navigation' : 'Collapse navigation');
   }
-  try { setCompact(localStorage.getItem('sonjoo-compact') === 'true'); } catch { setCompact(false); }
+  try { setCompact(localStorage.getItem('sonjoo-compact.v1') === 'true'); } catch { setCompact(false); }
   collapse.onclick = () => {
     const compact = !document.body.classList.contains('compact');
     setCompact(compact);
-    try { localStorage.setItem('sonjoo-compact', String(compact)); } catch { /* Per-page preference. */ }
+    try { localStorage.setItem('sonjoo-compact.v1', String(compact)); } catch { /* Per-page preference. */ }
   };
   const phone = matchMedia('(max-width: 990px)');
   const setMenu = (open, restore = true) => {

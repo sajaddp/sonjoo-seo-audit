@@ -123,8 +123,12 @@ try {
   await main.getByRole('button', { name: 'Save segment' }).click();
   await main.getByText('Saved on this browser.').waitFor();
   await navigate();
-  await matchResult('Showing 1–25 of 68 URLs');
+  await matchResult('Showing 1 of 1 URL');
+  await row(alpha).waitFor();
   await filters.click();
+  assert.equal(await main.locator('#crawl-url-regex').inputValue(), '/alpha$');
+  await main.getByRole('button', { name: 'Clear filters' }).click();
+  await matchResult('Showing 1–25 of 68 URLs');
   await main.getByText('Saved segments and views', { exact: true }).click();
   await main.locator('#segment-list').selectOption('Alpha products');
   await main.getByRole('button', { name: 'Apply segment' }).click();
@@ -227,6 +231,10 @@ try {
   await matchResult('Showing 1–50 of 68 URLs');
 
   await columns.click();
+  const compact = columnSettings.getByRole('checkbox', { name: 'Compact rows' });
+  await compact.check();
+  assert(await table.getByRole('table').evaluate(node => node.classList.contains('dense')));
+  await compact.uncheck();
   await columnSettings.getByRole('checkbox', { name: 'Meta description', exact: true }).check();
   assert((await headers()).includes('metaDescription'));
   await checkAccessibility('Crawl Explorer with Columns open');

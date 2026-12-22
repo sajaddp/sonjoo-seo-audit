@@ -505,9 +505,10 @@ export function renderInventory(host, context) {
     exclusions.addEventListener('input', update);
     return { link, update };
   });
+  const exportRange = el('strong', { class: 'inventory-export-range' });
   const exports = el('details', { id: 'crawl-exports', class: 'inventory-exports', hidden: true },
     el('summary', {}, icon('download', 16), 'Export'),
-    el('div', { class: 'investigation-downloads' }, inventoryExcel, inventoryPdf, downloads,
+    el('div', { class: 'investigation-downloads' }, exportRange, inventoryExcel, inventoryPdf, downloads,
       el('label', { class: 'field' }, 'Exclude sitemap paths, one pattern per line', exclusions),
       sitemapLinks.map(item => item.link),
       el('small', {}, 'Uses filtered, verified pages on this origin. Image exports require verified image checks. See coverage.json for exclusions and gaps. No automatic upload.')));
@@ -734,6 +735,7 @@ export function renderInventory(host, context) {
     exportQuery.set('format', 'pdf');
     inventoryPdf.href = `${endpoint}?${exportQuery}`;
     for (const item of sitemapLinks) item.update();
+    exportRange.textContent = 'Inventory export · ' + quantity(total) + (total === 1 ? ' matching URL' : ' matching URLs') + ' across all pages';
     exports.hidden = !rows.length;
     renderActiveFilters();
   }
@@ -748,6 +750,7 @@ export function renderInventory(host, context) {
     const previouslyFocused = document.activeElement;
     rowsArea.setAttribute('aria-busy', 'true');
     retry.hidden = true;
+    exports.inert = true;
     notice.textContent = 'Loading crawl URLs…';
     const params = new URLSearchParams(query);
     params.set('limit', pageLimit);
@@ -797,6 +800,14 @@ export function renderInventory(host, context) {
       if (layout) grid.restore(layout);
       [applied, offset, total, limit] = [query, pageOffset, data.total, pageLimit];
       renderRoster(data);
+      // A filter edited after following a chart is no longer that chart's selection.
+      if (location.hash.startsWith('#crawl-explorer?') && location.hash !== '#crawl-explorer?' + applied) {
+        history.replaceState(null, '', '#crawl-explorer');
+      }
+      if (location.hash === '#crawl-explorer') {
+        history.replaceState({ selection: applied.toString(), offset, limit }, '');
+      }
+      markSelected();
       if (changed) {
         insights.refresh();
         context.crawlSelection = applied;
@@ -822,7 +833,10 @@ export function renderInventory(host, context) {
       exports.hidden = !rowsArea.querySelector('tbody > tr');
       if (previouslyFocused !== search) updateFocus(previouslyFocused, retry);
     } finally {
-      if (listController === controller) rowsArea.removeAttribute('aria-busy');
+      if (listController === controller) {
+        rowsArea.removeAttribute('aria-busy');
+        exports.inert = false;
+      }
     }
   }
 
@@ -839,17 +853,25 @@ export function renderInventory(host, context) {
     focusItem(renderedTitle ?? byIdIn(evidence, 'crawl-url-title'));
   }
 
+  function markSelected() {
+    for (const anchor of rowsArea.querySelectorAll('[data-crawl-url]')) {
+      if (anchor.dataset.crawlUrl === selectedUrl) anchor.setAttribute('aria-current', 'location');
+      else anchor.removeAttribute('aria-current');
+    }
+  }
+
   async function inspect(url, focus) {
     evidenceController?.abort();
     const controller = new AbortController();
     evidenceController = controller;
     selectedUrl = url;
     renderedTitle = null;
-    if (!roster.hidden) {
-      opener = [...rowsArea.querySelectorAll('[data-crawl-url]')].find((item) => item.dataset.crawlUrl === url);
-    }
-    roster.hidden = true;
+    const row = [...rowsArea.querySelectorAll('[data-crawl-url]')].find(item => item.dataset.crawlUrl === url);
+    if (inspector.hidden || row === document.activeElement) opener = row;
+    markSelected();
+    roster.hidden = !rosterStarted || Boolean(detailOrigin);
     inspector.hidden = false;
+    inspector.scrollTop = 0;
     const pending = el('h2', { id: 'crawl-url-title', tabindex: '-1' }, 'Loading URL evidence…');
     evidence.replaceChildren(pending);
     evidence.setAttribute('aria-busy', 'true');
@@ -909,16 +931,26 @@ export function renderInventory(host, context) {
       roster.hidden = false;
       selectedUrl = null;
       renderedTitle = null;
+      markSelected();
     }
     const drill = /^crawl-explorer\?(statusClass|indexability)=([a-z0-9-]+)$/.exec(hash);
     if (drill && Object.hasOwn(drill[1] === 'statusClass' ? statusClasses : indexabilityNames, drill[2])) {
       rosterStarted = true;
       const selection = new URLSearchParams({ [drill[1]]: drill[2] });
       loadFiltersFrom(selection);
-      loadList(selection);
+      if (applied.toString() !== selection.toString() || total == null) loadList(selection);
+      if (focus && !returning) focusItem(byIdIn(host, 'crawl-results-title'));
+      if (!returning) return true;
     } else if (!rosterStarted) {
       rosterStarted = true;
-      loadList();
+      const saved = history.state;
+      const selection = new URLSearchParams();
+      for (const [key, value] of new URLSearchParams(saved?.selection)) {
+        if (allowed.has(key)) selection.set(key, value);
+      }
+      loadFiltersFrom(selection);
+      loadList(selection, Number.isSafeInteger(saved?.offset) && saved.offset > 0 ? saved.offset : 0,
+        pageSizes.includes(saved?.limit) ? saved.limit : limit);
     }
     if (returning) {
       if (focus) focusItem(opener?.isConnected ? opener : byIdIn(host, 'crawl-results-title'));
@@ -926,6 +958,12 @@ export function renderInventory(host, context) {
     }
     return false;
   }
+
+  inspector.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.target.closest('dialog, details[open]')) return;
+    event.preventDefault();
+    back.click();
+  });
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();

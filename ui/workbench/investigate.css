@@ -152,7 +152,12 @@ button.investigation-filter-tag:not(.icon-button) {
   color: var(--ink);
   vertical-align: middle;
 }
-.inventory-table td { padding: 8px 11px; vertical-align: middle; }
+.inventory-table td { padding: 4px 11px; height: 48px; vertical-align: middle; }
+.inventory-table.dense td { padding-block: 2px; height: 36px; }
+.inventory-table.dense .investigation-url-link { min-height: 32px; }
+.inventory-table tr:has(.investigation-url-link[aria-current]) { background: var(--accent-soft); }
+.inventory-export-range { display: block; flex-basis: 100%; font-size: .83rem; }
+.investigation-address { unicode-bidi: isolate; direction: ltr; }
 .inventory-table td:first-child { padding-inline-start: 15px; }
 .inventory-table tbody tr:is(:hover, :focus-within) { background: var(--subtle); }
 .inventory-table .inventory-number { text-align: end; }
@@ -267,6 +272,24 @@ button.investigation-filter-tag:not(.icon-button) {
 .investigation-empty { margin: 0; padding: 13px 15px; color: var(--muted); }
 
 .investigation-inspector { display: grid; min-width: 0; justify-items: start; gap: 13px; }
+#crawl-explorer { container-type: inline-size; }
+@container (min-width: 1030px) {
+  .investigation-crawl:has(> #crawl-list-view:not([hidden]) + #crawl-url-view:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    align-items: start;
+  }
+  #crawl-list-view:not([hidden]) + #crawl-url-view {
+    position: sticky;
+    top: 8px;
+    max-height: calc(100dvh - 16px);
+    overflow: auto;
+    scrollbar-gutter: stable;
+  }
+  #crawl-list-view:has(+ #crawl-url-view:not([hidden])) .investigation-filter-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (width < 1030px) {
+  #crawl-list-view:has(+ #crawl-url-view:not([hidden])) { display: none; }
+}
 .investigation-back { display: inline-flex; align-items: center; gap: 7px; min-height: 42px; font-weight: 680; }
 .investigation-back svg { transform: rotate(180deg); }
 .investigation-inspector-content { display: grid; width: 100%; min-width: 0; gap: 16px; padding: 16px; }

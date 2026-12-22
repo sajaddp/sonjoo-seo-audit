@@ -121,6 +121,11 @@ try {
   await detail.getByRole('heading', { name: 'SEO issues', exact: true }).waitFor();
   await detail.getByText('Suggested fix', { exact: true }).first().waitFor();
   await capture('desktop');
+  assert(await inventory.isVisible(), 'A wide inspector keeps the filtered inventory alongside the evidence');
+  assert.equal(await inventoryLink.getAttribute('aria-current'), 'location');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await inventory.isHidden() && await detail.isVisible(), 'A phone shows the selected page alone');
+  await page.setViewportSize({ width: 1360, height: 900 });
 
   const headings = await openPanel('Headings');
   await headings.getByRole('cell', { name: 'Stored evidence', exact: true }).waitFor();
