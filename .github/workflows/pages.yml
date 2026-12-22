@@ -67,7 +67,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api repos/sajaddp/sonjoo-seo-audit/releases/latest \
-            --jq '{tag: .tag_name, assets: [.assets[] | select(.state == "uploaded") | .name]}' \
+            --jq '{tag: .tag_name, publishedAt: .published_at, assets: [.assets[] | select(.state == "uploaded") | .name]}' \
             > docs/site/src/lib/release.json
       - run: npm run build --prefix docs/site
       - name: Check the static site

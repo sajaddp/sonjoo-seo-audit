@@ -468,9 +468,26 @@ fn llms(ctx: &Context) -> Value {
         inspect_llms(ctx, &mut links)
     };
     if !links.is_empty() {
-        if links.iter().any(crate::external::broken_reference) {
+        let broken = links
+            .iter()
+            .filter(|link| crate::external::broken_reference(link))
+            .count();
+        let unchecked = links
+            .iter()
+            .filter(|link| link["state"] == "unmeasured")
+            .count();
+        row["details"]["brokenLinkCount"] = json!(broken);
+        row["details"]["uncheckedLinkCount"] = json!(unchecked);
+        if broken > 0 {
+            let noun = if broken == 1 { "link" } else { "links" };
+            let problem = format!("Review {broken} invalid or broken Markdown {noun} in llms.txt");
+            let message = if row["status"] == "warn" {
+                format!("{}. {problem}", row["message"].as_str().unwrap_or_default())
+            } else {
+                problem
+            };
             row["status"] = json!("warn");
-            row["message"] = json!("Review invalid or broken Markdown links declared in llms.txt");
+            row["message"] = json!(message);
         }
         row["details"]["declaredLinks"] = Value::Array(links);
     }
@@ -525,6 +542,12 @@ pub(crate) fn inspect_llms(ctx: &Context, declared: &mut Vec<Value>) -> Value {
             if f.redirect_chain.len() > 1 {
                 evidence["redirectChain"] = json!(f.redirect_chain);
             }
+            let opening = std::str::from_utf8(&f.bytes).ok().and_then(|body| {
+                body.trim_start_matches('\u{feff}')
+                    .lines()
+                    .enumerate()
+                    .find(|(_, line)| !line.trim().is_empty())
+            });
             evidence["state"] = json!(match f.status {
                 404 | 410 => "missing",
                 200 if html(&f)
@@ -533,15 +556,11 @@ pub(crate) fn inspect_llms(ctx: &Context, declared: &mut Vec<Value>) -> Value {
                     )
                     .is_match(f.html.trim_start_matches('\u{feff}')) =>
                     "html-fallback",
-                200 if std::str::from_utf8(&f.bytes).is_ok_and(|body| {
-                    body.trim_start_matches('\u{feff}')
-                        .lines()
-                        .find(|line| !line.trim().is_empty())
-                        .and_then(|line| line.trim().strip_prefix('#'))
-                        .is_some_and(|title| {
-                            title.starts_with([' ', '\t']) && !title.trim().is_empty()
-                        })
-                }) =>
+                200 if opening
+                    .and_then(|(_, line)| line.trim().strip_prefix('#'))
+                    .is_some_and(
+                        |title| title.starts_with([' ', '\t']) && !title.trim().is_empty()
+                    ) =>
                     "title-detected",
                 200 => "invalid-format",
                 _ => "unavailable",
@@ -550,6 +569,13 @@ pub(crate) fn inspect_llms(ctx: &Context, declared: &mut Vec<Value>) -> Value {
                 evidence["state"].as_str(),
                 Some("title-detected" | "invalid-format")
             ) {
+                if let Some((index, _)) = opening {
+                    evidence["openingLine"] = json!(index + 1);
+                }
+                // A reference can redirect back to the file already inspected.
+                if declared.iter().any(|link| link["source"] == f.url.as_str()) {
+                    return evidence;
+                }
                 let pattern =
                     re(r#"^\s*[-*+]\s+\[[^\]\n]+\]\(<?([^\s>]+?)>?(?:\s+"[^"]*")?\)\s*(?::|$)"#);
                 let mut fenced = false;
@@ -605,13 +631,22 @@ pub(crate) fn inspect_llms(ctx: &Context, declared: &mut Vec<Value>) -> Value {
     if broken {
         warn(
             ID,
-            "A page reference to llms.txt did not return a file with a Markdown H1",
+            if state == "invalid-format" {
+                "Missing opening Markdown H1 at /llms.txt. Check the page’s llms.txt reference"
+            } else if references
+                .iter()
+                .any(|file| file["state"] == "invalid-format")
+            {
+                "Missing opening Markdown H1 in a referenced llms.txt file"
+            } else {
+                "A page reference to llms.txt did not return a Markdown file"
+            },
             details,
         )
     } else {
         match state {
             "title-detected" => pass(ID, "Markdown H1 detected at /llms.txt", details),
-            "invalid-format" => warn(ID, "No Markdown H1 detected at /llms.txt", details),
+            "invalid-format" => warn(ID, "Missing opening Markdown H1 at /llms.txt", details),
             _ if referenced_title => {
                 pass(ID, "Markdown H1 detected at a referenced llms.txt", details)
             }

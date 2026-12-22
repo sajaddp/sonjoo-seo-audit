@@ -281,6 +281,83 @@
       }
     },
     {
+      "rule_id": "redirect-navigation-chain",
+      "behavior": "Warn when reaching the requested page requires two or more redirects, including permanent moves.",
+      "evidence": "Source URL, ordered status and Location values, redirect count and verified destination.",
+      "page_types": "Audited HTTP documents, including sitemap discoveries.",
+      "prerequisites": "An observed navigation trace for the requested URL.",
+      "kinds": [
+        "heuristic",
+        "conditional"
+      ],
+      "sources": [
+        {
+          "url": "https://www.rfc-editor.org/rfc/rfc9110.html#section-15.4",
+          "section": "Redirection 3xx",
+          "basis": "requirement",
+          "reviewed": "2026-12-21"
+        },
+        {
+          "url": "https://developers.google.com/search/docs/crawling-indexing/site-move-with-url-changes",
+          "section": "Avoid chaining redirects",
+          "basis": "recommendation",
+          "reviewed": "2026-12-21"
+        }
+      ],
+      "required_modes": [
+        "context",
+        "http",
+        "crawl"
+      ],
+      "intents": {
+        "healthy": {
+          "outcomes": [
+            "pass"
+          ]
+        },
+        "defect": {
+          "outcomes": [
+            "warn"
+          ]
+        },
+        "boundary": {
+          "outcomes": [
+            "pass",
+            "warn"
+          ]
+        },
+        "not-applicable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        },
+        "unavailable": {
+          "outcomes": [
+            "not-measured"
+          ]
+        }
+      },
+      "policy": "A single redirect can be necessary. Warn on two or more observed redirects ending in a verified 2xx response to reduce avoidable requests. Do not recommend a shortcut for loops, errors or incomplete traces.",
+      "binary_defect_statuses": [
+        "warn"
+      ],
+      "review": {
+        "content_digest": "a205c6c3bde861728cdf60f053d243f3100e9d97496266d5c88fee650c467b32",
+        "reviewer": "Independent Codex fixture reviewer (review_evidence)",
+        "date": "2026-12-21",
+        "note": "Independently traced the sitemap-only source, all three 301 hops, final 200 response and direct recommendation. Verified zero, one and two hops, loops and incomplete traces. The separate broken crawl follows a link from a 200 page through two 301s to a required 404 response.",
+        "case_ids": [
+          "redirect-navigation-chain.broken",
+          "redirect-navigation-chain.direct",
+          "redirect-navigation-chain.incomplete",
+          "redirect-navigation-chain.loop",
+          "redirect-navigation-chain.single",
+          "redirect-navigation-chain.sitemap-only",
+          "redirect-navigation-chain.two"
+        ]
+      }
+    },
+    {
       "rule_id": "redirect-loop",
       "behavior": "Identify a repeated destination in a collected page redirect trace. Emit a finding for a loop discovered during a normal crawl while preserving the transport error and incomplete page coverage.",
       "evidence": "Trace length and the repeated destinations.",
@@ -2692,6 +2769,334 @@
           "/details/pageUrl": "{{url}}"
         },
         "advisory": false,
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "redirect-navigation-chain.direct",
+      "rule_id": "redirect-navigation-chain",
+      "intent": "healthy",
+      "scenario": "A direct response has no redirect hops.",
+      "prerequisites": "An observed navigation trace for the requested URL.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "body": "<title>Destination</title><p>Current page</p>"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/redirectCount": 0
+        }
+      }
+    },
+    {
+      "case_id": "redirect-navigation-chain.single",
+      "rule_id": "redirect-navigation-chain",
+      "intent": "boundary",
+      "scenario": "One permanent move reaches the document.",
+      "prerequisites": "An observed navigation trace for the requested URL.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/current"
+              ]
+            ]
+          },
+          "/current": {
+            "body": "<title>Destination</title><p>Current page</p>"
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "advisory": false,
+        "evidence": {
+          "/details/redirectCount": 1
+        }
+      }
+    },
+    {
+      "case_id": "redirect-navigation-chain.two",
+      "rule_id": "redirect-navigation-chain",
+      "intent": "boundary",
+      "scenario": "Two moves reach a successful destination through an intermediate URL.",
+      "prerequisites": "An observed navigation trace for the requested URL.",
+      "mode": "http",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 308,
+            "headers": [
+              [
+                "Location",
+                "/via"
+              ]
+            ]
+          },
+          "/via": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/current"
+              ]
+            ]
+          },
+          "/current": {
+            "body": "<title>Destination</title><p>Current page</p>"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/redirectCount": 2,
+          "/details/finalUrl": "{{origin}}/current",
+          "/details/chain/0/statusCode": 308
+        }
+      }
+    },
+    {
+      "case_id": "redirect-navigation-chain.sitemap-only",
+      "rule_id": "redirect-navigation-chain",
+      "intent": "defect",
+      "scenario": "Only the sitemap lists /old. Three permanent redirects lead to /current without any outgoing links.",
+      "prerequisites": "An observed navigation trace for the requested URL.",
+      "mode": "crawl",
+      "input": {
+        "target_route": "/old",
+        "routes": {
+          "/": {
+            "body": "<title>Home</title>"
+          },
+          "/sitemap.xml": {
+            "headers": [
+              [
+                "Content-Type",
+                "application/xml"
+              ]
+            ],
+            "body": "<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\"><url><loc>{{origin}}/old</loc></url></urlset>"
+          },
+          "/old": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/intermediate"
+              ]
+            ]
+          },
+          "/intermediate": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/legacy"
+              ]
+            ]
+          },
+          "/legacy": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/current"
+              ]
+            ]
+          },
+          "/current": {
+            "body": "<title>Destination</title><p>Current page</p>"
+          }
+        }
+      },
+      "expected": {
+        "status": "warn",
+        "advisory": false,
+        "evidence": {
+          "/details/pageUrl": "{{origin}}/old",
+          "/details/sourceUrl": "{{origin}}/old",
+          "/details/redirectCount": 3,
+          "/details/chain/0/statusCode": 301,
+          "/details/chain/0/location": "/intermediate",
+          "/details/chain/1/statusCode": 301,
+          "/details/chain/1/location": "/legacy",
+          "/details/chain/2/statusCode": 301,
+          "/details/chain/2/location": "/current",
+          "/details/finalUrl": "{{origin}}/current",
+          "/details/finalStatusCode": 200,
+          "/details/recommendation": "Redirect {{origin}}/old directly to {{origin}}/current and update the sitemap and internal links."
+        },
+        "requests": {
+          "/sitemap.xml": {
+            "min": 1
+          },
+          "/old": {
+            "min": 1
+          },
+          "/intermediate": {
+            "min": 1
+          },
+          "/legacy": {
+            "min": 1
+          },
+          "/current": {
+            "min": 1
+          }
+        }
+      },
+      "config": {
+        "crawler": {
+          "discover_sitemaps": true
+        }
+      }
+    },
+    {
+      "case_id": "redirect-navigation-chain.loop",
+      "rule_id": "redirect-navigation-chain",
+      "intent": "not-applicable",
+      "scenario": "A repeated URL has no verified destination. The loop check owns the failure.",
+      "prerequisites": "An observed navigation trace for the requested URL.",
+      "mode": "context",
+      "input": {
+        "html": "<title>Loop</title>",
+        "redirect_chain": [
+          {
+            "url": "https://example.test/",
+            "statusCode": 301,
+            "location": "/via"
+          },
+          {
+            "url": "https://example.test/via",
+            "statusCode": 301,
+            "location": "/"
+          },
+          {
+            "url": "https://example.test/",
+            "statusCode": 301,
+            "location": "/via"
+          }
+        ]
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/state": "loop"
+        },
+        "reason": "not-applicable"
+      }
+    },
+    {
+      "case_id": "redirect-navigation-chain.broken",
+      "rule_id": "redirect-navigation-chain",
+      "intent": "not-applicable",
+      "scenario": "A two-hop chain ending in a missing document cannot be shortened safely.",
+      "prerequisites": "An observed navigation trace for the requested URL.",
+      "mode": "crawl",
+      "input": {
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<a href=\"/old\">Old page</a>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/via": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/missing"
+              ]
+            ]
+          },
+          "/missing": {
+            "status": 404,
+            "body": "<title>Missing</title>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/old": {
+            "status": 301,
+            "headers": [
+              [
+                "Location",
+                "/via"
+              ]
+            ]
+          }
+        },
+        "target_route": "/old"
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/state": "broken",
+          "/details/finalStatusCode": 404
+        },
+        "reason": "not-applicable",
+        "requests": {
+          "/missing": {
+            "min": 1
+          }
+        }
+      },
+      "options": {
+        "max_pages": 3
+      }
+    },
+    {
+      "case_id": "redirect-navigation-chain.incomplete",
+      "rule_id": "redirect-navigation-chain",
+      "intent": "unavailable",
+      "scenario": "An intermediate redirect lacks its Location evidence.",
+      "prerequisites": "An observed navigation trace for the requested URL.",
+      "mode": "context",
+      "input": {
+        "html": "<title>Destination</title>",
+        "redirect_chain": [
+          {
+            "url": "https://example.test/",
+            "statusCode": 301,
+            "location": "/via"
+          },
+          {
+            "url": "https://example.test/via",
+            "statusCode": 301
+          },
+          {
+            "url": "https://example.test/current",
+            "statusCode": 200
+          }
+        ]
+      },
+      "expected": {
+        "status": "not-measured",
+        "advisory": false,
+        "evidence": {
+          "/details/state": "incomplete"
+        },
         "reason": "could-not-verify"
       }
     }

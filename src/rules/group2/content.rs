@@ -1164,7 +1164,12 @@ fn dates(ctx: &Context) -> Value {
 fn cross_page(ctx: &Context, desc: &str, h1: &str, body: &str) -> Vec<Value> {
     let mut out = vec![];
     if desc.is_empty() {
-        out.push(fail("content-duplicate-description","Page has no meta description",json!({"description":Value::Null,"url":ctx.url.as_str(),"impact":"Missing meta description reduces control over how the page appears in search results","recommendation":"Add a unique, compelling meta description between 120-160 characters"})))
+        out.push(not_measured(
+            "content-duplicate-description",
+            "There is no meta description to compare.",
+            json!({"description": Value::Null}),
+            "not-applicable",
+        ));
     } else if ctx.peer_count() == 0 {
         out.push(not_measured(
             "content-duplicate-description",
@@ -1185,43 +1190,22 @@ fn cross_page(ctx: &Context, desc: &str, h1: &str, body: &str) -> Vec<Value> {
             },
         );
         let len = length(desc);
-        let short = len < 50;
-        let mut d = json!({"description":desc,"length":len});
-        if urls.count != 0 {
-            d["duplicateUrls"] = urls.evidence();
-            d["duplicateCount"] = json!(urls.count);
-            d["impact"] = json!(
-                "Pages that share a description show the same summary in search results, so a searcher cannot tell them apart."
-            );
-            d["recommendation"] = json!(
-                "Create unique, descriptive meta descriptions for each page that accurately summarize the specific content"
-            );
-            out.push(warn(
-                "content-duplicate-description",
-                format!(
-                    "Duplicate description found on {} pages{}",
-                    urls.count + 1,
-                    if short { " (also too short)" } else { "" }
-                ),
-                d,
-            ));
-        } else if short {
-            d["url"] = json!(ctx.url.as_str());
-            d["recommendation"] = json!(
-                "Expand description to 120-160 characters for optimal display in search results"
-            );
-            out.push(warn(
-                "content-duplicate-description",
-                "Meta description is too short",
-                d,
-            ));
-        } else {
-            d["url"] = json!(ctx.url.as_str());
-            d["isOptimalLength"] = json!((120..=160).contains(&len));
+        let mut details = json!({"description":desc,"length":len,"url":ctx.url.as_str()});
+        if urls.count == 0 {
             out.push(pass(
                 "content-duplicate-description",
-                "Meta description is unique",
-                d,
+                "Meta description is unique among the compared pages",
+                details,
+            ));
+        } else {
+            details["duplicateUrls"] = urls.evidence();
+            details["duplicateCount"] = json!(urls.count);
+            details["recommendation"] =
+                json!("Write a distinct description for each matching URL.");
+            out.push(warn(
+                "content-duplicate-description",
+                format!("Duplicate description found on {} pages", urls.count + 1),
+                details,
             ));
         }
     }
@@ -1363,10 +1347,10 @@ fn other_pages(
     extract: impl Fn(&Context) -> String,
 ) -> crate::peers::Matches {
     use crate::peers::Comparison;
-    let mode = if rule_id == "content-duplicate-h1" {
-        Comparison::Heading
-    } else {
-        Comparison::Content
+    let mode = match rule_id {
+        "content-duplicate-h1" => Comparison::Heading,
+        "content-duplicate-description" => Comparison::Description,
+        _ => Comparison::Content,
     };
     crate::config::matching_crawl_urls(ctx, rule_id, own, mode, |page| {
         let url = page["url"].as_str()?;
@@ -1881,6 +1865,20 @@ mod unicode_tests {
         assert_eq!(result["reason"], "not-applicable");
         assert_eq!(result["details"]["wordCount"], 0);
         assert_eq!(result["details"]["sentenceCount"], 1);
+    }
+
+    #[test]
+    fn description_on_another_fragment_of_the_same_page_is_not_a_duplicate() {
+        let html = r#"<meta name="description" content="Shared text">"#;
+        let mut ctx = Context::from_html("https://example.test/a", html);
+        ctx.site_pages = vec![
+            json!({"url":"https://example.test/a#top","html":html,"statusCode":200}),
+            json!({"url":"https://example.test/b","html":"<title>Other</title>","statusCode":200}),
+        ]
+        .into();
+        let result = cross_page(&ctx, "Shared text", "", "").remove(0);
+        assert_eq!(result["ruleId"], "content-duplicate-description");
+        assert_eq!(result["status"], "pass");
     }
 
     #[test]

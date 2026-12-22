@@ -1137,6 +1137,7 @@ pub(super) fn spec(id: &str) -> Option<Policy> {
         | "url-internal-search" => None,
         "redirect-javascript"
         | "redirect-type"
+        | "redirect-navigation-chain"
         | "redirect-resource"
         | "redirect-case-normalization" => None,
         "eeat-about-page"

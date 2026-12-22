@@ -2928,6 +2928,132 @@ fn list_policy_eviction_keeps_origin_decisions_and_spooled_evidence() {
 }
 
 #[test]
+fn page_and_link_redirects_share_a_repair_for_the_same_chain() {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let site = Server::new(|r| match r.path.as_str() {
+        "/" => Response::html("<a href='/old'>Archive</a>"),
+        "/old" => Response::new(301, "").header("Location", "/via"),
+        "/via" => Response::new(301, "").header("Location", "/current"),
+        "/current" => Response::html("<title>Current</title>"),
+        _ => Response::new(404, ""),
+    });
+    let config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"rules":{"enable":["links-redirect-chains","redirect-navigation-chain","redirect-type","redirect-broken"]}}),
+    );
+    let opts = AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        discover_sitemaps: Some(false),
+        save: false,
+        measure_cwv: false,
+        ..Default::default()
+    };
+    let audit = engine::audit_spooled(&opts, &config, Arc::default(), |_| {}).unwrap();
+    let actions = audit.report_summary["repairQueue"].as_array().unwrap();
+    assert_eq!(actions.len(), 1, "{actions:?}");
+    assert_eq!(
+        actions[0]["affectedRuleIds"],
+        serde_json::json!(["links-redirect-chains", "redirect-navigation-chain"])
+    );
+    assert_eq!(
+        actions[0]["recommendation"],
+        format!(
+            "Redirect {} directly to {} and update the affected links.",
+            site.url("/old"),
+            site.url("/current")
+        )
+    );
+    assert_eq!(actions[0]["sharedCause"]["url"], site.url("/old"));
+    assert_eq!(actions[0]["sharedCause"]["finalUrl"], site.url("/current"));
+}
+
+#[test]
+fn llms_format_and_declared_links_are_reported_together_once() {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    for (heading, broken, enabled) in [
+        (false, false, true),
+        (true, true, true),
+        (false, true, true),
+        (true, false, true),
+        (false, true, false),
+    ] {
+        let site = Server::new(move |r| match r.path.as_str() {
+            "/" => Response::html("<title>Site</title>"),
+            "/llms.txt" => Response::new(
+                200,
+                format!(
+                    "\n{}Site\n- [A](/a)\n- [B](/b)\n",
+                    if heading { "# " } else { "" }
+                ),
+            )
+            .header("Content-Type", "text/plain"),
+            "/a" | "/b" if !broken => Response::html("Ready"),
+            _ => Response::new(404, ""),
+        });
+        let config = config::merge_configs(
+            &config::default_config(),
+            &serde_json::json!({"external_links":{"enabled":enabled,"cache_ttl_days":0},"rules":{"enable":["geo-llms-txt"]}}),
+        );
+        let opts = AuditOptions {
+            url: site.url("/"),
+            save: false,
+            measure_cwv: false,
+            ..Default::default()
+        };
+        let audit = engine::audit_spooled(&opts, &config, Arc::default(), |_| {}).unwrap();
+        let evidence = audit.report_summary["focusEvidence"].as_array().unwrap();
+        assert_eq!(evidence.len(), 1);
+        let summary = &evidence[0];
+        assert_eq!(summary["ruleId"], "geo-llms-txt");
+        let row = &audit.rows(0).unwrap().next().unwrap().unwrap();
+        assert_eq!(row["ruleId"], "geo-llms-txt");
+        assert_eq!(
+            row["status"],
+            if !heading || broken && enabled {
+                "warn"
+            } else {
+                "pass"
+            }
+        );
+        let d = &row["details"];
+        assert_eq!(d["direct"]["openingLine"], 2);
+        assert_eq!(d["direct"]["url"], site.url("/llms.txt"));
+        assert_eq!(d["brokenLinkCount"], if broken && enabled { 2 } else { 0 });
+        assert_eq!(d["uncheckedLinkCount"], if enabled { 0 } else { 2 });
+        for (i, target) in ["/a", "/b"].iter().enumerate() {
+            let link = &d["declaredLinks"][i];
+            assert_eq!(link["declared"], *target);
+            assert_eq!(link["position"], i + 3);
+            if enabled {
+                assert_eq!(link["response"]["status"], if broken { 404 } else { 200 });
+            } else {
+                assert_eq!(link["state"], "unmeasured");
+                assert_eq!(site.count(target), 0);
+            }
+        }
+        assert_eq!(summary["message"], row["message"]);
+        assert_eq!(row["advisory"], true);
+        let message = row["message"].as_str().unwrap();
+        assert_eq!(
+            message.matches("Missing opening Markdown H1").count(),
+            usize::from(!heading)
+        );
+        assert_eq!(message.contains("2 invalid or broken"), broken && enabled);
+        assert_eq!(
+            summary["details"].to_string().matches("HTTP 404").count(),
+            if broken && enabled { 2 } else { 0 }
+        );
+    }
+}
+
+#[test]
 fn machine_references_share_the_status_budget_and_retain_sources() {
     use sonjoo::{
         config,

@@ -350,6 +350,7 @@ redirect-javascript	redirect	-
 redirect-http-refresh	redirect	-
 redirect-loop	redirect	-
 redirect-type	redirect	-
+redirect-navigation-chain	redirect	-
 redirect-broken	redirect	-
 redirect-resource	redirect	-
 redirect-case-normalization	redirect	-

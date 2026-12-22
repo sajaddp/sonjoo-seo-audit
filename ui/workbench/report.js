@@ -616,11 +616,17 @@ function reportSummary(host, context, entries, fixes) {
     if (robots) {
       diagnostics.append(el('h3', {}, 'Robots.txt permissions'));
       if (robots.state !== 'observed') diagnostics.append(el('p', {}, 'Robots.txt policy could not be verified.'));
-      const permissions = (robots.crawlerAccess ?? []).map(({ crawler, page, recommendation }) => [
+      if (robots.state === 'observed') diagnostics.append(el('p', {}, 'These rules describe crawl permissions. They do not confirm a visit or indexing.'));
+      const decision = ({ state, matchedGroup, directive }) => [
+        formatState(state), matchedGroup ? 'group ' + matchedGroup : 'no matching group',
+        directive && 'line ' + directive.line + ' · ' + directive.name + ' ' + directive.value,
+      ].filter(Boolean).join(' · ');
+      const permissions = (robots.crawlerAccess ?? []).map(({ crawler, root, page, siteWideRestriction, recommendation }) => [
         crawler,
-        [formatState(page.state), page.matchedGroup && `group ${page.matchedGroup}`,
-          page.directive && `line ${page.directive.line} · ${page.directive.name} ${page.directive.value}`,
-          recommendation].filter(Boolean).join(' · '),
+        el('div', {}, el('div', {}, 'Site root · ' + decision(root)),
+          el('div', {}, 'Audited URL · ' + decision(page)),
+          siteWideRestriction ? 'Site-wide block. ' : page.state === 'disallowed' ? 'Path blocked. ' : '',
+          recommendation),
       ]);
       const notes = (robots.notes ?? []).map((note) => [
         `Line ${note.line} · ${note.directive}`, `${note.interpretation} ${note.recommendation}`,

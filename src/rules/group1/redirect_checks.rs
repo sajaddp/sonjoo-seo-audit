@@ -1,7 +1,6 @@
 use super::*;
 
-pub(crate) fn redirect_loop_result(chain: &[Value]) -> Value {
-    let id = "redirect-loop";
+fn repeated_urls(chain: &[Value]) -> Vec<&str> {
     let mut seen = Vec::new();
     let mut duplicates = Vec::new();
     for hop in chain {
@@ -14,6 +13,12 @@ pub(crate) fn redirect_loop_result(chain: &[Value]) -> Value {
         }
         seen.push(normalized);
     }
+    duplicates
+}
+
+pub(crate) fn redirect_loop_result(chain: &[Value]) -> Value {
+    let id = "redirect-loop";
+    let duplicates = repeated_urls(chain);
     if duplicates.is_empty() {
         pass(
             id,
@@ -127,6 +132,81 @@ fn refresh_navigation<'a>(c: &Context, content: &'a str) -> Option<(u64, Option<
     }
 }
 
+fn navigation_chain(c: &Context) -> Value {
+    const ID: &str = "redirect-navigation-chain";
+    let chain = &c.redirect_chain;
+    let incomplete = || {
+        not_measured(
+            ID,
+            "The redirect destination could not be verified",
+            json!({"state":"incomplete","chain":chain}),
+            "could-not-verify",
+        )
+    };
+    let Some((last, redirects)) = chain.split_last() else {
+        return incomplete();
+    };
+    if !redirects.is_empty() && !repeated_urls(chain).is_empty() {
+        return not_measured(
+            ID,
+            "A loop prevents a direct destination recommendation",
+            json!({"state":"loop"}),
+            "not-applicable",
+        );
+    }
+    let Some(destination) = last["url"].as_str() else {
+        return incomplete();
+    };
+    if last["statusCode"] != c.status || !(200..300).contains(&c.status) {
+        if !redirects.is_empty() && last["statusCode"] == c.status && c.status >= 400 {
+            return not_measured(
+                ID,
+                "The redirect target returned an error",
+                json!({"state":"broken","finalStatusCode":c.status}),
+                "not-applicable",
+            );
+        }
+        return incomplete();
+    }
+    // Only recommend a shortcut when each Location leads to the next recorded response.
+    for pair in chain.windows(2) {
+        let hop = &pair[0];
+        let target = hop["url"]
+            .as_str()
+            .and_then(|url| Url::parse(url).ok())
+            .and_then(|url| url.join(hop["location"].as_str()?).ok());
+        let Some(mut target) = target else {
+            return incomplete();
+        };
+        target.set_fragment(None);
+        if !matches!(
+            hop["statusCode"].as_u64(),
+            Some(301 | 302 | 303 | 307 | 308)
+        ) || pair[1]["url"] != target.as_str()
+        {
+            return incomplete();
+        }
+    }
+    let count = redirects.len();
+    if count < 2 {
+        return pass(
+            ID,
+            "No multi-hop page redirect",
+            json!({"redirectCount":count}),
+        );
+    }
+    let Some(source) = chain[0]["url"].as_str() else {
+        return incomplete();
+    };
+    warn(
+        ID,
+        format!("The requested page takes {count} redirects to reach {destination}"),
+        json!({"state":"chain", "sourceUrl":source, "redirectCount":count, "chain":chain,
+            "finalUrl":destination,"finalStatusCode":c.status,
+            "recommendation":format!("Redirect {source} directly to {destination} and update the sitemap and internal links.")}),
+    )
+}
+
 pub(super) fn redirects(c: &Context, o: &mut Vec<Value>) {
     let n = c.redirect_chain.len();
     for id in ["redirect-type", "redirect-loop", "redirect-broken"] {
@@ -223,6 +303,9 @@ pub(super) fn redirects(c: &Context, o: &mut Vec<Value>) {
             r["details"]["chain"] = json!(c.redirect_chain);
         }
         o.push(r);
+    }
+    if c.rule_enabled("redirect-navigation-chain") {
+        o.push(navigation_chain(c));
     }
     let current = c
         .redirect_chain

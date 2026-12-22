@@ -268,6 +268,30 @@ fn matches_executed_reference_config_custom_and_gate_oracles() {
                 _ => {}
             }
         }
+        // The reference mixed length advice with uniqueness. Preserve its
+        // comparison outcomes and matching URLs, and check the new evidence.
+        if id == "content-duplicate-description" {
+            match expected["status"].as_str() {
+                Some("pass") => {
+                    expected["message"] =
+                        json!("Meta description is unique among the compared pages");
+                    expected["details"]
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("isOptimalLength");
+                }
+                Some("warn") => {
+                    expected["details"]
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("impact");
+                    expected["details"]["url"] = case["url"].clone();
+                    expected["details"]["recommendation"] =
+                        json!("Write a distinct description for each matching URL.");
+                }
+                _ => {}
+            }
+        }
         if !equivalent_json(&actual, &expected) {
             failures.push(format!(
                 "option {index} {id}\nexpected: {expected}\nactual: {actual}"

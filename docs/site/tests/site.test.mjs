@@ -118,15 +118,30 @@ test('the homepage publishes product metadata and uses only saved sample finding
 });
 
 test('homepage links directly to the published installers, archives, MCP bundle and checksums', () => {
-  const { tag, assets } = JSON.parse(readFileSync(new URL('../src/lib/release.json', import.meta.url), 'utf8'));
+  const { tag, assets, publishedAt } = JSON.parse(readFileSync(new URL('../src/lib/release.json', import.meta.url), 'utf8'));
   const $ = page('');
   const prefix = `${repo}/releases/download/${tag}/`;
   const files = assets.filter((name) => /\.(dmg|msi|deb|tar\.gz|mcpb)$/.test(name) || name === 'SHA256SUMS');
   const links = $('.product-intro a[href*="/releases/download/"]').toArray().map((node) => $(node).attr('href'));
   assert.deepEqual(links.sort(), files.map((name) => prefix + name).sort());
   const markdown = readBuilt(markdownPath(''));
+  const notes = `${repo}/releases/tag/${tag}`;
+  assert.equal($('.download-panel time').attr('datetime'), publishedAt);
+  assert.ok($('.download-panel').text().includes('Latest stable release ' + tag));
+  assert.equal($('.download-heading a').attr('href'), notes);
+  assert.ok(markdown.includes(notes) && markdown.includes($('.download-panel time').text()));
   for (const url of links) assert.ok(markdown.includes(url), url);
   assert.equal(JSON.parse($('script[type="application/ld+json"]').text()).softwareVersion, tag.slice(1));
+});
+
+test('historical results link to the tested builds and their evidence', () => {
+  const section = page('')('.research');
+  assert.match(section.text(), /Independent evaluation of v1\.5\.0/);
+  assert.ok(section.find('a[href$="#evidence-by-release"]').length);
+  const evidence = page('guides/methodology')('#evidence-by-release').parent().nextAll('table').first().text();
+  assert.match(evidence, /v1\.6\.3.*Project validation.*No independent/s);
+  assert.match(evidence, /v1\.6\.0.*Project performance/s);
+  assert.match(evidence, /v1\.5\.0.*Independent CrawlCheck/s);
 });
 
 test('the sitemap and output contain exactly the intended indexable HTML pages', () => {

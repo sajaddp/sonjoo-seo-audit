@@ -37,7 +37,11 @@ if (!/^v\d+\.\d+\.\d+$/.test(version) || !installers.length || !release.assets.i
 }
 
 export const licenseUrl = `${repo}/blob/main/LICENSE`;
-export const releasesUrl = `${repo}/releases/latest`;
+export const releasesUrl = `${repo}/releases/tag/${version}`;
+export const publishedAt = release.publishedAt;
+export const releaseDate = new Intl.DateTimeFormat('en-US', {
+  dateStyle: 'long', timeZone: 'UTC',
+}).format(new Date(publishedAt));
 export const supportUrl = pageUrl('contribute/support').pathname;
 
 export const sampleRule = 'links-broken-internal';
@@ -53,7 +57,7 @@ if (!samplePage || !target) throw new Error('The sample finding is missing its s
 
 export const homeSections = {
   report: { id: 'what-a-finding-looks-like', title: 'Explore a real audit report' },
-  benchmark: { id: 'benchmark-results', title: 'Tested on two sites with known faults' },
+  benchmark: { id: 'benchmark-results', title: 'Independent evaluation of v1.5.0' },
   capabilities: { id: 'what-sonjoo-measures', title: 'See what a crawler can reach' },
   download: { id: 'download-sonjoo', title: 'Download Sonjoo' },
   support: { id: 'support-sonjoo', title: 'Support Sonjoo' },
@@ -72,7 +76,7 @@ export function homeMarkdown() {
       intro,
       `[MIT licensed](${licenseUrl}). ${accountInfo}. Runs on macOS, Windows, and Linux.`,
       `## ${download.title}`,
-      `[${version} on GitHub](${repo}/releases/tag/${version}) · [Installation instructions](${pageUrl('start/install')}#desktop-installers-and-portable-cli-packages) · [SHA256SUMS](${checksums})`,
+      `**Latest stable release ${version}** · ${releaseDate} · [Release notes](${releasesUrl}) · [Installation instructions](${pageUrl('start/install')}#desktop-installers-and-portable-cli-packages) · [SHA256SUMS](${checksums})`,
       [...installers, ...archives].map(({ os, cpu, format, url }) =>
         `- [${os} ${cpu} ${format === 'tar.gz' ? 'portable CLI' : 'installer'} (.${format})](${url})`).join('\n'),
       ...(mcpb ? [`[Download the MCP bundle](${mcpb})`] : []),
@@ -81,8 +85,8 @@ export function homeMarkdown() {
       `Sonjoo measured ${measured} of ${attempted} attempted URLs. The run selected ${selectedRules} of ${catalogSize} rules in the sample catalog and did not request browser measurements. Its possible score spans ${lowerBound}–${upperBound}.`,
       `[Interactive report](${pageUrl().href}#${report.id}) · [Sample exports and reproduction instructions](${reportGuide}#inspect-a-sample-crawl-report)`,
       `## ${research.title}`,
-      `${benchmark.score} of ${benchmark.total} planted faults detected. ${benchmark.summary} ${benchmark.method}`,
-      `[${benchmark.label}](${benchmark.url}) · [Sonjoo grade sheet](${benchmark.grade})`,
+      `${benchmark.score} of ${benchmark.total} points on planted faults. ${benchmark.summary} ${benchmark.method}`,
+      `[${benchmark.label}](${benchmark.url}) · [Evidence by release](${pageUrl('guides/methodology')}#evidence-by-release) · [Sonjoo grade sheet](${benchmark.grade})`,
       `## ${capabilities.title}`,
       `[Website crawling](${pageUrl('features/crawling')}) · [Technical SEO and indexability](${pageUrl('features/technical-seo')}) · [Rendered-content analysis](${pageUrl('features/accessibility-performance-rendering')}) · [AI Search Evidence (GEO)](${pageUrl('features/ai-search-extraction')}) · [Local execution and data](${pageUrl('features/privacy-installation')})`,
     ].join('\n\n'),
