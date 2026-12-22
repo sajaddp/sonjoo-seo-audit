@@ -12,7 +12,7 @@ Sonjoo is a free, open-source technical SEO audit tool and website crawler for w
 
 **[Download Sonjoo](https://github.com/sajaddp/sonjoo-seo-audit/releases/latest)** · [Quick start](#quick-start) · [See a sample report](#sample-reports) · [Capabilities](#what-sonjoo-measures) · [AI agents](#use-audit-reports-with-an-ai-assistant) · [Documentation](https://sajaddehshiri.ir/sonjoo-seo-audit/)
 
-![Sonjoo Home showing three referring pages, one shared HTTP 410 destination and recent audits.](docs/images/sonjoo-overview.webp)
+![Sonjoo’s Architecture view shows the link from /broken to /gone, where the link check returned HTTP 404.](docs/images/sonjoo-overview.webp)
 
 ## Why Sonjoo?
 
@@ -29,7 +29,7 @@ That is the Sonjoo workflow: **discover, prioritize, repair, and verify.** Keep 
 1. Download a package for your platform and follow the [installation guide](#install).
 2. Open the Sonjoo desktop app or run `sonjoo desktop`.
 3. Use the form on your first visit or select **New audit**. Choose **Single page**, **Website crawl**, **XML sitemap**, or **URL list**. Review **Run plan** and select **Run audit**. Only audit sites you have permission to check.
-4. Open **Issues → Prioritized fixes** to investigate problems. Review **Rule coverage** to understand what was measured, and validate your repairs.
+4. Check **Summary → Rule coverage** to see what Sonjoo measured. Open **Issues** to review the suggested repairs. After making a change, select **Validate fix** to recheck it.
 
 [Run your first audit](https://sajaddehshiri.ir/sonjoo-seo-audit/start/first-audit/)
 
@@ -66,7 +66,7 @@ sonjoo desktop
 The dashboard opens locally in your browser. Review sites, saved reports, schedules, and running audits without writing code.
 
 - Use **Issues → Prioritized fixes** to choose your next repair and **Issues → All checks** to inspect rule-level evidence.
-- Use **Crawl Explorer** and Site Architecture to investigate URLs, links, and observed click distance.
+- Open **Pages** to inspect individual URLs. In **Architecture → Link distance**, follow the arrows from a page to its link targets.
 - Optionally connect [Google Search Console (GSC)](https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/#google-search-console) with read-only access or import `Pages.csv` to see clicks, impressions, CTR, and average position for matching pages.
 - Adjust reporting priorities, share developer briefs, and validate corrections against affected pages.
 

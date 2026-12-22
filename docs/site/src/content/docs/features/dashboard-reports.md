@@ -47,9 +47,11 @@ Page coverage relates measured pages to the crawl's attempted set, which can inc
 
 ## Prioritize and investigate findings
 
-Review **Start with these fixes** in **Summary** or open **Issues → Prioritized fixes** for the searchable list. It includes scored failures and warnings and actionable diagnostic findings that do not affect the audit-health score. The order uses your reporting priorities, observed severity, strength of evidence, and affected URL count. Open an action to see why it matters, which URLs were affected, how to fix it, and how to verify the change. When multiple pages are known to link to the same broken destination, the action can show that destination alongside the affected pages.
+**Summary** shows up to three suggested repairs. Open **Issues → Prioritized fixes** for the full list, including actionable diagnostics. If a finding needs confirmation, the list is called **Prioritized issues**. Check the evidence for any item marked **Needs verification** before changing your site.
 
-For example, three pages can link to one deleted page. **Inspect referring pages** loads the sources for a shared destination, ten at a time. For a broken internal link, **Export issue → All broken inlinks CSV** downloads the crawl’s source and destination pairs. When a repair covers multiple rules, follow each rule to check its evidence. A sampled destination count only includes the broken targets retained in the evidence.
+Category weights determine how much each category contributes to the score. The repair queue starts with your priority settings. Within each level, verified access blockers and safety risks such as a password form over HTTP come first. Severity, evidence and the number of affected URLs also matter. For example, a missing security header across three pages can appear ahead of a broken link on one page, even though Links has a higher scoring weight than Security.
+
+When several pages link to the same broken destination, select **Inspect referring pages** to see the sources ten at a time. For a broken internal link, **Export issue → All broken inlinks CSV** downloads the crawl’s source and destination pairs. When a repair covers multiple rules, follow each rule to check its evidence. A sampled destination count only includes the broken targets retained in the evidence.
 
 A verified shared destination can connect several rules. For example, a broken link and image may reference the same missing URL. Open the affected rules to review each source page. Sonjoo counts overlapping URLs once and leaves the combined point estimate empty. A repeated title can suggest a shared template. Check the source of each title before treating that hypothesis as a cause.
 
@@ -106,7 +108,7 @@ Topics use the nearest qualifying seed in URL order. A page below the threshold 
 
 ### Import local URL evidence
 
-In a saved report, open **Pages → URL evidence → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
+In a saved crawl report, open **Pages → URL evidence · Local files → Import a CSV or URL list**. Enter the source and observation date, then paste data or load a UTF-8 file. Choose one absolute HTTP(S) URL per line or CSV with a `url` column and up to 32 uniquely named fields. Each import accepts up to 1,000 data rows and 1 MiB. Keep credentials and sensitive fields out of the file.
 
 ```csv
 url,visits,orders
@@ -156,7 +158,7 @@ Each successful lookup creates a dated local snapshot. **View inspection results
 
 ## Explore site architecture
 
-Open **Architecture** in a crawl report or from the URL inventory. The depth view uses the shortest observed internal-link path from the entry when that evidence is recorded. When link evidence is missing, the view can show the recorded scheduling depth. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or select **Jump to URL table** to inspect the same selection with the keyboard. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
+Open **Architecture** in a crawl report or choose **Open Site Architecture** in **Pages**. **Link distance** shows the shortest observed path from the starting URL. When link evidence is missing, the view can show **Recorded crawl depth** instead. **Link network** shows which recorded pages link to or from the URL you select. Use the zoom controls to change the view, or select **Jump to URL table** to inspect the same selection with the keyboard. Search by URL or title and narrow results by folder, depth, HTTP status, indexability, or recorded issue.
 
 Start with **Broken link targets** to find destinations with a recorded HTTP error from either a page fetch or a recorded check of a specific internal link. The inspector shows link checks separately from page measurements. Select a destination to see the linking pages and open the relevant finding in **Issues → Prioritized fixes** when one was recorded. **Orphan candidates** have no recorded incoming links from the pages checked. A group can have internal links while no path connects it to the entry in the recorded graph. Exclusions, limits, and gaps in measurements affect which relationships Sonjoo can verify. The link score is Sonjoo’s relative measure of internal link strength within this crawl.
 
@@ -202,7 +204,7 @@ Completed validations appear in **Reports** alongside the original audit. Their 
 | JSON | Dashboard, HTTP or CLI `--format json` | Structured categories, coverage and recorded details for automation. Includes a CLI gate result when recorded. |
 | AI-readable text | Dashboard, HTTP or CLI `--format llm`; MCP can return bounded excerpts | Prioritized text for review by a person or agent. Use JSON or per-rule results when full evidence is required. |
 | Console | CLI `--format console` | Terminal-oriented output. |
-| Crawl CSV | **Crawl Explorer** or its HTTP route | The filtered page inventory, URL rows, or broken-link inlinks. |
+| Crawl CSV | **Pages → Export** or its HTTP route | The filtered page inventory, URL rows, or broken-link inlinks. |
 
 ### Send an audit to Google Sheets
 

@@ -15,7 +15,7 @@ When saving is disabled or automatic saving fails in the dashboard, export the r
 
 ## Save crawl profiles for a site
 
-Open **Sites** and choose **Manage crawl profiles**. Enter the website address, then create a named profile for a single page, linked pages, or a reusable list of URLs. Each website can have its own default and additional named profiles. Websites are identified by their scheme, hostname and port. URL lists in a saved profile use the same origin as the profile.
+Open **Sites → Manage crawl profiles**. Enter the website address, select **Show profiles**, then choose **New crawl profile**. You can save settings for a single page, linked pages, or a reusable list of URLs. Each website can have its own default and additional named profiles. Websites are identified by their scheme, hostname and port. URL lists in a saved profile use the same origin as the profile.
 
 Open **New audit** and enter a website to load its default. Choose a different saved profile or **Application defaults** from **Crawl profile**. Change fields in **New audit** to override them for this run. This leaves the saved profile intact. The order is application defaults, the selected or default site profile, then your run-specific overrides. CLI and MCP configuration files keep their existing precedence.
 
@@ -37,9 +37,9 @@ Saved values remain tied to `run.scoringVersion`. Compatible measured reports wi
 
 ## Filter and compare crawl inventories
 
-For a report with a captured crawl or URL-list inventory, open **Crawl Explorer**. Filter by HTTP status, indexability classification, canonical target, path, discovery source or orphan candidates. Open a URL row to inspect recorded status, final URL, canonical, depth, inlinks, outlinks and fetch errors where available. Failed, invalid or unmeasured input can remain visible so gaps are traceable. Orphan candidates reflect the observed graph and depend on crawl limits and discoveries.
+In a crawl or URL-list report with an inventory, open **Pages** to use **Crawl Explorer**. Filter by HTTP status, indexability classification, canonical target, path, discovery source or orphan candidates. Open a URL row to inspect recorded status, final URL, canonical, depth, inlinks, outlinks and fetch errors where available. Failed, invalid or unmeasured input can remain visible so gaps are traceable. Orphan candidates reflect the observed graph and depend on crawl limits and discoveries.
 
-Use **URL rows CSV** to export the filtered inventory, or **Broken-link inlinks CSV** to find recorded incoming links for targets with a broken final HTTP status in that inventory. Targets checked only by a rule probe can be absent from the CSV. Review the corresponding findings for that evidence. The local HTTP crawl routes offer the same CSV exports. [Crawl inputs and limits](../crawling/) · [HTTP filter and export parameters](../../api/reference/#routes)
+Open **Export** and choose **URL rows CSV** to download the filtered inventory or **Broken-link inlinks CSV** to find recorded incoming links for targets with a broken final HTTP status in that inventory. Targets checked only by a rule probe can be absent from the CSV. Review the corresponding findings for that evidence. The local HTTP crawl routes offer the same CSV exports. [Crawl inputs and limits](../crawling/) · [HTTP filter and export parameters](../../api/reference/#routes)
 
 Use **Compare → Crawl URLs** in a saved crawl with inventory and choose a saved baseline that also has inventory. Sonjoo reports added and removed observed URLs, changes in initial or final HTTP status, final URL, canonical, indexability, and recorded incoming links. It also shows scope, coverage and run setting differences. Check these differences before treating an inventory removal as evidence that the page disappeared from the site.
 
