@@ -2,11 +2,6 @@ name: Build and verify Sonjoo release packages
 
 on:
   workflow_call:
-    secrets:
-      windows_certificate:
-        required: false
-      windows_password:
-        required: false
     outputs:
       bundle-id:
         description: Immutable release bundle artifact ID
@@ -214,30 +209,6 @@ jobs:
             python @package --version $env:VERSION --output-dir packages
           } else {
             python @package --version $env:VERSION --output-dir packages --mcpb-dir mcpb-windows
-          }
-      - name: Sign and verify the tagged MSI
-        if: github.event_name == 'push' && github.ref_type == 'tag' && vars.WINDOWS_SIGNING_PUBLISHER != ''
-        shell: pwsh
-        env:
-          SIGNER: ${{ vars.WINDOWS_SIGNING_PUBLISHER }}
-          CERTIFICATE: ${{ secrets.windows_certificate }}
-          PASSWORD: ${{ secrets.windows_password }}
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if (!$env:CERTIFICATE -or !$env:PASSWORD) { throw 'Signing credentials are missing' }
-          $flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
-          $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
-            [Convert]::FromBase64String($env:CERTIFICATE), $env:PASSWORD, $flags)
-          try {
-            if (!$cert.HasPrivateKey -or $cert.Subject -ne $env:SIGNER) { throw 'Unexpected signing identity' }
-            $file = (Get-Item "packages/sonjoo-v$env:VERSION-$env:TARGET.msi").FullName
-            Set-AuthenticodeSignature -FilePath $file -Certificate $cert -HashAlgorithm SHA256 -TimestampServer 'http://timestamp.digicert.com' | Out-Null
-            $sig = Get-AuthenticodeSignature -FilePath $file
-            if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Thumbprint -ne $cert.Thumbprint) {
-              throw "Invalid or untimestamped MSI signature ($($sig.Status))"
-            }
-          } finally {
-            $cert.Dispose()
           }
       - name: Record the MSI checksum before installation
         shell: bash
