@@ -19,7 +19,7 @@ observations before trying one same-origin request per missing form under
 the public crawl policy (12 seconds total, no redirect following). Staging
 and saved analysis use observations only. See `extras.slashVariants` for
 statuses, redirect targets, canonicals and primary text fingerprints. An
-exact match of at least 32 characters suggests duplication. The existing
+exact match of at least 80 characters suggests duplication. The existing
 link consistency rule still describes only links.
 
 ## Optional official AMP diagnostics

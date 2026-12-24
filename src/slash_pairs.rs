@@ -5,6 +5,20 @@ use std::time::Duration;
 #[derive(Default)]
 pub(crate) struct Pairs(Vec<([Url; 2], [Option<Value>; 2])>);
 
+fn html_type(media: Option<&str>) -> bool {
+    media.is_some_and(|s| {
+        matches!(
+            s.split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase()
+                .as_str(),
+            "text/html" | "application/xhtml+xml"
+        )
+    })
+}
+
 fn summary(
     url: &Url,
     status: u16,
@@ -53,7 +67,7 @@ fn verdict(a: &Value, b: &Value) -> &'static str {
     }
     if a["primaryTextSha256"] != b["primaryTextSha256"] {
         "different-content"
-    } else if a["textLength"].as_u64().unwrap_or_default() >= 32 {
+    } else if a["textLength"].as_u64().unwrap_or_default() >= 80 {
         "likely-duplicate"
     } else {
         "unverified"
@@ -89,13 +103,27 @@ impl Pairs {
             }
             _ => return,
         };
+        let doc = html_type(page.headers.get("content-type").map(String::as_str))
+            .then_some(&page.document);
+        let final_url = page.document_url();
+        let other = usize::from(!url.path().ends_with('/'));
+        let (urls, rows) = &mut self.0[index];
+        if final_url.as_ref() == &urls[other] && rows[other].is_none() {
+            rows[other] = Some(summary(
+                &final_url,
+                page.status,
+                None,
+                doc,
+                "crawl-redirect-target",
+            ));
+        }
         let hop = page.redirect_chain.first();
-        self.0[index].1[usize::from(url.path().ends_with('/'))] = Some(summary(
+        rows[usize::from(url.path().ends_with('/'))] = Some(summary(
             url,
             hop.and_then(|h| h["statusCode"].as_u64())
                 .unwrap_or(page.status as u64) as u16,
             hop.and_then(|h| h["location"].as_str()),
-            Some(&page.document),
+            doc,
             "crawl",
         ));
     }
@@ -110,7 +138,7 @@ impl Pairs {
         let policy = robots(entry).map(|body| RobotsMatcher::new(body, agent));
         let end = Instant::now() + Duration::from_secs(12);
         let end = entry.fetcher.crawl_deadline.map_or(end, |d| end.min(d));
-        let fetcher = entry.fetcher.clone().with_network_mode("strict", vec![]);
+        let fetcher = entry.fetcher.diagnostic_client(&entry.document_url());
         self.0
             .into_iter()
             .map(|(urls, rows)| {
@@ -140,6 +168,7 @@ impl Pairs {
                     let Ok((response, read)) = fetcher.observe_response(
                         url.as_str(),
                         RequestOptions {
+                            headers: crate::context::page_headers(),
                             max_bytes: MAX_BODY_BYTES,
                             timeout_ms: Some(3000),
                             abandon_deadline: Some(end),
@@ -152,12 +181,9 @@ impl Pairs {
                         allowed = false;
                     }
                     let lease = entry.admit_probe(&response).ok();
-                    let doc = (read
-                        && lease.is_some()
-                        && response
-                            .header("content-type")
-                            .is_some_and(|s| s.starts_with("text/html")))
-                    .then(|| scraper::Html::parse_document(&response.html));
+                    let doc =
+                        (read && lease.is_some() && html_type(response.header("content-type")))
+                            .then(|| scraper::Html::parse_document(&response.html));
                     summary(
                         url,
                         response.status,
@@ -173,9 +199,28 @@ impl Pairs {
 }
 
 #[test]
+fn observed_redirect_fills_both_slots_without_a_probe() {
+    let mut page = Context::from_html("https://example.test/faq", "<main>FAQ</main>");
+    page.redirect_chain = vec![
+        json!({"url":page.url.as_str(),"statusCode":301,"location":"/faq/"}),
+        json!({"url":"https://example.test/faq/","statusCode":200}),
+    ];
+    let mut pairs = Pairs::default();
+    pairs.observe(&page);
+    let result = pairs.finish(
+        &page,
+        &UrlFilter::new(Default::default()).unwrap(),
+        "Sonjoo",
+        false,
+    );
+    assert_eq!(result[0]["state"], "redirect-consolidation");
+    assert_eq!(result[0]["withSlash"]["source"], "crawl-redirect-target");
+}
+
+#[test]
 fn classification_requires_corroboration() {
     let doc = scraper::Html::parse_document(
-        "<main>This is a sufficiently long article about test fixtures.</main>",
+        "<main>This is a sufficiently long article about test fixtures with a substantial amount of unique text.</main>",
     );
     let url = Url::parse("https://example.test/faq").unwrap();
     let a = summary(&url, 200, None, Some(&doc), "crawl");

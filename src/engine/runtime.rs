@@ -1205,13 +1205,6 @@ fn analyze_contexts_with_rows(
         .then(diagnostics::slash_pairs::Pairs::default);
     let compare_crawlers =
         !stored_analysis && config["crawler"]["compare_crawler_responses"] == true;
-    let probe_filter = compare_crawlers
-        .then(|| {
-            crate::url_filter::UrlFilter::new(
-                crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]),
-            )
-        })
-        .transpose()?;
     let exclusions = crate::url_filter::UrlFilter::new(
         crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]),
     )?;
@@ -1248,22 +1241,28 @@ fn analyze_contexts_with_rows(
                 rules::security_txt::observe(page, &source, config, opts, &mut disclosure_origins)
             }).transpose()?;
             if let Some(pairs)=&mut slash_pairs {pairs.observe(page);}
-            if opts.crawl && exclusions.has_link_rules() {
+            if opts.crawl && !list_mode && exclusions.has_link_rules() {
                 let mut record = |url: url::Url, el: scraper::ElementRef<'_>, source:&str| {
                     if let Some(selector)=exclusions.excluded_by(el) {
                         excluded_count+=1;
                         if excluded_examples.len()<25 {
-                            excluded_examples.push(json!({"from":page.url.as_str(),"target":url.as_str().chars().take(2048).collect::<String>(),"source":source,"selector":selector}));
+                            excluded_examples.push(json!({"from":diagnostics::evidence_url(&page.url),"target":diagnostics::evidence_url(&url),"source":source,"selector":selector}));
                         }
                     }
                 };
-                for (url,el) in page.raw_discovery_elements(){record(url,el,"html");}
+                if opts.measure_cwv {
+                    for (url,el) in page.raw_discovery_elements(){record(url,el,"html");}
+                } else {
+                    for (link,el) in page.links_with_elements(){
+                        if link.is_internal && let Ok(url)=url::Url::parse(&link.href){record(url,el,"html");}
+                    }
+                }
                 if page.crawl_rendered_links.is_some(){page.visit_rendered_anchors(|url,el|{record(url,el,"rendered");Ok(())})?;}
             }
             if check_robots && robots_report.is_none() {
                 robots_report = Some(diagnostics::robots_report(page));
             }
-            if let Some(filter) = probe_filter.as_ref().filter(|_| {
+            if let Some(filter) = compare_crawlers.then_some(&exclusions).filter(|_| {
                 page.collect_tls && !opts.staging && (200..300).contains(&page.status)
                     && comparisons.len() < diagnostics::MAX_PAGES
                     && comparisons.last().is_none_or(|sample| sample["hostRateLimited"] != true)
@@ -1380,6 +1379,7 @@ fn analyze_contexts_with_rows(
                 &exclusions,
                 audit_agent,
                 !stored_analysis
+                    && !list_mode
                     && !opts.staging
                     && entry.collect_tls
                     && config["crawler"]["network_profile"].is_null()
@@ -1664,7 +1664,7 @@ fn analyze_contexts_with_rows(
     if let Some(pairs) = slash_report {
         result["extras"]["slashVariants"] = json!(pairs);
     }
-    if opts.crawl && exclusions.has_link_rules() {
+    if opts.crawl && !list_mode && exclusions.has_link_rules() {
         result["extras"]["linkExclusions"] = json!({"selectors":config["crawler"]["exclude_link_selectors"],"occurrences":excluded_count,"examples":excluded_examples});
     }
     if let Some(robots) = robots_report {

@@ -557,6 +557,21 @@ impl Fetcher {
         self.allow_hosts = allow_hosts;
         self
     }
+    /// Diagnostics are public-only, including on an auto/open audit. Preserve
+    /// an explicit strict fixture grant only within its exact origin scope.
+    pub(crate) fn diagnostic_client(&self, url: &Url) -> Self {
+        let grants = if self.strict
+            && self.allowed_origins.as_deref() == Some(&[url.origin()])
+            && matches!(url.host(),Some(url::Host::Ipv4(ip)) if ip.is_loopback())
+            && self.allow_hosts.contains(&host(url))
+        {
+            vec![host(url)]
+        } else {
+            Vec::new()
+        };
+        self.clone().with_network_mode("strict", grants)
+    }
+
     /// Further restrict transport to an explicit set of origins, before DNS resolution.
     pub(crate) fn restrict_origins(mut self, origins: Vec<url::Origin>) -> Self {
         if self.allowed_origins.as_deref() != Some(origins.as_slice()) {
@@ -1924,7 +1939,7 @@ impl Drop for SlotGuard {
         }
     }
 }
-fn page_headers() -> Vec<(String, String)> {
+pub(crate) fn page_headers() -> Vec<(String, String)> {
     vec![
         (
             "Accept".into(),

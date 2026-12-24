@@ -247,7 +247,7 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     report
 }
 
-fn evidence_url(url: &Url) -> String {
+pub(crate) fn evidence_url(url: &Url) -> String {
     let mut url = url.clone();
     let _ = url.set_username("");
     let _ = url.set_password(None);
@@ -285,7 +285,7 @@ fn probe(
     time: (Instant, u64),
     requests: &mut usize,
 ) -> Probe {
-    let fetcher = page.fetcher.clone().with_network_mode("strict", vec![]);
+    let fetcher = page.fetcher.diagnostic_client(start);
     let (deadline, timeout_ms) = time;
     let mut url = start.clone();
     let mut hops = Vec::new();
@@ -373,7 +373,7 @@ fn probe(
             return Probe::skipped(hops, "resource-exhausted");
         };
         let (state, text) = response_evidence(&response, body_read);
-        let mut evidence = json!({"state":state,"hops":hops,"finalUrl":evidence_url(&url),"status":response.status,
+        let mut evidence = json!({"state":if state=="challenge-signal" && response.status>=400 {"http-error"}else{state},"hops":hops,"finalUrl":evidence_url(&url),"status":response.status,
             "bodyState":if body_read {"observed"} else if state == "rate-limited" {"skipped-rate-limit"} else {"unavailable"}});
         if state == "challenge-signal" {
             evidence["challengeEvidence"] = json!(if response
@@ -419,7 +419,7 @@ fn interstitial(document: &scraper::Html) -> bool {
     });
     static NORMAL_FORM: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
         scraper::Selector::parse(
-            "form textarea, form input:not([type=hidden i],[type=submit i],[name*=captcha i])",
+            "form textarea:not([name*=captcha i],[hidden]), form input:not([type=hidden i],[type=submit i],[name*=captcha i])",
         )
         .unwrap()
     });
@@ -486,7 +486,7 @@ fn response_evidence(
             scraper::Selector::parse("form#challenge-form").expect("static selector")
         });
         if (document.select(&SCRIPT).next().is_some() && document.select(&FORM).next().is_some())
-            || interstitial(document)
+            || (response.status == 200 && interstitial(document))
         {
             return ("challenge-signal", None);
         }
@@ -498,7 +498,8 @@ fn response_evidence(
             "response",
             document
                 .filter(|_| {
-                    (200..300).contains(&response.status)
+                    response.status == 200
+                        && response.header("content-range").is_none()
                         && std::str::from_utf8(&response.bytes).is_ok()
                 })
                 .as_ref()
@@ -513,8 +514,10 @@ fn compare_evidence(
     observed: &Probe,
     row: &mut Value,
 ) {
-    let visitor = baseline.evidence["state"] == "challenge-signal";
-    let bot = observed.evidence["state"] == "challenge-signal";
+    let visitor = baseline.evidence["state"] == "challenge-signal"
+        || baseline.evidence["challengeEvidence"].is_string();
+    let bot = observed.evidence["state"] == "challenge-signal"
+        || observed.evidence["challengeEvidence"].is_string();
     if visitor || bot {
         row["challengeScope"] = json!(if (!visitor
             && (!baseline.complete() || baseline.text.is_none()))
@@ -889,6 +892,9 @@ mod tests {
         assert_eq!(response_evidence(&response, true).0, "response");
         response.html.push_str("<form id='challenge-form'></form>");
         assert_eq!(response_evidence(&response, true).0, "challenge-signal");
+        response.status = 206;
+        response.html = "<main>Partial text</main>".into();
+        assert!(response_evidence(&response, true).1.is_none());
         response.status = 429;
         assert_eq!(response_evidence(&response, false).0, "rate-limited");
     }
@@ -975,6 +981,9 @@ mod tests {
         let test = |html| interstitial(&scraper::Html::parse_document(html));
         assert!(test(
             "<main>Verify you are human<div class=g-recaptcha></div></main>"
+        ));
+        assert!(test(
+            "<form>Verify you are human<div class=g-recaptcha></div><textarea name=g-recaptcha-response></textarea></form>"
         ));
         assert!(!test("<main>Verify you are human</main>"));
         assert!(!test(

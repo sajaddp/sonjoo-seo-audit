@@ -188,6 +188,7 @@ fn replay_config(original: &Value, profile: &Value, ids: &[String]) -> (Value, b
     for (recorded, setting) in [
         ("include", "include"),
         ("exclude", "exclude"),
+        ("excludeLinkSelectors", "exclude_link_selectors"),
         ("allowQueryParams", "allow_query_params"),
         ("dropQueryPrefixes", "drop_query_prefixes"),
     ] {

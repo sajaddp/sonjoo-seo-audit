@@ -3476,3 +3476,118 @@ fn canonical_declarations_are_independent_of_http_redirects() {
         }
     }
 }
+
+#[test]
+fn phase_two_link_occurrences_are_independent_of_order() {
+    for reverse in [true, false] {
+        let site = Server::new(move |r| match r.path.as_str() {
+            "/robots.txt" => Response::new(404, ""),
+            "/" => {
+                let nav = "<nav><a href='/skip'>Skip</a><a href='/keep'>Also</a></nav>";
+                let main = "<main><a href='/keep'>Read</a></main>";
+                Response::html(if reverse {
+                    format!("{nav}{main}")
+                } else {
+                    format!("{main}{nav}")
+                })
+            }
+            _ => Response::html("Leaf"),
+        });
+        let result = crawl(
+            &site,
+            CrawlOptions {
+                filter: UrlFilterOptions {
+                    exclude_link_selectors: vec!["nav".into()],
+                    ..Default::default()
+                },
+                ..crawl_options()
+            },
+        );
+        assert_eq!(site.count("/skip"), 0);
+        assert_eq!(site.count("/keep"), 1);
+        assert_eq!(result.pages.len(), 2);
+    }
+}
+
+#[test]
+fn phase_two_unlinked_variants_preserve_scope_and_robots() {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked/$"),
+        "/" => Response::html(
+            "<a href='/faq'>FAQ</a><a href='/blocked'>Blocked</a><a href='/other'>Other</a><a href='/redirect'>Redirect</a>",
+        ),
+        "/faq" | "/faq/" => Response::html(
+            "<main>This primary text is shared by the two forms and is long enough to constitute substantial evidence.</main>",
+        ),
+        "/blocked/" => panic!("Disallowed variant requested"),
+        "/redirect/" => Response::new(301, "").header("Location", "/redirect"),
+        _ => Response::html(format!("<main>Distinct article for {}</main>", r.path)),
+    });
+    let mut config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"check_slash_variants":true,"delay_ms":0,"per_host_delay_ms":0},"rules":{"enable":["technical-trailing-slash"]}}),
+    );
+    config["_runtime"]["network"] = serde_json::json!({"mode":"strict","allowedOrigins":[site.base],"allowHosts":[Url::parse(&site.base).unwrap().authority()]});
+    let opts = AuditOptions {
+        crawl: true,
+        measure_cwv: false,
+        save: false,
+        discover_sitemaps: Some(false),
+        ..AuditOptions::from_config(site.url("/"), &config).unwrap()
+    };
+    let result = engine::audit_configured(&opts, &config, Arc::default(), |_| {}).unwrap();
+    let pairs = result["extras"]["slashVariants"].as_array().unwrap();
+    for (path, state) in [
+        ("/faq", "likely-duplicate"),
+        ("/blocked", "unverified"),
+        ("/other", "different-content"),
+        ("/redirect", "redirect-consolidation"),
+    ] {
+        assert!(pairs.iter().any(|pair|pair["withoutSlash"]["url"]==site.url(path) && pair["state"]==state),"{pairs:?}");
+    }
+    assert_eq!(site.count("/blocked/"), 0);
+    assert_eq!(site.count("/faq/"), 1);
+}
+
+#[test]
+fn phase_two_selected_agent_uses_visitor_baseline_and_reports_challenge() {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        "/" if r
+            .headers
+            .get("user-agent")
+            .is_some_and(|s| s.contains("Applebot")) =>
+        {
+            Response::html("<main>Verify you are human<div class=g-recaptcha></div></main>")
+        }
+        _ => Response::html("<main>Ordinary article</main>"),
+    });
+    let mut config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":{"compare_crawler_responses":true,"comparison_agents":["Applebot"],"delay_ms":0,"per_host_delay_ms":0},"rules":{"enable":["technical-trailing-slash"]}}),
+    );
+    config["_runtime"]["network"] = serde_json::json!({"mode":"strict","allowedOrigins":[site.base],"allowHosts":[Url::parse(&site.base).unwrap().authority()]});
+    let opts = AuditOptions {
+        crawl: true,
+        measure_cwv: false,
+        save: false,
+        discover_sitemaps: Some(false),
+        ..AuditOptions::from_config(site.url("/"), &config).unwrap()
+    };
+    let result = engine::audit_configured(&opts, &config, Arc::default(), |_| {}).unwrap();
+    let sample = &result["extras"]["crawlerResponseComparison"]["pages"][0];
+    assert_eq!(sample["browser"]["status"], 200, "{sample}");
+    let rows = sample["crawlers"].as_array().unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["challengeScope"], "crawler-only", "{sample}");
+    assert!(rows[0]["observed"]["hops"][0]["observedAt"].is_string());
+    assert!(rows[0]["primaryTextDifference"].is_null());
+}
