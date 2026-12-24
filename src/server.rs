@@ -4085,6 +4085,50 @@ pub async fn serve_desktop() -> Result<()> {
     serve_dashboard(0, true, false, None, true).await
 }
 
+fn startup_help(anchor: &str, action: &str) -> String {
+    format!(
+        "{action} https://sajaddehshiri.ir/sonjoo-seo-audit/resources/troubleshooting/#{anchor}"
+    )
+}
+
+fn bind_failure(error: std::io::Error, port: u16) -> anyhow::Error {
+    use std::io::ErrorKind;
+    let other = if port == 7361 { 7362 } else { 7361 };
+    let (anchor, cause) = match error.kind() {
+        ErrorKind::AddrInUse => ("port-already-in-use", "Port already in use"),
+        ErrorKind::PermissionDenied => (
+            "port-permission-denied",
+            "Permission denied binding to this port",
+        ),
+        _ => return error.into(),
+    };
+    anyhow::Error::new(error).context(startup_help(
+        anchor,
+        &format!("{cause}. Try sonjoo serve --port {other}."),
+    ))
+}
+
+#[test]
+fn startup_guidance_matches_docs() {
+    use std::io::ErrorKind;
+    let docs =
+        include_str!("../docs/site/src/content/docs/resources/troubleshooting.md").to_lowercase();
+    for kind in [ErrorKind::AddrInUse, ErrorKind::PermissionDenied] {
+        let err = bind_failure(std::io::Error::new(kind, "original cause"), 7361);
+        assert!(format!("{err:#}").contains("original cause"));
+        assert!(err.to_string().contains("--port 7362"));
+        assert!(
+            docs.contains(
+                &err.to_string()
+                    .split('#')
+                    .next_back()
+                    .unwrap()
+                    .replace('-', " ")
+            )
+        );
+    }
+}
+
 async fn serve_dashboard(
     port: u16,
     no_open: bool,
@@ -4093,7 +4137,9 @@ async fn serve_dashboard(
     desktop: bool,
 ) -> Result<()> {
     let store = Store::open()?;
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|e| bind_failure(e, port))?;
     let port = listener.local_addr()?.port();
     let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
     let (sender, _) = watch::channel(idle());
@@ -4137,7 +4183,7 @@ async fn serve_dashboard(
     let content = serde_json::to_vec_pretty(
         &json!({"port":port,"token":token,"pid":std::process::id(),"startedAt":engine::now()}),
     )?;
-    {
+    (|| -> std::io::Result<()> {
         use std::io::Write;
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create(true).truncate(true);
@@ -4152,11 +4198,17 @@ async fn serve_dashboard(
             use std::os::unix::fs::PermissionsExt;
             handle.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         }
-        handle.write_all(&content)?;
-    }
+        handle.write_all(&content)
+    })().map_err(|error| anyhow::Error::new(error).context(startup_help("connection-file-unwritable","Cannot write the dashboard connection file. Check write permissions and free space in SONJOO_HOME.")))?;
     println!("{} — http://127.0.0.1:{port}", crate::PRODUCT_NAME);
-    if !no_open {
-        let _ = desktop::open_browser(port);
+    if !no_open && let Err(error) = desktop::open_browser(port) {
+        eprintln!(
+            "{error:#}. {}",
+            startup_help(
+                "browser-launch-failed",
+                &format!("Dashboard running. Open http://127.0.0.1:{port}/ manually.")
+            )
+        );
     }
     let shutdown_app = app.clone();
     let active = app.active.clone();
