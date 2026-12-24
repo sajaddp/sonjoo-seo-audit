@@ -242,7 +242,14 @@ def verify_donation_instructions(cli, request, target):
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--playwright',action='store_true');parser.add_argument('--output',type=pathlib.Path,default=ROOT/'parity-artifacts');args=parser.parse_args();args.output.mkdir(parents=True,exist_ok=True)
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--playwright', action='store_true')
+    parser.add_argument('--output', type=pathlib.Path, default=ROOT / 'parity-artifacts')
+    parser.add_argument('--browser-group', choices=('dashboard', 'reports'), help='Run one Playwright group (default: both)')
+    args = parser.parse_args()
+    if args.browser_group and not args.playwright:
+        parser.error('--browser-group requires --playwright')
+    args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='seo-workflow-') as tmp:
         target_port=port();api_port=port();base=f'http://127.0.0.1:{api_port}';target=f'http://127.0.0.1:{target_port}/healthy';env=dict(os.environ,SONJOO_HOME=tmp,BROWSER='none');processes=[];logs=[]
         if args.playwright and env.get('CHROMIUM_PATH'):
@@ -407,6 +414,17 @@ def main():
                 assert evidence['details']['addedBlocks'] >= 2 and evidence['details']['captureState'] == 'complete'
                 checks.append('HTTP API retains custom readiness and rendered content evidence')
                 pw_env = dict(env, BASE_URL=base, TARGET_URL=target)
+                discovery_port = port()
+                discovery_url = f'http://127.0.0.1:{discovery_port}/discovery'
+                discovery_log = open(args.output / 'discovery-fixture.log', 'w')
+                logs.append(discovery_log)
+                discovery_fixture = subprocess.Popen(
+                    [sys.executable, str(ROOT / 'tests/fixtures/sites.py'), '--port', str(discovery_port), '--discovery'],
+                    cwd=ROOT, env=env, stdout=discovery_log, stderr=discovery_log,
+                )
+                processes.append(discovery_fixture)
+                wait(discovery_url, discovery_fixture)
+            if args.playwright and args.browser_group in (None, 'dashboard'):
                 subprocess.run(
                     ['node', 'tests/browser/dashboard.mjs'], cwd=ROOT,
                     env=pw_env, check=True, timeout=180,
@@ -418,16 +436,6 @@ def main():
                              SCORING_TEST_PYTHON=sys.executable), check=True, timeout=180,
                 )
                 checks.append('Browser scoring models: evidence-only setup, findings and exports, mixed scores, versioned comparisons, history, mobile, and accessibility')
-                discovery_port = port()
-                discovery_url = f'http://127.0.0.1:{discovery_port}/discovery'
-                discovery_log = open(args.output / 'discovery-fixture.log', 'w')
-                logs.append(discovery_log)
-                discovery_fixture = subprocess.Popen(
-                    [sys.executable, str(ROOT / 'tests/fixtures/sites.py'), '--port', str(discovery_port), '--discovery'],
-                    cwd=ROOT, env=env, stdout=discovery_log, stderr=discovery_log,
-                )
-                processes.append(discovery_fixture)
-                wait(discovery_url, discovery_fixture)
                 verify_discovery_cli(cli, pathlib.Path(tmp), discovery_url)
                 checks.append('CLI discovery honors crawler configuration, and stored crawl analysis retains both discovery sources and capped coverage')
                 subprocess.run(
@@ -459,6 +467,7 @@ def main():
                     env=dict(pw_env, ACTIONABLE_SCREENSHOTS=str(args.output.resolve())), check=True, timeout=180,
                 )
                 checks.append('Browser repair queue, shared evidence, profile priorities and CI policy')
+            if args.playwright and args.browser_group in (None, 'reports'):
                 workspace_home = pathlib.Path(tmp) / 'workspace'
                 workspace_home.mkdir()
                 workspace_port = port()
