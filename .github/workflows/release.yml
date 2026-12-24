@@ -39,6 +39,9 @@ jobs:
     name: Build and verify release packages
     needs: prepare
     uses: ./.github/workflows/release-packages.yml
+    secrets:
+      windows_certificate: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+      windows_password: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
 
   publish:
     name: Publish verified release
