@@ -54,10 +54,6 @@ pub(crate) struct Snapshot {
 
 impl Snapshot {
     pub(crate) fn csv(input: &str) -> Result<Self> {
-        ensure!(
-            input.len() <= CSV_BYTES && !input.contains('\0'),
-            "Use a Pages.csv file up to 1.5 MiB without NUL characters."
-        );
         Ok(Self {
             batch: pages_csv(input)?,
             source: CSV_SOURCE.into(),
@@ -586,6 +582,10 @@ fn page_metrics(rows: Vec<Observation>) -> Batch {
 // The Performance export has one file per dimension. Never treat queries or
 // country names as URLs, or guess a Search Console property from a page.
 pub(super) fn pages_csv(input: &str) -> Result<Batch> {
+    ensure!(
+        input.len() <= CSV_BYTES && !input.contains('\0'),
+        "Use a Pages.csv file up to 1.5 MiB without NUL characters."
+    );
     const HEADER: &str = "Choose Pages.csv from the Search Console Performance export. Expected Top pages, Clicks, Impressions, CTR and Position.";
     let mut reader = csv::ReaderBuilder::new()
         .trim(csv::Trim::All)

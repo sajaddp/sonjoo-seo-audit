@@ -82,13 +82,13 @@ impl Page {
 
 impl Import {
     pub(crate) fn parse(&self) -> Result<Batch> {
+        if matches!(self.format, Format::SearchConsole) {
+            return search_console::pages_csv(&self.input);
+        }
         ensure!(
             self.input.len() <= 1024 * 1024 && !self.input.contains('\0'),
             "Use at most 1 MiB of text without NUL characters."
         );
-        if matches!(self.format, Format::SearchConsole) {
-            return search_console::pages_csv(&self.input);
-        }
         let source = self.source.trim();
         ensure!(
             !source.starts_with("Search Console · ") && !source.starts_with("URL Inspection · "),
