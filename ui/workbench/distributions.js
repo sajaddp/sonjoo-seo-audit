@@ -24,6 +24,8 @@ function lengthGroup(n, count, thresholds) {
   return band(n,thresholds);
 }
 export const metrics = {
+  'Canonical declarations': r => r.canonicalEvidence?.state ?? unknown,
+  'Canonical × indexability': r => (r.canonicalEvidence?.state ?? unknown)+' · '+(r.indexability || unknown),
   'Followed incoming occurrences': r => band(r.followedOccurrences,[1,5,10,25,100]),
   'Distinct referring pages · all link types': r => band(r.inlinkCount,[1,5,10,25,100]),
   'Link score by shortest link distance': r => r.linkScore == null || r.linkDistance == null ? unknown :
@@ -60,12 +62,12 @@ function show(rows, host, urlLink) {
     let offset = 0;
     function display(start) {
       offset = start;
-      results.replaceChildren(table(['URL','Group','Link score','Referring pages'],group.slice(start,start+50).map(r=>[urlLink(r.url), label,r.linkScore ?? '—',r.inlinkCount ?? '—']),{label}));
+      results.replaceChildren(table(['URL','Group','Link score','Referring pages','Canonical declarations'],group.slice(start,start+50).map(r=>[urlLink(r.url), label,r.linkScore ?? '—',r.inlinkCount ?? '—',r.canonicalEvidence?.sources.map(s=>s.source+' · '+(s.destination || 'Invalid')).join(', ') || '—']),{label}));
       previous.disabled = !start;
       more.disabled = start+50>=group.length;
     }
     const save = el('button', { onclick:()=>{
-      const output=group.map(r=>({url:r.url,score:r.linkScore,referringPages:r.inlinkCount,metric:view.value,group:label}));
+      const output=group.map(r=>({url:r.url,score:r.linkScore,referringPages:r.inlinkCount,canonical:r.canonicalEvidence,indexability:r.indexability,metric:view.value,group:label}));
       const link=el('a',{download:'selection.json',href:URL.createObjectURL(new Blob([JSON.stringify(output)],{type:'application/json'}))});
       link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
     } }, 'Export selection');
@@ -83,7 +85,7 @@ function show(rows, host, urlLink) {
       }
     }
     const visible = [...groups].filter(([key])=>key.toLowerCase().includes(filter.value.toLowerCase())).sort((a,b)=>b[1].length-a[1].length);
-    graph.replaceChildren(el('p',{},'Showing '+Math.min(100,visible.length)+' of '+visible.length+' groups. Groups can overlap. Bands are descriptive, not scoring rules.'),
+    graph.replaceChildren(el('p',{},'Showing '+Math.min(100,visible.length)+' of '+visible.length+' groups. Canonical states are exclusive. Another target may be intentional. Target HTTP status is not inferred. Language and image groups can overlap.'),
       table(['Group','URLs','Share of displayed URLs'],visible.slice(0,100).map(([label,group])=>[
         el('button',{onclick:()=>select(label,group)},label),String(group.length),
         el('div', {class:'row'},el('meter',{min:0,max:rows.length,value:group.length,'aria-label':label}), (100*group.length/rows.length).toFixed(1)+'%')

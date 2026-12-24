@@ -734,6 +734,62 @@ fn analysis_text(page: &Context) -> Value {
         "lang":page.attr("html","lang").map(|tag|compact_text(&tag,48))})
 }
 
+fn canonical_declarations(page: &Context) -> Value {
+    let base = page.original_document_base();
+    let document = page.document_url();
+    let mut targets = BTreeSet::new();
+    let mut sources = Vec::new();
+    let mut invalid = false;
+    let mut observe = |source: &str, base: &url::Url, value: &str| {
+        let target = base.join(value).ok().filter(|url| {
+            !value.trim().is_empty()
+                && matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
+        });
+        if let Some(url) = &target {
+            if targets.len() < 2 {
+                targets.insert(page.normalize_site_url(url.as_str()));
+            }
+        } else {
+            invalid = true
+        }
+        if sources.len() < 8 {
+            sources.push(json!({"source":source,"destination":target.and_then(detail::evidence_url).map(|p|p.0)}));
+        }
+    };
+    for tag in page.select("link[rel~=canonical i]") {
+        observe("HTML", &base, tag.attr("href").unwrap_or(""));
+    }
+    for value in crate::rules::group1::header_canonicals(page) {
+        observe("HTTP Link", &document, value);
+    }
+    let state = if targets.len() > 1 {
+        "Conflicting"
+    } else if invalid {
+        "Invalid"
+    } else if targets.is_empty() {
+        "Missing"
+    } else if targets.contains(&page.normalize_site_url(document.as_str())) {
+        "Self"
+    } else {
+        "Other target"
+    };
+    json!({"state":state,"sources":sources})
+}
+
+#[test]
+fn equivalent_and_conflicting_canonical_declarations() {
+    let mut page = Context::from_html("https://example.test/a", "<link rel=canonical href='/a'>");
+    page.headers.insert(
+        "link".into(),
+        "<https://example.test/a>; rel=canonical".into(),
+    );
+    assert_eq!(canonical_declarations(&page)["state"], "Self");
+    page.headers
+        .insert("link".into(), "</b>; rel=canonical".into());
+    assert_eq!(canonical_declarations(&page)["state"], "Conflicting");
+}
 fn page_observations(
     db: &rusqlite::Connection,
     page: &Context,
@@ -787,6 +843,7 @@ fn page_observations(
         {
             fields.insert("socialMeta".into(), insights::social::capture(page));
         }
+        fields.insert("canonicalEvidence".into(), canonical_declarations(page));
         let language = page.attr("html", "lang").map(|v| compact_text(&v, 64));
         let alternates = page
             .select("link[rel~=alternate i][hreflang][href]")

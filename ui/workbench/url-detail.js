@@ -483,6 +483,7 @@ export function renderUrlDetail(host, payload, options = {}) {
     disclosure('HTTP response and redirects', () => responses(row, response)),
     disclosure('Indexability and directives', () => pairs([
       ['Indexability', renderIndexability?.(row)], ['Canonical status', canonicalLabel?.(row.canonicalState)],
+      ...(row.canonicalEvidence?.sources || []).map(s => [s.source+' canonical',s.destination || 'Invalid']),
       ['Robots directives', Array.isArray(row.robotsDirectives) ? row.robotsDirectives.join(', ') || 'None observed' : null],
       ...(coverage?.mobilePageLimit ? [['Mobile layout', row.mobileLayout ?
         'Viewport ' + row.mobileLayout.viewportWidth + ' px · document ' + row.mobileLayout.documentWidth + ' px' :
