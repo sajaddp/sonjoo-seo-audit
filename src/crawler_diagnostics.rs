@@ -117,6 +117,14 @@ fn site_wide_restriction(matcher: &RobotsMatcher) -> (bool, Option<&'static str>
     }
 }
 
+pub(crate) const POLICY_PROFILES: [(&str, &str); 6] = [
+    ("Googlebot-Image", "Google Images"),
+    ("Storebot-Google", "Google Shopping"),
+    ("YandexBot", "Yandex"),
+    ("Baiduspider", "Baidu"),
+    ("Yeti", "Naver"),
+    ("SeznamBot", "Seznam"),
+];
 pub(crate) fn robots_report(context: &Context) -> Value {
     let url = context.document_url();
     let mut report = json!({"url":url.join("/robots.txt").ok(), "statusCode":context.robots_response_status,
@@ -134,7 +142,7 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     let profiles = agents
         .keys()
         .map(String::as_str)
-        .chain(["Googlebot-Image", "Storebot-Google"]);
+        .chain(POLICY_PROFILES.map(|v| v.0));
     let mut products: Vec<_> = profiles.clone().collect();
     for purpose in ["citation", "training"] {
         products.extend(

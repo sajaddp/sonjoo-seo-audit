@@ -339,13 +339,55 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
     crawler.robots_simulation?.authorized === true);
   const testUrl = el('input', { type: 'text', value: address.value, maxlength: 2048 });
   const result = el('pre', { role: 'status', hidden: true });
+  const testProfile = el('select', {}, el('option',{value:''},'Use profile user agent'));
+  getInfo().then(info=>Object.entries(info.robotsProfiles || {}).forEach(([token,name])=>
+    testProfile.append(el('option',{value:token},name+' · '+token)))).catch(()=>{testProfile.disabled=true;});
+  const directive = el('select',{},['User-agent','Allow','Disallow','Sitemap','Comment'].map(label=>el('option',{},label)));
+  const value = el('input',{placeholder:'* or a path starting with /'});
+  const warning = el('p',{role:'status'});
+  const selectTemplate = el('select',{},[
+    ['Start blank',''],['Copy original with comments',null],['Allow all crawlers','User-agent: *\nAllow: /'],
+    ['Block all crawlers','User-agent: *\nDisallow: /'],
+    ['Restrict a folder for one crawler','User-agent: Googlebot\nDisallow: /private/\nAllow: /private/help/']
+  ].map(([label,policy])=>el('option',{value:policy??'original'},label)));
+  function refreshPolicy() {
+    result.hidden=true;
+    const blocks = /^\s*disallow:\s*\/(?:\*)?\s*(?:#.*)?$/im.test(simulated.value);
+    const lines = simulated.value.split(/\r?\n/).map(line=>line.split('#')[0].trim());
+    const allowed = new Set(lines.filter(line=>/^allow:/i.test(line)).map(line=>line.slice(6).trim()));
+    const conflicts=lines.some(line=>/^disallow:/i.test(line)&&allowed.has(line.slice(9).trim()));
+    warning.textContent = [blocks && 'Review broad blocks before export.', conflicts && 'Allow and Disallow use the same path. Check group scope.'].filter(Boolean).join(' ');
+  }
+  function changePolicy(text) {
+    simulated.value=text;
+    simulated.dispatchEvent(new Event('input',{bubbles:true}));
+  }
+  simulated.addEventListener('input',refreshPolicy);
+  testProfile.onchange=()=>{result.hidden=true;};
+  refreshPolicy();
+  const builder=el('div',{class:'stack'},field('Start from',selectTemplate),
+    action('Apply template',()=>{
+      if (!simulated.value || confirm('Replace the proposal, including its comments and custom directives?'))
+        changePolicy(selectTemplate.value==='original'?original.value:selectTemplate.value);
+    }),field('Directive',directive),field('Value',value),action('Append line',()=>{
+      const next=value.value.trim();
+      if (directive.value==='Sitemap'&&!/^https?:\/\//i.test(next)) {warning.textContent='Enter an absolute sitemap URL.';return;}
+      changePolicy(simulated.value+(simulated.value&&!simulated.value.endsWith('\n')?'\n':'')+(directive.value==='Comment'?'# ':directive.value+': ')+next+'\n');
+    }));
+  const files=el('div',{class:'row'},action('Copy robots.txt',async()=>{
+    try {await navigator.clipboard.writeText(simulated.value); warning.textContent='Copied';refreshPolicy();}
+    catch {simulated.select();}
+  }),action('Download robots.txt',()=>{
+    const link=el('a',{download:'robots.txt',href:URL.createObjectURL(new Blob([simulated.value],{type:'text/plain'}))});
+    link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+  }));
   const compare = action('Compare local policies', async () => {
     compare.disabled = true;
     result.hidden = false;
     try {
       const evidence = await api('/api/robots/compare', { method: 'POST', headers: json,
         body: JSON.stringify({ url: testUrl.value.trim(), original: original.value, simulated: simulated.value,
-          agent: agent.value.trim() || undefined }) });
+          agent: testProfile.value || agent.value.trim() || undefined }) });
       const decision = row => [row.state, 'group ' + (row.matchedGroup ?? 'none'),
         row.directive ? row.directive.name + ' ' + row.directive.value + ' (line ' + row.directive.line + ')' : 'no matching directive'].join(' · ');
       result.textContent = ['Original · ' + decision(evidence.original), 'Simulated · ' + decision(evidence.simulated)].join('\\n');
@@ -374,8 +416,8 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
       'One action per line, up to five. Examples include scroll 600 and mouseover #product. Network requests are blocked once actions start. Standard lab metrics are unavailable.'), consent.label),
     disclose('Local robots.txt simulation',
       field('Original policy for comparison', original, 'Paste a local copy. The comparison does not contact the site.'),
-      field('Simulated policy', simulated, 'An empty policy permits all paths. Only an authorized simulation is saved. The live file is never edited.'),
-      field('URL to test', testUrl), compare, result, override.label),
+      builder, field('Simulated policy', simulated, 'An empty policy permits all paths. Only an authorized simulation is saved. The live file is never edited.'),
+      warning, files, field('Test crawler',testProfile), field('URL to test', testUrl), compare, result, override.label),
     ...ruleFields.sections, extraction.element,
     el('div', { class: 'row profile-actions' }, submit, action('Cancel', onCancel), status));
   form.addEventListener('invalid', event => {
