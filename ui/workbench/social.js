@@ -1,4 +1,5 @@
 import { el, safeAddress } from './core.js';
+import { archivedImage } from './replay.js';
 
 const groups = {
   'Open Graph': ['og:title', 'og:description', 'og:image', 'og:type', 'og:url'],
@@ -14,13 +15,14 @@ function markup(key, value) {
   return `<meta ${key.startsWith('og:') ? 'property' : 'name'}="${key}" content="${escaped}">`;
 }
 
-export function socialPreview(parent, { row, openGraph }, platform) {
+export function socialPreview(parent, { row, openGraph }, platform, captures) {
   const tags = row.socialMeta;
   const dialog = el('dialog', { class: 'social-editor', 'aria-labelledby': 'social-heading', onclose: () => dialog.remove() });
   const close = el('button', { type: 'button', onclick: () => dialog.close() }, 'Close');
   const network = el('select', { 'aria-label': 'Preview platform' },
     ['Facebook', 'LinkedIn', 'X'].map(name => el('option', {}, name)));
   if (platform === 'twitter') network.value = 'X';
+  const archived = new Map();
   const picture = el('div', { class: 'social-image' });
   const headline = el('strong', { dir: 'auto' });
   const description = el('p', { dir: 'auto' });
@@ -118,7 +120,8 @@ export function socialPreview(parent, { row, openGraph }, platform) {
     card.querySelector('.social-host').textContent = safeAddress(address) ? new URL(address).hostname : 'No valid og:url';
     const small = x && type === 'summary';
     card.dataset.layout = small ? 'square' : network.value;
-    picture.replaceChildren(el('span', {}, image ? 'Image not captured' : 'No image'),
+    if (archived.get(image)) picture.replaceChildren(archived.get(image));
+    else picture.replaceChildren(el('span', {}, image ? 'Image not captured' : 'No image'),
       el('small', {}, small ? '1:1 crop' : x ? '2:1 crop' : '1.91:1 crop'),
       image && el('bdi', {}, image));
     if (x && !['summary', 'summary_large_image'].includes(type)) {
@@ -161,4 +164,15 @@ export function socialPreview(parent, { row, openGraph }, platform) {
   parent.append(dialog);
   render();
   dialog.showModal();
+  // Only recorded URLs enter the archive lookup. Drafts stay in this tab.
+  if (!captures) return;
+  for (const tag of [tags?.['og:image'], tags?.['twitter:image']]) {
+    if (!tag?.value || tag.clipped || archived.has(tag.value)) continue;
+    archived.set(tag.value, null);
+    archivedImage(captures, tag.relative || tag.value).catch(() => null).then(image => {
+      if (!image || !dialog.open) return;
+      archived.set(tag.value, image);
+      render();
+    });
+  }
 }

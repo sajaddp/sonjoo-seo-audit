@@ -14,6 +14,19 @@ function address(value, base) {
   } catch { /* Invalid archived address. */ }
 }
 
+const isImage = item => /^image\/(png|jpeg|gif|webp)\b/i.test(item?.mediaType);
+
+export async function archivedImage(endpoint, value) {
+  const url = address(value);
+  if (!url) return;
+  const { items } = await api(endpoint + '?' + new URLSearchParams({ replay: 1, url }));
+  const item = items.find(entry => entry.url === url && entry.state === 'saved' && entry.kind.startsWith('warc-') && isImage(entry));
+  if (!item) return;
+  const image = el('img', { src: endpoint + '?resource=' + item.id, alt: 'Archived social image' });
+  await image.decode();
+  return image;
+}
+
 // Template contents are inert. Rebuild only allowlisted text structure, never
 // transfer source nodes, attributes, handlers, styles, or remote URLs to the DOM.
 function pageView(html, base, assets, open, file) {
@@ -33,7 +46,7 @@ function pageView(html, base, assets, open, file) {
       if (tag === 'img') {
         const url = address(node.getAttribute('src') ?? '', base);
         const item = assets.get(url);
-        if (item && /^image\/(png|jpeg|gif|webp)\b/i.test(item.mediaType)) {
+        if (isImage(item)) {
           parent.append(el('img', { src: file(item), alt: node.getAttribute('alt') ?? '', loading: 'lazy' }));
         } else {
           parent.append(el('span', { class: 'muted' }, '[Image unavailable]'));

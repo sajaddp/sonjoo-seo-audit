@@ -118,6 +118,24 @@ try {
   await saved.getByRole('button', { name: url, exact: true }).click();
   await saved.getByRole('heading', { name: url, exact: true }).waitFor();
   await saved.getByRole('article').waitFor();
+  await history.goto(base + audit + '#crawl-explorer');
+  const social = history.locator('#social-tags');
+  await social.locator('summary').click();
+  const row = social.getByRole('row').filter({ has: history.getByRole('link', { name: url, exact: true }) });
+  history.on('request', request => {
+    if (!request.url().startsWith(base + '/') || request.url().includes('draft.png')) liveRequests.push(request.url());
+  });
+  await row.getByRole('button', { name: 'Preview & edit' }).click();
+  const editor = history.getByRole('dialog', { name: 'Social preview & HTML' });
+  const image = editor.locator('.social-card img');
+  assert(await image.evaluate(async img => { await img.decode(); return img.naturalWidth > 0; }));
+  assert((await image.evaluate(img => img.src)).startsWith(endpoint + '?resource='));
+  await editor.getByLabel('og:image').fill(url + 'draft.png');
+  await editor.getByText('Image not captured').waitFor();
+  await editor.getByRole('button', { name: 'Reset edits' }).click();
+  await editor.getByLabel('Preview platform').selectOption('X');
+  await image.waitFor();
+  assert.deepEqual(liveRequests, []);
   await history.close();
   await page.getByRole('button', { name: 'Inspect HTTP HTML' }).click();
   await page.locator('#crawl-url-view pre').filter({ hasText: 'Crawl branch' }).waitFor();
