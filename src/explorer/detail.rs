@@ -233,6 +233,109 @@ fn json_ld_types(value: &Value, types: &mut BTreeSet<String>, truncated: &mut bo
     }
 }
 
+fn localized_entities(page: &Context, node: &Value, checks: &mut Vec<Value>) {
+    if checks.len() >= 16 {
+        return;
+    }
+    if let Some(items) = node.as_array() {
+        for item in items {
+            localized_entities(page, item, checks);
+        }
+        return;
+    }
+    if let Some(graph) = node.get("@graph") {
+        localized_entities(page, graph, checks);
+    }
+    let values = |v: &Value| v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
+    let types = values(&node["@type"]);
+    let Some(kind) = types
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(|s| s.rsplit('/').next())
+        .find(|s| {
+            matches!(
+                *s,
+                "WebPage"
+                    | "Article"
+                    | "NewsArticle"
+                    | "BlogPosting"
+                    | "CreativeWork"
+                    | "TechArticle"
+                    | "FAQPage"
+                    | "AboutPage"
+                    | "CollectionPage"
+            )
+        })
+    else {
+        return;
+    };
+    if let Some(lang) = crate::context::document_language(&page.document) {
+        let tags = values(&node["inLanguage"]);
+        let valid = tags
+            .iter()
+            .filter_map(|v| v.as_str().or_else(|| v["alternateName"].as_str()))
+            .filter_map(|tag| tag.parse::<icu_locale::Locale>().ok())
+            .collect::<Vec<_>>();
+        if !valid.is_empty()
+            && valid.len() == tags.len()
+            && !valid.iter().any(|id| id.id.language == lang.language)
+        {
+            let found = valid
+                .iter()
+                .take(6)
+                .map(ToString::to_string)
+                .collect::<Vec<_>>();
+            checks.push(json!({"entity":kind,"property":"inLanguage","observed":found.join(", "),"expected":lang.to_string(),"state":"Mismatch"}));
+        }
+    }
+    let base = page.original_document_base();
+    let tags = page.select("link[rel~=canonical i]");
+    let canonical = crate::rules::group1::observed_canonical(page);
+    if tags.len() > 1
+        || (!tags.is_empty() && canonical.is_none())
+        || page.header("link").is_some_and(|h| h.contains("canonical")) && !tags.is_empty()
+    {
+        checks.push(
+            json!({"entity":kind,"property":"canonical","state":"Ambiguous. URL checks skipped"}),
+        );
+        return;
+    }
+    let preferred = canonical.as_ref().unwrap_or_else(|| page.document_url());
+    for property in ["url", "mainEntityOfPage"] {
+        let v = &node[property];
+        let Some(raw) = v
+            .as_str()
+            .or_else(|| v["@id"].as_str())
+            .or_else(|| v["url"].as_str())
+        else {
+            continue;
+        };
+        if raw.trim().is_empty() || raw.starts_with('#') {
+            continue;
+        }
+        if let Ok(url) = base.join(raw)
+            && page.normalize_site_url(url.as_str()) != page.normalize_site_url(preferred.as_str())
+            && let (Some((observed, _)), Some((expected, _))) =
+                (evidence_url(url), evidence_url(preferred.clone()))
+            && observed != expected
+        {
+            checks.push(json!({"entity":kind,"property":property,"state":"Mismatch","observed":observed,"expected":expected}));
+        }
+    }
+}
+
+#[test]
+fn localized_article_ignores_shared_author() {
+    let ctx = Context::from_html("https://example.test/fa/", "<html lang=fa-IR>");
+    let mut checks = vec![];
+    localized_entities(
+        &ctx,
+        &json!({"@graph":[{"@type":"Article","inLanguage":["en","fa"],"url":"/en/"},{"@type":"Person","url":"/author/"}]}),
+        &mut checks,
+    );
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0]["expected"], "https://example.test/fa/");
+}
 fn structured_data(page: &Context) -> Value {
     static SCRIPTS: LazyLock<Selector> = LazyLock::new(|| {
         Selector::parse("script[type='application/ld+json' i]").expect("fixed selector")
@@ -240,6 +343,7 @@ fn structured_data(page: &Context) -> Value {
     static ITEMS: LazyLock<Selector> =
         LazyLock::new(|| Selector::parse("[itemscope], [typeof]").expect("fixed selector"));
     let (mut total, mut valid, mut invalid, mut microdata, mut rdfa) = (0, 0, 0, 0, 0);
+    let mut localized = Vec::new();
     let mut remaining = JSON_LD_READ_LIMIT;
     let mut types = BTreeSet::new();
     let mut truncated = false;
@@ -261,6 +365,7 @@ fn structured_data(page: &Context) -> Value {
             match crate::rules::group2::jsonld::parse(&body) {
                 Ok(value) => {
                     valid += 1;
+                    localized_entities(page, &value, &mut localized);
                     json_ld_types(&value, &mut types, &mut truncated);
                 }
                 Err(error) if error.starts_with(crate::rules::group2::jsonld::SAFETY_PREFIX) => (),
@@ -292,6 +397,9 @@ fn structured_data(page: &Context) -> Value {
         "unmeasuredJsonLdScripts": total - valid - invalid, "types": types,
         "microdataItems": microdata, "rdfaItems": rdfa,
     });
+    if !localized.is_empty() {
+        group["localization"] = json!(localized);
+    }
     if truncated {
         group["typesTruncated"] = json!(true);
     }

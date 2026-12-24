@@ -305,6 +305,8 @@ function schemaEvidence(data, state) {
     ['Schema types', Array.isArray(data.types) ? data.types.join(', ') || 'None found' : null],
     ['Microdata items', count(data.microdataItems)], ['RDFa items', count(data.rdfaItems)],
   ], 'url-detail-facts-bordered'),
+  data.localization?.map(check => el('p', {}, check.entity + ' · ' + check.property + ' · ' + check.state,
+    check.expected && ' · Observed ' + check.observed + ' · Expected ' + check.expected)),
   data.typesTruncated && el('p', { class: 'url-detail-note' }, 'The report retains a partial list of schema types.'));
 }
 
