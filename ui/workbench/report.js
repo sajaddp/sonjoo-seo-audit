@@ -327,6 +327,7 @@ function reportTools(context, site) {
       }),
     });
   } }, 'Google Sheets')));
+  addFormat('Repair tracker · Excel', 'repairs');
   addFormat('AI-readable text', 'llm');
   context.pdfAvailable.then(available => {
     if (!available) {

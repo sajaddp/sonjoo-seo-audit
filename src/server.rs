@@ -1010,6 +1010,7 @@ fn export_attachment(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProfessionalFormat {
+    Repairs,
     Xlsx,
     Sheets,
     Pdf,
@@ -1019,6 +1020,7 @@ impl ProfessionalFormat {
     fn parse(value: Option<&str>) -> Option<Self> {
         match value? {
             "xlsx" => Some(Self::Xlsx),
+            "repairs" => Some(Self::Repairs),
             "pdf" => Some(Self::Pdf),
             _ => None,
         }
@@ -1026,7 +1028,7 @@ impl ProfessionalFormat {
 
     fn download_type(self) -> (&'static str, &'static str) {
         match self {
-            Self::Xlsx | Self::Sheets => ("xlsx", crate::sheets::XLSX),
+            Self::Repairs | Self::Xlsx | Self::Sheets => ("xlsx", crate::sheets::XLSX),
             Self::Pdf => ("pdf", "application/pdf"),
         }
     }
@@ -1114,6 +1116,9 @@ async fn professional_download(
                 .any(|key| field(&query, key).is_some()))
     {
         return option_error("Choose the page inventory and pass its search, sort or filters.");
+    }
+    if format == ProfessionalFormat::Repairs && (is_inventory || rule.is_some()) {
+        return option_error("Select a full audit for the repair workbook.");
     }
     let mut sheet_title = None;
     let branding = if format == ProfessionalFormat::Sheets {
@@ -1209,7 +1214,7 @@ async fn professional_download(
                 selection,
                 filters: &query,
             },
-            None if rule.is_some() || format == ProfessionalFormat::Pdf => ExportInventory::Omit,
+            None if rule.is_some() || matches!(format,ProfessionalFormat::Pdf|ProfessionalFormat::Repairs) => ExportInventory::Omit,
             None => ExportInventory::All,
         };
         let report = source
@@ -1250,6 +1255,7 @@ async fn professional_download(
             {
                 let mut writer = BufWriter::new(&mut file);
                 match format {
+                    ProfessionalFormat::Repairs => professional::xlsx::repairs(&report,&mut writer)?,
                     ProfessionalFormat::Xlsx => professional::xlsx::write(&report, &mut writer)?,
                     ProfessionalFormat::Sheets => {
                         let book = professional::xlsx::build(&report)?;

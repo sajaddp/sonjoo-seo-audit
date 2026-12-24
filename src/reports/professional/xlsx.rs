@@ -502,6 +502,87 @@ fn evidence(workbook: &mut Workbook, observations: &[Value]) -> Result<()> {
     table.filter()
 }
 
+pub(crate) fn repairs(report: &ExportReport, writer: impl Write + Send) -> Result<()> {
+    let source =
+        super::super::summary::repair_queue(&report.header["reportSummary"]).unwrap_or_default();
+    let mut book = Workbook::default();
+    let mut actions = Table::new(
+        &mut book,
+        "Actions",
+        [
+            ("Rule ID", 35),
+            ("Repair", 52),
+            ("Priority", 12),
+            ("Affected URLs", 18),
+            ("Evidence", 55),
+            ("Owner", 24),
+            ("Due date", 16),
+            ("Status", 18),
+            ("Notes", 42),
+        ],
+        1,
+    )?;
+    actions.wrap_columns(&[1, 4, 8]);
+    let statuses = ["Open", "Completed", "Excluded"];
+    for (i, item) in source.iter().enumerate() {
+        actions.write([
+            (&item["ruleId"]).into(),
+            (&item["recommendation"]).into(),
+            (i + 1).into(),
+            (&item["affectedUrls"]).into(),
+            (&item["evidence"]).into(),
+            Cell::Blank,
+            Cell::Blank,
+            "Open".into(),
+            Cell::Blank,
+        ])?;
+    }
+    if !source.is_empty() {
+        let validation = rust_xlsxwriter::DataValidation::new()
+            .allow_list_strings(&statuses)?
+            .ignore_blank(false);
+        actions
+            .sheet
+            .add_data_validation(1, 7, source.len().try_into()?, 7, &validation)?;
+    }
+    actions.filter()?;
+    let sheet = book.inner.add_worksheet();
+    sheet
+        .set_name("Progress")?
+        .set_column_width(0, 58)?
+        .set_column_width(1, 16)?;
+    sheet.write_string(
+        0,
+        0,
+        "One action per grouped rule in the audit repair queue",
+    )?;
+    for (i, status) in statuses.iter().enumerate() {
+        let row = (i + 1) as u32;
+        sheet.write_string(row, 0, *status)?;
+        let formula = format!(
+            "=COUNTIF(Actions!H2:H{},A{})",
+            source.len().max(1) + 1,
+            row + 1
+        );
+        sheet.write_formula(
+            row,
+            1,
+            rust_xlsxwriter::Formula::new(formula.as_str())
+                .set_result(if i == 0 { source.len() } else { 0 }.to_string()),
+        )?;
+    }
+    sheet
+        .write_string(4, 0, "Applicable actions (open + completed)")?
+        .write_formula(
+            4,
+            1,
+            rust_xlsxwriter::Formula::new("=B2+B3").set_result(source.len().to_string()),
+        )?;
+    sheet.write_string(5, 0, "Offline copy. Edits do not sync with Sonjoo.")?;
+    book.save(writer, false)?;
+    Ok(())
+}
+
 fn issues(workbook: &mut Workbook, source: &[Value]) -> Result<()> {
     let mut table = Table::new(
         workbook,
