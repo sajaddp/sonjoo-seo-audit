@@ -52,7 +52,7 @@ class WorkflowRoutingTests(unittest.TestCase):
         roadmap = "docs/todo.md"
         self.assertEqual(classify({roadmap}, workflow_selection=True), ({"markdown"}, "changed-files"))
         self.assertEqual(classify({roadmap, "scripts/packaging/windows/Sonjoo.wxs"}, workflow_selection=True),
-                         ({"markdown", "package"}, "changed-files"))
+                         ({"markdown", "rust"}, "changed-files"))
 
     def test_workflow_helpers_and_unknown_paths_select_all(self):
         for path, reason in (
@@ -69,31 +69,41 @@ class WorkflowRoutingTests(unittest.TestCase):
             self.assertEqual(select_jobs(path.parent, "pull_request", path, workflow_selection=True),
                              (ALL, "unavailable-diff"))
 
-    def test_package_scope_depends_on_event_and_complete_diff(self):
-        for event, path, reason in (
-            ("push", "Cargo.toml", "manifest-change"),
-            ("push", "ui/fonts/font.woff", "changed-files"),
-            ("pull_request", "ui/fonts/font.woff", "package-smoke"),
-            ("pull_request", "assets/mcp/tools.json", "package-smoke"),
-            ("pull_request", "scripts/packaging/windows/Sonjoo.wxs", "changed-files"),
-            ("pull_request", "Cargo.lock", "changed-files"),
-            ("pull_request", "scripts/smoke_release.py", "changed-files"),
-            ("pull_request", ".github/workflows/checks.yml", "workflow-change"),
-            ("release_tag", "ui/fonts/font.woff", "unhandled-event"),
-        ):
-            with self.subTest(event=event, path=path), patch.object(Path, "read_text", return_value="{}"), patch(
-                "ci_changes.changed_paths", return_value={path, "assets/browser/NOTICE.md"},
+    def test_development_events_never_request_release_packages(self):
+        for event in ("pull_request", "merge_group", "push"):
+            for path, expected in (
+                ("src/server.rs", RUNTIME),
+                ("Cargo.toml", ALL if event == "push" else RUNTIME),
+                ("Cargo.lock", RUNTIME),
+                ("ui/fonts/font.woff", {"rust", "browser", "docs"}),
+                ("assets/mcp/tools.json", {"rust", "examples", "mcp"}),
+                ("scripts/packaging/windows/Sonjoo.wxs", {"rust"}),
+                ("scripts/smoke_release.py", {"rust"}),
+                (".github/workflows/checks.yml", ALL),
+                ("unknown/file", ALL),
             ):
-                selected, actual = select_jobs(Path.cwd(), event, Path("event"), workflow_selection=True)
-                self.assertIn("package", selected)
-                self.assertEqual(actual, reason)
-                if reason in ("manifest-change", "unhandled-event", "workflow-change"):
-                    self.assertEqual(selected, ALL)
+                with self.subTest(event=event, path=path), patch.object(Path, "read_text", return_value="{}"), patch(
+                    "ci_changes.changed_paths", return_value={path},
+                ):
+                    selected, _ = select_jobs(Path.cwd(), event, Path("event"), workflow_selection=True)
+                    self.assertEqual(selected, expected)
+                    self.assertNotIn("package", selected)
+
+    def test_only_release_workflow_calls_packaging(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+        callers = {path.name for path in workflows.glob("*.y*ml")
+                   if "./.github/workflows/release-packages.yml" in path.read_text(encoding="utf-8")}
+        self.assertEqual(callers, {"release.yml"})
+
+    def test_release_tag_always_selects_all_development_checks(self):
+        selected, reason = select_jobs(Path.cwd(), "release_tag", Path("unused"), workflow_selection=True)
+        self.assertEqual(selected, {"markdown", "lean", "rust", "browser", "rules", "docs", "examples", "mcp"})
+        self.assertEqual(reason, "release-tag")
 
     def test_draft_cli_only_reports_fast_checks_and_never_selects_nothing(self):
         argv = ["ci_changes.py", "--event", "pull_request", "--event-path", "event.json",
                 "--workflow-selection", "--draft"]
-        for full, expected in ((ALL, DRAFT_JOBS), ({"package"}, {"markdown"})):
+        for full, expected in ((ALL, DRAFT_JOBS), ({"mcp"}, {"markdown"})):
             with self.subTest(full=full), patch.object(sys, "argv", argv), redirect_stdout(StringIO()) as stdout:
                 with patch("ci_changes.select_jobs", return_value=(full, "changed-files")):
                     ci_changes.main()

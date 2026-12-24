@@ -26,7 +26,7 @@ The workflow validates the manifest and icon with the MCPB CLI. The macOS and Wi
 ## Prepare a release
 
 1. Update the package version in `Cargo.toml`, run `cargo check` to refresh the workspace entry in `Cargo.lock`, and review both files.
-2. Check the **Release package checks** jobs in the development workflow. Use the verified bundle from the exact candidate run. Run **Sonjoo release packages** manually from `main` when a separate package rehearsal is needed.
+2. Check **Sonjoo CI**. Pull requests and pushes to `main` do not build installers. To test packaging before a release, open **Actions → Sonjoo release packages → Run workflow**, select the branch and run it. This builds and verifies the full package set without publishing.
 3. After the release commit reaches `main`, create and push its version tag from that commit.
 
 ```sh
@@ -37,9 +37,9 @@ git tag -a "v$version" -m "Sonjoo $version"
 git push origin "v$version"
 ```
 
-The tag must match the Cargo version. A change to `Cargo.toml` on `main` runs all checks. A tag push looks for a successful, comprehensive **Development checks** push on `main` at that exact commit. If the run is active, the tag waits up to an hour. Retry the tag workflow if the wait times out. A missing, expired or ineligible candidate triggers full validation on the tag. PR artifacts and manual builds are never eligible.
+The tag must match the Cargo version. Once the version check passes, GitHub runs all development checks and builds and tests the packages in parallel. Each tag builds its own bundle, independently of any run on `main` or manual rehearsal.
 
-The publisher downloads the immutable bundle by run and artifact ID, checks every packaged file against `SHA256SUMS`, and confirms the live tag still resolves to the validated commit. Pull requests with packaging changes, manual runs, and tagged releases use the same unsigned Windows MSI build and installer test. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
+Publishing requires both jobs to succeed. The publisher downloads the immutable bundle by artifact ID from the same run, checks every packaged file against `SHA256SUMS`, and confirms the live tag still resolves to the validated commit. Use a new version to ship changed binaries. If asset upload fails, inspect any draft GitHub created before retrying publication for that tag.
 
 ## Download and run
 
