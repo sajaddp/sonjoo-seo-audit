@@ -16,8 +16,11 @@ occurrence count and up to 25 examples across documents.
 Enable `crawler.check_slash_variants = true` to compare the first eight
 extensionless, non-root paths without query strings. The report reuses
 observations before trying one same-origin request per missing form under
-the public crawl policy (12 seconds total, no redirect following). Staging
-and saved analysis use observations only. See `extras.slashVariants` for
+the public crawl policy (12 seconds total, no redirect following). Staging,
+explicit lists, simulated robots policies, network profiles and saved
+analysis use observations only. Redirect and canonical query strings are
+compared before redaction. Invalid or conflicting canonical targets cannot
+establish agreement. See `extras.slashVariants` for
 statuses, redirect targets, canonicals and primary text fingerprints. An
 exact match of at least 80 characters suggests duplication. The existing
 link consistency rule still describes only links.
@@ -31,7 +34,10 @@ The AMP pairing rule validates observed AMP HTML locally without running
 page scripts or sending HTML elsewhere. Diagnostics include the validator
 and spec revisions, URL, line, column and the first 25 messages. A missing
 runtime, timeout or document larger than 4 MiB leaves validation unavailable.
-These advisory results never change scoring.
+These advisory results never change scoring. **Official AMP validation** in
+the report shows up to 25 observations across paired and standalone AMP
+documents. Failures take priority over passing samples. The count and
+sample are also available under `extras.ampValidation` in JSON.
 
 ## Crawler response simulations
 
@@ -41,6 +47,8 @@ selects all registered profiles. The browser baseline and crawler requests
 share limits of two pages, 24 requests and 12 seconds. Inspect Crawler
 diagnostics for timestamped HTTP hops. Query values are omitted from
 displayed URLs. A changed User-Agent header cannot verify a bot's identity.
+A simulated robots policy disables additional diagnostic requests. A redirect carrying
+Retry-After stops the comparison and further probes on the host.
 
 Challenge signals distinguish shared, browser-only, crawler-only and
 inconclusive observations. No challenge is solved. Initial HTML comparisons
@@ -65,6 +73,7 @@ window (36 URLs per page). Each URL has equal weight. Select a folder or use
 the equivalent list, then browse the matching table. Reset returns to the
 window root. SVG and standalone HTML exports include the selected map,
 focus, scope and filters. HTML supports offline zoom and keyboard inspection.
+Expand the URL and link list to see full addresses and recorded links within the export scope.
 These files contain URLs and may include private search terms.
 
 ## Archive a crawl
@@ -75,3 +84,14 @@ The package includes independent gzip WARC records, a sorted CDX index,
 a page list, times and SHA-256 integrity metadata. It contains only retained
 HTTP captures. Treat exports as sensitive and disable networking and scripts
 in external viewers. Deleting a capture does not delete downloaded copies.
+
+## Replay an archived crawl
+
+Choose **Replay crawl** in Reports or Private captures. **All pages** lists
+each captured URL once, including URLs with only a rendered DOM or
+screenshot. The preview uses saved HTML, then a DOM snapshot if available.
+Follow links inside the archive or return with **Back**. Site scripts and
+styles are disabled. Use **Original screenshot** to check the appearance.
+The preview uses the first 100 capture records for a URL. Expand **Captured
+files and gaps** to page through other resources and see missing records.
+No live request fills a missing capture.

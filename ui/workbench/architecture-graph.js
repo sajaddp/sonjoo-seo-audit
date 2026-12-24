@@ -624,6 +624,7 @@ function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption 
     label(20, 77, ('Selected URL · ' + selectedUrl).slice(0, Math.floor(w / 9))));
   if (circle) {
     const copy = circle.cloneNode(true);
+    copy.removeAttribute('aria-hidden');
     for (const [key, value] of Object.entries({ x: 10, y: 100, width: 580, height: 580 })) copy.setAttribute(key, value);
     svg.append(copy);
     for (const [index, control] of [...radial.querySelectorAll('.sunburst-list button')].entries()) {
@@ -665,10 +666,22 @@ function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption 
 export function exportMap(options, format) {
   const svg = vectorMap(options);
   const xml = new XMLSerializer().serializeToString(svg);
+  // Include only the bounded, filtered branch. Build text nodes before
+  // serialization so addresses and titles cannot become active HTML.
+  const scope = new Set(options.nodes.map(node => node.url));
+  const links = options.edges.filter(edge => scope.has(edge.sourceUrl) && scope.has(edge.targetUrl));
+  const inventory = el('details', {},
+    el('summary', {}, `${scope.size} URLs and ${links.length} links in this view`),
+    el('h2', {}, 'URLs'),
+    el('ul', {}, options.nodes.map(node => el('li', {}, node.url + ' · ' + nodeEvidence(node).text))),
+    el('h2', {}, 'Links within this view'),
+    links.length ? el('ul', {}, links.map(edge => el('li', {},
+      edge.sourceUrl + ' → ' + edge.targetUrl + (edge.broken ? ' · Broken' : '') + (edge.followed === 0 ? ' · Nofollow' : ''))))
+      : el('p', {}, 'No links were recorded between these URLs.'));
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Site architecture</title>
-    <style>body{font:16px system-ui;margin:1rem;color:#172c36}header{position:sticky;top:0;background:white;padding:1rem;overflow-wrap:anywhere}button{padding:.5rem}svg{height:auto}svg :is(g,path):focus{outline:3px solid #136e75}</style>
+    <style>body{font:16px system-ui;margin:1rem;color:#172c36}header{position:sticky;top:0;background:white;padding:1rem;overflow-wrap:anywhere}button{padding:.5rem}svg{height:auto}details{overflow-wrap:anywhere}summary{cursor:pointer;padding:.5rem}svg :is(g,path,circle):focus{outline:3px solid #136e75}</style>
     <header><button id="minus">Zoom out</button> <button id="plus">Zoom in</button> <output aria-live="polite"></output><p></p></header>
-    ${xml}<script>
+    ${inventory.outerHTML}${xml}<script>
     const map=document.querySelector('svg'), output=document.querySelector('output');
     document.querySelector('p').textContent=map.querySelector('title').textContent;
     let scale=1;

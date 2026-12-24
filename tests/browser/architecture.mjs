@@ -146,6 +146,10 @@ try {
     if (format === 'HTML') {
       const offline = await context.newPage();
       await offline.setContent(source);
+      await offline.locator('summary').click();
+      const inventory = await offline.locator('details').innerText();
+      assert(inventory.includes(guide) && inventory.includes(topic) && inventory.includes(' → '), inventory);
+      assert(!inventory.includes(catalog));
       await offline.getByText('Zoom in').click();
       await offline.locator('path').first().focus();
       assert(await offline.locator('output').textContent());
