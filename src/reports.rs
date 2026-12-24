@@ -893,6 +893,14 @@ fn write_markdown(
     if let Some(c) = coverage(result) {
         lines.extend([format!("> {c}"), String::new()]);
     }
+    let robots = &result["extras"]["crawl"]["diagnostics"]["samples"]["robots"];
+    if robots["observed"] == "disallowed"
+        && let Some(url) = robots["url"].as_str()
+    {
+        lines.extend(["## Crawl coverage".into(),String::new(),
+            format!("**robots.txt exclusion (sample only)** — {} was not fetched because the crawl policy disallowed it. This is neither an HTTP failure nor a confirmed SEO defect. The recorded path may be shortened.",markdown(url)),
+            String::new()]);
+    }
     for (title, section) in summary::sections_from(result, summary, usize::MAX) {
         lines.extend([format!("## {title}"), String::new()]);
         lines.extend(section.iter().map(|line| format!("- {}", markdown(line))));
@@ -2110,6 +2118,27 @@ mod tests {
 
     fn fixture() -> Value {
         json!({"schemaVersion":"1.0","url":"https://example.com/","overallScore":55,"timestamp":"2026-05-08T00:00:00.000Z","crawledPages":1,"categoryResults":[{"categoryId":"core","score":55,"passCount":1,"warnCount":0,"failCount":1,"notMeasuredCount":1,"results":[{"ruleId":"core-title-present","ruleName":"Title Tag Present","status":"fail","score":0,"weight":25,"message":"Title contains <script>alert('x')</script>\u{1b}]0;bad\u{7}","details":{"pageUrl":"https://example.com/","value":"<img src=x onerror=alert(1)>"}},{"ruleId":"core-h1-present","status":"pass","score":100,"weight":20,"message":"OK"},{"ruleId":"core-title-unique","status":"not-measured","score":50,"weight":0,"message":"Crawl required"}]}]})
+    }
+
+    #[test]
+    fn markdown_exclusion_is_only_a_sample() {
+        let report = json!({"url":"https://example.test/","categoryResults":[],"extras":{"crawl":{"diagnostics":{"samples":{"robots":{"url":"https://example.test/blocked","observed":"disallowed"}}}}}});
+        for output in [
+            render(&report, "markdown").unwrap(),
+            read_archived_text_report(
+                serde_json::to_vec(&report).unwrap().as_slice(),
+                "markdown",
+                150,
+            )
+            .unwrap()
+            .unwrap(),
+        ] {
+            assert!(
+                output.contains("/blocked")
+                    && output.contains("sample only")
+                    && output.contains("not fetched")
+            );
+        }
     }
 
     #[test]

@@ -520,6 +520,7 @@ impl ReadMode {
 // Keep custom extraction pages on the same ordered store used by live
 // audits. Console and LLM take a preview. Markdown replays every value.
 enum TextPart {
+    Crawl,
     Extras,
     Custom,
     Extractions,
@@ -547,6 +548,7 @@ impl<'de> Visitor<'de> for TextExtras<'_> {
         let mut record = crate::resource::json::Record::default();
         while let Some(key) = map.next_key::<String>()? {
             let part = match (&self.1, key.as_str()) {
+                (Extras, "crawl") => Crawl,
                 (Extras, "custom") => Custom,
                 (Custom, "extractions") => Extractions,
                 (Entry(i), "pages") => Pages(*i),
@@ -558,6 +560,7 @@ impl<'de> Visitor<'de> for TextExtras<'_> {
                     | "externalLinks"
                     | "linkScoreSummary",
                 )
+                | (Crawl, "diagnostics")
                 | (Custom, "searches")
                 | (Entry(_), _) => {
                     fields.insert(key, map.next_value_seed(&mut record)?);
