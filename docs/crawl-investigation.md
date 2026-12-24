@@ -111,3 +111,9 @@ No live request fills a missing capture.
 ### Optional Chrome UX Report
 
 Enable the Chrome UX Report API for your project and set `SONJOO_CRUX_API_KEY` in the environment before launching Sonjoo. In Pages, inspect a public URL and open **CrUX · real-user p75**. Requesting data sends the displayed URL (without query or fragment) and device to Google. Leave origin fallback off to restrict results to that URL. The period describes field data, not a local Chromium run. Responses stay in the current tab cache for up to one hour. Missing data does not affect scores.
+
+### Detailed JSON size check
+
+Run `python3 tests/fixtures/sites.py --port 19875`, then `sonjoo audit http://127.0.0.1:19875/inventory --crawl -m 5 --no-discover-sitemaps --no-save --no-render --format json -o inventory.json`. Results vary with timestamps, timings and rule revisions.
+
+For one four-page capture, the indented file used 874,705 bytes. Removing only formatting whitespace from that same document gave 550,403 bytes (37.1% smaller). Parsing both produced identical values, including all 1,608 rule results with page URLs. In compact JSON the categories accounted for 499,025 bytes, the summary for 26,371 and extras for 22,794. Repeated rule IDs link evidence to individual pages. The two queue projections serve distinct report consumers. Keeping both avoids requiring a lookup table or changing report fields. The JSON writers now omit indentation. This measures serialization size only.

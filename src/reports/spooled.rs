@@ -7,7 +7,7 @@ use std::io::Write;
 
 pub fn write_spooled_audit(report: &SpooledAudit, writer: impl Write) -> Result<()> {
     let _lease = report.budget.acquire("JSON export", 1024 * 1024)?;
-    serde_json::to_writer_pretty(
+    serde_json::to_writer(
         writer,
         &AuditJson {
             report,
