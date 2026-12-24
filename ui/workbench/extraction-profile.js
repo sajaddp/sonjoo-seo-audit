@@ -129,7 +129,7 @@ function ruleEditor(rule, site, network, remove) {
     if (advanced.contains(event.currentTarget)) advanced.open = true;
   }
 
-  async function runTest(remote, picking = false, inspect = false) {
+  async function runTest(remote, picking = false, inspect = false, snapshot) {
     if (pending) return;
     for (const control of picking ? [] : inspect ? [expression, attribute] : [name, expression, attribute, group, maxMatches]) if (!control.reportValidity()) return;
     if (remote && !target.value.trim()) {
@@ -149,11 +149,14 @@ function ruleEditor(rule, site, network, remove) {
     fetchPage.setAttribute('aria-disabled', 'true');
     status.textContent = 'Testing extraction rule…';
     try {
+      const input = snapshot ? { snapshot } : remote
+        ? { url: target.value.trim(), site: origin, networkProfile: network() || undefined }
+        : { html: sample.value };
       const result = await api('/api/extraction/preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ picker: picking, rule: picking
+        body: JSON.stringify({ ...input, ...(picking && { picker: true }), rule: picking
           ? { name: 'Preview', source: source.value, expression: 'body', method: 'css' }
-          : inspect ? { ...value(), name: name.value.trim() || 'Preview', multiple: true, max_matches: 100 } : value(), ...(remote ? { url: target.value.trim(), site: origin, networkProfile: network() || undefined } : { html: sample.value }) }), signal: request.signal,
+          : inspect ? { ...value(), name: name.value.trim() || 'Preview', multiple: true, max_matches: 100 } : value() }), signal: request.signal,
       });
       if (pending !== request) return;
       if (picking) {
@@ -166,7 +169,7 @@ function ruleEditor(rule, site, network, remove) {
             expression.value = item[method.value];
             expression.dispatchEvent(new Event('input', { bubbles: true }));
             expression.focus();
-            runTest(remote, false, true);
+            runTest(remote, false, true, result.snapshot);
           });
           choice.dataset.tag = item.tag;
           choice.prepend(el('small', { class: 'muted' }, item.tag));

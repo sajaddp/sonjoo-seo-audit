@@ -1234,7 +1234,7 @@ pub(crate) fn preview_url(
     url: &url::Url,
     cancel: Arc<AtomicBool>,
     network: Option<&str>,
-    picker: bool,
+    picker: Option<&mut String>,
 ) -> Value {
     use crate::{browser, context::Fetcher, crawler};
     let rule = match preview_rule(rule) {
@@ -1305,12 +1305,20 @@ pub(crate) fn preview_url(
             &Values::default(),
         );
     };
-    if picker {
-        return picker_preview(if rule.source == Source::Rendered {
+    if let Some(snapshot) = picker {
+        let html = if rule.source == Source::Rendered {
             usable_rendered(page).unwrap_or_default()
         } else {
             &page.html
-        });
+        };
+        let outline = picker_preview(html);
+        if outline["items"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        {
+            snapshot.push_str(html);
+        }
+        return outline;
     }
     Extractor::new(vec![rule]).run_page(page).remove(0)
 }
@@ -1487,7 +1495,7 @@ mod tests {
             &url::Url::parse("https://example.invalid/").unwrap(),
             Arc::new(AtomicBool::new(true)),
             None,
-            false,
+            None,
         );
         assert_eq!(result["status"], "failed");
         assert_eq!(result["values"], json!([]));

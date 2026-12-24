@@ -137,6 +137,7 @@ struct App {
     json_slots: Arc<Semaphore>,
     pdf_slot: Arc<Semaphore>,
     extraction_preview_slots: Arc<Semaphore>,
+    picker_samples: PickerSamples,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
     sheets: Arc<tokio::sync::Mutex<search_console::Session>>,
     sheet_preview: Arc<tokio::sync::Mutex<Option<crate::sheets::Preview>>>,
@@ -2082,9 +2083,64 @@ async fn dispatch_profiles(
     }
 }
 
+// Keep at most four bounded HTML inputs in this dashboard session. Clicking
+// a remote picker item consumes its snapshot, without another site request.
+#[derive(Clone, Default)]
+struct PickerSamples(Arc<Mutex<std::collections::VecDeque<PickerSample>>>);
+
+struct PickerSample {
+    token: String,
+    html: String,
+    deadline: tokio::time::Instant,
+    expiry: tokio::task::JoinHandle<()>,
+}
+
+impl PickerSamples {
+    fn insert(&self, html: String) -> String {
+        let token = hex::encode(rand::random::<[u8; 16]>());
+        let expiring = token.clone();
+        let cache = Arc::downgrade(&self.0);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+        let mut samples = self.0.lock().unwrap();
+        if samples.len() == 4
+            && let Some(oldest) = samples.pop_front()
+        {
+            oldest.expiry.abort();
+        }
+        let expiry = tokio::spawn(async move {
+            tokio::time::sleep_until(deadline).await;
+            if let Some(cache) = cache.upgrade() {
+                cache
+                    .lock()
+                    .unwrap()
+                    .retain(|sample| sample.token != expiring);
+            }
+        });
+        samples.push_back(PickerSample {
+            token: token.clone(),
+            html,
+            deadline,
+            expiry,
+        });
+        token
+    }
+
+    fn take(&self, token: &str) -> Option<String> {
+        let mut samples = self.0.lock().unwrap();
+        let index = samples.iter().position(|sample| sample.token == token)?;
+        let sample = samples.remove(index)?;
+        sample.expiry.abort();
+        (tokio::time::Instant::now() < sample.deadline).then_some(sample.html)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum ExtractionPreview {
+    Selection {
+        rule: Value,
+        snapshot: String,
+    },
     Sample {
         #[serde(default)]
         picker: bool,
@@ -2161,9 +2217,16 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
     };
     let guard = CancelOnDrop(Arc::new(AtomicBool::new(false)));
     let cancel = guard.0.clone();
+    let samples = app.picker_samples.clone();
     match tokio::task::spawn_blocking(move || {
         let _slot = slot;
         match input {
+            ExtractionPreview::Selection { rule, snapshot } => {
+                let Some(html) = samples.take(&snapshot) else {
+                    return Err(option_error("This preview expired. Pick from URL again."));
+                };
+                Ok(preview_extraction(&rule, &html))
+            }
             ExtractionPreview::Sample { rule, html, picker } => {
                 if html.len() > MAX_EXTRACTION_INPUT_BYTES {
                     return Err(fail(
@@ -2198,13 +2261,18 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
                     ));
                 }
                 target.set_fragment(None);
-                Ok(crate::custom::preview_url(
+                let mut html = String::new();
+                let mut result = crate::custom::preview_url(
                     &rule,
                     &target,
                     cancel,
                     network_profile.as_deref(),
-                    picker,
-                ))
+                    picker.then_some(&mut html),
+                );
+                if !html.is_empty() {
+                    result["snapshot"] = json!(samples.insert(html));
+                }
+                Ok(result)
             }
         }
     })
@@ -3976,6 +4044,7 @@ async fn serve_dashboard(
         json_slots: Arc::new(Semaphore::new(1)),
         pdf_slot: Arc::new(Semaphore::new(1)),
         extraction_preview_slots: Arc::new(Semaphore::new(2)),
+        picker_samples: PickerSamples::default(),
         architecture: Arc::new(Mutex::new(None)),
         sheets: Arc::default(),
         sheet_preview: Arc::default(),
@@ -4528,6 +4597,7 @@ mod interface_tests {
             json_slots: Arc::new(Semaphore::new(1)),
             pdf_slot: Arc::new(Semaphore::new(1)),
             extraction_preview_slots: Arc::new(Semaphore::new(2)),
+            picker_samples: PickerSamples::default(),
             architecture: Arc::new(Mutex::new(None)),
             sheets: Arc::default(),
             sheet_preview: Arc::default(),
@@ -4602,6 +4672,23 @@ mod interface_tests {
             dispatch_inner(app, post).await.status(),
             StatusCode::FORBIDDEN
         );
+    }
+
+    #[tokio::test]
+    async fn picker_samples_are_session_local_bounded_and_single_use() {
+        let samples = PickerSamples::default();
+        let oldest = samples.insert("old".into());
+        let next = samples.insert("next".into());
+        for _ in 0..3 {
+            samples.insert("other".into());
+        }
+        assert!(samples.take(&oldest).is_none());
+        assert!(PickerSamples::default().take(&next).is_none());
+        assert_eq!(samples.take(&next).as_deref(), Some("next"));
+        assert!(samples.take(&next).is_none());
+        let expired = samples.insert("expired".into());
+        samples.0.lock().unwrap().back_mut().unwrap().deadline = tokio::time::Instant::now();
+        assert!(samples.take(&expired).is_none());
     }
 
     #[tokio::test]

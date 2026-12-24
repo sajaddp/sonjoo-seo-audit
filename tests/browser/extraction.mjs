@@ -230,11 +230,15 @@ try {
     await editor.locator('.profile-extraction-values').getByText(expected, { exact: true }).waitFor();
   }
   await rendered.getByRole('button', { name: 'Pick from URL' }).click();
-  await rendered.locator('button[data-tag=span]').filter({ hasText: 'Available after rendering' }).click();
+  const stock = rendered.locator('button[data-tag=span]').filter({ hasText: 'Available after rendering' });
+  await stock.waitFor();
+  const afterPicking = await requests();
+  await stock.click();
   await rendered.locator('.profile-extraction-values').getByText('Available after rendering', { exact: true }).waitFor();
   assert.equal(await rendered.getByLabel('Expression', { exact: true }).inputValue(), '#rendered-stock');
   const fetched = await requests();
   assert(fetched > previous);
+  assert.equal(fetched, afterPicking, 'Selecting an element must use the same rendered snapshot');
   const blocked = await page.request.post(base + '/api/extraction/preview', {
     data: { ...preview, url: catalog + '/private' },
   });
