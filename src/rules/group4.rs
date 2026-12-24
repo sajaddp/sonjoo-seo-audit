@@ -1358,13 +1358,20 @@ pub(crate) struct PrimaryText {
 
 impl PrimaryText {
     pub(crate) fn sample(document: &Html) -> Self {
+        Self::filtered(document, |_| false)
+    }
+
+    pub(crate) fn filtered(
+        document: &Html,
+        skip: impl Fn(scraper::ElementRef<'_>) -> bool,
+    ) -> Self {
         const MAX_BYTES: usize = 128 * 1024;
         const MAX_BLOCKS: usize = 512;
         let mut blocks = Vec::new();
         let mut block = String::new();
         let mut pending_space = false;
         let mut bytes = 0;
-        let complete = Context::visit_primary_text(document, |fragment| {
+        let complete = Context::visit_filtered_primary_text(document, skip, |fragment| {
             let Some(fragment) = fragment else {
                 if !block.is_empty() {
                     blocks.push(std::mem::take(&mut block));

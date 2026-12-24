@@ -69,6 +69,99 @@ function addLane(layout, label, nodes, start, options = {}) {
 }
 
 // Build a forest from this window only. Directory labels are virtual, never URLs.
+function folders(address) {
+  return address.pathname.split('/').slice(1, -1).filter(Boolean).slice(0, 6);
+}
+
+// Only aggregate the bounded API window. Every URL ends in exactly one leaf.
+export function directoryWindow(nodes) {
+  const branch = (label, parent) => ({ label, parent, children: new Map(), urls: [] });
+  const root = branch('All folders');
+  const hosts = new Set(nodes.map(node => new URL(node.url).origin));
+  for (const { url } of nodes) {
+    const address = new URL(url);
+    const path = folders(address).map(name => name + '/');
+    if (hosts.size > 1) path.unshift(address.origin);
+    let current = root;
+    current.urls.push(url);
+    for (const name of [...path, 'Pages here']) {
+      if (!current.children.has(name)) current.children.set(name, branch(name, current));
+      current = current.children.get(name);
+      current.urls.push(url);
+    }
+  }
+  return root;
+}
+
+function svgNode(name, attributes, text) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+export function sunburst(host, data, selectBranch) {
+  const root = directoryWindow(data.nodes);
+  const control = (label, onclick) => el('button', { type: 'button', onclick }, label);
+  const colors = ['#136e75', '#6359aa', '#b25c26', '#3067ad', '#947228', '#387644'];
+  function show(scope, focus = false) {
+    const count = scope.urls.length;
+    const crumbs = [];
+    for (let part = scope; part; part = part.parent) crumbs.unshift(part);
+    const trail = el('nav', { class: 'architecture-actions', 'aria-label': 'Sunburst path' },
+      control('Reset', () => show(root, true)), crumbs.map(part => part === scope
+        ? el('strong', { 'aria-current': 'location' }, part.label)
+        : control(part.label, () => show(part, true))));
+    const chart = svgNode('svg', { viewBox: '-205 -205 410 410', 'aria-hidden': 'true' });
+    const list = el('div', { class: 'sunburst-list', role: 'group', 'aria-label': 'Directory sizes' });
+    const point = (angle, radius) => [Math.sin(angle) * radius, -Math.cos(angle) * radius].join(' ');
+    const describe = part => `${part.label} · ${part.urls.length} · ${(100 * part.urls.length / count).toFixed(1)}%`;
+    function draw(part, start, depth, color) {
+      let angle = start;
+      let index = 0;
+      for (const child of part.children.values()) {
+        const span = 2 * Math.PI * child.urls.length / count;
+        const end = angle + Math.min(span, 2 * Math.PI - .00001);
+        const outer = 90 + depth * 36;
+        const inner = outer - 35;
+        const arc = radius => `A ${radius} ${radius} 0 ${Number(span > Math.PI)}`;
+        const fill = color ?? colors[index++ % colors.length];
+        const d = `M ${point(angle, inner)} L ${point(angle, outer)} ${arc(outer)} 1 ${point(end, outer)}
+          L ${point(end, inner)} ${arc(inner)} 0 ${point(angle, inner)} Z`;
+        const path = svgNode('path', { d, fill, 'fill-opacity': 1 - depth * .13, stroke: '#fff', 'stroke-width': 1 });
+        path.append(svgNode('title', {}, describe(child)));
+        const enter = () => show(child, true);
+        path.addEventListener('click', enter);
+        chart.append(path);
+        if (!depth) {
+          const row = control(describe(child), enter);
+          row.dataset.folder = child.label;
+          row.style.setProperty('--swatch', fill);
+          list.append(row);
+        }
+        if (depth < 3) draw(child, angle, depth + 1, fill);
+        angle += span;
+      }
+    }
+    if (scope.children.size) draw(scope, 0, 0);
+    else {
+      const ring = svgNode('circle', { r: 82, stroke: colors[0], 'stroke-width': 35, fill: 'none' });
+      ring.append(svgNode('title', {}, describe(scope)));
+      chart.append(ring);
+      list.append(el('p', {}, 'All URLs in this folder are listed in the table.'));
+    }
+    chart.append(svgNode('text', { 'text-anchor': 'middle', y: 6, fill: 'currentColor' }, count + (count === 1 ? ' URL' : ' URLs')));
+    const heading = el('h3', { tabindex: '-1', class: 'sr-only' }, crumbs.map(c => c.label).join(' › '));
+    const browse = control('Browse matching URLs', () => selectBranch(scope.urls, true));
+    host.replaceChildren(trail, heading,
+      el('p', { class: 'architecture-note' }, `${count} URLs in scope. Window of ${root.urls.length} of ${data.matches} filtered URLs. Angles show the share of this scope. Four rings shown at a time. Paths deeper than six folders are grouped at level six.`),
+      el('div', { class: 'sunburst-layout' }, chart, list), browse);
+    selectBranch(scope.urls, false);
+    if (focus) heading.focus();
+  }
+  show(root);
+}
+
 function treeLayout(layout, nodes, edges, directory) {
   const parent = new Map();
   const labels = new Map();
@@ -76,7 +169,7 @@ function treeLayout(layout, nodes, edges, directory) {
   if (directory) {
     for (const { url } of nodes) {
       const address = new URL(url);
-      const parts = address.pathname.split('/').slice(1, -1).filter(Boolean).slice(0, 6);
+      const parts = folders(address);
       let folder = address.origin + '/';
       labels.set(folder, address.host);
       for (const part of parts) {
@@ -200,7 +293,7 @@ export function architectureLayout(mode, nodes, edges, focusUrl) {
   return layout;
 }
 
-function drawEdge(context, source, target, type, color, selected, reciprocated) {
+function curve(source, target, reciprocated) {
   const yHalf = height / 2;
   const shift = reciprocated ? 10 : 0;
   const forward = target.x >= source.x;
@@ -216,6 +309,11 @@ function drawEdge(context, source, target, type, color, selected, reciprocated) 
     from.y -= 29;
     to.y += 29;
   }
+  return { start, end, from, to };
+}
+
+function drawEdge(context, source, target, type, color, selected, reciprocated) {
+  const { start, end, from, to } = curve(source, target, reciprocated);
   context.strokeStyle = context.fillStyle = color;
   context.lineWidth = (selected ? 1.75 : 1.1) + Math.min(.95, Math.log2(Math.max(1, type.followed ?? 0)) * .2);
   context.setLineDash(type.followed ? [] : [4, 4]);
@@ -509,4 +607,127 @@ export function createArchitectureGraph({ onSelect }) {
   }
 
   return { element, update, select, destroy };
+}
+
+// Use the same positions and curves as the canvas. Only generated SVG nodes
+// and text go into downloads, never the surrounding report or its credentials.
+function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption }) {
+  const layout = architectureLayout(mode, nodes, edges, focusUrl);
+  const circle = radial?.querySelector('svg');
+  const w = Math.max(840, circle ? 840 : layout.width + 80);
+  const h = circle ? 620 : layout.height;
+  const svg = svgNode('svg', { viewBox: `0 0 ${w} ${h + 96}`, width: w, height: h + 96,
+    'font-family': 'system-ui, sans-serif', 'font-size': 14, fill: '#172c36' });
+  svg.append(svgNode('title', {}, caption), svgNode('rect', { width: '100%', height: '100%', fill: '#fff' }));
+  const label = (x, y, text, size = 14) => svgNode('text', { x, y, 'font-size': size }, text);
+  svg.append(label(20, 30, 'Site architecture · ' + mode, 20),
+    label(20, 55, caption.slice(0, Math.floor(w / 9))),
+    label(20, 77, ('Selected URL · ' + selectedUrl).slice(0, Math.floor(w / 9))));
+  if (circle) {
+    const copy = circle.cloneNode(true);
+    copy.removeAttribute('aria-hidden');
+    for (const [key, value] of Object.entries({ x: 10, y: 100, width: 580, height: 580 })) copy.setAttribute(key, value);
+    svg.append(copy);
+    for (const [index, control] of [...radial.querySelectorAll('.sunburst-list button')].entries()) {
+      const folder = control.dataset.folder;
+      const name = [...folder];
+      const short = name.length > 16 ? name.slice(0, 11).join('') + '…' + name.slice(-4).join('') : folder;
+      const line = label(600, 125 + index * 16, short + control.textContent.slice(folder.length), 12);
+      line.append(svgNode('title', {}, control.textContent));
+      svg.append(line);
+    }
+    return svg;
+  }
+  const group = svgNode('g', { transform: 'translate(0 96)' });
+  const marker = svgNode('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto' });
+  marker.append(svgNode('path', { d: 'M0 0L10 5L0 10Z', fill: '#475569' }));
+  svg.append(marker, group);
+  const links = layout.edges ?? edges;
+  const keys = new Set(links.map(edge => JSON.stringify([edge.sourceUrl, edge.targetUrl])));
+  for (const edge of links) {
+    const source = layout.points.get(edge.sourceUrl);
+    const target = layout.points.get(edge.targetUrl);
+    if (!source || !target) continue;
+    const reciprocal = source !== target && keys.has(JSON.stringify([edge.targetUrl, edge.sourceUrl]));
+    const { start, from, to, end } = curve(source, target, reciprocal);
+    const path = svgNode('path', { d: `M${start.x} ${start.y} C${from.x} ${from.y} ${to.x} ${to.y} ${end.x} ${end.y}`,
+      stroke: edge.broken ? '#b53037' : '#557585', 'stroke-width': 2, 'stroke-dasharray': edge.followed === 0 ? '4 4' : 'none',
+      fill: 'none', 'marker-end': 'url(#arrow)' });
+    path.append(svgNode('title', {}, edge.sourceUrl + ' → ' + edge.targetUrl + (edge.broken ? ' · Broken' : '')));
+    group.append(path);
+  }
+  for (const lane of layout.lanes) group.append(label(lane.x, lane.y + 16, lane.label.slice(0, 27)));
+  for (const node of nodes) {
+    const { x, y } = layout.points.get(node.url);
+    const active = selectedUrl === node.url;
+    const item = svgNode('g', { transform: `translate(${x} ${y})` });
+    item.append(svgNode('title', {}, node.url + ' · ' + nodeEvidence(node).text),
+      svgNode('rect', { width, height, rx: 8, fill: active ? '#d9f3f0' : '#f5f8fa', stroke: active ? '#136e75' : '#94a3b8' }),
+      label(9, 25, pathLabel(node.url).slice(0, 22)), label(9, 49, nodeEvidence(node).text.slice(0, 26), 12));
+    group.append(item);
+  }
+  return svg;
+}
+
+export function exportMap(options, format) {
+  const svg = vectorMap(options);
+  const xml = new XMLSerializer().serializeToString(svg);
+  // Include only the bounded, filtered branch. Build text nodes before
+  // serialization so addresses and titles cannot become active HTML.
+  const scope = new Set(options.nodes.map(node => node.url));
+  const links = options.edges.filter(edge => scope.has(edge.sourceUrl) && scope.has(edge.targetUrl));
+  const inventory = el('details', {},
+    el('summary', {}, `${scope.size} URLs and ${links.length} links in this view`),
+    el('h2', {}, 'URLs'),
+    el('ul', {}, options.nodes.map(node => el('li', {}, node.url + ' · ' + nodeEvidence(node).text))),
+    el('h2', {}, 'Links within this view'),
+    links.length ? el('ul', {}, links.map(edge => el('li', {},
+      edge.sourceUrl + ' → ' + edge.targetUrl + (edge.broken ? ' · Broken' : '') + (edge.followed === 0 ? ' · Nofollow' : ''))))
+      : el('p', {}, 'No links were recorded between these URLs.'));
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><title>Site architecture</title>
+    <style>
+      body{font:16px/1.5 system-ui;margin:1rem;background:#fff;color:#172c36;overflow-wrap:anywhere}
+      h1{font-size:1.4rem;margin:0 0 .5rem}header{display:flex;flex-wrap:wrap;gap:.5rem}
+      button,summary{font:inherit;cursor:pointer;padding:.5rem;min-height:44px;box-sizing:border-box}
+      button{border:1px solid #557585;background:#f5f8fa;color:inherit;border-radius:5px}
+      button:hover{background:#d9f3f0}summary{color:#136e75;font-weight:600}
+      output{display:block;min-height:1.5em;max-height:4.5em;overflow:auto;margin-block:.6rem}
+      .viewport{overflow:auto;max-height:70vh;border:1px solid #b7c8ce}
+      .viewport>svg{display:block;width:100%;height:auto}
+      :focus-visible{outline:3px solid #136e75;outline-offset:2px}
+    </style>
+    <main><h1>Site architecture</h1>
+    <header><button id="minus">Zoom out</button><button id="plus">Zoom in</button><button id="fit">Fit map</button></header>
+    <output aria-live="polite" tabindex="0">Focus or select a map item for details.</output>
+    <div class="viewport" role="region" aria-label="Architecture map" tabindex="0">${xml}</div>
+    ${inventory.outerHTML}</main><script>
+    const map=document.querySelector('svg'), output=document.querySelector('output');
+    const caption=document.createElement('p');
+    caption.textContent=map.querySelector('title').textContent;
+    document.querySelector('summary').after(caption);
+    let scale=1;
+    function zoom(factor){
+      const maximum=Math.max(5,2*map.viewBox.baseVal.width/map.parentElement.clientWidth);
+      scale=Math.max(.25,Math.min(maximum,scale*factor));
+      map.style.width=100*scale+'%';
+    }
+    document.querySelector('#minus').onclick=()=>zoom(.8);
+    document.querySelector('#plus').onclick=()=>zoom(1.25);
+    document.querySelector('#fit').onclick=()=>{scale=1;zoom(1);map.parentElement.scrollTo(0,0)};
+    for(const title of map.querySelectorAll('g > title,path > title,circle > title')){
+      const item=title.parentNode;
+      item.setAttribute('tabindex','0');
+      item.setAttribute('aria-label',title.textContent);
+      item.onfocus=item.onclick=item.onmouseenter=()=>{
+        output.textContent=title.textContent;
+        output.scrollTop=0;
+      };
+    }
+    </script></html>`;
+  const link = el('a', { download: 'site-architecture.' + format });
+  link.href = URL.createObjectURL(new Blob([format === 'svg' ? xml : html],
+    { type: format === 'svg' ? 'image/svg+xml' : 'text/html' }));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }

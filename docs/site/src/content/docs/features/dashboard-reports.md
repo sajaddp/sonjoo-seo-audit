@@ -101,11 +101,11 @@ Segments may overlap. The same URL can count in several segments, so their total
 
 Open **Pages → Social meta tags** on a crawl. Filter by platform or tag status. Select a URL to inspect its evidence, or choose **Download all matching tags CSV** for the full filtered selection across pages.
 
-Each column identifies the tag and its source. An absent X title, description or image can fall back to Open Graph. Repeated Open Graph images may be alternatives. Relative URLs show the recorded value and its resolution. This view reads saved tags without loading images. Missing means no usable value was found in the captured head. Not measured means the capture is unavailable, for example on older reports or private responses.
+Each column identifies the tag and its source. An absent X title, description or image can fall back to Open Graph. Repeated Open Graph images may be alternatives. Relative URLs show the recorded value and its resolution. The table reads saved tags without loading images. Missing means no usable value was found in the captured head. Not measured means the capture is unavailable, for example on older reports or private responses.
 
 **Open Graph markup** checks the recorded title, type, image and URL together. A description is recommended. This summary adds no score penalty and does not test whether an image can be downloaded.
 
-Choose **Preview & edit** beside a URL to estimate how Facebook, LinkedIn and X might crop the image and clip the text. Sonjoo shows a placeholder because the crawl saves image URLs, not the image files. Change a field or switch platforms to compare drafts. **Reset edits** restores the starting values. Closing the preview discards edits.
+Choose **Preview & edit** beside a URL to estimate how Facebook, LinkedIn and X might crop the image and clip the text. Previews use supported images saved in this crawl and show a placeholder when none is available. Sonjoo never requests a preview image from the live site. Change a field or switch platforms to compare drafts. **Reset edits** restores the starting values. Closing the preview discards edits.
 
 Select the groups to include in **HTML preview**, then choose **Copy HTML**. Replace matching tags in the page head instead of appending duplicates. Review canonical and robots settings yourself. They start blank, as do conflicting single values. Fallbacks appear in the preview only. The draft stays in this tab and the CSV always contains recorded evidence.
 
@@ -192,6 +192,8 @@ Start with **Broken link targets** to find destinations with a recorded HTTP err
 
 Choose **Crawl tree** to follow observed links from the preceding scheduling depth. A page can appear as a root when its parent is outside the window. **Directory tree** groups URL path prefixes into virtual folders. **Force diagram** positions linked pages together. Use a saved segment alongside depth, indexability and issue filters. Missing edges can reflect filters, incomplete collection or pagination.
 
+Choose **Sunburst** to explore the current window of up to 36 filtered URLs. Each URL contributes the same angle. Select a folder in the chart or its list, then choose **Browse matching URLs**. Use the breadcrumb or **Reset** to move back. **Export SVG** and **Export HTML** preserve the displayed scope. The standalone HTML file includes zoom controls and a list of the URLs and links in that scope. Choose **Fit map** to restore the full width after zooming. Check for sensitive addresses and filter values before sharing.
+
 Large audits show one bounded slice at a time. Search and filters can reach the entire recorded inventory even when the map draws only part of it. Zoom changes the map view. Use pagination, filters, or a new focus to bring more URLs into view. Select a URL to see its status and recorded relationships and open the same report’s URL details. [Architecture API](../../api/runs-and-findings/#explore-site-architecture)
 
 ## Keep private captures
@@ -201,6 +203,10 @@ For authorized public content, select **Keep private page evidence** on a saved,
 Open **Private captures** in the URL inspector to view inert text and PNGs or download individual files. Expand **Manage captures for this audit** to review the warning before deleting the entire capture set. Files stay in the local audit database until the set or audit is deleted. Ordinary report exports exclude these files. Each item is limited to 2 MiB. Budget, item and 10,000-record limits can leave gaps. Previously completed pages restored from a checkpoint may lack artifacts. Unlisted sources have no retained evidence.
 
 **Include HTTP responses for WARC export** also records observed HTTP and Chromium GET responses within the same budget. **Export crawl WARC** writes a WARC 1.1 file. It includes decoded bodies, selected response headers, source and document provenance, and SHA-256 digests. Redirects followed without reading the body are marked truncated. Missing bodies have metadata records where space permits. WARC excludes DOM snapshots, credentials and request headers. Inspect untrusted archives offline with networking and active content disabled. Keep exported copies private and delete them separately.
+
+**Export crawl WACZ** packages the same HTTP captures with a page list, timestamps, integrity metadata and a byte-range index for compatible archive viewers. It requires HTTP responses to have been retained during the original crawl.
+
+Choose **Replay crawl** in saved audit history or Private captures to open archived pages. Select a page or follow a recorded link, then use **Back** or **All pages**. The offline preview reconstructs text, links and supported raster images. When several versions were saved, use **Page source** to switch between desktop DOM, mobile DOM and original HTML. Open **Desktop screenshot** or **Mobile screenshot** to see the captured viewport. Site scripts, forms and styles are disabled. The preview uses the first 100 records per URL. Expand **Captured files and gaps** to browse the remaining records in batches of 100. The page list also includes URLs with only a saved DOM or screenshot. Missing captures never trigger a live fetch.
 
 ## Inspect a URL
 

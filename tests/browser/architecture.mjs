@@ -24,7 +24,7 @@ const orphan = url('guides/lost');
 const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
 
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light', reducedMotion: 'reduce' });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, hasTouch: true, colorScheme: 'light', reducedMotion: 'reduce' });
   await context.addInitScript({ path: fileURLToPath(new URL('../../assets/browser/axe.min.js', import.meta.url)) });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
@@ -128,6 +128,57 @@ try {
   await accessibility();
   assert.doesNotMatch(await inspector.textContent(), /\bfalse\b|\[object /);
   await capture('desktop-depth');
+  await main.getByRole('button', { name: 'Sunburst', exact: true }).click();
+  const radial = main.getByRole('region', { name: 'Sunburst', exact: true });
+  const folders = radial.getByRole('group', { name: 'Directory sizes' });
+  await capture('sunburst');
+  await accessibility();
+  await folders.getByRole('button', { name: /architecture-guides/ }).press('Enter');
+  await radial.getByRole('button', { name: 'Browse matching URLs' }).click();
+  assert.equal(await results.locator('tbody tr').count(), overview.nodes.filter(node => node.url.includes('/architecture-guides/')).length);
+  for (const format of ['SVG', 'HTML']) {
+    const download = page.waitForEvent('download');
+    await main.getByRole('button', { name: 'Export ' + format, exact: true }).click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(), 'site-architecture.' + format.toLowerCase());
+    const source = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
+    assert(source.includes('architecture-guides') && source.includes('<svg'));
+    if (format === 'HTML') {
+      const offline = await context.newPage();
+      await offline.setViewportSize({ width: 360, height: 740 });
+      await offline.setContent(source);
+      const map = offline.getByRole('region', { name: 'Architecture map' });
+      const fits = () => offline.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+      assert(await fits());
+      assert(await map.evaluate(view => view.scrollWidth === view.clientWidth));
+      await offline.locator('summary').click();
+      const inventory = await offline.locator('details').innerText();
+      assert(inventory.includes(guide) && inventory.includes(topic) && inventory.includes(' → '), inventory);
+      assert(!inventory.includes(catalog));
+      assert(await fits());
+      await offline.locator('summary').click();
+      await offline.getByText('Zoom in').click();
+      assert(await fits());
+      assert(await map.evaluate(view => view.scrollWidth > view.clientWidth));
+      await offline.getByText('Fit map').click();
+      assert(await map.evaluate(view => view.scrollWidth === view.clientWidth));
+      await offline.locator('path').first().focus();
+      assert.equal(await offline.locator('output').textContent(), await offline.locator('path title').first().textContent());
+      await offline.close();
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await folders.getByRole('button', { name: /Pages here/ }).tap();
+  await radial.locator('svg circle').waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await capture('sunburst-leaf');
+  const leafDownload = page.waitForEvent('download');
+  await main.getByRole('button', { name: 'Export SVG', exact: true }).tap();
+  const leafFile = await leafDownload;
+  assert((await (await import('node:fs/promises')).readFile(await leafFile.path(), 'utf8')).includes('<circle'));
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await radial.getByRole('button', { name: 'Reset' }).click();
+  assert(await results.locator('tbody tr').count() > 3);
   for (const view of ['Crawl tree', 'Directory tree', 'Force diagram', 'Link distance']) {
     await Promise.all([page.waitForResponse((response) => response.url().includes('view=architecture')),
       main.getByRole('button', { name: view, exact: true }).click()]);

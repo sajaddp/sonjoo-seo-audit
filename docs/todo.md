@@ -8,11 +8,10 @@ The roadmap organizes related issues into execution groups to encourage shared i
 
 | Phase | Focus | Execution groups | Issues |
 |---:|---|---:|---:|
-| 2 | Crawling, Site Architecture and Archiving | 5 | 11 |
 | 3 | Content Intelligence and Search Performance | 6 | 12 |
 | 4 | External Integrations and Automation | 4 | 7 |
 | 5 | Performance, Scalability and Product Maturity | 4 | 7 |
-| | **Total** | **19** | **37** |
+| | **Total** | **14** | **26** |
 
 ## Development principles
 
@@ -74,98 +73,6 @@ The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks develop
 Individual [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) define implementation scope, technical requirements, prerequisites, and acceptance criteria.
 
 This roadmap defines development priorities, execution groups, and implementation order. The summaries below do not replace the complete requirements of individual issues.
-
----
-
-## Phase 2 — Crawling, Site Architecture and Archiving
-
-### User problem
-
-Website behavior can vary depending on URL structure, link placement, rendering, crawler identity, and server responses.
-
-SEO professionals also need to investigate site architecture, extract custom information, and preserve historical website content for future analysis.
-
-### Objective
-
-Extend Sonjoo's crawling capabilities, improve the investigation of crawler-specific behavior, expand site architecture analysis, and provide practical website archiving and replay workflows.
-
-### Group A — Crawl discovery and document validation
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 1 | [#144](https://github.com/sajaddp/sonjoo-seo-audit/issues/144) | Exclude crawl links by their DOM location using link path rules. |
-| 2 | [#171](https://github.com/sajaddp/sonjoo-seo-audit/issues/171) | Check trailing-slash URL variants even when only one form is linked. |
-| 3 | [#83](https://github.com/sajaddp/sonjoo-seo-audit/issues/83) | Extend AMP checks with official AMP validation. |
-
-**Shared implementation considerations**
-
-- Link discovery and crawl eligibility.
-- URL normalization and existing response reuse.
-- Raw HTML and rendered document handling.
-- Crawl scope, request limits, and diagnostic evidence.
-
-### Group B — Crawler-specific response analysis
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 4 | [#166](https://github.com/sajaddp/sonjoo-seo-audit/issues/166) | Compare HTTP status codes and redirect paths across crawler user agents. |
-| 5 | [#167](https://github.com/sajaddp/sonjoo-seo-audit/issues/167) | Detect challenge pages and CAPTCHAs returned to crawler user agents with HTTP 200. |
-| 6 | [#168](https://github.com/sajaddp/sonjoo-seo-audit/issues/168) | Identify meaningful content differences across crawler user agents. |
-
-**Shared implementation considerations**
-
-- Baseline requests and selected crawler profiles.
-- Comparable request conditions and response evidence.
-- Reuse of collected responses across related diagnostics.
-- Request budgets, cancellation, and incomplete measurements.
-- Distinction between HTTP failures, challenge pages, and content differences.
-- Accurate labeling of simulated user-agent observations.
-
-### Group C — Visual custom extraction
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 7 | [#175](https://github.com/sajaddp/sonjoo-seo-audit/issues/175) | Create custom extraction rules by selecting elements in a page preview. |
-
-**Implementation considerations**
-
-- Existing custom extraction profiles and preview functionality.
-- DOM inspection and selector generation.
-- CSS selector and XPath editing.
-- Match counts and extracted value previews.
-
-### Group D — Site architecture visualization and export
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 8 | [#147](https://github.com/sajaddp/sonjoo-seo-audit/issues/147) | Add an interactive Sunburst visualization to site architecture reports. |
-| 9 | [#179](https://github.com/sajaddp/sonjoo-seo-audit/issues/179) | Export site architecture visualizations as interactive HTML and SVG. |
-
-**Shared implementation considerations**
-
-- Existing site architecture data and directory hierarchies.
-- Graph filtering, navigation, and selection.
-- Accurate representation of complete and partial datasets.
-- Scalable rendering and consistent exported visualizations.
-
-### Group E — Website archiving and replay
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 10 | [#165](https://github.com/sajaddp/sonjoo-seo-audit/issues/165) | Export website crawl archives as WACZ files. |
-| 11 | [#164](https://github.com/sajaddp/sonjoo-seo-audit/issues/164) | Replay archived website pages and resources within the Sonjoo dashboard. |
-
-**Shared implementation considerations**
-
-- Existing website capture and WARC export infrastructure.
-- Archived resource identification and retrieval.
-- Original URL and capture metadata preservation.
-- Archive completeness and missing resource reporting.
-- Safe handling and isolation of archived website content.
-
-### Expected outcome
-
-Users can control link discovery more precisely, investigate differences in crawler responses, create extraction rules visually, explore and share site architecture, and inspect historical website captures.
 
 ---
 

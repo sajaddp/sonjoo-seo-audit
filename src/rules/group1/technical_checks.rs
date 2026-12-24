@@ -1095,6 +1095,9 @@ fn technical_sitemap(
     );
 }
 
+#[path = "amp.rs"]
+mod amp;
+
 fn amp_pairing(c: &Context) -> Value {
     const ID: &str = "technical-amp-pairing";
     let Some(href) = c.attr("head link[rel~=amphtml i][href]", "href") else {
@@ -1114,16 +1117,27 @@ fn amp_pairing(c: &Context) -> Value {
             return not_measured(
                 ID,
                 format!("The AMP page could not be checked: {error}"),
-                json!({"ampUrl":url.as_str()}),
+                {
+                    let mut details = json!({"ampUrl":url.as_str()});
+                    if let Some(result) = amp::observe(url.as_str(), 0, "") {
+                        details["officialValidator"] = result;
+                    }
+                    details
+                },
                 "could-not-verify",
             );
         }
     };
+    let validation = amp::observe(fetched.url.as_str(), fetched.status, &fetched.html);
+    let mut response = json!({"ampUrl":url.as_str(),"status":fetched.status});
+    if let Some(value) = &validation {
+        response["officialValidator"] = value.clone();
+    }
     if probe_unavailable(fetched.status) {
         return not_measured(
             ID,
             format!("The AMP page temporarily returned HTTP {}", fetched.status),
-            json!({"ampUrl":url.as_str(),"status":fetched.status}),
+            response,
             "could-not-verify",
         );
     }
@@ -1131,14 +1145,14 @@ fn amp_pairing(c: &Context) -> Value {
         return fail(
             ID,
             format!("The AMP page {url} does not load (HTTP {})", fetched.status),
-            json!({"ampUrl":url.as_str(),"status":fetched.status}),
+            response,
         );
     }
     let Ok(_lease) = c.admit_probe(&fetched) else {
         return not_measured(
             ID,
             "AMP parser memory exhausted",
-            Value::Null,
+            response,
             "could-not-verify",
         );
     };
@@ -1149,6 +1163,9 @@ fn amp_pairing(c: &Context) -> Value {
         .and_then(|href| http_target(&amp_url, &href));
     let excluded = noindex(&amp);
     let mut details = json!({"ampUrl":url.as_str(),"ampCanonical":canonical.as_ref().map(Url::as_str),"ampNoindex":excluded});
+    if let Some(value) = validation {
+        details["officialValidator"] = value;
+    }
     if canonical
         .as_ref()
         .is_some_and(|target| same_page(target, &page_url))
@@ -1325,7 +1342,14 @@ if default&&!navigation&&!substantial{issues.push("Appears to be a default serve
 if helpful<2{issues.push("Missing helpful content (search, suggestions, contact info)".into());}let d=json!({"testUrl":test_url,"statusCode":s,"isCustom":custom,"hasNavigation":navigation,"hasHelpfulContent":helpful>=2,"indicators":indicators,"issues":issues});if custom{pass("technical-404-page","Site has a custom 404 page with proper navigation and content",d)}else if navigation||helpful>=2{warn("technical-404-page","404 page exists but could be improved",d)}else{fail("technical-404-page","404 page appears to be a default server error page",d)}}}}});
     }
     if c.rule_enabled("technical-amp-pairing") {
-        o.push(amp_pairing(c));
+        let mut pairing = amp_pairing(c);
+        if (c.document.root_element().attr("amp").is_some()
+            || c.document.root_element().attr("⚡").is_some())
+            && let Some(validation) = amp::observe(c.document_url().as_str(), c.status, &c.html)
+        {
+            pairing["details"]["observedAmpValidator"] = validation;
+        }
+        o.push(pairing);
     }
 }
 fn www_redirect(c: &Context) -> Value {

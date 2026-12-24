@@ -32,7 +32,7 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `GET` | `/api/audits/:id/rules/:ruleId/pages` | Page through per-URL evidence for one rule on a saved audit. |
 | `GET` | `/api/audits/:id/export` | Download a saved report or an individual issue. |
 | `POST` | `/api/audits/:id/export` | Download a branded PDF or preview a saved report for Google Sheets. |
-| `GET` | `/api/audits/:id/captures` | List private artifacts for an exact `url`, read an `item`, download it with `download=1` or stream the archive with `export=warc`. |
+| `GET` | `/api/audits/:id/captures` | List private artifacts for an exact `url`, read an `item`, download it with `download=1` or stream the archive with `export=warc` or `export=wacz`. Use `replay=1` for saved pages, optionally with `url` for page resources and `offset` for pagination. Read a WARC resource by `resource` ID. |
 | `DELETE` | `/api/audits/:id/captures` | Delete all private captures for this audit. |
 | `POST` | `/api/search-console` | [Manage the Google Search Console session](../evidence-and-exports/#google-search-console). |
 | `GET` | `/api/runs/:runId/search-console` | Read Search Console results for a retained run. |

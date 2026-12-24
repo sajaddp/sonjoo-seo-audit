@@ -766,7 +766,8 @@ button.investigation-filter-tag:not(.icon-button) {
 .social-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 20px; }
 .social-layout .stack { min-width: 0; }
 .social-card { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-.social-image { background: var(--subtle); display: grid; place-content: center; gap: 4px; padding: 8px; text-align: center; color: var(--muted); aspect-ratio: 1.91; }
+.social-image { position: relative; background: var(--subtle); display: grid; place-content: center; gap: 4px; padding: 8px; text-align: center; color: var(--muted); aspect-ratio: 1.91; }
+.social-image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .social-card[data-layout="X"] .social-image { aspect-ratio: 2; }
 .social-card[data-layout="square"] { display: grid; grid-template-columns: 35% 1fr; align-items: center; }
 .social-card[data-layout="square"] .social-image { aspect-ratio: 1; }

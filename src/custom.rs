@@ -15,7 +15,8 @@ use std::{
 mod extraction;
 use extraction::{ExtractionRule, Extractor};
 pub(crate) use extraction::{
-    MAX_EXTRACTION_INPUT_BYTES, MAX_EXTRACTION_RULES, preview_extraction, preview_url,
+    MAX_EXTRACTION_INPUT_BYTES, MAX_EXTRACTION_RULES, picker_preview, preview_extraction,
+    preview_url,
 };
 pub const REGEX_TIME_LIMIT_MS: u64 = 50;
 const LISTED_PAGES: usize = 50;

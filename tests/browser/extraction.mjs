@@ -191,11 +191,26 @@ try {
   assert.deepEqual(await testRule(title, '<main></main>', 'missing', /No match/i), []);
   assert.deepEqual(await testRule(title, '<main><h1>Preview collection</h1></main>', 'matched', /1 match/i), ['Preview collection']);
 
+  await title.getByLabel('Sample HTML', { exact: true }).fill('<main><h1 class="price">First</h1><h1 class="price">Second</h1></main>');
+  await title.getByRole('button', { name: 'Pick from sample' }).click();
+  await title.locator('button[data-tag=h1]').filter({ hasText: 'First' }).press('Enter');
+  await title.getByRole('status').filter({ hasText: /2 matches/ }).waitFor();
+  assert.equal(await title.getByLabel('Expression', { exact: true }).inputValue(), 'h1.price');
+  await title.getByLabel('Expression', { exact: true }).fill('main h1');
+
   const xpath = await addRule('Product codes', 'xpath', '//main/article[@data-product]', {
     type: 'attribute', attribute: 'data-product', multiple: true,
   });
   assert.deepEqual(await testRule(xpath, '<main><article data-product="P1"></article><article data-product="P2"></article></main>',
     'matched', /2 matches/i), ['P1', 'P2']);
+  await xpath.getByLabel('Sample HTML', { exact: true }).fill(
+    '<article class="card" data-product="P1"><b>Blue</b></article><article class="card" data-product="P2"><b>Red</b></article>');
+  await xpath.getByRole('button', { name: 'Pick from sample' }).click();
+  await xpath.locator('button[data-tag=article]').filter({ hasText: 'Blue' }).press('Enter');
+  await xpath.getByRole('status').filter({ hasText: /2 matches/ }).waitFor();
+  assert.match(await xpath.getByLabel('Expression', { exact: true }).inputValue(), /^\/\/article/);
+  assert.deepEqual(await xpath.locator('.profile-extraction-values pre').allTextContents(), ['P1', 'P2']);
+  await xpath.getByLabel('Expression', { exact: true }).fill('//main/article[@data-product]');
   const manyProducts = Array.from({ length: 24 }, (_, index) => `<article data-product="P${index + 1}"></article>`).join('');
   const limited = await testRule(xpath, `<main>${manyProducts}</main>`, 'matched', /size limit/i);
   assert(limited.length > 0 && limited.length < 24);
@@ -219,8 +234,16 @@ try {
     await editor.getByRole('button', { name: 'Preview URL', exact: true }).click();
     await editor.locator('.profile-extraction-values').getByText(expected, { exact: true }).waitFor();
   }
+  await rendered.getByRole('button', { name: 'Pick from URL' }).click();
+  const stock = rendered.locator('button[data-tag=span]').filter({ hasText: 'Available after rendering' });
+  await stock.waitFor();
+  const afterPicking = await requests();
+  await stock.click();
+  await rendered.locator('.profile-extraction-values').getByText('Available after rendering', { exact: true }).waitFor();
+  assert.equal(await rendered.getByLabel('Expression', { exact: true }).inputValue(), '#rendered-stock');
   const fetched = await requests();
   assert(fetched > previous);
+  assert.equal(fetched, afterPicking, 'Selecting an element must use the same rendered snapshot');
   const blocked = await page.request.post(base + '/api/extraction/preview', {
     data: { ...preview, url: catalog + '/private' },
   });

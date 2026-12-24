@@ -422,6 +422,32 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
     if let Err(error) = crate::crawler::robots_store::Simulation::configured(&config["crawler"]) {
         errors.push(issue("crawler.robots_simulation", error.to_string(), None));
     }
+    if let Err(error) =
+        crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]).link_rules()
+    {
+        errors.push(issue(
+            "crawler.exclude_link_selectors",
+            error.to_string(),
+            None,
+        ));
+    }
+    for item in config["crawler"]["comparison_agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if let Some(name) = item.as_str()
+            && crate::crawler::diagnostics::crawler_agents()
+                .get(name)
+                .is_none()
+        {
+            errors.push(issue(
+                "crawler.comparison_agents",
+                format!("Unknown comparison profile: {name}"),
+                None,
+            ));
+        }
+    }
     if let Err(error) = crate::network_profile::validate(&config["crawler"]) {
         errors.push(issue("crawler.network_profile", error.to_string(), None));
     }
@@ -507,6 +533,8 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
     for path in [
         "crawler.include",
         "crawler.exclude",
+        "crawler.comparison_agents",
+        "crawler.exclude_link_selectors",
         "crawler.allow_query_params",
         "crawler.drop_query_prefixes",
         "rules.enable",
@@ -520,6 +548,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
         "crawler.discover_sitemaps",
         "crawler.render",
         "crawler.compare_crawler_responses",
+        "crawler.check_slash_variants",
         "crawler.respect_crawl_delay",
         "external_links.enabled",
     ] {

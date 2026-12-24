@@ -1039,17 +1039,7 @@ impl Extractor {
         let deadline = Instant::now() + PAGE_TIME;
         let mut original = (!context.html.is_empty())
             .then(|| PageInput::new(&context.html, Ok(Some(&context.document))));
-        let rendered = context
-            .rendered_html
-            .as_deref()
-            .filter(|html| !html.is_empty())
-            .filter(|_| {
-                context
-                    .render_diagnostics
-                    .as_ref()
-                    .and_then(|diagnostics| diagnostics["documentStatus"].as_u64())
-                    .is_none_or(|status| (200..300).contains(&status))
-            });
+        let rendered = usable_rendered(context);
         let needs_dom = self.rules.iter().any(|rule| {
             rule.source == Source::Rendered
                 && !matches!(
@@ -1104,11 +1094,147 @@ fn preview_rule(rule: &Value) -> Result<ExtractionRule, Value> {
     })
 }
 
+fn usable_rendered(context: &Context) -> Option<&str> {
+    context
+        .rendered_html
+        .as_deref()
+        .filter(|html| !html.is_empty())
+        .filter(|_| {
+            context
+                .render_diagnostics
+                .as_ref()
+                .and_then(|diagnostics| diagnostics["documentStatus"].as_u64())
+                .is_none_or(|status| (200..300).contains(&status))
+        })
+}
+
+/// A text-only projection. Never return executable markup or remote asset URLs.
+pub(crate) fn picker_preview(html: &str) -> Value {
+    let end = Instant::now() + PAGE_TIME;
+    let Ok(Some(document)) = parse_document(Some(html), true, end) else {
+        return json!({"message":"No usable HTML within preview limits."});
+    };
+    let visible = Selector::parse("body *").unwrap();
+    let hidden=Selector::parse("script,style,noscript,template,textarea,select,iframe,object,[hidden],[aria-hidden=true i]").unwrap();
+    let mut items = Vec::new();
+    let mut limited = false;
+    for element in document.select(&visible) {
+        if items.len() >= 300 || Instant::now() >= end {
+            limited = true;
+            break;
+        }
+        let mut ancestors =
+            std::iter::once(element).chain(element.ancestors().filter_map(ElementRef::wrap));
+        if ancestors
+            .by_ref()
+            .take(MAX_DOM_DEPTH)
+            .any(|el| hidden.matches(&el))
+        {
+            continue;
+        }
+        if ancestors.next().is_some() {
+            limited = true;
+            continue;
+        }
+        // Keep the semantic container selectable when a price or a link
+        // wraps its text in inline elements. Never include hidden descendants.
+        let mut label = String::new();
+        for node in element.descendants().take(128) {
+            let Some(text) = node.value().as_text() else {
+                continue;
+            };
+            if node
+                .ancestors()
+                .take_while(|n| n.id() != element.id())
+                .filter_map(ElementRef::wrap)
+                .any(|el| hidden.matches(&el))
+            {
+                continue;
+            }
+            label.extend(text.chars().take(140));
+            if label.chars().count() >= 140 {
+                break;
+            }
+        }
+        if label.trim().is_empty() {
+            label = element
+                .attr("alt")
+                .unwrap_or_default()
+                .chars()
+                .take(140)
+                .collect();
+        }
+        if label.trim().is_empty() {
+            continue;
+        }
+        let label = label.trim().chars().take(140).collect::<String>();
+        let tag = element.value().name();
+        let safe = |s: &str| {
+            s.len() <= 64
+                && s.starts_with(|c: char| c.is_ascii_alphabetic())
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        };
+        if !safe(tag) {
+            continue;
+        }
+        let (css, xpath) = if let Some(id) = element.attr("id").filter(|id| safe(id)) {
+            (format!("#{id}"), format!("//*[@id='{id}']"))
+        } else if let Some(class) = element.value().classes().find(|class| safe(class)) {
+            (
+                format!("{tag}.{class}"),
+                format!("//{tag}[contains(concat(' ',normalize-space(@class),' '),' {class} ')]"),
+            )
+        } else {
+            let position = element
+                .prev_siblings()
+                .filter_map(ElementRef::wrap)
+                .filter(|el| el.value().name() == tag)
+                .count()
+                + 1;
+            let parent = element
+                .parent()
+                .and_then(ElementRef::wrap)
+                .map(|p| p.value().name())
+                .filter(|s| safe(s))
+                .unwrap_or("*");
+            (
+                format!("{parent} > {tag}:nth-of-type({position})"),
+                format!("//{parent}/{tag}[{position}]"),
+            )
+        };
+        items.push(json!({"label":label.trim(),"tag":tag,"css":css,"xpath":xpath}));
+    }
+    json!({"items":items,"limited":limited})
+}
+
+#[test]
+fn picker_rules_round_trip_without_script_content() {
+    let html = "<main><script>hidden</script><h1 id='title'>Book</h1><p class='price'>$5</p><p class='price'>$4</p></main>";
+    let outline = picker_preview(html);
+    let items = outline["items"].as_array().unwrap();
+    assert!(!outline.to_string().contains("hidden"));
+    let price = items.iter().find(|item| item["label"] == "$5").unwrap();
+    let nested =
+        picker_preview("<a class='product'><span hidden>secret</span><strong>Book</strong></a>");
+    assert_eq!(nested["items"][0]["css"], "a.product");
+    assert_eq!(nested["items"][0]["label"], "Book");
+    for method in ["css", "xpath"] {
+        let rule =
+            json!({"name":"Price","method":method,"expression":price[method],"multiple":true});
+        assert_eq!(
+            preview_extraction(&rule, html)["values"],
+            json!(["$5", "$4"])
+        );
+    }
+}
+
 pub(crate) fn preview_url(
     rule: &Value,
     url: &url::Url,
     cancel: Arc<AtomicBool>,
     network: Option<&str>,
+    picker: Option<&mut String>,
 ) -> Value {
     use crate::{browser, context::Fetcher, crawler};
     let rule = match preview_rule(rule) {
@@ -1179,6 +1305,21 @@ pub(crate) fn preview_url(
             &Values::default(),
         );
     };
+    if let Some(snapshot) = picker {
+        let html = if rule.source == Source::Rendered {
+            usable_rendered(page).unwrap_or_default()
+        } else {
+            &page.html
+        };
+        let outline = picker_preview(html);
+        if outline["items"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+        {
+            snapshot.push_str(html);
+        }
+        return outline;
+    }
     Extractor::new(vec![rule]).run_page(page).remove(0)
 }
 
@@ -1353,6 +1494,7 @@ mod tests {
             &spec("css", "p"),
             &url::Url::parse("https://example.invalid/").unwrap(),
             Arc::new(AtomicBool::new(true)),
+            None,
             None,
         );
         assert_eq!(result["status"], "failed");

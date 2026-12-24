@@ -44,6 +44,25 @@ fn record(
 }
 
 pub(crate) fn export(db: &Connection, id: &str, mut out: impl Write) -> Result<()> {
+    visit(db, id, |bytes, _| Ok(out.write_all(bytes)?))
+}
+
+pub(super) struct Response<'a> {
+    pub url: &'a url::Url,
+    pub date: &'a str,
+    pub status: u16,
+    pub mime: &'a str,
+    pub hash: &'a str,
+    pub page: bool,
+}
+
+pub(super) fn visit(
+    db: &Connection,
+    id: &str,
+    mut emit: impl FnMut(&[u8], Option<Response<'_>>) -> Result<()>,
+) -> Result<()> {
+    let mut out = Vec::new();
+
     let snapshot = db.unchecked_transaction()?;
     let omitted: usize = snapshot
         .query_row(
@@ -65,6 +84,8 @@ pub(crate) fn export(db: &Connection, id: &str, mut out: impl Write) -> Result<(
         "",
         info.as_bytes(),
     )?;
+    emit(&out, None)?;
+    out.clear();
     let mut query=snapshot.prepare("SELECT url,kind,state,observed,meta,hash,body FROM capture_entries LEFT JOIN capture_bytes USING(audit,hash)
         WHERE audit=? AND kind LIKE 'warc-%' ORDER BY seq")?;
     let mut rows = query.query([id])?;
@@ -102,6 +123,8 @@ pub(crate) fn export(db: &Connection, id: &str, mut out: impl Write) -> Result<(
                 "",
                 json!({"state":state}).to_string().as_bytes(),
             )?;
+            emit(&out, None)?;
+            out.clear();
             continue;
         }
         let bytes = row.get_ref(6)?.as_blob()?;
@@ -146,6 +169,25 @@ pub(crate) fn export(db: &Connection, id: &str, mut out: impl Write) -> Result<(
             &http,
             bytes,
         )?;
+        let mime = meta["headers"]["content-type"]
+            .as_str()
+            .unwrap_or("application/octet-stream")
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        emit(
+            &out,
+            Some(Response {
+                url: &url,
+                date: &date,
+                status: status.as_u16(),
+                mime,
+                hash,
+                page: source == "warc-http",
+            }),
+        )?;
+        out.clear();
     }
     Ok(())
 }

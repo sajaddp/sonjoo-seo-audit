@@ -12,6 +12,8 @@ use sha2::{Digest, Sha256};
 use std::time::Instant;
 use url::Url;
 
+#[path = "slash_pairs.rs"]
+pub(crate) mod slash_pairs;
 const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 pub(crate) const MAX_PAGES: usize = 2;
 pub(crate) const MAX_REQUESTS: usize = 24;
@@ -20,7 +22,7 @@ const MAX_ALLOW_CHECKS: usize = 24;
 const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_REDIRECTS: usize = 2;
 
-fn crawler_agents() -> &'static Value {
+pub(crate) fn crawler_agents() -> &'static Value {
     constants("geo/ai-bot-access.ts", "HTTP_USER_AGENTS")
 }
 
@@ -245,7 +247,7 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     report
 }
 
-fn evidence_url(url: &Url) -> String {
+pub(crate) fn evidence_url(url: &Url) -> String {
     let mut url = url.clone();
     let _ = url.set_username("");
     let _ = url.set_password(None);
@@ -283,7 +285,7 @@ fn probe(
     time: (Instant, u64),
     requests: &mut usize,
 ) -> Probe {
-    let fetcher = page.fetcher.clone().with_network_mode("strict", vec![]);
+    let fetcher = page.fetcher.diagnostic_client(start);
     let (deadline, timeout_ms) = time;
     let mut url = start.clone();
     let mut hops = Vec::new();
@@ -345,12 +347,16 @@ fn probe(
             .header("location")
             .and_then(|location| url.join(location).ok())
             .filter(|target| matches!(target.scheme(), "http" | "https"));
-        hops.push(json!({"url":evidence_url(&url),"status":response.status,
+        hops.push(json!({"observedAt":jiff::Timestamp::now().to_string(),"url":evidence_url(&url),"status":response.status,
             "location":location.as_ref().map(evidence_url),
             "contentType":response.header("content-type").map(|value| value.chars().take(160).collect::<String>()),
             "retryAfter":response.header("retry-after").map(|value| value.chars().take(64).collect::<String>()),
             "challengeHeader":response.header("cf-mitigated").is_some_and(|value| value.eq_ignore_ascii_case("challenge"))}));
         if matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+            if response.header("retry-after").is_some() {
+                // A redirect with Retry-After cannot be followed immediately.
+                return Probe::skipped(hops, "rate-limited");
+            }
             let Some(mut next) = location.filter(|next| {
                 next.origin() == start.origin()
                     && next.username().is_empty()
@@ -371,8 +377,18 @@ fn probe(
             return Probe::skipped(hops, "resource-exhausted");
         };
         let (state, text) = response_evidence(&response, body_read);
-        let mut evidence = json!({"state":state,"hops":hops,
+        let mut evidence = json!({"state":if state=="challenge-signal" && response.status>=400 {"http-error"}else{state},"hops":hops,"finalUrl":evidence_url(&url),"status":response.status,
             "bodyState":if body_read {"observed"} else if state == "rate-limited" {"skipped-rate-limit"} else {"unavailable"}});
+        if state == "challenge-signal" {
+            evidence["challengeEvidence"] = json!(if response
+                .header("cf-mitigated")
+                .is_some_and(|s| s.eq_ignore_ascii_case("challenge"))
+            {
+                "Provider challenge header"
+            } else {
+                "Challenge markup with a verification prompt or provider challenge form"
+            });
+        }
         if body_read {
             evidence["bodyBytes"] = json!(response.bytes.len());
             evidence["bodySha256"] = json!(hex::encode(Sha256::digest(&response.bytes)));
@@ -400,6 +416,68 @@ fn probe(
     unreachable!("redirect loop returns at the hop limit")
 }
 
+fn interstitial(document: &scraper::Html) -> bool {
+    static MARKER: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+        scraper::Selector::parse(
+        "form#challenge-form, .g-recaptcha, .h-captcha, .cf-turnstile, iframe[src*='captcha' i], script[src*='/challenge-platform/']").unwrap()
+    });
+    static NORMAL_FORM: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+        scraper::Selector::parse(
+            "form textarea:not([name*=captcha i],[hidden]), form input:not([type=hidden i],[type=submit i],[name*=captcha i])",
+        )
+        .unwrap()
+    });
+    if document.select(&MARKER).next().is_none() || document.select(&NORMAL_FORM).next().is_some() {
+        return false;
+    }
+    let text = Context::main_text_from_document(document).to_lowercase();
+    text.len() < 350
+        && [
+            "verify you are human",
+            "verify that you are human",
+            "checking your browser",
+            "complete the captcha",
+            "security verification",
+            "just a moment",
+        ]
+        .iter()
+        .any(|prompt| text.contains(prompt))
+}
+
+fn comparable_text(document: &scraper::Html) -> PrimaryText {
+    static VOLATILE: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+        scraper::Selector::parse(
+        "time[datetime], [role=banner], [aria-roledescription=carousel i], .rotating-banner, .timestamp").unwrap()
+    });
+    static TIMESTAMP: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)^(?:(?:last )?updated:?\s*)?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?Z?$",
+        )
+        .unwrap()
+    });
+    let mut sample = PrimaryText::filtered(document, |el| VOLATILE.matches(&el));
+    sample.blocks.retain(|block| !TIMESTAMP.is_match(block));
+    sample
+}
+
+fn challenge_markup(status: u16, document: Option<&scraper::Html>) -> bool {
+    if let Some(document) = document {
+        static SCRIPT: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+            scraper::Selector::parse("script[src*='/cdn-cgi/challenge-platform/']")
+                .expect("static selector")
+        });
+        static FORM: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+            scraper::Selector::parse("form#challenge-form").expect("static selector")
+        });
+        if (document.select(&SCRIPT).next().is_some() && document.select(&FORM).next().is_some())
+            || (status == 200 && interstitial(document))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn response_evidence(
     response: &crate::context::FetchedPage,
     body_read: bool,
@@ -421,17 +499,8 @@ fn response_evidence(
                 || media.eq_ignore_ascii_case("application/xhtml+xml")
         });
     let document = html.then(|| scraper::Html::parse_document(&response.html));
-    if let Some(document) = &document {
-        static SCRIPT: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
-            scraper::Selector::parse("script[src*='/cdn-cgi/challenge-platform/']")
-                .expect("static selector")
-        });
-        static FORM: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
-            scraper::Selector::parse("form#challenge-form").expect("static selector")
-        });
-        if document.select(&SCRIPT).next().is_some() && document.select(&FORM).next().is_some() {
-            return ("challenge-signal", None);
-        }
+    if challenge_markup(response.status, document.as_ref()) {
+        return ("challenge-signal", None);
     }
     if response.status >= 400 {
         ("http-error", None)
@@ -440,11 +509,12 @@ fn response_evidence(
             "response",
             document
                 .filter(|_| {
-                    (200..300).contains(&response.status)
+                    response.status == 200
+                        && response.header("content-range").is_none()
                         && std::str::from_utf8(&response.bytes).is_ok()
                 })
                 .as_ref()
-                .map(PrimaryText::sample),
+                .map(comparable_text),
         )
     }
 }
@@ -455,6 +525,24 @@ fn compare_evidence(
     observed: &Probe,
     row: &mut Value,
 ) {
+    let visitor = baseline.evidence["state"] == "challenge-signal"
+        || baseline.evidence["challengeEvidence"].is_string();
+    let bot = observed.evidence["state"] == "challenge-signal"
+        || observed.evidence["challengeEvidence"].is_string();
+    if visitor || bot {
+        row["challengeScope"] = json!(if (!visitor
+            && (!baseline.complete() || baseline.text.is_none()))
+            || (!bot && (!observed.complete() || observed.text.is_none()))
+        {
+            "inconclusive"
+        } else if visitor && bot {
+            "shared"
+        } else if bot {
+            "crawler-only"
+        } else {
+            "browser-only"
+        });
+    }
     // Compare complete destinations while their query and fragment are still available.
     row["differentHttpPath"] = json!(
         baseline
@@ -463,16 +551,34 @@ fn compare_evidence(
             .zip(observed.path.as_ref())
             .map(|(a, b)| a != b)
     );
+    row["contentSource"] = json!("initial-html");
+    if [&baseline, &observed]
+        .iter()
+        .any(|probe| probe.path.as_ref().is_some_and(|path| path.len() > 1))
+    {
+        row["contentState"] = json!("redirect");
+        row["primaryTextDifference"] = Value::Null;
+        row["primaryTextSimilarity"] = Value::Null;
+        return;
+    }
     let pair = baseline
         .text
         .as_ref()
         .zip(observed.text.as_ref())
         .filter(|(a, b)| a.complete && b.complete);
     let Some((before, after)) = pair else {
+        row["contentState"] = json!("inconclusive");
         row["primaryTextSimilarity"] = Value::Null;
         row["primaryTextDifference"] = Value::Null;
         return;
     };
+    row["contentState"] = json!("compared");
+    if before.blocks.join(" ") == after.blocks.join(" ") {
+        row["primaryTextDifference"] = json!(false);
+        row["primaryTextChanges"] = json!({"addedBlocks":0,"removedBlocks":0,"addedExamples":[],"removedExamples":[],"interpretation":"observed-advisory"});
+        row["primaryTextSimilarity"] = json!((baseline_shingles.len() >= 5).then_some(1.0));
+        return;
+    }
     let (added, added_examples) = changed_blocks(after, before);
     let (removed, removed_examples) = changed_blocks(before, after);
     row["primaryTextDifference"] = json!(added != 0 || removed != 0);
@@ -491,6 +597,7 @@ pub(crate) fn compare(
     deadline: Instant,
     timeout_ms: u64,
     audit_agent: &str,
+    selected: &[Value],
     requests: &mut usize,
 ) -> Value {
     let document = page.document_url();
@@ -530,7 +637,7 @@ pub(crate) fn compare(
         .as_array()
         .is_some_and(|hops| !hops.is_empty());
     let agents = crawler_agents();
-    let comparisons: Vec<_> = agents.as_object().expect("registered crawler User-Agents").iter().map(|(product, agent)| {
+    let comparisons: Vec<_> = agents.as_object().expect("registered crawler User-Agents").iter().filter(|(name,_)|selected.is_empty() || selected.iter().any(|item|item.as_str()==Some(name.as_str()))).map(|(product, agent)| {
         let agent = agent.as_str().expect("registered User-Agent");
         let policy = RobotsMatcher::from_groups(&rfc, product, true);
         let legacy = RobotsMatcher::from_groups(&compatibility, product, false);
@@ -733,7 +840,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(1);
         let run = |page: &Context| {
             let mut requests = MAX_REQUESTS;
-            compare(page, &filter, deadline, 1000, "Sonjoo", &mut requests)
+            compare(page, &filter, deadline, 1000, "Sonjoo", &[], &mut requests)
         };
         assert_eq!(run(&page)["state"], "robots-unavailable");
         page.robots_response_status = Some(200);
@@ -742,6 +849,17 @@ mod tests {
         assert_eq!(report["state"], "unmeasured");
         assert_eq!(report["browser"]["state"], "robots-disallowed");
         assert_eq!(report["crawlers"].as_array().unwrap().len(), 7);
+        let subset = compare(
+            &page,
+            &filter,
+            deadline,
+            1000,
+            "Sonjoo",
+            &[json!("Applebot")],
+            &mut MAX_REQUESTS.clone(),
+        );
+        assert_eq!(subset["crawlers"].as_array().unwrap().len(), 1);
+        assert_eq!(subset["crawlers"][0]["crawler"], "Applebot");
         let access = robots_report(&page);
         assert!(
             access["crawlerAccess"]
@@ -785,6 +903,9 @@ mod tests {
         assert_eq!(response_evidence(&response, true).0, "response");
         response.html.push_str("<form id='challenge-form'></form>");
         assert_eq!(response_evidence(&response, true).0, "challenge-signal");
+        response.status = 206;
+        response.html = "<main>Partial text</main>".into();
+        assert!(response_evidence(&response, true).1.is_none());
         response.status = 429;
         assert_eq!(response_evidence(&response, false).0, "rate-limited");
     }
@@ -852,6 +973,85 @@ mod tests {
     }
 
     #[test]
+    fn crawler_blocks_ignore_volatile_markup_but_keep_prices() {
+        let sample = |html| comparable_text(&scraper::Html::parse_document(html));
+        let baseline = sample(
+            "<main><h1>Books</h1><p>$12</p><time datetime='x'>Today</time><p>Updated: 2026-04-04 10:30</p></main>",
+        );
+        let same = sample(
+            "<main><h2>Books</h2><p><strong>$12</strong></p><div class=rotating-banner>New</div></main>",
+        );
+        assert_eq!(baseline.blocks, same.blocks);
+        let other = sample("<main><h1>Books</h1><p>Discount keywords</p></main>");
+        assert_eq!(changed_blocks(&baseline, &other).1, ["$12"]);
+        assert_eq!(changed_blocks(&other, &baseline).1, ["Discount keywords"]);
+    }
+
+    #[test]
+    fn challenge_needs_evidence_and_a_comparable_visitor() {
+        let test = |html| interstitial(&scraper::Html::parse_document(html));
+        assert!(test(
+            "<main>Verify you are human<div class=g-recaptcha></div></main>"
+        ));
+        assert!(test(
+            "<form>Verify you are human<div class=g-recaptcha></div><textarea name=g-recaptcha-response></textarea></form>"
+        ));
+        assert!(!test("<main>Verify you are human</main>"));
+        assert!(!test(
+            "<form>Verify you are human<input type=email><div class=g-recaptcha></div></form>"
+        ));
+        let challenge = Probe {
+            evidence: json!({"state":"challenge-signal"}),
+            text: None,
+            path: Some(vec![(200, None)]),
+        };
+        let normal = Probe {
+            evidence: json!({"state":"response"}),
+            text: Some(PrimaryText::sample(&scraper::Html::parse_document(
+                "<main>Service</main>",
+            ))),
+            path: Some(vec![(200, None)]),
+        };
+        for (browser, scope) in [
+            (&normal, "crawler-only"),
+            (&challenge, "shared"),
+            (&Probe::skipped(vec![], "deadline"), "inconclusive"),
+        ] {
+            let mut row = json!({"crawler":"Applebot"});
+            compare_evidence(browser, &[], &challenge, &mut row);
+            assert_eq!(row["challengeScope"], scope);
+            assert!(row["primaryTextDifference"].is_null());
+        }
+    }
+
+    #[test]
+    fn path_comparisons_cover_matching_errors_divergence_and_failures() {
+        let sample = |status| Probe {
+            path: Some(vec![(status, None)]),
+            text: None,
+            evidence: json!({}),
+        };
+        for (start, end, expected) in [
+            (200, 200, false),
+            (503, 503, false),
+            (200, 403, true),
+            (200, 429, true),
+        ] {
+            let mut row = json!({});
+            compare_evidence(&sample(start), &[], &sample(end), &mut row);
+            assert_eq!(row["differentHttpPath"], expected);
+        }
+        let mut row = json!({});
+        compare_evidence(
+            &sample(200),
+            &[],
+            &Probe::skipped(vec![], "response-unavailable"),
+            &mut row,
+        );
+        assert!(row["differentHttpPath"].is_null());
+    }
+
+    #[test]
     fn complete_empty_samples_still_support_block_deltas() {
         let probe = |html| Probe {
             evidence: json!({}),
@@ -886,6 +1086,7 @@ mod tests {
             Instant::now() + Duration::from_secs(1),
             1000,
             "Sonjoo",
+            &[],
             &mut budget,
         );
         let rows = report["crawlers"].as_array().unwrap();
@@ -910,7 +1111,7 @@ mod tests {
             path: Some(vec![(302, Some(url)), (200, None)]),
             text: Some(PrimaryText::sample(&scraper::Html::parse_document(html))),
         };
-        let baseline = probe(
+        let mut baseline = probe(
             destination("first"),
             "<main><p>Shared heading</p><p>Old delivery terms</p></main>",
         );
@@ -922,6 +1123,11 @@ mod tests {
         assert_eq!(baseline.evidence, observed.evidence);
         compare_evidence(&baseline, &[], &observed, &mut row);
         assert_eq!(row["differentHttpPath"], true);
+        assert_eq!(row["contentState"], "redirect");
+        assert!(row["primaryTextChanges"].is_null());
+        baseline.path = Some(vec![(200, None)]);
+        observed.path = baseline.path.clone();
+        compare_evidence(&baseline, &[], &observed, &mut row);
         assert_eq!(
             row["primaryTextChanges"]["removedExamples"],
             json!(["Old delivery terms"])

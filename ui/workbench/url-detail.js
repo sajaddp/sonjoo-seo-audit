@@ -1,3 +1,4 @@
+import { replayButton } from './replay.js';
 import { api, confirmDeletion, crawlReachability, el, icon, issueAction, issueAdvice, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
 import { extractionEvidence } from './extraction-results.js';
 import { fixValidationAction } from './validation.js';
@@ -389,7 +390,9 @@ function privateEvidence(base, url) {
     if (!data) { root.textContent = 'No private captures retained.'; return; }
     root.replaceChildren(el('p', {}, data.used + ' of ' + data.budget + ' bytes used. ' + data.omitted +
       ' records omitted. Files can contain sensitive data. Unlisted sources were not captured.'), status);
+    root.append(replayButton(endpoint, url));
     if (data.warc) root.append(el('a', { href: endpoint + '?export=warc', download: true }, 'Export crawl WARC'));
+    if (data.warc) root.append(el('a', { href: endpoint + '?export=wacz', download: true }, 'Export crawl WACZ'));
     for (const item of data.items) {
       const file = endpoint + '?item=' + item.id;
       const name = labels[item.kind] ?? item.kind;

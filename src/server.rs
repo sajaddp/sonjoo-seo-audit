@@ -137,6 +137,7 @@ struct App {
     json_slots: Arc<Semaphore>,
     pdf_slot: Arc<Semaphore>,
     extraction_preview_slots: Arc<Semaphore>,
+    picker_samples: PickerSamples,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
     sheets: Arc<tokio::sync::Mutex<search_console::Session>>,
     sheet_preview: Arc<tokio::sync::Mutex<Option<crate::sheets::Preview>>>,
@@ -1709,14 +1710,34 @@ fn private_evidence(
         db.execute("DELETE FROM capture_sets WHERE audit=?", [id])?;
         return Ok(good(json!({"deleted":true})));
     }
-    if let Some(item) = field(query, "item") {
-        let (kind, body) = crate::captures::read(&db, id, item.parse()?)?;
-        let image = kind.ends_with("-png");
+    if field(query, "replay") == Some("1") {
+        let offset = field(query, "offset").unwrap_or("0").parse()?;
+        let mut response = good(crate::captures::replay::inventory(
+            &db,
+            id,
+            field(query, "url"),
+            offset,
+        )?);
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, "private, no-store".parse()?);
+        return Ok(response);
+    }
+    let resource = field(query, "resource");
+    if let Some(item) = resource.or_else(|| field(query, "item")) {
+        let (kind, body) = if resource.is_some() {
+            crate::captures::replay::resource(&db, id, item.parse()?)?
+        } else {
+            crate::captures::read(&db, id, item.parse()?)?
+        };
+        let image = kind.ends_with("-png") || kind.starts_with("image/");
         let mut response = Body::from(body).into_response();
         let headers = response.headers_mut();
         headers.insert(
             header::CONTENT_TYPE,
-            if image {
+            if resource.is_some() {
+                kind.as_str()
+            } else if image {
                 "image/png"
             } else {
                 "text/plain; charset=utf-8"
@@ -1730,7 +1751,13 @@ fn private_evidence(
             "default-src 'none'; sandbox".parse()?,
         );
         if field(query, "download") == Some("1") {
-            let ext = if image { "png" } else { "txt" };
+            let ext = if resource.is_some() {
+                "bin"
+            } else if image {
+                "png"
+            } else {
+                "txt"
+            };
             headers.insert(
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"capture.{ext}\"").parse()?,
@@ -2067,14 +2094,73 @@ async fn dispatch_profiles(
     }
 }
 
+// Keep at most four bounded HTML inputs in this dashboard session. Clicking
+// a remote picker item consumes its snapshot, without another site request.
+#[derive(Clone, Default)]
+struct PickerSamples(Arc<Mutex<std::collections::VecDeque<PickerSample>>>);
+
+struct PickerSample {
+    token: String,
+    html: String,
+    deadline: tokio::time::Instant,
+    expiry: tokio::task::JoinHandle<()>,
+}
+
+impl PickerSamples {
+    fn insert(&self, html: String) -> String {
+        let token = hex::encode(rand::random::<[u8; 16]>());
+        let expiring = token.clone();
+        let cache = Arc::downgrade(&self.0);
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
+        let mut samples = self.0.lock().unwrap();
+        if samples.len() == 4
+            && let Some(oldest) = samples.pop_front()
+        {
+            oldest.expiry.abort();
+        }
+        let expiry = tokio::spawn(async move {
+            tokio::time::sleep_until(deadline).await;
+            if let Some(cache) = cache.upgrade() {
+                cache
+                    .lock()
+                    .unwrap()
+                    .retain(|sample| sample.token != expiring);
+            }
+        });
+        samples.push_back(PickerSample {
+            token: token.clone(),
+            html,
+            deadline,
+            expiry,
+        });
+        token
+    }
+
+    fn take(&self, token: &str) -> Option<String> {
+        let mut samples = self.0.lock().unwrap();
+        let index = samples.iter().position(|sample| sample.token == token)?;
+        let sample = samples.remove(index)?;
+        sample.expiry.abort();
+        (tokio::time::Instant::now() < sample.deadline).then_some(sample.html)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum ExtractionPreview {
+    Selection {
+        rule: Value,
+        snapshot: String,
+    },
     Sample {
+        #[serde(default)]
+        picker: bool,
         rule: Value,
         html: String,
     },
     Url {
+        #[serde(default)]
+        picker: bool,
         rule: Value,
         url: String,
         site: String,
@@ -2142,10 +2228,17 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
     };
     let guard = CancelOnDrop(Arc::new(AtomicBool::new(false)));
     let cancel = guard.0.clone();
+    let samples = app.picker_samples.clone();
     match tokio::task::spawn_blocking(move || {
         let _slot = slot;
         match input {
-            ExtractionPreview::Sample { rule, html } => {
+            ExtractionPreview::Selection { rule, snapshot } => {
+                let Some(html) = samples.take(&snapshot) else {
+                    return Err(option_error("This preview expired. Pick from URL again."));
+                };
+                Ok(preview_extraction(&rule, &html))
+            }
+            ExtractionPreview::Sample { rule, html, picker } => {
                 if html.len() > MAX_EXTRACTION_INPUT_BYTES {
                     return Err(fail(
                         StatusCode::PAYLOAD_TOO_LARGE,
@@ -2153,9 +2246,14 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
                         "The HTML sample must be at most 2 MiB.",
                     ));
                 }
-                Ok(preview_extraction(&rule, &html))
+                Ok(if picker {
+                    crate::custom::picker_preview(&html)
+                } else {
+                    preview_extraction(&rule, &html)
+                })
             }
             ExtractionPreview::Url {
+                picker,
                 rule,
                 url,
                 site,
@@ -2174,12 +2272,18 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
                     ));
                 }
                 target.set_fragment(None);
-                Ok(crate::custom::preview_url(
+                let mut html = String::new();
+                let mut result = crate::custom::preview_url(
                     &rule,
                     &target,
                     cancel,
                     network_profile.as_deref(),
-                ))
+                    picker.then_some(&mut html),
+                );
+                if !html.is_empty() {
+                    result["snapshot"] = json!(samples.insert(html));
+                }
+                Ok(result)
             }
         }
     })
@@ -2679,6 +2783,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/home.js" => (include_bytes!("../ui/workbench/home.js"), JS),
         "/workbench/live.js" => (include_bytes!("../ui/workbench/live.js"), JS),
         "/workbench/run.js" => (include_bytes!("../ui/workbench/run.js"), JS),
+        "/workbench/replay.js" => (include_bytes!("../ui/workbench/replay.js"), JS),
         "/workbench/library.js" => (include_bytes!("../ui/workbench/library.js"), JS),
         "/workbench/profiles.js" => (include_bytes!("../ui/workbench/profiles.js"), JS),
         "/workbench/extraction-profile.js" => {
@@ -3542,6 +3647,18 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             }
             if seg.len() == 4 && seg[3] == "captures" && matches!(method.as_str(), "GET" | "DELETE")
             {
+                if method == "GET" && field(&query, "export") == Some("wacz") {
+                    let store = app.store.clone();
+                    let audit = id.to_owned();
+                    return archive_download(&app, id, "application/wacz", "wacz", move || {
+                        let db = store.connection()?;
+                        let file =
+                            report_file(|out| crate::captures::wacz::export(&db, &audit, out))?;
+                        let length = file.metadata()?.len();
+                        Ok((file, length))
+                    })
+                    .await;
+                }
                 if method == "GET" && field(&query, "export") == Some("warc") {
                     let store = app.store.clone();
                     let audit = id.to_owned();
@@ -3999,6 +4116,7 @@ async fn serve_dashboard(
         json_slots: Arc::new(Semaphore::new(1)),
         pdf_slot: Arc::new(Semaphore::new(1)),
         extraction_preview_slots: Arc::new(Semaphore::new(2)),
+        picker_samples: PickerSamples::default(),
         architecture: Arc::new(Mutex::new(None)),
         sheets: Arc::default(),
         sheet_preview: Arc::default(),
@@ -4551,6 +4669,7 @@ mod interface_tests {
             json_slots: Arc::new(Semaphore::new(1)),
             pdf_slot: Arc::new(Semaphore::new(1)),
             extraction_preview_slots: Arc::new(Semaphore::new(2)),
+            picker_samples: PickerSamples::default(),
             architecture: Arc::new(Mutex::new(None)),
             sheets: Arc::default(),
             sheet_preview: Arc::default(),
@@ -4643,6 +4762,23 @@ mod interface_tests {
             dispatch_inner(app, post).await.status(),
             StatusCode::FORBIDDEN
         );
+    }
+
+    #[tokio::test]
+    async fn picker_samples_are_session_local_bounded_and_single_use() {
+        let samples = PickerSamples::default();
+        let oldest = samples.insert("old".into());
+        let next = samples.insert("next".into());
+        for _ in 0..3 {
+            samples.insert("other".into());
+        }
+        assert!(samples.take(&oldest).is_none());
+        assert!(PickerSamples::default().take(&next).is_none());
+        assert_eq!(samples.take(&next).as_deref(), Some("next"));
+        assert!(samples.take(&next).is_none());
+        let expired = samples.insert("expired".into());
+        samples.0.lock().unwrap().back_mut().unwrap().deadline = tokio::time::Instant::now();
+        assert!(samples.take(&expired).is_none());
     }
 
     #[tokio::test]

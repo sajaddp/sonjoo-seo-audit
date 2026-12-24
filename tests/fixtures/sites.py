@@ -384,7 +384,7 @@ class Handler(BaseHTTPRequestHandler):
             status, extra, body = detail_response(path, address.query, f'http://127.0.0.1:{self.server.server_port}')
         elif path == '/crawl-redirect': status=302; extra['Location']='/crawl-branch/'; body='Moved'
         elif path == '/crawl-branch/':
-            body='<!doctype html><html><head><title>Crawl branch</title></head><body><a href="first">First</a><a href="second">Second</a><img src="/crawl-fixture.png" alt="Fixture"></body></html>'
+            body='<!doctype html><html><head><title>Crawl branch</title><meta property="og:image" content="/crawl-fixture.png"></head><body><a href="first">First<img src="/crawl-fixture.png" alt="Fixture"></a><a href="second">Second</a></body></html>'
         elif path in ['/crawl-branch/first', '/crawl-branch/second']:
             if not head:
                 sleep(.8)

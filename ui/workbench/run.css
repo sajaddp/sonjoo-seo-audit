@@ -498,3 +498,8 @@
   .log-chart button:has(.log-classes) { grid-template-columns: 1fr auto; }
   .log-classes { grid-column: 1 / -1; grid-row: 2; }
 }
+
+.extraction-picker { max-height: 22rem; overflow: auto; padding: 8px; background: var(--subtle); }
+.extraction-picker .button { display: flex; justify-content: flex-start; gap: 12px; width: 100%; text-align: start; white-space: normal; overflow-wrap: anywhere; }
+.extraction-picker .button small { min-width: 4ch; }
+.extraction-picker .button[data-tag="h1"], .extraction-picker .button[data-tag="h2"] { font-size: 1.15rem; }

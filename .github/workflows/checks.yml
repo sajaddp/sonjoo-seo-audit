@@ -81,6 +81,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
       CHECK_RUST: ${{ needs.changes.outputs.rust }}
       CHECK_RULES: ${{ needs.changes.outputs.rules }}
       CHECK_EXAMPLES: ${{ needs.changes.outputs.examples }}
@@ -95,6 +96,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux
+          cache-bin: false
           save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       - name: Check the project copies of the Sonjoo skill
         if: env.CHECK_RUST == 'true'
@@ -152,11 +154,17 @@ jobs:
     name: >-
       ${{ needs.changes.result == 'skipped' && 'Unused dashboard and browser checks' ||
           github.event_name == 'pull_request' && github.event.pull_request.draft && 'Deferred draft dashboard and browser checks' ||
-          'Dashboard and browser checks' }}
+          format('Dashboard and browser checks ({0})', matrix.group) }}
     needs: changes
     if: needs.changes.outputs.browser == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [dashboard, reports]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -165,6 +173,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux
+          cache-bin: false
           save-if: false
       - uses: actions/setup-node@v7.1.0
         with:
@@ -178,7 +187,8 @@ jobs:
           npm ci
           npx playwright install --with-deps --no-shell chromium
           node --input-type=module -e 'import { chromium } from "playwright"; console.log("CHROMIUM_PATH=" + chromium.executablePath())' >> "$GITHUB_ENV"
-      - name: Exercise the dashboard and browser integrations
+      - name: Exercise browser transport and log integrations
+        if: matrix.group == 'dashboard'
         env:
           SONJOO_CHROMIUM_NO_SANDBOX: '1'
         run: |
@@ -191,7 +201,18 @@ jobs:
           python3 scripts/verify_log_inventories.py
           python3 scripts/verify_log_reports.py
           python3 scripts/verify_log_transfer.py
-          python3 scripts/verify_workflows.py --playwright
+      - name: Build the CLI for report tests
+        if: matrix.group == 'reports'
+        run: cargo build --locked --bin sonjoo
+      - name: Run Playwright suites
+        env:
+          SONJOO_CHROMIUM_NO_SANDBOX: '1'
+        run: python3 scripts/verify_workflows.py --playwright --browser-group ${{ matrix.group }}
+      - name: Check Chromium integration and signal cleanup
+        if: matrix.group == 'reports'
+        env:
+          SONJOO_CHROMIUM_NO_SANDBOX: '1'
+        run: |
           export SONJOO_CHROMIUM="$CHROMIUM_PATH"
           cargo test --locked --lib browser::tests -- --ignored --skip hundred_page
           python3 -B scripts/verify_signal_cleanup.py
@@ -205,6 +226,8 @@ jobs:
     if: needs.changes.outputs.rules == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: '0'
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -213,6 +236,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: linux
+          cache-bin: false
           save-if: false
       - uses: actions/setup-node@v7.1.0
         with:
@@ -313,7 +337,8 @@ jobs:
           cache-dependency-path: docs/site/examples/mcp/requirements.txt
       - run: npm ci --prefix docs/site/examples/mcp --ignore-scripts
       - run: python -m pip install -r docs/site/examples/mcp/requirements.txt
-      - run: cargo build --locked --bin sonjoo
+      # Keep the existing dependency cache and omit debug symbols only for Sonjoo.
+      - run: cargo build --locked --bin sonjoo --config profile.dev.package.sonjoo.debug=0
       - run: python -B docs/site/examples/mcp/verify.py
 
   lean:

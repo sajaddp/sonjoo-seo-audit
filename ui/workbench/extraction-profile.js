@@ -46,18 +46,22 @@ function ruleEditor(rule, site, network, remove) {
     placeholder: '<h1>Sample product</h1>' });
   const status = el('p', { class: 'profile-extraction-status', role: 'status' });
   const values = el('ol', { class: 'profile-extraction-values', hidden: true });
-  const test = action('Run test', () => runTest(false));
+  const inspectAll = () => !multiple.checked && ['css', 'xpath'].includes(method.value);
+  const test = action('Run test', () => runTest(false, false, inspectAll()));
   const origin = new URL(site).origin;
   const target = text('', { placeholder: origin + '/page', spellcheck: 'false', autocomplete: 'off' });
-  const fetchPage = action('Preview URL', () => runTest(true));
+  const fetchPage = action('Preview URL', () => runTest(true, false, inspectAll()));
   const sampleHint = el('p', { class: 'muted' });
+  const picker = el('div', { class: 'extraction-picker', role: 'group', 'aria-label': 'Page elements', hidden: true });
+  const pickSample = action('Pick from sample', () => runTest(false, true));
+  const pickUrl = action('Pick from URL', () => runTest(true, true));
   const preview = disclosure('Test rule',
     el('div', { class: 'profile-grid extraction-tests' },
-      el('div', { class: 'stack' }, field('Sample HTML', sample), sampleHint, test),
+      el('div', { class: 'stack' }, field('Sample HTML', sample), sampleHint, test, pickSample),
       el('div', { class: 'stack' }, field('Page URL', target),
         el('p', { class: 'muted' }, 'Preview URL contacts this site and checks robots.txt. Only preview pages you are authorized to access.'),
-        fetchPage)),
-    status, values);
+        fetchPage, pickUrl)),
+    picker, status, values);
   const removeButton = action('Remove rule', () => {
     pending?.abort();
     remove();
@@ -82,6 +86,7 @@ function ruleEditor(rule, site, network, remove) {
 
   function sync() {
     const regex = method.value === 'regex';
+    pickSample.hidden = pickUrl.hidden = !['css', 'xpath'].includes(method.value);
     const script = method.value === 'javascript';
     const structured = method.value === 'json' || method.value === 'json-ld';
     dataHint.hidden = !structured && !script;
@@ -112,6 +117,8 @@ function ruleEditor(rule, site, network, remove) {
     pending = undefined;
     test.removeAttribute('aria-disabled');
     fetchPage.removeAttribute('aria-disabled');
+    picker.hidden = true;
+    picker.replaceChildren();
     values.replaceChildren();
     values.hidden = true;
     status.textContent = '';
@@ -122,9 +129,9 @@ function ruleEditor(rule, site, network, remove) {
     if (advanced.contains(event.currentTarget)) advanced.open = true;
   }
 
-  async function runTest(remote) {
+  async function runTest(remote, picking = false, inspect = false, snapshot) {
     if (pending) return;
-    for (const control of [name, expression, attribute, group, maxMatches]) if (!control.reportValidity()) return;
+    for (const control of picking ? [] : inspect ? [expression, attribute] : [name, expression, attribute, group, maxMatches]) if (!control.reportValidity()) return;
     if (remote && !target.value.trim()) {
       status.textContent = 'Enter a page URL on this site.';
       target.focus();
@@ -142,14 +149,39 @@ function ruleEditor(rule, site, network, remove) {
     fetchPage.setAttribute('aria-disabled', 'true');
     status.textContent = 'Testing extraction rule…';
     try {
+      const input = snapshot ? { snapshot } : remote
+        ? { url: target.value.trim(), site: origin, networkProfile: network() || undefined }
+        : { html: sample.value };
       const result = await api('/api/extraction/preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ rule: value(), ...(remote ? { url: target.value.trim(), site: origin, networkProfile: network() || undefined } : { html: sample.value }) }), signal: request.signal,
+        body: JSON.stringify({ ...input, ...(picking && { picker: true }), rule: picking
+          ? { name: 'Preview', source: source.value, expression: 'body', method: 'css' }
+          : inspect ? { ...value(), name: name.value.trim() || 'Preview', multiple: true, max_matches: 100 } : value() }), signal: request.signal,
       });
       if (pending !== request) return;
+      if (picking) {
+        const items = result.items ?? [];
+        status.textContent = items.length
+          ? 'Select an element in the text preview to test its expression.' + (result.limited ? ' Only the first elements are shown.' : '')
+          : result.message || 'No visible text elements found.';
+        picker.replaceChildren(...items.map(item => {
+          const choice = action(item.label, () => {
+            expression.value = item[method.value];
+            expression.dispatchEvent(new Event('input', { bubbles: true }));
+            expression.focus();
+            runTest(remote, false, true, result.snapshot);
+          });
+          choice.dataset.tag = item.tag;
+          choice.prepend(el('small', { class: 'muted' }, item.tag));
+          return choice;
+        }));
+        picker.hidden = !items.length;
+        return;
+      }
       const matches = Array.isArray(result.values) ? result.values : [];
       status.textContent = [
         result.status === 'matched' ? `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}` : extractionStatus(result.status),
+        inspect && !multiple.checked && matches.length > 1 ? 'Only the first value will be saved unless you enable Keep multiple matches' : '',
         result.source === 'rendered' ? 'Rendered HTML' : 'Original HTML', result.message, result.truncated ? 'The result reached a size limit.' : '',
       ].filter(Boolean).join('. ');
       values.replaceChildren(...matches.map((match) => el('li', {}, el('pre', {}, match === '' ? '(empty value)' : String(match)))));

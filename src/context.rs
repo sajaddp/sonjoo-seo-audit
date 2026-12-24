@@ -153,7 +153,7 @@ impl FetchedPage {
 #[path = "context_transport.rs"]
 mod transport;
 
-pub(crate) use transport::BodyLimitExceeded;
+pub(crate) use transport::{BodyLimitExceeded, page_headers};
 pub(crate) use transport::{CrawlRedirectDenied, RedirectLoop};
 pub use transport::{
     Fetcher, RequestOptions, StatusCache, TlsObservation, TransportOptions, parse_retry_after,
@@ -815,6 +815,7 @@ impl Context {
     }
 
     /// Resolve the original anchors against the original HTML base for render comparison.
+    #[cfg(test)]
     pub(crate) fn raw_discovery_links(&self) -> impl Iterator<Item = (Url, bool)> + '_ {
         self.raw_discovery_elements()
             .map(|(url, element)| (url, has_link_rel(element, "nofollow")))
@@ -830,7 +831,9 @@ impl Context {
             .chain(self.crawl_rendered_links.iter().flatten().cloned())
     }
 
-    fn raw_discovery_elements(&self) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
+    pub(crate) fn raw_discovery_elements(
+        &self,
+    ) -> impl Iterator<Item = (Url, ElementRef<'_>)> + '_ {
         let url = self.document_url();
         let base = discovery_base(&self.document, &url);
         discovery_links(&self.document, base)

@@ -317,7 +317,9 @@ function localEvidence(base) {
   return root;
 }
 
-function socialMetadata(endpoint, selection, remember) {
+function socialMetadata(context, selection, remember) {
+  const endpoint = context.base + '/crawl';
+  const captures = context.result.coverage?.privateCaptures && context.base.startsWith('/api/audits/') && context.base + '/captures';
   const platform = el('select', { id: 'social-platform' }, options([
     ['', 'Both platforms'], ['og', 'Open Graph'], ['twitter', 'X / Twitter'],
   ]));
@@ -330,7 +332,7 @@ function socialMetadata(endpoint, selection, remember) {
   const results = el('div', { class: 'social-results' });
   const root = disclosure('Social meta tags', el('div', { class: 'investigation-stack' },
     el('div', { class: 'investigation-filter-fields' }, field('Platform', platform), field('Tag status', problem)),
-    el('p', { class: 'muted' }, 'Recorded page tags only. X can use Open Graph when a tag is absent. Images are never loaded here.'),
+    el('p', { class: 'muted' }, 'Recorded page tags only. X can use Open Graph when a tag is absent. Previews only use images saved in this crawl.'),
     status, results), { id: 'social-tags' });
   let active;
   const limit = 25;
@@ -364,7 +366,7 @@ function socialMetadata(endpoint, selection, remember) {
             if (preview.isConnected && root.open && !request.signal.aborted) {
               preview.disabled = false;
               preview.focus({ preventScroll: true });
-              socialPreview(results, detail, platform.value);
+              socialPreview(results, detail, platform.value, captures);
             }
           } catch (error) {
             if (!request.signal.aborted) status.textContent = error.message;
@@ -618,7 +620,7 @@ export function renderInventory(host, context) {
   const toolbar = el('div', { class: 'inventory-controls-bar' }, searchForm,
     el('div', { class: 'inventory-actions' }, filterToggle, grid.controls));
   const insights = selectionEvidence(endpoint, () => applied);
-  const social = socialMetadata(endpoint, () => applied, rememberList);
+  const social = socialMetadata(context, () => applied, rememberList);
   const related = el('div', { class: 'inventory-links' });
   if (!context.retained) related.append(el('a', { href: '#crawl-comparison' }, icon('compare', 16), 'Compare crawl URLs'));
   if (context.architectureAvailable) related.append(el('a', { href: siteArchitectureHref() }, icon('scope-crawl', 16), 'Open Site Architecture'));
