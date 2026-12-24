@@ -18,6 +18,8 @@ npm run preview --prefix docs/site -- --host 127.0.0.1
 Open [http://127.0.0.1:4321/sonjoo-seo-audit/](http://127.0.0.1:4321/sonjoo-seo-audit/).
 Use `npm run dev --prefix docs/site` for editing. Use a fresh build and
 preview to check Pagefind search, the sitemap and the static output.
+After changing Markdown or Expressive Code plugins, run
+`npm run build --prefix docs/site -- --force` to reprocess cached pages.
 Press Ctrl+C in the preview terminal to stop it.
 
 ## Maintain the homepage
@@ -57,6 +59,10 @@ JPEG is a 1200 × 630 capture of the homepage hero and its saved finding.
 - Use runnable snippets and real fixture evidence. Describe product and API
   capabilities with the version that was verified. Keep credentials and
   private reports out of examples and public content.
+- Keep each page within 1,500 HTML body elements. If a reference grows
+  beyond that limit, move a self-contained task to a guide and link to its
+  new section under the original heading. The site tests compare displayed
+  code with the Markdown downloads and check links from earlier bookmarks.
 
 ```sh
 npm exec --prefix docs/site -- playwright install --no-shell chromium
@@ -110,14 +116,16 @@ The runner finds `target/debug/sonjoo` or `target/debug/sonjoo.exe`. Pass
 
 ### Check the public domain after deployment
 
-- Check that HTTP requests redirect to the matching HTTPS path. Review HSTS
-  for the whole host with its owner before enabling it. Check the HTML response
+- Check that HTTP requests redirect to the matching HTTPS path. Review the
+  HSTS lifetime with the host owner before extending it. Check the HTML response
   for `X-Content-Type-Options: nosniff` and an appropriate framing policy
   (`Content-Security-Policy: frame-ancestors` or `X-Frame-Options`). These
   settings belong to the host or CDN and cannot be set by this Pages build.
 - The project sitemap is [sitemap-index.xml](https://sajaddehshiri.ir/sonjoo-seo-audit/sitemap-index.xml).
-  To make it discoverable from the host, advertise that URL in the domain's
-  root `robots.txt` alongside the existing sitemap.
+  Keep its URL in the domain's root `robots.txt` alongside the domain
+  sitemap. Keep the documentation home in the project sitemap. If the
+  domain sitemap also lists that page, the host owner can remove the
+  duplicate there while preserving discovery of both sitemaps.
 - Inspect the raw HTML of the agent skills guide. Pinned package names such
   as `skills@1.9.1` must stay intact in code examples. The template uses
   [Cloudflare's email obfuscation exclusions](https://developers.cloudflare.com/waf/tools/scrape-shield/email-address-obfuscation/)

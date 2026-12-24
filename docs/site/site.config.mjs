@@ -66,6 +66,7 @@ export const sidebar = [
       { label: 'Authentication', slug: 'api/authentication' },
       { label: 'Runs and findings', slug: 'api/runs-and-findings' },
       { label: 'API reference', slug: 'api/reference' },
+      { label: 'Evidence and exports', slug: 'api/evidence-and-exports' },
     ],
   },
   {
@@ -110,6 +111,7 @@ export const sidebar = [
     items: [
       { label: 'Feature overview', slug: 'features' },
       { label: 'Log File Analyser', slug: 'features/log-import' },
+      { label: 'Crawler activity in logs', slug: 'features/log-activity' },
       { label: 'Website crawling', slug: 'features/crawling' },
       { label: 'Technical SEO', slug: 'features/technical-seo' },
       { label: 'Content, links and schema', slug: 'features/content-links-schema' },

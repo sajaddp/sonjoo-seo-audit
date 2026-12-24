@@ -7,7 +7,7 @@ Open **Issues** to see the [prioritized repair queue](../../features/dashboard-r
 
 ## Inspect a sample crawl report
 
-These four exports come from one saved model-11 audit of the repository's synthetic loopback fixture. Sonjoo measured all four attempted URLs. The score is provisional because the run selected Core and Links. Find `links-broken-internal` to see which page links to a missing destination.
+These four exports come from one saved model-11 audit of the repository's synthetic loopback fixture. Sonjoo measured all four attempted URLs. The score is provisional because the run selected Core and Links. Open the [interactive sample report](../../#what-a-finding-looks-like) and find `links-broken-internal` to see which page links to a missing destination.
 
 If you save the sample crawl, open **Architecture → Link distance** and follow the red arrow from `/broken` to `/gone`. Select `/gone` to see **HTTP 404** under **Recorded link check**. Sonjoo checked the link from `/broken` even though the four-page limit kept `/gone` outside the page audit.
 

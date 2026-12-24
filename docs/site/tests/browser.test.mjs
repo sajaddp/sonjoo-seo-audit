@@ -317,7 +317,7 @@ test('representative pages pass automated accessibility checks in both color sch
             document.querySelector('#starlight__sidebar a[aria-current="page"]'),
             document.querySelector('site-search button[data-open-modal]'),
             ...content.querySelectorAll('blockquote > p'),
-            ...content.querySelectorAll('pre .code > span'),
+            ...content.querySelectorAll('pre .code, pre .code > span'),
           ]
             .filter(Boolean).map((element) => {
               const ink = luminance(getComputedStyle(element).color);

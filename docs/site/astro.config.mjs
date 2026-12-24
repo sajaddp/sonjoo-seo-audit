@@ -1,5 +1,5 @@
 import { satteri } from '@astrojs/markdown-satteri';
-import { qrImages, tableAccessibility } from './scripts/markdown.mjs';
+import { compactCode, qrImages, tableAccessibility } from './scripts/markdown.mjs';
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
 import sitemap from '@astrojs/sitemap';
@@ -20,6 +20,7 @@ export default defineConfig({
       favicon: '/favicon.png',
       disable404Route: true,
       expressiveCode: {
+        plugins: [compactCode],
         minSyntaxHighlightingColorContrast: 7.25,
         styleOverrides: {
           // Match the dashboard's soft surface so syntax contrast is computed at build time.
