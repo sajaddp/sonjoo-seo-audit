@@ -1,3 +1,4 @@
+import { distributions } from './distributions.js';
 import { api, statusClasses, indexabilityNames, savedSegments, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
 
@@ -626,11 +627,12 @@ export function renderInventory(host, context) {
   if (context.architectureAvailable) related.append(el('a', { href: siteArchitectureHref() }, icon('scope-crawl', 16), 'Open Site Architecture'));
   const crawlHeading = heading('Crawl Explorer');
   crawlHeading.append(related);
+  const charts = distributions(endpoint, () => applied, inventoryUrl);
   const utilities = el('div', { class: 'inventory-tools' }, insights.root, social.root);
   if (!context.retained) utilities.append(disclosure('URL evidence · Local files',
     () => localEvidence(context.base), { id: 'crawl-evidence' }));
   const tablePanel = el('section', { class: 'investigation-results', 'aria-labelledby': 'crawl-results-title' },
-    toolbar, grid.settings, filters, activeFilters, utilities,
+    toolbar, grid.settings, filters, activeFilters, utilities, charts,
     el('div', { class: 'investigation-results-head' },
       el('div', { class: 'inventory-range' },
         el('h3', { id: 'crawl-results-title', tabindex: '-1' }, 'URL inventory'), notice, membership, retry), exports),
@@ -856,6 +858,7 @@ export function renderInventory(host, context) {
     const controller = new AbortController();
     listController = controller;
     desired = new URLSearchParams(query);
+    charts.open = false;
     const previouslyFocused = document.activeElement;
     rowsArea.setAttribute('aria-busy', 'true');
     retry.hidden = true;

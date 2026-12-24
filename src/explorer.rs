@@ -781,6 +781,18 @@ fn page_observations(
         {
             fields.insert("socialMeta".into(), insights::social::capture(page));
         }
+        let language = page.attr("html", "lang").map(|v| compact_text(&v, 64));
+        let alternates = page
+            .select("link[rel~=alternate i][hreflang][href]")
+            .iter()
+            .filter_map(|tag| tag.attr("hreflang"))
+            .take(128)
+            .map(|v| compact_text(v, 64))
+            .collect::<BTreeSet<_>>();
+        fields.insert(
+            "languages".into(),
+            json!({"html":language.iter().collect::<Vec<_>>(),"alternates":alternates}),
+        );
         let headings = page.select("h1");
         let first = headings
             .first()

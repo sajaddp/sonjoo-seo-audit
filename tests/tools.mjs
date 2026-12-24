@@ -13,3 +13,6 @@ assert.equal(tools.matchTarget('Rooftop garden', 'roof garden'), 'Partial');
 assert.equal(tools.matchTarget('', 'one'), 'Missing input');
 assert.equal(tools.matchTarget('Cats', 'cat'), 'Absent');
 assert.equal(tools.progress([{state:'Completed'},{state:'Not applicable'},{state:'Pending'}]),'1 of 2 applicable completed');
+import { metrics } from '../ui/workbench/distributions.js';
+assert.deepEqual(metrics['Alternate regions']({languages:{alternates:['fa-IR','en-IR','x-default']}}),['IR','x-default']);
+assert.equal(metrics['Language coverage']({}),'Unmeasured');
