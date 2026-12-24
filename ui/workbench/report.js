@@ -242,7 +242,9 @@ function switchedFilters(section) {
     const { search, category, status, classification } = state.investigation;
     return { investigation: { search, category, status, classification } };
   }
-  if (section === 'crawl-explorer' && state.selection != null) return { selection: state.selection, limit: state.limit };
+  if (section === 'crawl-explorer' && state.selection != null) {
+    return { selection: state.selection, limit: state.limit, social: state.social };
+  }
   if (section === 'search-console' && state.searchConsole) return { searchConsole: { ...state.searchConsole, offset: 0 } };
   if (section === 'site-architecture' && state.architecture) {
     return { architecture: { ...state.architecture, selectedUrl: null, focusedUrl: null, offset: 0 } };

@@ -21,7 +21,7 @@ pub(super) fn sample(row: &Value) -> Value {
     let capture = &row["analysisText"];
     let text = capture["body"].as_str().filter(|s| s.len() <= 16384);
     json!({"words":row["wordCount"], "source":row["wordCountSource"],
-        "text":text, "limited":capture["bodyLimited"],"entities":capture["jsonLd"]})
+        "text":text, "method":capture["bodyMethod"].as_str(), "limited":capture["bodyLimited"],"entities":capture["jsonLd"]})
 }
 
 // Sørensen–Dice distance on adjacent Unicode tokens, including punctuation.
@@ -34,6 +34,9 @@ fn text_change(before: &Value, after: &Value) -> (&'static str, Option<f64>) {
     };
     if before["limited"] != false || after["limited"] != false {
         return ("incomplete", None);
+    }
+    if before["method"] != after["method"] {
+        return ("incompatible", None);
     }
     if a == b {
         return ("unchanged", Some(0.));
@@ -337,6 +340,28 @@ mod tests {
             let report = compare(json!([old]), json!([unknown]), "unverified", "url")?;
             assert_eq!(report["total"], 1);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn content_comparison_preserves_block_but_not_inline_word_breaks() -> Result<()> {
+        let make = |html: &str| {
+            let page = crate::context::Context::from_html("https://example.test/", html);
+            json!({"status":200,"url":"a","analysisText":crate::explorer::analysis_text(&page)})
+        };
+        let blocks = make("<p>Now</p><p>here</p>");
+        let inline = make("<p>Now<em>here</em></p>");
+        let result = compare(json!([blocks]), json!([inline]), "", "url")?;
+        let pair = &result["rows"][0];
+        assert_eq!(pair["before"]["text"], "Now here");
+        assert_eq!(pair["after"]["text"], "Nowhere");
+        assert_eq!(pair["textState"], "changed");
+        assert_eq!(pair["textPercent"], 100.);
+        let previous =
+            json!({"url":"a","status":200,"analysisText":{"body":"Nowhere","bodyLimited":false}});
+        let mixed = compare(json!([previous]), json!([blocks]), "", "url")?;
+        assert_eq!(mixed["rows"][0]["textState"], "incompatible");
+        assert!(mixed["rows"][0]["textPercent"].is_null());
         Ok(())
     }
 

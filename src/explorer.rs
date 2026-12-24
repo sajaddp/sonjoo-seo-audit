@@ -708,7 +708,7 @@ fn media_type(value: &str) -> Option<&str> {
 }
 
 fn analysis_text(page: &Context) -> Value {
-    let mut body = page.body_text();
+    let mut body = page.normalized_body_text(true);
     let clipped = body.len() > 16384;
     if clipped {
         body.truncate(body.floor_char_boundary(16384));
@@ -724,7 +724,7 @@ fn analysis_text(page: &Context) -> Value {
             compact_text(&text, 256)
         })
         .collect();
-    json!({"jsonLd":history::schema_sample(page),"body":body,"bodyLimited":clipped,"headings":headings,"headingsLimited":limited,
+    json!({"jsonLd":history::schema_sample(page),"body":body,"bodyMethod":"blocks","bodyLimited":clipped,"headings":headings,"headingsLimited":limited,
         "lang":page.attr("html","lang").map(|tag|compact_text(&tag,48))})
 }
 

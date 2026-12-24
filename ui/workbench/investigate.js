@@ -317,7 +317,7 @@ function localEvidence(base) {
   return root;
 }
 
-function socialMetadata(endpoint, selection) {
+function socialMetadata(endpoint, selection, remember) {
   const platform = el('select', { id: 'social-platform' }, options([
     ['', 'Both platforms'], ['og', 'Open Graph'], ['twitter', 'X / Twitter'],
   ]));
@@ -363,10 +363,21 @@ function socialMetadata(endpoint, selection) {
       if (active === request && !request.signal.aborted) status.textContent = error.message;
     }
   }
-  const refresh = () => load();
-  root.addEventListener('toggle', refresh);
-  platform.onchange = problem.onchange = refresh;
-  return { root, refresh };
+  function onChange() {
+    remember();
+    load();
+  }
+  root.addEventListener('toggle', onChange);
+  platform.onchange = problem.onchange = onChange;
+  return {
+    root, refresh: () => load(),
+    state: () => ({ open: root.open, platform: platform.value, problem: problem.value }),
+    restore(saved) {
+      platform.value = saved.platform;
+      problem.value = saved.problem;
+      root.open = saved.open;
+    },
+  };
 }
 
 function selectionEvidence(endpoint, selection) {
@@ -587,7 +598,7 @@ export function renderInventory(host, context) {
   const toolbar = el('div', { class: 'inventory-controls-bar' }, searchForm,
     el('div', { class: 'inventory-actions' }, filterToggle, grid.controls));
   const insights = selectionEvidence(endpoint, () => applied);
-  const social = socialMetadata(endpoint, () => applied);
+  const social = socialMetadata(endpoint, () => applied, rememberList);
   const related = el('div', { class: 'inventory-links' });
   if (!context.retained) related.append(el('a', { href: '#crawl-comparison' }, icon('compare', 16), 'Compare crawl URLs'));
   if (context.architectureAvailable) related.append(el('a', { href: siteArchitectureHref() }, icon('scope-crawl', 16), 'Open Site Architecture'));
@@ -813,7 +824,7 @@ export function renderInventory(host, context) {
     if (location.hash !== '#crawl-explorer' && !location.hash.startsWith('#crawl-explorer?')) return;
     // Keep chart links shareable, but keep custom filters private to this history entry.
     const hash = location.hash === '#crawl-explorer?' + applied ? location.hash : '#crawl-explorer';
-    history.replaceState({ selection: applied.toString(), offset, limit }, '', hash);
+    history.replaceState({ selection: applied.toString(), offset, limit, social: social.state() }, '', hash);
   }
 
   async function loadList(query = applied, pageOffset = 0, pageLimit = Number(sizeSelect.value), layout = null) {
@@ -874,14 +885,16 @@ export function renderInventory(host, context) {
         }
       }
       const changed = applied.toString() !== query.toString();
+      const savedSocial = total == null && history.state?.social;
       if (layout) grid.restore(layout);
       [applied, offset, total, limit] = [query, pageOffset, data.total, pageLimit];
       renderRoster(data);
+      if (savedSocial) social.restore(savedSocial);
       rememberList();
       markSelected();
       if (changed) {
         insights.refresh();
-        social.refresh();
+        if (!savedSocial) social.refresh();
         context.crawlSelection = applied;
         context.refreshComparison?.();
       }
@@ -1222,7 +1235,7 @@ function contentComparison(context, params) {
     const words = Number.isFinite(delta)
       ? (delta > 0 ? '+' : '') + quantity(delta) + (row.wordPercent == null ? '' : ' (' + percent(row.wordPercent) + ')') : 'Unavailable';
     const text = row.textState === 'changed' ? (row.textPercent ? percent(row.textPercent) + ' changed' : 'Changed')
-      : { unchanged: 'Unchanged', incomplete: 'Partial', missing: 'Not recorded' }[row.textState];
+      : { unchanged: 'Unchanged', incomplete: 'Partial', missing: 'Not recorded', incompatible: 'Different extraction methods' }[row.textState];
     return [
       el('div', { class: 'investigation-rule' }, crawlDiffAddress(row.url),
         row.url !== row.baselineUrl && crawlDiffAddress(row.baselineUrl, params.get('against'))),
@@ -1237,7 +1250,7 @@ function contentComparison(context, params) {
     help: 'Words count main content. Text change estimates the share of unmatched adjacent tokens in the body. Enable “Save text for content analysis” in both crawls to compare body text and JSON-LD.',
     controls: [
       ['contentFilter', 'Content filter', [['', 'All matched URLs'], ['gained', 'Words gained'], ['lost', 'Words lost'],
-        ['unmeasured', 'Missing word count'], ['text', 'Body text changed'], ['incomplete', 'Missing or partial body'],
+        ['unmeasured', 'Missing word count'], ['text', 'Body text changed'], ['incomplete', 'No comparable body text'],
         ['schema', 'JSON-LD changed'], ['unverified', 'Unverified JSON-LD']]],
       ['contentSort', 'Order pages by', [['url', 'URL'], ['gain', 'Most words gained'], ['loss', 'Most words lost'], ['text', 'Largest text change']]],
     ],

@@ -3394,6 +3394,40 @@ mod tests {
     }
 
     #[test]
+    fn saved_sitemap_counts_survive_dashboard_and_download_projection() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let store = Store::at(directory.path().join("audits.db"))?;
+        let rows = (0..8)
+            .map(|page| {
+                json!({
+                    "ruleId":"crawl-sitemap-non-200","status":"fail","weight":10,"score":0,
+                    "message":"Broken sitemap URL","details":{
+                        "pageUrl":format!("https://example.com/{page}"),"checkedCount":8,
+                        "clientErrorCount":1,"serverErrorCount":0,"redirectCount":0
+                    }
+                })
+            })
+            .collect();
+        let report = json!({"url":"https://example.com/","timestamp":"2026-11-23T00:00:00.000Z",
+            "run":{"scoringVersion":engine::SCORING_VERSION,"crawl":true},"crawledPages":8,
+            "categoryResults":[engine::category_result("crawl",rows)]});
+        let id = store.save(&report, "dashboard")?;
+        let mut bytes = Vec::new();
+        store.write_detail(&id, &mut bytes)?;
+        let dashboard: Value = serde_json::from_slice(&bytes)?;
+        let (file, _) = store.spool_json_report(&id)?.unwrap();
+        let download: Value = serde_json::from_reader(file)?;
+        for report in [dashboard, download] {
+            for queue in ["fixQueue", "repairQueue"] {
+                let action = &report["result"]["reportSummary"][queue][0];
+                assert_eq!(action["affectedUrls"], 1, "{queue}: {action}");
+                assert_eq!(action["checkedUrls"], 8);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn compressed_json_download_matches_materialized_report() {
         let directory = tempfile::tempdir().unwrap();
         let store = Store::at(directory.path().join("audits.db")).unwrap();

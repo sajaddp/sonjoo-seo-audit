@@ -211,6 +211,20 @@ fn business_identity_preserves_visible_and_structured_sources_and_compares_phone
 }
 
 #[test]
+fn a_second_phone_in_the_same_paragraph_can_match_the_business() {
+    let row = identity(
+        json!({"@type":"LocalBusiness","@id":"https://example.test/#shop","telephone":"+1 212 555 0101"}),
+        "<p>Phone: +1 212 555 0123 (sales) or +1 212 555 0101 (main)</p>",
+    );
+    assert_eq!(row["status"], "pass", "{row}");
+    let pairs = row["details"]["comparisons"].as_array().unwrap();
+    assert_eq!(pairs.len(), 1);
+    assert_eq!(pairs[0]["relationship"], "match");
+    assert_eq!(pairs[0]["visibleValue"], "+1 212 555 0101");
+    assert_eq!(pairs[0]["visibleLocation"]["match"], 1);
+}
+
+#[test]
 fn conflicting_organization_names_need_identity_evidence() {
     let company =
         json!({"@type":"Organization", "@id":"https://example.test/#organization","name":"Acme"});

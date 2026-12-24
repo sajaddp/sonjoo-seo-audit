@@ -421,6 +421,23 @@ try {
   assert.equal(await search.inputValue(), 'header');
   assert.equal(await fixQueue.getByRole('combobox', { name: 'Status', exact: true }).inputValue(), 'fail');
   assert(!page.url().includes('header'));
+
+  await page.goto(base + baseline.path + '#crawl-explorer');
+  const social = main.locator('#social-tags');
+  await social.locator('summary').click();
+  await social.locator('#social-platform').selectOption('twitter');
+  await social.locator('#social-problem').selectOption('missing');
+  await social.locator('a[href*="platform=twitter"][href*="problem=missing"]').waitFor();
+  await main.locator('.report-picker summary').click();
+  await main.locator(`.report-picker a[href="${grouped.path}#crawl-explorer"]`).click();
+  await page.waitForURL(base + grouped.path + '#crawl-explorer');
+  await main.locator('a[data-crawl-url]').first().waitFor();
+  assert(await social.evaluate(node => node.open), 'Switching audits keeps social evidence open');
+  assert.equal(await social.locator('#social-platform').inputValue(), 'twitter');
+  assert.equal(await social.locator('#social-problem').inputValue(), 'missing');
+  await social.locator(`a[href^="/api${grouped.path}/crawl?"][href*="platform=twitter"][href*="problem=missing"]`).waitFor();
+  assert(!page.url().includes('twitter'));
+
   const sitePath = await page.locator('#project-link').getAttribute('href');
   const domain = new URL(sitePath, base).searchParams.get('domain');
   await page.route(base + '/api/schedules', route => route.fulfill({ json: [

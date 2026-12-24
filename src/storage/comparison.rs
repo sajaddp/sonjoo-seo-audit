@@ -94,6 +94,40 @@ impl Store {
 }
 
 #[test]
+fn malformed_json_ld_cannot_resolve_an_entity_warning() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = Store::at(dir.path().join("compare.db"))?;
+    let url = "https://example.test/";
+    let save = |script: &str| {
+        let mut page = crate::context::Context::from_html(
+            url,
+            &format!(r#"<script type="application/ld+json">{script}</script>"#),
+        );
+        let rule = "schema-entity-id";
+        page.active_rule_ids = Some([rule.to_owned()].into_iter().collect());
+        let mut row = crate::rules::group2::run(&page)
+            .into_iter()
+            .find(|r| r["ruleId"] == rule)
+            .unwrap();
+        row["details"]["pageUrl"] = json!(url);
+        store.save(
+            &json!({"url":url,"timestamp":"2026-11-24T00:00:00.000Z",
+            "run":{"scoringVersion":11,"crawl":true},"crawledPages":1,
+            "categoryResults":[{"categoryId":"schema","results":[row]}]}),
+            "cli",
+        )
+    };
+    let old = save(r##"{"@type":"LocalBusiness","@id":"#store"}"##)?;
+    let invalid = save(r#"{"@type":"#)?;
+    let fixed = save(r#"{"@type":"LocalBusiness","@id":"https://example.test/#store"}"#)?;
+    for (current, change) in [(invalid, "unverified"), (fixed, "resolved")] {
+        let result = store.compare_findings(&current, &old, "", 0)?;
+        assert_eq!(result["rows"][0]["change"], change, "{result}");
+    }
+    Ok(())
+}
+
+#[test]
 fn only_a_measured_pass_resolves_a_previous_url_issue() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let store = Store::at(dir.path().join("compare.db"))?;

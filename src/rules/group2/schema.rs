@@ -427,6 +427,13 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
                 _ =>
                     "Check whether the differing visible and structured details describe the same entity.",
             });
+        } else if identity["status"] == "pass" && scripts.iter().any(Result::is_err) {
+            identity = not_measured(
+                "schema-entity-id",
+                "Could not verify all entity identifiers because JSON-LD could not be parsed.",
+                identity["details"].take(),
+                "could-not-verify",
+            );
         }
     }
     out.push(identity);
@@ -1489,29 +1496,42 @@ fn evidence_comparisons(ctx: &Context, all: &[Item]) -> Vec<Value> {
             "[itemtype$='/Organization'] [itemprop~=name],[itemtype$='/LocalBusiness'] [itemprop~=name],header .brand,header .site-name,header [itemprop~=name],.org,.p-org",
         ),
     ] {
-        let visible: Vec<_> = ctx
-            .select(selector)
-            .into_iter()
-            .enumerate()
-            .filter(|(_, e)| !hidden.matches(e) && !inside(*e, &hidden))
-            .filter_map(|(index, e)| {
-                if e.select(&hidden).next().is_some() { return None; }
-                let value = text(e);
-                if value.is_empty() || value.chars().count() > 180 {
-                    return None;
+        let mut visible = Vec::new();
+        for (index, e) in ctx.select(selector).into_iter().enumerate() {
+            if hidden.matches(&e) || inside(e, &hidden) || e.select(&hidden).next().is_some() {
+                continue;
+            }
+            let value = text(e);
+            if value.is_empty() || value.chars().count() > 180 {
+                continue;
+            }
+            if field == "telephone" {
+                if matches!(e.value().name(), "p" | "li" | "address")
+                    && !e
+                        .attr("class")
+                        .is_some_and(|v| v.split_whitespace().any(|c| matches!(c, "tel" | "p-tel")))
+                    && e.attr("itemprop") != Some("telephone")
+                    && !re(
+                        r"(?i)^(?:\s*\+|.*(?:\b(?:tel(?:ephone)?|phone|call|mobile)\b|تلفن|تماس))",
+                    )
+                    .is_match(&value)
+                {
+                    continue;
                 }
-                if field == "telephone" {
-                    if matches!(e.value().name(),"p"|"li"|"address") && !e.attr("class").is_some_and(|v| v.split_whitespace().any(|c| matches!(c,"tel"|"p-tel")))
-                        && e.attr("itemprop") != Some("telephone") && !re(r"(?i)^(?:\s*\+|.*(?:\b(?:tel(?:ephone)?|phone|call|mobile)\b|تلفن|تماس))").is_match(&value) {
-                        return None;
-                    }
-                    let phone = re(r"(?u)\+?[0-9۰-۹٠-٩(][0-9۰-۹٠-٩. ()–-]{4,}[0-9۰-۹٠-٩]").find(&value)?;
-                    return Some((index + 1, phone.as_str().to_owned()));
-                }
-                Some((index + 1, value))
-            })
-            .take(8)
-            .collect();
+                let phones = re(r"(?u)\+?[0-9۰-۹٠-٩(][0-9۰-۹٠-٩. ()–-]{4,}[0-9۰-۹٠-٩]");
+                visible.extend(
+                    phones
+                        .find_iter(&value)
+                        .take(8 - visible.len())
+                        .map(|phone| (index + 1, phone.as_str().to_owned())),
+                );
+            } else {
+                visible.push((index + 1, value));
+            }
+            if visible.len() == 8 {
+                break;
+            }
+        }
         if visible.is_empty() {
             continue;
         }
