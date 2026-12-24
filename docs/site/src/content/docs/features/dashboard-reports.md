@@ -165,7 +165,7 @@ To find a page with many impressions and few clicks, choose **Most impressions**
 1. In Google Search Console open **Performance → Search results**, select your date range and choose **Export → Download CSV**.
 2. Unzip the download. In **New audit**, select **Import CSV** and choose **Pages.csv**. You can skip Google Cloud setup.
 
-Use the standard English export with Top pages, Clicks, Impressions, CTR and Position. The file stays on your computer. Sonjoo accepts up to 1,000 rows and 1 MiB. It converts CTR percentages to ratios for comparison with connected results. Pages.csv omits the property and reporting dates, so Sonjoo records the import date and compares the file with all URLs in this audit. Keep the export period in mind when comparing results.
+Use the standard English export with Top pages, Clicks, Impressions, CTR and Position. The file stays on your computer. Sonjoo accepts up to 10,000 rows and 1.5 MiB. It converts CTR percentages to ratios for comparison with connected results. Pages.csv omits the property and reporting dates, so Sonjoo records the import date and compares the file with all URLs in this audit. Keep the export period in mind when comparing results.
 
 #### Connect to Google Search Console
 
@@ -176,7 +176,7 @@ Choose this option to request a period directly from Google or inspect an indivi
 3. Grant read-only access and return to the dashboard. In **New audit**, select **Connect Google Search Console** and choose a verified URL prefix or domain covering the audit URL. Accounts without access cannot load data.
 4. Choose inclusive dates in Pacific time and select **Run audit**. Sonjoo sends Google the property and period. It matches the returned URLs locally using the same rules as file imports.
 
-[Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics) returns up to 1,000 top pages here, with final Web search clicks, impressions, CTR as a ratio and average position. Google can omit rows. **Missing** means the inventory URL has no confirmed match in these results. The summary counts all such URLs in scope and lists up to 1,000 with blank metrics. **Unmatched** means Google returned a URL outside the inventory. Use these URLs to plan further discovery. Sonjoo does not automatically crawl them.
+[Search Analytics](https://developers.google.com/webmaster-tools/v1/searchanalytics) is fetched in batches of 1,000 up to 10,000 top pages, with final Web search clicks, impressions, CTR as a ratio and average position. Google can omit rows. At the limit the import may be truncated. A failed batch discards the entire request. Repeated matches are excluded from totals. **Missing** means the inventory URL has no confirmed match in these results. The summary counts all such URLs in scope and lists up to 1,000 with blank metrics. **Unmatched** means Google returned a URL outside the inventory. Use these URLs to plan further discovery. Sonjoo does not automatically crawl them.
 
 For **URL Inspection**, open **Settings → Google Search Console**. If needed, select **Refresh properties**. Open **Inspect a URL from a saved crawl**, choose a property and a saved crawl, then paste an exact URL from its inventory. Check for private query parameters before you select **Inspect URL**. That action sends the selected property and full URL to Google. It costs one [URL Inspection request](https://developers.google.com/webmaster-tools/limits). Sonjoo performs no bulk inspections or automatic retries.
 

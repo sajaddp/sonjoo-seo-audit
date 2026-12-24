@@ -81,7 +81,7 @@ function connection(settings) {
   const tools = el('div', { class: 'stack', hidden: true }, settings ? inspection(property) : [
     field('Search Console property', property),
     el('div', { class: 'row' }, field('Start date', start), field('End date', end)),
-    el('p', { class: 'muted' }, 'Google receives the property and dates in Pacific time. Sonjoo matches up to 1,000 top pages locally.'),
+    el('p', { class: 'muted' }, 'Google receives the property and dates in Pacific time. Sonjoo matches up to 10,000 top pages locally.'),
   ]);
   const panel = el('div', { class: 'stack google-connection' },
     status, setup, el('div', { class: 'row' }, connect, authorize, refresh, disconnect), feedback, tools);
@@ -171,7 +171,7 @@ export function searchConsoleOptions() {
   const csv = el('div', { class: 'stack', hidden: true },
     el('p', {}, 'In Search Console, open Performance → Search results. Choose your dates, then Export → Download CSV. Unzip the download and choose Pages.csv.'),
     field('Pages.csv', pages),
-    el('small', { id: 'pages-help', class: 'muted' }, 'Use the English export, up to 1,000 rows and 1 MiB. No sign-in needed. The file stays on this computer.'));
+    el('small', { id: 'pages-help', class: 'muted' }, 'Use the English export, up to 10,000 rows and 1.5 MiB. No sign-in needed. The file stays on this computer.'));
   const google = el('div', { hidden: true });
   let account;
   const choices = el('div', { class: 'google-methods' }, [
@@ -202,7 +202,7 @@ export function searchConsoleOptions() {
       if (method() === 'google') return account.input();
       const file = pages.files[0];
       if (!file) throw new Error('Choose Pages.csv from your Search Console export.');
-      if (file.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
+      if (file.size > 1536 * 1024) throw new Error('Choose a file up to 1.5 MiB.');
       try {
         return { method: 'csv', input: new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()) };
       } catch { throw new Error('Choose a readable UTF-8 Pages.csv file.'); }

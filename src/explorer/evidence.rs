@@ -267,7 +267,7 @@ impl Batch {
                 }
                 eligible += 1;
                 // At most one inventory page can match each returned observation.
-                if sample.len() < valid.len() + search_console::LIMIT {
+                if sample.len() < valid.len() + search_console::MISSING_SAMPLE {
                     sample.push(Page::from_record(record));
                 }
             }
@@ -320,12 +320,30 @@ impl Batch {
                 .collect();
             let missing = eligible - matched.len();
             sample.retain(|p| !matched.contains(p.url.as_str()));
-            sample.truncate(search_console::LIMIT);
+            sample.truncate(search_console::MISSING_SAMPLE);
             let mut note = String::from(if matches!(scope, Scope::PagesCsv) {
                 "Pages.csv does not include the reporting period or property."
             } else {
-                "Coverage may be incomplete. Google returns up to 1,000 top pages."
+                "Coverage may be incomplete. Google may omit pages."
             });
+            if matches!(scope, Scope::Property(_)) && self.rows.len() == search_console::LIMIT {
+                note.push_str(" Import stopped at 10,000 rows. Results may be truncated.");
+            }
+            let duplicates = self
+                .rows
+                .iter()
+                .filter(|r| matches!(r.outcome, Outcome::Duplicate))
+                .count();
+            let unmatched = self
+                .rows
+                .iter()
+                .filter(|r| matches!(r.outcome, Outcome::Unmatched))
+                .count();
+            note.push_str(&format!(
+                " Imported {} rows · {} matched · {unmatched} unmatched · {duplicates} duplicates.",
+                self.rows.len(),
+                matched.len()
+            ));
             if missing > 0 {
                 note.push_str(&format!(
                     " Missing pages: {missing} ({} shown). A missing page has no confirmed match, so its metrics are unknown.",
