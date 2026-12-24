@@ -22,7 +22,7 @@ const MAX_ALLOW_CHECKS: usize = 24;
 const MAX_BODY_BYTES: usize = 512 * 1024;
 const MAX_REDIRECTS: usize = 2;
 
-fn crawler_agents() -> &'static Value {
+pub(crate) fn crawler_agents() -> &'static Value {
     constants("geo/ai-bot-access.ts", "HTTP_USER_AGENTS")
 }
 
@@ -347,7 +347,7 @@ fn probe(
             .header("location")
             .and_then(|location| url.join(location).ok())
             .filter(|target| matches!(target.scheme(), "http" | "https"));
-        hops.push(json!({"url":evidence_url(&url),"status":response.status,
+        hops.push(json!({"observedAt":jiff::Timestamp::now().to_string(),"url":evidence_url(&url),"status":response.status,
             "location":location.as_ref().map(evidence_url),
             "contentType":response.header("content-type").map(|value| value.chars().take(160).collect::<String>()),
             "retryAfter":response.header("retry-after").map(|value| value.chars().take(64).collect::<String>()),
@@ -373,7 +373,7 @@ fn probe(
             return Probe::skipped(hops, "resource-exhausted");
         };
         let (state, text) = response_evidence(&response, body_read);
-        let mut evidence = json!({"state":state,"hops":hops,
+        let mut evidence = json!({"state":state,"hops":hops,"finalUrl":evidence_url(&url),"status":response.status,
             "bodyState":if body_read {"observed"} else if state == "rate-limited" {"skipped-rate-limit"} else {"unavailable"}});
         if body_read {
             evidence["bodyBytes"] = json!(response.bytes.len());
@@ -493,6 +493,7 @@ pub(crate) fn compare(
     deadline: Instant,
     timeout_ms: u64,
     audit_agent: &str,
+    selected: &[Value],
     requests: &mut usize,
 ) -> Value {
     let document = page.document_url();
@@ -532,7 +533,7 @@ pub(crate) fn compare(
         .as_array()
         .is_some_and(|hops| !hops.is_empty());
     let agents = crawler_agents();
-    let comparisons: Vec<_> = agents.as_object().expect("registered crawler User-Agents").iter().map(|(product, agent)| {
+    let comparisons: Vec<_> = agents.as_object().expect("registered crawler User-Agents").iter().filter(|(name,_)|selected.is_empty() || selected.iter().any(|item|item.as_str()==Some(name.as_str()))).map(|(product, agent)| {
         let agent = agent.as_str().expect("registered User-Agent");
         let policy = RobotsMatcher::from_groups(&rfc, product, true);
         let legacy = RobotsMatcher::from_groups(&compatibility, product, false);
@@ -735,7 +736,7 @@ mod tests {
         let deadline = Instant::now() + Duration::from_secs(1);
         let run = |page: &Context| {
             let mut requests = MAX_REQUESTS;
-            compare(page, &filter, deadline, 1000, "Sonjoo", &mut requests)
+            compare(page, &filter, deadline, 1000, "Sonjoo", &[], &mut requests)
         };
         assert_eq!(run(&page)["state"], "robots-unavailable");
         page.robots_response_status = Some(200);
@@ -744,6 +745,17 @@ mod tests {
         assert_eq!(report["state"], "unmeasured");
         assert_eq!(report["browser"]["state"], "robots-disallowed");
         assert_eq!(report["crawlers"].as_array().unwrap().len(), 7);
+        let subset = compare(
+            &page,
+            &filter,
+            deadline,
+            1000,
+            "Sonjoo",
+            &[json!("Applebot")],
+            &mut MAX_REQUESTS.clone(),
+        );
+        assert_eq!(subset["crawlers"].as_array().unwrap().len(), 1);
+        assert_eq!(subset["crawlers"][0]["crawler"], "Applebot");
         let access = robots_report(&page);
         assert!(
             access["crawlerAccess"]
@@ -854,6 +866,33 @@ mod tests {
     }
 
     #[test]
+    fn path_comparisons_cover_matching_errors_divergence_and_failures() {
+        let sample = |status| Probe {
+            path: Some(vec![(status, None)]),
+            text: None,
+            evidence: json!({}),
+        };
+        for (start, end, expected) in [
+            (200, 200, false),
+            (503, 503, false),
+            (200, 403, true),
+            (200, 429, true),
+        ] {
+            let mut row = json!({});
+            compare_evidence(&sample(start), &[], &sample(end), &mut row);
+            assert_eq!(row["differentHttpPath"], expected);
+        }
+        let mut row = json!({});
+        compare_evidence(
+            &sample(200),
+            &[],
+            &Probe::skipped(vec![], "response-unavailable"),
+            &mut row,
+        );
+        assert!(row["differentHttpPath"].is_null());
+    }
+
+    #[test]
     fn complete_empty_samples_still_support_block_deltas() {
         let probe = |html| Probe {
             evidence: json!({}),
@@ -888,6 +927,7 @@ mod tests {
             Instant::now() + Duration::from_secs(1),
             1000,
             "Sonjoo",
+            &[],
             &mut budget,
         );
         let rows = report["crawlers"].as_array().unwrap();

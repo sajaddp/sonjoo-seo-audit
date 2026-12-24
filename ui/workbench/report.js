@@ -765,7 +765,7 @@ function reportSummary(host, context, entries, fixes) {
       diagnostics.append(el('h3', {}, 'Simulated crawler responses'),
         el('p', {}, 'These requests change the User-Agent header. They describe responses from this audit and do not verify how a real crawler fetched or indexed a page.'));
       const response = (sample) => [
-        formatState(sample?.state), (sample?.hops ?? []).map((hop) => hop.status).join(' → '),
+        formatState(sample?.state), (sample?.hops ?? []).map(hop => [hop.status, hop.url, hop.location && '→ ' + hop.location, hop.observedAt].filter(Boolean).join(' ')).join(' · '),
         sample?.bodyState === 'unavailable' && 'response body unavailable',
       ].filter(Boolean).join(' · ');
       if (comparison.skippedReason) diagnostics.append(el('p', {}, `Some or all probes were skipped · ${formatState(comparison.skippedReason)}`));

@@ -32,3 +32,12 @@ page scripts or sending HTML elsewhere. Diagnostics include the validator
 and spec revisions, URL, line, column and the first 25 messages. A missing
 runtime, timeout or document larger than 4 MiB leaves validation unavailable.
 These advisory results never change scoring.
+
+## Crawler response simulations
+
+Set `crawler.compare_crawler_responses = true` and optionally
+`crawler.comparison_agents = ["Googlebot", "Applebot"]`. An empty list
+selects all registered profiles. The browser baseline and crawler requests
+share limits of two pages, 24 requests and 12 seconds. Inspect Crawler
+diagnostics for timestamped HTTP hops. Query values are omitted from
+displayed URLs. A changed User-Agent header cannot verify a bot's identity.

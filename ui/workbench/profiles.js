@@ -179,6 +179,10 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
   const rules = config.rules ?? {};
   const include = lineField(crawler.include);
   const exclude = lineField(crawler.exclude);
+  const compare = checkbox('Compare simulated crawler responses', crawler.compare_crawler_responses === true);
+  const agents = lineField(crawler.comparison_agents);
+  compare.input.onchange = change;
+  agents.oninput = change;
   const slash = checkbox('Check alternate trailing slashes (up to 8 extra requests)', crawler.check_slash_variants === true);
   slash.input.onchange = change;
   const linkRules = lineField(crawler.exclude_link_selectors);
@@ -230,6 +234,8 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
     sections: [disclose(title('URL filters'),
       el('p', { class: 'muted' }, 'Enter one pattern or parameter name per line.'),
       slash.label,
+      compare.label,
+      field('Crawler profiles', agents, 'Leave blank for all or enter one per line. Googlebot, bingbot, OAI-SearchBot, GPTBot, ClaudeBot, PerplexityBot, Applebot.'),
       grid(field('Include URL patterns', include, 'For example, /products/**.'),
         field('Exclude URL patterns', exclude, 'For example, /account/**.'),
         field('Skip links by CSS selector', linkRules, 'Match the link or any ancestor, such as nav or footer. Other links to the same URL, seeds and sitemaps still count.'),
@@ -254,9 +260,10 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
     categories: () => [...categorySet],
     changed() {
       const patch = {};
+      if (compare.input.checked !== (crawler.compare_crawler_responses === true)) (patch.crawler ??= {}).compare_crawler_responses = compare.input.checked;
       if (slash.input.checked !== (crawler.check_slash_variants === true)) (patch.crawler ??= {}).check_slash_variants = slash.input.checked;
       for (const [section, fields] of [
-        ['crawler', { include, exclude, exclude_link_selectors: linkRules, allow_query_params: allow, drop_query_prefixes: drop }],
+        ['crawler', { include, exclude, comparison_agents: agents, exclude_link_selectors: linkRules, allow_query_params: allow, drop_query_prefixes: drop }],
         ['rules', { enable, disable }],
       ]) {
         for (const [key, input] of Object.entries(fields)) {

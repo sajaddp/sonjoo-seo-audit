@@ -1275,7 +1275,7 @@ fn analyze_contexts_with_rows(
                     let deadline = *comparison_deadline.get_or_insert(now + Duration::from_secs(12));
                     let deadline = page.fetcher.crawl_deadline.map_or(deadline, |end| end.min(deadline));
                     comparisons.push(diagnostics::compare(
-                        page, filter, deadline, opts.timeout, audit_agent, &mut comparison_requests,
+                        page, filter, deadline, opts.timeout, audit_agent, config["crawler"]["comparison_agents"].as_array().map(Vec::as_slice).unwrap_or_default(), &mut comparison_requests,
                     ));
                     page.check_parser_memory()?;
                     aborted(&cancel)?;

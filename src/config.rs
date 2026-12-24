@@ -431,6 +431,23 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
             None,
         ));
     }
+    for item in config["crawler"]["comparison_agents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+    {
+        if let Some(name) = item.as_str()
+            && crate::crawler::diagnostics::crawler_agents()
+                .get(name)
+                .is_none()
+        {
+            errors.push(issue(
+                "crawler.comparison_agents",
+                format!("Unknown comparison profile: {name}"),
+                None,
+            ));
+        }
+    }
     if let Err(error) = crate::network_profile::validate(&config["crawler"]) {
         errors.push(issue("crawler.network_profile", error.to_string(), None));
     }
@@ -516,6 +533,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
     for path in [
         "crawler.include",
         "crawler.exclude",
+        "crawler.comparison_agents",
         "crawler.exclude_link_selectors",
         "crawler.allow_query_params",
         "crawler.drop_query_prefixes",
