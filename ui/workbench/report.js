@@ -888,15 +888,16 @@ function reportSummary(host, context, entries, fixes) {
     host.append(el('section', { class: 'report-example' }, el('h3', {}, 'Sitemap audit'),
       dirs && disclosure('Declared sitemap directories',
         el('p', {}, [dirs.distinct + ' distinct URLs', dirs.duplicates + ' duplicate entries', dirs.invalid + ' invalid',
-          'Showing ' + dirs.groups.length + ' of ' + dirs.total + ' directories. Examples only. Crawl outcomes are separate.'].join(' · ')),
+          'Showing ' + dirs.groups.length + ' of ' + dirs.total + ' directories. Crawl outcomes are separate.'].join(' · ')),
         dirs.groups.map(group => disclosure(group.folder + ' · ' + group.distinct + ' URLs',
           el('p', {}, 'Estimated type · ' + group.estimatedType + ' · Duplicate entries · ' + group.duplicates),
-          group.examples.map(url => el('p', {}, url)),
+          el('p', {}, group.members.length+' of '+group.distinct+' declared URLs'+(group.membersLimited?' · Limited sample':'')),
+          el('pre', {}, group.members.join('\n')),
           el('button', { onclick: () => {
             const link = el('a', { download: 'sitemap-directory.json', href: URL.createObjectURL(new Blob([JSON.stringify(group,null,2)], { type:'application/json' })) });
             link.click();
             setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-          } }, 'Export group summary')))),
+          } }, group.membersLimited ? 'Export group sample' : 'Export directory URLs')))),
       el('p', {}, 'Only listed URLs were scheduled. Link reachability and orphan status were not assessed.'),
       descriptionList([['Sitemap collection', sitemap?.complete ? 'Complete' : 'Incomplete'],
         ['Indexable', membership.indexable], ['Missing (404 or 410)', membership.missing],

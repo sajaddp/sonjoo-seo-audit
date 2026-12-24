@@ -613,6 +613,20 @@ pub(crate) fn capture_from_source(
             .prepare_cached("SELECT count(*) FROM parents WHERE target=?1")?
             .query_row([&url], |r| r.get(0))?;
         row["inlinkCount"] = json!(parents);
+        if let Some(sources) = row
+            .get_mut("canonicalEvidence")
+            .and_then(|e| e["sources"].as_array_mut())
+        {
+            for source in sources {
+                if source["queryRedacted"] == false
+                    && let Some(target) = source["destination"].as_str()
+                    && let Some(observed) = get(&db, "base", &normalize(target))?
+                {
+                    source["status"] = observed["status"].clone();
+                    source["indexability"] = observed["indexability"].clone();
+                }
+            }
+        }
         if graph.is_some() {
             let followed:usize=db.prepare_cached("SELECT count(*) FROM edges WHERE target=?1 AND source<>?1 AND json_extract(data,'$.linkType')='follow' AND json_extract(data,'$.external')=0")?.query_row([&url],|r|r.get(0))?;
             if followed > 0 || coverage["failed"] == 0 && coverage["notFetched"] == 0 {
@@ -758,7 +772,8 @@ fn canonical_declarations(page: &Context) -> Value {
             invalid = true
         }
         if sources.len() < 8 {
-            sources.push(json!({"source":source,"destination":target.and_then(detail::evidence_url).map(|p|p.0)}));
+            let destination = target.and_then(detail::evidence_url);
+            sources.push(json!({"source":source,"destination":destination.as_ref().map(|p|&p.0),"queryRedacted":destination.is_some_and(|p|p.1)}));
         }
     };
     for tag in page.select("link[rel~=canonical i]") {
@@ -877,19 +892,39 @@ fn page_observations(
             "h1".into(),
             json!(compact_text(first.as_deref().unwrap_or(""), 300)),
         );
-        let mut images = [0usize; 3];
-        for image in page.select("img") {
-            images[match image.attr("alt") {
+        let mut images = [0usize; 4];
+        let mut examples = Vec::new();
+        let base = page.original_document_base();
+        for (index, image) in page.select("img").into_iter().enumerate() {
+            let category = match image.attr("alt") {
                 None => 0,
-                Some(value) if value.trim().is_empty() => 1,
-                _ => 2,
-            }] += 1;
+                Some(value) if !value.trim().is_empty() => 2,
+                _ if image.attr("role").is_some_and(|role| {
+                    role.eq_ignore_ascii_case("presentation") || role.eq_ignore_ascii_case("none")
+                }) || image
+                    .attr("aria-hidden")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("true")) =>
+                {
+                    3
+                }
+                _ => 1,
+            };
+            images[category] += 1;
+            if images[category] <= 3 {
+                let src = image
+                    .attr("src")
+                    .filter(|src| !src.trim().is_empty() && src.len() <= 512)
+                    .and_then(|src| base.join(src).ok())
+                    .and_then(detail::evidence_url)
+                    .filter(|(url, _)| url.len() <= 512);
+                examples.push(json!({"position":index+1,"category":category,"url":src.as_ref().map(|p|&p.0),"queryRedacted":src.is_some_and(|p|p.1)}));
+            }
         }
         let length = |v: &Option<String>| v.as_ref().map(|text| text.trim().chars().count());
         fields.insert("contentStats".into(),json!({
             "title":length(&title),"titles":page.select("title").len(),
             "description":length(&description),"descriptions":page.select("meta[name=description i]").len(),
-            "heading":length(&first),"images":images,
+            "heading":length(&first),"images":images,"imageExamples":examples,
             "readingEase":crate::rules::group2::reading_ease(page)
         }));
         fields.insert("h1Count".into(), json!(headings.len()));
@@ -1959,6 +1994,7 @@ mod tests {
             <meta name="Description" content=" An&#10;example ">
             <link rel=canonical href="/a#top">
             <meta name=googlebot content="nofollow, max-snippet: 0 max-image-preview: large">
+            <img src="/a.png?private=secret"><img alt=""><img alt="Cat"><img alt="" role="presentation">
             <main><h1>Heading</h1><h1>Another</h1><p>one two</p></main>
             <a href="/b?utm_source=a">One</a><a href="/b#heading">Two</a>
             <a href="/a#self">Self</a><a href="https://other.test">External</a>
@@ -1999,6 +2035,16 @@ mod tests {
             &json!({"discovery":{"javascript":{"enabled":true}}}),
         );
         let row = &inventory["rows"][0];
+        assert_eq!(row["canonicalEvidence"]["sources"][0]["status"], 200);
+        assert_eq!(row["contentStats"]["images"], json!([1, 1, 1, 1]));
+        assert_eq!(
+            row["contentStats"]["imageExamples"][0]["url"],
+            "https://example.test/a.png"
+        );
+        assert_eq!(
+            row["contentStats"]["imageExamples"][0]["queryRedacted"],
+            true
+        );
         assert_eq!(row["title"].as_str().unwrap().chars().count(), 300);
         assert!(row["title"].as_str().unwrap().starts_with("Persian فارسی"));
         assert_eq!(row["metaDescription"], "An example");

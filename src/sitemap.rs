@@ -1597,8 +1597,11 @@ pub(crate) fn directories(inventory: &SitemapResult) -> Result<Value> {
     let mut distinct = 0usize;
     let mut duplicates = 0usize;
     let mut query=db.prepare("SELECT folder,count(*),sum(hits)-count(*) FROM declared GROUP BY folder ORDER BY count(*) DESC,folder")?;
-    let mut examples =
-        db.prepare("SELECT url FROM declared WHERE folder=? ORDER BY url LIMIT 3")?;
+    // Retain a deterministic, bounded slice of the declaration inventory, even
+    // when an index contains more URLs than the page crawl budget.
+    let mut remaining = 256 * 1024;
+    let mut members =
+        db.prepare("SELECT url FROM declared WHERE folder=? ORDER BY url LIMIT 1000")?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
         let folder: String = row.get(0)?;
@@ -1621,10 +1624,19 @@ pub(crate) fn directories(inventory: &SitemapResult) -> Result<Value> {
             Some("category" | "categories") => "Category",
             _ => "Unknown",
         };
-        let urls = examples
-            .query_map([&folder], |r| r.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        groups.push(json!({"folder":folder,"distinct":count,"duplicates":extra,"estimatedType":kind,"examples":urls}));
+        let mut urls = Vec::new();
+        let mut entries = members.query([&folder])?;
+        while let Some(entry) = entries.next()? {
+            let url = entry.get_ref(0)?.as_str()?;
+            if urls.len() >= 3 {
+                if remaining < url.len() + 4 {
+                    break;
+                }
+                remaining -= url.len() + 4;
+            }
+            urls.push(url.to_owned());
+        }
+        groups.push(json!({"folder":folder,"distinct":count,"duplicates":extra,"estimatedType":kind,"membersLimited":urls.len()<count,"members":urls}));
     }
     Ok(
         json!({"groups":groups,"total":total,"distinct":distinct,"duplicates":duplicates,"invalid":skipped}),
@@ -1647,4 +1659,21 @@ fn sitemap_directory_duplicates_are_host_scoped() {
     assert_eq!(result["total"], 3);
     assert_eq!(result["distinct"], 3);
     assert_eq!(result["duplicates"], 1);
+}
+
+#[test]
+fn sitemap_directory_member_limits_do_not_change_totals() {
+    let result = directories(&SitemapResult {
+        urls: (0..1002)
+            .rev()
+            .map(|n| format!("https://example.test/products/{n:04}"))
+            .collect(),
+        ..Default::default()
+    })
+    .unwrap();
+    let group = &result["groups"][0];
+    assert_eq!(group["distinct"], 1002);
+    assert_eq!(group["membersLimited"], true);
+    assert_eq!(group["members"].as_array().unwrap().len(), 1000);
+    assert_eq!(group["members"][0], "https://example.test/products/0000");
 }

@@ -51,21 +51,77 @@ export const metrics = {
   'Alternate regions': r => languages(r.languages?.alternates,true),
 };
 
-const imageCategories = ['Missing alt', 'Empty alt (may be decorative)', 'Nonempty alt'];
+const imageCategories = ['Missing alt', 'Empty alt (may be decorative)', 'Nonempty alt', 'Empty alt with presentation or hidden markup'];
 
 export function imageOccurrences(row, label) {
   const values = row.contentStats?.images;
   if (!values) return null;
   const index = imageCategories.indexOf(label);
-  return index < 0 ? 0 : values[index];
+  return index < 0 ? 0 : values[index] ?? 0;
 }
 
-function show(rows, host, urlLink) {
+export function summarize() {
+  const groups = new Map(Object.keys(metrics).map(name => [name, new Map()]));
+  const images = imageCategories.map(() => 0);
+  const points = [];
+  let total = 0;
+  function add(row) {
+    total++;
+    for (const [name, counts] of groups) {
+      for (const label of new Set([metrics[name](row)].flat())) {
+        counts.set(label, (counts.get(label) ?? 0) + 1);
+      }
+    }
+    images.forEach((_, index) => { images[index] += row.contentStats?.images?.[index] ?? 0; });
+    if (points.length < 2000 && Number.isFinite(row.linkScore) && Number.isFinite(row.linkDistance)) {
+      points.push({linkDistance: row.linkDistance, linkScore: row.linkScore});
+    }
+  }
+  return {add, groups, images, points, get total() { return total; }};
+}
+
+function show(summary, scan, host, urlLink) {
+  let selection;
+  function reset() {
+    selection?.abort();
+    list.replaceChildren();
+  }
   const view = el('select', {'aria-label':'Distribution'}, Object.keys(metrics).map(name=>el('option',{},name)));
   const filter = el('input', {placeholder:'Filter groups', 'aria-label':'Filter groups'});
   const graph = el('div', {class:'stack'});
   const list = el('div', {class:'stack'});
-  function select(label, group) {
+  async function select(label, count) {
+    reset();
+    selection = new AbortController();
+    const {signal} = selection;
+    const metric = view.value;
+    const group = [];
+    const status = el('p', {role:'status'}, 'Loading matching URLs…');
+    list.append(status);
+    let cursor = 0;
+    let displayed = 0;
+    async function load() {
+      displayed += group.length;
+      group.length = 0;
+      status.textContent = 'Loading matching URLs…';
+      list.replaceChildren(status);
+      try {
+        for await (const row of scan(cursor, signal)) {
+          cursor++;
+          if ([metrics[metric](row)].flat().includes(label)) group.push(row);
+          if (group.length === Math.min(2000, count - displayed)) break;
+        }
+        if (signal.aborted) return;
+        if (group.length !== Math.min(2000, count - displayed)) throw new Error('Inventory changed. Reopen distributions.');
+      } catch (error) { if (!signal.aborted) status.textContent = error.message; return; }
+      const next = displayed + group.length < count;
+      const title = el('h3',{tabindex:'-1'},label+' · '+(displayed+1)+'–'+(displayed+group.length)+' of '+count);
+      list.replaceChildren(title, results, el('div',{class:'row'},previous,more,save,
+        next && el('button',{onclick:load},'Load next URLs'),
+        displayed > 0 && el('button',{onclick:()=>select(label,count)},'Back to first URLs')));
+      display(0);
+      title.focus();
+    }
     const more = el('button', { type:'button', onclick:()=>display(offset+50) },'Next');
     const previous = el('button', { type:'button', onclick:()=>display(offset-50) },'Previous');
     const results = el('div');
@@ -73,14 +129,16 @@ function show(rows, host, urlLink) {
     function display(start) {
       offset = start;
       const images = view.value.startsWith('Image alt');
-      const columns = images ? ['URL', 'Group', 'Image occurrences'] :
+      const columns = images ? ['URL', 'Group', 'Image occurrences', 'Examples · up to 3 per page'] :
         ['URL', 'Group', 'Link score', 'Referring pages', 'Followed occurrences', 'Shortest distance', 'Canonical declarations'];
       const cells = group.slice(start, start + 50).map(r => images
-        ? [urlLink(r.url), label, imageOccurrences(r, label) ?? '—']
+        ? [urlLink(r.url), label, imageOccurrences(r, label) ?? '—',
+          r.contentStats?.imageExamples?.filter(i=>i.category===imageCategories.indexOf(label))
+            .map(i=>'#'+i.position+' '+(i.url || 'Source unavailable')+(i.queryRedacted?' (query hidden)':'')).join(', ') || '—']
         : [urlLink(r.url), label, r.linkScore ?? '—',
           r.inlinkCount === 0 && r.followedOccurrences == null ? '—' : r.inlinkCount ?? '—',
           r.followedOccurrences ?? '—', r.linkDistance ?? '—',
-          r.canonicalEvidence?.sources.map(s => s.source + ' · ' + (s.destination || 'Invalid')).join(', ') || '—']);
+          r.canonicalEvidence?.sources.map(s => s.source + ' · ' + (s.destination || 'Invalid') + (s.queryRedacted ? ' (query hidden)' : '') + ' · ' + (s.status || s.indexability || 'Status unknown')).join(', ') || '—']);
       results.replaceChildren(table(columns, cells, {label}));
       previous.disabled = !start;
       more.disabled = start+50>=group.length;
@@ -96,36 +154,30 @@ function show(rows, host, urlLink) {
       }));
       const link=el('a',{download:'selection.json',href:URL.createObjectURL(new Blob([JSON.stringify(output)],{type:'application/json'}))});
       link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-    } }, 'Export selection');
-    list.replaceChildren(el('h3',{tabindex:'-1'},label+' · '+group.length), results, el('div',{class:'row'},previous,more,save));
-    display(0);
-    list.firstChild.focus();
+    } }, count > 2000 ? 'Export loaded URLs' : 'Export selection');
+    await load();
   }
   function draw() {
-    list.replaceChildren();
-    const groups = new Map();
-    for (const row of rows) {
-      for (const label of [metrics[view.value](row)].flat()) {
-        if (!groups.has(label)) groups.set(label,[]);
-        groups.get(label).push(row);
-      }
-    }
-    const visible = [...groups].filter(([key])=>key.toLowerCase().includes(filter.value.toLowerCase())).sort((a,b)=>b[1].length-a[1].length);
-    graph.replaceChildren(el('p',{},'Showing '+Math.min(100,visible.length)+' of '+visible.length+' groups. Canonical states are exclusive. Another target may be intentional. Target HTTP status is not inferred. Language and image groups can overlap.'),
-      table(['Group','URLs','Share of displayed URLs'],visible.slice(0,100).map(([label,group])=>[
-        el('button',{onclick:()=>select(label,group)},label),String(group.length),
-        el('div', {class:'row'},el('meter',{min:0,max:rows.length,value:group.length,'aria-label':label}), (100*group.length/rows.length).toFixed(1)+'%')
+    reset();
+    const groups = summary.groups.get(view.value);
+    const visible = [...groups].filter(([key])=>key.toLowerCase().includes(filter.value.toLowerCase())).sort((a,b)=>b[1]-a[1]);
+    graph.replaceChildren(el('p',{},'Showing '+Math.min(100,visible.length)+' of '+visible.length+' groups. Canonical states are exclusive. Another target may be intentional. Target status uses recorded responses only. Language and image groups can overlap.'),
+      table(['Group','URLs','Share of matching URLs'],visible.slice(0,100).map(([label,group])=>[
+        el('button',{onclick:()=>select(label,group)},label),String(group),
+        el('div', {class:'row'},el('meter',{min:0,max:summary.total,value:group,'aria-label':label}), (100*group/summary.total).toFixed(1)+'%')
       ]),{label:view.value}));
     if (view.value.startsWith('Image alt')) {
       const counts = imageCategories.map((label, index) => [label,
-        rows.reduce((total, row) => total + (row.contentStats?.images?.[index] ?? 0), 0)]);
+        summary.images[index]]);
       const total = counts.reduce((sum, [, count]) => sum + count, 0);
       graph.prepend(table(['Image alternatives', 'Occurrences', 'Share of measured images'],
         counts.map(([label, count]) => [label, count, total ? (100 * count / total).toFixed(1) + '%' : '—']),
         {label: 'Image occurrences'}));
     }
     if (view.value === 'Link score by shortest link distance') {
-      const points = rows.filter(r=>Number.isFinite(r.linkScore) && Number.isFinite(r.linkDistance));
+      const points = summary.points;
+      if (!points.length) return;
+      graph.prepend(el('p',{},'Plot shows the first '+points.length+' measured URLs (up to 2,000). Counts include all matching URLs.'));
       const plot = el('canvas',{width:720,height:250,role:'img','aria-label':'Shortest link distance versus link score. Select a region using the table.'});
       const ctx = plot.getContext('2d');
       const depth = Math.max(1,...points.map(r=>r.linkDistance));
@@ -160,19 +212,37 @@ export function distributions(endpoint, selection, urlLink) {
     const params = new URLSearchParams(selection());
     params.set('limit',200);
     content.textContent = 'Loading selected pages…';
-    try {
-      const rows = [];
-      let total;
+    const summary = summarize();
+    // Keep at most one drill-down batch in memory, even on large sites.
+    const cache = [];
+    let total;
+    async function* scan(offset, localSignal) {
+      const request = AbortSignal.any([signal, localSignal]);
+      if (total !== undefined && cache.length === total) {
+        yield* cache.slice(offset);
+        return;
+      }
       do {
-        params.set('offset',rows.length);
-        const data = await api(endpoint+'?'+params,{signal});
-        if (signal.aborted || !data.rows.length) break;
-        total = data.total;
-        rows.push(...data.rows);
-      } while (rows.length<total && rows.length<2000);
+        params.set('offset', offset);
+        const data = await api(endpoint+'?'+params,{signal:request});
+        request.throwIfAborted();
+        total ??= data.total;
+        if (total !== data.total || (!data.rows.length && offset < total) || offset + data.rows.length > total) {
+          throw new Error('Inventory changed. Reopen distributions.');
+        }
+        yield* data.rows;
+        offset += data.rows.length;
+      } while (offset < total);
+    }
+    try {
+      for await (const row of scan(0, signal)) {
+        if (total <= 2000) cache.push(row);
+        summary.add(row);
+        if (summary.total % 200 === 0) content.textContent = 'Processed '+summary.total+' of '+total+' URLs…';
+      }
       if (signal.aborted) return;
-      content.textContent = rows.length ? 'First '+rows.length+' of '+total+' matching URLs in inventory order. Narrow the filters to inspect smaller segments.' : 'No matching pages';
-      if (rows.length) show(rows,content,urlLink);
+      content.textContent = total ? total+' matching URLs. Select a group for details and export.' : 'No matching pages';
+      if (total) show(summary,scan,content,urlLink);
     } catch(error) { if (!signal.aborted) content.textContent=error.message; }
   };
   return root;

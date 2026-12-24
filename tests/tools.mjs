@@ -36,3 +36,14 @@ assert.deepEqual(compare(third), ['Confirmed gap', 'Confirmed gap']);
 for (const change of [{truncated:true}, {complete:false}, {url:'https://other.org.example/'}]) {
   assert.notEqual(compare({...third,...change})[1], 'Confirmed gap');
 }
+
+import { summarize } from '../ui/workbench/distributions.js';
+const distribution = summarize();
+for (let i=0; i<2003; i++) distribution.add({
+  languages:{html:['fa'],alternates:['fa-IR','en-IR','x-default']},
+  contentStats:{images:[1,0,2,1]},linkScore:40,linkDistance:2,followedOccurrences:i<2000?3:0
+});
+assert.equal(distribution.groups.get('Alternate regions').get('IR'),2003);
+assert.equal(distribution.groups.get('Followed incoming occurrences').get('<1'),3);
+assert.equal(distribution.points.length,2000);
+assert.deepEqual(distribution.images,[2003,0,4006,2003]);
