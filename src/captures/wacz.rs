@@ -67,7 +67,7 @@ fn entry<'a, W: Write + Seek>(
 
 pub(crate) fn export(db: &Connection, id: &str, out: impl Write + Seek) -> Result<()> {
     let index = crate::resource::scratch()?;
-    index.execute_batch("CREATE TABLE cdx(line TEXT); CREATE TABLE pages(line TEXT); BEGIN")?;
+    index.execute_batch("CREATE TABLE cdx(line TEXT); CREATE TABLE pages(line TEXT);")?;
     let mut zip = ZipWriter::new(out);
     let mut archive = entry(&mut zip, "archive/crawl.warc.gz")?;
     let mut page = 0;
