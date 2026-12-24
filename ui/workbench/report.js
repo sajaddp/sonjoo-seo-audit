@@ -927,6 +927,8 @@ function reportSummary(host, context, entries, fixes) {
     skipped.missingRenderedPages > 0 && el('p', {}, `Partial count. Rendered HTML was unavailable for ${skipped.missingRenderedPages} pages.`),
     descriptionList(skipped.examples.map(item => [item.selector, `${item.source} · ${item.from} → ${item.target}`]), 'report-small-facts'))));
   const robots = result.extras?.robotsDiagnostics;
+  if (result.extras?.missingRoutes?.length) host.append(disclosure('Missing-page probes',result.extras.missingRoutes.map(item =>
+    disclosure((item.prefix || 'Probe') + ' · ' + (item.assessment || item.state),el('pre',{},JSON.stringify(item,null,2))))));
   const comparison = result.extras?.crawlerResponseComparison;
   if (robots || comparison) {
     const formatState = (state) => state?.replaceAll('-', ' ') ?? 'unavailable';

@@ -191,6 +191,8 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
   const agents = lineField(crawler.comparison_agents);
   compare.input.onchange = change;
   agents.oninput = change;
+  const prefixes = lineField(crawler.missing_route_prefixes);
+  prefixes.oninput=change;
   const slash = checkbox('Check alternate trailing slashes (up to 8 extra requests)', crawler.check_slash_variants === true);
   slash.input.onchange = change;
   const linkRules = lineField(crawler.exclude_link_selectors);
@@ -241,7 +243,7 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
     },
     sections: [disclose(title('URL filters'),
       el('p', { class: 'muted' }, 'Enter one pattern or parameter name per line.'),
-      slash.label,
+      slash.label,field('Missing-page probes · up to four paths',prefixes,'One prefix per line, such as /products/. Leave empty to disable extra requests. Linked crawls only.'),
       compare.label,
       field('Crawler profiles', agents, 'Leave blank for all or enter one per line. Googlebot, bingbot, OAI-SearchBot, GPTBot, ClaudeBot, PerplexityBot, Applebot.'),
       grid(field('Include URL patterns', include, 'For example, /products/**.'),
@@ -271,7 +273,7 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
       if (compare.input.checked !== (crawler.compare_crawler_responses === true)) (patch.crawler ??= {}).compare_crawler_responses = compare.input.checked;
       if (slash.input.checked !== (crawler.check_slash_variants === true)) (patch.crawler ??= {}).check_slash_variants = slash.input.checked;
       for (const [section, fields] of [
-        ['crawler', { include, exclude, comparison_agents: agents, exclude_link_selectors: linkRules, allow_query_params: allow, drop_query_prefixes: drop }],
+        ['crawler', { include, exclude, comparison_agents: agents, missing_route_prefixes: prefixes, exclude_link_selectors: linkRules, allow_query_params: allow, drop_query_prefixes: drop }],
         ['rules', { enable, disable }],
       ]) {
         for (const [key, input] of Object.entries(fields)) {

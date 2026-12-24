@@ -670,6 +670,84 @@ fn compare_evidence(
     );
 }
 
+pub(crate) fn missing_routes(
+    page: &Context,
+    prefixes: &[Value],
+    filter: &UrlFilter,
+    agent: &str,
+    requests: &mut usize,
+) -> Vec<Value> {
+    let deadline = Instant::now() + std::time::Duration::from_secs(8);
+    let deadline = page
+        .fetcher
+        .crawl_deadline
+        .map_or(deadline, |end| end.min(deadline));
+    let Some(body) = robots(page) else {
+        return vec![json!({"state":"robots unavailable"})];
+    };
+    let policy = RobotsMatcher::new(body, agent);
+    let mut results = vec![];
+    for prefix in prefixes.iter().take(4).filter_map(Value::as_str) {
+        let base = page.document_url();
+        let Some(mut url) = base.join(prefix).ok().filter(|url| {
+            prefix.starts_with('/')
+                && !prefix.starts_with("//")
+                && prefix.len() <= 256
+                && !prefix.contains(['?', '#', '\\'])
+                && url.origin() == base.origin()
+        }) else {
+            results.push(json!({"state":"Use a same-origin path such as /products/"}));
+            continue;
+        };
+        let path = format!(
+            "{}/sonjoo-missing-{:016x}",
+            url.path().trim_end_matches('/'),
+            rand::random::<u64>()
+        );
+        url.set_path(&path);
+        let sample = probe(
+            page,
+            &url,
+            filter,
+            &[&policy],
+            agent,
+            (deadline, 2500),
+            requests,
+        );
+        let mut evidence = sample.evidence;
+        let rate = evidence["state"] == "rate-limited";
+        let result = if evidence["challengeEvidence"].is_string() || rate {
+            "Inconclusive"
+        } else if matches!(evidence["status"].as_u64(), Some(404 | 410)) {
+            "Missing"
+        } else if evidence["hops"].as_array().is_some_and(|h| h.len() > 1)
+            && evidence["finalUrl"] == evidence_url(&base.join("/").unwrap())
+        {
+            "Homepage redirect"
+        } else if evidence["status"] == 200
+            && sample.text.is_some_and(|text| {
+                text.complete
+                    && crate::rules::compiled_regex(
+                        r"(?i)\b(404|page not found|product not found)\b",
+                    )
+                    .is_match(&text.blocks.join(" "))
+            })
+        {
+            "Suspected soft 404"
+        } else {
+            "Inconclusive"
+        };
+        evidence["assessment"] = json!(result);
+        evidence["prefix"] = json!(prefix);
+        evidence["tested"] = json!(evidence_url(&url));
+        results.push(evidence);
+        if rate || *requests == 0 {
+            break;
+        }
+    }
+    results
+}
+
 pub(crate) fn compare(
     page: &Context,
     filter: &UrlFilter,
