@@ -50,7 +50,7 @@
           ]
         }
       },
-      "policy": "Observed 404, 410 and server errors other than 503 are actionable responses. Access restrictions, rate limits and transport failures leave completion unmeasured when no concrete failure was observed.",
+      "policy": "Only observed 404 and 410 establish a missing destination. Server errors require verification. Access restrictions, rate limits and transport failures leave completion unmeasured when no concrete failure was observed.",
       "binary_defect_statuses": [
         "fail"
       ],
@@ -1858,7 +1858,7 @@
     {
       "case_id": "links-broken-internal.target-errors",
       "rule_id": "links-broken-internal",
-      "intent": "defect",
+      "intent": "unavailable",
       "scenario": "The local internal target responds with HTTP 500.",
       "mode": "http",
       "prerequisites": "Local transport can probe an internal link target",
@@ -1888,12 +1888,13 @@
         }
       },
       "expected": {
-        "status": "fail",
+        "status": "not-measured",
         "evidence": {
           "/details/totalLinks": 1,
-          "/details/brokenCount": 1,
-          "/details/brokenLinks/0/statusCode": 500,
-          "/details/brokenLinks/0/href": "{{origin}}/target"
+          "/details/uncheckedCount": 1,
+          "/details/destinationSamples/0/statusCode": 500,
+          "/details/destinationSamples/0/classification": "server-error",
+          "/details/destinationSamples/0/href": "{{origin}}/target"
         },
         "advisory": false,
         "requests": {

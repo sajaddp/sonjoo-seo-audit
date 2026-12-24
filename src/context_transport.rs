@@ -909,6 +909,14 @@ impl Fetcher {
         input: &str,
         deadline: Option<Instant>,
     ) -> Result<FetchedPage> {
+        Ok(self.status_observation(input, deadline)?.0)
+    }
+    pub(crate) fn status_observation(
+        &self,
+        input: &str,
+        deadline: Option<Instant>,
+    ) -> Result<(FetchedPage, Option<u16>)> {
+        let mut rejected_head = None;
         let url = canonical(input)?;
         self.check_origin(&url)?;
         let key = format!(
@@ -921,7 +929,7 @@ impl Fetcher {
             self.fixture_fingerprint(),
             self.options.refresh
         );
-        self.memoized_page(key, deadline, || {
+        let result = self.memoized_page(key, deadline, || {
             let persists = self.fixture_root.is_none()
                 && self.status_cache.is_some()
                 && pin_key(&url) != self.entry_host;
@@ -964,12 +972,9 @@ impl Fetcher {
                     if head.as_ref().is_err_and(interrupted) {
                         return head;
                     }
+                    rejected_head = head.as_ref().ok().map(|p| p.status);
                     let get = self.send(&url, &options);
-                    if get.as_ref().is_err_and(interrupted) {
-                        get
-                    } else {
-                        get.or(head)
-                    }
+                    get
                 }
             })?;
             if persists
@@ -979,7 +984,8 @@ impl Fetcher {
                 cache.set(url.as_str(), page.status)
             }
             Ok(page)
-        })
+        })?;
+        Ok((result, rejected_head))
     }
     pub(crate) fn release_cached_responses(&self) {
         if let Ok(mut memo) = self.shared.memo.lock() {

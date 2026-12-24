@@ -83,7 +83,7 @@ pub fn target(href: &str) -> Option<String> {
     url.set_fragment(None);
     Some(url.to_string())
 }
-fn failure(error: &str) -> &'static str {
+pub(crate) fn failure(error: &str) -> &'static str {
     let error = error.to_lowercase();
     if error.contains("private-address") {
         "private-address"
@@ -99,6 +99,29 @@ fn failure(error: &str) -> &'static str {
         "network"
     }
 }
+pub(crate) fn response_class(status: u16) -> &'static str {
+    match status {
+        0 => "no-response",
+        404 | 410 => "missing",
+        401 | 403 | 407 | 451 => "access-restricted",
+        408 | 504 => "timeout",
+        429 => "rate-limited",
+        400..=499 => "client-error",
+        500..=599 => "server-error",
+        _ => "response",
+    }
+}
+
+#[test]
+fn http_errors_do_not_all_imply_missing() {
+    for status in [400, 401, 403, 405, 408, 429, 500, 502, 503] {
+        assert_ne!(response_class(status), "missing");
+        assert_ne!(verdict(status, None), "broken");
+    }
+    for status in [404, 410] {
+        assert_eq!(response_class(status), "missing");
+    }
+}
 pub fn verdict(status: u16, fail: Option<&str>) -> &'static str {
     if status == 0 {
         match fail {
@@ -108,7 +131,7 @@ pub fn verdict(status: u16, fail: Option<&str>) -> &'static str {
         }
     } else if status < 400 {
         "ok"
-    } else if matches!(status, 404 | 410) || (500..600).contains(&status) && status != 503 {
+    } else if matches!(status, 404 | 410) {
         "broken"
     } else {
         "blocked"
@@ -415,9 +438,9 @@ pub(crate) fn prepare_from_source(
                         .and_then(|c| c.get(&url))
                         .filter(|s| *s < 400 || matches!(*s, 404 | 410))
                 };
-                let info = match fetcher.fetch_status_with_deadline(&url, Some(deadline)) {
-                    Ok(page) => {
-                        let mut v = json!({"url":url,"status":page.status,"finalUrl":page.url.as_str(),"verdict":verdict(page.status,None)});
+                let info = match fetcher.status_observation(&url, Some(deadline)) {
+                    Ok((page, head)) => {
+                        let mut v = json!({"url":url,"status":page.status,"finalUrl":page.url.as_str(),"verdict":verdict(page.status,None),"classification":response_class(page.status),"headStatus":head,"method":head.map(|_|"GET")});
                         if page.redirect_chain.len() > 1 {
                             v["redirectChain"] = json!(page.redirect_chain);
                         }
@@ -706,7 +729,7 @@ mod tests {
     #[test]
     fn classifications_preserve_unverified_readings() {
         assert_eq!(verdict(503, None), "blocked");
-        assert_eq!(verdict(500, None), "broken");
+        assert_eq!(verdict(500, None), "blocked");
         assert_eq!(verdict(0, Some("dns")), "broken");
         assert_eq!(verdict(0, Some("private-address")), "blocked");
     }
