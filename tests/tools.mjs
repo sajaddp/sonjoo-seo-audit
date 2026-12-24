@@ -13,7 +13,7 @@ assert.equal(tools.matchTarget('Rooftop garden', 'roof garden'), 'Partial');
 assert.equal(tools.matchTarget('', 'one'), 'Missing input');
 assert.equal(tools.matchTarget('Cats', 'cat'), 'Absent');
 assert.equal(tools.progress([{state:'Completed'},{state:'Not applicable'},{state:'Pending'}]),'1 of 2 applicable completed');
-import { metrics } from '../ui/workbench/distributions.js';
+import { metrics, imageOccurrences } from '../ui/workbench/distributions.js';
 assert.deepEqual(metrics['Alternate regions']({languages:{alternates:['fa-IR','en-IR','x-default']}}),['IR','x-default']);
 assert.equal(metrics['Language coverage']({}),'Unmeasured');
 
@@ -24,3 +24,8 @@ const competitor = {...rank,domain:'y.com',state:'ranked',position:1,url:'https:
 const gap = row => tools.keywordGaps([row,competitor],'x.com',['y.com'])[0].reason;
 assert.equal(gap(rank),'Confirmed gap');
 for(const change of [{complete:false},{device:'desktop'},{state:'failed'}]) assert.notEqual(gap({...rank,...change}),'Confirmed gap');
+
+assert.equal(metrics['Distinct referring pages · all link types']({inlinkCount:0}), 'Unmeasured');
+assert.deepEqual(metrics['HTML lang']({languages:{html:['x-default']}}), ['Invalid']);
+assert.equal(imageOccurrences({contentStats:{images:[3,2,1]}}, 'Missing alt'), 3);
+assert.equal(imageOccurrences({}, 'Missing alt'), null);

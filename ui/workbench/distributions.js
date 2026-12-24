@@ -5,7 +5,7 @@ function languages(tags, region = false) {
   if (!tags) return [unknown];
   if (!tags.length) return ['Absent'];
   return [...new Set(tags.map(tag => {
-    if (tag === 'x-default') return tag;
+    if (tag.toLowerCase() === 'x-default') return 'x-default';
     try {
       const locale = new Intl.Locale(tag);
       return region ? locale.region || 'No region' : locale.baseName;
@@ -27,7 +27,8 @@ export const metrics = {
   'Canonical declarations': r => r.canonicalEvidence?.state ?? unknown,
   'Canonical × indexability': r => (r.canonicalEvidence?.state ?? unknown)+' · '+(r.indexability || unknown),
   'Followed incoming occurrences': r => band(r.followedOccurrences,[1,5,10,25,100]),
-  'Distinct referring pages · all link types': r => band(r.inlinkCount,[1,5,10,25,100]),
+  'Distinct referring pages · all link types': r => r.inlinkCount === 0 && r.followedOccurrences == null
+    ? unknown : band(r.inlinkCount,[1,5,10,25,100]),
   'Link score by shortest link distance': r => r.linkScore == null || r.linkDistance == null ? unknown :
     'Distance '+r.linkDistance+' · Score '+band(r.linkScore,[10,25,50,75,90]),
   'Main text · words': r => band(r.wordCount,[100,300,500,1000,2500]),
@@ -39,16 +40,25 @@ export const metrics = {
     const images = r.contentStats?.images;
     if (!images) return unknown;
     if (!images.some(Boolean)) return 'No images';
-    return ['Missing alt','Empty alt (may be decorative)','Nonempty alt'].filter((_,i)=>images[i]);
+    return imageCategories.filter((_,i)=>images[i]);
   },
   'Language coverage': r => !r.languages ? unknown : r.languages.html.length
     ? r.languages.alternates.length ? 'Both' : 'HTML only'
     : r.languages.alternates.length ? 'Alternates only' : 'Neither',
-  'HTML lang': r => languages(r.languages?.html),
+  'HTML lang': r => languages(r.languages?.html).map(tag=>tag==='x-default' ? 'Invalid' : tag),
   'Alternate tags': r => languages(r.languages?.alternates),
   'HTML region': r => languages(r.languages?.html,true),
   'Alternate regions': r => languages(r.languages?.alternates,true),
 };
+
+const imageCategories = ['Missing alt', 'Empty alt (may be decorative)', 'Nonempty alt'];
+
+export function imageOccurrences(row, label) {
+  const values = row.contentStats?.images;
+  if (!values) return null;
+  const index = imageCategories.indexOf(label);
+  return index < 0 ? 0 : values[index];
+}
 
 function show(rows, host, urlLink) {
   const view = el('select', {'aria-label':'Distribution'}, Object.keys(metrics).map(name=>el('option',{},name)));
@@ -62,12 +72,28 @@ function show(rows, host, urlLink) {
     let offset = 0;
     function display(start) {
       offset = start;
-      results.replaceChildren(table(['URL','Group','Link score','Referring pages','Canonical declarations'],group.slice(start,start+50).map(r=>[urlLink(r.url), label,r.linkScore ?? '—',r.inlinkCount ?? '—',r.canonicalEvidence?.sources.map(s=>s.source+' · '+(s.destination || 'Invalid')).join(', ') || '—']),{label}));
+      const images = view.value.startsWith('Image alt');
+      const columns = images ? ['URL', 'Group', 'Image occurrences'] :
+        ['URL', 'Group', 'Link score', 'Referring pages', 'Followed occurrences', 'Shortest distance', 'Canonical declarations'];
+      const cells = group.slice(start, start + 50).map(r => images
+        ? [urlLink(r.url), label, imageOccurrences(r, label) ?? '—']
+        : [urlLink(r.url), label, r.linkScore ?? '—',
+          r.inlinkCount === 0 && r.followedOccurrences == null ? '—' : r.inlinkCount ?? '—',
+          r.followedOccurrences ?? '—', r.linkDistance ?? '—',
+          r.canonicalEvidence?.sources.map(s => s.source + ' · ' + (s.destination || 'Invalid')).join(', ') || '—']);
+      results.replaceChildren(table(columns, cells, {label}));
       previous.disabled = !start;
       more.disabled = start+50>=group.length;
     }
     const save = el('button', { onclick:()=>{
-      const output=group.map(r=>({url:r.url,score:r.linkScore,referringPages:r.inlinkCount,canonical:r.canonicalEvidence,indexability:r.indexability,metric:view.value,group:label}));
+      const output = group.map(r => ({
+        url: r.url, metric: view.value, group: label, score: r.linkScore,
+        referringPages: r.inlinkCount === 0 && r.followedOccurrences == null ? null : r.inlinkCount,
+        followedOccurrences: r.followedOccurrences, linkDistance: r.linkDistance,
+        canonical: r.canonicalEvidence, indexability: r.indexability, languages: r.languages,
+        content: r.contentStats, words: r.wordCount,
+        imageOccurrences: view.value.startsWith('Image alt') ? imageOccurrences(r, label) : undefined,
+      }));
       const link=el('a',{download:'selection.json',href:URL.createObjectURL(new Blob([JSON.stringify(output)],{type:'application/json'}))});
       link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
     } }, 'Export selection');
@@ -90,6 +116,14 @@ function show(rows, host, urlLink) {
         el('button',{onclick:()=>select(label,group)},label),String(group.length),
         el('div', {class:'row'},el('meter',{min:0,max:rows.length,value:group.length,'aria-label':label}), (100*group.length/rows.length).toFixed(1)+'%')
       ]),{label:view.value}));
+    if (view.value.startsWith('Image alt')) {
+      const counts = imageCategories.map((label, index) => [label,
+        rows.reduce((total, row) => total + (row.contentStats?.images?.[index] ?? 0), 0)]);
+      const total = counts.reduce((sum, [, count]) => sum + count, 0);
+      graph.prepend(table(['Image alternatives', 'Occurrences', 'Share of measured images'],
+        counts.map(([label, count]) => [label, count, total ? (100 * count / total).toFixed(1) + '%' : '—']),
+        {label: 'Image occurrences'}));
+    }
     if (view.value === 'Link score by shortest link distance') {
       const points = rows.filter(r=>Number.isFinite(r.linkScore) && Number.isFinite(r.linkDistance));
       const plot = el('canvas',{width:720,height:250,role:'img','aria-label':'Shortest link distance versus link score. Select a region using the table.'});
