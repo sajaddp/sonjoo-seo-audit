@@ -99,7 +99,7 @@ impl Index {
         database.execute_batch(
             "PRAGMA journal_mode=OFF;
              CREATE TABLE pages (
-                 side INTEGER, original TEXT, url TEXT, fields TEXT, measured INTEGER, PRIMARY KEY (side,original)
+                 side INTEGER, original TEXT, url TEXT, fields TEXT, measured INTEGER, exposure TEXT, PRIMARY KEY (side,original)
              ) WITHOUT ROWID;
              CREATE INDEX page_match ON pages(side,url);
              CREATE TABLE links (
@@ -129,11 +129,14 @@ impl Index {
         let transaction = self.database.transaction()?;
         {
             let mut pages =
-                transaction.prepare("INSERT OR REPLACE INTO pages VALUES (?1,?2,?3,?4,?5)")?;
+                transaction.prepare("INSERT OR REPLACE INTO pages VALUES (?1,?2,?3,?4,?5,?6)")?;
             source.visit("rows", |row| {
                 // Last observation wins, including a URL leaving the selection.
                 let original = text(row, "url");
                 let target = key(original);
+                let exposure=(!self.mapping.0.is_empty() && selection.content.is_none()).then(||json!({
+                    "sample":content::sample(row),"status":row["status"],"indexability":row["indexability"],"canonical":row["canonical"],"directives":row["robotsDirectives"],"finalUrl":row["finalUrl"]
+                }).to_string());
                 let mut mapped;
                 let row = if let Some(map) = map {
                     mapped = row.clone();
@@ -161,7 +164,7 @@ impl Index {
                     original,
                     target,
                     fields,
-                    super::measurement(row) == "measured"
+                    super::measurement(row) == "measured",exposure
                 ])?;
                 Ok(())
             })?;
@@ -258,6 +261,42 @@ impl Index {
                 && compare_run_profiles(&before.run, &after.run).is_empty();
             write!(writer, "],\"comparable\":{comparable},\"mapping\":")?;
             serde_json::to_writer(&mut *writer, &self.mapping.0)?;
+            writer.write_all(br#","stagingExposure":["#)?;
+            let mut query=self.database.prepare("SELECT a.original,b.original,a.exposure,b.exposure FROM pages a JOIN pages b ON a.url=b.url WHERE a.side=0 AND b.side=1 AND a.original<>a.url AND a.exposure IS NOT NULL ORDER BY a.original")?;
+            let mut pairs = query.query([])?;
+            let mut comma = Comma::default();
+            while let Some(row) = pairs.next()? {
+                let mut left: Value = serde_json::from_str(row.get_ref(2)?.as_str()?)?;
+                let right: Value = serde_json::from_str(row.get_ref(3)?.as_str()?)?;
+                let sample = left["sample"].take();
+                left.as_object_mut().unwrap().remove("sample");
+                let similarity = content::text_change(&sample, &right["sample"])
+                    .1
+                    .filter(|_| {
+                        sample["text"]
+                            .as_str()
+                            .is_some_and(|s| !s.trim().is_empty())
+                    })
+                    .map(|n| 100. - n);
+                let state = match (left["status"].as_u64(), left["indexability"].as_str()) {
+                    (Some(401 | 403), _) => "Access restricted",
+                    (Some(300..=399), _) => "Redirect",
+                    (_, Some("robots-blocked")) => "Crawl blocked · indexing unknown",
+                    (Some(200), Some("noindex")) => "Noindex recorded",
+                    (Some(200), Some("indexable" | "canonical-elsewhere")) => match similarity {
+                        Some(v) if v >= 85. => "Potential exposure",
+                        Some(_) => "Below similarity threshold",
+                        None => "Insufficient comparable text",
+                    },
+                    _ => "Unknown",
+                };
+                comma.write(writer)?;
+                serde_json::to_writer(
+                    &mut *writer,
+                    &json!({"baseline":row.get_ref(0)?.as_str()?,"current":row.get_ref(1)?.as_str()?,"similarity":similarity,"evidence":left,"state":state}),
+                )?;
+            }
+            writer.write_all(b"]")?;
         } else {
             writer.write_all(b"]")?;
         }

@@ -1317,6 +1317,11 @@ function crawlComparison(data, baselineId, context, params) {
     data.mapping && el('p', { class: 'muted' },
       'Only saved URLs are compared. Added and removed mean unmatched after mapping. Missing observations cannot confirm a regression. ',
       data.comparable ? 'Mapped scope and recorded settings agree.' : 'Scope or scoring settings differ or are unknown. Treat differences as observations.'),
+    data.stagingExposure?.length > 0 && disclosure('Staging exposure · baseline as staging', () =>
+      el('div', {}, el('p', {}, 'Potential risk at 85% or higher text similarity. Requires captured text on both sites. Search indexing is unverified.'),
+        pagedTable(['Staging','Production','Assessment','Similarity','HTTP','Final URL','Canonical','Directives'], data.stagingExposure,
+          item => [item.baseline,item.current,item.state,item.similarity == null ? 'Unknown' : item.similarity.toFixed(1)+'%',
+            item.evidence.status,item.evidence.finalUrl,item.evidence.canonical,item.evidence.directives?.join(', ')], 'Mapped staging exposure'))),
     data.ambiguous?.length > 0 && disclosure('Ambiguous baseline URLs', () =>
       pagedTable(['URL'], data.ambiguous, url => [crawlDiffAddress(url, baselineId)], 'Ambiguous baseline URLs'),
       { size: data.ambiguous.length }),

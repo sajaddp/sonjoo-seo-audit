@@ -26,7 +26,7 @@ pub(super) fn sample(row: &Value) -> Value {
 
 // Sørensen–Dice distance on adjacent Unicode tokens, including punctuation.
 // Count repeated pairs individually. Avoid a quadratic edit-distance matrix.
-fn text_change(before: &Value, after: &Value) -> (&'static str, Option<f64>) {
+pub(super) fn text_change(before: &Value, after: &Value) -> (&'static str, Option<f64>) {
     use std::collections::HashMap;
     use unicode_segmentation::UnicodeSegmentation;
     let (Some(a), Some(b)) = (before["text"].as_str(), after["text"].as_str()) else {
