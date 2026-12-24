@@ -811,7 +811,7 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "pass"
           ]
         },
         "not-applicable": {
@@ -825,9 +825,8 @@
           ]
         }
       },
-      "policy": "Two or more distinct source pages pass, one warns, and zero fails for non-entry pages. Orphan status is relative to the collected graph.",
+      "policy": "One or more distinct source pages pass and zero fails for non-entry pages. Orphan status is relative to the collected graph.",
       "binary_defect_statuses": [
-        "warn",
         "fail"
       ],
       "review": {
@@ -4293,8 +4292,9 @@
         }
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
+          "/details/singleReferrer": true,
           "/details/inboundLinkCount": 1,
           "/details/linkedFrom/0": "{{origin}}/"
         },

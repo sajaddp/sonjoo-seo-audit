@@ -2505,7 +2505,10 @@ fn inbound(c: &Context) -> Vec<Value> {
                 details["impact"] = json!("No inspected page linked to this URL. If it should be reachable from within the site, provide a link from a relevant page and check whether other sections were outside this audit.");
                 fail(rule, format!("No internal links to this URL were observed across {count} checked pages"), details)
             }
-            1 => warn(rule, "One inspected page links to this URL", details),
+            1 => {
+                details["singleReferrer"] = json!(true);
+                pass(rule, "One inspected page links to this URL. Consider an additional relevant internal link.", details)
+            }
             count => pass(rule, format!("{count} inspected pages link to this URL"), details),
         }
     });
@@ -4364,7 +4367,11 @@ mod tests {
         ].into();
         let rows = inbound(&c);
         assert_eq!(result(&rows, "links-depth")["details"]["depth"], 1);
-        assert_eq!(result(&rows, "links-orphan-pages")["status"], "warn");
+        assert_eq!(result(&rows, "links-orphan-pages")["status"], "pass");
+        assert_eq!(
+            result(&rows, "links-orphan-pages")["details"]["singleReferrer"],
+            true
+        );
         assert_eq!(result(&rows, "links-chrome-inbound")["status"], "pass");
         assert_eq!(result(&rows, "links-inbound-anchor-text")["status"], "pass");
     }
