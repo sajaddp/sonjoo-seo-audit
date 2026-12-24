@@ -21,3 +21,14 @@ and saved analysis use observations only. See `extras.slashVariants` for
 statuses, redirect targets, canonicals and primary text fingerprints. An
 exact match of at least 32 characters suggests duplication. The existing
 link consistency rule still describes only links.
+
+## Optional official AMP diagnostics
+
+Install Node.js and download a trusted copy of the [official validator bundle](https://cdn.ampproject.org/v0/validator_wasm.js).
+Set the process environment variable `SONJOO_AMP_VALIDATOR` to its absolute
+path. This file is executable code. Keep it outside untrusted projects.
+The AMP pairing rule validates observed AMP HTML locally without running
+page scripts or sending HTML elsewhere. Diagnostics include the validator
+and spec revisions, URL, line, column and the first 25 messages. A missing
+runtime, timeout or document larger than 4 MiB leaves validation unavailable.
+These advisory results never change scoring.
