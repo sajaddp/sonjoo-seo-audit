@@ -92,7 +92,9 @@ fn pager_evidence(c: &Context) -> Vec<Value> {
             controls += 1;
             continue;
         };
-        if let Ok(url) = base.join(href) {
+        if anchor.value().name() == "a"
+            && let Ok(url) = base.join(href)
+        {
             for item in &mut targets {
                 if same_resource(url.as_str(), item["destination"].as_str().unwrap()) {
                     item["state"] = json!("anchor");
@@ -204,7 +206,7 @@ pub(super) fn crawl(c: &Context, o: &mut Vec<Value>) {
         } else {
             "Pagination relations recorded. Only valid non-loop destinations are checked for matching anchors.".to_owned()
         };
-        pass("crawl-pagination-orphaned",message,details)
+        if missing > 0 { warn("crawl-pagination-orphaned",message,details) } else { pass("crawl-pagination-orphaned",message,details) }
     }else if c.html.trim().is_empty(){not_measured("crawl-pagination-orphaned","Source HTML unavailable",Value::Null,"could-not-verify")
     }else if let Some(label)=&label{warn("crawl-pagination-orphaned",format!("URL appears paginated ({label}) but is missing rel=\"next\"/\"prev\" link tags"),json!({"url":url,"matchedPattern":label,"hasPaginationLinks":false,"impact":"Search engines may not understand the pagination series without rel=\"next\"/\"prev\"","recommendation":"Add <link rel=\"next\"> and/or <link rel=\"prev\"> to declare the pagination relationship"}))}else{pass("crawl-pagination-orphaned","Page does not appear to be paginated",json!({"isPaginated":false,"hasPaginationLinks":false}))});
     let pi = pagination_info(&c.url);

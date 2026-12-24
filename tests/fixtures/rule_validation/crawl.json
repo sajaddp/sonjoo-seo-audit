@@ -425,8 +425,8 @@
     },
     {
       "rule_id": "crawl-pagination-orphaned",
-      "behavior": "Identify page-number-shaped URLs that omit both pagination link relations.",
-      "evidence": "Matched query or path form and presence of relationships.",
+      "behavior": "Check for missing pagination relationships on page-number URLs and missing source anchors for valid next or previous destinations.",
+      "evidence": "URL pattern, declared relationships, resolved destinations and same-page anchor observations.",
       "page_types": "Pages within the declared sitemap, document or crawl scope",
       "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
       "kinds": [
@@ -473,21 +473,10 @@
           "exemption": "The check interprets the observed document and supplied site records only. A collection prerequisite is listed separately where needed."
         }
       },
-      "policy": "This is Sonjoo metadata hygiene. Google no longer uses rel next or prev as an indexing signal.",
+      "policy": "Warn when a valid non-loop declaration has no matching source anchor. Rendered-only links are identified separately. Google does not use rel next or prev as an indexing signal.",
       "binary_defect_statuses": [
         "warn"
-      ],
-      "review": {
-        "content_digest": "b40483c17fbb213381871559ecf4899eb8321d4202f102fefd05cc04cb5e8c5f",
-        "reviewer": "coverage_ci",
-        "date": "2026-11-26",
-        "note": "Reviewed the documented URL-pattern heuristic and optional relationship signals. The fixtures distinguish a linked page-number URL, the same pattern without relationships, and an ordinary article.",
-        "case_ids": [
-          "crawl-pagination-orphaned.article",
-          "crawl-pagination-orphaned.missing",
-          "crawl-pagination-orphaned.related"
-        ]
-      }
+      ]
     },
     {
       "rule_id": "crawl-blocked-resources",
@@ -3526,13 +3515,35 @@
       "mode": "context",
       "input": {
         "url": "https://example.test/catalog?page=2",
-        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"next\" href=\"?page=3\"></head><body></body></html>"
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"next\" href=\"?page=3\"></head><body><a href=\"?page=3\">Next</a></body></html>"
       },
       "expected": {
         "status": "pass",
         "evidence": {
           "/details/hasNext": true,
-          "/details/nextHref": "?page=3"
+          "/details/nextHref": "?page=3",
+          "/details/anchors/0/state": "anchor"
+        },
+        "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-pagination-orphaned.unlinked",
+      "rule_id": "crawl-pagination-orphaned",
+      "intent": "defect",
+      "scenario": "The head declares the next page, but the body has no link to it.",
+      "prerequisites": "The fixture supplies the relevant parsed documents and explicitly stated collection state.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog?page=2",
+        "html": "<!doctype html><html lang=\"en\"><head><link rel=\"next\" href=\"?page=3\"></head><body></body></html>"
+      },
+      "expected": {
+        "status": "warn",
+        "evidence": {
+          "/details/hasNext": true,
+          "/details/nextHref": "?page=3",
+          "/details/anchors/0/state": "missing"
         },
         "advisory": false
       }
