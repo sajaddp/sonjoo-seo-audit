@@ -285,11 +285,20 @@ pub(crate) fn capture_from_source(
     let mut last_inventory = crate::sitemap::LastInventory::default();
     let discover_sitemaps = coverage["discovery"]["sitemap"]["enabled"] == true;
     let discover_javascript = coverage["discovery"]["javascript"]["enabled"] == true;
-    let graph = if !opts.sitemap_only && opts.seed_urls.is_empty() && !pages.is_empty() {
-        pages.with_context(0, crate::rules::group3::InboundGraph::shared)?
-    } else {
-        None
-    };
+    let (graph, complete_links) =
+        if !opts.sitemap_only && opts.seed_urls.is_empty() && !pages.is_empty() {
+            pages.with_context(0, |page| {
+                let complete = coverage["failed"] == 0
+                    && coverage["notFetched"] == 0
+                    && coverage["rateLimited"] == 0
+                    && page
+                        .peer_at(0)
+                        .is_some_and(|p| p["linkedGraphIncomplete"] == false);
+                (crate::rules::group3::InboundGraph::shared(page), complete)
+            })?
+        } else {
+            (None, false)
+        };
     for index in 0..pages.len() {
         let source = pages.url(index)?;
         pages.with_context(index, |page| -> Result<()> {
@@ -351,6 +360,7 @@ pub(crate) fn capture_from_source(
     }
     let entry = normalize(&opts.url);
     let mut robots_by_body = HashMap::new();
+    let mut mismatches = detail::Mismatches::default();
     records.visit_records(|record| {
         let record=&record;
         let url = text(record, "url");
@@ -476,6 +486,7 @@ pub(crate) fn capture_from_source(
             if let Some(evidence) =
                 detail::capture(page, record, stored, html)
             {
+                mismatches.observe(url,&evidence);
                 staged::detail(&db,url,&evidence)?;
             }
             let mut sources: BTreeSet<_> = rows(&record["discoverySources"])
@@ -611,6 +622,26 @@ pub(crate) fn capture_from_source(
             .prepare_cached("SELECT count(*) FROM parents WHERE target=?1")?
             .query_row([&url], |r| r.get(0))?;
         row["inlinkCount"] = json!(parents);
+        if let Some(sources) = row
+            .get_mut("canonicalEvidence")
+            .and_then(|e| e["sources"].as_array_mut())
+        {
+            for source in sources {
+                if source["queryRedacted"] == false
+                    && let Some(target) = source["destination"].as_str()
+                    && let Some(observed) = get(&db, "base", &normalize(target))?
+                {
+                    source["status"] = observed["status"].clone();
+                    source["indexability"] = observed["indexability"].clone();
+                }
+            }
+        }
+        if graph.is_some() {
+            let followed:usize=db.prepare_cached("SELECT count(*) FROM edges WHERE target=?1 AND source<>?1 AND json_extract(data,'$.linkType')='follow' AND json_extract(data,'$.external')=0")?.query_row([&url],|r|r.get(0))?;
+            if followed > 0 || complete_links {
+                row["followedOccurrences"] = json!(followed);
+            }
+        }
         let link_distance = graph.as_ref().and_then(|graph| graph.distance_for(&url));
         let indexability = text(&row, "indexability");
         let class = status_class(recorded_status(&row["status"]));
@@ -690,6 +721,7 @@ pub(crate) fn capture_from_source(
     if let Some(discovery) = coverage.get("discovery") {
         result["coverage"]["discovery"] = discovery.clone();
     }
+    mismatches.attach(&mut result["coverage"]);
     staged::Staged::finish(db, result)
 }
 
@@ -728,6 +760,69 @@ fn analysis_text(page: &Context) -> Value {
         "lang":page.attr("html","lang").map(|tag|compact_text(&tag,48))})
 }
 
+fn canonical_declarations(page: &Context, html: bool) -> Value {
+    let base = page.original_document_base();
+    let document = page.document_url();
+    let mut targets = BTreeSet::new();
+    let mut sources = Vec::new();
+    let mut invalid = false;
+    let mut observe = |source: &str, base: &url::Url, value: &str| {
+        let target = base.join(value).ok().filter(|url| {
+            !value.trim().is_empty()
+                && matches!(url.scheme(), "http" | "https")
+                && url.username().is_empty()
+                && url.password().is_none()
+        });
+        if let Some(url) = &target {
+            if targets.len() < 2 {
+                targets.insert(page.normalize_site_url(url.as_str()));
+            }
+        } else {
+            invalid = true
+        }
+        if sources.len() < 8 {
+            let destination = target.and_then(detail::evidence_url);
+            sources.push(json!({"source":source,"destination":destination.as_ref().map(|p|&p.0),"queryRedacted":destination.is_some_and(|p|p.1)}));
+        }
+    };
+    if html {
+        for tag in page.select("link[rel~=canonical i]") {
+            observe("HTML", &base, tag.attr("href").unwrap_or(""));
+        }
+    }
+    for value in crate::rules::group1::header_canonicals(page) {
+        observe("HTTP Link", &document, value);
+    }
+    let state = if targets.len() > 1 {
+        "Conflicting"
+    } else if invalid {
+        "Invalid"
+    } else if targets.is_empty() {
+        "Missing"
+    } else if targets.contains(&page.normalize_site_url(document.as_str())) {
+        "Self"
+    } else {
+        "Other target"
+    };
+    json!({"state":state,"sources":sources})
+}
+
+#[test]
+fn equivalent_and_conflicting_canonical_declarations() {
+    let mut page = Context::from_html("https://example.test/a", "<link rel=canonical href='/a'>");
+    page.headers.insert(
+        "link".into(),
+        "<https://example.test/a>; rel=canonical".into(),
+    );
+    assert_eq!(canonical_declarations(&page, true)["state"], "Self");
+    page.headers
+        .insert("link".into(), "</b>; rel=canonical".into());
+    assert_eq!(canonical_declarations(&page, true)["state"], "Conflicting");
+    assert_eq!(
+        canonical_declarations(&page, false)["state"],
+        "Other target"
+    );
+}
 fn page_observations(
     db: &rusqlite::Connection,
     page: &Context,
@@ -774,6 +869,16 @@ fn page_observations(
             || media.is_empty() && crate::rules::compiled_regex(
                 r"(?i)<(?:!doctype\s+html|html|head|body|title|meta|main|article|section|h1|p|div|a)\b",
             ).is_match(&page.html));
+    if html
+        || crate::rules::group1::header_canonicals(page)
+            .next()
+            .is_some()
+    {
+        fields.insert(
+            "canonicalEvidence".into(),
+            canonical_declarations(page, html),
+        );
+    }
     if html {
         if (200..300).contains(&page.status)
             && page.status != 206
@@ -781,6 +886,18 @@ fn page_observations(
         {
             fields.insert("socialMeta".into(), insights::social::capture(page));
         }
+        let language = page.attr("html", "lang").map(|v| compact_text(&v, 64));
+        let tags = page.select("link[rel~=alternate i][hreflang][href]");
+        let alternates = tags
+            .iter()
+            .filter_map(|tag| tag.attr("hreflang"))
+            .take(128)
+            .map(|v| compact_text(v, 64))
+            .collect::<BTreeSet<_>>();
+        fields.insert(
+            "languages".into(),
+            json!({"html":language.iter().collect::<Vec<_>>(),"alternates":alternates,"truncated":tags.len()>128}),
+        );
         let headings = page.select("h1");
         let first = headings
             .first()
@@ -799,6 +916,41 @@ fn page_observations(
             "h1".into(),
             json!(compact_text(first.as_deref().unwrap_or(""), 300)),
         );
+        let mut images = [0usize; 4];
+        let mut examples = Vec::new();
+        let base = page.original_document_base();
+        for (index, image) in page.select("img").into_iter().enumerate() {
+            let category = match image.attr("alt") {
+                None => 0,
+                Some(value) if !value.trim().is_empty() => 2,
+                _ if image.attr("role").is_some_and(|role| {
+                    role.eq_ignore_ascii_case("presentation") || role.eq_ignore_ascii_case("none")
+                }) || image
+                    .attr("aria-hidden")
+                    .is_some_and(|v| v.eq_ignore_ascii_case("true")) =>
+                {
+                    3
+                }
+                _ => 1,
+            };
+            images[category] += 1;
+            if images[category] <= 3 {
+                let src = image
+                    .attr("src")
+                    .filter(|src| !src.trim().is_empty() && src.len() <= 512)
+                    .and_then(|src| base.join(src).ok())
+                    .and_then(detail::evidence_url)
+                    .filter(|(url, _)| url.len() <= 512);
+                examples.push(json!({"position":index+1,"category":category,"url":src.as_ref().map(|p|&p.0),"queryRedacted":src.is_some_and(|p|p.1)}));
+            }
+        }
+        let length = |v: &Option<String>| v.as_ref().map(|text| text.trim().chars().count());
+        fields.insert("contentStats".into(),json!({
+            "title":length(&title),"titles":page.html_title_elements().count(),
+            "description":length(&description),"descriptions":page.select("meta[name=description i]").len(),
+            "heading":length(&first),"images":images,"imageExamples":examples,
+            "readingEase":crate::rules::group2::reading_ease(page)
+        }));
         fields.insert("h1Count".into(), json!(headings.len()));
         fields.insert("wordCountSource".into(), json!("main-unicode-v1"));
         fields.insert(
@@ -1587,9 +1739,9 @@ pub(crate) fn write_csv(
     output: impl std::io::Write,
 ) -> Result<()> {
     let mut selected = Selected::new(selection, inventory.budget())?;
-    selected
-        .db
-        .execute_batch("CREATE TABLE broken(url TEXT PRIMARY KEY) WITHOUT ROWID;")?;
+    selected.db.execute_batch(
+        "CREATE TABLE broken(url TEXT PRIMARY KEY, status INTEGER, final_url TEXT) WITHOUT ROWID;",
+    )?;
     let mut extraction_columns = Vec::new();
     inventory.visit("rows", |row| {
         if extraction_columns.is_empty() && export == InventoryExport::Inventory {
@@ -1603,15 +1755,11 @@ pub(crate) fn write_csv(
         if selection.matches(row) {
             let url = text(row, "url");
             if export == InventoryExport::BrokenInlinks {
-                if row["finalStatus"]
-                    .as_u64()
-                    .and_then(|status| u16::try_from(status).ok())
-                    .is_some_and(crate::rules::group3::is_broken_internal_status)
-                {
+                if let Some(status @ 400..=599) = recorded_status(&row["finalStatus"]) {
                     selected
                         .db
-                        .prepare_cached("INSERT OR IGNORE INTO broken VALUES (?1)")?
-                        .execute([url])?;
+                        .prepare_cached("INSERT OR IGNORE INTO broken VALUES (?1,?2,?3)")?
+                        .execute(rusqlite::params![url, status, text(row, "finalUrl")])?;
                 }
             } else {
                 selected.push(selection, row, row)?;
@@ -1663,11 +1811,25 @@ fn write_csv_rows(
     let mut writer = csv::Writer::from_writer(output);
     if export == InventoryExport::BrokenInlinks {
         let columns = ["sourceUrl", "targetUrl", "anchor", "linkType"];
-        writer.write_record(columns)?;
-        let mut targets = selected.db.prepare("SELECT 1 FROM broken WHERE url=?1")?;
+        writer.write_record(columns.into_iter().chain([
+            "statusCode",
+            "classification",
+            "finalUrl",
+        ]))?;
+        let mut targets = selected
+            .db
+            .prepare("SELECT status,final_url FROM broken WHERE url=?1")?;
         inventory.visit("links", |link| {
-            if link["external"] != true && targets.exists([text(link, "targetUrl")])? {
-                writer.write_record(columns.map(|key| field(&link[key])))?;
+            if link["external"] != true
+                && let Some(row) = targets.query([text(link, "targetUrl")])?.next()?
+            {
+                let status: u16 = row.get(0)?;
+                let final_url: String = row.get(1)?;
+                writer.write_record(columns.map(|key| field(&link[key])).into_iter().chain([
+                    status.to_string(),
+                    crate::external::response_class(status).to_owned(),
+                    safe_cell(final_url.into()).into_owned(),
+                ]))?;
             }
             Ok(())
         })?;
@@ -1856,7 +2018,8 @@ mod tests {
             <meta name="Description" content=" An&#10;example ">
             <link rel=canonical href="/a#top">
             <meta name=googlebot content="nofollow, max-snippet: 0 max-image-preview: large">
-            <main><h1>Heading</h1><h1>Another</h1><p>one two</p></main>
+            <img src="/a.png?private=secret"><img alt=""><img alt="Cat"><img alt="" role="presentation">
+            <svg><title>Icon</title></svg><main><h1>Heading</h1><h1>Another</h1><p>one two</p></main>
             <a href="/b?utm_source=a">One</a><a href="/b#heading">Two</a>
             <a href="/a#self">Self</a><a href="https://other.test">External</a>
             <a href="https://user:password@other.test/secret">Skip user info</a>
@@ -1896,6 +2059,17 @@ mod tests {
             &json!({"discovery":{"javascript":{"enabled":true}}}),
         );
         let row = &inventory["rows"][0];
+        assert_eq!(row["canonicalEvidence"]["sources"][0]["status"], 200);
+        assert_eq!(row["contentStats"]["titles"], 1);
+        assert_eq!(row["contentStats"]["images"], json!([1, 1, 1, 1]));
+        assert_eq!(
+            row["contentStats"]["imageExamples"][0]["url"],
+            "https://example.test/a.png"
+        );
+        assert_eq!(
+            row["contentStats"]["imageExamples"][0]["queryRedacted"],
+            true
+        );
         assert_eq!(row["title"].as_str().unwrap().chars().count(), 300);
         assert!(row["title"].as_str().unwrap().starts_with("Persian فارسی"));
         assert_eq!(row["metaDescription"], "An example");
@@ -2147,8 +2321,8 @@ mod tests {
     }
 
     #[test]
-    fn broken_link_csv_matches_internal_link_rule_statuses() {
-        let statuses = [200, 403, 404, 410, 429, 500, 503];
+    fn link_error_csv_distinguishes_missing_from_unverified_destinations() {
+        let statuses = [200, 400, 401, 403, 404, 405, 408, 410, 429, 500, 502, 503];
         let rows = statuses.map(|status| {
             json!({"url":format!("https://example.com/{status}"),"status":status,"finalStatus":status})
         });
@@ -2160,16 +2334,22 @@ mod tests {
             let bytes = csv(&inventory, &selected, InventoryExport::BrokenInlinks).unwrap();
             csv::Reader::from_reader(bytes.as_slice())
                 .records()
-                .map(|row| row.unwrap().get(1).unwrap().to_owned())
+                .map(|row| {
+                    let row = row.unwrap();
+                    assert_eq!(
+                        &row[5],
+                        crate::external::response_class(row[4].parse().unwrap())
+                    );
+                    row[1].to_owned()
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(
             read_targets(InventoryQuery::parse(|_| None).unwrap()),
-            [
-                "https://example.com/404",
-                "https://example.com/410",
-                "https://example.com/500"
-            ]
+            statuses[1..]
+                .iter()
+                .map(|status| format!("https://example.com/{status}"))
+                .collect::<Vec<_>>()
         );
         assert_eq!(
             read_targets(InventoryQuery::parse(|key| (key == "status").then_some("410")).unwrap()),

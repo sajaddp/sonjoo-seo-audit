@@ -102,3 +102,9 @@ Run `npx --yes skills@1.9.1 list` for a project skill, `npx --yes skills@1.9.1 l
 For deeper checks, ask for a two-page crawl from `http://127.0.0.1:18765/crawl-branch/` and verify the client reports two of two attempted pages measured. Next, provide a [sample JSON export](../../guides/reports-and-coverage/#inspect-a-sample-crawl-report) and verify the client can summarize the evidence from the file alone. Try a keyword brainstorming request and verify it does not start an audit.
 
 See the [MCP setup guide](../mcp/) if you want the skill to use a configured local server. See the [repository skill source](https://github.com/sajaddp/sonjoo-seo-audit/tree/main/plugins/sonjoo/skills/sonjoo-audit) and the [Agent Skills specification](https://agentskills.io/specification).
+
+## Manage multiple installations
+
+Run `sonjoo skill install --dir /absolute/path/to/skills` to install the bundled `sonjoo-audit` directory and remember it under the current Sonjoo home. Use the same option with `update`. Run `sonjoo skill update --all --json` to check the current project, user locations and remembered directories once each. Missing, unmanaged and edited installations are skipped. The JSON array records results by destination. The revision is null for failed or skipped destinations. Exit code 2 means at least one operation failed. Successful updates remain installed.
+
+For one destination, `install --replace` moves the previous directory into a sibling backup before installation. Keep the printed backup path. To restore it, move the new directory aside and move the backup back to its original location. Nothing is downloaded.

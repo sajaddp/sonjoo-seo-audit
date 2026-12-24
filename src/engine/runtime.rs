@@ -1415,6 +1415,33 @@ fn analyze_contexts_with_rows(
             Ok(())
         })??;
     }
+    let mut missing_routes = Vec::new();
+    if let Some(prefixes) = config["crawler"]["missing_route_prefixes"]
+        .as_array()
+        .filter(|v| !v.is_empty())
+        && !stored_analysis
+        && !list_mode
+        && opts.crawl
+        && !opts.sitemap_only
+        && page_count > 0
+        && diagnostic_skip.is_none()
+        && !config["crawler"]["network_profile"].is_string()
+        && !comparisons.iter().any(|v| v["hostRateLimited"] == true)
+    {
+        missing_routes = pages.with_context(0, |page| {
+            if page.collect_tls && page.url.origin() == page.document_url().origin() {
+                diagnostics::missing_routes(
+                    page,
+                    prefixes,
+                    &exclusions,
+                    audit_agent,
+                    &mut comparison_requests,
+                )
+            } else {
+                vec![]
+            }
+        })?;
+    }
     let slash_report = if let Some(pairs) = slash_pairs
         && page_count > 0
     {
@@ -1668,6 +1695,9 @@ fn analyze_contexts_with_rows(
                 normalize,
                 extractions,
             )?;
+            if let Some(scores) = &disk.scores {
+                inventory.attach_scores(scores)?;
+            }
             if let Some(depth) = depth {
                 inventory.header["scope"]["maxDepth"] = json!(depth);
             }
@@ -1714,6 +1744,9 @@ fn analyze_contexts_with_rows(
     }
     if amp_total > 0 {
         result["extras"]["ampValidation"] = json!({"total":amp_total,"samples":amp_samples});
+    }
+    if !missing_routes.is_empty() {
+        result["extras"]["missingRoutes"] = json!(missing_routes);
     }
     if let Some(pairs) = slash_report {
         result["extras"]["slashVariants"] = json!(pairs);

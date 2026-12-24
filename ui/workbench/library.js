@@ -1,3 +1,4 @@
+import { checklist } from './tools.js';
 import { replayButton } from './replay.js';
 import { api, auditStamp, conservativeScoreBounds, differentScoringModel, domainTrendPath, el, emptyState, formatDate, historyScoreNote, icon, chartPoints, pageHeader, reportHref, safeAddress, scoreChart, scoreHeadlineWithheld, scoringModelLabel, siteMark } from './core.js';
 import { subscribeRun } from './live.js';
@@ -218,6 +219,7 @@ async function siteOverview(main, domain) {
         el('div', { class: 'lib-panel-head' }, el('h2', {}, 'Score history'),
           localLink(pathFor('/history', { domain }), count(auditCount, 'audit'))), trend),
       el('div', { class: 'overview-suggestions' }, fixes, latestOutcomes(latest))),
+    checklist(domain),
     el('div', { class: 'project-settings' },
       localLink(profileHref(origin || ''), 'Crawl profiles', 'button'),
       localLink('/logs', 'Open log projects', 'button'),

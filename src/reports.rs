@@ -230,6 +230,30 @@ fn provisional_score(result: &Value) -> bool {
     ScoreMetadata::provisional(result)
 }
 
+fn score_context(result: &Value) -> Option<String> {
+    let (low, high) = conservative_bounds(result)?;
+    let mut text = String::new();
+    if score_is_withheld(result) || (low, high) == (0., 100.) {
+        text.push_str("Insufficient evidence for a final score. ");
+    }
+    text.push_str("The lower bound is the lowest score consistent with the evidence. A provisional estimate covers only measured checks. See rule coverage for missing measurements.");
+    for (field, label) in [
+        ("unmeasuredPages", "Pages missing required measurements"),
+        (
+            "unknownApplicabilityPages",
+            "Pages of unknown applicability",
+        ),
+    ] {
+        if let Some(count) = result["scoreReliability"][field]
+            .as_u64()
+            .filter(|v| *v > 0)
+        {
+            text.push_str(&format!(" {label}: {count}."));
+        }
+    }
+    Some(text)
+}
+
 fn score_heading(result: &Value) -> &'static str {
     if conservative_bounds(result).is_some() {
         "Conservative lower bound"
@@ -780,7 +804,8 @@ fn write_markdown(
             String::new(),
         ]);
     }
-    if conservative_bounds(result).is_some() {
+    if let Some(context) = score_context(result) {
+        lines.extend([context, String::new()]);
         lines.push(format!(
             "**{}:** {}",
             score_heading(result),
@@ -867,6 +892,14 @@ fn write_markdown(
     lines.push(String::new());
     if let Some(c) = coverage(result) {
         lines.extend([format!("> {c}"), String::new()]);
+    }
+    let robots = &result["extras"]["crawl"]["diagnostics"]["samples"]["robots"];
+    if robots["observed"] == "disallowed"
+        && let Some(url) = robots["url"].as_str()
+    {
+        lines.extend(["## Crawl coverage".into(),String::new(),
+            format!("**robots.txt exclusion (sample only)** — {} was not fetched because the crawl policy disallowed it. This is neither an HTTP failure nor a confirmed SEO defect. The recorded path may be shortened.",markdown(url)),
+            String::new()]);
     }
     for (title, section) in summary::sections_from(result, summary, usize::MAX) {
         lines.extend([format!("## {title}"), String::new()]);
@@ -1490,15 +1523,16 @@ fn write_console(
         ),
         separator.clone(),
         String::new(),
-        format!(
-            "{}: {score}",
-            if conservative_bounds(result).is_some() {
-                score_heading(result)
-            } else {
-                "Health Score"
-            }
-        ),
     ];
+    lines.extend(score_context(result));
+    lines.push(format!(
+        "{}: {score}",
+        if conservative_bounds(result).is_some() {
+            score_heading(result)
+        } else {
+            "Health Score"
+        }
+    ));
     if let Some(estimate) = result["overallScore"]
         .as_u64()
         .filter(|_| provisional_score(result))
@@ -2034,6 +2068,10 @@ mod tests {
             for format in ["console", "markdown", "html"] {
                 let output = render(&report, format).unwrap();
                 let bound = output.find("Conservative lower bound").unwrap();
+                if format != "html" {
+                    assert!(output[..bound].contains("lowest score consistent"));
+                    assert!(output[..bound].contains("only measured checks"));
+                }
                 let following = &output[bound..];
                 assert!(following.contains("84.06 / 100"), "{format}");
                 assert!(
@@ -2080,6 +2118,27 @@ mod tests {
 
     fn fixture() -> Value {
         json!({"schemaVersion":"1.0","url":"https://example.com/","overallScore":55,"timestamp":"2026-05-08T00:00:00.000Z","crawledPages":1,"categoryResults":[{"categoryId":"core","score":55,"passCount":1,"warnCount":0,"failCount":1,"notMeasuredCount":1,"results":[{"ruleId":"core-title-present","ruleName":"Title Tag Present","status":"fail","score":0,"weight":25,"message":"Title contains <script>alert('x')</script>\u{1b}]0;bad\u{7}","details":{"pageUrl":"https://example.com/","value":"<img src=x onerror=alert(1)>"}},{"ruleId":"core-h1-present","status":"pass","score":100,"weight":20,"message":"OK"},{"ruleId":"core-title-unique","status":"not-measured","score":50,"weight":0,"message":"Crawl required"}]}]})
+    }
+
+    #[test]
+    fn markdown_exclusion_is_only_a_sample() {
+        let report = json!({"url":"https://example.test/","categoryResults":[],"extras":{"crawl":{"diagnostics":{"samples":{"robots":{"url":"https://example.test/blocked","observed":"disallowed"}}}}}});
+        for output in [
+            render(&report, "markdown").unwrap(),
+            read_archived_text_report(
+                serde_json::to_vec(&report).unwrap().as_slice(),
+                "markdown",
+                150,
+            )
+            .unwrap()
+            .unwrap(),
+        ] {
+            assert!(
+                output.contains("/blocked")
+                    && output.contains("sample only")
+                    && output.contains("not fetched")
+            );
+        }
     }
 
     #[test]

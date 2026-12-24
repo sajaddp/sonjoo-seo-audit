@@ -1,3 +1,4 @@
+import { snippet, targetEditor, crux } from './tools.js';
 import { replayButton } from './replay.js';
 import { api, confirmDeletion, crawlReachability, el, icon, issueAction, issueAdvice, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
 import { extractionEvidence } from './extraction-results.js';
@@ -304,6 +305,8 @@ function schemaEvidence(data, state) {
     ['Schema types', Array.isArray(data.types) ? data.types.join(', ') || 'None found' : null],
     ['Microdata items', count(data.microdataItems)], ['RDFa items', count(data.rdfaItems)],
   ], 'url-detail-facts-bordered'),
+  data.localization?.map(check => el('p', {}, check.entity + ' · ' + check.property + ' · ' + check.state,
+    check.expected && ' · Observed ' + check.observed + ' · Expected ' + check.expected, check.queryRedacted && ' · Query hidden')),
   data.typesTruncated && el('p', { class: 'url-detail-note' }, 'The report retains a partial list of schema types.'));
 }
 
@@ -313,9 +316,9 @@ function resourcesEvidence(data, markupState, browserState) {
       recordedTable(data?.declared ?? { state: markupState }, ['Resource', 'Type'], (entry) => [observedAddress(entry), entry.type],
         'Declared resources', 'No resources were declared in the recorded markup.')),
     el('section', { class: 'url-detail-subsection' }, el('h3', {}, 'Observed by Chromium'),
-      recordedTable(data?.observed ?? { state: browserState }, ['Resource', 'Type', 'HTTP status', 'Content-Length', 'Content type'], (entry) => [
+      recordedTable(data?.observed ?? { state: browserState }, ['Resource', 'Type', 'HTTP status', 'Content-Length', 'Content type', 'Expected', 'Assessment', 'Before redirect'], (entry) => [
         observedAddress(entry), entry.type, entry.status ?? (entry.failed ? 'Request failed' : null),
-        Number.isFinite(entry.sizeBytes) ? `${count(entry.sizeBytes)} B` : null, entry.contentType,
+        Number.isFinite(entry.sizeBytes) ? `${count(entry.sizeBytes)} B` : null, entry.contentType, entry.expectedType, entry.mimeAssessment, entry.requestedUrl,
       ], 'Observed resources', 'No resource requests were recorded.')));
 }
 
@@ -468,9 +471,19 @@ export function renderUrlDetail(host, payload, options = {}) {
   const browserState = row.rendered || evidence?.resources?.observed || documentSource ? 'unavailable'
     : evidence || markupState === 'unmeasured' || row.rendered === false ? 'unmeasured' : 'unavailable';
   const advanced = el('div', { class: 'url-detail-sections' },
+    evidence?.bingPreferences && disclosure('Bing AI preferences', () => {
+      const prefs = evidence.bingPreferences;
+      return el('div', {}, pairs([['Training', prefs.training], ['Grounding', prefs.grounding],
+        ['robots.txt · __usage_ai-training', prefs.siteTraining],
+        ...prefs.declarations.map(d => [d.source + ' · ' + d.agent, d.name + ' · ' + d.value])]),
+        el('p', {}, 'Page settings override site training. Grounding is page-only. DisallowExtended limits grounding to Microsoft experiences. Preferences do not prove usage or affect search eligibility.'),
+        el('a', { href: 'https://www.bing.com/webmasters/help/new-ai-preferences-2t1cc16d', rel: 'noreferrer', target: '_blank' },
+          'Bing transition · enforcement from Feb 1, 2027 · NoCache and NoArchive transition Mar 1 · temporary preferences expire Sep 30'));
+    }),
     disclosure('HTTP response and redirects', () => responses(row, response)),
     disclosure('Indexability and directives', () => pairs([
       ['Indexability', renderIndexability?.(row)], ['Canonical status', canonicalLabel?.(row.canonicalState)],
+      ...(row.canonicalEvidence?.sources || []).map(s => [s.source+' canonical',(s.destination || 'Invalid') + (s.queryRedacted ? ' (query hidden)' : '')]),
       ['Robots directives', Array.isArray(row.robotsDirectives) ? row.robotsDirectives.join(', ') || 'None observed' : null],
       ...(coverage?.mobilePageLimit ? [['Mobile layout', row.mobileLayout ?
         'Viewport ' + row.mobileLayout.viewportWidth + ' px · document ' + row.mobileLayout.documentWidth + ' px' :
@@ -509,6 +522,7 @@ export function renderUrlDetail(host, payload, options = {}) {
   };
   host.replaceChildren(
     el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices,
+      disclosure('Search result preview', () => snippet(row)), targetEditor(row,options.context), crux(row.url),
       el('div', { class: 'url-detail-tools' }, jump, recheck), facts, issues, advanced));
   return title;
 }

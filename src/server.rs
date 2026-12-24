@@ -1,4 +1,5 @@
 //! Loopback-only audit dashboard and HTTP API.
+mod crux;
 use crate::{
     desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
     engine::{self, AuditOptions},
@@ -488,6 +489,9 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
      {"method":"POST","path":"/api/sheets","purpose":"Manage Google Sheets access or confirm creation from a local workbook preview"},
+     {"method":"POST","path":"/api/project-notes","purpose":"Read or update a site checklist or URL target locally"},
+     {"method":"POST","path":"/api/crux","purpose":"Request optional field observations from Google CrUX"},
+     {"method":"POST","path":"/api/draft","purpose":"Analyze unsaved draft text locally"},
      {"method":"POST","path":"/api/logs","purpose":"Import access logs, manage log projects or inspect crawler activity"},
      {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
      {"method":"POST","path":"/api/extraction/preview","purpose":"Test an extraction rule on sample HTML or a same-origin URL"},
@@ -600,6 +604,7 @@ fn workbench_title(path: &str) -> Option<&'static str> {
         "/schedules" => Some("Schedules"),
         "/activity" => Some("Activity"),
         "/logs" => Some("Log analysis"),
+        "/tools" => Some("SEO tools"),
         "/settings" => Some("Settings"),
         "/donate" => Some("Support Sonjoo"),
         _ => {
@@ -1008,6 +1013,7 @@ fn export_attachment(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProfessionalFormat {
+    Repairs,
     Xlsx,
     Sheets,
     Pdf,
@@ -1017,6 +1023,7 @@ impl ProfessionalFormat {
     fn parse(value: Option<&str>) -> Option<Self> {
         match value? {
             "xlsx" => Some(Self::Xlsx),
+            "repairs" => Some(Self::Repairs),
             "pdf" => Some(Self::Pdf),
             _ => None,
         }
@@ -1024,7 +1031,7 @@ impl ProfessionalFormat {
 
     fn download_type(self) -> (&'static str, &'static str) {
         match self {
-            Self::Xlsx | Self::Sheets => ("xlsx", crate::sheets::XLSX),
+            Self::Repairs | Self::Xlsx | Self::Sheets => ("xlsx", crate::sheets::XLSX),
             Self::Pdf => ("pdf", "application/pdf"),
         }
     }
@@ -1113,6 +1120,9 @@ async fn professional_download(
     {
         return option_error("Choose the page inventory and pass its search, sort or filters.");
     }
+    if format == ProfessionalFormat::Repairs && (is_inventory || rule.is_some()) {
+        return option_error("Select a full audit for the repair workbook.");
+    }
     let mut sheet_title = None;
     let branding = if format == ProfessionalFormat::Sheets {
         if rule.is_some() || is_inventory {
@@ -1184,6 +1194,8 @@ async fn professional_download(
     let (ext, mime) = format.download_type();
     let filename = if let Some(rule) = &rule {
         format!("seo-issue-{id}-{rule}.{ext}")
+    } else if format == ProfessionalFormat::Repairs {
+        format!("seo-repairs-{id}.{ext}")
     } else if is_inventory {
         format!("crawl-{id}-inventory.{ext}")
     } else {
@@ -1207,7 +1219,7 @@ async fn professional_download(
                 selection,
                 filters: &query,
             },
-            None if rule.is_some() || format == ProfessionalFormat::Pdf => ExportInventory::Omit,
+            None if rule.is_some() || matches!(format,ProfessionalFormat::Pdf|ProfessionalFormat::Repairs) => ExportInventory::Omit,
             None => ExportInventory::All,
         };
         let report = source
@@ -1248,6 +1260,7 @@ async fn professional_download(
             {
                 let mut writer = BufWriter::new(&mut file);
                 match format {
+                    ProfessionalFormat::Repairs => professional::xlsx::repairs(&report,&mut writer)?,
                     ProfessionalFormat::Xlsx => professional::xlsx::write(&report, &mut writer)?,
                     ProfessionalFormat::Sheets => {
                         let book = professional::xlsx::build(&report)?;
@@ -2793,6 +2806,8 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/search-console.js" => (include_bytes!("../ui/workbench/search-console.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/social.js" => (include_bytes!("../ui/workbench/social.js"), JS),
+        "/workbench/tools.js" => (include_bytes!("../ui/workbench/tools.js"), JS),
+        "/workbench/distributions.js" => (include_bytes!("../ui/workbench/distributions.js"), JS),
         "/workbench/architecture.js" => (include_bytes!("../ui/workbench/architecture.js"), JS),
         "/workbench/architecture-graph.js" => {
             (include_bytes!("../ui/workbench/architecture-graph.js"), JS)
@@ -2816,7 +2831,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
 
 async fn search_console_request<T: Send + 'static>(
     app: &App,
-    request: impl FnOnce(&mut search_console::Session) -> Result<T> + Send + 'static,
+    request: impl FnOnce(&mut search_console::Session, &dyn Fn() -> bool) -> Result<T> + Send + 'static,
 ) -> Result<T, Response> {
     let Ok(mut session) = app.search_console.clone().try_lock_owned() else {
         return Err(fail(
@@ -2825,7 +2840,9 @@ async fn search_console_request<T: Send + 'static>(
             "A Search Console request is in progress.",
         ));
     };
-    match tokio::task::spawn_blocking(move || request(&mut session)).await {
+    // Dropping the handler closes the receiver while a blocking HTTP request finishes.
+    let (active, _receiver) = tokio::sync::oneshot::channel::<()>();
+    match tokio::task::spawn_blocking(move || request(&mut session, &|| active.is_closed())).await {
         Ok(Ok(result)) => Ok(result),
         Ok(Err(error)) => {
             let status = error
@@ -2898,7 +2915,13 @@ async fn sheet_action(app: &App, input: Value) -> Response {
                 return preview.upload(&mut session, &cancel);
             }
             if input["action"] == "disconnect" {
-                return session.run(search_console::Action::Disconnect, port, &store, "");
+                return session.run(
+                    search_console::Action::Disconnect,
+                    port,
+                    &store,
+                    "",
+                    &|| false,
+                );
             }
             let installed = serde_json::from_value(input["installed"].clone())
                 .map_err(|_| anyhow::anyhow!("Select a Desktop app OAuth client JSON."))?;
@@ -3068,8 +3091,8 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             let audit = audit.unwrap_or_default().to_owned();
             let store = app.store.clone();
             let port = app.port;
-            return search_console_request(&app, move |session| {
-                session.run(action, port, &store, &audit)
+            return search_console_request(&app, move |session, cancelled| {
+                session.run(action, port, &store, &audit, cancelled)
             })
             .await
             .map(good)
@@ -3080,6 +3103,75 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return option_error("Expected a Google Sheets request.");
             };
             return sheet_action(&app, input).await;
+        }
+        if path == "/api/project-notes" {
+            let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+                return option_error("Expected a JSON request.");
+            };
+            let store = app.store.clone();
+            return match tokio::task::spawn_blocking(move || {
+                let domain = input["domain"].as_str().unwrap_or("");
+                let url = input["url"].as_str().unwrap_or("");
+                if domain.is_empty()
+                    || domain.len() > 255
+                    || url.len() > 8192
+                    || !input["url"].is_string()
+                {
+                    return option_error("Choose a site and a valid page or the site checklist.");
+                }
+                if let Some(data) = input.get("data") {
+                    let valid = if url.is_empty() {
+                        data.as_array().is_some_and(|items| {
+                            items.len() <= 500
+                                && items.iter().all(|item| {
+                                    ["title", "topic", "state", "priority", "notes", "reference"]
+                                        .iter()
+                                        .all(|key| item[*key].is_string())
+                                })
+                        })
+                    } else {
+                        data.as_str()
+                            .is_some_and(|phrase| phrase.chars().count() <= 180)
+                    };
+                    if !valid {
+                        return option_error(
+                            "Use up to 500 checklist items or a target of up to 180 characters.",
+                        );
+                    }
+                }
+                match store.project_notes(domain, url, &input) {
+                    Ok(notes) => good(notes),
+                    Err(error) => option_error(error),
+                }
+            })
+            .await
+            {
+                Ok(response) => response,
+                Err(_) => option_error("Could not access project notes."),
+            };
+        }
+        if path == "/api/draft" || path == "/api/crux" {
+            let field_data = path == "/api/crux";
+            let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+                return option_error("Expected a JSON request.");
+            };
+            let Ok(slot) = app.extraction_preview_slots.clone().try_acquire_owned() else {
+                return option_error("Preview busy. Try again shortly.");
+            };
+            return match tokio::task::spawn_blocking(move || {
+                let _slot = slot;
+                if field_data {
+                    crux::query(input)
+                } else {
+                    crate::rules::group2::draft(&input).map_err(anyhow::Error::msg)
+                }
+            })
+            .await
+            {
+                Ok(Ok(value)) => good(value),
+                Ok(Err(message)) => option_error(message),
+                Err(_) => option_error("Analysis interrupted."),
+            };
         }
         if path == "/api/logs" {
             let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
@@ -3195,7 +3287,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         }
         if method == "GET" && path == "/api/info" {
             return good(
-                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::rule_count(),"categoryCount":20,"auditDefaults":{"ci":crate::config::default_config()["ci"],"maxPages":crate::config::DEFAULT_AUDIT_MAX_PAGES,"measureCwv":crate::config::DEFAULT_AUDIT_RENDER,"discoverSitemaps":crate::config::DEFAULT_AUDIT_DISCOVER_SITEMAPS},"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
+                json!({"name":crate::PRODUCT_NAME,"version":env!("CARGO_PKG_VERSION"),"ruleCount":engine::rule_count(),"categoryCount":20,"robotsProfiles":crate::crawler::diagnostics::POLICY_PROFILES.into_iter().collect::<std::collections::BTreeMap<_,_>>(),"auditDefaults":{"ci":crate::config::default_config()["ci"],"maxPages":crate::config::DEFAULT_AUDIT_MAX_PAGES,"measureCwv":crate::config::DEFAULT_AUDIT_RENDER,"discoverSitemaps":crate::config::DEFAULT_AUDIT_DISCOVER_SITEMAPS},"categories":engine::categories().iter().map(|c|json!({"id":c["id"],"name":c["name"],"weight":c["weight"]})).collect::<Vec<_>>(),"dbPath":std::env::var("HOME").ok().and_then(|home|app.store.path.to_str().and_then(|p|p.strip_prefix(&home)).map(|p|format!("~{p}"))).unwrap_or_else(||app.store.path.to_string_lossy().into_owned()),"capabilities":{"browserRender":crate::browser::available(),"mobileParity":crate::browser::available(),"simulateInteraction":crate::browser::available(),"persistence":true,"imageSizing":crate::browser::available(),"accessibilityEngine":crate::browser::available(),"codeCoverage":crate::browser::available()},"invocation":"global","uptimeSeconds":app.started.elapsed().as_secs()}),
             );
         }
         if method == "GET" && path == "/api/rules" {
@@ -3410,8 +3502,8 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         end,
                     } => {
                         let url = job.options.url.clone();
-                        match search_console_request(&app, move |session| {
-                            session.performance(&url, &property, &start, &end)
+                        match search_console_request(&app, move |session, cancelled| {
+                            session.performance(&url, &property, &start, &end, cancelled)
                         })
                         .await
                         {
@@ -4085,6 +4177,51 @@ pub async fn serve_desktop() -> Result<()> {
     serve_dashboard(0, true, false, None, true).await
 }
 
+fn startup_help(anchor: &str, action: &str) -> String {
+    format!(
+        "{action} https://sajaddehshiri.ir/sonjoo-seo-audit/resources/troubleshooting/#{anchor}"
+    )
+}
+
+fn bind_failure(error: std::io::Error, port: u16) -> anyhow::Error {
+    use std::io::ErrorKind;
+    let other = if port == 7361 { 7362 } else { 7361 };
+    let (anchor, cause) = match error.kind() {
+        ErrorKind::AddrInUse => ("port-already-in-use", "Port already in use"),
+        ErrorKind::PermissionDenied => (
+            "port-permission-denied",
+            "Permission denied binding to this port",
+        ),
+        _ => return error.into(),
+    };
+    let advice = startup_help(
+        anchor,
+        &format!("{cause} ({error}). Try sonjoo serve --port {other}."),
+    );
+    anyhow::Error::new(error).context(advice)
+}
+
+#[test]
+fn startup_guidance_matches_docs() {
+    use std::io::ErrorKind;
+    let docs =
+        include_str!("../docs/site/src/content/docs/resources/troubleshooting.md").to_lowercase();
+    for kind in [ErrorKind::AddrInUse, ErrorKind::PermissionDenied] {
+        let err = bind_failure(std::io::Error::new(kind, "original cause"), 7361);
+        assert!(err.to_string().contains("original cause"));
+        assert!(err.to_string().contains("--port 7362"));
+        assert!(
+            docs.contains(
+                &err.to_string()
+                    .split('#')
+                    .next_back()
+                    .unwrap()
+                    .replace('-', " ")
+            )
+        );
+    }
+}
+
 async fn serve_dashboard(
     port: u16,
     no_open: bool,
@@ -4093,7 +4230,9 @@ async fn serve_dashboard(
     desktop: bool,
 ) -> Result<()> {
     let store = Store::open()?;
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|e| bind_failure(e, port))?;
     let port = listener.local_addr()?.port();
     let token = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
     let (sender, _) = watch::channel(idle());
@@ -4137,7 +4276,7 @@ async fn serve_dashboard(
     let content = serde_json::to_vec_pretty(
         &json!({"port":port,"token":token,"pid":std::process::id(),"startedAt":engine::now()}),
     )?;
-    {
+    (|| -> std::io::Result<()> {
         use std::io::Write;
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create(true).truncate(true);
@@ -4152,11 +4291,36 @@ async fn serve_dashboard(
             use std::os::unix::fs::PermissionsExt;
             handle.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         }
-        handle.write_all(&content)?;
-    }
+        handle.write_all(&content)
+    })().map_err(|error| {
+        let advice=startup_help("connection-file-unwritable",&format!("Cannot write the dashboard connection file ({error}). Check write permissions and free space in SONJOO_HOME."));
+        anyhow::Error::new(error).context(advice)
+    })?;
     println!("{} — http://127.0.0.1:{port}", crate::PRODUCT_NAME);
     if !no_open {
-        let _ = desktop::open_browser(port);
+        let warn = move |cause: String| {
+            eprintln!(
+                "{cause}. {}",
+                startup_help(
+                    "browser-launch-failed",
+                    &format!("Dashboard running. Open http://127.0.0.1:{port}/ manually.")
+                )
+            )
+        };
+        match desktop::open_browser(port) {
+            Ok(Some(mut launcher)) => {
+                // Some launchers wait for the user to close the browser.
+                std::thread::spawn(move || match launcher.wait() {
+                    Ok(status) if !status.success() => {
+                        warn(format!("Browser launcher exited with {status}"))
+                    }
+                    Err(error) => warn(error.to_string()),
+                    _ => {}
+                });
+            }
+            Ok(None) => {}
+            Err(error) => warn(format!("{error:#}")),
+        }
     }
     let shutdown_app = app.clone();
     let active = app.active.clone();

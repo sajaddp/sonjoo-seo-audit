@@ -269,6 +269,16 @@ try {
   await alphaLink.click();
   await main.getByRole('heading', { name: alpha, exact: true }).waitFor();
   await main.getByText('SKU-482 summer essentials', { exact: true }).waitFor();
+  const snippet = main.getByText('Search result preview', { exact: true });
+  await snippet.click();
+  const proposed = main.getByLabel('Proposed description', {exact:true});
+  await proposed.fill('توضیح <strong>جدید</strong> 🌱');
+  await main.getByRole('combobox', {name:'Layout', exact:true}).selectOption({label:'Mobile'});
+  await main.locator('.search-preview.mobile').getByText('توضیح <strong>جدید</strong> 🌱', {exact:true}).waitFor();
+  await main.locator('.url-detail-summary').getByText('SKU-482 summer essentials', {exact:true}).waitFor();
+  await main.getByRole('button', {name:'Reset draft'}).click();
+  assert.equal(await proposed.inputValue(), 'SKU-482 summer essentials');
+  await snippet.click();
   await main.getByRole('region', { name: 'Internal inlinks' }).getByRole('link', { name: fixture(), exact: true }).waitFor();
   await main.getByRole('link', { name: 'Back to URL list' }).click();
   await page.waitForFunction((url) => document.activeElement?.dataset.crawlUrl === url, alpha);

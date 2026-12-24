@@ -54,6 +54,9 @@ Path parameters begin with `:`. Substitute a URL-encoded value when making a req
 | `POST` | `/api/sheets` | Manage Google Sheets access and confirm uploads from audit or log previews. |
 | `POST` | `/api/logs` | [Import local access logs](../../features/log-import/), poll status, cancel, inspect [crawler activity](../../features/log-activity/#crawler-activity), manage [URL datasets and coverage](../../features/log-activity/#url-datasets-and-coverage) or delete a log project. |
 | `POST` | `/api/robots/compare` | [Compare two local robots.txt policies](#local-robotstxt-comparison) for a URL without fetching it. |
+| `POST` | `/api/project-notes` | Read a checklist with `domain` and an empty `url`, or a target with the page URL. To save, include the returned `revision` and `data` (up to 500 tasks or a 180-character phrase). A stale revision cannot overwrite a newer edit. |
+| `POST` | `/api/draft` | Analyze unsaved `text` locally with `language` set to `en`, `fa` or `und`. Returns word counts, phrase groups and applicable checks. |
+| `POST` | `/api/crux` | Send a public page `url` without its query or fragment and a `device` (`PHONE`, `DESKTOP` or `TABLET`) to Google using `SONJOO_CRUX_API_KEY`. Returns field data at p75 or `scope: no-data`. Only `fallback: true` permits a second lookup for the origin when page data is absent. |
 | `POST` | `/api/extraction/preview` | Test one rule on sample HTML or an authorized same-origin URL. |
 | `GET` | `/api/schedules` | List local crawl schedules and recent outcomes. |
 | `POST` | `/api/schedules` | Schedule from a saved completed website report. Send `auditId` and `intervalHours` of `24` or `168`. Returns `201` with `{ "created": true }`. |

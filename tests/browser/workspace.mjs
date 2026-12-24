@@ -36,6 +36,48 @@ try {
     await main.getByRole('heading', { name: title, level: 1 }).waitFor();
   };
 
+  await open('/tools', 'SEO tools');
+  await main.getByText('Draft content analysis').click();
+  await main.getByRole('combobox', { name: 'Language' }).selectOption('fa');
+  await main.getByLabel('Draft text').fill('می‌روم خانه می‌روم خانه');
+  await main.getByText('Analyze draft').click();
+  await main.getByText('Bigrams · 3').click();
+  await main.getByRole('button', { name: /می‌روم خانه · 2/ }).click();
+  await main.getByText('Competitor keyword gaps').click();
+  await main.getByLabel('Reference domain').fill('example.org');
+  await main.getByLabel('Competitors (comma separated)').fill('example.net');
+  await main.getByLabel('Ranking observations').setInputFiles({
+    name: 'sample.json', mimeType: 'application/json', buffer: Buffer.from(await main.locator('pre').textContent()),
+  });
+  await main.getByText('seo · Confirmed gap').waitFor();
+  assert.doesNotMatch(await main.innerText(), /\[object HTML/);
+
+  // Evaluate archived markup in an inert template. Never submit the form or
+  // request the image embedded in the capture.
+  const requests = [];
+  const monitor = request => { if (request.url().startsWith('https://archive.invalid/')) requests.push(request.url()); };
+  page.on('request', monitor);
+  await page.evaluate(async () => {
+    const { taskCheck } = await import('/workbench/replay.js');
+    const html = `<base href="/en/"><p>Contact us</p><form action="/send"><label for="mail">Email</label>
+      <input id="mail"><label>Company<input></label><span id="label">Topic</span>
+      <select aria-labelledby="label"></select><input value="No label">
+      <button aria-label="Send"><img src="https://archive.invalid/logo"></button>
+      <button hidden>Disabled</button><a href="book">Book</a></form>`;
+    document.querySelector('main').append(taskCheck(html, 'https://archive.invalid/', false));
+  });
+  await main.getByText('Check task requirements').click();
+  await main.getByLabel('Task name').fill('Contact');
+  await main.getByLabel('Requirements', { exact: true }).fill([
+    'Text: Contact us', 'Link: Book | /en/book', 'Field: Email', 'Field: Company',
+    'Field: Topic', 'Button: Send', 'Field: No label', 'Link: Book | /wrong', 'Button: Disabled',
+  ].join('\n'));
+  await main.getByText('Check captured page').click();
+  await main.getByText('Contact · 6 of 9 present').waitFor();
+  assert.equal(await main.getByText(/Missing in capture/).count(), 3);
+  assert.deepEqual(requests, []);
+  page.off('request', monitor);
+
   async function submit() {
     const sent = page.waitForResponse((response) => response.url() === base + '/api/runs' && response.request().method() === 'POST');
     await main.getByRole('button', { name: 'Run audit', exact: true }).click();
@@ -347,7 +389,7 @@ try {
   assert(rowsCsv.ok());
   assert.match(rowsCsv.headers()['content-type'], /^text\/csv/);
   assert((await rowsCsv.text()).includes(`${missing},404`));
-  const inlinksCsv = await page.request.get(base + await main.getByRole('link', { name: 'Broken-link inlinks CSV' }).getAttribute('href'));
+  const inlinksCsv = await page.request.get(base + await main.getByRole('link', { name: 'HTTP error inlinks CSV' }).getAttribute('href'));
   assert((await inlinksCsv.text()).includes(`${fixture('/inventory/a')},${missing}`));
   await crawlRow.click();
   await page.waitForURL(/#crawl-url=/);

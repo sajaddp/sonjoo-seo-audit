@@ -522,26 +522,46 @@ fn write_audit_json_output(
         return write_gzip_audit_output(output, new_file, write);
     }
     if let Some(path) = output {
-        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)?;
-        }
-        // Summary mode keeps page evidence out of stdout, including through symlinks.
-        let output = if new_file {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(path)?
-        } else {
-            std::fs::File::create(path)?
-        };
-        let mut file = io::BufWriter::new(output);
-        write(&mut file)?;
-        file.flush()?;
-        eprintln!("Report saved to: {}", path.display());
-        Ok(())
+        publish_report(path, new_file, |file| {
+            let mut buffered = io::BufWriter::new(file);
+            write(&mut buffered)?;
+            buffered.flush()?;
+            Ok(())
+        })
     } else {
         write_json_stdout(write)
     }
+}
+
+fn publish_report(
+    path: &Path,
+    new_file: bool,
+    serialize: impl FnOnce(&mut std::fs::File) -> Result<()>,
+) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+    serialize(file.as_file_mut())?;
+    file.as_file().sync_all()?;
+    if new_file {
+        file.persist_noclobber(path).map_err(|error| error.error)?;
+    } else {
+        match std::fs::symlink_metadata(path) {
+            Ok(metadata) if !metadata.is_file() => {
+                anyhow::bail!("Refusing to replace a symlink or special file")
+            }
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+            _ => {}
+        }
+        file.persist(path).map_err(|error| error.error)?;
+    }
+    #[cfg(unix)]
+    std::fs::File::open(parent)?.sync_all()?;
+    eprintln!("Report saved to: {}", path.display());
+    Ok(())
 }
 
 fn write_gzip_audit_output(
@@ -550,22 +570,7 @@ fn write_gzip_audit_output(
     write: impl FnOnce(&mut dyn Write) -> Result<()>,
 ) -> Result<()> {
     if let Some(path) = output {
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        std::fs::create_dir_all(parent)?;
-        let mut file = tempfile::NamedTempFile::new_in(parent)?;
-        reports::write_gzip_json(file.as_file_mut(), write)?;
-        file.as_file().sync_all()?;
-        if new_file {
-            file.persist_noclobber(path).map_err(|error| error.error)?;
-        } else {
-            file.persist(path).map_err(|error| error.error)?;
-        }
-        #[cfg(unix)]
-        std::fs::File::open(parent)?.sync_all()?;
-        eprintln!("Report saved to: {}", path.display());
+        publish_report(path, new_file, |file| reports::write_gzip_json(file, write))?;
     } else {
         reports::write_gzip_json(io::stdout().lock(), |writer| {
             write(&mut *writer)?;
@@ -2343,6 +2348,110 @@ mod interface_tests {
         );
         assert_eq!(config["crawler"]["timeout_ms"], 1000.5);
         assert!(!opts.save);
+    }
+
+    #[test]
+    fn plain_json_publication_is_atomic() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        for previous in [None, Some(b"complete")] {
+            if let Some(data) = previous {
+                std::fs::write(&path, data).unwrap();
+            }
+            assert!(
+                write_audit_json_output(Some(&path), false, false, |writer| {
+                    for _ in 0..3 {
+                        writer.write_all(&[1; 8192])?;
+                    }
+                    Err(io::Error::from(io::ErrorKind::StorageFull).into())
+                })
+                .is_err()
+            );
+            assert_eq!(std::fs::read(&path).ok(), previous.map(|b| b.to_vec()));
+        }
+        let other = dir.path().join("summary.json");
+        assert!(
+            write_audit_json_output(Some(&other), true, false, |writer| {
+                std::fs::write(&other, "competitor")?;
+                Ok(writer.write_all(b"{}")?)
+            })
+            .is_err()
+        );
+        assert_eq!(std::fs::read(&other).unwrap(), b"competitor");
+        assert_eq!(dir.path().read_dir().unwrap().count(), 2);
+        #[cfg(unix)]
+        {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&path, &link).unwrap();
+            assert!(write_audit_json_output(Some(&link), false, false, |_| Ok(())).is_err());
+            assert!(link.is_symlink());
+        }
+        write_audit_json_output(Some(&path), false, false, |w| Ok(w.write_all(b"{}")?)).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"{}");
+    }
+    #[test]
+    fn failed_report_flush_keeps_previous_bytes() {
+        struct FailFlush<'a>(&'a mut std::fs::File);
+        impl Write for FailFlush<'_> {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.write(bytes)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Err(io::Error::from(io::ErrorKind::StorageFull))
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        for previous in [None, Some(b"complete")] {
+            if let Some(data) = previous {
+                std::fs::write(&path, data).unwrap();
+            }
+            let error = publish_report(&path, false, |file| {
+                let mut writer = io::BufWriter::new(FailFlush(file));
+                writer.write_all(b"{}")?;
+                Ok(writer.flush()?)
+            })
+            .unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<io::Error>().unwrap().kind(),
+                io::ErrorKind::StorageFull
+            );
+            assert_eq!(std::fs::read(&path).ok(), previous.map(|b| b.to_vec()));
+            assert_eq!(
+                dir.path().read_dir().unwrap().count(),
+                usize::from(previous.is_some())
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_report_rename_keeps_previous_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        for previous in [None, Some(b"complete")] {
+            if let Some(data) = previous {
+                std::fs::write(&path, data).unwrap();
+            }
+            let error = write_audit_json_output(Some(&path), false, false, |writer| {
+                writer.write_all(b"{}")?;
+                // An unlinked temporary file can flush and sync but cannot be renamed.
+                let temp = dir
+                    .path()
+                    .read_dir()?
+                    .flatten()
+                    .find(|e| e.path() != path)
+                    .unwrap();
+                std::fs::remove_file(temp.path())?;
+                Ok(())
+            })
+            .unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<io::Error>().unwrap().kind(),
+                io::ErrorKind::NotFound
+            );
+            assert_eq!(std::fs::read(&path).ok(), previous.map(|b| b.to_vec()));
+        }
     }
 
     #[test]

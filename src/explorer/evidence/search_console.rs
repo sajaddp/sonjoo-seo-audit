@@ -16,7 +16,10 @@ use std::{
 };
 use url::{Url, form_urlencoded};
 
-pub(super) const LIMIT: usize = 1000;
+const PAGE_SIZE: usize = 1000;
+pub(super) const LIMIT: usize = 10_000;
+pub(super) const MISSING_SAMPLE: usize = 1000;
+const CSV_BYTES: usize = 1536 * 1024;
 pub(crate) const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 const SCOPE: &str = "https://www.googleapis.com/auth/webmasters.readonly";
 const SITES: &str = "https://www.googleapis.com/webmasters/v3/sites";
@@ -51,10 +54,6 @@ pub(crate) struct Snapshot {
 
 impl Snapshot {
     pub(crate) fn csv(input: &str) -> Result<Self> {
-        ensure!(
-            input.len() <= 1024 * 1024 && !input.contains('\0'),
-            "Use a Pages.csv file up to 1 MiB without NUL characters."
-        );
         Ok(Self {
             batch: pages_csv(input)?,
             source: CSV_SOURCE.into(),
@@ -372,6 +371,7 @@ impl Session {
         property: &str,
         start: &str,
         end: &str,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Snapshot> {
         self.expire();
         let Self::Connected {
@@ -388,7 +388,9 @@ impl Session {
             contains(property, target),
             "Choose a Search Console property that covers the audit URL."
         );
-        let data = send(analytics_request(token, property, start, end)?);
+        let data = fetch_pages(cancelled, |offset| {
+            send(analytics_request(token, property, start, end, offset)?)
+        });
         if data
             .as_ref()
             .is_err_and(|e| e.downcast_ref::<StatusCode>() == Some(&StatusCode::UNAUTHORIZED))
@@ -404,6 +406,7 @@ impl Session {
         port: u16,
         store: &Store,
         audit: &str,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Value> {
         self.expire();
         match action {
@@ -456,9 +459,10 @@ impl Session {
                 end,
             } => {
                 ensure!(store.has_native_audit(audit)?, "Saved audit not found.");
-                let request = analytics_request(token, &property, &start, &end)?;
-                send(request)
-                    .and_then(|data| analytics(store, audit, &property, &start, &end, data))
+                fetch_pages(cancelled, |offset| {
+                    send(analytics_request(token, &property, &start, &end, offset)?)
+                })
+                .and_then(|data| analytics(store, audit, &property, &start, &end, data))
             }
             Action::Inspect { property, url } => {
                 let (page, request) = inspection_request(token, &property, &url, store, audit)?;
@@ -517,11 +521,53 @@ pub(super) fn contains(property: &str, page: &str) -> bool {
     })
 }
 
+fn fetch_pages(
+    cancelled: &dyn Fn() -> bool,
+    mut fetch: impl FnMut(usize) -> Result<Value>,
+) -> Result<Value> {
+    let mut rows = Vec::new();
+    let check = || -> Result<()> {
+        ensure!(
+            !cancelled(),
+            "Search Analytics cancelled. No partial data saved."
+        );
+        Ok(())
+    };
+    check()?;
+    while rows.len() < LIMIT {
+        let mut reply = fetch(rows.len()).map_err(|error| {
+            let message = format!(
+                "Search Analytics interrupted after {} rows. No partial data saved. {error}",
+                rows.len()
+            );
+            error.context(message)
+        })?;
+        check()?;
+        let object = reply.as_object_mut().context(INVALID)?;
+        let Some(page) = object.remove("rows") else {
+            break;
+        };
+        let Value::Array(page) = page else {
+            anyhow::bail!(INVALID)
+        };
+        ensure!(page.len() <= PAGE_SIZE, INVALID);
+        let last = page.len() < PAGE_SIZE;
+        rows.extend(page);
+        if last {
+            break;
+        }
+    }
+    let mut response = json!({});
+    response["rows"] = Value::Array(rows);
+    Ok(response)
+}
+
 fn analytics_request(
     token: &str,
     property: &str,
     start: &str,
     end: &str,
+    offset: usize,
 ) -> Result<RequestBuilder> {
     let date = |v: &str| v.len() == 10 && v.parse::<jiff::civil::Date>().is_ok();
     ensure!(
@@ -534,7 +580,7 @@ fn analytics_request(
         .extend([property, "searchAnalytics", "query"]);
     Ok(client()?.post(url).bearer_auth(token).json(&json!({
         "startDate":start,"endDate":end,"dimensions":["page"],"type":"web",
-        "aggregationType":"byPage","dataState":"final","rowLimit":LIMIT,
+        "aggregationType":"byPage","dataState":"final","rowLimit":PAGE_SIZE,"startRow":offset,
     })))
 }
 
@@ -551,6 +597,10 @@ fn page_metrics(rows: Vec<Observation>) -> Batch {
 // The Performance export has one file per dimension. Never treat queries or
 // country names as URLs, or guess a Search Console property from a page.
 pub(super) fn pages_csv(input: &str) -> Result<Batch> {
+    ensure!(
+        input.len() <= CSV_BYTES && !input.contains('\0'),
+        "Use a Pages.csv file up to 1.5 MiB without NUL characters."
+    );
     const HEADER: &str = "Choose Pages.csv from the Search Console Performance export. Expected Top pages, Clicks, Impressions, CTR and Position.";
     let mut reader = csv::ReaderBuilder::new()
         .trim(csv::Trim::All)
@@ -567,7 +617,7 @@ pub(super) fn pages_csv(input: &str) -> Result<Batch> {
 
     let mut rows = Vec::new();
     for (index, record) in reader.records().enumerate() {
-        ensure!(index < LIMIT, "Use at most 1,000 pages.");
+        ensure!(index < LIMIT, "Use at most 10,000 pages.");
         let row = index + 2;
         let record = record
             .ok()
@@ -823,7 +873,7 @@ mod tests {
         data["scope"] = json!(SCOPE);
         session.authorize(data, SCOPE)?;
         let (_tmp, store, id) = fixture()?;
-        let status = session.run(Action::Status, 4444, &store, &id)?;
+        let status = session.run(Action::Status, 4444, &store, &id, &|| false)?;
         assert_eq!(status, json!({"connected":true,"properties":[]}));
         assert!(
             session
@@ -835,7 +885,8 @@ mod tests {
                     },
                     4444,
                     &store,
-                    &id
+                    &id,
+                    &|| false
                 )
                 .is_err()
         );
@@ -852,7 +903,7 @@ mod tests {
         };
         let mut request = |url, site| {
             session
-                .performance(url, site, "2026-01-01", "2026-01-31")
+                .performance(url, site, "2026-01-01", "2026-01-31", &|| false)
                 .err()
                 .unwrap()
                 .to_string()
@@ -868,12 +919,13 @@ mod tests {
                     "https://example.test/",
                     property,
                     "2026-01-01",
-                    "2026-01-31"
+                    "2026-01-31",
+                    &|| false
                 )
                 .is_err()
         );
         assert!(matches!(session, Session::Disconnected));
-        assert!(Snapshot::csv(&"a".repeat(1024 * 1024 + 1)).is_err());
+        assert!(Snapshot::csv(&"a".repeat(CSV_BYTES + 1)).is_err());
         assert!(
             serde_json::from_value::<Input>(
                 json!({"method":"csv","input":"text","token":"secret"})
@@ -898,18 +950,74 @@ mod tests {
         assert!(!contains(&sites[0], "https://example.test/blogger/"));
         assert!(!contains(&sites[0], "https://example.test/blog/../private"));
         assert!(!contains(&sites[0], "https://user:pass@example.test/blog/"));
-        assert!(analytics_request("private", &sites[0], "2026-02-29", "2026-03-01").is_err());
-        assert!(analytics_request("private", &sites[0], "2026-02-28", "2026-02-01").is_err());
+        assert!(
+            analytics_request("private", &sites[0], "2026-02-29", "2026-03-01", PAGE_SIZE).is_err()
+        );
+        assert!(
+            analytics_request("private", &sites[0], "2026-02-28", "2026-02-01", PAGE_SIZE).is_err()
+        );
         let request =
-            analytics_request("private", &sites[0], "2026-02-01", "2026-02-28")?.build()?;
+            analytics_request("private", &sites[0], "2026-02-01", "2026-02-28", PAGE_SIZE)?
+                .build()?;
         assert_eq!(
             request.url().as_str(),
             "https://www.googleapis.com/webmasters/v3/sites/https:%2F%2Fexample.test%2Fblog%2F/searchAnalytics/query"
         );
         let body: Value = serde_json::from_slice(request.body().unwrap().as_bytes().unwrap())?;
         assert_eq!(body["dimensions"], json!(["page"]));
-        assert_eq!(body["rowLimit"], LIMIT);
+        assert_eq!(body["rowLimit"], PAGE_SIZE);
+        assert_eq!(body["startRow"], PAGE_SIZE);
         assert!(!body.to_string().contains("private"));
+        Ok(())
+    }
+
+    #[test]
+    fn analytics_pagination_keeps_one_batch_and_aborts_on_interrupt() -> Result<()> {
+        let (_tmp, store, id) = fixture()?;
+        let row = json!({"keys":["https://example.test/a"],"clicks":2,"impressions":5,"ctr":0.4,"position":1});
+        let full = json!({"rows":vec![row; PAGE_SIZE]});
+        let interrupted = std::cell::Cell::new(false);
+        let aborted = fetch_pages(&|| interrupted.get(), |offset| {
+            assert_eq!(offset, 0);
+            interrupted.set(true);
+            Ok(full.clone())
+        })
+        .unwrap_err();
+        assert!(aborted.to_string().contains("cancelled"));
+        let mut offsets = Vec::new();
+        let data = fetch_pages(&|| false, |offset| {
+            offsets.push(offset);
+            Ok(if offset == 2 * PAGE_SIZE {
+                json!({})
+            } else {
+                full.clone()
+            })
+        })?;
+        assert_eq!(offsets, [0, PAGE_SIZE, 2 * PAGE_SIZE]);
+        analytics(
+            &store,
+            &id,
+            "sc-domain:example.test",
+            "2026-01-01",
+            "2026-01-31",
+            data,
+        )?;
+        let view = View::load(&store, &id, None, None, "", "")?.unwrap();
+        assert_eq!(view.counts["matched"], 1);
+        assert_eq!(view.counts["duplicate"], 2 * PAGE_SIZE - 1);
+        assert_eq!(view.rows[0][6], "2");
+        for status in [StatusCode::TOO_MANY_REQUESTS, StatusCode::REQUEST_TIMEOUT] {
+            let error = fetch_pages(&|| false, |offset| {
+                if offset == 0 {
+                    Ok(full.clone())
+                } else {
+                    Err(anyhow::Error::msg(status))
+                }
+            })
+            .unwrap_err();
+            assert_eq!(error.downcast_ref::<StatusCode>(), Some(&status));
+            assert!(error.to_string().contains("No partial data saved"));
+        }
         Ok(())
     }
 

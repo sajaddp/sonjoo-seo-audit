@@ -26,7 +26,7 @@ pub(crate) fn crawler_agents() -> &'static Value {
     constants("geo/ai-bot-access.ts", "HTTP_USER_AGENTS")
 }
 
-fn robots(context: &Context) -> Option<&str> {
+pub(crate) fn robots(context: &Context) -> Option<&str> {
     match (
         context.robots_response_status,
         context.robots_txt.as_deref(),
@@ -117,6 +117,14 @@ fn site_wide_restriction(matcher: &RobotsMatcher) -> (bool, Option<&'static str>
     }
 }
 
+pub(crate) const POLICY_PROFILES: [(&str, &str); 6] = [
+    ("Googlebot-Image", "Google Images"),
+    ("Storebot-Google", "Google Shopping"),
+    ("YandexBot", "Yandex"),
+    ("Baiduspider", "Baidu"),
+    ("Yeti", "Naver"),
+    ("SeznamBot", "Seznam"),
+];
 pub(crate) fn robots_report(context: &Context) -> Value {
     let url = context.document_url();
     let mut report = json!({"url":url.join("/robots.txt").ok(), "statusCode":context.robots_response_status,
@@ -134,7 +142,7 @@ pub(crate) fn robots_report(context: &Context) -> Value {
     let profiles = agents
         .keys()
         .map(String::as_str)
-        .chain(["Googlebot-Image", "Storebot-Google"]);
+        .chain(POLICY_PROFILES.map(|v| v.0));
     let mut products: Vec<_> = profiles.clone().collect();
     for purpose in ["citation", "training"] {
         products.extend(
@@ -257,6 +265,7 @@ pub(crate) fn evidence_url(url: &Url) -> String {
 }
 
 struct Probe {
+    canonical_targets: std::collections::BTreeSet<(String, Url)>,
     evidence: Value,
     path: Option<Vec<(u16, Option<Url>)>>,
     text: Option<PrimaryText>,
@@ -265,6 +274,7 @@ struct Probe {
 impl Probe {
     fn skipped(hops: Vec<Value>, reason: &str) -> Self {
         Self {
+            canonical_targets: Default::default(),
             evidence: json!({"state":reason,"hops":hops}),
             path: None,
             text: None,
@@ -393,7 +403,9 @@ fn probe(
             evidence["bodyBytes"] = json!(response.bytes.len());
             evidence["bodySha256"] = json!(hex::encode(Sha256::digest(&response.bytes)));
         }
+        let mut canonical_targets = Default::default();
         if let Some(text) = &text {
+            evidence["indexDeclarations"] = probe_directives(&response, &mut canonical_targets);
             evidence["primaryTextSample"] = json!(
                 text.blocks
                     .first()
@@ -408,6 +420,7 @@ fn probe(
             Some(_) => "observed",
         });
         return Probe {
+            canonical_targets,
             evidence,
             path: Some(path),
             text,
@@ -476,6 +489,95 @@ fn challenge_markup(status: u16, document: Option<&scraper::Html>) -> bool {
         }
     }
     false
+}
+
+fn probe_directives(
+    response: &crate::context::FetchedPage,
+    targets: &mut std::collections::BTreeSet<(String, Url)>,
+) -> Value {
+    use crate::rules::group1::{link_target_for_relation, split_link_header};
+    let document = scraper::Html::parse_document(&response.html);
+    let base = crate::context::discovery_base(&document, &response.url);
+    let mut entries = std::collections::BTreeSet::new();
+    let mut canonical = |source: &str, base: &Url, href: &str| {
+        let dest = base.join(href).ok().filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && !href.trim().is_empty()
+                && url.username().is_empty()
+                && url.password().is_none()
+        });
+        if let Some(mut url) = dest.clone() {
+            url.set_fragment(None);
+            targets.insert((source.into(), url));
+        }
+        entries.insert(format!(
+            "{source} canonical {}",
+            dest.as_ref()
+                .map(evidence_url)
+                .as_deref()
+                .unwrap_or("invalid")
+        ));
+    };
+    for (index, tag) in document
+        .select(&scraper::Selector::parse("head link[rel~=canonical i][href]").unwrap())
+        .enumerate()
+    {
+        if index >= 16 {
+            return Value::Null;
+        }
+        canonical("HTML", &base, tag.attr("href").unwrap());
+    }
+    for (index, target) in split_link_header(response.header("link").unwrap_or(""), ',')
+        .filter_map(|s| link_target_for_relation(s, "canonical"))
+        .enumerate()
+    {
+        if index >= 16 {
+            return Value::Null;
+        }
+        canonical("HTTP", &response.url, target);
+    }
+    let mut note = |source: &str, agent: &str, raw: &str| {
+        for token in crate::engine::robots_directive_tokens(raw) {
+            if matches!(
+                token.as_str(),
+                "index"
+                    | "noindex"
+                    | "all"
+                    | "none"
+                    | "follow"
+                    | "nofollow"
+                    | "nosnippet"
+                    | "noimageindex"
+            ) {
+                entries.insert(format!("{source} {} {token}", agent.to_ascii_lowercase()));
+            }
+        }
+    };
+    for tag in document.select(&scraper::Selector::parse("head meta[name][content]").unwrap()) {
+        let agent = tag.attr("name").unwrap();
+        if agent.eq_ignore_ascii_case("robots")
+            || crawler_agents()
+                .as_object()
+                .unwrap()
+                .keys()
+                .any(|a| agent.eq_ignore_ascii_case(a))
+        {
+            note("meta", agent, tag.attr("content").unwrap());
+        }
+    }
+    for (agent, value) in
+        crate::engine::robots_header_values(response.header("x-robots-tag").unwrap_or(""))
+    {
+        let name = agent.unwrap_or("robots");
+        if name.len() < 48 {
+            note("X-Robots-Tag", name, value);
+        }
+    }
+    if entries.len() > 48 {
+        Value::Null
+    } else {
+        json!(entries)
+    }
 }
 
 fn response_evidence(
@@ -591,6 +693,154 @@ fn compare_evidence(
     );
 }
 
+fn missing_marker(text: &PrimaryText) -> Option<&str> {
+    if !text.complete {
+        return None;
+    }
+    text.blocks.iter().take(6).filter(|line|line.len()<=300).find_map(|line| {
+        crate::rules::compiled_regex(r"(?i)(^\s*(?:error\s*)?404\b|\b(?:page|product|article) (?:was )?not found\b|صفحه (?:مورد نظر )?یافت نشد|página não encontrada|sayfa bulunamadı|seite nicht gefunden|page introuvable)").find(line).map(|m|m.as_str())
+    })
+}
+
+fn missing_assessment(evidence: &Value, text: Option<&PrimaryText>, base: &Url) -> &'static str {
+    if evidence["challengeEvidence"].is_string()
+        || matches!(
+            evidence["state"].as_str(),
+            Some("challenge-signal" | "rate-limited")
+        )
+    {
+        "Inconclusive"
+    } else if matches!(evidence["status"].as_u64(), Some(404 | 410)) {
+        "Missing"
+    } else if evidence["hops"].as_array().is_some_and(|h| h.len() > 1)
+        && base
+            .join("/")
+            .is_ok_and(|root| evidence["finalUrl"] == evidence_url(&root))
+    {
+        "Homepage redirect"
+    } else if evidence["status"] == 200 && text.and_then(missing_marker).is_some() {
+        "Suspected soft 404"
+    } else {
+        "Inconclusive"
+    }
+}
+
+#[test]
+fn missing_assessment_separates_error_templates_from_ambiguous_responses() {
+    let url = Url::parse("https://example.test/products/").unwrap();
+    let observed = json!({"status":200});
+    let text = PrimaryText {
+        complete: true,
+        blocks: vec!["Store".into(), "صفحه یافت نشد".into()],
+    };
+    assert_eq!(missing_marker(&text), Some("صفحه یافت نشد"));
+    for status in [404, 410] {
+        assert_eq!(
+            missing_assessment(&json!({"status":status}), None, &url),
+            "Missing"
+        );
+    }
+    assert_eq!(
+        missing_assessment(&observed, Some(&text), &url),
+        "Suspected soft 404"
+    );
+    assert_eq!(
+        missing_assessment(
+            &json!({"status":200,"state":"challenge-signal"}),
+            Some(&text),
+            &url
+        ),
+        "Inconclusive"
+    );
+    assert_eq!(
+        missing_assessment(
+            &json!({"status":200,"hops":[1,2],"finalUrl":evidence_url(&url.join("/").unwrap())}),
+            None,
+            &url
+        ),
+        "Homepage redirect"
+    );
+    for (complete, line) in [
+        (true, "All products"),
+        (false, "Page not found"),
+        (true, "Buy model 404 today"),
+    ] {
+        assert_eq!(
+            missing_assessment(
+                &observed,
+                Some(&PrimaryText {
+                    complete,
+                    blocks: vec![line.into()]
+                }),
+                &url
+            ),
+            "Inconclusive"
+        );
+    }
+}
+
+pub(crate) fn missing_routes(
+    page: &Context,
+    prefixes: &[Value],
+    filter: &UrlFilter,
+    agent: &str,
+    requests: &mut usize,
+) -> Vec<Value> {
+    let deadline = Instant::now() + std::time::Duration::from_secs(8);
+    let deadline = page
+        .fetcher
+        .crawl_deadline
+        .map_or(deadline, |end| end.min(deadline));
+    let policy = robots(page).map(|body| RobotsMatcher::new(body, agent));
+    let mut results = vec![];
+    for prefix in prefixes.iter().take(4).filter_map(Value::as_str) {
+        let base = page.document_url();
+        let Some(mut url) = base.join(prefix).ok().filter(|url| {
+            prefix.starts_with('/')
+                && !prefix.starts_with("//")
+                && prefix.len() <= 256
+                && !prefix.contains(['?', '#', '\\'])
+                && url.origin() == base.origin()
+        }) else {
+            results.push(json!({"state":"Use a same-origin path such as /products/","prefix":format!("Input {}",results.len()+1)}));
+            continue;
+        };
+        let Some(policy) = &policy else {
+            results.push(json!({"state":"robots unavailable","prefix":prefix}));
+            continue;
+        };
+        let path = format!(
+            "{}/sonjoo-missing-{:016x}",
+            url.path().trim_end_matches('/'),
+            rand::random::<u64>()
+        );
+        url.set_path(&path);
+        let sample = probe(
+            page,
+            &url,
+            filter,
+            &[policy],
+            agent,
+            (deadline, 2500),
+            requests,
+        );
+        let mut evidence = sample.evidence;
+        let rate = evidence["state"] == "rate-limited";
+        let result = missing_assessment(&evidence, sample.text.as_ref(), &base);
+        if result == "Suspected soft 404" {
+            evidence["primaryTextSample"] = json!(sample.text.as_ref().and_then(missing_marker));
+        }
+        evidence["assessment"] = json!(result);
+        evidence["prefix"] = json!(prefix);
+        evidence["tested"] = json!(evidence_url(&url));
+        results.push(evidence);
+        if rate || *requests == 0 {
+            break;
+        }
+    }
+    results
+}
+
 pub(crate) fn compare(
     page: &Context,
     filter: &UrlFilter,
@@ -653,6 +903,16 @@ pub(crate) fn compare(
             "userAgentMode": if agent.eq_ignore_ascii_case(product) { "product-token-simulation" } else { "documented-header-simulation" },
             "robots":permission(&policy,url)});
         compare_evidence(&baseline, &baseline_shingles, &observed, &mut comparison);
+        let left=&baseline.evidence["indexDeclarations"];
+        let right=&observed.evidence["indexDeclarations"];
+        let scoped=format!(" {} ",product.to_ascii_lowercase());
+        comparison["indexComparison"]=json!(if comparison["contentState"]!="compared"|| !left.is_array()|| !right.is_array(){
+            "Inconclusive"
+        } else if left!=right {"Response declarations differ"}
+        else if baseline.canonical_targets!=observed.canonical_targets {"Canonical targets differ in redacted details"}
+        else if left.as_array().unwrap().iter().any(|entry|entry.as_str().is_some_and(|s|s.contains(&scoped))){
+            "Same declarations with crawler-specific scope"
+        }else{"Same declarations"});
         let recommendation = match observed.evidence["state"].as_str() {
             Some("rate-limited") => Some("Review rate limits for this route and crawler identity."),
             Some("http-error" | "challenge-signal") => Some("Check server, CDN, or bot-protection logs for this response."),
@@ -673,6 +933,34 @@ pub(crate) fn compare(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn query_only_canonical_changes_survive_redaction() {
+        let read = |query: &str| {
+            let response = crate::context::FetchedPage {
+                url: Url::parse("https://site.test/a").unwrap(),
+                status: 200,
+                bytes: vec![],
+                headers: Default::default(),
+                response_time_ms: 0.,
+                redirect_chain: vec![],
+                html: format!("<link rel=canonical href='?key={query}'>"),
+            };
+            let mut keys = Default::default();
+            let evidence = probe_directives(&response, &mut keys);
+            (evidence, keys)
+        };
+        let (a, left) = read("private");
+        let (b, right) = read("updated");
+        assert_eq!(a, b);
+        assert!(!a.to_string().contains("private"));
+        assert_ne!(left, right);
+        let (overflow, _) = read(&"x'><link rel=canonical href='?key=".repeat(17));
+        assert!(
+            overflow.is_null(),
+            "A partial sample cannot establish agreement"
+        );
+    }
 
     #[test]
     fn storebot_has_its_own_policy_and_falls_back_only_to_the_wildcard() {
@@ -1001,11 +1289,13 @@ mod tests {
             "<form>Verify you are human<input type=email><div class=g-recaptcha></div></form>"
         ));
         let challenge = Probe {
+            canonical_targets: Default::default(),
             evidence: json!({"state":"challenge-signal"}),
             text: None,
             path: Some(vec![(200, None)]),
         };
         let normal = Probe {
+            canonical_targets: Default::default(),
             evidence: json!({"state":"response"}),
             text: Some(PrimaryText::sample(&scraper::Html::parse_document(
                 "<main>Service</main>",
@@ -1027,6 +1317,7 @@ mod tests {
     #[test]
     fn path_comparisons_cover_matching_errors_divergence_and_failures() {
         let sample = |status| Probe {
+            canonical_targets: Default::default(),
             path: Some(vec![(status, None)]),
             text: None,
             evidence: json!({}),
@@ -1054,6 +1345,7 @@ mod tests {
     #[test]
     fn complete_empty_samples_still_support_block_deltas() {
         let probe = |html| Probe {
+            canonical_targets: Default::default(),
             evidence: json!({}),
             path: Some(vec![(200, None)]),
             text: Some(PrimaryText::sample(&scraper::Html::parse_document(html))),
@@ -1107,6 +1399,7 @@ mod tests {
         let destination =
             |query| Url::parse(&format!("https://example.test/page?key={query}")).unwrap();
         let probe = |url: Url, html: &str| Probe {
+            canonical_targets: Default::default(),
             evidence: json!({"location":evidence_url(&url)}),
             path: Some(vec![(302, Some(url)), (200, None)]),
             text: Some(PrimaryText::sample(&scraper::Html::parse_document(html))),

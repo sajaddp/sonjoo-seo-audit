@@ -79,6 +79,7 @@ export function replayButton(endpoint, initial) {
     const status = el('p', { role: 'status' });
     const body = el('div', { class: 'stack' });
     const history = [];
+    const task = { title: "", requirements: "" };
     let request;
     let offset = 0;
     let preferred = 'desktop-dom';
@@ -185,6 +186,7 @@ export function replayButton(endpoint, initial) {
             for (const item of saved) {
               if (item.kind.startsWith('warc-') && (!assets.has(item.url) || item.kind === 'warc-' + device)) assets.set(item.url, item);
             }
+            preview.append(taskCheck(html, page.documentUrl || url, omitted > 0 || more, task));
             preview.append(pageView(html, page.documentUrl || url, assets, open, file));
           } catch (error) {
             if (!signal.aborted && preview.contains(info)) preview.append(el('p', { role: 'alert' }, error.message));
@@ -200,4 +202,74 @@ export function replayButton(endpoint, initial) {
     }
     show(initial);
   });
+}
+
+export function taskCheck(html, url, incomplete, task = {}) {
+  const title = el('input',{placeholder:'Contact form','aria-label':'Task name'});
+  const expected = el('textarea',{rows:5,'aria-label':'Requirements',placeholder:'Text: Contact\nLink: Book | /booking\nField: Email\nButton: Send'});
+  title.value = task.title || '';
+  expected.value = task.requirements || '';
+  const result = el('div',{'aria-live':'polite'});
+  function check() {
+    const template=document.createElement('template');
+    template.innerHTML=html;
+    const root=template.content;
+    root.querySelectorAll('script,style,noscript,template').forEach(node=>node.remove());
+    const normalize=s=>(s||'').trim().replace(/\s+/gu,' ').normalize('NFC');
+    // Detached template fragments do not expose control.labels consistently.
+    const labelsById = new Map();
+    for (const label of root.querySelectorAll('label[for]')) {
+      const id = label.getAttribute('for');
+      if (!id) continue;
+      if (!labelsById.has(id)) labelsById.set(id, []);
+      labelsById.get(id).push(label.textContent);
+    }
+    function name(node) {
+      const byId = node.getAttribute('aria-labelledby')?.trim().split(/\s+/)
+        .map(id => root.getElementById(id)?.textContent).join(' ');
+      const labels = labelsById.get(node.id)?.join(' ') || node.closest('label:not([for])')?.textContent;
+      return normalize(byId) || normalize(node.getAttribute('aria-label')) || normalize(labels)
+        || (node.matches('input[type=submit],input[type=button]') ? normalize(node.value) : '')
+        || (node.matches('input[type=image]') ? normalize(node.alt) : '')
+        || (node.matches('a,button,[role=button]') ? normalize(node.textContent) || normalize(node.querySelector('img')?.alt) : '')
+        || normalize(node.getAttribute('title'));
+    }
+    function resolve(href) {
+      try { return new URL(href,new URL(root.querySelector('base[href]')?.getAttribute('href') || url,url)).href; }
+      catch { return null; }
+    }
+    const requirements=expected.value.split('\n').map(s=>s.trim()).filter(Boolean);
+    if (!title.value.trim() || !requirements.length || requirements.length>30) {
+      result.textContent='Enter a task name and 1–30 requirements.'; return;
+    }
+    // Exclude hidden content from text matches without removing accessible label references.
+    const visible = root.cloneNode(true);
+    visible.querySelectorAll('title,[hidden],[aria-hidden=true i],[inert]').forEach(node=>node.remove());
+    visible.querySelectorAll('br,p,li,div,section,article,h1,h2,h3,h4,h5,h6,td,th').forEach(node=>{node.before(' ');node.after(' ');});
+    const capturedText = normalize(visible.textContent);
+    let count=0;
+    const evidence=requirements.map(line=>{
+      const match=line.match(/^(text|button|link|field):\s*(.+)$/i);
+      if (!match) return el('li',{},'Invalid requirement · '+line);
+      const kind=match[1].toLowerCase();
+      const [wanted,href]=kind==='link'?match[2].split('|').map(normalize):[normalize(match[2])];
+      const selector={button:'button,[role=button],input[type=submit],input[type=button],input[type=image]',link:'a[href]',field:'input:not([type=hidden],[type=button],[type=image],[type=submit],[type=reset]),textarea,select'}[kind];
+      if (!wanted || kind === 'link' && (!href || !resolve(href))) return el('li',{},'Invalid requirement · '+line);
+      const found=selector ? Array.from(root.querySelectorAll(selector)).some(node=>
+        !node.closest('[hidden],[aria-hidden=true i],[inert]') && name(node)===wanted &&
+        (kind!=='link'||(href && resolve(href) && resolve(node.getAttribute('href'))===resolve(href)))) :
+        capturedText.includes(wanted);
+      if (found) count++;
+      return el('li',{},(found?'Present':incomplete?'Unknown · capture gaps':'Missing in capture')+' · '+line);
+    });
+    result.replaceChildren(el('strong',{},title.value+' · '+count+' of '+requirements.length+' present'),el('ul',{},evidence));
+  }
+  return el('details',{class:'stack',open:Boolean(task.title || task.requirements),oninput:()=>{
+    task.title = title.value;
+    task.requirements = expected.value;
+    result.replaceChildren();
+  }},el('summary',{},'Check task requirements'),
+    el('p',{},'Check the same task on another page or source in this replay. The task is cleared when you close replay. No links or forms are activated. Matches do not prove the task works.'),
+    el('label',{class:'field'},'Task name',title),el('label',{class:'field'},'One per line · Text, Link (name | URL), Field or Button',expected),
+    action('Check captured page',check),result);
 }

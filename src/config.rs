@@ -534,6 +534,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
         "crawler.include",
         "crawler.exclude",
         "crawler.comparison_agents",
+        "crawler.missing_route_prefixes",
         "crawler.exclude_link_selectors",
         "crawler.allow_query_params",
         "crawler.drop_query_prefixes",

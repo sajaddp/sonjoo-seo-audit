@@ -102,7 +102,13 @@ fn counters(browser: Option<u32>) -> Counters {
         )
     };
     let own = stat(std::process::id());
-    let seconds = |n: u64| (ticks > 0).then(|| n as f64 / ticks as f64);
+    let seconds = |n: u64| {
+        if ticks > 0 {
+            Some(n as f64 / ticks as f64)
+        } else {
+            None
+        }
+    };
     Counters {
         process: own.and_then(|s| seconds(s.0)),
         rss: own.and_then(|s| s.2.checked_mul(u64::try_from(size).ok()?)),

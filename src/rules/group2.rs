@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use unicode_segmentation::UnicodeSegmentation;
 mod content;
+pub(crate) use content::{draft, reading_ease};
 mod eeat;
 mod geo;
 pub(crate) use geo::inspect_llms;

@@ -1603,6 +1603,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn turkish_signup_policy_links() {
+        for (path, label, expected) in [
+            ("yasal", "Kişisel Verilerin Korunması", [1, 0]),
+            ("yasal", "KVKK Aydınlatma Metni", [1, 0]),
+            ("yasal", "Hizmet Şartları", [0, 1]),
+            ("yasal", "Üyelik Sözleşmesi", [0, 1]),
+            ("kvkk", "Oku", [1, 0]),
+            ("blog/kvkk-news", "Oku", [0, 0]),
+            ("search?q=kvkk", "Oku", [0, 0]),
+        ] {
+            let page = Context::from_html(
+                "https://example.test/signup",
+                &format!(
+                    r#"<form><input type=password></form><footer><a href="/tr/{path}">{label}</a></footer>"#
+                ),
+            );
+            assert_eq!(
+                policy_links(&page).map(|links| links.count),
+                expected,
+                "{path} {label}"
+            );
+        }
+    }
+
+    #[test]
     fn policy_labels_paths_and_accessible_names_are_independent() {
         let check = |body: &str| {
             let page = Context::from_html("https://example.test/", body);
@@ -1617,6 +1642,8 @@ mod tests {
             ["Informativa sulla privacy", "Termini e condizioni"],
             ["Política de Privacidade", "Termos de Uso"],
             ["Politica de Privacidade", "Termos e Condições"],
+            ["Kişisel Verilerin Korunması", "HİZMET ŞARTLARI"],
+            ["KVKK Aydınlatma Metni", "Üyelik Sözleşmesi"],
             ["GİZLİLİK POLİTİKASI", "Kullanım Koşulları"],
             ["سياسة الخصوصية", "الشروط والأحكام"],
             ["Privacy Policy", "Terms & Conditions"],

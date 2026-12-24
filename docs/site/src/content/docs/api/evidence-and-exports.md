@@ -105,6 +105,7 @@ Treat missing measurements as unknown. JSON can omit fields or return null. Spre
 
 ## Professional downloads
 
+- Use `GET /api/audits/:id/export?format=repairs` or `GET /api/runs/:runId/export?format=repairs` for the editable Excel repair tracker. Workbook edits stay in the file. This format requires the full audit.
 - Use `GET /api/audits/:id/export?format=xlsx` or `format=pdf` for the whole report. For a retained report use `/api/runs/:runId/export` with the same query. The same routes also support `html`, `markdown`, `json`, `json.gz` and `llm`. The `json.gz` response is gzip-compressed JSON.
 - To preview a full report for Google Sheets, send `POST` to the saved or retained export route with `format=sheets` and `{"title":"Site audit"}` (1–120 characters). The response includes the target, audit time, tabs, row counts and a single-use `id`. Only the latest preview across audits and logs is valid for up to five minutes.
 - Use `POST /api/sheets` with `{"action":"status"}` to check the connection. [Connect in the dashboard](../../features/dashboard-reports/#send-an-audit-to-google-sheets) or send `action: connect` with the Desktop client’s `installed` object and open the returned `authorizationUrl`. After reviewing the preview, send `{"action":"upload","id":"<preview-id>","confirm":true}`. The response includes the new spreadsheet’s `url`. Use `{"action":"disconnect"}` to revoke access.

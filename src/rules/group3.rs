@@ -1547,7 +1547,7 @@ fn normalized(s: &str) -> String {
         .unwrap_or_else(|_| s.to_string())
 }
 pub(crate) fn is_broken_internal_status(status: u16) -> bool {
-    matches!(status, 404 | 410) || status >= 500 && status != 503
+    matches!(status, 404 | 410)
 }
 
 fn links(c: &Context, staging: bool) -> Vec<Value> {
@@ -1562,23 +1562,39 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
         .collect::<Vec<_>>();
     let mut broken = vec![];
     let mut unchecked = vec![];
+    let mut observations = Vec::new();
     for href in targets
         .iter()
         .filter(|_| c.rule_enabled("links-broken-internal"))
     {
-        match c.fetch_status(href) {
-            Ok(p) if matches!(p.status, 0 | 401 | 403 | 408 | 429 | 503) => {
-                unchecked.push(href.clone())
+        match c.fetcher.status_observation(href, None) {
+            Ok((page, head, method)) => {
+                let status = page.status;
+                if is_broken_internal_status(status) {
+                    broken.push(json!({"href":href,"statusCode":status,"finalUrl":page.url}));
+                } else if status == 0 || status >= 400 {
+                    unchecked.push(href.clone());
+                }
+                if (status >= 400 || status == 0 || head.is_some()) && observations.len() < 24 {
+                    observations.push(json!({"href":href,"statusCode":status,"finalUrl":page.url,"classification":crate::external::response_class(status),"headStatus":head,"method":method}));
+                }
             }
-            Ok(p) if is_broken_internal_status(p.status) => {
-                broken.push(json!({"href":href,"statusCode":p.status}))
+            Err(error) => {
+                unchecked.push(href.clone());
+                if observations.len() < 24 {
+                    observations.push(
+                        json!({"href":href,"classification":"no-response","headStatus":crate::context::rejected_head(&error),"method":crate::context::rejected_head(&error).map(|_|"GET"),"failure":crate::external::failure(&error.to_string())}),
+                    );
+                }
             }
-            Err(_) => unchecked.push(href.clone()),
-            _ => {}
         }
     }
     let checked = targets.len() - unchecked.len();
     let mut d = json!({"totalChecked":checked,"totalLinks":internal.len()});
+    if !observations.is_empty() {
+        d["destinationSamples"] = json!(observations);
+        d["sourceUrl"] = json!(c.url);
+    }
     if !unchecked.is_empty() {
         d["uncheckedCount"] = json!(unchecked.len());
         d["uncheckedLinks"] = json!(unchecked.iter().take(10).collect::<Vec<_>>());
@@ -2505,7 +2521,10 @@ fn inbound(c: &Context) -> Vec<Value> {
                 details["impact"] = json!("No inspected page linked to this URL. If it should be reachable from within the site, provide a link from a relevant page and check whether other sections were outside this audit.");
                 fail(rule, format!("No internal links to this URL were observed across {count} checked pages"), details)
             }
-            1 => warn(rule, "One inspected page links to this URL", details),
+            1 => {
+                details["singleReferrer"] = json!(true);
+                pass(rule, "One inspected page links to this URL. Consider an additional relevant internal link.", details)
+            }
             count => pass(rule, format!("{count} inspected pages link to this URL"), details),
         }
     });
@@ -4364,7 +4383,11 @@ mod tests {
         ].into();
         let rows = inbound(&c);
         assert_eq!(result(&rows, "links-depth")["details"]["depth"], 1);
-        assert_eq!(result(&rows, "links-orphan-pages")["status"], "warn");
+        assert_eq!(result(&rows, "links-orphan-pages")["status"], "pass");
+        assert_eq!(
+            result(&rows, "links-orphan-pages")["details"]["singleReferrer"],
+            true
+        );
         assert_eq!(result(&rows, "links-chrome-inbound")["status"], "pass");
         assert_eq!(result(&rows, "links-inbound-anchor-text")["status"], "pass");
     }

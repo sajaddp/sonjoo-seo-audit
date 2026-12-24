@@ -1,3 +1,4 @@
+import { distributions } from './distributions.js';
 import { api, statusClasses, indexabilityNames, savedSegments, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
 import { createInventoryTable } from './inventory.js';
 
@@ -429,6 +430,8 @@ function selectionEvidence(endpoint, selection) {
   const root = disclosure('Anchor text and segment findings', el('div', { class: 'investigation-stack' },
     field('Evidence for selected URLs', view), controls, phrases, semantic, status, results), { id: 'selection-evidence' });
   let active;
+  let topic;
+  let previousScope;
   const limit = 25;
   async function load(offset = 0) {
     active?.abort();
@@ -446,6 +449,9 @@ function selectionEvidence(endpoint, selection) {
     if (!semantic.hidden) {
       query.set('threshold', threshold.value);
       if (reference.value) query.set('reference', reference.value);
+      if (previousScope !== query.toString()) topic = undefined;
+      previousScope = query.toString();
+      if (topic) query.set('topic',topic);
     }
     controls.hidden = !semantic.hidden || !phrases.hidden || view.value === 'findings';
     if (!controls.hidden) {
@@ -476,9 +482,15 @@ function selectionEvidence(endpoint, selection) {
         (c.externalRecorded ? 'HTML links and recorded JavaScript links. ' : 'External link coverage unavailable. ') +
         'Text is limited to 200 characters. Generic wording is assessed on English pages. ') +
         quantity(data.total) + ' rows.';
+      if (!semantic.hidden && c.clusters) {
+        results.append(el('h3',{},'Topic clusters'),button('All topics',()=>{topic=undefined;load();}),
+          el('p',{},(c.members-c.measured)+' pages could not be analyzed. Single-member topics are isolated at this threshold.'),
+          el('div',{class:'row'},c.clusters.map(([id,n])=>el('button',{type:'button','aria-pressed':id===topic,onclick:()=>{topic=id;load();}},
+            'Topic '+id+' · '+n+(n===1?' isolated':''),el('meter',{min:0,max:c.measured,value:n,'aria-label':'URLs in topic '+id})))));
+      }
       if (!data.total) return;
       query.set('export', 'csv');
-      const rows = data.rows.map((row) => row.map((cell, index) => !index && !cell ? '(empty)' : cell));
+      const rows = data.rows.map((row) => row.map((cell, index) => !index && !semantic.hidden ? inventoryUrl(cell) : !index && !cell ? '(empty)' : cell));
       results.append(table(data.columns, rows, { label: view.selectedOptions[0].textContent }),
         el('div', { class: 'investigation-filter-actions' },
           button('Previous evidence', () => load(offset - limit), { disabled: !offset }),
@@ -584,7 +596,7 @@ export function renderInventory(host, context) {
   const downloads = [
     el('a', { id: 'crawl-inventory-csv', class: 'investigation-download' }, 'Page inventory CSV'),
     el('a', { id: 'crawl-urls-csv', class: 'investigation-download' }, icon('download', 16), 'URL rows CSV'),
-    el('a', { id: 'crawl-broken-csv', class: 'investigation-download' }, icon('download', 16), 'Broken-link inlinks CSV'),
+    el('a', { id: 'crawl-broken-csv', class: 'investigation-download' }, icon('download', 16), 'HTTP error inlinks CSV'),
   ];
   const inventoryExcel = el('a', { class: 'investigation-download' }, 'Page inventory XLSX');
   const inventoryPdf = el('a', { class: 'investigation-download', hidden: true }, 'Page inventory PDF');
@@ -626,11 +638,12 @@ export function renderInventory(host, context) {
   if (context.architectureAvailable) related.append(el('a', { href: siteArchitectureHref() }, icon('scope-crawl', 16), 'Open Site Architecture'));
   const crawlHeading = heading('Crawl Explorer');
   crawlHeading.append(related);
+  const charts = distributions(endpoint, () => applied, inventoryUrl);
   const utilities = el('div', { class: 'inventory-tools' }, insights.root, social.root);
   if (!context.retained) utilities.append(disclosure('URL evidence · Local files',
     () => localEvidence(context.base), { id: 'crawl-evidence' }));
   const tablePanel = el('section', { class: 'investigation-results', 'aria-labelledby': 'crawl-results-title' },
-    toolbar, grid.settings, filters, activeFilters, utilities,
+    toolbar, grid.settings, filters, activeFilters, utilities, charts,
     el('div', { class: 'investigation-results-head' },
       el('div', { class: 'inventory-range' },
         el('h3', { id: 'crawl-results-title', tabindex: '-1' }, 'URL inventory'), notice, membership, retry), exports),
@@ -856,6 +869,7 @@ export function renderInventory(host, context) {
     const controller = new AbortController();
     listController = controller;
     desired = new URLSearchParams(query);
+    charts.open = false;
     const previouslyFocused = document.activeElement;
     rowsArea.setAttribute('aria-busy', 'true');
     retry.hidden = true;
@@ -879,6 +893,13 @@ export function renderInventory(host, context) {
           ['In-scope pages not fetched', quantity(coverage?.notFetched)],
         ], 'investigation-scope-values'), el('p', { class: 'muted investigation-coverage-note' },
           'The URL inventory can include discovered URLs outside the checked scope.'));
+        if (coverage?.resourceMismatches?.length) {
+          dimensions.append(el('details', {}, el('summary', {}, 'Resource MIME mismatches'),
+            el('p', { class: 'muted' }, 'Crawl sample of up to 24 resources and five referring paths each. Resources with hidden queries are excluded.'),
+            table(['Requested', 'Final URL', 'Expected', 'Received', 'Referring pages'],
+              coverage.resourceMismatches.map(row => [row.requestedUrl ?? row.url, row.url, row.expectedType, row.contentType, row.pages.join(' · ') || 'See page details']),
+              { label: 'Resource MIME mismatches' })));
+        }
         dimensions.hidden = false;
         const discovery = coverage?.discovery;
         const enabledSources = ['sitemap', 'javascript'].filter((value) => discovery?.[value]?.enabled === true);
@@ -1317,6 +1338,11 @@ function crawlComparison(data, baselineId, context, params) {
     data.mapping && el('p', { class: 'muted' },
       'Only saved URLs are compared. Added and removed mean unmatched after mapping. Missing observations cannot confirm a regression. ',
       data.comparable ? 'Mapped scope and recorded settings agree.' : 'Scope or scoring settings differ or are unknown. Treat differences as observations.'),
+    data.stagingExposure?.length > 0 && disclosure('Staging exposure · baseline as staging', () =>
+      el('div', {}, el('p', {}, 'Potential risk at 85% or higher text similarity. Requires captured text on both sites. Search indexing is unverified.'),
+        pagedTable(['Staging','Production','Assessment','Similarity','HTTP','Final URL','Canonical','Directives'], data.stagingExposure,
+          item => [item.baseline,item.current,item.state,item.similarity == null ? 'Unknown' : item.similarity.toFixed(1)+'%',
+            item.evidence.status,item.evidence.finalUrl,item.evidence.canonical,item.evidence.directives?.join(', ')], 'Mapped staging exposure'))),
     data.ambiguous?.length > 0 && disclosure('Ambiguous baseline URLs', () =>
       pagedTable(['URL'], data.ambiguous, url => [crawlDiffAddress(url, baselineId)], 'Ambiguous baseline URLs'),
       { size: data.ambiguous.length }),

@@ -24,7 +24,7 @@ try {
   const report = `/audits/${saved[0].auditId}`;
   const routes = [
     ['/', 'Audit overview'], ['/run', 'New audit'], ['/sites', 'Sites'], ['/history', 'Reports'],
-    ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/logs', 'Log analysis'], ['/settings', 'Settings'], [report, 'Audit report'],
+    ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/logs', 'Log analysis'], ['/tools', 'SEO tools'], ['/settings', 'Settings'], [report, 'Audit report'],
     ['/runs/2026-01-01-404404', 'Report unavailable'], ['/donate', 'Support Sonjoo'], ['/license', 'MIT License'],
   ];
 
@@ -42,6 +42,55 @@ try {
         'Only the viewport and user preference determine navigation width on ' + path);
     }
   }
+
+  await page.goto(base + '/tools');
+  await page.getByText('Competitor keyword gaps', {exact:true}).click();
+  await page.getByLabel('Reference domain').fill('example.org');
+  await page.getByLabel('Competitors (comma separated)').fill('example.net');
+  await page.getByLabel('Ranking observations').setInputFiles({
+    name: 'rankings.json', mimeType:'application/json', buffer:Buffer.from(await page.locator('main pre').textContent()),
+  });
+  await page.getByText('seo · Confirmed gap').waitFor();
+  await page.getByLabel('Query contains').fill('unrelated');
+  assert.equal(await page.getByRole('button', {name:'Export results'}).count(),0);
+  const requirements = await page.evaluate(async () => {
+    const { taskCheck } = await import('/workbench/replay.js');
+    const panel = taskCheck('<title>Title only</title><p>Contact</p><p>us</p><span hidden id="name">Send</span><button aria-labelledby="name"></button>',
+      'https://example.test/', false, {title:'Contact', requirements:'Text: Contact us\nText: Title only\nText: Send\nButton: Send'});
+    document.querySelector('main').append(panel);
+    panel.querySelector('button').click();
+    return [...panel.querySelectorAll('li')].map(item=>item.textContent);
+  });
+  assert.deepEqual(requirements, ['Present · Text: Contact us','Missing in capture · Text: Title only',
+    'Missing in capture · Text: Send','Present · Button: Send']);
+
+  // A reload retrieves notes from the local database, independent of browser storage.
+  const mountNotes = () => page.evaluate(async () => {
+    const {checklist, targetEditor} = await import('/workbench/tools.js');
+    document.querySelector('main').append(checklist('review.test'),targetEditor({url:'https://review.test/one'},{}));
+  });
+  await mountNotes();
+  await page.getByText('Manual review', {exact:true}).click();
+  await page.getByLabel('New task').fill('Review landing page');
+  await page.getByRole('button',{name:'Add task'}).click();
+  await page.getByText('Saved locally.', {exact:true}).waitFor();
+  await page.getByText(/Normal · Review landing page/).click();
+  await page.getByLabel('Review notes').fill('Check the title');
+  await page.getByText('Saved locally.', {exact:true}).waitFor();
+  await page.getByText('Target phrase', {exact:true}).click();
+  const targetPhrase = page.getByLabel('Target for this URL');
+  await targetPhrase.fill('خانه سبز');
+  await page.getByRole('button',{name:'Save target'}).click();
+  await page.getByText('Saved locally.', {exact:true}).nth(1).waitFor();
+  await page.reload();
+  await page.getByText('UTM link builder').waitFor();
+  await mountNotes();
+  await page.getByText('Manual review', {exact:true}).click();
+  await page.getByText(/Normal · Review landing page/).click();
+  assert.equal(await page.getByLabel('Review notes').inputValue(), 'Check the title');
+  await page.getByText('Target phrase', {exact:true}).click();
+  await page.getByRole('button',{name:'Save target'}).waitFor();
+  await page.waitForFunction(()=>document.querySelector('fieldset input[maxlength="180"]')?.value==='خانه سبز');
 
   await page.goto(base + '/logs');
   const logProject = page.getByLabel('Project', { exact: true });
@@ -287,7 +336,7 @@ try {
 
   await page.goto(base);
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Home', 'Sites', 'Reports', 'Activity', 'Schedules', 'Log analysis']);
+  assert.deepEqual(await nav.getByRole('link').allTextContents(), ['Home', 'Sites', 'Reports', 'Activity', 'Schedules', 'Log analysis', 'SEO tools']);
   assert.equal(await nav.getByRole('link', { name: 'Home' }).getAttribute('aria-current'), 'page');
   await page.getByRole('link', { name: 'Settings', exact: true }).waitFor();
   const collapse = page.getByRole('button', { name: 'Collapse navigation' });

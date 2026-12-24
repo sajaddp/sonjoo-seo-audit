@@ -241,7 +241,7 @@ struct RobotsGroup {
 pub struct RobotsMatcher {
     rules: Vec<RobotsRule>,
     normalize_paths: bool,
-    matched_agent: Option<String>,
+    pub(crate) matched_agent: Option<String>,
     pub crawl_delay_seconds: Option<f64>,
 }
 
@@ -1812,7 +1812,7 @@ fn crawl_internal(
         || {
             journal_pages
                 .as_ref()
-                .map_or_else(|| pages.len(), JournalPages::len)
+                .map_or(pages.len(), JournalPages::len)
         },
         PageSpool::len,
     );
@@ -2911,6 +2911,7 @@ fn crawl_internal(
             "gaps":if discover_sitemaps { inventory.gaps.as_slice() } else { &[] },
         });
         if sitemap_only {
+            coverage["sitemap"]["directories"] = sitemap::directories(&inventory)?;
             coverage["sitemap"]["outOfScopeEntries"] = json!(outside_sitemap_scope);
             coverage["sitemap"]["root"] = json!(start_url);
             coverage["sitemap"]["isIndex"] = json!(inventory.is_index);

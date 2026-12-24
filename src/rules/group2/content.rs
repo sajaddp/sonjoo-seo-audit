@@ -310,6 +310,14 @@ fn word_segmentation_unavailable(id: &str) -> Value {
     )
 }
 
+pub(crate) fn reading_ease(ctx: &Context) -> Option<f64> {
+    let text = ctx.main_text_with_block_boundaries();
+    if !english_sample(ctx, &text) {
+        return None;
+    }
+    reading(ctx, &text, true)["details"]["score"].as_f64()
+}
+
 fn english_sample(ctx: &Context, text: &str) -> bool {
     crate::context::english_document(&ctx.document) && !re(r"[\p{L}&&\P{Latin}]").is_match(text)
 }
@@ -1905,4 +1913,63 @@ mod unicode_tests {
         assert_eq!(result["details"]["words"], 2);
         assert_eq!(result["details"]["median"], 5.0);
     }
+}
+
+pub(crate) fn draft(input: &Value) -> Result<Value, &'static str> {
+    let text = input["text"]
+        .as_str()
+        .filter(|v| !v.trim().is_empty() && v.len() <= 128000 && v.encode_utf16().count() <= 32000)
+        .ok_or("Enter up to 32,000 characters.")?;
+    let lang = input["language"]
+        .as_str()
+        .filter(|s| matches!(*s, "en" | "fa" | "und"))
+        .ok_or("Select a language.")?;
+    let ctx = Context::from_html(
+        "https://draft.invalid/",
+        &format!("<html lang='{lang}'><body></body></html>"),
+    );
+    let en = english_sample(&ctx, text);
+    let fa = lang == "fa" && language::persian_text(text);
+    let words: Vec<_> = text.unicode_word_indices().collect();
+    let mut groups = Vec::new();
+    for size in 1..=3 {
+        let mut counts = HashMap::new();
+        for window in words.windows(size) {
+            let key = window
+                .iter()
+                .map(|(_, word)| word.to_lowercase())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let (last, word) = window[size - 1];
+            counts
+                .entry(key)
+                .or_insert((0usize, window[0].0, last + word.len()))
+                .0 += 1;
+        }
+        let mut ranked = counts.into_values().collect::<Vec<_>>();
+        ranked.sort_unstable_by_key(|&(count, start, _)| (std::cmp::Reverse(count), start));
+        let items = ranked
+            .into_iter()
+            .take(20)
+            .map(|(count, start, end)| {
+                json!({"example":&text[start..end],"count":count,
+            "start":text[..start].encode_utf16().count(),"end":text[..end].encode_utf16().count()})
+            })
+            .collect::<Vec<_>>();
+        groups.push(json!({"total":(words.len()+1).saturating_sub(size),"items":items}));
+    }
+    let reading = if fa {
+        persian_reading(&ctx, text)
+    } else {
+        reading(&ctx, text, en)
+    };
+    Ok(json!({"words":words.len(),"checks":[reading,keywords(text,en,fa)],"groups":groups}))
+}
+#[test]
+fn draft_keeps_original_script() {
+    let result = draft(&json!({"text":"می‌روم خانه می‌روم خانه","language":"fa"})).unwrap();
+    assert_eq!(result["groups"][1]["items"][0]["example"], "می‌روم خانه");
+    assert_eq!(result["groups"][1]["items"][0]["count"], 2);
+    assert!(draft(&json!({"text":" "})).is_err());
+    assert!(draft(&json!({"text":"a".repeat(32001),"language":"en"})).is_err());
 }

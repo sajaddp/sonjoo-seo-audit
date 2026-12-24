@@ -327,6 +327,7 @@ function reportTools(context, site) {
       }),
     });
   } }, 'Google Sheets')));
+  addFormat('Repair tracker · Excel', 'repairs');
   addFormat('AI-readable text', 'llm');
   context.pdfAvailable.then(available => {
     if (!available) {
@@ -883,7 +884,20 @@ function reportSummary(host, context, entries, fixes) {
   const membership = result.extras?.crawl?.sitemapAudit;
   if (membership) {
     const sitemap = result.coverage?.discovery?.sitemap;
+    const dirs = sitemap?.directories;
     host.append(el('section', { class: 'report-example' }, el('h3', {}, 'Sitemap audit'),
+      dirs && disclosure('Declared sitemap directories',
+        el('p', {}, [dirs.distinct + ' distinct URLs', dirs.duplicates + ' duplicate entries', dirs.invalid + ' invalid',
+          'Showing ' + dirs.groups.length + ' of ' + dirs.total + ' directories. Crawl outcomes are separate.'].join(' · ')),
+        dirs.groups.map(group => disclosure(group.folder + ' · ' + group.distinct + ' URLs',
+          el('p', {}, 'Estimated type · ' + group.estimatedType + ' · Duplicate entries · ' + group.duplicates),
+          el('p', {}, group.members.length+' of '+group.distinct+' declared URLs'+(group.membersLimited?' · Limited sample':'')),
+          el('pre', {}, group.members.join('\n')),
+          el('button', { onclick: () => {
+            const link = el('a', { download: 'sitemap-directory.json', href: URL.createObjectURL(new Blob([JSON.stringify(group,null,2)], { type:'application/json' })) });
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          } }, group.membersLimited ? 'Export group sample' : 'Export directory URLs')))),
       el('p', {}, 'Only listed URLs were scheduled. Link reachability and orphan status were not assessed.'),
       descriptionList([['Sitemap collection', sitemap?.complete ? 'Complete' : 'Incomplete'],
         ['Indexable', membership.indexable], ['Missing (404 or 410)', membership.missing],
@@ -914,6 +928,8 @@ function reportSummary(host, context, entries, fixes) {
     skipped.missingRenderedPages > 0 && el('p', {}, `Partial count. Rendered HTML was unavailable for ${skipped.missingRenderedPages} pages.`),
     descriptionList(skipped.examples.map(item => [item.selector, `${item.source} · ${item.from} → ${item.target}`]), 'report-small-facts'))));
   const robots = result.extras?.robotsDiagnostics;
+  if (result.extras?.missingRoutes?.length) host.append(disclosure('Missing-page probes',result.extras.missingRoutes.map(item =>
+    disclosure((item.prefix || 'Probe') + ' · ' + (item.assessment || item.state),el('pre',{},JSON.stringify(item,null,2))))));
   const comparison = result.extras?.crawlerResponseComparison;
   if (robots || comparison) {
     const formatState = (state) => state?.replaceAll('-', ' ') ?? 'unavailable';
@@ -954,9 +970,12 @@ function reportSummary(host, context, entries, fixes) {
         if (!sample.browser) continue;
         diagnostics.append(descriptionList([
           ['Browser User-Agent', response(sample.browser)],
-          ...sample.crawlers.map(({ crawler, userAgentMode, robots, observed, challengeScope, differentHttpPath, contentState, primaryTextChanges, recommendation }) => [
+          ...sample.crawlers.map(({ crawler, userAgentMode, robots, observed, indexComparison, challengeScope, differentHttpPath, contentState, primaryTextChanges, recommendation }) => [
             userAgentMode === 'product-token-simulation' ? `${crawler} (product token)` : crawler,
             [`Robots policy: ${formatState(robots.state)}`, response(observed),
+              indexComparison && 'Simulated indexing · ' + indexComparison,
+              indexComparison && 'Visitor · ' + (sample.browser.indexDeclarations ? sample.browser.indexDeclarations.join(', ') || 'None recorded' : 'Unavailable or incomplete'),
+              indexComparison && 'Crawler · ' + (observed.indexDeclarations ? observed.indexDeclarations.join(', ') || 'None recorded' : 'Unavailable or incomplete'),
               challengeScope && 'Likely challenge · ' + formatState(challengeScope),
               differentHttpPath && 'Observed HTTP path differs',
               (primaryTextChanges?.addedBlocks || primaryTextChanges?.removedBlocks)

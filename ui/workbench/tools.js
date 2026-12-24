@@ -1,0 +1,417 @@
+import { api, el, safeAddress } from './core.js';
+
+function field(label, input) {
+  return el('label', { class: 'field' }, label, input);
+}
+
+function copyButton(getText) {
+  const status = el('span', { role: 'status' });
+  return el('div', { class: 'row' }, el('button', { type: 'button', onclick: async () => {
+    try {
+      const text = getText();
+      if (!text) return;
+      await navigator.clipboard.writeText(text);
+      status.textContent = 'Copied';
+    } catch { status.textContent = 'Clipboard unavailable. Select the text and copy manually.'; }
+  } }, 'Copy'), status);
+}
+
+const tags = ['source', 'medium', 'campaign', 'term', 'content'];
+export function campaign(destination, values, replace) {
+  let url;
+  try { url = new URL(destination); } catch { return { error: 'Enter an absolute URL, including https:// or http://.' }; }
+  if (!/^https?:\/\//i.test(destination) || !safeAddress(destination) || url.username || url.password)
+    return { error: 'Use an HTTP or HTTPS address without credentials.' };
+  const existing = [];
+  for (const [key, value] of [...url.searchParams]) {
+    if (!tags.some(tag => key.toLowerCase() === 'utm_' + tag)) continue;
+    existing.push(key + '=' + value);
+    url.searchParams.delete(key);
+  }
+  if (existing.length && !replace) return { existing, error: 'Confirm replacement or edit the destination.' };
+  for (const tag of tags) {
+    const value = values[tag]?.trim();
+    if (value) url.searchParams.set('utm_' + tag, value);
+    else if (!['term','content'].includes(tag)) return { existing, error: 'Enter the campaign ' + (tag === 'campaign' ? 'name' : tag) + '.' };
+  }
+  return { existing, url: url.href };
+}
+
+function builder() {
+  const destination = el('input', { type: 'url', placeholder: 'https://example.com/' });
+  const inputs = tags.map(() => el('input', { dir: 'auto' }));
+  const accept = el('input', { type: 'checkbox' });
+  const existing = el('div', { class: 'stack' });
+  const preview = el('textarea', { readonly: true, rows: 3 });
+  const status = el('p', { role: 'status' });
+  const copy = copyButton(() => preview.value);
+  function update(event) {
+    if (event?.target === destination) accept.checked = false;
+    const result = campaign(destination.value.trim(), Object.fromEntries(tags.map((tag,i) => [tag, inputs[i].value])), accept.checked);
+    existing.hidden = !result.existing?.length;
+    existing.firstChild.textContent = result.existing?.join(' · ') || '';
+    preview.value = result.url || '';
+    copy.hidden = !result.url;
+    status.textContent = destination.value ? result.error || '' : 'Enter a destination, source, medium and campaign name.';
+    copy.lastChild.textContent = '';
+  }
+  existing.append(el('p'), el('label', {}, accept, ' Replace existing campaign fields, including empty optional fields'));
+  update();
+  return el('section', { class: 'panel tool-panel stack', oninput: update },
+    el('h2', {}, 'UTM link builder'), field('Destination', destination), existing,
+    el('div', { class: 'campaign-fields' }, ['Source', 'Medium', 'Campaign name', 'Term (optional)', 'Content (optional)'].map((label,i) => field(label, inputs[i]))),
+    status, field('Campaign URL', preview), copy);
+}
+
+export function renderTools(main) {
+  main.replaceChildren(el('div', { class: 'seo-tools stack' }, el('h1', {}, 'SEO tools'), builder(), draftEditor(), gapsEditor()));
+}
+
+export function snippet(row) {
+  const title = el('input', { dir: 'auto' });
+  const description = el('textarea', { dir: 'auto', rows: 3 });
+  const mode = el('select', {}, el('option', {}, 'Desktop'), el('option', {}, 'Mobile'));
+  const headline = el('div', { dir: 'auto' });
+  const text = el('div', { dir: 'auto' });
+  const preview = el('div', { class: 'search-preview' }, el('bdi', {}, row.url), headline, text);
+  function update() {
+    preview.classList.toggle('mobile', mode.value === 'Mobile');
+    headline.textContent = title.value || 'Missing title';
+    text.textContent = description.value || 'Missing description';
+  }
+  function reset() {
+    title.value = row.title || '';
+    description.value = row.metaDescription || '';
+    update();
+  }
+  reset();
+  return el('section', { class: 'stack', oninput: update }, el('p', {}, 'Approximation only. Search engines may rewrite both fields for each query.'),
+      field('Layout', mode), preview, field('Proposed title', title), field('Proposed description', description),
+      el('div', { class: 'row' }, copyButton(() => [title.value, description.value].join('\n')),
+        el('button', { type: 'button', onclick: reset }, 'Reset draft')),
+      el('p', {}, 'Recorded title · ', el('bdi', {}, row.title || 'Missing')),
+      el('p', {}, 'Recorded description · ', el('bdi', {}, row.metaDescription || 'Missing')));
+}
+
+function draftEditor() {
+  const language = el('select', {}, ...[['en','English'],['fa','Persian'],['und','Other']].map(([value,label]) => el('option',{value},label)));
+  const text = el('textarea', { dir: 'auto', rows: 8, maxlength: 32000, autocomplete: 'off' });
+  const result = el('div', { class: 'stack', 'aria-live': 'polite' });
+  let revision = 0;
+  async function analyze() {
+    const current = ++revision;
+    result.textContent = 'Analyzing…';
+    try {
+      const report = await api('/api/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: text.value, language: language.value }) });
+      if (current !== revision) return;
+      result.replaceChildren(el('h3', {}, report.words + ' words · ' + language.selectedOptions[0].textContent),
+        ...report.checks.map(check => el('p', {}, check.message)),
+        el('p', {}, 'Top phrases · share of all same-length word sequences. Select a phrase to see the first occurrence.'),
+        ...report.groups.map(({total,items},i) => el('details', {}, el('summary', {}, ['Words','Bigrams','Trigrams'][i] + ' · ' + total),
+          items.map(item => el('button', { type:'button', dir:'auto', onclick: () => {
+            text.focus(); text.setSelectionRange(item.start, item.end);
+          } }, item.example + ' · ' + item.count + ' · ' + (100 * item.count / total).toFixed(2) + '%')))));
+    } catch (error) { if (current === revision) result.textContent = error.message; }
+  }
+  return el('details', { class: 'panel tool-panel', oninput: () => { revision++; result.replaceChildren(); } },
+    el('summary', {}, 'Draft content analysis'), el('div', {class:'stack'}, el('p', {}, 'Processed by your local Sonjoo server. No audit or saved draft.'),
+    field('Language', language), field('Draft text', text), el('button', { onclick: analyze }, 'Analyze draft'), result));
+}
+
+export function matchTarget(value, target) {
+  const tokens = input => Array.from(new Intl.Segmenter(undefined, { granularity: 'word' })
+    .segment(input.normalize('NFC').toLowerCase()), entry => entry.isWordLike ? entry.segment : null).filter(Boolean);
+  const words = tokens(value || '');
+  const wanted = tokens(target);
+  if (!wanted.length || !words.length) return 'Missing input';
+  if (words.some((_, index) => wanted.every((part,i) => words[index+i] === part))) return 'Full phrase';
+  return wanted.some(word => words.includes(word)) ? 'Partial' : 'Absent';
+}
+
+function projectNotes(domain, url, status) {
+  let revision;
+  let pending = Promise.resolve();
+  let edit = 0;
+  const request = data => api('/api/project-notes', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({domain,url,revision,data}),
+  });
+  return {
+    async read() {
+      const current = await request();
+      revision = current.revision;
+      return current.data;
+    },
+    changed() {
+      edit++;
+      status.textContent = 'Unsaved changes';
+    },
+    save(data) {
+      const current = ++edit;
+      status.textContent = 'Saving…';
+      const snapshot = structuredClone(data);
+      pending = pending.then(async () => {
+        try {
+          revision = (await request(snapshot)).revision;
+          if (current === edit) status.textContent = 'Saved locally.';
+        } catch (error) {
+          if (current === edit) status.textContent = 'Not saved. ' + error.message;
+        }
+      });
+    },
+  };
+}
+
+export function targetEditor(row, context) {
+  if (!safeAddress(row.url)) return null;
+  const url = new URL(row.url);
+  const domain = context?.audit?.domain || new URL(context?.result?.url || row.url).hostname;
+  const input = el('input', { maxlength: 180, dir: 'auto', autocomplete: 'off' });
+  const result = el('div', { class: 'stack', 'aria-live':'polite' });
+  const status = el('span', { role:'status' });
+  let path = url.pathname;
+  try { path = decodeURIComponent(path); } catch { /* Retain malformed paths as recorded. */ }
+  function show() {
+    result.replaceChildren();
+    if (!input.value.trim()) return;
+    for (const [label,value] of [['Title',row.title],['Meta description',row.metaDescription],['H1',row.h1],['Path',path]]) {
+      const match = label === 'Path' && path === '/' ? 'Homepage without a slug' : matchTarget(value,input.value);
+      result.append(el('p', {}, el('strong', {}, label + ' · ' + match), ' ', el('bdi', {}, value || '—')));
+    }
+  }
+  const notes = projectNotes(domain, url.href, status);
+  const controls = el('fieldset', {class:'stack', disabled:true},
+    field('Target for this URL',input), el('div', {class:'row'},
+      el('button',{onclick:()=>notes.save(input.value.trim())},'Save target'),
+      el('button',{onclick:()=>{input.value='';show();notes.save('');}},'Remove')));
+  const panel = el('details', {class:'investigation-disclosure', oninput: () => { notes.changed(); show(); }},
+    el('summary', {}, 'Target phrase'), el('p', {}, 'Editorial guidance only. Exact repetition is optional.'),
+    controls,status,result);
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open || !controls.disabled) return;
+    status.textContent = 'Loading target…';
+    try {
+      input.value = await notes.read() || '';
+      controls.disabled = false;
+      status.textContent = '';
+      show();
+    } catch (error) { status.textContent = error.message; }
+  });
+  return panel;
+}
+
+export function progress(items) {
+  return items.filter(t => t.state === 'Completed').length + ' of ' +
+    items.filter(t => t.state !== 'Not applicable').length + ' applicable completed';
+}
+
+export function checklist(domain) {
+  const panel = el('details', { class:'panel tool-panel' });
+  const status = el('p', { role:'status' });
+  const summary = el('summary', {}, 'Manual review');
+  const body = el('div', { class:'stack' });
+  const notes = projectNotes(domain, '', status);
+  let items;
+  let timer;
+  function save() {
+    clearTimeout(timer);
+    timer = undefined;
+    notes.save(items);
+  }
+  function add(topic, title) {
+    items.push({topic,title,state:'Pending',priority:'Normal',reference:'',notes:''});
+  }
+  function draw(activeTask, activeField) {
+    summary.textContent = 'Manual review · ' + progress(items);
+    body.replaceChildren();
+    if (!items.length) body.append(el('p', {}, 'No manual tasks yet.'),el('button',{onclick:()=>{
+      add('Editorial','Verify authorship and factual claims');
+      add('Editorial','Check the main search intent');
+      add('Usability','Try the main conversion on mobile');
+      add('Accessibility','Complete the main task using only the keyboard');
+      save();draw();
+    }},'Use starter checklist'));
+    for (const topic of new Set(items.map(item=>item.topic))) {
+      const tasks = items.filter(t=>t.topic===topic);
+      body.append(el('h3',{},topic+' · '+progress(tasks)));
+      for (const task of tasks) {
+        const edit = el('details', {class:'stack'},el('summary',{},[task.priority,task.title,task.state].join(' · ')));
+        for (const [name,label,choices] of [['title','Task'],['topic','Topic'],['state','Status',['Pending','Completed','Not applicable']],
+          ['priority','Priority',['High','Normal','Low']],['reference','URL or finding ID'],['notes','Review notes']]) {
+          const control = choices ? el('select',{},choices.map(c=>el('option',{},c))) : el(name==='notes'?'textarea':'input',{maxlength:2000,dir:'auto'});
+          control.value = task[name];
+          if (activeTask === task && activeField === name) {
+            edit.open = true;
+            queueMicrotask(() => control.focus({preventScroll:true}));
+          }
+          control.oninput = () => {
+            task[name] = control.value;
+            notes.changed();
+            clearTimeout(timer);
+            timer = setTimeout(save, 350);
+            summary.textContent = 'Manual review · ' + progress(items);
+          };
+          control.onchange = () => {
+            if (timer !== undefined) save();
+            if (name==='topic' || name==='state') draw(task, name);
+            else edit.firstChild.textContent = [task.priority,task.title,task.state].join(' · ');
+          };
+          edit.append(field(label,control));
+        }
+        edit.append(el('button',{onclick:()=>{if(confirm('Delete this task?')){items.splice(items.indexOf(task),1);save();draw();}}},'Delete task'));
+        body.append(edit);
+      }
+    }
+  }
+  function download() {
+    const clean = value => String(value).replace(/[\r\n]+/g,' ').replace(/[^\p{L}\p{M}\p{N} \u200c]/gu,c=>'\\'+c);
+    const lines = items.map(t => {
+      const link = safeAddress(t.reference);
+      const reference = link ? '<' + link + '>' : clean(t.reference);
+      return '- ' + [...[t.topic, t.title, t.priority, t.state].map(clean), reference, clean(t.notes)].join(' · ');
+    });
+    const a=el('a',{download:'manual-review.md',href:URL.createObjectURL(new Blob([['# Manual review · '+clean(domain), progress(items),'',...lines].join('\n')],{type:'text/markdown'}))});
+    a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  }
+  const task = el('input',{maxlength:200,dir:'auto'});
+  const editor = el('div',{class:'stack',hidden:true},el('p',{},'Saved in the local database. Manual decisions do not change findings or scores.'),
+    field('New task',task),el('div',{class:'row'},el('button',{onclick:()=>{
+      if (!task.value.trim()) return task.focus();
+      add('General',task.value.trim()); task.value='';save();draw();
+    }},'Add task'),el('button',{onclick:download},'Export Markdown')),body);
+  panel.append(summary,status,editor);
+  panel.addEventListener('toggle', async () => {
+    if (!panel.open || items) return;
+    status.textContent = 'Loading tasks…';
+    try {
+      items = await notes.read() || [];
+      draw();
+      editor.hidden = false;
+      status.textContent = '';
+    } catch (error) { status.textContent = error.message; }
+  });
+  return panel;
+}
+
+const rankFields = ['query','date','location','language','device','engine','range'];
+export function keywordGaps(rows, reference, competitors) {
+  if (!Array.isArray(rows) || rows.length>10000) throw Error('Use an array of up to 10,000 observations.');
+  const groups = new Map();
+  const queries = new Map();
+  for (const row of rows) {
+    if (!row || typeof row.domain !== 'string' || rankFields.slice(0,-1).some(key=>typeof row[key]!=='string'||!row[key].trim())
+      || !Number.isInteger(row.range) || row.range<=0 || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) throw Error('Each row needs a domain, query, date, location, language, device, engine and positive ranking range.');
+    const date = new Date(row.date);
+    if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0,10) !== row.date) throw Error('Use a valid calendar date.');
+    const domain=row.domain.trim().toLowerCase();
+    if (domain!==reference && !competitors.includes(domain)) continue;
+    if (!queries.has(row.query)) queries.set(row.query, new Set());
+    queries.get(row.query).add(domain);
+    const key=JSON.stringify(rankFields.map(name=>row[name]));
+    if (!groups.has(key)) groups.set(key,new Map());
+    const group=groups.get(key);
+    group.set(domain,group.has(domain)?{state:'duplicate'}:row);
+  }
+  const results=[];
+  for (const [key,group] of groups) {
+    const own=group.get(reference);
+    const fields = JSON.parse(key);
+    const absent = domain => queries.get(fields[0]).has(domain) ? 'incompatible sample' : 'missing sample';
+    for (const domain of competitors) {
+      const other=group.get(domain);
+      if (!other && !own) continue;
+      const ranked = r => {
+        if (r?.state !== 'ranked' || !Number.isInteger(r.position) || r.position < 1 ||
+            r.position > r.range || r.truncated || r.complete === false || !safeAddress(r.url)) return false;
+        const host = new URL(r.url).hostname;
+        const claimed = r.domain.trim().toLowerCase();
+        return host === claimed || host.endsWith('.' + claimed);
+      };
+      const reason= !other ? 'Unverified competitor · '+absent(domain) : !ranked(other) ? 'Unverified competitor · '+(other.state || 'unknown') :
+        own?.state==='outside' && own.complete===true && !own.truncated && own.position==null && !own.url ? 'Confirmed gap' :
+        ranked(own) ? 'Both observed' : 'Unconfirmed · '+(own?.state || absent(reference));
+      results.push({...Object.fromEntries(rankFields.map((name,i)=>[name,fields[i]])),domain,
+        reference,referencePosition:own?.position,referenceUrl:own?.url,position:other?.position,url:other?.url,reason});
+    }
+  }
+  return results;
+}
+function gapsEditor() {
+  const file=el('input',{type:'file',accept:'.json'});
+  const reference=el('input',{placeholder:'example.org'});
+  const domains=el('input',{placeholder:'example.net, example.com'});
+  const query=el('input',{placeholder:'Search queries'});
+  const only=el('input',{type:'checkbox',checked:true});
+  const result=el('div',{class:'stack'});
+  let rows;
+  const sample={query:'seo',domain:'example.org',date:'2026-01-01',location:'US',language:'en',device:'mobile',engine:'Google',range:20,state:'outside',complete:true};
+  function show() {
+    try {
+      if (!rows) throw Error('Select a JSON file first.');
+      const own=reference.value.trim().toLowerCase();
+      const others=[...new Set(domains.value.toLowerCase().split(',').map(d=>d.trim()).filter(d=>d&&d!==own))];
+      if (!own || !others.length || others.length>10) throw Error('Choose a reference and 1–10 other domains.');
+      const matches=keywordGaps(rows,own,others).filter(r=>(!only.checked||r.reason==='Confirmed gap')&&r.query.toLowerCase().includes(query.value.toLowerCase()));
+      result.replaceChildren(el('p',{},'Showing '+Math.min(100,matches.length)+' of '+matches.length+' comparisons. Export includes all matching rows.'),
+        el('button',{onclick:()=>{
+          const link=el('a',{download:'keyword-gaps.json',href:URL.createObjectURL(new Blob([JSON.stringify(matches)],{type:'application/json'}))});
+          link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+        }},'Export results'),
+        ...matches.slice(0,100).map(r=>el('p',{},el('strong',{},r.query+' · '+r.reason),el('br'),
+          [r.engine,r.device,r.location,r.language,r.date,'Top '+r.range].join(' · '),el('br'),
+          [own,r.referencePosition ?? '—',r.referenceUrl, r.domain,r.position ?? '—',r.url].join(' · '))));
+    } catch (e) { result.textContent=e.message; }
+  }
+  file.onchange=async()=>{
+    rows=undefined;
+    result.textContent='Reading observations…';
+    const input=file.files[0];
+    try {
+      if(!input || input.size>4*1024*1024) throw Error('Select a JSON file up to 4 MiB.');
+      const parsed=JSON.parse(await input.text());
+      if (input!==file.files[0]) return;
+      rows=parsed; show();
+    } catch { if (input===file.files[0]) result.textContent='Select a valid JSON file up to 4 MiB.'; }
+  };
+  for (const control of [reference,domains,query,only]) control.oninput=()=>result.replaceChildren();
+  return el('details',{class:'panel tool-panel'},el('summary',{},'Competitor keyword gaps'),el('div',{class:'stack'},
+    el('p',{},'Local JSON only. A gap requires an explicit complete outside result and a ranked competitor in the same sample. No provider requests or score changes.'),
+    el('details',{},el('summary',{},'Example JSON'),el('pre',{},JSON.stringify([sample,{...sample,domain:'example.net',state:'ranked',position:3,url:'https://example.net/seo'}],null,2))),
+    field('Reference domain',reference), field('Competitors (comma separated)',domains),field('Ranking observations',file),
+    field('Query contains',query),el('div',{class:'row'},el('label',{},only,' Confirmed gaps only'),el('button',{onclick:show},'Compare')),result));
+}
+
+const fieldCache=new Map();
+export function crux(address) {
+  if (!safeAddress(address)) return null;
+  const url=new URL(address);
+  url.hash=''; url.search='';
+  const device=el('select',{},['PHONE','DESKTOP','TABLET'].map(name=>el('option',{},name)));
+  const fallback=el('input',{type:'checkbox'});
+  const output=el('p',{role:'status'});
+  const load=el('button',{onclick:async()=>{
+    const body=JSON.stringify({url:url.href,device:device.value,fallback:fallback.checked});
+    load.disabled=device.disabled=fallback.disabled=true;
+    output.textContent='Checking field data…';
+    try {
+      let result=fieldCache.get(body);
+      if (!result || Date.now()-result.time>3600000) {
+        const data=await api('/api/crux',{method:'POST',headers:{'Content-Type':'application/json'},body});
+        result={time:Date.now(),data};
+        if(fieldCache.size>=100)fieldCache.delete(fieldCache.keys().next().value);
+        fieldCache.set(body,result);
+      }
+      const {scope,device:form,address,period,p75}=result.data;
+      const date=d=>[d.year,d.month,d.day].join('-');
+      const metric=(i,unit=' ms')=>p75[i]==null?'Unavailable':p75[i]+unit;
+      output.textContent=(scope==='no-data'?'No field data for '+form:
+        [scope==='origin'?'Origin fallback':'Page', address, form, date(period.firstDate)+' – '+date(period.lastDate),
+          'LCP '+metric(0),'INP '+metric(1),'CLS '+metric(2,'')].join(' · '))+' · Retrieved '+new Date(result.time).toLocaleString();
+    } catch(error) {output.textContent=error.message;}
+    finally {load.disabled=device.disabled=fallback.disabled=false;}
+  }},'Request field data');
+  return el('details',{class:'investigation-disclosure',oninput:()=>{output.textContent='';}},el('summary',{},'CrUX · real-user p75'),
+    el('p',{},'Optional. Sends this address and device to Google using SONJOO_CRUX_API_KEY. Separate from lab scores. Cached in this tab for one hour.'),
+    el('bdi',{},url.href),field('Device',device),el('label',{},fallback,' Try the origin if page data is unavailable'),load,output);
+}

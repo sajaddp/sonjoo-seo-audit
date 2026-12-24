@@ -83,7 +83,7 @@ pub fn target(href: &str) -> Option<String> {
     url.set_fragment(None);
     Some(url.to_string())
 }
-fn failure(error: &str) -> &'static str {
+pub(crate) fn failure(error: &str) -> &'static str {
     let error = error.to_lowercase();
     if error.contains("private-address") {
         "private-address"
@@ -99,6 +99,30 @@ fn failure(error: &str) -> &'static str {
         "network"
     }
 }
+pub(crate) fn response_class(status: u16) -> &'static str {
+    match status {
+        0 => "no-response",
+        404 | 410 => "missing",
+        401 | 403 | 407 | 451 => "access-restricted",
+        408 | 504 => "timeout",
+        429 => "rate-limited",
+        400..=499 => "client-error",
+        500..=599 => "server-error",
+        _ => "response",
+    }
+}
+
+#[test]
+fn http_errors_do_not_all_imply_missing() {
+    for status in [400, 401, 403, 405, 408, 429, 500, 502, 503] {
+        assert_ne!(response_class(status), "missing");
+        assert_ne!(verdict(status, None), "broken");
+        assert!(unverified_reason(&json!({"status":status})).starts_with(response_class(status)));
+    }
+    for status in [404, 410] {
+        assert_eq!(response_class(status), "missing");
+    }
+}
 pub fn verdict(status: u16, fail: Option<&str>) -> &'static str {
     if status == 0 {
         match fail {
@@ -108,7 +132,7 @@ pub fn verdict(status: u16, fail: Option<&str>) -> &'static str {
         }
     } else if status < 400 {
         "ok"
-    } else if matches!(status, 404 | 410) || (500..600).contains(&status) && status != 503 {
+    } else if matches!(status, 404 | 410) {
         "broken"
     } else {
         "blocked"
@@ -131,7 +155,7 @@ pub fn unverified_reason(info: &Value) -> String {
     if info["rateLimited"] == true {
         format!("rate-limited (HTTP {status})")
     } else if status > 0 {
-        format!("refused (HTTP {status})")
+        format!("{} (HTTP {status})", response_class(status as u16))
     } else if info["failure"] == "timeout" {
         "timed out".into()
     } else if info["failure"] == "private-address" {
@@ -273,7 +297,7 @@ impl Checks {
             return Ok(None);
         }
         let (mut checked, mut broken, mut unknown, mut cached) = (0usize, 0usize, 0usize, 0usize);
-        let (mut failures, mut unverified) = (vec![], vec![]);
+        let (mut failures, mut unverified, mut recovered) = (vec![], vec![], vec![]);
         let mut select=db.prepare("SELECT t.id,t.url,t.n,t.info FROM queue q JOIN targets t ON q.target=t.id WHERE t.info IS NOT NULL ORDER BY q.id")?;
         let mut linked =
             db.prepare("SELECT src FROM refs WHERE target=?1 ORDER BY rowid LIMIT 20")?;
@@ -284,23 +308,31 @@ impl Checks {
             cached += usize::from(info["cached"] == true);
             let url = row.get_ref(1)?.as_str()?;
             let n: usize = row.get(2)?;
-            if info["verdict"] == "broken" {
+            let (list, reason) = if info["verdict"] == "broken" {
                 broken += 1;
-                if failures.len() < 500 {
-                    let pages = linked
-                        .query_map([row.get::<_, i64>(0)?], |r| r.get::<_, String>(0))?
-                        .collect::<rusqlite::Result<Vec<_>>>()?;
-                    failures.push(json!({"url":url,"status":info["status"],"reason":broken_reason(&info),"linkedFrom":pages,"linkedFromCount":n}));
-                }
+                (&mut failures, broken_reason(&info))
             } else if info["verdict"] != "ok" {
                 unknown += 1;
-                if unverified.len() < 500 {
-                    unverified.push(json!({"url":url,"status":info["status"],"reason":unverified_reason(&info),"linkedFromCount":n}));
-                }
+                (&mut unverified, unverified_reason(&info))
+            } else if info["headStatus"].is_number() {
+                (&mut recovered, "GET succeeded after HEAD".to_owned())
+            } else {
+                continue;
+            };
+            if list.len() < 500 {
+                let pages = linked
+                    .query_map([row.get::<_, i64>(0)?], |r| r.get::<_, String>(0))?
+                    .collect::<rusqlite::Result<Vec<_>>>()?;
+                let mut detail = info;
+                detail["url"] = json!(url);
+                detail["reason"] = json!(reason);
+                detail["linkedFrom"] = json!(pages);
+                detail["linkedFromCount"] = json!(n);
+                list.push(detail);
             }
         }
         Ok(Some(
-            json!({"checked":checked,"broken":broken,"couldNotVerify":unknown,"notChecked":total-checked,"fromCache":cached,"brokenTargets":failures,"unverifiedTargets":unverified}),
+            json!({"checked":checked,"broken":broken,"couldNotVerify":unknown,"notChecked":total-checked,"fromCache":cached,"brokenTargets":failures,"unverifiedTargets":unverified,"successfulFallbacks":recovered}),
         ))
     }
 }
@@ -415,13 +447,15 @@ pub(crate) fn prepare_from_source(
                         .and_then(|c| c.get(&url))
                         .filter(|s| *s < 400 || matches!(*s, 404 | 410))
                 };
-                let info = match fetcher.fetch_status_with_deadline(&url, Some(deadline)) {
-                    Ok(page) => {
-                        let mut v = json!({"url":url,"status":page.status,"finalUrl":page.url.as_str(),"verdict":verdict(page.status,None)});
+                let info = match fetcher.status_observation(&url, Some(deadline)) {
+                    Ok((page, head, method)) => {
+                        let mut v = json!({"url":url,"status":page.status,"finalUrl":page.url.as_str(),"verdict":verdict(page.status,None),"classification":response_class(page.status),"headStatus":head,"method":method});
                         if page.redirect_chain.len() > 1 {
                             v["redirectChain"] = json!(page.redirect_chain);
                         }
-                        if matches!(page.status, 429 | 503) {
+                        if page.status == 429
+                            || page.status == 503 && page.header("retry-after").is_some()
+                        {
                             v["rateLimited"] = json!(true);
                         }
                         if cached.is_some() {
@@ -439,7 +473,7 @@ pub(crate) fn prepare_from_source(
                             continue;
                         }
                         let fail = failure(&text);
-                        json!({"url":url,"status":0,"finalUrl":url,"verdict":verdict(0,Some(fail)),"failure":fail})
+                        json!({"url":url,"status":0,"classification":"no-response","headStatus":crate::context::rejected_head(&error),"method":crate::context::rejected_head(&error).map(|_|"GET"),"verdict":verdict(0,Some(fail)),"failure":fail})
                     }
                 };
                 db.lock()
@@ -506,6 +540,7 @@ pub fn extras(check: &Value) -> Option<Value> {
     // Keep stable ties across batches in the same order as a full stable sort.
     let mut broken = Vec::new();
     let mut unverified = Vec::new();
+    let mut recovered = Vec::new();
     let (mut failures, mut unknown, mut cached) = (0usize, 0usize, 0usize);
     for (url, info) in results {
         cached += usize::from(info["cached"] == true);
@@ -514,30 +549,36 @@ pub fn extras(check: &Value) -> Option<Value> {
             .and_then(Value::as_array)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        let rows = if info["verdict"] == "broken" {
+        let (rows, reason) = if info["verdict"] == "broken" {
             failures += 1;
-            broken.push(json!({"url":url,"status":info["status"],"reason":broken_reason(info),"linkedFrom":&pages[..pages.len().min(20)],"linkedFromCount":pages.len()}));
-            &mut broken
+            (&mut broken, broken_reason(info))
         } else if info["verdict"] != "ok" {
             unknown += 1;
-            unverified.push(json!({"url":url,"status":info["status"],"reason":unverified_reason(info),"linkedFromCount":pages.len()}));
-            &mut unverified
+            (&mut unverified, unverified_reason(info))
+        } else if info["headStatus"].is_number() {
+            (&mut recovered, "GET succeeded after HEAD".to_owned())
         } else {
             continue;
         };
+        let mut detail = info.clone();
+        detail["url"] = json!(url);
+        detail["reason"] = json!(reason);
+        detail["linkedFrom"] = json!(&pages[..pages.len().min(20)]);
+        detail["linkedFromCount"] = json!(pages.len());
+        rows.push(detail);
         if rows.len() == 1000 {
             rows.sort_by(order);
             rows.truncate(500);
         }
     }
-    for rows in [&mut broken, &mut unverified] {
+    for rows in [&mut broken, &mut unverified, &mut recovered] {
         rows.sort_by(order);
         rows.truncate(500);
     }
     Some(json!({
         "checked": results.len(), "broken": failures, "couldNotVerify": unknown,
         "notChecked": check["notChecked"].as_array().map(Vec::len).unwrap_or(0),
-        "fromCache": cached, "brokenTargets": broken, "unverifiedTargets": unverified
+        "fromCache": cached, "brokenTargets": broken, "unverifiedTargets": unverified, "successfulFallbacks":recovered
     }))
 }
 pub fn rule_result(context: &Context) -> Value {
@@ -594,11 +635,15 @@ fn evaluate(context: &Context, check: &Value) -> Value {
     }
     let (mut broken, mut unverified) = (vec![], vec![]);
     let (mut reachable, mut skipped) = (0, 0);
+    let mut observations = Vec::new();
     for url in &targets {
         let Some(info) = check["results"].get(url) else {
             skipped += 1;
             continue;
         };
+        if observations.len() < 24 && (info["verdict"] != "ok" || info["headStatus"].is_number()) {
+            observations.push(json!({"href":url,"statusCode":info["status"],"classification":info["classification"],"method":info["method"],"finalUrl":info["finalUrl"],"headStatus":info["headStatus"],"failure":info["failure"]}));
+        }
         if info["verdict"] == "ok" {
             reachable += 1;
         } else if info["verdict"] == "broken" {
@@ -610,6 +655,10 @@ fn evaluate(context: &Context, check: &Value) -> Value {
     }
     let verified = reachable + broken.len();
     let mut details = json!({"totalExternal":targets.len(),"totalChecked":verified});
+    if !observations.is_empty() {
+        details["destinationSamples"] = json!(observations);
+        details["sourceUrl"] = json!(context.url);
+    }
     if !broken.is_empty() {
         details["brokenCount"] = json!(broken.len());
         details["brokenLinks"] = json!(broken.iter().take(10).collect::<Vec<_>>());
@@ -649,6 +698,13 @@ fn evaluate(context: &Context, check: &Value) -> Value {
                 broken.len()
             ),
             details,
+        )
+    } else if !unverified.is_empty() {
+        rules::not_measured(
+            id,
+            format!("{verified} reachable external link(s){suffix}"),
+            details,
+            "could-not-verify",
         )
     } else {
         rules::pass(
@@ -704,9 +760,44 @@ mod tests {
     }
 
     #[test]
+    fn mixed_external_errors_do_not_pass_as_reachable() {
+        let ctx = Context::from_html(
+            "https://example.test/",
+            "<a href='https://other.test/a'>A</a><a href='https://other.test/b'>B</a>",
+        );
+        let result = evaluate(
+            &ctx,
+            &json!({"results":{
+                "https://other.test/a":{"status":200,"verdict":"ok"},
+                "https://other.test/b":{"status":400,"classification":"client-error","verdict":"blocked","method":"GET"}
+            }}),
+        );
+        assert_ne!(result["status"], "pass");
+        assert_eq!(
+            result["details"]["destinationSamples"][0]["statusCode"],
+            400
+        );
+    }
+    #[test]
+    fn http_summary_preserves_fallbacks_and_counts_destinations_separately() {
+        let report=extras(&json!({"enabled":true,"results":{
+            "https://example.test/a":{"status":405,"classification":"client-error","verdict":"blocked","method":"GET"},
+            "https://example.test/b":{"status":200,"headStatus":405,"verdict":"ok","method":"GET"}
+        },"linkedFrom":{"https://example.test/a":["/one","/two"],"https://example.test/b":["/two"]}})).unwrap();
+        assert_eq!(report["broken"], 0);
+        assert_eq!(report["couldNotVerify"], 1);
+        assert_eq!(report["unverifiedTargets"][0]["linkedFromCount"], 2);
+        assert_eq!(
+            report["unverifiedTargets"][0]["classification"],
+            "client-error"
+        );
+        assert_eq!(report["successfulFallbacks"][0]["headStatus"], 405);
+    }
+
+    #[test]
     fn classifications_preserve_unverified_readings() {
         assert_eq!(verdict(503, None), "blocked");
-        assert_eq!(verdict(500, None), "broken");
+        assert_eq!(verdict(500, None), "blocked");
         assert_eq!(verdict(0, Some("dns")), "broken");
         assert_eq!(verdict(0, Some("private-address")), "blocked");
     }

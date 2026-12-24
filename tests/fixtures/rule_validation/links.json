@@ -50,21 +50,30 @@
           ]
         }
       },
-      "policy": "Observed 404, 410 and server errors other than 503 are actionable responses. Access restrictions, rate limits and transport failures leave completion unmeasured when no concrete failure was observed.",
+      "policy": "Only observed 404 and 410 establish a missing destination. Server errors require verification. Access restrictions, rate limits and transport failures leave completion unmeasured when no concrete failure was observed.",
       "binary_defect_statuses": [
         "fail"
       ],
       "review": {
-        "content_digest": "0bcb1117b5daa0153e9cf5e1f046cf6739edf1ae4eb592d3abe2aa1388c4be2f",
-        "reviewer": "score_review",
-        "date": "2026-12-03",
-        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
+        "content_digest": "e8b2a13d9cb5e4ecfe1e0034519a3f6cf157464ed213d6f1c7c0604687613316",
+        "reviewer": "Independent Codex subagent (review_rule_fixtures)",
+        "date": "2026-12-24",
+        "note": "Reviewed the loopback HTTP routes and expected outcomes against #207 and the transport and rule code. Checked the distinction between 404/410 and other client or server errors, HEAD rejection with GET success, a redirect ending in 404, fragment deduplication and mixed availability.",
         "case_ids": [
           "links-broken-internal.defect-with-unavailable-peer",
           "links-broken-internal.duplicate-and-fragment",
           "links-broken-internal.explicitly-gone",
+          "links-broken-internal.get-after-head",
+          "links-broken-internal.http-400",
+          "links-broken-internal.http-401",
+          "links-broken-internal.http-403",
+          "links-broken-internal.http-405",
+          "links-broken-internal.http-408",
+          "links-broken-internal.http-429",
+          "links-broken-internal.http-502",
           "links-broken-internal.no-links",
           "links-broken-internal.partially-unavailable",
+          "links-broken-internal.redirect-missing",
           "links-broken-internal.target-deleted",
           "links-broken-internal.target-errors",
           "links-broken-internal.target-reachable",
@@ -121,15 +130,15 @@
           ]
         }
       },
-      "policy": "404, 410 or non-transient server errors warn. If nothing is verifiable, return not-measured. Run ceiling defaults to 2000 URLs, with a 300-second crawl budget.",
+      "policy": "HTTP 404 and 410 or confirmed DNS and connection refusal failures warn. Other unresolved HTTP responses require verification even alongside reachable targets. An unsuccessful HEAD alone is not a failed link. Run ceiling defaults to 2000 URLs, with a 300-second crawl budget.",
       "binary_defect_statuses": [
         "warn"
       ],
       "review": {
-        "content_digest": "2e87ab6ab5d8000e60c37f3e0e982541241e310dac574eeeaf687817516362c6",
-        "reviewer": "Independent content and standards reviewer",
-        "date": "2026-11-26",
-        "note": "Compared the observed success, HTTP failure and rate-limit cases against RFC 9110. Checked distinct local hosts, disabled probing and one-target budget controls.",
+        "content_digest": "7375939b2b5a5d5f5abb997df5228157f36c1b7227eb0862aa3f41ef26ce15ce",
+        "reviewer": "Independent Codex subagent (review_rule_fixtures)",
+        "date": "2026-12-24",
+        "note": "Reviewed the host alias, HTTP outcomes and request bounds against #207 and the external probe policy. Checked that 404 warns, 429 remains unverified, the one-target budget leaves the second URL unprobed and disabled or internal-only inputs issue no external probes.",
         "case_ids": [
           "links-external-valid.budget-one",
           "links-external-valid.disabled-probe",
@@ -811,7 +820,7 @@
         },
         "boundary": {
           "outcomes": [
-            "warn"
+            "pass"
           ]
         },
         "not-applicable": {
@@ -825,16 +834,15 @@
           ]
         }
       },
-      "policy": "Two or more distinct source pages pass, one warns, and zero fails for non-entry pages. Orphan status is relative to the collected graph.",
+      "policy": "One or more distinct source pages pass. Zero fails for eligible non-entry pages in a complete linked crawl or within a supplied URL list. A known incomplete linked crawl leaves zero unmeasured.",
       "binary_defect_statuses": [
-        "warn",
         "fail"
       ],
       "review": {
-        "content_digest": "bcdfd143a3789d00b64177890938ce3603af6f13c05410ddf9d23f82c258099c",
-        "reviewer": "Independent content and standards reviewer",
-        "date": "2026-11-26",
-        "note": "Reviewed entry exemption and the zero/one/two distinct inbound source graph cases; duplicated links from one page do not change the source count.",
+        "content_digest": "c9df4434d2cba4f6794f30ec08d01dd9d49a7ed2e16dc2cc2f6ef3e0cde8c7bc",
+        "reviewer": "Independent Codex subagent (review_rule_fixtures)",
+        "date": "2026-12-24",
+        "note": "Reviewed the crawl and context inputs against #203 and the inbound graph logic. Checked that repeated links from a single page count as one source and pass, zero sources fail within the supplied list, and the entry and absent graph are handled separately.",
         "case_ids": [
           "links-orphan-pages.entry-page",
           "links-orphan-pages.no-crawl-graph",
@@ -1859,7 +1867,7 @@
     {
       "case_id": "links-broken-internal.target-errors",
       "rule_id": "links-broken-internal",
-      "intent": "defect",
+      "intent": "unavailable",
       "scenario": "The local internal target responds with HTTP 500.",
       "mode": "http",
       "prerequisites": "Local transport can probe an internal link target",
@@ -1889,19 +1897,21 @@
         }
       },
       "expected": {
-        "status": "fail",
+        "status": "not-measured",
         "evidence": {
           "/details/totalLinks": 1,
-          "/details/brokenCount": 1,
-          "/details/brokenLinks/0/statusCode": 500,
-          "/details/brokenLinks/0/href": "{{origin}}/target"
+          "/details/uncheckedCount": 1,
+          "/details/destinationSamples/0/statusCode": 500,
+          "/details/destinationSamples/0/classification": "server-error",
+          "/details/destinationSamples/0/href": "{{origin}}/target"
         },
         "advisory": false,
         "requests": {
           "/target": {
             "min": 1
           }
-        }
+        },
+        "reason": "could-not-verify"
       }
     },
     {
@@ -4293,8 +4303,9 @@
         }
       },
       "expected": {
-        "status": "warn",
+        "status": "pass",
         "evidence": {
+          "/details/singleReferrer": true,
           "/details/inboundLinkCount": 1,
           "/details/linkedFrom/0": "{{origin}}/"
         },
@@ -6417,6 +6428,475 @@
             "min": 1
           },
           "/unavailable": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "links-broken-internal.http-400",
+      "rule_id": "links-broken-internal",
+      "intent": "unavailable",
+      "scenario": "HEAD and GET both return HTTP 400 for the linked destination.",
+      "mode": "http",
+      "prerequisites": "Local transport can probe an internal link target",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><a href=\"/target\">Market opening hours</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/target": {
+            "status": 400,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/totalLinks": 1,
+          "/details/uncheckedCount": 1,
+          "/details/destinationSamples/0/statusCode": 400,
+          "/details/destinationSamples/0/classification": "client-error",
+          "/details/destinationSamples/0/href": "{{origin}}/target",
+          "/details/destinationSamples/0/headStatus": 400,
+          "/details/destinationSamples/0/method": "GET"
+        },
+        "advisory": false,
+        "requests": {
+          "/target": {
+            "min": 1
+          }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "links-broken-internal.http-401",
+      "rule_id": "links-broken-internal",
+      "intent": "unavailable",
+      "scenario": "HEAD and GET both return HTTP 401 for the linked destination.",
+      "mode": "http",
+      "prerequisites": "Local transport can probe an internal link target",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><a href=\"/target\">Market opening hours</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/target": {
+            "status": 401,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/totalLinks": 1,
+          "/details/uncheckedCount": 1,
+          "/details/destinationSamples/0/statusCode": 401,
+          "/details/destinationSamples/0/classification": "access-restricted",
+          "/details/destinationSamples/0/href": "{{origin}}/target",
+          "/details/destinationSamples/0/headStatus": 401,
+          "/details/destinationSamples/0/method": "GET"
+        },
+        "advisory": false,
+        "requests": {
+          "/target": {
+            "min": 1
+          }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "links-broken-internal.http-403",
+      "rule_id": "links-broken-internal",
+      "intent": "unavailable",
+      "scenario": "HEAD and GET both return HTTP 403 for the linked destination.",
+      "mode": "http",
+      "prerequisites": "Local transport can probe an internal link target",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><a href=\"/target\">Market opening hours</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/target": {
+            "status": 403,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/totalLinks": 1,
+          "/details/uncheckedCount": 1,
+          "/details/destinationSamples/0/statusCode": 403,
+          "/details/destinationSamples/0/classification": "access-restricted",
+          "/details/destinationSamples/0/href": "{{origin}}/target",
+          "/details/destinationSamples/0/headStatus": 403,
+          "/details/destinationSamples/0/method": "GET"
+        },
+        "advisory": false,
+        "requests": {
+          "/target": {
+            "min": 1
+          }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "links-broken-internal.http-405",
+      "rule_id": "links-broken-internal",
+      "intent": "unavailable",
+      "scenario": "HEAD and GET both return HTTP 405 for the linked destination.",
+      "mode": "http",
+      "prerequisites": "Local transport can probe an internal link target",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><a href=\"/target\">Market opening hours</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/target": {
+            "status": 405,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/totalLinks": 1,
+          "/details/uncheckedCount": 1,
+          "/details/destinationSamples/0/statusCode": 405,
+          "/details/destinationSamples/0/classification": "client-error",
+          "/details/destinationSamples/0/href": "{{origin}}/target",
+          "/details/destinationSamples/0/headStatus": 405,
+          "/details/destinationSamples/0/method": "GET"
+        },
+        "advisory": false,
+        "requests": {
+          "/target": {
+            "min": 1
+          }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "links-broken-internal.http-408",
+      "rule_id": "links-broken-internal",
+      "intent": "unavailable",
+      "scenario": "HEAD and GET both return HTTP 408 for the linked destination.",
+      "mode": "http",
+      "prerequisites": "Local transport can probe an internal link target",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><a href=\"/target\">Market opening hours</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/target": {
+            "status": 408,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/totalLinks": 1,
+          "/details/uncheckedCount": 1,
+          "/details/destinationSamples/0/statusCode": 408,
+          "/details/destinationSamples/0/classification": "timeout",
+          "/details/destinationSamples/0/href": "{{origin}}/target",
+          "/details/destinationSamples/0/headStatus": 408,
+          "/details/destinationSamples/0/method": "GET"
+        },
+        "advisory": false,
+        "requests": {
+          "/target": {
+            "min": 1
+          }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "links-broken-internal.http-429",
+      "rule_id": "links-broken-internal",
+      "intent": "unavailable",
+      "scenario": "HEAD and GET both return HTTP 429 for the linked destination.",
+      "mode": "http",
+      "prerequisites": "Local transport can probe an internal link target",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><a href=\"/target\">Market opening hours</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/target": {
+            "status": 429,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ],
+              [
+                "Retry-After",
+                "0"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/totalLinks": 1,
+          "/details/uncheckedCount": 1,
+          "/details/destinationSamples/0/statusCode": 429,
+          "/details/destinationSamples/0/classification": "rate-limited",
+          "/details/destinationSamples/0/href": "{{origin}}/target",
+          "/details/destinationSamples/0/headStatus": 429,
+          "/details/destinationSamples/0/method": "GET"
+        },
+        "advisory": false,
+        "requests": {
+          "/target": {
+            "min": 1
+          }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "links-broken-internal.http-502",
+      "rule_id": "links-broken-internal",
+      "intent": "unavailable",
+      "scenario": "HEAD and GET both return HTTP 502 for the linked destination.",
+      "mode": "http",
+      "prerequisites": "Local transport can probe an internal link target",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><a href=\"/target\">Market opening hours</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/target": {
+            "status": 502,
+            "body": "",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          }
+        }
+      },
+      "expected": {
+        "status": "not-measured",
+        "evidence": {
+          "/details/totalLinks": 1,
+          "/details/uncheckedCount": 1,
+          "/details/destinationSamples/0/statusCode": 502,
+          "/details/destinationSamples/0/classification": "server-error",
+          "/details/destinationSamples/0/href": "{{origin}}/target",
+          "/details/destinationSamples/0/headStatus": 502,
+          "/details/destinationSamples/0/method": "GET"
+        },
+        "advisory": false,
+        "requests": {
+          "/target": {
+            "min": 1
+          }
+        },
+        "reason": "could-not-verify"
+      }
+    },
+    {
+      "case_id": "links-broken-internal.get-after-head",
+      "rule_id": "links-broken-internal",
+      "intent": "healthy",
+      "scenario": "The server rejects HEAD but the linked resource is reachable with GET.",
+      "mode": "http",
+      "prerequisites": "Local transport can probe an internal link target",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><a href=\"/target\">Market opening hours</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/target": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><p>Target page</p></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ],
+            "head_status": 405
+          }
+        }
+      },
+      "expected": {
+        "status": "pass",
+        "evidence": {
+          "/details/totalChecked": 1,
+          "/details/destinationSamples/0/headStatus": 405,
+          "/details/destinationSamples/0/statusCode": 200,
+          "/details/destinationSamples/0/method": "GET"
+        },
+        "advisory": false,
+        "requests": {
+          "/target": {
+            "min": 1
+          }
+        }
+      }
+    },
+    {
+      "case_id": "links-broken-internal.redirect-missing",
+      "rule_id": "links-broken-internal",
+      "intent": "defect",
+      "scenario": "A redirect ends at a target that returns 404.",
+      "mode": "http",
+      "prerequisites": "Local transport can probe an internal link target",
+      "input": {
+        "route": "/",
+        "routes": {
+          "/": {
+            "status": 200,
+            "body": "<!doctype html><html lang=\"en\"><head><title>Validation workshop</title></head><body><a href=\"/target\">Market opening hours</a></body></html>",
+            "headers": [
+              [
+                "Content-Type",
+                "text/html"
+              ]
+            ]
+          },
+          "/target": {
+            "status": 302,
+            "headers": [
+              [
+                "Location",
+                "/gone"
+              ]
+            ],
+            "body": ""
+          },
+          "/gone": {
+            "status": 404,
+            "body": ""
+          }
+        }
+      },
+      "expected": {
+        "status": "fail",
+        "evidence": {
+          "/details/brokenCount": 1,
+          "/details/brokenLinks/0/href": "{{origin}}/target",
+          "/details/brokenLinks/0/finalUrl": "{{origin}}/gone",
+          "/details/brokenLinks/0/statusCode": 404
+        },
+        "advisory": false,
+        "requests": {
+          "/target": {
             "min": 1
           }
         }

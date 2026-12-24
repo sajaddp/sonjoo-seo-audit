@@ -426,6 +426,9 @@ def main():
                 wait(discovery_url, discovery_fixture)
             if args.playwright and args.browser_group in (None, 'dashboard'):
                 subprocess.run(
+                    ['node', 'tests/tools.mjs'], cwd=ROOT, env=pw_env, check=True, timeout=30,
+                )
+                subprocess.run(
                     ['node', 'tests/browser/dashboard.mjs'], cwd=ROOT,
                     env=pw_env, check=True, timeout=180,
                 )

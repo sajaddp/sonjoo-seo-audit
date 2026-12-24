@@ -336,7 +336,7 @@ impl Simulation {
 #[serde(deny_unknown_fields)]
 pub(crate) struct PolicyTest {
     url: String,
-    original: String,
+    original: Option<String>,
     simulated: String,
     agent: Option<String>,
 }
@@ -350,15 +350,27 @@ impl PolicyTest {
         );
         let test = |text: &str| -> Result<Value> {
             local_policy(text)?;
-            let matcher = RobotsMatcher::new(text, agent);
+            let matcher = if super::diagnostics::POLICY_PROFILES
+                .iter()
+                .any(|(token, _)| token.eq_ignore_ascii_case(agent))
+            {
+                RobotsMatcher::for_product(text, agent)
+            } else {
+                RobotsMatcher::new(text, agent)
+            };
             let mut decision = super::diagnostics::permission(&matcher, &url);
             decision["crawlDelaySeconds"] = json!(matcher.crawl_delay_seconds);
             Ok(decision)
         };
-        let original = test(&self.original)?;
+        let original = self
+            .original
+            .as_deref()
+            .map(test)
+            .transpose()?
+            .unwrap_or_else(|| json!({"state":"unavailable"}));
         let simulated = test(&self.simulated)?;
         Ok(
-            json!({"localOnly":true,"agent":agent,"url":url,"original":original,"simulated":simulated,"changed":original["state"]!=simulated["state"]}),
+            json!({"localOnly":true,"agent":agent,"url":url,"original":original,"simulated":simulated,"changed":self.original.is_some().then(||original["state"]!=simulated["state"])}),
         )
     }
 }
@@ -419,11 +431,27 @@ pub(super) fn comparison(
 mod tests {
     use super::*;
     #[test]
+    fn regional_tests_keep_missing_policy_distinct_from_empty_policy() -> Result<()> {
+        for (token, _) in super::super::diagnostics::POLICY_PROFILES {
+            let comparison=PolicyTest {
+                url:"https://site.test/shop/item".into(), original:None,
+                simulated:format!("User-agent: *\nDisallow: /\nUser-agent: {token}\nDisallow: /shop\nAllow: /shop/item"),
+                agent:Some(token.to_string()),
+            }.compare()?;
+            assert_eq!(comparison["original"]["state"], "unavailable");
+            assert!(comparison["changed"].is_null());
+            assert_eq!(comparison["simulated"]["state"], "allowed");
+            assert_eq!(comparison["simulated"]["directive"]["line"], 5);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn local_comparison_reports_group_line_and_permissions_without_authorizing_override()
     -> Result<()> {
         let test = PolicyTest {
             url: "https://site.test/a".into(),
-            original: "User-agent: *\nDisallow: /".into(),
+            original: Some("User-agent: *\nDisallow: /".into()),
             simulated: "User-agent: Sonjoo\nAllow: /a\nDisallow: /".into(),
             agent: None,
         };

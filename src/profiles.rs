@@ -231,6 +231,7 @@ fn validate_patch(patch: &Value, temporary: bool) -> Result<()> {
                 "include",
                 "exclude",
                 "comparison_agents",
+                "missing_route_prefixes",
                 "check_slash_variants",
                 "exclude_link_selectors",
                 "allow_query_params",

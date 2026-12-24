@@ -21,3 +21,19 @@ Start with the symptom and check the suggested diagnostic before changing the au
 Check the [frequently asked questions](../faq/) for setup and coverage examples. If a problem persists, run `sonjoo --version`, capture the exact command and error, and reproduce with an isolated `SONJOO_HOME` or the [local fixture](/sonjoo-seo-audit/start/first-audit/).
 
 Use a fresh output filename for each attempt. If the command stops before writing a report, an older file can make the attempt look successful. Remove tokens, private URLs and local paths before sharing a reproduction in [GitHub Issues](https://github.com/sajaddp/sonjoo-seo-audit/issues).
+
+## Port already in use
+
+Check whether Sonjoo is already running. To use a different free port, run `sonjoo serve --port 7361` and open the address printed in the terminal.
+
+## Port permission denied
+
+Choose an allowed high port such as `sonjoo serve --port 8736`. Check local security policy if binding to loopback is restricted.
+
+## Connection file unwritable
+
+Check free disk space and your account's write access to the Sonjoo home directory and its connection file (`serve.json` for the CLI). Use a private writable directory for `SONJOO_HOME`. Never share the connection file.
+
+## Browser launch failed
+
+Keep the terminal running and paste the printed loopback address into your browser. Use `sonjoo serve --no-open` to skip automatic launch next time.

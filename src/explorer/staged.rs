@@ -77,6 +77,20 @@ pub(super) fn candidate(db: &Connection, url: &str, source: &str) -> Result<()> 
 }
 
 impl Staged {
+    pub(crate) fn attach_scores(&self, scores: &crate::site::LinkScores) -> Result<()> {
+        let mut db = self.lock()?;
+        let transaction = db.transaction()?;
+        {
+            let mut update=transaction.prepare("UPDATE items SET data=json_set(data,'$.linkScore',?2) WHERE section='row' AND url=?1")?;
+            scores.visit(|url, score| {
+                update.execute(params![url, score])?;
+                Ok(())
+            })?;
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     pub(super) fn finish(db: Connection, mut header: Value) -> Result<Self> {
         if db.prepare("SELECT 1 FROM details LIMIT 1")?.exists([])? {
             header["details"] = Value::Null;

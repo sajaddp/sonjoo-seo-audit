@@ -233,6 +233,204 @@ fn json_ld_types(value: &Value, types: &mut BTreeSet<String>, truncated: &mut bo
     }
 }
 
+fn localized_canonical(page: &Context) -> Option<Url> {
+    match super::canonical_declarations(page, true)["state"].as_str()? {
+        "Missing" => Some(page.document_url().into_owned()),
+        "Self" | "Other target" => crate::rules::group1::observed_canonical(page),
+        _ => None,
+    }
+}
+
+fn localized_entities(
+    page: &Context,
+    node: &Value,
+    checks: &mut Vec<Value>,
+    preferred: Option<&Url>,
+) {
+    // Resolve only local graph references with a unique, explicit page URL.
+    // Never fetch an identifier or treat a shared entity's @id as its page.
+    fn nodes<'a>(value: &'a Value, items: &mut Vec<&'a Value>) {
+        if let Some(array) = value.as_array() {
+            for item in array {
+                nodes(item, items);
+            }
+        } else if value.is_object() {
+            items.push(value);
+            if let Some(graph) = value.get("@graph") {
+                nodes(graph, items);
+            }
+        }
+    }
+    let mut items = Vec::new();
+    nodes(node, &mut items);
+    let base = page.original_document_base();
+    let mut references = std::collections::BTreeMap::new();
+    for item in &items {
+        if let Some(id) = item["@id"].as_str().and_then(|id| base.join(id).ok())
+            && let Some(url) = item["url"].as_str().filter(|url| !url.is_empty())
+        {
+            references
+                .entry(id)
+                .and_modify(|prior| {
+                    if *prior != Some(url) {
+                        *prior = None
+                    }
+                })
+                .or_insert(Some(url));
+        }
+    }
+    for item in items {
+        if checks.len() >= 16 {
+            break;
+        }
+        localized_node(page, item, checks, preferred, &references);
+        checks.truncate(16);
+    }
+}
+
+fn localized_node(
+    page: &Context,
+    node: &Value,
+    checks: &mut Vec<Value>,
+    preferred: Option<&Url>,
+    references: &std::collections::BTreeMap<Url, Option<&str>>,
+) {
+    let values = |v: &Value| v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
+    let types = values(&node["@type"]);
+    let Some(kind) = types
+        .iter()
+        .filter_map(Value::as_str)
+        .filter_map(|s| s.rsplit('/').next())
+        .find(|s| {
+            matches!(
+                *s,
+                "WebPage"
+                    | "Article"
+                    | "NewsArticle"
+                    | "BlogPosting"
+                    | "CreativeWork"
+                    | "TechArticle"
+                    | "FAQPage"
+                    | "AboutPage"
+                    | "CollectionPage"
+            )
+        })
+    else {
+        return;
+    };
+    if let Some(lang) = crate::context::document_language(&page.document) {
+        let tags = values(&node["inLanguage"]);
+        let valid = tags
+            .iter()
+            .filter_map(|v| v.as_str().or_else(|| v["alternateName"].as_str()))
+            .filter_map(crate::context::language_identifier)
+            .collect::<Vec<_>>();
+        if !valid.is_empty()
+            && valid.len() == tags.len()
+            && !valid.iter().any(|id| id.language == lang.language)
+        {
+            let found = valid
+                .iter()
+                .take(6)
+                .map(ToString::to_string)
+                .collect::<Vec<_>>();
+            checks.push(json!({"entity":kind,"property":"inLanguage","observed":found.join(", "),"expected":lang.to_string(),"state":"Mismatch"}));
+        }
+    }
+    let base = page.original_document_base();
+    let Some(preferred) = preferred else {
+        checks.push(
+            json!({"entity":kind,"property":"canonical","state":"Ambiguous. URL checks skipped"}),
+        );
+        return;
+    };
+    for property in ["url", "mainEntityOfPage"] {
+        let v = &node[property];
+        let Some(mut raw) = v
+            .as_str()
+            .or_else(|| v["url"].as_str())
+            .or_else(|| v["@id"].as_str())
+        else {
+            continue;
+        };
+        if property == "mainEntityOfPage"
+            && v["url"].is_null()
+            && let Ok(id) = base.join(raw)
+            && let Some(reference) = references.get(&id)
+        {
+            let Some(url) = reference else {
+                checks.push(json!({"entity":kind,"property":property,"state":"Conflicting referenced URLs"}));
+                continue;
+            };
+            raw = url;
+        }
+        if raw.trim().is_empty() || raw.starts_with('#') {
+            continue;
+        }
+        if let Ok(url) = base.join(raw)
+            && page.normalize_site_url(url.as_str()) != page.normalize_site_url(preferred.as_str())
+            && let (Some((observed, hidden)), Some((expected, preferred_hidden))) =
+                (evidence_url(url), evidence_url(preferred.clone()))
+        {
+            checks.push(json!({"entity":kind,"property":property,"state":"Mismatch","observed":observed,"expected":expected,"queryRedacted":hidden || preferred_hidden}));
+        }
+    }
+}
+
+#[test]
+fn localized_article_ignores_shared_author() {
+    let ctx = Context::from_html("https://example.test/fa/", "<html lang=fa-IR>");
+    let mut checks = vec![];
+    localized_entities(
+        &ctx,
+        &json!({"@graph":[{"@type":"Article","inLanguage":["en","fa"],"url":"/en/"},{"@type":"Person","url":"/author/"}]}),
+        &mut checks,
+        localized_canonical(&ctx).as_ref(),
+    );
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0]["expected"], "https://example.test/fa/");
+    for language in ["en_US", "und", "mul", "zxx"] {
+        let mut rows = vec![];
+        localized_entities(
+            &ctx,
+            &json!({"@type":"Article","inLanguage":language}),
+            &mut rows,
+            localized_canonical(&ctx).as_ref(),
+        );
+        assert!(
+            !rows
+                .iter()
+                .any(|v| v["property"] == "inLanguage" && v["state"] == "Mismatch")
+        );
+    }
+}
+#[test]
+fn localized_references_resolve_without_following_external_links() {
+    let ctx = Context::from_html("https://example.test/fa/", "<html lang=fa-IR>");
+    let graph = json!({"@graph":[{"@type":"Article","inLanguage":"fa","mainEntityOfPage":{"@id":"#page"}},
+        {"@id":"#page","url":"../en/"},{"@type":"Organization","url":"/shared/"}]});
+    let mut checks = vec![];
+    localized_entities(
+        &ctx,
+        &graph,
+        &mut checks,
+        localized_canonical(&ctx).as_ref(),
+    );
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0]["property"], "mainEntityOfPage");
+    assert_eq!(checks[0]["observed"], "https://example.test/en/");
+}
+
+#[test]
+fn shared_and_conflicting_canonical_targets_for_schema() {
+    let mut ctx = Context::from_html("https://example.test/a", "<link rel=canonical href='/b'>");
+    ctx.headers
+        .insert("link".into(), "</b>; rel=canonical".into());
+    assert_eq!(localized_canonical(&ctx).unwrap().path(), "/b");
+    ctx.headers
+        .insert("link".into(), "</c>; rel=canonical".into());
+    assert!(localized_canonical(&ctx).is_none());
+}
 fn structured_data(page: &Context) -> Value {
     static SCRIPTS: LazyLock<Selector> = LazyLock::new(|| {
         Selector::parse("script[type='application/ld+json' i]").expect("fixed selector")
@@ -240,6 +438,8 @@ fn structured_data(page: &Context) -> Value {
     static ITEMS: LazyLock<Selector> =
         LazyLock::new(|| Selector::parse("[itemscope], [typeof]").expect("fixed selector"));
     let (mut total, mut valid, mut invalid, mut microdata, mut rdfa) = (0, 0, 0, 0, 0);
+    let mut localized = Vec::new();
+    let canonical = std::cell::LazyCell::new(|| localized_canonical(page));
     let mut remaining = JSON_LD_READ_LIMIT;
     let mut types = BTreeSet::new();
     let mut truncated = false;
@@ -261,6 +461,7 @@ fn structured_data(page: &Context) -> Value {
             match crate::rules::group2::jsonld::parse(&body) {
                 Ok(value) => {
                     valid += 1;
+                    localized_entities(page, &value, &mut localized, canonical.as_ref());
                     json_ld_types(&value, &mut types, &mut truncated);
                 }
                 Err(error) if error.starts_with(crate::rules::group2::jsonld::SAFETY_PREFIX) => (),
@@ -292,6 +493,9 @@ fn structured_data(page: &Context) -> Value {
         "unmeasuredJsonLdScripts": total - valid - invalid, "types": types,
         "microdataItems": microdata, "rdfaItems": rdfa,
     });
+    if !localized.is_empty() {
+        group["localization"] = json!(localized);
+    }
     if truncated {
         group["typesTruncated"] = json!(true);
     }
@@ -440,6 +644,138 @@ fn declared_resources(page: &Context) -> Value {
     list.finish()
 }
 
+fn resource_mime(kind: &str, media: &str) -> Option<(&'static str, bool)> {
+    let m = media
+        .strip_prefix("application/")
+        .or_else(|| media.strip_prefix("text/"));
+    Some(match kind {
+        "script" => (
+            "JavaScript",
+            matches!(
+                m,
+                Some("javascript" | "x-javascript" | "ecmascript" | "x-ecmascript")
+            ) || matches!(
+                media,
+                "text/jscript"
+                    | "text/livescript"
+                    | "text/javascript1.0"
+                    | "text/javascript1.1"
+                    | "text/javascript1.2"
+                    | "text/javascript1.3"
+                    | "text/javascript1.4"
+                    | "text/javascript1.5"
+            ),
+        ),
+        "style" | "stylesheet" => ("text/css", media == "text/css"),
+        "image" => ("image/*", media.starts_with("image/")),
+        "font" => (
+            "font/*",
+            media.starts_with("font/")
+                || matches!(
+                    media,
+                    "application/font-woff"
+                        | "application/x-font-ttf"
+                        | "application/x-font-opentype"
+                        | "application/vnd.ms-fontobject"
+                        | "application/font-sfnt"
+                ),
+        ),
+        "track" => ("text/vtt", media == "text/vtt"),
+        _ => return None,
+    })
+}
+
+#[test]
+fn observed_mime_uses_resource_role() {
+    assert_eq!(
+        resource_mime("stylesheet", "text/html"),
+        Some(("text/css", false))
+    );
+    assert_eq!(
+        resource_mime("script", "application/x-javascript"),
+        Some(("JavaScript", true))
+    );
+    assert_eq!(
+        resource_mime("image", "image/avif"),
+        Some(("image/*", true))
+    );
+    assert!(resource_mime("document", "text/html").is_none());
+}
+
+/// Keep the inventory header bounded. Redacted queries cannot establish resource identity.
+#[derive(Default)]
+pub(super) struct Mismatches(Vec<Value>);
+
+impl Mismatches {
+    pub(super) fn observe(&mut self, source: &str, evidence: &Value) {
+        let Some((page, _)) = validate_url(source).ok().and_then(evidence_url) else {
+            return;
+        };
+        for item in super::rows(&evidence["resources"]["observed"]["items"]) {
+            if item["mimeAssessment"] != "MIME mismatch"
+                || item["queryRedacted"] == true
+                || item["requestedQueryRedacted"] == true
+            {
+                continue;
+            }
+            let group = if let Some(row) = self.0.iter_mut().find(|row| {
+                ["url", "requestedUrl", "expectedType", "contentType"]
+                    .iter()
+                    .all(|key| row[*key] == item[*key])
+            }) {
+                row
+            } else {
+                if self.0.len() >= 24 {
+                    continue;
+                }
+                let mut row = item.clone();
+                row["pages"] = json!([]);
+                self.0.push(row);
+                self.0.last_mut().unwrap()
+            };
+            let pages = group["pages"].as_array_mut().unwrap();
+            if pages.len() < 5 && page.len() <= 512 && !pages.iter().any(|url| url == &page) {
+                pages.push(json!(page));
+            }
+        }
+    }
+
+    pub(super) fn attach(self, coverage: &mut Value) {
+        if !self.0.is_empty() {
+            coverage["resourceMismatches"] = Value::Array(self.0)
+        }
+    }
+}
+
+#[test]
+fn shared_resource_evidence_preserves_pages_without_queries() {
+    let mut groups = Mismatches::default();
+    let evidence = json!({"resources":{"observed":{"items":[{"url":"https://example.test/a","mimeAssessment":"MIME mismatch","contentType":"text/html","expectedType":"text/css"}]}}});
+    for path in ["one?q=private", "two", "one"] {
+        groups.observe(&format!("https://example.test/{path}"), &evidence);
+    }
+    assert_eq!(groups.0.len(), 1);
+    assert_eq!(
+        groups.0[0]["pages"],
+        json!(["https://example.test/one", "https://example.test/two"])
+    );
+}
+
+#[test]
+fn mime_mismatch_survives_a_full_sample_of_valid_assets() {
+    let mut page = Context::from_html("https://example.test/", "");
+    let mut assets = vec![
+        json!({"url":"https://example.test/a","statusCode":200,"resourceType":"image","headers":{"content-type":"image/png"}});
+        25
+    ];
+    assets.push(json!({"url":"https://example.test/style","resourceType":"stylesheet","statusCode":200,"headers":{"content-type":"text/html"}}));
+    page.assets = Some(assets);
+    let sample = observed_resources(&page).unwrap();
+    assert_eq!(sample["total"], 26);
+    assert_eq!(sample["items"][0]["mimeAssessment"], "MIME mismatch");
+    assert_eq!(sample["truncated"], true);
+}
+
 fn observed_resources(page: &Context) -> Option<Value> {
     let assets = page.assets.as_ref()?;
     let failures = page
@@ -453,7 +789,7 @@ fn observed_resources(page: &Context) -> Option<Value> {
     }
     let responses: HashSet<_> = assets.iter().filter_map(request_identity).collect();
     let failed_responses: HashSet<_> = failures.iter().filter_map(request_identity).collect();
-    for (asset, failed) in assets
+    let observations = assets
         .iter()
         .map(|asset| {
             (
@@ -463,18 +799,43 @@ fn observed_resources(page: &Context) -> Option<Value> {
         })
         .chain(failures.iter().filter_map(|asset| {
             (!responses.contains(&request_identity(asset)?)).then_some((asset, true))
-        }))
-    {
+        }));
+    // Classify before the evidence byte cap so late failures displace ordinary responses.
+    let mut ranked = observations
+        .map(|(asset, failed)| {
+            let kind = asset["resourceType"]
+                .as_str()
+                .and_then(known_resource_type)
+                .unwrap_or("other");
+            let media = asset["headers"]["content-type"]
+                .as_str()
+                .and_then(super::media_type)
+                .map(str::to_ascii_lowercase);
+            let assessment = resource_mime(kind, media.as_deref().unwrap_or("")).map(
+                |(expected, compatible)| {
+                    let state = match asset["statusCode"].as_u64() {
+                        _ if failed => "Request failed",
+                        Some(200..=299) if media.is_none() => "Header unavailable",
+                        Some(200..=299) if !compatible => "MIME mismatch",
+                        Some(200..=299) => "Compatible",
+                        None => "Unmeasured",
+                        Some(300..=399) => "Redirect or cached response",
+                        _ => "Request failed",
+                    };
+                    (expected, state)
+                },
+            );
+            (asset, failed, kind, media, assessment)
+        })
+        .collect::<Vec<_>>();
+    ranked.sort_by_key(|row| !matches!(row.4, Some((_, "MIME mismatch"))));
+    for (asset, failed, kind, media, assessment) in ranked {
         let address = asset["url"]
             .as_str()
             .and_then(|url| validate_url(url).ok())
             .and_then(evidence_url);
         if let Some(address) = address {
             list.observe(|| {
-                let kind = asset["resourceType"]
-                    .as_str()
-                    .and_then(known_resource_type)
-                    .unwrap_or("other");
                 let mut item = Map::new();
                 with_url(&mut item, address);
                 item.insert("type".into(), json!(kind));
@@ -490,10 +851,22 @@ fn observed_resources(page: &Context) -> Option<Value> {
                 {
                     item.insert("sizeBytes".into(), json!(bytes));
                 }
-                if let Some(value) = asset["headers"]["content-type"].as_str()
-                    && let Some(media) = super::media_type(value)
+                if let Some(media) = media {
+                    item.insert("contentType".into(), Value::String(media));
+                }
+                if let Some((original, redacted)) = asset["redirectChain"][0]["url"]
+                    .as_str()
+                    .and_then(|u| validate_url(u).ok())
+                    .and_then(evidence_url)
                 {
-                    item.insert("contentType".into(), json!(media.to_ascii_lowercase()));
+                    item.insert("requestedUrl".into(), json!(original));
+                    if redacted {
+                        item.insert("requestedQueryRedacted".into(), json!(true));
+                    }
+                }
+                if let Some((expected, state)) = assessment {
+                    item.insert("expectedType".into(), json!(expected));
+                    item.insert("mimeAssessment".into(), json!(state));
                 }
                 Value::Object(item)
             });
@@ -550,6 +923,104 @@ fn performance(page: &Context) -> Option<Value> {
     (!group.is_empty()).then_some(Value::Object(group))
 }
 
+// https://www.bing.com/webmasters/help/new-ai-preferences-2t1cc16d
+fn bing_preferences(page: &Context) -> Value {
+    let mut declarations = Vec::new();
+    let mut collect = |agent: &str, source: &str, raw: &str| {
+        let Some((name, value)) = raw.split_once(':') else {
+            return;
+        };
+        let name = name.trim().to_ascii_lowercase();
+        if !matches!(name.as_str(), "ai-training" | "ai-grounding") {
+            return;
+        }
+        let value = compact_text(value.trim(), 40).to_ascii_lowercase();
+        let valid = matches!(value.as_str(), "allow" | "disallow")
+            || (name == "ai-grounding" && value == "disallowextended");
+        declarations.push(json!({"source":source,"agent":agent,"name":name,"value":if valid{&value}else{"invalid"}}));
+    };
+    for name in ["robots", "bingbot"] {
+        for tag in page.select(&format!("head meta[name={name} i]")) {
+            for part in tag.attr("content").unwrap_or("").split(',') {
+                collect(name, "meta", part)
+            }
+        }
+    }
+    for (agent, part) in
+        crate::engine::robots_header_values(page.header("x-robots-tag").unwrap_or(""))
+    {
+        if agent.is_none_or(|a| a == "*" || a.eq_ignore_ascii_case("bingbot")) {
+            collect(agent.unwrap_or("*"), "X-Robots-Tag", part);
+        }
+    }
+    let site = match crate::crawler::diagnostics::robots(page) {
+        Some(body) => {
+            let matcher = crate::crawler::RobotsMatcher::for_product(body, "__usage_ai-training");
+            if matcher.matched_agent.as_deref() != Some("__usage_ai-training") {
+                "allow (default)"
+            } else {
+                match matcher.decision(page.document_url().as_str()) {
+                    (_, None) => "allow (default)",
+                    (true, _) => "allow",
+                    (false, _) => "disallow",
+                }
+            }
+        }
+        None => "unavailable",
+    };
+    let effective = |name: &str, fallback: &str| {
+        let values = declarations
+            .iter()
+            .filter(|v| v["name"] == name)
+            .map(|v| v["value"].as_str().unwrap())
+            .collect::<BTreeSet<_>>();
+        match values.len() {
+            0 => fallback.to_owned(),
+            1 => values.first().unwrap().to_string(),
+            _ => "conflict".to_owned(),
+        }
+    };
+    json!({"training":effective("ai-training",site),"grounding":effective("ai-grounding","allow (default)"),"siteTraining":site,"declarations":declarations.iter().take(16).collect::<Vec<_>>(),"total":declarations.len()})
+}
+
+#[test]
+fn bing_ignores_legacy_flags_and_distinguishes_invalid_and_conflicting_preferences() {
+    let mut ctx = Context::from_html(
+        "https://example.test/",
+        "<meta name=robots content='noarchive,nocache'>",
+    );
+    let prefs = bing_preferences(&ctx);
+    assert_eq!(prefs["training"], "unavailable");
+    ctx.robots_response_status = Some(200);
+    ctx.robots_txt = Some("<html>error</html>".into());
+    assert_eq!(bing_preferences(&ctx)["siteTraining"], "unavailable");
+    assert_eq!(prefs["total"], 0);
+    ctx.headers.insert(
+        "x-robots-tag".into(),
+        "ai-training: allow, ai-grounding: invalid\nBingbot: ai-training:disallow".into(),
+    );
+    let prefs = bing_preferences(&ctx);
+    assert_eq!(prefs["training"], "conflict");
+    assert_eq!(prefs["grounding"], "invalid");
+}
+
+#[test]
+fn bing_page_preferences_override_site_without_changing_crawl() {
+    let mut page = Context::from_html(
+        "https://example.test/",
+        "<meta name=bingbot content='ai-training:allow'>",
+    );
+    page.robots_response_status = Some(200);
+    page.robots_txt = Some("User-agent: __usage_ai-training\nDisallow: /".into());
+    page.headers.insert(
+        "x-robots-tag".into(),
+        "Bingbot: ai-grounding:disallowextended\nGooglebot: ai-training:disallow".into(),
+    );
+    let pref = bing_preferences(&page);
+    assert_eq!(pref["siteTraining"], "disallow");
+    assert_eq!(pref["training"], "allow");
+    assert_eq!(pref["grounding"], "disallowextended");
+}
 pub(super) fn capture(
     page: Option<&Context>,
     record: &Value,
@@ -563,6 +1034,7 @@ pub(super) fn capture(
     if let Some(page) = page {
         let mut resources = Map::new();
         if html {
+            evidence.insert("bingPreferences".into(), bing_preferences(page));
             evidence.insert("headings".into(), headings(page));
             evidence.insert("structuredData".into(), structured_data(page));
             evidence.insert("externalLinks".into(), external_links(page));

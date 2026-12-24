@@ -107,3 +107,7 @@ the captured appearance.
 The preview uses the first 100 capture records for a URL. Expand **Captured
 files and gaps** to page through other resources and see missing records.
 No live request fills a missing capture.
+
+### Optional Chrome UX Report
+
+Enable the Chrome UX Report API for your project and set `SONJOO_CRUX_API_KEY` in the environment before launching Sonjoo. In Pages, inspect a public URL and open **CrUX · real-user p75**. Requesting data sends the displayed URL (without query or fragment) and device to Google. Leave origin fallback off to restrict results to that URL. The period describes field data, not a local Chromium run. Responses stay in the current tab cache for up to one hour. Missing data does not affect scores.

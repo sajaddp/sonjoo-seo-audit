@@ -125,7 +125,7 @@ pub fn open() -> Result<()> {
         "Sonjoo dashboard is running at {}",
         dashboard_url(connection.port)
     );
-    open_browser(connection.port)
+    open_browser(connection.port).map(drop)
 }
 
 pub fn status() -> Result<()> {
@@ -189,9 +189,9 @@ pub fn stop() -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn open_browser(port: u16) -> Result<()> {
+pub(crate) fn open_browser(port: u16) -> Result<Option<Child>> {
     if std::env::var("BROWSER").as_deref() == Ok("none") {
-        return Ok(());
+        return Ok(None);
     }
     let url = dashboard_url(port);
     #[cfg(target_os = "macos")]
@@ -213,7 +213,7 @@ pub(crate) fn open_browser(port: u16) -> Result<()> {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .with_context(|| format!("Could not open the browser at {url}"))?;
-        Ok(())
+            .map(Some)
+            .with_context(|| format!("Could not open the browser at {url}"))
     }
 }
