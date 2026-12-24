@@ -58,10 +58,81 @@ fn pagination_url(c: &Context, href: &str) -> Option<Url> {
     if href.trim().is_empty() || href.trim_start().starts_with('#') {
         return None;
     }
-    c.document_url()
+    c.original_document_base()
         .join(href)
         .ok()
         .filter(|url| matches!(url.scheme(), "http" | "https"))
+}
+
+fn pager_evidence(c: &Context) -> Vec<Value> {
+    let mut targets = Vec::new();
+    for link in c.select("head link[rel][href]") {
+        let Some(target) = pagination_url(c, link.attr("href").unwrap()) else {
+            continue;
+        };
+        if same_resource(target.as_str(), c.document_url().as_str()) {
+            continue;
+        }
+        for rel in link
+            .attr("rel")
+            .unwrap()
+            .split_ascii_whitespace()
+            .filter(|rel| rel.eq_ignore_ascii_case("next") || rel.eq_ignore_ascii_case("prev"))
+        {
+            targets.push(json!({"rel":rel,"destination":target,"state":"missing"}));
+        }
+    }
+    if targets.is_empty() {
+        return targets;
+    }
+    let base = c.original_document_base();
+    let mut controls = 0;
+    for anchor in c.select("body a, body button") {
+        let Some(href) = anchor.attr("href").filter(|h| !h.trim().is_empty()) else {
+            controls += 1;
+            continue;
+        };
+        if let Ok(url) = base.join(href) {
+            for item in &mut targets {
+                if same_resource(url.as_str(), item["destination"].as_str().unwrap()) {
+                    item["state"] = json!("anchor");
+                    item["href"] = json!(href);
+                }
+            }
+        }
+    }
+    let rendered = c
+        .visit_rendered_anchors(|url, element| {
+            for item in &mut targets {
+                if item["state"] == "missing"
+                    && same_resource(url.as_str(), item["destination"].as_str().unwrap())
+                {
+                    item["state"] = json!("rendered-only");
+                    item["href"] = json!(element.attr("href"));
+                }
+            }
+            Ok(())
+        })
+        .unwrap_or(false);
+    for item in &mut targets {
+        item["pageControlsWithoutHref"] = json!(controls);
+        if !rendered && item["state"] == "missing" {
+            item["renderLimit"] = json!("Rendered anchors could not be verified");
+        }
+    }
+    targets
+}
+
+#[test]
+fn pager_preserves_queries_and_document_base() {
+    let c = Context::from_html(
+        "https://example.test/",
+        "<base href='/blog/'><link rel=next href='?page=2'><link rel=prev href='?page=1'><body><a href='/blog/?page=2#top'>Next</a><button>Previous</button>",
+    );
+    let rows = pager_evidence(&c);
+    assert_eq!(rows[0]["state"], "anchor");
+    assert_eq!(rows[1]["state"], "missing");
+    assert_eq!(rows[1]["pageControlsWithoutHref"], 1);
 }
 
 pub(super) fn crawl(c: &Context, o: &mut Vec<Value>) {
@@ -124,7 +195,18 @@ pub(super) fn crawl(c: &Context, o: &mut Vec<Value>) {
     let sources = ni_sources(c);
     o.push(if !has{pass("crawl-pagination-noindex","Page is not paginated (no rel=\"next\"/\"prev\" links)",json!({"isPaginated":false}))}else{let mut d=json!({"isPaginated":true,"hasNext":next.is_some(),"hasPrev":prev.is_some(),"isNoindexed":!sources.is_empty(),"noindexSources":sources});if sources.is_empty(){pass("crawl-pagination-noindex","Paginated page is not noindexed (correct)",d)}else{d["impact"]=json!("Noindexing paginated pages prevents content discovery and can break pagination series");d["recommendation"]=json!("Remove noindex from paginated pages; use rel=\"canonical\" to consolidate signals instead");warn("crawl-pagination-noindex",format!("Paginated page has noindex directive (via {})",sources.join(", ")),d)}});
     let label = pagination_label(c);
-    o.push(if has{pass("crawl-pagination-orphaned","Paginated page has rel=\"next\" and/or rel=\"prev\" links",json!({"hasNext":next.is_some(),"hasPrev":prev.is_some(),"nextHref":next,"prevHref":prev}))}else if let Some(label)=&label{warn("crawl-pagination-orphaned",format!("URL appears paginated ({label}) but is missing rel=\"next\"/\"prev\" link tags"),json!({"url":url,"matchedPattern":label,"hasPaginationLinks":false,"impact":"Search engines may not understand the pagination series without rel=\"next\"/\"prev\"","recommendation":"Add <link rel=\"next\"> and/or <link rel=\"prev\"> to declare the pagination relationship"}))}else{pass("crawl-pagination-orphaned","Page does not appear to be paginated",json!({"isPaginated":false,"hasPaginationLinks":false}))});
+    o.push(if has {
+        let evidence = pager_evidence(c);
+        let missing = evidence.iter().filter(|item| item["state"]!="anchor").count();
+        let details=json!({"hasNext":next.is_some(),"hasPrev":prev.is_some(),"nextHref":next,"prevHref":prev,"source":url,"anchors":evidence});
+        let message = if missing>0 {
+            format!("{missing} declared pagination destination(s) lack an ordinary anchor in the source HTML. Check rendered links and use an anchor with href.")
+        } else {
+            "Pagination relations recorded. Only valid non-loop destinations are checked for matching anchors.".to_owned()
+        };
+        pass("crawl-pagination-orphaned",message,details)
+    }else if c.html.trim().is_empty(){not_measured("crawl-pagination-orphaned","Source HTML unavailable",Value::Null,"could-not-verify")
+    }else if let Some(label)=&label{warn("crawl-pagination-orphaned",format!("URL appears paginated ({label}) but is missing rel=\"next\"/\"prev\" link tags"),json!({"url":url,"matchedPattern":label,"hasPaginationLinks":false,"impact":"Search engines may not understand the pagination series without rel=\"next\"/\"prev\"","recommendation":"Add <link rel=\"next\"> and/or <link rel=\"prev\"> to declare the pagination relationship"}))}else{pass("crawl-pagination-orphaned","Page does not appear to be paginated",json!({"isPaginated":false,"hasPaginationLinks":false}))});
     let pi = pagination_info(&c.url);
     let can = preferred_canonical(c).map(|(base, href)| declared_canonical_target(&base, &href));
     o.push(if pi.is_none()&&!has{pass("crawl-pagination-canonical","Page does not appear to be paginated",json!({"isPaginated":false,"hasPaginationLinks":false}))}else{let mut d=json!({"isPaginated":pi.is_some(),"hasPrevLink":prev.is_some(),"hasNextLink":next.is_some(),"canonical":can,"currentUrl":url});if let Some((n,p))=&pi{d["pageNumber"]=json!(n);d["paginationMethod"]=json!(p);}
