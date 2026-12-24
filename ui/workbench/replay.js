@@ -1,8 +1,10 @@
 import { api, el } from './core.js';
 
 const action = (label, onclick) => el('button', { type: 'button', onclick }, label);
+const sources = { 'desktop-dom': 'Desktop DOM', 'mobile-dom': 'Mobile DOM', 'http-html': 'Original HTML' };
+const observed = value => el('time', { datetime: value, title: value }, value.replace(/T(.*?)(?:\.\d+)?Z$/, ' $1 UTC'));
 const readable = new Set('article section main header footer aside nav div p h1 h2 h3 h4 h5 h6 span blockquote pre code strong em b i small ul ol li dl dt dd figure figcaption br hr table thead tbody tr th td'.split(' '));
-const suppressed = new Set('script style link meta noscript iframe object embed template svg math input textarea select'.split(' '));
+const suppressed = new Set('head title script style link meta noscript iframe object embed template svg math input textarea select'.split(' '));
 
 function address(value, base) {
   try {
@@ -53,8 +55,8 @@ function pageView(html, base, assets, open, file) {
     }
   }
   project(template.content, view, 0);
-  return el('div', {}, remaining < 0 && el('p', {}, 'The preview reached its display limit.'),
-    missing.size > 0 && el('details', {}, el('summary', {}, missing.size + ' unavailable images'),
+  return el('div', { class: 'stack' }, remaining < 0 && el('p', {}, 'The preview reached its display limit.'),
+    missing.size > 0 && el('details', {}, el('summary', {}, missing.size + (missing.size === 1 ? ' unavailable image' : ' unavailable images')),
       [...missing].map(url => el('p', {}, url))), view);
 }
 
@@ -66,11 +68,13 @@ export function replayButton(endpoint, initial) {
     const history = [];
     let request;
     let offset = 0;
+    let preferred = 'desktop-dom';
     const back = action('Back', () => show(history.pop()));
     const pages = action('All pages', () => { history.length = 0; show(); });
+    const navigation = el('div', { class: 'row' }, back, pages);
     const close = action('Close', () => dialog.close());
     const dialog = el('dialog', { class: 'crawl-replay', 'aria-label': 'Archived crawl' },
-      el('div', { class: 'row' }, title, back, pages, close), status, body);
+      el('div', { class: 'row' }, title, close), status, navigation, body);
     dialog.onclose = () => { request?.abort(); dialog.remove(); };
     document.body.append(dialog);
     dialog.showModal();
@@ -84,7 +88,7 @@ export function replayButton(endpoint, initial) {
       request = new AbortController();
       const { signal } = request;
       dialog.dataset.url = url ?? '';
-      pages.hidden = !url;
+      navigation.hidden = !url;
       back.hidden = !history.length;
       body.replaceChildren();
       status.textContent = 'Reading saved captures…';
@@ -99,19 +103,22 @@ export function replayButton(endpoint, initial) {
         if (!url) {
           if (!items.length) body.append('No pages were retained.');
           for (const item of items) {
-            body.append(action(item.url, () => open(item.url)), el('small', {}, item.observed + ' · ' + item.state));
+            body.append(action(item.url, () => open(item.url)), el('small', {}, observed(item.observed), ' · ' + item.state));
           }
           if (offset > 0) body.append(action('Previous pages', () => { offset -= 100; show(); }));
           if (more) body.append(action('Next pages', () => { offset += 100; show(); }));
           return;
         }
         const saved = items.filter(item => item.state === 'saved');
-        const page = ['http-html', 'desktop-dom', 'mobile-dom']
-          .map(kind => saved.find(item => item.kind === kind && item.url === url)).find(Boolean);
+        const retained = kind => saved.find(item => item.kind === kind && item.url === url)
+          ?? saved.find(item => item.kind === kind && item.documentUrl === url);
+        const versions = Object.keys(sources).map(retained).filter(Boolean);
         body.append(el('h3', {}, url));
-        const shot = saved.find(item => item.kind === 'desktop-png') ?? saved.find(item => item.kind === 'mobile-png');
-        if (shot) body.append(el('details', {}, el('summary', {}, 'Original screenshot · ' + shot.observed),
-          el('img', { src: file(shot), alt: 'Captured viewport', loading: 'lazy' })));
+        const source = el('select', { 'aria-label': 'Page source' }, versions.map(item =>
+          el('option', { value: item.kind, selected: item.kind === preferred }, sources[item.kind])));
+        if (versions.length > 1) body.append(el('label', { class: 'row' }, 'Page source', source));
+        const screenshot = el('div');
+        body.append(screenshot);
         const files = el('details', {}, el('summary', {}, 'Captured files and gaps'));
         const rows = el('div');
         files.append(rows);
@@ -137,20 +144,43 @@ export function replayButton(endpoint, initial) {
         renderFiles(data, 0);
         if (more) body.append(el('p', {}, 'The preview uses the first 100 captures. Other images may be available in the file list.'));
         body.append(files);
-        if (!page) {
-          body.append(el('p', {}, 'Page unavailable in this crawl. No live request was made.'));
-          return;
+        const preview = el('div', { class: 'stack' });
+        body.append(preview);
+        async function render() {
+          const page = versions.find(item => item.kind === source.value);
+          const device = page?.kind === 'mobile-dom' ? 'mobile' : 'desktop';
+          const shot = retained(device + '-png') ?? retained('desktop-png') ?? retained('mobile-png');
+          screenshot.replaceChildren();
+          if (shot) screenshot.append(el('details', {}, el('summary', {},
+            (shot.kind === 'mobile-png' ? 'Mobile' : 'Desktop') + ' screenshot · ', observed(shot.observed)),
+          el('img', { src: file(shot), alt: 'Captured viewport', loading: 'lazy' })));
+          screenshot.hidden = !shot;
+          if (!page) {
+            preview.replaceChildren(el('p', {}, 'Page unavailable in this crawl. No live request was made.'));
+            return;
+          }
+          const info = el('p', { class: 'muted' }, sources[page.kind], page.status && ' · HTTP ' + page.status,
+            ' · ', observed(page.observed));
+          preview.replaceChildren(info);
+          preview.setAttribute('aria-busy', 'true');
+          try {
+            const response = await fetch(file(page), { cache: 'no-store', signal });
+            if (!response.ok) throw Error('Captured page unavailable.');
+            const html = await response.text();
+            if (signal.aborted || !preview.contains(info)) return;
+            const assets = new Map();
+            for (const item of saved) {
+              if (item.kind.startsWith('warc-') && (!assets.has(item.url) || item.kind === 'warc-' + device)) assets.set(item.url, item);
+            }
+            preview.append(pageView(html, page.documentUrl || url, assets, open, file));
+          } catch (error) {
+            if (!signal.aborted && preview.contains(info)) preview.append(el('p', { role: 'alert' }, error.message));
+          } finally {
+            if (preview.contains(info)) preview.removeAttribute('aria-busy');
+          }
         }
-        body.append(el('p', {}, page.observed + ' · ' + (page.kind === 'http-html' ? 'HTTP ' + page.status : 'Saved ' + page.kind)));
-        const response = await fetch(file(page), { cache: 'no-store', signal });
-        if (!response.ok) throw Error('Captured page unavailable.');
-        const html = await response.text();
-        if (signal.aborted) return;
-        const assets = new Map();
-        for (const item of saved) {
-          if (item.kind.startsWith('warc-') && (!assets.has(item.url) || item.kind === 'warc-desktop')) assets.set(item.url, item);
-        }
-        body.append(pageView(html, page.documentUrl || url, assets, open, file));
+        source.onchange = () => { preferred = source.value; render(); };
+        await render();
       } catch (error) {
         if (!signal.aborted) status.textContent = 'Could not open this capture. ' + error.message;
       }

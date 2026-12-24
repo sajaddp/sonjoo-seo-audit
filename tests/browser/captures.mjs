@@ -84,6 +84,20 @@ try {
   const replay = page.getByRole('dialog', { name: 'Archived crawl' });
   await replay.getByRole('heading', { name: url }).waitFor();
   await replay.getByRole('button', { name: /First/ }).getByRole('img', { name: 'Fixture' }).waitFor();
+  const source = replay.getByRole('combobox', { name: 'Page source' });
+  assert.equal(await source.inputValue(), 'desktop-dom');
+  await page.setViewportSize({ width: 360, height: 740 });
+  for (const kind of ['http-html', 'mobile-dom', 'desktop-dom']) {
+    await source.selectOption(kind);
+    const article = replay.getByRole('article');
+    await article.getByRole('button', { name: /First/ }).waitFor();
+    assert.doesNotMatch(await article.textContent(), /Crawl branch/);
+    assert(await replay.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth));
+    const image = article.getByRole('img', { name: 'Fixture' });
+    await image.scrollIntoViewIfNeeded();
+    assert(await image.evaluate(async img => { await img.decode(); return img.naturalWidth > 0; }));
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
   if (process.env.ARCHITECTURE_SCREENSHOTS) await page.screenshot({ path: process.env.ARCHITECTURE_SCREENSHOTS + '/replay.png' });
   await replay.getByRole('button', { name: 'Second' }).click();
   await replay.getByText(/Page unavailable in this crawl/).waitFor();
@@ -93,7 +107,9 @@ try {
   await replay.getByRole('article').waitFor();
   await replay.getByRole('button', { name: 'All pages' }).click();
   await replay.getByRole('button', { name: url, exact: true }).waitFor();
-  await replay.getByRole('button', { name: 'Close' }).click();
+  await page.keyboard.press('Escape');
+  await replay.waitFor({ state: 'detached' });
+  assert(await page.getByRole('button', { name: 'Replay crawl' }).evaluate(button => document.activeElement === button));
   assert.deepEqual(liveRequests, []);
   const history = await browser.newPage();
   await history.goto(base + '/history');

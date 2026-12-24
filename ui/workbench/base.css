@@ -368,8 +368,11 @@ dialog::backdrop { background: color-mix(in srgb, #101b2c 46%, transparent); }
 
 .crawl-replay { width: min(60rem, 96vw); max-height: 90dvh; overflow: auto; overflow-wrap: anywhere; padding: clamp(12px, 3vw, 28px); }
 .crawl-replay h2 { margin-inline-end: auto; }
+.crawl-replay > :is(p, .row) { margin-block-end: 12px; }
+.crawl-replay time { white-space: normal; font-variant-numeric: tabular-nums; }
 .crawl-replay img { max-width: 100%; height: auto; }
-.crawl-replay button { white-space: normal; overflow-wrap: anywhere; }
-.crawl-replay summary { cursor: pointer; font-weight: 600; }
+.crawl-replay button:not(.icon-button) { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+.crawl-replay summary { padding-block: 6px; cursor: pointer; font-weight: 600; }
 .replay-content { padding: 18px; border: 1px solid var(--line); overflow: auto; max-height: 56dvh; }
+.replay-content button + button { margin-inline-start: 4px; }
 .replay-content button { color: var(--accent-strong); text-decoration: underline; }

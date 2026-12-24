@@ -46,7 +46,11 @@ fn canonical_bytes(value: &str) -> String {
 }
 
 fn key(url: &url::Url) -> String {
-    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    let host = url
+        .host_str()
+        .unwrap_or_default()
+        .trim_matches(['[', ']'])
+        .trim_end_matches('.');
     let host = host
         .split_once('.')
         .filter(|(label, _)| {
@@ -62,14 +66,18 @@ fn key(url: &url::Url) -> String {
     name.push(')');
     let path = canonical_bytes(url.path());
     name.push('/');
-    let mut segments = path.split('/').filter(|part| !part.is_empty());
-    if let Some(first) = segments.next() {
-        name.push_str(first);
-        for part in segments {
-            name.push('/');
-            name.push_str(part);
+    // Decoding an escaped slash may expose new dot segments.
+    let mut segments = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                segments.pop();
+            }
+            _ => segments.push(part),
         }
     }
+    name.push_str(&segments.join("/"));
     if let Some(query) = url.query().filter(|value| !value.is_empty()) {
         let normalized = canonical_bytes(query);
         let mut pairs = normalized.split('&').collect::<Vec<_>>();
@@ -97,6 +105,8 @@ fn lookup_keys_follow_surt_order() {
         ),
         ("https://www.example.net//a///b/", "net,example)/a/b"),
         ("https://www.example.net/a/%2fb", "net,example)/a/b"),
+        ("https://e.test./index.html", "test,e)/index.html"),
+        ("https://e.test/foo%2f..%2fbar", "test,e)/bar"),
         ("https://www.example.net///", "net,example)/"),
         ("http://127.0.0.1:8080/a", "1,0,0,127:8080)/a"),
     ] {
