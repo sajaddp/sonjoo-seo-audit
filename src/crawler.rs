@@ -1812,7 +1812,7 @@ fn crawl_internal(
         || {
             journal_pages
                 .as_ref()
-                .map_or_else(|| pages.len(), JournalPages::len)
+                .map_or(pages.len(), JournalPages::len)
         },
         PageSpool::len,
     );

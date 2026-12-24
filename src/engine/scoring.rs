@@ -111,7 +111,10 @@ impl Weighted {
 }
 
 fn points(units: u64, weight: u64) -> Option<f64> {
-    (weight != 0).then(|| units as f64 / (100. * weight as f64))
+    if weight == 0 {
+        return None;
+    }
+    Some(units as f64 / (100. * weight as f64))
 }
 
 fn display_score(score: f64) -> u64 {
@@ -249,7 +252,10 @@ struct CategoryScore {
 
 impl CategoryScore {
     fn score(self) -> Option<f64> {
-        (self.measured_weight > 0).then(|| self.mean_sum / self.measured_weight as f64)
+        if self.measured_weight == 0 {
+            return None;
+        }
+        Some(self.mean_sum / self.measured_weight as f64)
     }
 
     fn bounds(self) -> (f64, f64) {
@@ -902,7 +908,11 @@ impl AuditScore {
         };
         let prevalence_limit = 100. * access;
         let ceiling = entry_limit.min(prevalence_limit);
-        let uncapped = (measured_weights != 0).then(|| quality / measured_weights as f64);
+        let uncapped = if measured_weights == 0 {
+            None
+        } else {
+            Some(quality / measured_weights as f64)
+        };
         let score = uncapped.map(|score| score.min(ceiling));
         let bounds_available = applicable_weights != 0 || blocked != 0;
         let possible_public = measured_access + access_gaps;
