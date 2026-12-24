@@ -185,7 +185,7 @@ export function checklist(domain) {
   function add(topic, title) {
     items.push({topic,title,state:'Pending',priority:'Normal',reference:'',notes:''});
   }
-  function draw() {
+  function draw(activeTask, activeField) {
     summary.textContent = 'Manual review · ' + progress(items);
     body.replaceChildren();
     if (!items.length) body.append(el('p', {}, 'No manual tasks yet.'),el('button',{onclick:()=>{
@@ -204,13 +204,17 @@ export function checklist(domain) {
           ['priority','Priority',['High','Normal','Low']],['reference','URL or finding ID'],['notes','Review notes']]) {
           const control = choices ? el('select',{},choices.map(c=>el('option',{},c))) : el(name==='notes'?'textarea':'input',{maxlength:2000,dir:'auto'});
           control.value = task[name];
+          if (activeTask === task && activeField === name) {
+            edit.open = true;
+            queueMicrotask(() => control.focus({preventScroll:true}));
+          }
           control.oninput = () => {
             task[name] = control.value;
             save();
             summary.textContent = 'Manual review · ' + progress(items);
           };
           control.onchange = () => {
-            if (name==='topic' || name==='state') draw();
+            if (name==='topic' || name==='state') draw(task, name);
             else edit.firstChild.textContent = [task.priority,task.title,task.state].join(' · ');
           };
           edit.append(field(label,control));
@@ -222,7 +226,11 @@ export function checklist(domain) {
   }
   function download() {
     const clean = value => String(value).replace(/[\r\n]+/g,' ').replace(/[^\p{L}\p{M}\p{N} \u200c]/gu,c=>'\\'+c);
-    const lines = items.map(t=>'- '+[t.topic,t.title,t.priority,t.state,t.reference,t.notes].map(clean).join(' · '));
+    const lines = items.map(t => {
+      const link = safeAddress(t.reference);
+      const reference = link ? '<' + link + '>' : clean(t.reference);
+      return '- ' + [...[t.topic, t.title, t.priority, t.state].map(clean), reference, clean(t.notes)].join(' · ');
+    });
     const a=el('a',{download:'manual-review.md',href:URL.createObjectURL(new Blob([['# Manual review · '+clean(domain), progress(items),'',...lines].join('\n')],{type:'text/markdown'}))});
     a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
