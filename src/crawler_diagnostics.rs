@@ -265,6 +265,7 @@ pub(crate) fn evidence_url(url: &Url) -> String {
 }
 
 struct Probe {
+    canonical_targets: std::collections::BTreeSet<(String, Url)>,
     evidence: Value,
     path: Option<Vec<(u16, Option<Url>)>>,
     text: Option<PrimaryText>,
@@ -273,6 +274,7 @@ struct Probe {
 impl Probe {
     fn skipped(hops: Vec<Value>, reason: &str) -> Self {
         Self {
+            canonical_targets: Default::default(),
             evidence: json!({"state":reason,"hops":hops}),
             path: None,
             text: None,
@@ -401,8 +403,9 @@ fn probe(
             evidence["bodyBytes"] = json!(response.bytes.len());
             evidence["bodySha256"] = json!(hex::encode(Sha256::digest(&response.bytes)));
         }
+        let mut canonical_targets = Default::default();
         if let Some(text) = &text {
-            evidence["indexDeclarations"] = probe_directives(&response);
+            evidence["indexDeclarations"] = probe_directives(&response, &mut canonical_targets);
             evidence["primaryTextSample"] = json!(
                 text.blocks
                     .first()
@@ -417,6 +420,7 @@ fn probe(
             Some(_) => "observed",
         });
         return Probe {
+            canonical_targets,
             evidence,
             path: Some(path),
             text,
@@ -487,16 +491,25 @@ fn challenge_markup(status: u16, document: Option<&scraper::Html>) -> bool {
     false
 }
 
-fn probe_directives(response: &crate::context::FetchedPage) -> Value {
+fn probe_directives(
+    response: &crate::context::FetchedPage,
+    targets: &mut std::collections::BTreeSet<(String, Url)>,
+) -> Value {
     use crate::rules::group1::{link_target_for_relation, split_link_header};
     let document = scraper::Html::parse_document(&response.html);
     let base = crate::context::discovery_base(&document, &response.url);
     let mut entries = std::collections::BTreeSet::new();
     let mut canonical = |source: &str, base: &Url, href: &str| {
-        let dest = base
-            .join(href)
-            .ok()
-            .filter(|url| matches!(url.scheme(), "http" | "https") && !href.is_empty());
+        let dest = base.join(href).ok().filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && !href.trim().is_empty()
+                && url.username().is_empty()
+                && url.password().is_none()
+        });
+        if let Some(mut url) = dest.clone() {
+            url.set_fragment(None);
+            targets.insert((source.into(), url));
+        }
         entries.insert(format!(
             "{source} canonical {}",
             dest.as_ref()
@@ -816,6 +829,7 @@ pub(crate) fn compare(
         comparison["indexComparison"]=json!(if comparison["contentState"]!="compared"|| !left.is_array()|| !right.is_array(){
             "Inconclusive"
         } else if left!=right {"Response declarations differ"}
+        else if baseline.canonical_targets!=observed.canonical_targets {"Canonical targets differ in redacted details"}
         else if left.as_array().unwrap().iter().any(|entry|entry.as_str().is_some_and(|s|s.contains(&scoped))){
             "Same declarations with crawler-specific scope"
         }else{"Same declarations"});
@@ -839,6 +853,29 @@ pub(crate) fn compare(
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn query_only_canonical_changes_survive_redaction() {
+        let read = |query: &str| {
+            let response = crate::context::FetchedPage {
+                url: Url::parse("https://site.test/a").unwrap(),
+                status: 200,
+                bytes: vec![],
+                headers: Default::default(),
+                response_time_ms: 0.,
+                redirect_chain: vec![],
+                html: format!("<link rel=canonical href='?key={query}'>"),
+            };
+            let mut keys = Default::default();
+            let evidence = probe_directives(&response, &mut keys);
+            (evidence, keys)
+        };
+        let (a, left) = read("private");
+        let (b, right) = read("updated");
+        assert_eq!(a, b);
+        assert!(!a.to_string().contains("private"));
+        assert_ne!(left, right);
+    }
 
     #[test]
     fn storebot_has_its_own_policy_and_falls_back_only_to_the_wildcard() {
@@ -1167,11 +1204,13 @@ mod tests {
             "<form>Verify you are human<input type=email><div class=g-recaptcha></div></form>"
         ));
         let challenge = Probe {
+            canonical_targets: Default::default(),
             evidence: json!({"state":"challenge-signal"}),
             text: None,
             path: Some(vec![(200, None)]),
         };
         let normal = Probe {
+            canonical_targets: Default::default(),
             evidence: json!({"state":"response"}),
             text: Some(PrimaryText::sample(&scraper::Html::parse_document(
                 "<main>Service</main>",
@@ -1193,6 +1232,7 @@ mod tests {
     #[test]
     fn path_comparisons_cover_matching_errors_divergence_and_failures() {
         let sample = |status| Probe {
+            canonical_targets: Default::default(),
             path: Some(vec![(status, None)]),
             text: None,
             evidence: json!({}),
@@ -1220,6 +1260,7 @@ mod tests {
     #[test]
     fn complete_empty_samples_still_support_block_deltas() {
         let probe = |html| Probe {
+            canonical_targets: Default::default(),
             evidence: json!({}),
             path: Some(vec![(200, None)]),
             text: Some(PrimaryText::sample(&scraper::Html::parse_document(html))),
@@ -1273,6 +1314,7 @@ mod tests {
         let destination =
             |query| Url::parse(&format!("https://example.test/page?key={query}")).unwrap();
         let probe = |url: Url, html: &str| Probe {
+            canonical_targets: Default::default(),
             evidence: json!({"location":evidence_url(&url)}),
             path: Some(vec![(302, Some(url)), (200, None)]),
             text: Some(PrimaryText::sample(&scraper::Html::parse_document(html))),
