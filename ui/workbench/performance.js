@@ -1,4 +1,4 @@
-import { el, table } from './core.js';
+import { counted, el, table } from './core.js';
 import { field, action, post, selectionRows } from './enrichment.js';
 import { clearFieldCache, download, fieldAddress, fieldObservation } from './tools.js';
 
@@ -33,8 +33,10 @@ export function performancePanel(context, selection, urlLink) {
   source.value = 'browser';
   const device = el('select', {}, new Option('Mobile', 'mobile'), new Option('Desktop', 'desktop'));
   const metric = el('select');
-  const origin = new URL(context.result.url ?? context.audit.startUrl).origin;
-  const selectionBox = el('select', { multiple: true, size: 6 });
+  const auditUrl = new URL(context.result.url ?? context.audit.startUrl);
+  const selectionBox = el('select', { multiple: true, size: 6, class: 'measurement-urls' });
+  const host = auditUrl.hostname.replace(/\.+$/, '');
+  const publicDomain = host.includes('.') && !/(?:^|\.)(?:local|localhost|[0-9]+)$/.test(host);
   const list = el('div', { class: 'stack measurement-results' });
   const graph = el('div', { class: 'stack measurement-bands' });
   const notice = el('p', { role: 'status' });
@@ -78,16 +80,20 @@ export function performancePanel(context, selection, urlLink) {
       if (!groups.has(label)) groups.set(label, []);
       groups.get(label).push(row);
     }
+    const pageCell = (row) => {
+      const address = row.address || row.final;
+      if (!address || address === row.url) return urlLink(row.url);
+      return el('div', {}, urlLink(row.url), el('p', {}, 'Measured at ', el('bdi', {}, address)));
+    };
     const show = (rows) =>
       list.replaceChildren(
         table(
           ['Page', metrics[key][0], 'Scope', 'Time / version', 'Diagnostics'],
           rows.map((r) => [
-            r.address && r.address !== r.url
-              ? el('div', {}, urlLink(r.url), el('p', {}, 'Measured at ', el('bdi', {}, r.address)))
-              : urlLink(r.url),
+            pageCell(r),
             r.metrics?.[key] ?? '—',
-            r.scope || sources[r.source],
+            r.unavailableRequests ? 'Partial local run · ' + counted(r.unavailableRequests, 'unavailable request')
+              : r.scope || sources[r.source],
             r.state ? '—' : (r.at || 'Unknown') + ' · ' + (r.version || 'Version unavailable'),
             r.state || r.error || el('details', {}, el('summary', {}, 'Evidence'), el('pre', {}, JSON.stringify(r, null, 2))),
           ]),
@@ -130,6 +136,7 @@ export function performancePanel(context, selection, urlLink) {
         ]),
         { label: 'Performance bands' }
       ),
+      ...(groups.size > 1 ? [action('Show all results', () => show(records))] : []),
       action('Export measurements', () =>
         download('performance.json', JSON.stringify({ metric: key, filters, records }, null, 2))
       )
@@ -190,6 +197,7 @@ export function performancePanel(context, selection, urlLink) {
     const targets = source.value === 'crux'
       ? [...new Map(selected.map(row => [fieldAddress(row.url), row])).values()]
       : selected;
+    runnerCheck?.abort();
     controller = new AbortController();
     const { signal } = controller;
     const batch = targets.map(({url}) => ({
@@ -225,6 +233,7 @@ export function performancePanel(context, selection, urlLink) {
     }
   });
   function resetResults() {
+    runnerCheck?.abort();
     records = [];
     notice.textContent = '';
     run.disabled = !selectionBox.selectedOptions.length;
@@ -235,7 +244,7 @@ export function performancePanel(context, selection, urlLink) {
     for (const option of selectionBox.options) {
       const row = inventory[option.value];
       option.disabled = ((kind === 'psi' || kind === 'local') && row.measurement !== 'measured')
-        || (kind === 'local' && new URL(row.url).origin !== origin);
+        || (kind === 'local' && (!publicDomain || new URL(row.url).origin !== auditUrl.origin));
       if (option.disabled) option.selected = false;
     }
     resetResults();
@@ -275,21 +284,36 @@ export function performancePanel(context, selection, urlLink) {
     if (names.includes(previous)) metric.value = previous;
     updateEligibility();
     device.disabled = source.value === 'browser';
-    check.hidden = source.value !== 'local';
+    check.hidden = setup.hidden = source.value !== 'local';
     help.textContent = {
-      local:
-        'Choose measured pages on the audit origin. Runs local Node.js, Lighthouse and Chromium. Only same-origin GET requests are allowed. Blocked requests can affect the measurements.',
+      local: publicDomain
+        ? 'Choose measured pages on the audit origin. Only same-origin GET requests are allowed. Blocked requests can affect the measurements.'
+        : 'Local Lighthouse requires a saved crawl of a public domain. Localhost and IP addresses are unavailable.',
       browser: 'Uses the saved crawl profile. No new request.',
       psi: 'Send full URLs of measured pages to Google. Uses PageSpeed API quota. Remote Lighthouse only.',
       crux: 'Send URLs without queries to Google. Query variants count once. Origin fallback is separate from page measurements.',
     }[source.value];
   };
+  const setup = el('details', {}, el('summary', {}, 'Set up Local Lighthouse'),
+    el('p', {}, 'Install Chromium or Chrome and Node.js 24. Install lighthouse@13 and puppeteer-core@26 in a trusted folder. Set SONJOO_LIGHTHOUSE_ROOT to its absolute path and restart Sonjoo. No API key is needed.'),
+    el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/api/evidence-and-exports/#local-lighthouse',
+      target: '_blank', rel: 'noopener noreferrer' }, 'Installation commands'));
+  let runnerCheck;
   const check = action('Check local runner', async () => {
+    runnerCheck = new AbortController();
+    const { signal } = runnerCheck;
+    check.disabled = true;
+    notice.textContent = 'Checking local runner…';
     try {
-      const data = await post({ action: 'local-check' });
-      notice.textContent = 'Local Lighthouse available · Node ' + data.runtime;
+      const data = await post({ action: 'local-check' }, signal);
+      if (!signal.aborted) notice.textContent = 'Local Lighthouse available · Node ' + data.runtime;
     } catch (e) {
-      notice.textContent = e.message;
+      if (!signal.aborted) {
+        notice.textContent = e.message;
+        setup.open = true;
+      }
+    } finally {
+      check.disabled = !cancel.hidden;
     }
   });
   source.onchange();
@@ -311,7 +335,7 @@ export function performancePanel(context, selection, urlLink) {
       scope,
       field('Select up to five URLs', selectionBox),
       el('div', { class: 'row' }, field('Source', source), field('Device', device), field('Metric', metric)),
-      help,
+      help, setup,
       el('label', {}, reload, ' Refresh results cached for one hour in this tab'),
       el('div', { class: 'row' }, check, run, cancel, clear),
       notice,

@@ -1,4 +1,4 @@
-import { api, el, table } from './core.js';
+import { api, counted, el, table } from './core.js';
 import { download } from './tools.js';
 
 export const post = (body, signal) =>
@@ -237,7 +237,9 @@ export function disavow(text) {
     }
     try {
       if (line.startsWith('domain:')) {
-        const domain = line.slice(7).toLowerCase();
+        const rawDomain = line.slice(7);
+        if (!/^[\p{L}\p{M}\p{N}.-]+$/u.test(rawDomain)) throw Error();
+        const domain = new URL('https://' + rawDomain).hostname;
         if (
           domain.length > 253 ||
           !domain.includes('.') ||
@@ -250,15 +252,15 @@ export function disavow(text) {
       } else {
         const u = new URL(line);
         if (
-          !/^https?:\/\//i.test(line) ||
+          !/^https?:\/\/[^/]/i.test(line) ||
           /[\s\\\x00-\x1f]/.test(line) ||
           u.username ||
           u.password ||
-          line.length > 2048
+          line.length > 2048 || u.href.length > 2048
         )
           throw Error();
-        urls.add(line);
-        lines.add(line);
+        urls.add(u.href);
+        lines.add(u.href);
       }
     } catch {
       invalid.push(i + 1);
@@ -277,7 +279,7 @@ export function disavowEditor() {
     maxlength: 100000,
     placeholder: '# Reviewed links\nhttps://spam.example/post\ndomain:example.org',
   });
-  const preview = el('div', { class: 'stack' });
+  const preview = el('div', { class: 'stack', 'aria-live': 'polite' });
   input.oninput = () => preview.replaceChildren();
   return el(
     'div',
@@ -290,15 +292,15 @@ export function disavowEditor() {
     field('One URL, domain: directive or # comment per line', input),
     action('Preview disavow.txt', () => {
       const data = disavow(input.value);
-      preview.replaceChildren(
-        el('p', {}, data.urls + ' URLs · ' + data.domains + ' domains'),
-        data.invalid.length > 0 && el('p', { role: 'alert' }, 'Rejected lines · ' + data.invalid.join(', ')),
-        data.overlap.length > 0 && el('p', {}, 'Also covered by a domain · ' + data.overlap.join(', ')),
-        el('pre', {}, data.text),
-        !data.invalid.length &&
-          data.urls + data.domains > 0 &&
-          action('Download disavow.txt', () => download('disavow.txt', data.text))
-      );
+      preview.replaceChildren(el('p', {}, counted(data.urls, 'URL') + ' · ' + counted(data.domains, 'domain')));
+      if (data.invalid.length) preview.append(el('p', { role: 'alert' }, 'Rejected lines · ' + data.invalid.join(', ')));
+      if (data.overlap.length) preview.append(el('p', {}, 'Also covered by a domain · ' + data.overlap.join(', ')));
+      if (!data.urls && !data.domains) {
+        preview.append(el('p', {}, 'Add at least one valid URL or domain directive to download.'));
+        return;
+      }
+      preview.append(el('pre', {}, data.text));
+      if (!data.invalid.length) preview.append(action('Download disavow.txt', () => download('disavow.txt', data.text)));
     }),
     preview
   );
@@ -334,14 +336,14 @@ export function backlinkLookup(endpoint, selection, importRows) {
       'Import a CSV from any provider below. Record the provider and scope as the source. Optional Majestic Fresh lookup sends up to 50 URLs and consumes API units.'
     ),
     field('Review public URLs for page-level metrics', input),
-    action('Load first 50 filtered URLs', async () => {
+    el('div', { class: 'row' }, action('Load first 50 filtered URLs', async () => {
       try {
         input.value = (await selectionRows(endpoint, selection, 50)).rows.map((r) => r.url).join('\n');
       } catch (e) {
         status.textContent = e.message;
       }
     }),
-    query,
+    query),
     status
   );
 }

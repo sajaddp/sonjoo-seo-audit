@@ -186,6 +186,7 @@ function localEvidence(base,selection) {
   const input = el('textarea', { id: 'evidence-input', required: true, rows: 4, spellcheck: false,
     placeholder: 'url,visits\nhttps://example.com/,42' });
   const file = el('input', { id: 'evidence-file', type: 'file', accept: '.csv,.txt' });
+  const fileStatus = el('small', { role: 'status', class: 'muted' });
   const batch = el('select', { id: 'evidence-batch' });
   const against = el('select', { id: 'evidence-against' });
   const outcome = el('select', { id: 'evidence-outcome' });
@@ -197,7 +198,7 @@ function localEvidence(base,selection) {
   const upload = el('form', { class: 'investigation-stack' },
     el('p', { class: 'muted' }, 'Join up to 1,000 rows (1 MiB) to this saved crawl. No requests to the site or changes to scores.'),
     controls(field('Evidence source', source), field('Observation date', date), field('Format', format), field('Load local file', file)),
-    field('Paste or review data', input), controls(button('Import evidence', null, { type: 'submit' })));
+    fileStatus, field('Paste or review data', input), controls(button('Import evidence', null, { type: 'submit' })));
   const filters = el('form', { class: 'investigation-stack', hidden: true },
     controls(field('Current import', batch), field('Compare with', against), field('Result', outcome), field('Search evidence', search)),
     controls(button('Apply selection', null, { type: 'submit' }), download));
@@ -218,13 +219,18 @@ function localEvidence(base,selection) {
 
   file.onchange = async () => {
     const selected = file.files[0];
+    fileStatus.textContent = '';
     if (!selected) return;
     input.value = '';
     try {
-      input.value = await readFile(selected);
+      const text = await readFile(selected);
+      if (file.files[0] !== selected) return;
+      input.value = text;
       format.value = /\.csv$/i.test(selected.name) ? 'csv' : 'list';
-      message.textContent = 'Review the data before importing.';
-    } catch (error) { message.textContent = error.message; }
+      fileStatus.textContent = 'Review the data before importing.';
+    } catch (error) {
+      if (file.files[0] === selected) fileStatus.textContent = error.message;
+    }
   };
   function render(data, start = 0) {
     const end = Math.min(start + pageSize, data.rows.length);
@@ -313,6 +319,7 @@ function localEvidence(base,selection) {
   upload.onsubmit = async (event) => {
     event.preventDefault();
     upload.inert = true;
+    fileStatus.textContent = '';
     message.textContent = 'Matching URLs…';
     try {
       const saved = await save({ source: source.value, date: date.value, format: format.value, input: input.value });

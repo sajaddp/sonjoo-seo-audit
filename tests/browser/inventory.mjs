@@ -80,6 +80,10 @@ try {
   await lab.getByText('Load filtered URLs').click();
   const urls = lab.locator('select[multiple]');
   await urls.locator('option').nth(1).waitFor({state:'attached'});
+  await lab.getByRole('combobox', { name: 'Source', exact: true }).selectOption('local');
+  await lab.getByText(/requires a saved crawl of a public domain/).waitFor();
+  assert.equal(await urls.locator('option:enabled').count(), 0);
+  assert(await lab.getByText('Measure selected URLs').isDisabled());
   await lab.getByRole('combobox',{name:'Source',exact:true}).selectOption('crux');
   const available = await urls.locator('option').evaluateAll(options =>
     [...new Map(options.map(o => [o.textContent.split('?')[0], o.value])).values()].slice(0,2));
@@ -98,6 +102,10 @@ try {
   release();
   await lab.getByRole('button',{name:'Cancelled', exact:true}).waitFor();
   await lab.getByText('1 of 2 distinct page addresses measured.',{exact:false}).waitFor();
+  await lab.getByRole('button', { name: 'Cancelled', exact: true }).click();
+  assert.equal(await lab.locator('.measurement-results tbody tr').count(), 1);
+  await lab.getByRole('button', { name: 'Show all results' }).click();
+  assert.equal(await lab.locator('.measurement-results tbody tr').count(), 2);
   await page.unroute('**/api/crux');
   await urls.selectOption([available[0]]);
   assert.equal(await lab.getByText('Export measurements').count(), 0);

@@ -149,6 +149,13 @@ with ZipFile(argv[1]) as archive:
   const dialog = main.getByRole('dialog', { name: 'Brand the PDF report' });
   await dialog.getByLabel('Agency name').fill('Morgan & Birch <SEO>');
   await dialog.getByLabel('Client name').fill('Northwind Market');
+  await page.setViewportSize({ width: 375, height: 812 });
+  for (const section of ['Check outcomes', 'Rule coverage']) {
+    const chart = await dialog.getByLabel(section + ' Chart').boundingBox();
+    const table = await dialog.getByLabel(section + ' Table').boundingBox();
+    assert.equal(chart.y, table.y, section + ' choices stay on the same row');
+  }
+  await page.setViewportSize({ width: 1360, height: 900 });
   await page.screenshot({ path: join(artifacts, 'branding-dialog.png') });
   const axe = await page.evaluate(async () => (await window.axe.run('dialog[open]', {
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },

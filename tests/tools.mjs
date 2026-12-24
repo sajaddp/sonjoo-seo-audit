@@ -109,6 +109,17 @@ const reviewed=disavow('# review\nhttps://sub.bad.org/a\nhttps://sub.bad.org/a\n
 assert.deepEqual(reviewed.invalid,[5,6]);
 assert.equal(reviewed.text,'# review\nhttps://sub.bad.org/a\ndomain:bad.org\n');
 assert.equal(reviewed.overlap.length,1);
+const normalized = disavow([
+  '# بررسی', 'https://BAD.org:443/a', 'https://bad.org/a', 'https://bad.org/a?x=1',
+  'domain:مثال.test', 'domain:xn--mgbh0fb.test', 'https://مثال.test/خانه',
+  'domain:example.org:443', 'https:///bad.org', 'domain:a.org?x', 'https://user@bad.org/',
+].join('\r\n'));
+assert.deepEqual(normalized.invalid, [8, 9, 10, 11]);
+assert.equal(normalized.domains, 1);
+assert.equal(normalized.urls, 3);
+assert.deepEqual(normalized.overlap, [new URL('https://مثال.test/خانه').href]);
+assert.equal(normalized.text, '# بررسی\nhttps://bad.org/a\nhttps://bad.org/a?x=1\ndomain:xn--mgbh0fb.test\n' +
+  new URL('https://مثال.test/خانه').href + '\n');
 const origin='https://a.org';
 const migration=(pairs,fmt='Apache',status=301)=>redirectRules(pairs,origin,fmt,status,false);
 assert.throws(()=>migration(origin+'/a '+origin+'/b\n'+origin+'/b '+origin+'/a'),/cycle/);

@@ -1077,6 +1077,9 @@ mod tests {
         assert_eq!(view.rows[1][0], "unmatched");
         assert_eq!(view.rows[1][5], "https://example.test/a,b");
         assert_eq!(view.rows[2][0], "duplicate");
+        let note = view.note.as_deref().unwrap();
+        assert!(note.contains("3 rows · 1 matched · 1 unmatched · 1 duplicate."));
+        assert!(note.contains("Only the first match"));
         assert_eq!(view.counts["missing"], 2);
         assert!(view.imports[0].source.contains("Pages.csv"));
         let result = saved_results(&store, &id)?;

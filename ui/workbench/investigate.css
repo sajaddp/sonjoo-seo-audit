@@ -795,6 +795,7 @@ button.investigation-filter-tag:not(.icon-button) {
 .search-preview.mobile > div:last-of-type { -webkit-line-clamp: 3; }
 
 .cross-site-results th { min-width: 12rem; }
+.measurement-urls option { white-space: normal; overflow-wrap: anywhere; padding-block: 4px; }
 .measurement-results table { min-width: 43rem; }
 .measurement-results td:first-child { min-width: 11rem; }
 .measurement-results td:nth-child(2), .measurement-results th { white-space: nowrap; }

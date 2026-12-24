@@ -1346,7 +1346,11 @@ pub(super) fn category_coverage_lines(result: &Value) -> Vec<String> {
                 .zip(coverage["upperBound"].as_f64())
                 .filter(|(lower, upper)| lower < upper)
             {
-                line.push_str(&format!(" · bounds {lower}–{upper} / 100"));
+                line.push_str(&format!(
+                    " · bounds {}–{} / 100",
+                    super::lower_bound_label(lower),
+                    super::upper_bound_label(upper)
+                ));
             }
             Some(line)
         })
@@ -1379,9 +1383,9 @@ pub(super) fn score_reliability_lines(result: &Value) -> Vec<String> {
     }
     if let Some((lower, upper)) = bounds {
         lines.push(format!(
-            "Possible range: {}–{:.2} / 100.",
+            "Possible range: {}–{} / 100.",
             super::lower_bound_label(lower),
-            (upper * 100.).round() / 100.
+            super::upper_bound_label(upper)
         ));
         if (lower, upper) == (0., 100.) {
             lines.push(

@@ -525,7 +525,7 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
         let warnings = queue.iter().filter(|item| item["status"] == "warn").count();
         write!(
             out,
-            "<p>{failed} failed checks and {warnings} warnings in the fix queue. Start with <strong><bdi>{}</bdi></strong>.</p>",
+            "<p>Fix queue · Failed: {failed} · Warnings: {warnings}. Start with <strong><bdi>{}</bdi></strong>.</p>",
             xml(s(first, "ruleName"))
         )?;
     }
@@ -565,17 +565,16 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
             sections.contains(&Section::CoverageChart),
             sections.contains(&Section::CoverageTable),
         )?;
-        let outcomes = ["pass", "warn", "fail", "notMeasured"].map(|status| {
-            let categories = array(metadata, "categoryResults");
-            let index = match status {
-                "pass" => 0,
-                "warn" => 1,
-                "fail" => 2,
-                _ => 3,
-            };
-            let key = ["passCount", "warnCount", "failCount", "notMeasuredCount"][index];
+        let categories = array(metadata, "categoryResults");
+        let outcomes = [
+            ("Passed", "passCount", 0),
+            ("Warnings", "warnCount", 1),
+            ("Failed", "failCount", 2),
+            ("Not measured", "notMeasuredCount", 3),
+        ]
+        .map(|(label, key, index)| {
             (
-                status,
+                label,
                 (!categories.is_empty()
                     && categories
                         .iter()
@@ -1054,7 +1053,8 @@ mod tests {
         assert!(html.contains("Measured 2 of 3 pages"));
         assert!(html.contains("Scored · 36"));
         assert!(html.contains("width:90.00%"));
-        assert!(html.contains("<td>pass</td><td>4</td><td>57.1%"));
+        assert!(html.contains("<td>Passed</td><td>4</td><td>57.1%"));
+        assert!(html.contains("<td>Not measured</td><td>Unavailable</td>"));
         assert!(!html.contains("<td>Scored</td>"));
         assert!(!html.contains("Prioritized findings"));
         let custom = branding
@@ -1072,6 +1072,26 @@ mod tests {
         }
         for omitted in ["Sonjoo", "Prioritized findings", "Title Tag Present"] {
             assert!(!html.contains(omitted));
+        }
+    }
+
+    #[test]
+    fn pdf_score_range_rounds_outward_like_the_dashboard() {
+        let mut report = ExportReport {
+            header: json!({"overallScore":70,"scoreReliability":{
+                "state":"incomplete","lowerBound":60.219,"upperBound":82.1025641025641
+            }}),
+            inventory: None,
+            issue: None,
+        };
+        for (upper, expected) in [
+            (82.1025641025641, "82.11"),
+            (82.10, "82.10"),
+            (100., "100.00"),
+        ] {
+            report.header["scoreReliability"]["upperBound"] = json!(upper);
+            let html = write_html(&report, &Branding::default());
+            assert!(html.contains(&format!("Possible range: 60.21–{expected} / 100.")));
         }
     }
 
