@@ -1104,11 +1104,105 @@ fn preview_rule(rule: &Value) -> Result<ExtractionRule, Value> {
     })
 }
 
+/// A text-only projection. Never return executable markup or remote asset URLs.
+pub(crate) fn picker_preview(html: &str) -> Value {
+    let end = Instant::now() + PAGE_TIME;
+    let Ok(Some(document)) = parse_document(Some(html), true, end) else {
+        return json!({"message":"No usable HTML within preview limits."});
+    };
+    let visible = Selector::parse("body *").unwrap();
+    let hidden=Selector::parse("script,style,noscript,template,textarea,select,iframe,object,[hidden],[aria-hidden=true i]").unwrap();
+    let mut items = Vec::new();
+    let mut limited = false;
+    for element in document.select(&visible) {
+        if items.len() >= 300 || Instant::now() >= end {
+            limited = true;
+            break;
+        }
+        if std::iter::once(element)
+            .chain(element.ancestors().filter_map(ElementRef::wrap))
+            .take(MAX_DOM_DEPTH)
+            .any(|el| hidden.matches(&el))
+        {
+            continue;
+        }
+        let mut label = element
+            .children()
+            .filter_map(|node| node.value().as_text())
+            .flat_map(|text| text.chars())
+            .take(140)
+            .collect::<String>();
+        if label.trim().is_empty() {
+            label = element
+                .attr("alt")
+                .unwrap_or_default()
+                .chars()
+                .take(140)
+                .collect()
+        }
+        if label.trim().is_empty() {
+            continue;
+        }
+        let tag = element.value().name();
+        let safe = |s: &str| {
+            s.len() <= 64
+                && s.starts_with(|c: char| c.is_ascii_alphabetic())
+                && s.bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_'))
+        };
+        if !safe(tag) {
+            continue;
+        }
+        let (css, xpath) = if let Some(id) = element.attr("id").filter(|id| safe(id)) {
+            (format!("#{id}"), format!("//*[@id='{id}']"))
+        } else if let Some(class) = element.value().classes().find(|class| safe(class)) {
+            (
+                format!("{tag}.{class}"),
+                format!("//{tag}[contains(concat(' ',normalize-space(@class),' '),' {class} ')]"),
+            )
+        } else {
+            let position = element
+                .prev_siblings()
+                .filter_map(ElementRef::wrap)
+                .filter(|el| el.value().name() == tag)
+                .count()
+                + 1;
+            let parent = element
+                .parent()
+                .and_then(ElementRef::wrap)
+                .map(|p| p.value().name())
+                .filter(|s| safe(s))
+                .unwrap_or("*");
+            (
+                format!("{parent} > {tag}:nth-of-type({position})"),
+                format!("//{parent}/{tag}[{position}]"),
+            )
+        };
+        items.push(json!({"label":label.trim(),"tag":tag,"css":css,"xpath":xpath}));
+    }
+    json!({"items":items,"limited":limited})
+}
+
+#[test]
+fn picker_rules_round_trip_without_script_content() {
+    let html = "<main><script>hidden</script><h1 id='title'>Book</h1><p class='price'>$5</p><p class='price'>$4</p></main>";
+    let outline = picker_preview(html);
+    assert_eq!(outline["items"].as_array().unwrap().len(), 3);
+    for method in ["css", "xpath"] {
+        let rule = json!({"name":"Price","method":method,"expression":outline["items"][1][method],"multiple":true});
+        assert_eq!(
+            preview_extraction(&rule, html)["values"],
+            json!(["$5", "$4"])
+        );
+    }
+}
+
 pub(crate) fn preview_url(
     rule: &Value,
     url: &url::Url,
     cancel: Arc<AtomicBool>,
     network: Option<&str>,
+    picker: bool,
 ) -> Value {
     use crate::{browser, context::Fetcher, crawler};
     let rule = match preview_rule(rule) {
@@ -1179,6 +1273,13 @@ pub(crate) fn preview_url(
             &Values::default(),
         );
     };
+    if picker {
+        return picker_preview(if rule.source == Source::Rendered {
+            page.rendered_html.as_deref().unwrap_or_default()
+        } else {
+            &page.html
+        });
+    }
     Extractor::new(vec![rule]).run_page(page).remove(0)
 }
 
@@ -1354,6 +1455,7 @@ mod tests {
             &url::Url::parse("https://example.invalid/").unwrap(),
             Arc::new(AtomicBool::new(true)),
             None,
+            false,
         );
         assert_eq!(result["status"], "failed");
         assert_eq!(result["values"], json!([]));

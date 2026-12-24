@@ -47,3 +47,13 @@ inconclusive observations. No challenge is solved. Initial HTML comparisons
 skip redirect chains and incomplete observations, filter common timestamp
 and rotating banner markup, and show up to five examples in each direction.
 Differences are evidence to investigate, not proof of intent.
+
+## Pick an extraction rule
+
+In a profile, add a CSS or XPath rule and open **Test rule**. Choose **Pick
+from sample** or **Pick from URL**. URL previews use the original or rendered
+source selected in Advanced options. The preview shows up to 300 selectable
+text elements, without running page scripts in the dashboard. Select one to
+populate the expression and preview up to 100 matches. Picking from a URL
+requests the page again to test it. Edit the expression and retest, then
+choose whether to retain multiple matches and save the profile.

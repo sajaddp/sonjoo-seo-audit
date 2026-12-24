@@ -2060,10 +2060,14 @@ async fn dispatch_profiles(
 #[serde(untagged, deny_unknown_fields)]
 enum ExtractionPreview {
     Sample {
+        #[serde(default)]
+        picker: bool,
         rule: Value,
         html: String,
     },
     Url {
+        #[serde(default)]
+        picker: bool,
         rule: Value,
         url: String,
         site: String,
@@ -2134,7 +2138,7 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
     match tokio::task::spawn_blocking(move || {
         let _slot = slot;
         match input {
-            ExtractionPreview::Sample { rule, html } => {
+            ExtractionPreview::Sample { rule, html, picker } => {
                 if html.len() > MAX_EXTRACTION_INPUT_BYTES {
                     return Err(fail(
                         StatusCode::PAYLOAD_TOO_LARGE,
@@ -2142,9 +2146,14 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
                         "The HTML sample must be at most 2 MiB.",
                     ));
                 }
-                Ok(preview_extraction(&rule, &html))
+                Ok(if picker {
+                    crate::custom::picker_preview(&html)
+                } else {
+                    preview_extraction(&rule, &html)
+                })
             }
             ExtractionPreview::Url {
+                picker,
                 rule,
                 url,
                 site,
@@ -2168,6 +2177,7 @@ async fn extraction_preview(app: &App, req: Request) -> Response {
                     &target,
                     cancel,
                     network_profile.as_deref(),
+                    picker,
                 ))
             }
         }
