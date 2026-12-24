@@ -274,7 +274,7 @@ impl Command {
                         .tempdir_in(path.parent().unwrap())?;
                     let previous = saved.path().join(NAME);
                     fs::rename(&path, &previous)?;
-                    saved.keep();
+                    let _ = saved.keep();
                     backup = Some(previous.clone());
                     if let Err(error) = install_at(target, &root, &path, false) {
                         if let Err(restore) = fs::rename(&previous, &path) {
