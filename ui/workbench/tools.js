@@ -1,4 +1,4 @@
-import { el, safeAddress } from './core.js';
+import { api, el, safeAddress } from './core.js';
 
 function field(label, input) {
   return el('label', { class: 'field' }, label, input);
@@ -63,7 +63,7 @@ function builder() {
 }
 
 export function renderTools(main) {
-  main.replaceChildren(el('h1', {}, 'SEO tools'), builder());
+  main.replaceChildren(el('h1', {}, 'SEO tools'), builder(), draftEditor());
 }
 
 export function snippet(row) {
@@ -92,4 +92,30 @@ export function snippet(row) {
         el('button', { type: 'button', onclick: reset }, 'Reset draft')),
       el('p', {}, 'Recorded title · ', el('bdi', {}, row.title || 'Missing')),
       el('p', {}, 'Recorded description · ', el('bdi', {}, row.metaDescription || 'Missing'))));
+}
+
+function draftEditor() {
+  const language = el('select', {}, ...[['en','English'],['fa','Persian'],['und','Other']].map(([value,label]) => el('option',{value},label)));
+  const text = el('textarea', { dir: 'auto', rows: 8, maxlength: 32000, autocomplete: 'off' });
+  const result = el('div', { class: 'stack', 'aria-live': 'polite' });
+  let revision = 0;
+  async function analyze() {
+    const current = ++revision;
+    result.textContent = 'Analyzing…';
+    try {
+      const report = await api('/api/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: text.value, language: language.value }) });
+      if (current !== revision) return;
+      result.replaceChildren(el('h3', {}, report.words + ' words · ' + language.selectedOptions[0].textContent),
+        report.checks.map(check => el('p', {}, check.message)),
+        el('p', {}, 'Top phrases · share of all same-length word sequences. Select a phrase to see the first occurrence.'),
+        report.groups.map(({total,items},i) => el('details', {}, el('summary', {}, ['Words','Bigrams','Trigrams'][i] + ' · ' + total),
+          items.map(item => el('button', { type:'button', dir:'auto', onclick: () => {
+            text.focus(); text.setSelectionRange(item.start, item.end);
+          } }, item.example + ' · ' + item.count + ' · ' + (100 * item.count / total).toFixed(2) + '%')))));
+    } catch (error) { if (current === revision) result.textContent = error.message; }
+  }
+  return el('details', { class: 'panel stack', oninput: () => { revision++; result.replaceChildren(); } },
+    el('summary', {}, 'Draft content analysis'), el('p', {}, 'Processed by your local Sonjoo server. No audit or saved draft.'),
+    field('Language', language), field('Draft text', text), el('button', { onclick: analyze }, 'Analyze draft'), result);
 }

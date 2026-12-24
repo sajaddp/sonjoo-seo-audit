@@ -488,6 +488,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
      {"method":"POST","path":"/api/sheets","purpose":"Manage Google Sheets access or confirm creation from a local workbook preview"},
+     {"method":"POST","path":"/api/draft","purpose":"Analyze unsaved draft text locally"},
      {"method":"POST","path":"/api/logs","purpose":"Import access logs, manage log projects or inspect crawler activity"},
      {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
      {"method":"POST","path":"/api/extraction/preview","purpose":"Test an extraction rule on sample HTML or a same-origin URL"},
@@ -3082,6 +3083,24 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return option_error("Expected a Google Sheets request.");
             };
             return sheet_action(&app, input).await;
+        }
+        if path == "/api/draft" {
+            let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+                return option_error("Expected a text draft.");
+            };
+            let Ok(slot) = app.extraction_preview_slots.clone().try_acquire_owned() else {
+                return option_error("Preview busy. Try again shortly.");
+            };
+            return match tokio::task::spawn_blocking(move || {
+                let _slot = slot;
+                crate::rules::group2::draft(&input)
+            })
+            .await
+            {
+                Ok(Ok(value)) => good(value),
+                Ok(Err(message)) => option_error(message),
+                Err(_) => option_error("Draft analysis interrupted."),
+            };
         }
         if path == "/api/logs" {
             let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
