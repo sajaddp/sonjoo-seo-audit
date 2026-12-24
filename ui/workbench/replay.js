@@ -185,6 +185,7 @@ export function replayButton(endpoint, initial) {
             for (const item of saved) {
               if (item.kind.startsWith('warc-') && (!assets.has(item.url) || item.kind === 'warc-' + device)) assets.set(item.url, item);
             }
+            preview.append(taskCheck(html, page.documentUrl || url, omitted > 0 || more));
             preview.append(pageView(html, page.documentUrl || url, assets, open, file));
           } catch (error) {
             if (!signal.aborted && preview.contains(info)) preview.append(el('p', { role: 'alert' }, error.message));
@@ -200,4 +201,45 @@ export function replayButton(endpoint, initial) {
     }
     show(initial);
   });
+}
+
+function taskCheck(html, url, incomplete) {
+  const title = el('input',{placeholder:'Contact form','aria-label':'Task name'});
+  const expected = el('textarea',{rows:5,'aria-label':'Requirements',placeholder:'Text: Contact\nLink: Book | /booking\nField: Email\nButton: Send'});
+  const result = el('div',{'aria-live':'polite'});
+  function check() {
+    const template=document.createElement('template');
+    template.innerHTML=html;
+    const root=template.content;
+    root.querySelectorAll('script,style,noscript,template').forEach(node=>node.remove());
+    const normalize=s=>(s||'').trim().replace(/\s+/gu,' ').normalize('NFC');
+    const name=node=>normalize(node.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>root.getElementById(id)?.textContent).join(' ')
+      || node.getAttribute('aria-label') || Array.from(node.labels||[],l=>l.textContent).join(' ') || node.textContent || node.getAttribute('value'));
+    function resolve(href) {
+      try { return new URL(href,new URL(root.querySelector('base[href]')?.getAttribute('href') || url,url)).href; }
+      catch { return null; }
+    }
+    const requirements=expected.value.split('\n').map(s=>s.trim()).filter(Boolean);
+    if (!title.value.trim() || !requirements.length || requirements.length>30) {
+      result.textContent='Enter a task name and 1–30 requirements.'; return;
+    }
+    let count=0;
+    const evidence=requirements.map(line=>{
+      const match=line.match(/^(text|button|link|field):\s*(.+)$/i);
+      if (!match) return el('li',{},'Invalid requirement · '+line);
+      const kind=match[1].toLowerCase();
+      const [wanted,href]=kind==='link'?match[2].split('|').map(normalize):[normalize(match[2])];
+      const selector={button:'button,[role=button],input[type=submit],input[type=button]',link:'a[href]',field:'input:not([type=hidden]),textarea,select'}[kind];
+      const found=selector ? Array.from(root.querySelectorAll(selector)).some(node=>name(node)===wanted &&
+        (kind!=='link'||(href && resolve(href) && resolve(node.getAttribute('href'))===resolve(href)))) :
+        normalize(root.textContent).includes(wanted);
+      if (found) count++;
+      return el('li',{},(found?'Present':incomplete?'Unknown · capture gaps':'Missing in capture')+' · '+line);
+    });
+    result.replaceChildren(el('strong',{},title.value+' · '+count+' of '+requirements.length+' present'),el('ul',{},evidence));
+  }
+  return el('details',{class:'stack',oninput:()=>result.replaceChildren()},el('summary',{},'Check task requirements'),
+    el('p',{},'Checks markup from the selected source only. No links or forms are activated. Matches do not prove the task works.'),
+    el('label',{class:'field'},'Task name',title),el('label',{class:'field'},'One per line · Text, Link (name | URL), Field or Button',expected),
+    action('Check captured page',check),result);
 }
