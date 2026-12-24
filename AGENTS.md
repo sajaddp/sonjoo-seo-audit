@@ -16,6 +16,12 @@ For audit rules and findings, also apply expertise in technical SEO, AEO, and GE
 - Distinguish assumptions, static review, formal proofs, and independently measured runtime behavior. Never claim verification without evidence.
 - Respect the task's scope and its explicit validation instructions. When implementation and independent validation are separate, do not run deferred validation during implementation.
 
+## Local testing while a pull request is open
+
+- Rely on GitHub Actions for pull request validation, including draft pull requests.
+- Before committing, you may run local tests limited to the code changed in the pending commit.
+- For any other local test run, proceed only if it is necessary. Explain why, specify the tests, and wait for the user's explicit approval before running them. A failed CI check does not grant approval.
+
 ## Repository Rust skills
 
 For Rust tasks, read the matching `SKILL.md` before starting. Use the smallest set that covers the task and load supporting references as needed. Claude has matching copies under `.claude/skills/`.
