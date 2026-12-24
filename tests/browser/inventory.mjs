@@ -78,13 +78,16 @@ try {
   const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });
   await analytics.click();
   const ga = analytics.locator('..').locator('form');
-  await page.route('**/api/measurements', route => route.fulfill({ json: { rows: [], total: 0 } }));
+  await page.route('**/api/measurements', route => route.fulfill({ json: { rows: null, total: null } }));
   await ga.getByLabel('GA4 property ID').fill('123');
   await ga.getByLabel('From', { exact: true }).fill('2026-01-01');
   await ga.getByLabel('Through', { exact: true }).fill('2026-01-31');
   await ga.getByText('Read organic landing pages').click();
   const organic = ga.getByRole('region', { name: 'Organic Search' });
   await organic.waitFor();
+  assert.match(await ga.innerText(), /GA4 returned no organic landing pages for this period/);
+  assert.deepEqual(await organic.locator('tbody tr').first().locator('td').allInnerTexts().then(cells => cells.slice(1)),
+    ['Missing', '—', '—']);
   assert.equal(await organic.locator('tbody tr').count(), 50);
   assert.doesNotMatch(await ga.innerText(), /false/);
   await ga.getByText('More results').press('Enter');

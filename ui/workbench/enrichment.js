@@ -124,10 +124,10 @@ function analytics(endpoint, selection, urlLink) {
           ' of ' +
           total +
           ' URLs in the selection at lookup time. ' +
-          (data.rows?.length || 0) +
-          ' of ' +
-          (data.total ?? 'unknown') +
-          ' landing rows. Exact host, path and query. Missing is unknown. ' +
+          (data.rows?.length
+            ? data.rows.length + (data.total == null ? '' : ' of ' + data.total) + ' landing rows. '
+            : 'GA4 returned no organic landing pages for this period. ') +
+          'Exact host, path and query. Missing is unknown. ' +
           (data.thresholded ? 'Thresholding may apply. ' : '') +
           (data.loss ? 'Grouped rows may hide pages.' : '')
       ),
