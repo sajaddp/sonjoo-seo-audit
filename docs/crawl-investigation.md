@@ -66,3 +66,12 @@ the equivalent list, then browse the matching table. Reset returns to the
 window root. SVG and standalone HTML exports include the selected map,
 focus, scope and filters. HTML supports offline zoom and keyboard inspection.
 These files contain URLs and may include private search terms.
+
+## Archive a crawl
+
+Enable private page evidence and HTTP responses for WARC export on a saved
+crawl. Under URL details → Private captures, choose **Export crawl WACZ**.
+The package includes independent gzip WARC records, a sorted CDX index,
+a page list, times and SHA-256 integrity metadata. It contains only retained
+HTTP captures. Treat exports as sensitive and disable networking and scripts
+in external viewers. Deleting a capture does not delete downloaded copies.

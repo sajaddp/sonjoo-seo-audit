@@ -178,6 +178,8 @@ Open **Private captures** in the URL inspector to view inert text and PNGs or do
 
 **Include HTTP responses for WARC export** also records observed HTTP and Chromium GET responses within the same budget. **Export crawl WARC** writes a WARC 1.1 file. It includes decoded bodies, selected response headers, source and document provenance, and SHA-256 digests. Redirects followed without reading the body are marked truncated. Missing bodies have metadata records where space permits. WARC excludes DOM snapshots, credentials and request headers. Inspect untrusted archives offline with networking and active content disabled. Keep exported copies private and delete them separately.
 
+**Export crawl WACZ** packages the same HTTP captures with a page list, timestamps, integrity metadata and a byte-range index for compatible archive viewers. It requires HTTP responses to have been retained during the original crawl.
+
 ## Inspect a URL
 
 Select an inventory URL, or choose **Inspect URL** beside a page under **Issues → Prioritized fixes**. The URL explorer opens with the recorded HTTP status, indexability, metadata and findings for that URL. Use **Jump to section** to go straight to response headers and redirects, headings and structured data, internal and external links, page resources, and available browser performance readings.

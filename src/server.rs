@@ -3515,6 +3515,18 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             }
             if seg.len() == 4 && seg[3] == "captures" && matches!(method.as_str(), "GET" | "DELETE")
             {
+                if method == "GET" && field(&query, "export") == Some("wacz") {
+                    let store = app.store.clone();
+                    let audit = id.to_owned();
+                    return archive_download(&app, id, "application/wacz", "wacz", move || {
+                        let db = store.connection()?;
+                        let file =
+                            report_file(|out| crate::captures::wacz::export(&db, &audit, out))?;
+                        let length = file.metadata()?.len();
+                        Ok((file, length))
+                    })
+                    .await;
+                }
                 if method == "GET" && field(&query, "export") == Some("warc") {
                     let store = app.store.clone();
                     let audit = id.to_owned();

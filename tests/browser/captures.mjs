@@ -42,6 +42,11 @@ try {
     if (kind.endsWith('-png')) assert.equal((await file.body()).subarray(1,4).toString(), 'PNG');
     else assert.match(await file.text(), /Crawl branch/);
   }
+  const wacz = await client.get(endpoint + '?export=wacz');
+  assert.equal(wacz.headers()['content-type'], 'application/wacz');
+  const packaged = await wacz.body();
+  assert(packaged.includes('archive/crawl.warc.gz') && packaged.includes('indexes/index.cdx'));
+  if (process.env.CAPTURE_WACZ) await writeFile(process.env.CAPTURE_WACZ, packaged);
   const archive = await client.get(endpoint + '?export=warc');
   assert.equal(archive.headers()['content-type'], 'application/warc', await archive.statusText());
   const bytes = await archive.body();

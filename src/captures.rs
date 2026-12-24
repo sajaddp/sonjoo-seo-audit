@@ -1,4 +1,5 @@
 //! Private, per-run evidence. Only a successful audit transaction publishes it.
+pub(crate) mod wacz;
 mod warc;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
