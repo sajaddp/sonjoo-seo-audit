@@ -61,11 +61,15 @@ fn key(url: &url::Url) -> String {
     }
     name.push(')');
     let path = canonical_bytes(url.path());
-    name.push_str(if path == "/" {
-        "/"
-    } else {
-        path.trim_end_matches('/')
-    });
+    name.push('/');
+    let mut segments = path.split('/').filter(|part| !part.is_empty());
+    if let Some(first) = segments.next() {
+        name.push_str(first);
+        for part in segments {
+            name.push('/');
+            name.push_str(part);
+        }
+    }
     if let Some(query) = url.query().filter(|value| !value.is_empty()) {
         let normalized = canonical_bytes(query);
         let mut pairs = normalized.split('&').collect::<Vec<_>>();
@@ -91,6 +95,9 @@ fn lookup_keys_follow_surt_order() {
             "https://www2.example.org/hi%20ya/?x=%2f",
             "org,example)/hi%20ya?x=/",
         ),
+        ("https://www.example.net//a///b/", "net,example)/a/b"),
+        ("https://www.example.net/a/%2fb", "net,example)/a/b"),
+        ("https://www.example.net///", "net,example)/"),
         ("http://127.0.0.1:8080/a", "1,0,0,127:8080)/a"),
     ] {
         assert_eq!(key(&url::Url::parse(url).unwrap()), expected)

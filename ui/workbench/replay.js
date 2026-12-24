@@ -41,7 +41,10 @@ function pageView(html, base, assets, open, file) {
       }
       const target = tag === 'a' && node.hasAttribute('href') && address(node.getAttribute('href'), base);
       if (target) {
-        parent.append(action(node.textContent.trim() || node.querySelector('img')?.alt || target, () => open(target)));
+        const link = action('', () => open(target));
+        project(node, link, depth + 1);
+        if (!link.textContent.trim() && !link.querySelector('img[alt]:not([alt=""])')) link.append(target);
+        parent.append(link);
       } else {
         const container = el(readable.has(tag) ? tag : 'span');
         parent.append(container);
@@ -107,14 +110,32 @@ export function replayButton(endpoint, initial) {
           .map(kind => saved.find(item => item.kind === kind && item.url === url)).find(Boolean);
         body.append(el('h3', {}, url));
         const shot = saved.find(item => item.kind === 'desktop-png') ?? saved.find(item => item.kind === 'mobile-png');
-        if (shot) body.append(el('details', {}, el('summary', {}, 'Original screenshot'),
+        if (shot) body.append(el('details', {}, el('summary', {}, 'Original screenshot · ' + shot.observed),
           el('img', { src: file(shot), alt: 'Captured viewport', loading: 'lazy' })));
-        const files = el('details', {}, el('summary', {}, 'Captured files and gaps (' + items.length + ')'));
-        for (const item of items) {
-          const label = [item.kind, item.url, item.mediaType, item.status, item.state].filter(Boolean).join(' · ');
-          files.append(el('p', {}, item.state === 'saved' ? el('a', { href: file(item) + '&download=1', download: true }, label) : label));
+        const files = el('details', {}, el('summary', {}, 'Captured files and gaps'));
+        const rows = el('div');
+        files.append(rows);
+        function renderFiles(batch, start) {
+          const loadFiles = async next => {
+            const params = new URLSearchParams({ replay: '1', url, offset: next });
+            rows.replaceChildren('Reading captured files…');
+            try {
+              const nextBatch = await api(endpoint + '?' + params, { signal });
+              if (!signal.aborted) renderFiles(nextBatch, next);
+            } catch (error) {
+              if (!signal.aborted) rows.replaceChildren('Could not read files. ', action('Retry', () => loadFiles(next)));
+            }
+          };
+          rows.replaceChildren();
+          if (start) rows.append(action('Previous files', () => loadFiles(start - 100)));
+          if (batch.more) rows.append(action('Next files', () => loadFiles(start + 100)));
+          for (const item of batch.items) {
+            const label = [item.kind, item.url, item.mediaType, item.status, item.state, item.observed].filter(Boolean).join(' · ');
+            rows.append(el('p', {}, item.state === 'saved' ? el('a', { href: file(item) + '&download=1', download: true }, label) : label));
+          }
         }
-        if (more) files.append(el('p', {}, 'Only the first 100 captures are shown. Export the archive for the full set.'));
+        renderFiles(data, 0);
+        if (more) body.append(el('p', {}, 'The preview uses the first 100 captures. Other images may be available in the file list.'));
         body.append(files);
         if (!page) {
           body.append(el('p', {}, 'Page unavailable in this crawl. No live request was made.'));

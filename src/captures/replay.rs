@@ -13,11 +13,24 @@ pub(crate) fn inventory(
         [id],
         |r| r.get(0),
     )?;
-    let mut query=snapshot.prepare(
+    // A render can be retained even if the HTTP body was omitted. Rank
+    // before pagination so one URL cannot occupy multiple history rows.
+    let mut query = snapshot.prepare(if url.is_none() {
+        "WITH candidates AS (
+           SELECT seq, row_number() OVER (PARTITION BY url ORDER BY
+             state='saved' DESC, CASE kind WHEN 'http-html' THEN 0
+             WHEN 'desktop-dom' THEN 1 WHEN 'mobile-dom' THEN 2 ELSE 3 END, seq) AS priority
+           FROM capture_entries WHERE audit=?1 AND kind IN
+             ('http-html','desktop-dom','mobile-dom','desktop-png','mobile-png'))
+         SELECT seq,url,kind,state,observed,meta FROM capture_entries
+         WHERE audit=?1 AND seq IN (SELECT seq FROM candidates WHERE priority=1)
+         ORDER BY seq LIMIT 101 OFFSET ?3"
+    } else {
         "SELECT seq,url,kind,state,observed,meta FROM capture_entries
-         WHERE audit=?1 AND ((?2 IS NULL AND kind='http-html') OR
-         (?2 IS NOT NULL AND (url=?2 OR (kind LIKE 'warc-%' AND json_extract(meta,'$.document')=?2))))
-         ORDER BY CASE WHEN url=?2 THEN 0 ELSE 1 END, seq LIMIT 101 OFFSET ?3")?;
+         WHERE audit=?1 AND (url=?2 OR (kind LIKE 'warc-%' AND json_extract(meta,'$.document')=?2))
+         ORDER BY CASE WHEN kind NOT LIKE 'warc-%' THEN 0 WHEN url=?2 THEN 1 ELSE 2 END, seq
+         LIMIT 101 OFFSET ?3"
+    })?;
     let mut items = query
         .query_map(params![id, url, offset], |r| {
             let meta = r.get::<_, String>(5)?;
@@ -80,13 +93,21 @@ fn isolates_audits_and_neutralizes_active_content() -> Result<()> {
         json!({"document":url,"headers":{"content-type":"image/svg+xml"}}),
     );
     cap.record(url, "mobile-png", None, json!({}));
+    let dom_only = "https://example.test/rendered";
+    let shot_only = "https://example.test/screenshot";
+    cap.record(dom_only, "desktop-png", Some(b"png"), json!({}));
+    cap.record(dom_only, "desktop-dom", Some(b"rendered"), json!({}));
+    cap.record(shot_only, "mobile-png", Some(b"png"), json!({}));
     cap.persist(&db, "a")?;
+    let list = inventory(&db, "a", None, 1)?;
+    assert_eq!(list["items"][0]["kind"], "desktop-dom");
+    assert_eq!(list["items"][1]["url"], shot_only);
     assert_eq!(
         inventory(&db, "a", None, 0)?["items"]
             .as_array()
             .unwrap()
             .len(),
-        1
+        3
     );
     assert_eq!(
         inventory(&db, "a", Some(url), 0)?["items"][1]["state"],

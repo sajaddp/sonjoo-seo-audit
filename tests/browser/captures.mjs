@@ -83,7 +83,7 @@ try {
   await page.getByRole('button', { name: 'Replay crawl' }).click();
   const replay = page.getByRole('dialog', { name: 'Archived crawl' });
   await replay.getByRole('heading', { name: url }).waitFor();
-  await replay.getByRole('img', { name: 'Fixture' }).waitFor();
+  await replay.getByRole('button', { name: /First/ }).getByRole('img', { name: 'Fixture' }).waitFor();
   if (process.env.ARCHITECTURE_SCREENSHOTS) await page.screenshot({ path: process.env.ARCHITECTURE_SCREENSHOTS + '/replay.png' });
   await replay.getByRole('button', { name: 'Second' }).click();
   await replay.getByText(/Page unavailable in this crawl/).waitFor();
@@ -95,6 +95,14 @@ try {
   await replay.getByRole('button', { name: url, exact: true }).waitFor();
   await replay.getByRole('button', { name: 'Close' }).click();
   assert.deepEqual(liveRequests, []);
+  const history = await browser.newPage();
+  await history.goto(base + '/history');
+  await history.getByRole('button', { name: 'Replay crawl', exact: true }).click();
+  const saved = history.getByRole('dialog', { name: 'Archived crawl' });
+  await saved.getByRole('button', { name: url, exact: true }).click();
+  await saved.getByRole('heading', { name: url, exact: true }).waitFor();
+  await saved.getByRole('article').waitFor();
+  await history.close();
   await page.getByRole('button', { name: 'Inspect HTTP HTML' }).click();
   await page.locator('#crawl-url-view pre').filter({ hasText: 'Crawl branch' }).waitFor();
   await page.locator('#crawl-url-view summary').getByText('Mobile lab diagnostics', { exact: true }).click();
@@ -114,6 +122,8 @@ try {
   assert.equal((await client.get(endpoint + '?item=1')).ok(), false);
   assert((await client.get(api + '/crawl')).ok());
   assert(!(await client.get(endpoint + '?export=warc')).ok());
+  assert(!(await client.get(endpoint + '?export=wacz')).ok());
+  assert(!(await client.get(endpoint + '?replay=1')).ok());
   const redirect = new URL('/page-inventory/redirect', url).href;
   const secret = new URL('/url-detail/article?note=excluded-private-value', url).href;
   const privateRedirects = ['private', 'cookie'].map(kind => new URL('/page-inventory/' + kind + '-redirect', url).href);
