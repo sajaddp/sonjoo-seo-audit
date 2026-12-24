@@ -562,7 +562,7 @@ fn compare_evidence(
     if before.blocks.join(" ") == after.blocks.join(" ") {
         row["primaryTextDifference"] = json!(false);
         row["primaryTextChanges"] = json!({"addedBlocks":0,"removedBlocks":0,"addedExamples":[],"removedExamples":[],"interpretation":"observed-advisory"});
-        row["primaryTextSimilarity"] = json!(1.0);
+        row["primaryTextSimilarity"] = json!((baseline_shingles.len() >= 5).then_some(1.0));
         return;
     }
     let (added, added_examples) = changed_blocks(after, before);
