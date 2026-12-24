@@ -1,25 +1,25 @@
 # Sonjoo SEO Audit Roadmap
 
-The roadmap orders **75 open issues in 62 execution groups** from the smallest changes to the most complex work. There are 57 single-issue groups and five coordinated groups covering the other 18 issues.
+The roadmap orders **75 open issues in 62 execution groups** across five levels of delivery complexity. There are 57 single-issue groups and five coordinated groups covering the other 18 issues.
 
 ## Roadmap overview
 
 | Level | Complexity | Groups | Issues | Points | Share of points | pain score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | [1](#level-1) | Simple (1–3 points) | 12 | 12 | 29 | 6.1% | 6.0/10 |
-| [2](#level-2) | Moderate | 22 | 22 | 110 | 23.1% | 6.7/10 |
-| [3](#level-3) | Moderately complex | 16 | 16 | 128 | 26.8% | 7.0/10 |
+| [2](#level-2) | Moderate | 20 | 20 | 100 | 21.0% | 6.7/10 |
+| [3](#level-3) | Moderately complex | 15 | 15 | 120 | 25.2% | 6.9/10 |
 | [4](#level-4) | Complex | 8 | 11 | 107 | 22.4% | 5.9/10 |
-| [5](#level-5) | Very complex | 4 | 14 | 103 | 21.6% | 7.1/10 |
+| [5](#level-5) | Very complex | 7 | 17 | 121 | 25.4% | 7.2/10 |
 | **Total** | | **62** | **75** | **477** | **100%** | **6.6/10** |
 
-Completing Levels 1 and 2 would address 34 issues for 139 points, or 29.1% of the estimated work.
+Completing Levels 1 and 2 would address 32 issues for 129 points, or 27.0% of the estimated work.
 
 ## How to use this roadmap
 
-- Follow the numbered groups in order of increasing complexity. Independent groups and tasks with the same step number can proceed in parallel when their inputs are ready and their changes are compatible. Verify each level before moving to the next.
+- Follow the levels in order and use the table order within each level. Group numbers are stable identifiers. Independent groups and tasks with the same step number can proceed in parallel when their inputs are ready and their changes are compatible. Verify each level before moving to the next.
 - Each issue appears in exactly one group. A single-issue group can meet its acceptance criteria without another open issue being completed first. A coordinated group shares evidence or has a specific prerequisite described below.
-- Points estimate relative engineering effort, including implementation, integration, testing and regression risk. Use 1, 2, 3, 5, 8, 13 or 21 points per issue. Count shared work once and sum the member estimates to place a coordinated group. Points exclude calendar delays such as obtaining signing credentials.
+- Points estimate relative engineering effort, including implementation, integration, testing and regression risk. Use 1, 2, 3, 5, 8, 13 or 21 points per issue. Count shared work once and sum the member estimates to place a coordinated group. Points exclude fees and calendar delays. A high compatibility risk or a funding dependency can place a group in a later level without changing its effort estimate.
 - `pain score` estimates how much an issue affects users on a scale from 1 (minor inconvenience) to 10 (critical disruption). It weighs severity, likely frequency and the availability of workarounds independently of engineering effort. These are planning estimates. The overview shows the mean across individual issues in each level and overall, rounded to one decimal place.
 - Review the [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) and their linked comments for the full scope and acceptance criteria. The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks progress. Close each issue only after verifying its own requirements.
 - Keep each issue intact within its assigned level. Coordinate shared data contracts and test fixtures before implementation. Use focused pull requests that can be reviewed and verified independently.
@@ -47,7 +47,7 @@ Start with narrowly scoped fixes and tools that use existing audit evidence. Che
 
 ## Level 2
 
-**Moderate · 22 groups · 22 issues · 110 points**
+**Moderate · 20 groups · 20 issues · 100 points**
 
 Each group can ship independently. The topic view can use existing semantic clusters. Keyword gap analysis can use imported ranking data. The Excel tracker uses recorded repairs even when a project has no manual checklist.
 
@@ -66,19 +66,17 @@ Each group can ship independently. The topic view can use existing semantic clus
 | 23 | [#237](https://github.com/sajaddp/sonjoo-seo-audit/issues/237) | Check whether page content, links and named controls support a specified visitor task. | 5 | 5/10 |
 | 24 | [#222](https://github.com/sajaddp/sonjoo-seo-audit/issues/222) | Manage multiple agent skill installations and preserve custom copies during replacement. | 5 | 4/10 |
 | 25 | [#212](https://github.com/sajaddp/sonjoo-seo-audit/issues/212) | Build, test and export `robots.txt` policies with [expanded crawler profiles](https://github.com/sajaddp/sonjoo-seo-audit/issues/212#issuecomment-8034558702). | 5 | 7/10 |
-| 26 | [#187](https://github.com/sajaddp/sonjoo-seo-audit/issues/187) | Sign Windows installers for x64 and ARM64 and verify publisher identity. | 5 | 8/10 |
 | 27 | [#226](https://github.com/sajaddp/sonjoo-seo-audit/issues/226) | Test missing URLs across selected route templates for suspected soft 404 responses. | 5 | 8/10 |
 | 28 | [#181](https://github.com/sajaddp/sonjoo-seo-audit/issues/181) | Visualize existing semantic topic clusters and let users inspect their member pages. | 5 | 5/10 |
 | 29 | [#207](https://github.com/sajaddp/sonjoo-seo-audit/issues/207) | Classify HTTP errors on linked destinations and retain referring pages. | 5 | 9/10 |
 | 30 | [#236](https://github.com/sajaddp/sonjoo-seo-audit/issues/236) | Identify competitor keyword gaps using comparable imported or authorized ranking observations. | 5 | 6/10 |
 | 31 | [#250](https://github.com/sajaddp/sonjoo-seo-audit/issues/250) | Chart canonical implementation across the inventory and filter by indexability. | 5 | 7/10 |
 | 32 | [#73](https://github.com/sajaddp/sonjoo-seo-audit/issues/73) | Retrieve real-user Core Web Vitals from the Chrome UX Report (CrUX) with explicit URL and origin coverage. | 5 | 8/10 |
-| 33 | [#191](https://github.com/sajaddp/sonjoo-seo-audit/issues/191) | Measure redundant data in full JSON exports and reduce confirmed duplication while preserving detailed evidence. | 5 | 6/10 |
 | 34 | [#150](https://github.com/sajaddp/sonjoo-seo-audit/issues/150) | Extend Search Console page analytics and CSV imports beyond 1,000 rows with bounded pagination. | 5 | 8/10 |
 
 ## Level 3
 
-**Moderately complex · 16 groups · 16 issues · 128 points**
+**Moderately complex · 15 groups · 15 issues · 120 points**
 
 Coordinate data formats across related features while keeping the integrations optional. Preserve separate sources for CrUX field data, remote PageSpeed Insights measurements and local Lighthouse runs. PDF export can start with existing charts and adopt new ones as they become available.
 
@@ -92,7 +90,6 @@ Coordinate data formats across related features while keeping the integrations o
 | 40 | [#209](https://github.com/sajaddp/sonjoo-seo-audit/issues/209) | Compare SEO findings across multiple sites with visible differences in scope and coverage. | 8 | 7/10 |
 | 41 | [#235](https://github.com/sajaddp/sonjoo-seo-audit/issues/235) | Extract and rank important keyphrases locally from page content. | 8 | 5/10 |
 | 42 | [#75](https://github.com/sajaddp/sonjoo-seo-audit/issues/75) | Match Google Analytics 4 landing-page sessions and key events to crawled URLs. | 8 | 7/10 |
-| 43 | [#188](https://github.com/sajaddp/sonjoo-seo-audit/issues/188) | Sign and notarize macOS builds for Apple silicon and Intel. | 8 | 9/10 |
 | 44 | [#76](https://github.com/sajaddp/sonjoo-seo-audit/issues/76) | Import optional external backlink metrics and support [manual disavow file export](https://github.com/sajaddp/sonjoo-seo-audit/issues/76#issuecomment-8031496162). | 8 | 6/10 |
 | 45 | [#80](https://github.com/sajaddp/sonjoo-seo-audit/issues/80) | Refresh Looker Studio reports from selected saved audits on a schedule. | 8 | 6/10 |
 | 46 | [#249](https://github.com/sajaddp/sonjoo-seo-audit/issues/249) | Let users select analytical charts and tables for printable client PDF reports. | 8 | 8/10 |
@@ -144,12 +141,19 @@ Agree on stable repair references and effort bands. Checks for counts and refere
 
 ## Level 5
 
-**Very complex · 4 groups · 14 issues · 103 points**
+**Very complex · 7 groups · 17 issues · 121 points**
+
+Groups 26 and 43 depend on funding for platform signing credentials and access to the respective release services. Schedule each platform independently when its signing budget and credentials are available.
+
+Group 33 carries a compatibility risk across direct JSON exports and downloads of saved audits. Measure duplication on a reproducible crawl first. If the export changes, compare size and evidence coverage on the same crawl, verify that each finding still maps to its URLs and check that large reports still stream within the memory budget.
 
 Keep cross-browser support and throughput work independently measurable. For performance comparisons, establish a reproducible baseline, keep JavaScript rendering enabled and verify accuracy across small, medium and large workloads.
 
 | Group | Issue | Scope | Points | pain score |
 | ---: | --- | --- | ---: | ---: |
+| 26 | [#187](https://github.com/sajaddp/sonjoo-seo-audit/issues/187) | Sign Windows installers for x64 and ARM64 and verify publisher identity. | 5 | 8/10 |
+| 33 | [#191](https://github.com/sajaddp/sonjoo-seo-audit/issues/191) | Measure redundant data in full JSON exports and reduce confirmed duplication while preserving detailed evidence. | 5 | 6/10 |
+| 43 | [#188](https://github.com/sajaddp/sonjoo-seo-audit/issues/188) | Sign and notarize macOS builds for Apple silicon and Intel. | 8 | 9/10 |
 | 59 | [#81](https://github.com/sajaddp/sonjoo-seo-audit/issues/81) | Evaluate and support optional Firefox and WebKit rendering with explicit engine identity and measurement limits. | 21 | 4/10 |
 | 60 | [#152](https://github.com/sajaddp/sonjoo-seo-audit/issues/152) | Improve audit throughput through hardware-aware processing and pipeline optimization while preserving coverage and bounded memory. | 21 | 9/10 |
 
