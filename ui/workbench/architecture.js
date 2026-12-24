@@ -1,5 +1,5 @@
 import { api, safeAddress, savedSegments, crawlReachability, el, icon, recordedCrawlDepth, table, urlDetailHref } from './core.js';
-import { createArchitectureGraph } from './architecture-graph.js';
+import { createArchitectureGraph, sunburst } from './architecture-graph.js';
 
 const pageSize = 36;
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -121,7 +121,7 @@ export function renderArchitecture(host, context) {
   const hierarchy = button('Link distance', () => changeMode('hierarchy'), { 'aria-pressed': 'true' });
   const network = button('Link network', () => changeMode('network'), { 'aria-pressed': 'false', disabled: true });
   const layouts = new Map([['hierarchy', hierarchy], ['network', network]]);
-  for (const [id, label] of [['crawl', 'Crawl tree'], ['directory', 'Directory tree'], ['force', 'Force diagram']]) {
+  for (const [id, label] of [['crawl', 'Crawl tree'], ['directory', 'Directory tree'], ['sunburst', 'Sunburst'], ['force', 'Force diagram']]) {
     layouts.set(id, button(label, () => changeMode(id), { 'aria-pressed': 'false' }));
   }
   const modes = el('div', { class: 'architecture-mode', role: 'group', 'aria-label': 'View by' }, [...layouts.values()]);
@@ -139,7 +139,9 @@ export function renderArchitecture(host, context) {
   const error = el('div', { class: 'architecture-note', hidden: true });
   const graph = createArchitectureGraph({ onSelect: (url) => selectUrl(url) });
   const inspector = el('section', { class: 'panel architecture-inspector', 'aria-label': 'URL and links' });
-  const graphPanel = el('div', { class: 'architecture-diagram-panel', hidden: true }, graph.element);
+  const radial = el('section', { class: 'architecture-radial panel', 'aria-label': 'Sunburst', hidden: true });
+  let branchUrls;
+  const graphPanel = el('div', { class: 'architecture-diagram-panel', hidden: true }, graph.element, radial);
   const workspace = el('div', { class: 'architecture-workspace', hidden: true }, graphPanel, inspector);
   const resultsHeading = el('h3', { id: 'architecture-urls-title', tabindex: '-1' }, 'URLs in this view');
   const resultRows = el('div');
@@ -394,7 +396,7 @@ export function renderArchitecture(host, context) {
 
   function renderResults() {
     const selected = nodes.get(selectedUrl);
-    const rows = [...nodes.values()];
+    const rows = branchUrls ? branchUrls.map(url => nodes.get(url)) : [...nodes.values()];
     const lens = Boolean(focusedUrl) && data.focused?.url === focusedUrl;
     pagination.hidden = lens || data.matches <= pageSize;
     previous.disabled = offset === 0;
@@ -451,7 +453,16 @@ export function renderArchitecture(host, context) {
       renderOverview();
       jump.hidden = workspace.hidden = results.hidden = !nodes.size;
       graphPanel.hidden = !nodes.size;
-      graph.update({ mode, nodes: data.nodes, edges: data.edges, focusUrl: focusedUrl, selectedUrl });
+      branchUrls = null;
+      radial.hidden = mode !== 'sunburst';
+      graph.element.hidden = !radial.hidden;
+      if (radial.hidden) graph.update({ mode, nodes: data.nodes, edges: data.edges, focusUrl: focusedUrl, selectedUrl });
+      else if (nodes.size) sunburst(radial, data, (urls, browse) => {
+        branchUrls = urls;
+        if (!urls.includes(selectedUrl)) selectUrl(urls[0]);
+        renderResults();
+        if (browse) resultsHeading.focus();
+      });
       const count = nodes.size;
       const connections = data.links?.truncated ? ' Additional connections are available in URL details.' : '';
       if (!count) progress.textContent = 'No recorded URLs match these filters.';

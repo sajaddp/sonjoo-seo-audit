@@ -128,6 +128,14 @@ try {
   await accessibility();
   assert.doesNotMatch(await inspector.textContent(), /\bfalse\b|\[object /);
   await capture('desktop-depth');
+  await main.getByRole('button', { name: 'Sunburst', exact: true }).click();
+  const radial = main.getByRole('region', { name: 'Sunburst', exact: true });
+  const folders = radial.getByRole('group', { name: 'Directory sizes' });
+  await folders.getByRole('button', { name: /architecture-guides/ }).press('Enter');
+  await radial.getByRole('button', { name: 'Browse matching URLs' }).click();
+  assert.equal(await results.locator('tbody tr').count(), 3);
+  await radial.getByRole('button', { name: 'Reset' }).click();
+  assert(await results.locator('tbody tr').count() > 3);
   for (const view of ['Crawl tree', 'Directory tree', 'Force diagram', 'Link distance']) {
     await Promise.all([page.waitForResponse((response) => response.url().includes('view=architecture')),
       main.getByRole('button', { name: view, exact: true }).click()]);

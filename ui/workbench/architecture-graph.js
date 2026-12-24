@@ -69,6 +69,92 @@ function addLane(layout, label, nodes, start, options = {}) {
 }
 
 // Build a forest from this window only. Directory labels are virtual, never URLs.
+function folders(address) {
+  return address.pathname.split('/').slice(1, -1).filter(Boolean).slice(0, 6);
+}
+
+// Only aggregate the bounded API window. Every URL ends in exactly one leaf.
+export function directoryWindow(nodes) {
+  const branch = (label, parent) => ({ label, parent, children: new Map(), urls: [] });
+  const root = branch('All folders');
+  const hosts = new Set(nodes.map(node => new URL(node.url).origin));
+  for (const { url } of nodes) {
+    const address = new URL(url);
+    const path = folders(address).map(name => name + '/');
+    if (hosts.size > 1) path.unshift(address.origin);
+    let current = root;
+    current.urls.push(url);
+    for (const name of [...path, 'Pages here']) {
+      if (!current.children.has(name)) current.children.set(name, branch(name, current));
+      current = current.children.get(name);
+      current.urls.push(url);
+    }
+  }
+  return root;
+}
+
+function svgNode(name, attributes, text) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', name);
+  for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+  if (text != null) node.textContent = text;
+  return node;
+}
+
+export function sunburst(host, data, selectBranch) {
+  const root = directoryWindow(data.nodes);
+  const control = (label, onclick) => el('button', { type: 'button', onclick }, label);
+  const colors = ['#136e75', '#6359aa', '#b25c26', '#3067ad', '#947228', '#387644'];
+  function show(scope, focus = false) {
+    const count = scope.urls.length;
+    const crumbs = [];
+    for (let part = scope; part; part = part.parent) crumbs.unshift(part);
+    const trail = el('nav', { class: 'architecture-actions', 'aria-label': 'Sunburst path' },
+      control('Reset', () => show(root, true)), crumbs.map(part => part === scope
+        ? el('strong', { 'aria-current': 'location' }, part.label)
+        : control(part.label, () => show(part, true))));
+    const chart = svgNode('svg', { viewBox: '-205 -205 410 410', 'aria-hidden': 'true' });
+    const list = el('div', { class: 'sunburst-list', role: 'group', 'aria-label': 'Directory sizes' });
+    const point = (angle, radius) => [Math.sin(angle) * radius, -Math.cos(angle) * radius].join(' ');
+    const describe = part => `${part.label} · ${part.urls.length} · ${(100 * part.urls.length / count).toFixed(1)}%`;
+    function draw(part, start, depth, color) {
+      let angle = start;
+      let index = 0;
+      for (const child of part.children.values()) {
+        const span = 2 * Math.PI * child.urls.length / count;
+        const end = angle + Math.min(span, 2 * Math.PI - .00001);
+        const outer = 90 + depth * 36;
+        const inner = outer - 35;
+        const arc = radius => `A ${radius} ${radius} 0 ${Number(span > Math.PI)}`;
+        const fill = color ?? colors[index++ % colors.length];
+        const d = `M ${point(angle, inner)} L ${point(angle, outer)} ${arc(outer)} 1 ${point(end, outer)}
+          L ${point(end, inner)} ${arc(inner)} 0 ${point(angle, inner)} Z`;
+        const path = svgNode('path', { d, fill, 'fill-opacity': 1 - depth * .13, stroke: '#fff', 'stroke-width': 1 });
+        path.append(svgNode('title', {}, describe(child)));
+        const enter = () => show(child, true);
+        path.addEventListener('click', enter);
+        chart.append(path);
+        if (!depth) {
+          const row = control(describe(child), enter);
+          row.style.setProperty('--swatch', fill);
+          list.append(row);
+        }
+        if (depth < 3) draw(child, angle, depth + 1, fill);
+        angle += span;
+      }
+    }
+    draw(scope, 0, 0);
+    chart.append(svgNode('text', { 'text-anchor': 'middle', y: 6, fill: 'currentColor' }, count + (count === 1 ? ' URL' : ' URLs')));
+    const heading = el('h3', { tabindex: '-1' }, crumbs.map(c => c.label).join(' › '));
+    const browse = control('Browse matching URLs', () => selectBranch(scope.urls, true));
+    host.replaceChildren(trail, heading,
+      el('p', { class: 'architecture-note' }, `${count} URLs in scope. Window of ${root.urls.length} of ${data.matches} filtered URLs. Angles show the share of this scope. Four rings shown at a time. Paths deeper than six folders are grouped at level six.`),
+      el('div', { class: 'sunburst-layout' }, scope.children.size ? chart : null, list), browse);
+    selectBranch(scope.urls, false);
+    if (focus) heading.focus();
+  }
+  show(root);
+}
+
 function treeLayout(layout, nodes, edges, directory) {
   const parent = new Map();
   const labels = new Map();
@@ -76,7 +162,7 @@ function treeLayout(layout, nodes, edges, directory) {
   if (directory) {
     for (const { url } of nodes) {
       const address = new URL(url);
-      const parts = address.pathname.split('/').slice(1, -1).filter(Boolean).slice(0, 6);
+      const parts = folders(address);
       let folder = address.origin + '/';
       labels.set(folder, address.host);
       for (const part of parts) {
