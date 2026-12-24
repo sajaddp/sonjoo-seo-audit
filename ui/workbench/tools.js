@@ -264,9 +264,15 @@ export function keywordGaps(rows, reference, competitors) {
     for (const domain of competitors) {
       const other=group.get(domain);
       if (!other) continue;
-      const ranked=r=>Number.isInteger(r?.position)&&r.position>0&&r.position<=r.range&&r.state==='ranked' && safeAddress(r.url);
-      const reason= !ranked(other) ? 'Competitor · '+(other.state || 'unknown') :
-        own?.state==='outside' && own.complete===true && own.position==null ? 'Confirmed gap' :
+      const ranked = r => {
+        if (r?.state !== 'ranked' || !Number.isInteger(r.position) || r.position < 1 ||
+            r.position > r.range || r.truncated || r.complete === false || !safeAddress(r.url)) return false;
+        const host = new URL(r.url).hostname;
+        const claimed = r.domain.trim().toLowerCase();
+        return host === claimed || host.endsWith('.' + claimed);
+      };
+      const reason= !ranked(other) ? 'Unverified competitor · '+(other.state || 'unknown') :
+        own?.state==='outside' && own.complete===true && !own.truncated && own.position==null && !own.url ? 'Confirmed gap' :
         ranked(own) ? 'Both observed' : 'Unconfirmed · '+(own?.state || 'missing comparable reference');
       results.push({...Object.fromEntries(rankFields.map((name,i)=>[name,JSON.parse(key)[i]])),domain,
         reference,referencePosition:own?.position,referenceUrl:own?.url,position:other.position,url:other.url,reason});

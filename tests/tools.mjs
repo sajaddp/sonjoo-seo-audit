@@ -23,9 +23,16 @@ const rank = {query:'SEO',domain:'x.com',range:20,date:'2026-01-01',location:'UK
 const competitor = {...rank,domain:'y.com',state:'ranked',position:1,url:'https://y.com/'};
 const gap = row => tools.keywordGaps([row,competitor],'x.com',['y.com'])[0].reason;
 assert.equal(gap(rank),'Confirmed gap');
-for(const change of [{complete:false},{device:'desktop'},{state:'failed'}]) assert.notEqual(gap({...rank,...change}),'Confirmed gap');
+for(const change of [{complete:false},{device:'desktop'},{state:'failed'},{truncated:true},{url:'https://x.com/'}]) assert.notEqual(gap({...rank,...change}),'Confirmed gap');
 
 assert.equal(metrics['Distinct referring pages · all link types']({inlinkCount:0}), 'Unmeasured');
 assert.deepEqual(metrics['HTML lang']({languages:{html:['x-default']}}), ['Invalid']);
 assert.equal(imageOccurrences({contentStats:{images:[3,2,1]}}, 'Missing alt'), 3);
 assert.equal(imageOccurrences({}, 'Missing alt'), null);
+
+const third = {...competitor, domain:'other.org', url:'https://other.org/page'};
+const compare = extra => tools.keywordGaps([rank, competitor, extra], 'x.com', ['y.com', 'other.org']).map(item=>item.reason);
+assert.deepEqual(compare(third), ['Confirmed gap', 'Confirmed gap']);
+for (const change of [{truncated:true}, {complete:false}, {url:'https://other.org.example/'}]) {
+  assert.notEqual(compare({...third,...change})[1], 'Confirmed gap');
+}
