@@ -126,6 +126,20 @@ fn pager_evidence(c: &Context) -> Vec<Value> {
 }
 
 #[test]
+fn pagination_distinguishes_rendered_and_unavailable_links() {
+    let mut c = Context::from_html(
+        "https://example.test/page",
+        "<link rel=next href='?p=2'><body><a onclick='next()'>Next</a>",
+    );
+    let item = &pager_evidence(&c)[0];
+    assert_eq!(item["state"], "missing");
+    assert!(item["renderLimit"].is_string());
+    c.rendered_html = Some("<a href='?p=2'>Next</a>".into());
+    c.render_diagnostics = Some(json!({"documentUrl":"https://example.test/page"}));
+    assert_eq!(pager_evidence(&c)[0]["state"], "rendered-only");
+}
+
+#[test]
 fn pager_preserves_queries_and_document_base() {
     let c = Context::from_html(
         "https://example.test/",

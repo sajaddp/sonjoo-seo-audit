@@ -126,11 +126,14 @@ enum MemoError {
     RedirectLoop(RedirectLoop),
     BodyLimitExceeded(BodyLimitExceeded),
     Message(String),
+    Fallback(FallbackError),
 }
 
 impl From<&anyhow::Error> for MemoError {
     fn from(error: &anyhow::Error) -> Self {
-        if let Some(loop_error) = error.downcast_ref::<RedirectLoop>() {
+        if let Some(fallback) = error.downcast_ref::<FallbackError>() {
+            Self::Fallback(fallback.clone())
+        } else if let Some(loop_error) = error.downcast_ref::<RedirectLoop>() {
             Self::RedirectLoop(loop_error.clone())
         } else if let Some(limit) = BodyLimitExceeded::from_error(error) {
             Self::BodyLimitExceeded(limit.clone())
@@ -146,8 +149,28 @@ impl From<MemoError> for anyhow::Error {
             MemoError::RedirectLoop(error) => Self::new(error),
             MemoError::BodyLimitExceeded(error) => Self::new(error),
             MemoError::Message(message) => Self::msg(message),
+            MemoError::Fallback(error) => Self::new(error),
         }
     }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct FallbackError {
+    head: u16,
+    message: String,
+}
+
+impl std::fmt::Display for FallbackError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+impl std::error::Error for FallbackError {}
+
+pub(crate) fn rejected_head(error: &anyhow::Error) -> Option<u16> {
+    error
+        .downcast_ref::<FallbackError>()
+        .map(|failure| failure.head)
 }
 
 pub trait StatusCache: Send + Sync {
@@ -162,6 +185,8 @@ type Memo<T> = Mutex<memo::MemoIndex<T>>;
 
 #[derive(Serialize, Deserialize)]
 struct MemoPage {
+    head: Option<u16>,
+    used_get: Option<bool>,
     page: FetchedPage,
     body: Option<BodyRecord>,
 }
@@ -188,6 +213,8 @@ impl MemoBodies {
             Some(self.write_body(page)?)
         };
         Ok(MemoPage {
+            head: None,
+            used_get: None,
             page: FetchedPage {
                 url: page.url.clone(),
                 bytes: Vec::new(),
@@ -915,8 +942,7 @@ impl Fetcher {
         &self,
         input: &str,
         deadline: Option<Instant>,
-    ) -> Result<(FetchedPage, Option<u16>)> {
-        let mut rejected_head = None;
+    ) -> Result<(FetchedPage, Option<u16>, Option<&'static str>)> {
         let url = canonical(input)?;
         self.check_origin(&url)?;
         let key = format!(
@@ -929,62 +955,98 @@ impl Fetcher {
             self.fixture_fingerprint(),
             self.options.refresh
         );
-        let result = self.memoized_page(key, deadline, || {
-            let persists = self.fixture_root.is_none()
-                && self.status_cache.is_some()
-                && pin_key(&url) != self.entry_host;
-            if persists
-                && !self.options.refresh
-                && let Some(status) = self
-                    .status_cache
-                    .as_ref()
-                    .and_then(|c| c.get(url.as_str()))
-                    .filter(|s| *s < 400 || [404, 410].contains(s))
-            {
-                return Ok(FetchedPage {
-                    url: url.clone(),
-                    html: String::new(),
-                    bytes: vec![],
-                    headers: HashMap::new(),
-                    status,
-                    response_time_ms: 0.,
-                    redirect_chain: vec![],
-                });
-            }
-            let options = RequestOptions {
-                read_body: false,
-                retry_rate_limits: false,
-                memoize: false,
-                abandon_deadline: deadline,
-                ..Default::default()
-            };
-            let page = self.retry(&url, true, &options, || {
-                let head = self.send(
-                    &url,
-                    &RequestOptions {
-                        method: "HEAD".into(),
-                        ..options.clone()
-                    },
-                );
-                if head.as_ref().is_ok_and(|p| p.status > 0 && p.status < 400) {
-                    head
-                } else {
-                    if head.as_ref().is_err_and(interrupted) {
-                        return head;
-                    }
-                    rejected_head = head.as_ref().ok().map(|p| p.status);
-                    self.send(&url, &options)
+        let (page, head, used_get) = self.memoized_with(
+            &self.shared.memo,
+            key,
+            deadline,
+            || {
+                let mut head_status = None;
+                let mut used_get = None;
+                let persists = self.fixture_root.is_none()
+                    && self.status_cache.is_some()
+                    && pin_key(&url) != self.entry_host;
+                if persists
+                    && !self.options.refresh
+                    && let Some(status) = self
+                        .status_cache
+                        .as_ref()
+                        .and_then(|c| c.get(url.as_str()))
+                        .filter(|s| *s < 400 || [404, 410].contains(s))
+                {
+                    return Ok((
+                        FetchedPage {
+                            url: url.clone(),
+                            html: String::new(),
+                            bytes: vec![],
+                            headers: HashMap::new(),
+                            status,
+                            response_time_ms: 0.,
+                            redirect_chain: vec![],
+                        },
+                        None,
+                        None,
+                    ));
                 }
-            })?;
-            if persists
-                && (page.status < 400 || [404, 410].contains(&page.status))
-                && let Some(cache) = &self.status_cache
-            {
-                cache.set(url.as_str(), page.status)
-            }
-            Ok(page)
-        })?;
-        Ok((result, rejected_head))
+                let options = RequestOptions {
+                    read_body: false,
+                    retry_rate_limits: false,
+                    memoize: false,
+                    abandon_deadline: deadline,
+                    ..Default::default()
+                };
+                let page = self.retry(&url, true, &options, || {
+                    let head = self.send(
+                        &url,
+                        &RequestOptions {
+                            method: "HEAD".into(),
+                            ..options.clone()
+                        },
+                    );
+                    if head.as_ref().is_ok_and(|p| p.status > 0 && p.status < 400) {
+                        head_status = None;
+                        used_get = Some(false);
+                        head
+                    } else {
+                        if head.as_ref().is_err_and(interrupted) {
+                            return head;
+                        }
+                        head_status = head.as_ref().ok().map(|p| p.status);
+                        used_get = Some(true);
+                        self.send(&url, &options).map_err(|error| {
+                            if let Some(head) = head_status
+                                && !interrupted(&error)
+                            {
+                                let message = error.to_string();
+                                error.context(FallbackError { head, message })
+                            } else {
+                                error
+                            }
+                        })
+                    }
+                })?;
+                if persists
+                    && (page.status < 400 || [404, 410].contains(&page.status))
+                    && let Some(cache) = &self.status_cache
+                {
+                    cache.set(url.as_str(), page.status)
+                }
+                Ok((page, head_status, used_get))
+            },
+            |(page, head, used_get)| {
+                Ok(MemoPage {
+                    page: page.clone(),
+                    head: *head,
+                    used_get: *used_get,
+                    body: None,
+                })
+            },
+            |stored| Ok((stored.page.clone(), stored.head, stored.used_get)),
+        )?;
+        Ok((
+            page,
+            head,
+            used_get.map(|get| if get { "GET" } else { "HEAD" }),
+        ))
     }
     pub(crate) fn release_cached_responses(&self) {
         if let Ok(mut memo) = self.shared.memo.lock() {
@@ -2551,6 +2613,49 @@ mod recovery_regressions {
 #[cfg(test)]
 mod response_staging_tests {
     use super::*;
+
+    #[test]
+    fn status_fallback_is_retained_on_cache_hits_and_get_failure() {
+        use std::{io::BufRead, net::TcpListener};
+        for success in [true, false] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+            let server = std::thread::spawn(move || {
+                for (method, status) in [("HEAD", 405), ("GET", 200)] {
+                    let (mut socket, _) = listener.accept().unwrap();
+                    socket
+                        .set_read_timeout(Some(Duration::from_secs(2)))
+                        .unwrap();
+                    let mut lines = std::io::BufReader::new(&socket).lines().map(Result::unwrap);
+                    assert!(lines.next().unwrap().starts_with(method));
+                    for line in lines {
+                        if line.is_empty() {
+                            break;
+                        }
+                    }
+                    if method == "GET" && !success {
+                        break;
+                    }
+                    write!(
+                        socket,
+                        "HTTP/1.1 {status} Test\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    )
+                    .unwrap();
+                }
+            });
+            let fetcher = Fetcher::new(&url, 2000);
+            for _ in 0..2 {
+                let observation = fetcher.status_observation(url.as_str(), None);
+                if success {
+                    let (page, head, method) = observation.unwrap();
+                    assert_eq!((page.status, head, method), (200, Some(405), Some("GET")));
+                } else {
+                    assert_eq!(rejected_head(&observation.err().unwrap()), Some(405));
+                }
+            }
+            server.join().unwrap();
+        }
+    }
 
     #[test]
     fn diagnostic_response_keeps_headers_when_body_is_unavailable() {

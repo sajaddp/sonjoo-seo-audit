@@ -470,13 +470,28 @@
           ]
         },
         "unavailable": {
-          "exemption": "The check interprets the observed document and supplied site records only. A collection prerequisite is listed separately where needed."
+          "outcomes": [
+            "not-measured"
+          ]
         }
       },
       "policy": "Warn when a valid non-loop declaration has no matching source anchor. Rendered-only links are identified separately. Google does not use rel next or prev as an indexing signal.",
       "binary_defect_statuses": [
         "warn"
-      ]
+      ],
+      "review": {
+        "content_digest": "85d65d4cb4f15600f2874c8dd3b7030c2e90c75278ae8541ca35802e8f82e6f3",
+        "reviewer": "Independent Codex subagent (review_rule_fixtures)",
+        "date": "2026-12-24",
+        "note": "Reviewed the context inputs and expected evidence against #229 and the source HTML checks. The same next destination passes with a matching anchor and warns without it. The cases distinguish missing declarations, ordinary articles and unavailable HTML.",
+        "case_ids": [
+          "crawl-pagination-orphaned.article",
+          "crawl-pagination-orphaned.missing",
+          "crawl-pagination-orphaned.no-document",
+          "crawl-pagination-orphaned.related",
+          "crawl-pagination-orphaned.unlinked"
+        ]
+      }
     },
     {
       "rule_id": "crawl-blocked-resources",
@@ -3585,6 +3600,26 @@
           "/details/isPaginated": false
         },
         "advisory": false
+      }
+    },
+    {
+      "case_id": "crawl-pagination-orphaned.no-document",
+      "rule_id": "crawl-pagination-orphaned",
+      "intent": "unavailable",
+      "scenario": "A numbered URL has no source document to inspect for pagination.",
+      "prerequisites": "The original HTML is empty, with no supplied page relationships.",
+      "mode": "context",
+      "input": {
+        "url": "https://example.test/catalog?page=2",
+        "html": ""
+      },
+      "expected": {
+        "status": "not-measured",
+        "reason": "could-not-verify",
+        "advisory": false,
+        "evidence": {
+          "/message": "Source HTML unavailable"
+        }
       }
     },
     {

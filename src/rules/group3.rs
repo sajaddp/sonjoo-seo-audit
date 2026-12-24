@@ -1568,7 +1568,7 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
         .filter(|_| c.rule_enabled("links-broken-internal"))
     {
         match c.fetcher.status_observation(href, None) {
-            Ok((page, head)) => {
+            Ok((page, head, method)) => {
                 let status = page.status;
                 if is_broken_internal_status(status) {
                     broken.push(json!({"href":href,"statusCode":status,"finalUrl":page.url}));
@@ -1576,14 +1576,14 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
                     unchecked.push(href.clone());
                 }
                 if (status >= 400 || status == 0 || head.is_some()) && observations.len() < 24 {
-                    observations.push(json!({"href":href,"statusCode":status,"finalUrl":page.url,"classification":crate::external::response_class(status),"headStatus":head,"method":head.map(|_|"GET")}));
+                    observations.push(json!({"href":href,"statusCode":status,"finalUrl":page.url,"classification":crate::external::response_class(status),"headStatus":head,"method":method}));
                 }
             }
             Err(error) => {
                 unchecked.push(href.clone());
                 if observations.len() < 24 {
                     observations.push(
-                        json!({"href":href,"failure":crate::external::failure(&error.to_string())}),
+                        json!({"href":href,"classification":"no-response","headStatus":crate::context::rejected_head(&error),"method":crate::context::rejected_head(&error).map(|_|"GET"),"failure":crate::external::failure(&error.to_string())}),
                     );
                 }
             }

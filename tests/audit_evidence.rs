@@ -89,7 +89,7 @@ fn linked_error_documents_keep_http_and_source_evidence_but_not_editorial_advice
     assert_eq!(source["status"], "fail");
     assert_eq!(
         source["details"]["brokenLinks"][0],
-        json!({"href":gone, "statusCode":404})
+        json!({"href":gone, "statusCode":404, "finalUrl":gone})
     );
 }
 

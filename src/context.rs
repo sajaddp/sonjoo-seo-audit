@@ -153,7 +153,7 @@ impl FetchedPage {
 #[path = "context_transport.rs"]
 mod transport;
 
-pub(crate) use transport::{BodyLimitExceeded, page_headers};
+pub(crate) use transport::{BodyLimitExceeded, page_headers, rejected_head};
 pub(crate) use transport::{CrawlRedirectDenied, RedirectLoop};
 pub use transport::{
     Fetcher, RequestOptions, StatusCache, TlsObservation, TransportOptions, parse_retry_after,
