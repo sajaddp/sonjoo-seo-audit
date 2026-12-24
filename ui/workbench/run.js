@@ -1,5 +1,5 @@
 import { searchConsoleOptions } from './search-console.js';
-import { api, collectionDetails, el, emptyState, formatDate, getInfo, icon, siteMark, pageHeader, reportHref, table } from './core.js';
+import { api, collectionDetails, el, emptyState, formatDate, getInfo, icon, siteMark, pageHeader, reportHref, startAudit, table } from './core.js';
 import { announceRun, subscribeRun } from './live.js';
 import { settingsSearch, auditConfigurationFields, loadCrawlProfiles, normalizeWebsiteAddress, profileHref, profileLabel, profileRendering, profileScope } from './profiles.js';
 
@@ -180,7 +180,7 @@ export function renderSetup(main, { url, welcome = false }) {
   const storageLabel = el('label', { hidden: true }, 'Evidence budget (MiB)', storage);
   capture.input.onchange = () => { warc.label.hidden = storageLabel.hidden = !capture.input.checked; };
   const recordText = toggle('Save text for content analysis', 'audit-text',
-    'Retain body and heading samples in the crawl report. Only use on authorized, non-sensitive pages.');
+    'Save body text, headings and JSON-LD in the report for crawl comparisons. Use only on authorized, non-sensitive pages.');
   const sitemaps = toggle('Discover URLs from XML sitemaps', 'audit-discover-sitemaps',
     'Include eligible URLs listed in the site’s sitemaps.');
   sitemaps.input.checked = query.get('discoverSitemaps') === 'true';
@@ -637,7 +637,12 @@ export function renderSetup(main, { url, welcome = false }) {
         showError('Use smaller files. The request must fit within 2 MiB.', settings.searchConsole ? searchConsole.field : upload ? file : textarea);
         return;
       }
-      const { runId, run } = await api('/api/runs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
+      const started = await startAudit(body);
+      if (!started) {
+        queueMicrotask(() => submit.focus());
+        return;
+      }
+      const { runId, run } = started;
       if (run) announceRun(run);
       location.assign(activityHref(runId, true));
     } catch (failure) {

@@ -101,8 +101,83 @@ struct Fix {
     example: Option<Value>,
 }
 
+// Repeated site observations describe one inventory, not each page hosting the result.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TargetScope {
+    pub affected: Option<u64>,
+    pub checked: Option<u64>,
+}
+
+impl TargetScope {
+    pub fn record(current: &mut Option<Self>, row: &Value) {
+        if let Some(scope) = target_scope(row) {
+            *current = Some(match *current {
+                Some(previous) if previous != scope => Self {
+                    affected: None,
+                    checked: None,
+                },
+                _ => scope,
+            });
+        }
+    }
+
+    pub fn apply(self, action: &mut Value) {
+        action["affectedUrls"] = json!(self.affected);
+        action["checkedUrls"] = json!(self.checked);
+        action["targetScope"] = json!("site");
+    }
+}
+
+pub(crate) fn target_scope(row: &Value) -> Option<TargetScope> {
+    if !matches!(s(row, "status"), "warn" | "fail") {
+        return None;
+    }
+    site_targets(s(row, "ruleId"), &row["details"])
+}
+
+pub(crate) fn site_targets(rule: &str, d: &Value) -> Option<TargetScope> {
+    let count = |key: &str| d[key].as_u64();
+    let (affected, checked) = match rule {
+        "crawl-sitemap-non-200" => (
+            ["clientErrorCount", "serverErrorCount", "redirectCount"]
+                .into_iter()
+                .try_fold(0_u64, |total, key| total.checked_add(count(key)?)),
+            count("checkedCount"),
+        ),
+        "crawl-sitemap-non-canonical" => {
+            (count("canonicalisedCount"), count("canonicalCheckedCount"))
+        }
+        "crawl-sitemap-disallowed" => (
+            count("disallowedCount"),
+            count("sitemapUrlCount").and_then(|n| n.checked_sub(count("uncheckedRobotsCount")?)),
+        ),
+        "crawl-sitemap-duplicate-urls" => (count("duplicateCount"), count("uniqueUrls")),
+        "crawl-sitemap-cross-duplicates" => (count("duplicateCount"), count("trackedUrlCount")),
+        "crawl-sitemap-orphan-urls" => (count("orphanCount"), count("eligibleCount")),
+        "crawl-sitemap-domain" => (
+            count("invalidCount")
+                .filter(|_| d["uniqueUrls"] == d["totalUrls"] && count("totalUrls").is_some()),
+            count("totalUrls"),
+        ),
+        "crawl-sitemap-url-limit"
+        | "crawl-sitemap-size-limit"
+        | "crawl-sitemap-in-robotstxt"
+        | "crawl-sitemap-lastmod"
+        | "crawl-crawl-delay"
+        | "technical-robots-txt-exists"
+        | "technical-robots-txt-valid"
+        | "technical-sitemap-exists"
+        | "technical-sitemap-valid"
+        | "technical-404-page"
+        | "security-security-txt" => (None, None),
+        _ => return None,
+    };
+    Some(TargetScope { affected, checked })
+}
+
 #[derive(Default)]
 struct AffectedPages {
+    targets: Option<TargetScope>,
     counts: (u64, u64, u64),
     missing_page_url: bool,
     representative_row: bool,
@@ -110,6 +185,7 @@ struct AffectedPages {
 
 impl AffectedPages {
     fn record(&mut self, row: &Value) {
+        TargetScope::record(&mut self.targets, row);
         self.missing_page_url |= !row["details"]["pageUrl"].is_string();
         self.representative_row |= row["samplePages"].is_array() || row["affectedPages"].is_u64();
     }
@@ -123,7 +199,9 @@ impl AffectedPages {
     }
 
     fn add_severity(&self, action: &mut Value, result: &Value, failed: u64, warned: u64) {
-        if self.exact(result) {
+        if let Some(scope) = self.targets {
+            scope.apply(action);
+        } else if self.exact(result) {
             action["failedPages"] = json!(failed);
             action["warningPages"] = json!(warned);
         }
@@ -175,7 +253,7 @@ impl Repair {
         {
             self.fix.example = Some(json!({
                 "status":row["status"],"message":row["message"],"scoringRole":row["scoringRole"],
-                "overridden":{"priority":row["overridden"]["priority"]},
+                "classification":row["classification"],"overridden":{"priority":row["overridden"]["priority"],"classification":row["overridden"]["classification"]},
                 "details":{"pageUrl":details["pageUrl"],"impact":details["impact"],
                     "recommendation":details["recommendation"],"suggestion":details["suggestion"]},
             }));
@@ -588,7 +666,7 @@ impl ReportSummary {
                 repair.broken_destinations = row.get(2)?;
             }
         }
-        let mut related: BTreeMap<&Cause, Vec<&str>> = BTreeMap::new();
+        let mut related: BTreeMap<(&Cause, &str), Vec<&str>> = BTreeMap::new();
         for category in &self.categories {
             for (id, repair) in &category.repairs {
                 if repair.fix.pages.exact(result)
@@ -597,12 +675,17 @@ impl ReportSummary {
                     if category.inconsistent_headers.contains(id) {
                         continue;
                     }
-                    related.entry(cause).or_default().push(id);
+                    let class = repair
+                        .fix
+                        .example
+                        .as_ref()
+                        .map_or("", |r| s(&r["overridden"], "classification"));
+                    related.entry((cause, class)).or_default().push(id);
                 }
             }
         }
         // Count each source once across rules. Page evidence stays on disk.
-        for (cause, mut ids) in related {
+        for ((cause, _), mut ids) in related {
             if matches!(cause, Cause::SecurityHeaders { .. }) && ids.len() < 2 {
                 continue;
             }
@@ -611,7 +694,7 @@ impl ReportSummary {
                 "SELECT u.url,max(a.mask&4)>0,max(a.mask&8)>0
                 FROM audience a JOIN urls u ON u.id=a.page
                 WHERE a.rule IN (SELECT value FROM json_each(?1)) AND (a.mask&12)!=0
-                GROUP BY a.page ORDER BY a.page",
+                GROUP BY a.page ORDER BY u.url",
             )?;
             let mut records = query.query([serde_json::to_string(&ids)?])?;
             let (mut count, mut failed, mut warned) = (0u64, 0u64, 0u64);
@@ -767,7 +850,9 @@ impl ReportSummary {
                 } else {
                     &[]
                 };
-            self.error = self.mark(category_index, rule, url, mask, broken).err();
+            if target_scope(row).is_none() {
+                self.error = self.mark(category_index, rule, url, mask, broken).err();
+            }
         }
         let category = &mut self.categories[category_index];
         if scored_fix {
@@ -776,8 +861,10 @@ impl ReportSummary {
                 None => category.fixes.entry(rule.to_owned()).or_default(),
             };
             if fix.example.is_none() || rank < fix.severity {
-                fix.example = Some(json!({"status":row["status"], "message":row["message"],
-                    "details":{"recommendation":row["details"]["recommendation"],"suggestion":row["details"]["suggestion"]}}));
+                fix.example = Some(
+                    json!({"status":row["status"],"classification":row["classification"], "message":row["message"],
+                    "details":{"recommendation":row["details"]["recommendation"],"suggestion":row["details"]["suggestion"]}}),
+                );
                 fix.severity = rank;
             }
             fix.pages.record(row);
@@ -827,11 +914,16 @@ impl ReportSummary {
                 let (affected, failed, warned) = fix.pages.counts;
                 let points = impacts[&rule].as_f64();
                 let mut action = json!({"ruleId":rule,"categoryId":id,"categoryName":category_name(id),
-                    "ruleName":rule_name,"status":row["status"],
+                    "ruleName":rule_name,"status":row["status"],"classification":row["classification"],
                     "affectedUrls":affected,"estimatedPoints":points.map(round),
                     "evidence":row["message"],"recommendation":recommendation});
                 fix.pages.add_severity(&mut action, result, failed, warned);
-                queue.push((fix.severity, affected, points.unwrap_or(0.), action));
+                queue.push((
+                    fix.severity,
+                    n(&action, "affectedUrls"),
+                    points.unwrap_or(0.),
+                    action,
+                ));
             }
             for (rule, repair) in summary.repairs {
                 let row = repair
@@ -850,7 +942,7 @@ impl ReportSummary {
                 let points = impacts[&rule].as_f64().filter(|_| role != "diagnostic");
                 let mut action = json!({
                     "ruleId":rule,"categoryId":id,"categoryName":category_name(id),
-                    "ruleName":rule_name,"status":row["status"],"scoringRole":role,
+                    "ruleName":rule_name,"status":row["status"],"classification":row["classification"],"scoringRole":role,
                     "priority":preference,"affectedUrls":affected,"estimatedPoints":points.map(round),
                     "evidence":row["message"],"evidencePageUrl":row["details"]["pageUrl"],
                     "whyItMatters":repair_impact(row, &rule, id),
@@ -888,7 +980,7 @@ impl ReportSummary {
                         !repair.direct_evidence,
                         action["reviewState"] == "needs-verification",
                         !blocks_access,
-                        std::cmp::Reverse(affected),
+                        std::cmp::Reverse(n(&action, "affectedUrls")),
                     ),
                     action,
                 ));
@@ -1468,6 +1560,12 @@ pub(super) fn brief_head(row: &Value) -> String {
 }
 
 pub(super) fn finding_scope(row: &Value) -> String {
+    let classification = match row["classification"].as_str() {
+        Some("opportunity") => "Opportunity · ",
+        Some("warning") if row["status"] != "warn" => "Warning · ",
+        Some("issue") if row["status"] != "fail" => "Issue · ",
+        _ => "",
+    };
     let severity = match severity_counts(row) {
         Some((0, warnings)) => format!("{warnings} with warnings"),
         Some((failures, 0)) => format!("{failures} failed"),
@@ -1475,7 +1573,21 @@ pub(super) fn finding_scope(row: &Value) -> String {
         None if row["status"] == "fail" => "Includes failures".into(),
         None => "Includes warnings".into(),
     };
-    format!("{severity} · {} affected URLs", n(row, "affectedUrls"))
+    if row["targetScope"] == "site" {
+        let count = row["affectedUrls"]
+            .as_u64()
+            .map_or_else(|| "unknown".to_owned(), |n| n.to_string());
+        return match row["checkedUrls"].as_u64() {
+            Some(checked) => {
+                format!("{classification}Affected targets: {count} · {checked} URLs checked")
+            }
+            None => format!("{classification}Site-wide · affected targets: {count}"),
+        };
+    }
+    format!(
+        "{classification}{severity} · {} affected URLs",
+        n(row, "affectedUrls")
+    )
 }
 
 #[cfg(test)]

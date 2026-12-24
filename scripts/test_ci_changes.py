@@ -37,8 +37,8 @@ class PathRoutingTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(classify({path})[0], RUNTIME)
         self.assertEqual(classify({"assets/report/theme.css"})[0], {"rust", "browser"})
-        self.assertEqual(classify({"ui/fonts/bricolage-grotesque.woff2"})[0], {"rust", "browser", "docs", "package"})
-        self.assertEqual(classify({"Cargo.lock"})[0], RUNTIME | {"package"})
+        self.assertEqual(classify({"ui/fonts/bricolage-grotesque.woff2"})[0], {"rust", "browser", "docs"})
+        self.assertEqual(classify({"Cargo.lock"})[0], RUNTIME)
 
     def test_mcp_only_and_dashboard_only_changes(self):
         for path in ("src/mcp.rs", "src/mcp/protocol.rs"):
@@ -54,14 +54,14 @@ class PathRoutingTests(unittest.TestCase):
             "tests/fixtures/rule_validation/core.json": {"rust", "rules"},
             "tests/network_support/mod.rs": {"rust", "rules"},
             "scripts/verify_workflows.py": {"markdown", "rust", "browser"},
-            "scripts/packaging/windows/Sonjoo.wxs": {"package"},
-            "scripts/package_macos.py": {"rust", "package"},
-            "scripts/package_mcpb.py": {"rust", "package"},
-            "scripts/smoke_mcpb.py": {"rust", "package"},
-            "scripts/packaging/mcpb/manifest.json": {"package"},
-            "assets/mcp/tools.json": {"rust", "examples", "mcp", "package"},
-            "assets/browser/axe.source.js": {"markdown", "package"},
-            "assets/browser/WEB_VITALS_LICENSE": {"markdown", "package"},
+            "scripts/packaging/windows/Sonjoo.wxs": {"rust"},
+            "scripts/package_macos.py": {"rust"},
+            "scripts/package_mcpb.py": {"rust"},
+            "scripts/smoke_mcpb.py": {"rust"},
+            "scripts/packaging/mcpb/manifest.json": {"rust"},
+            "assets/mcp/tools.json": {"rust", "examples", "mcp"},
+            "assets/browser/axe.source.js": {"markdown", "rust"},
+            "assets/browser/WEB_VITALS_LICENSE": {"markdown", "rust"},
         }
         for path, jobs in expected.items():
             with self.subTest(path=path):

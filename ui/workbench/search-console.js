@@ -1,4 +1,4 @@
-import { api, el, formatDate, reportHref, safeAddress, table, urlDetailHref } from './core.js';
+import { api, el, formatDate, reportHref, safeAddress, startAudit, table, urlDetailHref } from './core.js';
 
 const field = (title, input) => el('div', { class: 'field' }, el('label', { class: 'label', for: input.id }, title), input);
 const button = (text, onclick) => el('button', { class: 'button', type: 'button', onclick }, text);
@@ -264,14 +264,16 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
         message.textContent = '';
         audit.textContent = 'Starting…';
         try {
-          const { runId } = await post({ url: target, crawl: false, save: !retained }, '/api/runs');
-          location.assign('/activity?' + new URLSearchParams({ run: runId, open: 'report' }));
+          const started = await startAudit(JSON.stringify({ url: target, crawl: false, save: !retained }));
+          if (started) location.assign('/activity?' + new URLSearchParams({ run: started.runId, open: 'report' }));
+          else queueMicrotask(() => audit.focus());
         } catch (error) {
+          message.textContent = error.message;
+          if (error.status === 409) message.append(' ', el('a', { href: '/activity' }, 'View activity'));
+        } finally {
           starting = false;
           audit.disabled = false;
           audit.textContent = 'Audit URL';
-          message.textContent = error.message;
-          if (error.status === 409) message.append(' ', el('a', { href: '/activity' }, 'View activity'));
         }
       });
       audit.setAttribute('aria-label', 'Audit URL ' + target);

@@ -52,10 +52,25 @@ try {
       await main.getByRole('checkbox', { name, exact: true }).check();
     }
     if (includeRules) await main.getByLabel('Include rule patterns').fill(includeRules);
+    const { temporaryRunId } = await json('/api/runs/current');
     const sent = page.waitForResponse((response) =>
       response.url() === base + '/api/runs' && response.request().method() === 'POST');
     await main.getByRole('button', { name: 'Run audit', exact: true }).click();
+    if (temporaryRunId) {
+      const dialog = main.getByRole('dialog', { name: 'Replace the unsaved report?' });
+      const review = dialog.getByRole('link', { name: /Review or export/ });
+      await review.waitFor();
+      assert.equal(await review.getAttribute('href'), '/runs/' + temporaryRunId);
+      assert.equal(await review.getAttribute('target'), '_blank');
+      assert(await dialog.getByRole('button', { name: 'Cancel' }).evaluate(button => document.activeElement === button));
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      assert.equal((await json('/api/runs/current')).temporaryRunId, temporaryRunId);
+      await main.getByRole('button', { name: 'Run audit', exact: true }).click();
+      await dialog.getByRole('button', { name: 'Replace and run' }).press('Enter');
+    }
     const response = await sent;
+    assert.equal(response.request().headers()['x-sonjoo-temporary'], temporaryRunId ?? 'none');
     assert.equal(response.status(), 202, 'The fixture audit started');
     await page.waitForURL('**/runs/*', { timeout: 35000 });
     await reportHeading();
@@ -187,6 +202,11 @@ try {
   }
 
   await page.setViewportSize({ width: 1360, height: 900 });
+  await page.goto(base + legacy);
+  await exact(main, 'Customize summary').click();
+  await main.getByRole('checkbox', { name: 'Show HTTP status' }).locator('..')
+    .getByText('Unavailable in this audit').waitFor();
+  assert.equal(await main.locator('.summary-layout [data-widget=http]').count(), 0);
   const core = 'Page basics';
   const mixed = await audit([core, ...labels], ['core-*', ...evidenceRules].join('\n'));
   const mixedResult = (await json('/api' + mixed + '/result')).result;
@@ -218,7 +238,7 @@ try {
   assert.equal(await main.getByRole('meter', { name: 'Provisional audit score' }).count(), 0);
   assert.equal(await main.getByRole('meter', { name: 'Audit score', exact: true }).count(), 0);
 
-  // An informative interval shows only the lower score, truncated to two decimals.
+  // An informative interval keeps the minimum score and explains both bounds.
   await page.route(base + '/api' + scored + '/result', route => route.fulfill({ json: {
     ...scoredReport, result: {
       ...scoredResult, overallScore: 81, overallScoreExact: 81, scoreHeadlineAvailable: true,
@@ -228,9 +248,18 @@ try {
   await page.reload();
   await reportHeading();
   await exact(snapshot, '69.85 / 100').waitFor();
-  assert.doesNotMatch(await snapshot.innerText(), /Conservative lower bound|Possible range|Provisional|92\.18/);
+  await exact(snapshot, 'Estimated range 69.85–92.18 / 100.').waitFor();
+  assert.doesNotMatch(await snapshot.innerText(), /Conservative lower bound|Possible range|Provisional/);
   assert.equal(await snapshot.getByRole('meter').count(), 0);
   await main.getByText(/The summary shows the minimum score supported by this audit/).waitFor();
+  await page.goto(base + scored + '#crawl-explorer');
+  await main.getByText(/The Pages view requires a crawl with a URL inventory/).waitFor();
+  await main.getByRole('link', { name: 'Choose another audit' }).waitFor();
+  assert.equal(new URL(page.url()).hash, '#report');
+  await exact(main, 'Customize summary').click();
+  assert.equal(await main.locator('.summary-layout [data-widget=http]').count(), 0);
+  await main.getByRole('checkbox', { name: 'Show HTTP status' }).locator('..')
+    .getByText('Unavailable in this audit').waitFor();
   const recentPath = '/api/audits?limit=6';
   const [row] = await json(recentPath);
   // Home refreshes the list again when the live stream announces the completed audit.

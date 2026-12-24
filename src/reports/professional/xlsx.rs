@@ -316,6 +316,9 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
     if let Some(issue) = &report.issue {
         let finding = &issue.summary;
         let advisory = issue.advisory();
+        if let Some(class) = finding["classification"].as_str() {
+            table.metric("Classification", class.into(), "")?;
+        }
         if let Some(reason) = finding["priorityReason"].as_str() {
             table.metric("Priority", reason.into(), "")?;
         }
@@ -352,15 +355,24 @@ fn summary(workbook: &mut Workbook, report: &ExportReport) -> Result<()> {
         ] {
             table.metric(label, (&finding[key]).into(), "")?;
         }
-        table.metric(
-            if advisory {
-                "Recorded URLs"
-            } else {
-                "Recorded affected URLs"
-            },
-            issue.affected_urls.into(),
-            "Distinct URLs in the recorded evidence",
-        )?;
+        if !advisory && finding["targetScope"] == "site" {
+            table.metric(
+                "Affected targets",
+                (&finding["affectedUrls"]).into(),
+                "Site-wide finding",
+            )?;
+            table.metric("Targets checked", (&finding["checkedUrls"]).into(), "")?;
+        } else {
+            table.metric(
+                if advisory {
+                    "Recorded URLs"
+                } else {
+                    "Recorded affected URLs"
+                },
+                issue.affected_urls.into(),
+                "Distinct URLs in the recorded evidence",
+            )?;
+        }
         table.metric(
             "Evidence rows",
             issue.evidence_rows.into(),
@@ -504,6 +516,8 @@ fn issues(workbook: &mut Workbook, source: &[Value]) -> Result<()> {
             ("Recorded observation", 52),
             ("Recommended fix", 62),
             ("Rule ID", 36),
+            ("Classification", 18),
+            ("Targets checked", 18),
         ],
         1,
     )?;
@@ -532,6 +546,8 @@ fn issues(workbook: &mut Workbook, source: &[Value]) -> Result<()> {
             (&finding["evidence"]).into(),
             (&finding["recommendation"]).into(),
             (&finding["ruleId"]).into(),
+            (&finding["classification"]).into(),
+            (&finding["checkedUrls"]).into(),
         ])?;
     }
     table.filter()
@@ -1103,7 +1119,7 @@ mod tests {
         let issues = entry(&mut archive, "xl/worksheets/sheet3.xml");
         assert!(issues.contains("core-title-present"));
         assert!(issues.contains("Provide a page-specific title."));
-        assert!(issues.contains(r#"<autoFilter ref="A1:I2""#));
+        assert!(issues.contains(r#"<autoFilter ref="A1:K2""#));
     }
 
     #[test]
@@ -1111,13 +1127,15 @@ mod tests {
         let mut report = fixture("report", None);
         report.header["reportSummary"]["repairQueue"] = serde_json::json!([{
             "ruleId":"core-title-present","ruleName":"Title present","status":"fail",
-            "scoringRole":"mixed","affectedUrls":1000,"failedPages":1,"warningPages":999
+            "classification":"opportunity","checkedUrls":1200,"scoringRole":"mixed","affectedUrls":1000,"failedPages":1,"warningPages":999
         }]);
         let mut output = Vec::new();
         write(&report, &mut output).unwrap();
         let mut archive = Zip::new(Cursor::new(&output)).unwrap();
         let sheet = entry(&mut archive, "xl/worksheets/sheet3.xml");
-        assert!(sheet.contains(r#"<autoFilter ref="A1:I2""#));
+        assert!(sheet.contains(r#"<autoFilter ref="A1:K2""#));
+        assert_eq!(cell(&sheet, "J2").as_deref(), Some("opportunity"));
+        assert!(sheet.contains(r#"r="K2""#));
         assert_eq!(
             cell(&sheet, "C2").as_deref(),
             Some("fail · 1 failed, 999 with warnings · Scored and diagnostic evidence")

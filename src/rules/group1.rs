@@ -152,8 +152,15 @@ fn canonical_from_link_header(value: &str) -> Option<&str> {
     link_target_with_relation(value, "canonical")
 }
 
+pub(crate) fn header_canonicals(c: &Context) -> impl Iterator<Item = &str> {
+    c.header("link")
+        .into_iter()
+        .flat_map(|header| split_link_header(header, ','))
+        .filter_map(|link| link_target_for_relation(link, "canonical"))
+}
+
 fn header_canonical(c: &Context) -> Option<&str> {
-    canonical_from_link_header(c.header("link")?)
+    header_canonicals(c).next()
 }
 
 fn html_canonical_base<'a>(document: &scraper::Html, fallback: Cow<'a, Url>) -> Cow<'a, Url> {

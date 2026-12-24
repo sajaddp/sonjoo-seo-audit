@@ -159,6 +159,25 @@ function siteMenu(domain, active, origin) {
   document.getElementById('section-nav').replaceChildren(nav);
 }
 
+async function siteSchedule(host, domain) {
+  try {
+    const schedules = (await api('/api/schedules')).filter(item => item.domain === domain);
+    if (!schedules.length) {
+      host.textContent = 'No audits scheduled';
+      return;
+    }
+    const next = schedules.filter(item => item.enabled && Number.isFinite(Date.parse(item.nextAt)))
+      .sort((a, b) => Date.parse(a.nextAt) - Date.parse(b.nextAt))[0];
+    const active = schedules.filter(item => item.enabled).length;
+    const first = next ?? schedules.find(item => item.enabled) ?? schedules[0];
+    host.replaceChildren(el('strong', {}, next ? 'Next audit ' : active ? 'Next audit time unavailable' : 'Audits paused'),
+      next && date(next.nextAt), ' · ', first.intervalHours === 24 ? 'Daily' : 'Weekly',
+      schedules.length > 1 ? ` · ${active} active · ${schedules.length - active} paused` : active ? ' · Active' : '');
+  } catch {
+    host.textContent = 'Could not load the audit schedule.';
+  }
+}
+
 async function siteOverview(main, domain) {
   const body = el('div', {}, loading('Loading site…'));
   const title = pageHeader({ title: domain, description: 'Site overview',
@@ -176,6 +195,7 @@ async function siteOverview(main, domain) {
     siteMenu(domain, 'Overview', origin);
     const report = reportHref(latest.auditId);
     const fixes = el('div', { class: 'overview-priorities' });
+    const schedule = el('span', { class: 'lib-meta', role: 'status' }, 'Checking schedule…');
     const trend = el('div');
     const actions = title.querySelector('.page-actions');
     if (origin) actions.append(localLink(pathFor('/run', { url: origin }), 'New audit', 'button primary'));
@@ -191,6 +211,8 @@ async function siteOverview(main, domain) {
       el('bdi', { dir: 'ltr', class: 'project-url' }, latest.startUrl || domain),
       el('div', { class: 'project-tools' }, explore.map(([label, symbol, hash]) =>
         localLink(report + hash, [icon(symbol, 17), label], 'project-tool')))),
+    el('div', { class: 'lib-panel-head' }, schedule,
+      localLink(pathFor('/schedules', { domain }), 'Manage schedules', 'button')),
     el('div', { class: 'project-analysis' },
       el('section', { class: 'lib-trend' },
         el('div', { class: 'lib-panel-head' }, el('h2', {}, 'Score history'),
@@ -198,9 +220,9 @@ async function siteOverview(main, domain) {
       el('div', { class: 'overview-suggestions' }, fixes, latestOutcomes(latest))),
     el('div', { class: 'project-settings' },
       localLink(profileHref(origin || ''), 'Crawl profiles', 'button'),
-      localLink(pathFor('/schedules', { domain }), 'Manage schedules', 'button'),
       localLink('/logs', 'Open log projects', 'button'),
       el('span', { class: 'muted' }, 'Log projects can include multiple sites.')));
+    siteSchedule(schedule, domain);
     priorities(fixes, latest);
     await loadTrend(domain, trend);
   } catch (error) {

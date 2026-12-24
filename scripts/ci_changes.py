@@ -9,7 +9,7 @@ import re
 import subprocess
 
 
-JOBS = ("markdown", "lean", "rust", "browser", "rules", "docs", "examples", "mcp", "package")
+JOBS = ("markdown", "lean", "rust", "browser", "rules", "docs", "examples", "mcp")
 ALL = frozenset(JOBS)
 RUNTIME = frozenset({"rust", "browser", "rules", "examples", "mcp"})
 MARKDOWN_ONLY = {
@@ -24,7 +24,7 @@ EXAMPLE_DOCS = {
     "guides/ci-gates.md", "rust/embedding.md", "start/first-audit.md", "start/install.md",
 }
 PACKAGE_SOURCES = {
-    "src/desktop.rs", "src/main.rs", "src/server.rs", "scripts/Sonjoo.command",
+    "scripts/Sonjoo.command",
     "scripts/macos_launcher.m", "scripts/package_linux.py", "scripts/package_macos.py",
     "scripts/package_release.py", "scripts/package_windows.py", "scripts/smoke_release.py",
     "scripts/package_mcpb.py", "scripts/smoke_mcpb.py", "scripts/test_package_mcpb.py",
@@ -75,19 +75,15 @@ def jobs_for_path(path):
             return {"markdown", "docs", "examples"}
         return {"docs", "markdown"} if path.endswith(".md") else {"docs"}
     if path in BUILD_INPUTS or path.startswith(".cargo/"):
-        return RUNTIME | {"package"}
+        return RUNTIME
     if path.startswith("assets/report/"):
         return {"rust", "browser"}
     if path == "ui/images/sonjoo-mark.png" or path.startswith("ui/fonts/"):
-        return {"rust", "browser", "docs", "package"}
-    if path in PACKAGE_SOURCES:
-        return RUNTIME | {"package"} if path.startswith("src/") else {"rust", "package"}
+        return {"rust", "browser", "docs"}
+    if path in PACKAGE_SOURCES or path.startswith("scripts/packaging/"):
+        return {"rust"}
     if path in PACKAGE_NOTICES:
-        return {"markdown", "package"}
-    if path.startswith("scripts/packaging/"):
-        return {"package"}
-    if path == "assets/mcp/tools.json":
-        return {"rust", "examples", "mcp", "package"}
+        return {"markdown", "rust"}
     if path == "src/mcp.rs" or path.startswith(("src/mcp/", "assets/mcp/")):
         return {"rust", "examples", "mcp"}
     if path.startswith(("src/", "assets/")):
@@ -112,7 +108,7 @@ def jobs_for_path(path):
     if path.startswith((".agents/", ".claude/", ".claude-plugin/", "plugins/sonjoo/")):
         return {"markdown", "rust"}
     if path == "LICENSE" or path == "THIRD_PARTY_NOTICES.md" or path.startswith("LICENSES/"):
-        return RUNTIME | {"markdown", "package"}
+        return RUNTIME | {"markdown"}
     return None
 
 
@@ -203,6 +199,8 @@ def changed_paths(repo, event_name, event):
 
 
 def select_jobs(repo, event_name, event_path, *, workflow_selection=False):
+    if event_name == "release_tag":
+        return ALL, "release-tag"
     if event_name not in {"pull_request", "push", "merge_group"}:
         return ALL, "unhandled-event"
     try:
@@ -212,13 +210,7 @@ def select_jobs(repo, event_name, event_path, *, workflow_selection=False):
         return ALL, "unavailable-diff"
     if workflow_selection and event_name == "push" and "Cargo.toml" in paths:
         return ALL, "manifest-change"
-    selected, reason = classify(paths, workflow_selection=workflow_selection)
-    if workflow_selection and event_name == "pull_request" and "package" in selected and reason == "changed-files":
-        # Keep the entire matrix for build inputs, installers and compatibility changes.
-        if not (paths & (BUILD_INPUTS | PACKAGE_SOURCES)
-                or any(path.startswith((".cargo/", "scripts/packaging/")) for path in paths)):
-            return selected, "package-smoke"
-    return selected, reason
+    return classify(paths, workflow_selection=workflow_selection)
 
 
 def main():

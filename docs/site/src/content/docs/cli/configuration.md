@@ -174,6 +174,12 @@ Use a linked crawl with staging mode off and robots enforcement on. The scope st
 
 ## Select and configure audit rules
 
-All rules are selected by default (`rules.enable = ["*"]`). [Scoring eligibility](../../guides/scoring-methodology/) depends on the rule and the available evidence. Narrow `rules.enable` or `rules.disable` using rule IDs or patterns such as `links-*`. Disable takes precedence. Under `[rules.override]`, set a rule's `priority` to `high`, `normal`, `low`, or `ignore` for reporting, or set `fail_ci = true` for a required result. Priority does not change a rule's measured outcome or score.
+All rules are selected by default (`rules.enable = ["*"]`). [Scoring eligibility](../../guides/scoring-methodology/) depends on the rule and the available evidence. Narrow `rules.enable` or `rules.disable` using rule IDs or patterns such as `links-*`. Disable takes precedence. Under `[rules.override]`, set a rule's `priority` to `high`, `normal`, `low`, or `ignore` for reporting, or set `fail_ci = true` for a required result. Use `classification` to label findings as `issue`, `warning` or `opportunity`. Set it to `default` to restore outcome-based labels. Neither priority nor classification changes the measured outcome or score.
+
+```toml
+[rules.override.core-title-present]
+classification = "issue"
+priority = "high"
+```
 
 Under `[rule_options."<rule-id>"]`, set options supported by the selected rule. `sonjoo explain <rule-id> --json` shows option names, defaults, and validation bounds. The [catalog](../../features/rules/) explains what each check measures. Add project-specific searches and extractions in [`[custom]`](../../features/ai-search-extraction/#custom-search-and-extraction).

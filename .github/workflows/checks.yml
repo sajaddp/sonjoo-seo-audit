@@ -8,10 +8,6 @@ on:
   merge_group:
     types: [checks_requested]
   workflow_call:
-    outputs:
-      bundle-id:
-        description: Immutable release bundle verified in this run
-        value: ${{ jobs.package.outputs.bundle-id }}
 
 permissions:
   contents: read
@@ -49,15 +45,13 @@ jobs:
       docs: ${{ steps.classify.outputs.docs }}
       examples: ${{ steps.classify.outputs.examples }}
       mcp: ${{ steps.classify.outputs.mcp }}
-      package: ${{ steps.classify.outputs.package }}
-      package-scope: ${{ steps.classify.outputs.reason }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - run: |
-          python3 -B scripts/test_release_candidate.py
+          python3 -B scripts/test_package_mcpb.py
           python3 -B scripts/test_retry_runner.py
           python3 -B scripts/test_ci_changes.py
           python3 -B scripts/test_ci_workflow_selection.py
@@ -300,7 +294,7 @@ jobs:
       fail-fast: false
       matrix:
         # Packaging verifies MCP with its exact macOS release executable.
-        os: ${{ fromJSON(needs.changes.outputs.package == 'true' && '["windows-latest"]' || '["macos-15", "windows-latest"]') }}
+        os: ${{ fromJSON(github.ref_type == 'tag' && '["windows-latest"]' || '["macos-15-intel", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
@@ -322,19 +316,6 @@ jobs:
       - run: cargo build --locked --bin sonjoo
       - run: python -B docs/site/examples/mcp/verify.py
 
-  package:
-    name: >-
-      ${{ needs.changes.result == 'skipped' && 'Unused package checks' ||
-          github.event_name == 'pull_request' && github.event.pull_request.draft && 'Deferred draft package checks' ||
-          'Release package checks' }}
-    needs: changes
-    if: needs.changes.outputs.package == 'true'
-    uses: ./.github/workflows/release-packages.yml
-    with:
-      release-candidate: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && !contains(toJSON(needs.changes.outputs), '"false"') }}
-      full-installers: ${{ needs.changes.outputs.package-scope != 'package-smoke' }}
-      verify-macos-mcp: ${{ needs.changes.outputs.mcp == 'true' }}
-
   lean:
     name: Lean memory proof
     needs: changes
@@ -347,7 +328,7 @@ jobs:
           github.event.changes.base == null &&
           (github.event.changes.title != null || github.event.changes.body != null) && 'Unused metadata gate' ||
           github.event_name == 'pull_request' && github.event.pull_request.draft && 'Sonjoo draft feedback' || 'Sonjoo CI' }}
-    needs: [changes, rust, browser, rules, docs, mcp, package, lean]
+    needs: [changes, rust, browser, rules, docs, mcp, lean]
     if: >-
       ${{ always() && (github.event_name != 'pull_request' || github.event.action != 'edited' ||
           github.event.changes.base != null ||
@@ -380,7 +361,6 @@ jobs:
               "rules": ("rules",),
               "docs": ("docs",),
               "mcp": ("mcp",),
-              "package": ("package",),
           }
           flags = {"markdown"} | {flag for required_flags in jobs.values() for flag in required_flags}
           for name in flags:

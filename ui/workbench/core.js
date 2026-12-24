@@ -1,3 +1,5 @@
+export const classificationLabels = { issue: 'Issue', warning: 'Warning', opportunity: 'Opportunity' };
+
 export async function api(path, options) {
   const response = await fetch(path, { cache: 'no-store', ...options });
   if (response.status === 204) return null;
@@ -29,6 +31,31 @@ export function el(tag, attributes = {}, ...children) {
   }
   element.append(...children.flat(Infinity).filter((child) => child != null && child !== false));
   return element;
+}
+
+export async function startAudit(body, endpoint = '/api/runs') {
+  const { temporaryRunId } = await api('/api/runs/current');
+  if (temporaryRunId) {
+    const cancel = el('button', { type: 'button', onclick: () => dialog.close() }, 'Cancel');
+    const dialog = el('dialog', { class: 'panel deletion-dialog',
+      'aria-labelledby': 'replace-title', 'aria-describedby': 'replace-description' },
+      el('div', { class: 'stack' },
+        el('h2', { id: 'replace-title' }, 'Replace the unsaved report?'),
+        el('p', { id: 'replace-description' }, 'Starting this audit will replace your temporary report. Save or export it first if you need a copy.'),
+        el('a', { href: reportHref(temporaryRunId, true), target: '_blank', rel: 'noopener', onclick: () => dialog.close() },
+          'Review or export report in a new tab'),
+        el('div', { class: 'row deletion-dialog-actions' }, cancel,
+          el('button', { type: 'button', class: 'danger', onclick: () => dialog.close('replace') }, 'Replace and run'))));
+    document.querySelector('main').append(dialog);
+    dialog.showModal();
+    cancel.focus();
+    await new Promise(resolve => { dialog.onclose = resolve; });
+    dialog.remove();
+    if (dialog.returnValue !== 'replace') return null;
+  }
+  return api(endpoint, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Sonjoo-Temporary': temporaryRunId ?? 'none' }, body,
+  });
 }
 
 export function confirmDeletion(title, description, label, action) {
@@ -166,8 +193,11 @@ export function conservativeScoreBounds(report) {
       || lowerBound < 0 || lowerBound > upperBound || upperBound > 100) return null;
   let cents = Math.round(lowerBound * 100);
   if (cents / 100 > lowerBound) cents--;
+  let upperCents = Math.round(upperBound * 100);
+  if (upperCents / 100 < upperBound) upperCents++;
   return {
     lower: (cents / 100).toFixed(2),
+    upper: (upperCents / 100).toFixed(2),
     uninformative: lowerBound === 0 && upperBound === 100,
   };
 }
@@ -214,8 +244,34 @@ export function repairName(fix) {
   return issueAction(fix) || fix.ruleName || fix.ruleId;
 }
 
+const countFormat = new Intl.NumberFormat();
+export const counted = (count, label) => Number.isFinite(count)
+  ? `${countFormat.format(count)} ${label}${count === 1 ? '' : 's'}` : 'Count unavailable';
+
+export function sharedTarget(fix) {
+  const cause = fix?.sharedCause;
+  return cause?.url && ['broken-link-target', 'broken-resource', 'redirect-target'].includes(cause.kind) ? cause : null;
+}
+
+export function destinationCounts(fix) {
+  return ['broken-link-target', 'broken-resource'].includes(fix.sharedCause?.kind)
+    ? { observed: 1, sampled: false } : fix.brokenDestinations;
+}
+
+export function affectedReach(fix) {
+  if (fix.targetScope === 'site') {
+    const affected = fix.affectedUrls == null ? 'Affected targets unknown' : counted(fix.affectedUrls, 'affected target');
+    const checked = fix.checkedUrls == null ? 'URLs checked unknown' : counted(fix.checkedUrls, 'URL') + ' checked';
+    return `Site-wide · ${affected} · ${checked}`;
+  }
+  const destinations = destinationCounts(fix);
+  const pages = counted(fix.affectedUrls, sharedTarget(fix) || destinations ? 'referring page' : 'observed URL');
+  if (!destinations) return pages;
+  return counted(destinations.observed, 'broken destination') + (destinations.sampled ? ' in sample' : '') + ' · ' + pages;
+}
+
 export function sharedDestination(fix) {
-  const cause = fix.sharedCause;
+  const cause = sharedTarget(fix);
   const paths = fix.affectedUrlExamples?.slice(0, 3);
   if (!cause?.url || !paths?.length) return null;
   const path = value => safeAddress(value) ? new URL(value).pathname : value;
@@ -224,8 +280,7 @@ export function sharedDestination(fix) {
   return el('div', { class: 'link-map' }, sources,
     el('div', { class: 'link-target', title: cause.url },
       el('strong', {}, cause.finalUrl ? 'Redirect' : 'HTTP ' + cause.statusCode), el('bdi', {}, path(cause.url))),
-    el('small', { class: 'muted' }, fix.affectedUrls + ' referring page' + (fix.affectedUrls === 1 ? '' : 's') +
-      ' · One shared destination'));
+    el('small', { class: 'muted' }, affectedReach(fix)));
 }
 
 export function boundLabel(report, bounds) {

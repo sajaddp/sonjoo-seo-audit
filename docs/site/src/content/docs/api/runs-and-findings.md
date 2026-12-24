@@ -77,9 +77,17 @@ For example, `?q=products&statusClass=2xx&titleState=missing&sort=url&order=asc&
 
 Use `urlRegex` for a Rust regular expression over the full URL (512 bytes maximum). Pair `extractionName` and `extractionValue` to match any exact recorded value for the named field. These conditions combine with the other filters for inventory pages, exports and saved crawl comparisons using `against`. The inventory returns `population`, filtered `total` and selected `measured` counts. Filtered comparisons include `coverage.before.segment` and `coverage.after.segment` with membership and population counts.
 
+Use `view=social` to compare social tags for selected URLs. Optional `platform` values are `og` and `twitter`. Filter `problem` by `missing`, `duplicate`, `conflict`, `relative`, `invalid`, `fallback` or `unmeasured`. `export=csv` includes all matching rows. The combined and Open Graph views include an `Open Graph markup` column. The same assessment appears as `openGraph` in the URL detail overview. New captures retain up to eight Open Graph images. Clipped evidence is flagged.
+
 Set `view=anchors` for totals, `view=links` for occurrences or `view=findings` for exact page findings. Each response includes `columns`, `rows`, `total` and `coverage`. Use `limit` (1–100, default 25) and `offset` or `export=csv` for all matching rows. The link views accept `anchorSearch` (text or either URL), `quality` (`empty`, `generic`, `other`, `unassessed`) and `linkType` (`follow`, `nofollow`). For example, `?view=links&path=/shop/&quality=empty` lists empty anchors on matching source pages.
 
-Use `view=phrases` with `n=1` through `5` and `textSource=body`, `title`, `headings` or `anchors`. The default is two words from body text. Set `config.crawler.record_text` to true before crawling to save body and heading samples. For [local embeddings](../../features/dashboard-reports/#analyze-content-in-a-segment), use `view=semantic`, an optional selected `reference` URL and a cosine `threshold` between 0 and 1 (default 0.7). Both views support the inventory filters and `export=csv`.
+Use `view=phrases` with `n=1` through `5` and `textSource=body`, `title`, `headings` or `anchors`. The default is two words from body text. Set `config.crawler.record_text` to true before crawling to save body, heading and JSON-LD samples. For [local embeddings](../../features/dashboard-reports/#analyze-content-in-a-segment), use `view=semantic`, an optional selected `reference` URL and a cosine `threshold` between 0 and 1 (default 0.7). Both views support the inventory filters and `export=csv`.
+
+### Compare saved evidence by URL
+
+Use `GET /api/audits/:id/compare?against=:baseline&view=findings` with optional `change` set to `new`, `persistent`, `resolved`, `unverified` or `unconfirmed`. The last two groups distinguish previous issues without a comparable recheck from current issues without a comparable baseline. Reports without individual indexed observations return `available: false`.
+
+Use `GET /api/audits/:id/crawl?against=:baseline&view=content` for [matched content](../../features/history-scheduling/#compare-content-by-url). It respects the same inventory filters and URL mapping as the crawl comparison. Set `contentSort` to `url`, `gain`, `loss` or `text` and optionally set `contentFilter` to `gained`, `lost`, `unmeasured` (word counts), `text`, `incomplete` (body text), `schema` or `unverified` (JSON-LD). Both comparison views return `total` and up to 25 `rows`. Use `offset` to page.
 
 ## Explore site architecture
 
@@ -104,6 +112,8 @@ Use `GET /api/audits/:id/validation?ruleId=core-title-present` to preview a rech
 Send `POST /api/audits/:id/validation` with a JSON object containing `ruleId`, `url`, or both. The response is the standard accepted run. Poll its `runId` as for any audit. The original audit is preserved. A completed validation report carries `result.extras.fixValidation`, including `baselineAuditId`, `plan`, and `outcome`. The outcome includes status counts and a bounded set of before-and-after observations. When the run cannot collect usable evidence, its state reports an inconclusive validation and the underlying audit error. Reports without exact per-page evidence and MCP reports without retained network policy require a fresh dashboard baseline.
 
 ## Retain, export, and compare
+
+If `GET /api/runs/current` returns `temporaryRunId`, confirm replacement before starting a new audit. Send that ID in `X-Sonjoo-Temporary`, or send `none` when no temporary report was present. A different temporary report causes HTTP `409` so you can review it before retrying. The header is optional for API clients.
 
 API audits save by default. Use `save: false` for a temporary result. The current or most recent result can be retrieved for up to 15 minutes or until another run starts. Use the saved audit ID when an integration needs a durable result.
 

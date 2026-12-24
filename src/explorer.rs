@@ -708,7 +708,7 @@ fn media_type(value: &str) -> Option<&str> {
 }
 
 fn analysis_text(page: &Context) -> Value {
-    let mut body = page.body_text();
+    let mut body = page.normalized_body_text(true);
     let clipped = body.len() > 16384;
     if clipped {
         body.truncate(body.floor_char_boundary(16384));
@@ -724,7 +724,7 @@ fn analysis_text(page: &Context) -> Value {
             compact_text(&text, 256)
         })
         .collect();
-    json!({"body":body,"bodyLimited":clipped,"headings":headings,"headingsLimited":limited,
+    json!({"jsonLd":history::schema_sample(page),"body":body,"bodyMethod":"blocks","bodyLimited":clipped,"headings":headings,"headingsLimited":limited,
         "lang":page.attr("html","lang").map(|tag|compact_text(&tag,48))})
 }
 
@@ -775,6 +775,12 @@ fn page_observations(
                 r"(?i)<(?:!doctype\s+html|html|head|body|title|meta|main|article|section|h1|p|div|a)\b",
             ).is_match(&page.html));
     if html {
+        if (200..300).contains(&page.status)
+            && page.status != 206
+            && !crate::captures::private_response(&page.headers)
+        {
+            fields.insert("socialMeta".into(), insights::social::capture(page));
+        }
         let headings = page.select("h1");
         let first = headings
             .first()
@@ -794,6 +800,7 @@ fn page_observations(
             json!(compact_text(first.as_deref().unwrap_or(""), 300)),
         );
         fields.insert("h1Count".into(), json!(headings.len()));
+        fields.insert("wordCountSource".into(), json!("main-unicode-v1"));
         fields.insert(
             "wordCount".into(),
             json!(
@@ -959,6 +966,7 @@ fn page_indexability(
 }
 
 pub(crate) struct InventoryQuery<'a> {
+    content: Option<history::ContentQuery<'a>>,
     search: Option<String>,
     url_regex: Option<regex::Regex>,
     extraction: Option<(&'a str, &'a str)>,
@@ -1000,6 +1008,7 @@ impl<'a> InventoryQuery<'a> {
     }
 
     pub(crate) fn parse(mut param: impl FnMut(&str) -> Option<&'a str>) -> Result<Self> {
+        let content = history::ContentQuery::parse(&mut param)?;
         let mut get = |key| param(key).filter(|value| !value.is_empty());
         let search = get("q").map(str::trim).filter(|value| !value.is_empty());
         if search.is_some_and(|value| value.chars().count() > 300) {
@@ -1047,6 +1056,7 @@ impl<'a> InventoryQuery<'a> {
         Ok(Self {
             url_regex,
             extraction,
+            content,
             search: search.map(str::to_lowercase),
             status: get("status"),
             status_class: choice(

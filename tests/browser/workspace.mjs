@@ -51,11 +51,15 @@ try {
     return new URL(page.url()).pathname;
   }
 
-  async function audit({ website = target, crawl = false, save = true, limit = 4, question } = {}) {
+  async function audit({ website = target, crawl = false, save = true, limit = 4, recordText = false, question } = {}) {
     const params = new URLSearchParams({ url: website, crawl: String(crawl), maxPages: String(limit), save: String(save) });
     if (crawl) params.set('discoverSitemaps', 'false');
     if (question) params.set('question', question);
     await open('/run?' + params, 'New audit');
+    if (recordText) {
+      await main.getByText('Checks and collection', { exact: true }).click();
+      await main.locator('#audit-text').check();
+    }
     await submit();
     return report(!save);
   }
@@ -204,7 +208,7 @@ try {
   assert.equal(await main.locator('.overview-reports a[href="' + otherReport + '"]').count(), 0);
   await sites.selectOption(alternate.hostname);
   await main.locator('.health-current a[href="' + otherReport + '"]').waitFor();
-  const crawl = await audit({ website: fixture('/inventory'), crawl: true });
+  const crawl = await audit({ website: fixture('/inventory'), crawl: true, recordText: true });
   await main.getByText('Schedule this crawl', { exact: true }).click();
   await main.getByRole('button', { name: 'Create schedule', exact: true }).click();
   await main.getByRole('button', { name: 'Scheduled', exact: true }).waitFor();
@@ -372,7 +376,7 @@ try {
   await main.locator('#crawl-active-filters').getByText('4xx Client error').waitFor();
   assert.equal(new URL(await main.locator('#crawl-urls-csv').getAttribute('href'), base).searchParams.get('statusClass'), '4xx');
 
-  const newer = await audit({ website: fixture('/inventory'), crawl: true, limit: 3 });
+  const newer = await audit({ website: fixture('/inventory'), crawl: true, recordText: true, limit: 3 });
   const compare = main.getByRole('combobox', { name: 'Baseline audit' });
   let archivePages = 0;
   const archive = async (route) => {
@@ -399,6 +403,12 @@ try {
   const categoryScores = main.getByRole('region', { name: 'Category score changes' });
   const differences = await categoryScores.locator('tbody td:last-child').allTextContents();
   assert(differences.length && differences.every((difference) => difference === '—'));
+  await main.getByText('Findings by URL', { exact: true }).click();
+  const pairs = main.getByRole('region', { name: 'Findings by URL' });
+  await pairs.locator('tbody tr').first().waitFor();
+  await main.getByLabel('Finding change').selectOption('persistent');
+  await pairs.getByText('Persistent', { exact: true }).first().waitFor();
+  assert(await pairs.locator('a[href*="#finding-"]').count() >= 2);
   assert.equal(archivePages, 0, 'Later archive pages are fetched on demand');
   await main.getByRole('button', { name: 'Load more reports', exact: true }).click();
   await main.getByRole('button', { name: 'Retry loading reports', exact: true }).click();
@@ -413,6 +423,15 @@ try {
   await main.locator('#crawl-changes').getByText(/Added URLs/, { exact: false }).first().waitFor();
   await main.locator('#crawl-comparison .sr-only[role="status"]')
     .getByText('Crawl comparison ready.', { exact: true }).waitFor();
+  await main.getByText('Content changes by URL', { exact: true }).click();
+  const contentRows = main.getByRole('region', { name: 'Matched page content' });
+  await contentRows.getByText('Unchanged', { exact: true }).first().waitFor();
+  await main.getByLabel('Order pages by').selectOption('text');
+  await contentRows.getByRole('button', { name: 'Review content for ' + fixture('/inventory/a'), exact: true }).click();
+  await main.locator('.comparison-samples').getByText(/فارسی/).first().waitFor();
+  await main.getByRole('button', { name: 'Back to results', exact: true }).click();
+  await main.getByLabel('Content filter').selectOption('lost');
+  await main.getByText('No matches. Choose another filter or baseline.').waitFor();
   await main.getByText('Map authorized staging and production URLs', { exact: true }).click();
   await main.locator('#crawl-url-map').fill(missing + ' ' + missing);
   await main.getByRole('button', { name: 'Apply URL mapping' }).click();

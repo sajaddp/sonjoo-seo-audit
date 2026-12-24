@@ -640,7 +640,6 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
                 }
             })
             .for_each(|row| invalid.push(row));
-        o.push(if c.sitemap_content.is_none(){not_measured("crawl-sitemap-domain","Could not find sitemap to validate",json!({"checkedUrls":[smurl,rurl]}),"could-not-verify")}else if total==0 && incomplete {not_measured("crawl-sitemap-domain","Sitemap coverage is incomplete",json!({"sitemapUrl":smurl,"isSitemapIndex":index}),"could-not-verify")}else if total==0{warn("crawl-sitemap-domain",if index{"Sitemap index contains no sitemap URLs"}else{"Sitemap contains no page URLs"},json!({"sitemapUrl":smurl,"isSitemapIndex":index}))}else{let mut d=json!({"sitemapUrl":smurl,"isSitemapIndex":index,"totalUrls":total,"expectedHostnames":acceptable,"invalidCount":invalid.len(),"invalidDomainUrls":invalid.iter().take(10).collect::<Vec<_>>()});if invalid.is_empty() && incomplete {not_measured("crawl-sitemap-domain","Not all sitemap documents could be verified",d,"could-not-verify")}else if invalid.is_empty(){pass("crawl-sitemap-domain",format!("All {} sitemap URLs belong to the expected domain",total),d)}else{let pct=invalid.len() as f64/total as f64*100.;if pct>10.{d["impact"]=json!("Search engines will ignore URLs that do not match the sitemap domain");d["recommendation"]=json!("Remove cross-domain URLs from the sitemap or fix incorrect domain formatting");fail("crawl-sitemap-domain",format!("{} of {} sitemap URLs ({pct:.1}%) have incorrect domain",invalid.len(),total),d)}else{d["recommendation"]=json!("Review and remove cross-domain URLs from the sitemap");warn("crawl-sitemap-domain",format!("{} sitemap URL(s) have different domain than expected",invalid.len()),d)}}});
         let (unique_count, duplicate_count, dup) = if let Some(rows) = &c.sitemap_rows {
             rows.capture(rows.duplicates()).unwrap_or_default()
         } else {
@@ -655,6 +654,7 @@ fn crawl_sitemap(c: &Context, links: &CrawlLinks, o: &mut Vec<Value>) {
             }
             (seen.len(), duplicates.len(), dup)
         };
+        o.push(if c.sitemap_content.is_none(){not_measured("crawl-sitemap-domain","Could not find sitemap to validate",json!({"checkedUrls":[smurl,rurl]}),"could-not-verify")}else if total==0 && incomplete {not_measured("crawl-sitemap-domain","Sitemap coverage is incomplete",json!({"sitemapUrl":smurl,"isSitemapIndex":index}),"could-not-verify")}else if total==0{warn("crawl-sitemap-domain",if index{"Sitemap index contains no sitemap URLs"}else{"Sitemap contains no page URLs"},json!({"sitemapUrl":smurl,"isSitemapIndex":index}))}else{let mut d=json!({"sitemapUrl":smurl,"isSitemapIndex":index,"totalUrls":total,"uniqueUrls":unique_count,"expectedHostnames":acceptable,"invalidCount":invalid.len(),"invalidDomainUrls":invalid.iter().take(10).collect::<Vec<_>>()});if invalid.is_empty() && incomplete {not_measured("crawl-sitemap-domain","Not all sitemap documents could be verified",d,"could-not-verify")}else if invalid.is_empty(){pass("crawl-sitemap-domain",format!("All {} sitemap URLs belong to the expected domain",total),d)}else{let pct=invalid.len() as f64/total as f64*100.;if pct>10.{d["impact"]=json!("Search engines will ignore URLs that do not match the sitemap domain");d["recommendation"]=json!("Remove cross-domain URLs from the sitemap or fix incorrect domain formatting");fail("crawl-sitemap-domain",format!("{} of {} sitemap URLs ({pct:.1}%) have incorrect domain",invalid.len(),total),d)}else{d["recommendation"]=json!("Review and remove cross-domain URLs from the sitemap");warn("crawl-sitemap-domain",format!("{} sitemap URL(s) have different domain than expected",invalid.len()),d)}}});
         o.push(if total==0{not_measured("crawl-sitemap-duplicate-urls","No sitemap URLs available to check",json!({"sitemapAvailable":false}),if c.sitemap_content.is_none()||incomplete{"could-not-verify"}else{"not-applicable"})}else{let mut d=json!({"totalUrls":total,"uniqueUrls":unique_count,"duplicateCount":duplicate_count,"duplicates":dup});if duplicate_count==0 && incomplete {not_measured("crawl-sitemap-duplicate-urls","Not all sitemap entries could be checked for duplication",d,"could-not-verify")}else if duplicate_count==0{pass("crawl-sitemap-duplicate-urls",format!("All {} sitemap URLs are unique",total),d)}else{d["impact"]=json!("Duplicate URLs waste crawl budget and may confuse crawl priority");d["recommendation"]=json!("Remove duplicate entries from the sitemap");warn("crawl-sitemap-duplicate-urls",format!("Sitemap contains {} duplicate URL(s)",duplicate_count),d)}});
         let inventory = c.sitemap_inventory.as_deref();
         let skipped = inventory
@@ -1307,6 +1307,14 @@ impl CrawlLinks {
                 .query_row([resource_key(url)], |r| r.get(0))?)
         })
     }
+    pub(super) fn referring_pages(&self, target: &str) -> Vec<String> {
+        self.db.read(|db| {
+            let mut stmt =
+                db.prepare_cached("SELECT DISTINCT src FROM links WHERE dst=?1 LIMIT 20")?;
+            let rows = stmt.query_map([resource_key(target)], |r| r.get(0))?;
+            Ok(rows.collect::<rusqlite::Result<_>>()?)
+        })
+    }
     fn inbound(&self, target: &str) -> Vec<String> {
         self.db.read(|db| {
             let mut stmt =
@@ -1495,6 +1503,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
                 }
             }
             "crawl-sitemap-non-canonical" => {
+                d["canonicalCheckedCount"] = json!(distinct - canonicals_unavailable.len());
                 d["canonicalisedCount"] = json!(canonicals.len());
                 d["canonicalisedUrls"] = json!(canonicals.iter().take(10).collect::<Vec<_>>());
                 if !canonicals.is_empty() {
@@ -1590,7 +1599,7 @@ fn sitemap_cross_site(c: &Context, links: &CrawlLinks) -> Vec<Value> {
             }
         }
     }
-    let mut d = json!({"crawledUrlCount":reached,"sitemapUrlCount":distinct,"orphanCount":orphans.len(),
+    let mut d = json!({"crawledUrlCount":reached,"eligibleCount":eligible,"sitemapUrlCount":distinct,"orphanCount":orphans.len(),
         "orphanUrls":orphans.iter().take(10).collect::<Vec<_>>(),"unverifiedUrlCount":unknown,
         "unverifiedUrls":unverified,"crawlGraphComplete":!graph_incomplete,"inventoryComplete":!incomplete});
     o.push(if !orphans.is_empty() {

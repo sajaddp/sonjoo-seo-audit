@@ -653,16 +653,28 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
                     continue;
                 };
                 for (key, setting) in entry {
-                    if !["priority", "fail_ci"].contains(&key.as_str()) {
+                    if !["priority", "classification", "fail_ci"].contains(&key.as_str()) {
                         errors.push(issue(
                             format!("{path}.{key}"),
                             format!(
-                                "unknown override key \"{key}\".{} Valid keys: priority, fail_ci",
-                                did_you_mean(key, &names(&["priority", "fail_ci"]))
+                                "unknown override key \"{key}\".{} Valid keys: priority, classification, fail_ci",
+                                did_you_mean(key, &names(&["priority", "classification", "fail_ci"]))
                             ),
                             None,
                         ));
                         continue;
+                    }
+                    if key == "classification"
+                        && !matches!(
+                            setting.as_str(),
+                            Some("default" | "issue" | "warning" | "opportunity")
+                        )
+                    {
+                        errors.push(issue(
+                            format!("{path}.classification"),
+                            "classification must be one of: default, issue, warning, opportunity",
+                            Some(setting.clone()),
+                        ));
                     }
                     if key == "priority"
                         && !setting.as_str().is_some_and(|value| {
@@ -1107,13 +1119,32 @@ pub fn apply_rule_overrides(result: &mut Value, overrides: &Value) {
     }
 }
 pub(crate) fn apply_rule_override(row: &mut Value, overrides: &Value) {
-    let Some(entry) = row["ruleId"].as_str().and_then(|id| overrides.get(id)) else {
-        return;
-    };
+    let entry = row["ruleId"]
+        .as_str()
+        .and_then(|id| overrides.get(id))
+        .unwrap_or(&Value::Null);
+    let classification = entry["classification"]
+        .as_str()
+        .filter(|s| matches!(*s, "issue" | "warning" | "opportunity"));
+    if row["advisory"] != true
+        && row["scoringRole"]
+            .as_str()
+            .is_none_or(|role| matches!(role, "measured" | "diagnostic"))
+        && let Some(default) = match row["status"].as_str() {
+            Some("fail") => Some("issue"),
+            Some("warn") => Some("warning"),
+            _ => None,
+        }
+    {
+        row["classification"] = json!(classification.unwrap_or(default));
+    }
     let priority = entry["priority"].as_str().filter(|value| !value.is_empty());
     let fail_ci = entry["fail_ci"] == true;
-    if priority.is_some() || fail_ci {
+    if priority.is_some() || fail_ci || classification.is_some() {
         let mut mark = serde_json::Map::new();
+        if let Some(value) = classification {
+            mark.insert("classification".into(), json!(value));
+        }
         if let Some(priority) = priority {
             mark.insert("priority".into(), json!(priority));
         }

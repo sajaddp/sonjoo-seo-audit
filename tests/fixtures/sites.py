@@ -173,6 +173,13 @@ def inventory_response(path, origin):
         head += f'<meta name="description" content="{description}">'
     if path == f'{root}/noindex':
         head += '<meta name="robots" content="noindex, follow">'
+    if path == f'{root}/alpha':
+        head += f'''<meta charset="utf-8"><meta property="og:title" content="سلام Sonjoo">
+            <meta property="og:image" content="{origin}/image.png">
+            <meta property="og:image" content="{origin}/url-detail/asset.png">
+            <meta property="og:url" content="{origin}{path}">
+            <meta name="twitter:card" content="summary">
+            <meta name="viewport" content="width=device-width">'''
     links = ''
     if path == root:
         links = ''.join(f'<a href="{url}">{url.rsplit("/", 1)[-1]}</a>' for url in pages if url != root)

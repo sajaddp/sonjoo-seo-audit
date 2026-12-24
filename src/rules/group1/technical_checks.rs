@@ -52,6 +52,17 @@ pub(super) fn technical(c: &Context, o: &mut Vec<Value>) {
         _ => "Client Error",
     };
     o.push(if s==404{pass("technical-4xx-non-404","Page returns 404 (handled by dedicated 404 rules)",json!({"statusCode":s}))}else if !(400..500).contains(&s){pass("technical-4xx-non-404","No client error detected",json!({"statusCode":s}))}else{let (msg,fix)=match s{401=>(format!("Page requires authentication (401 {label})"),"Ensure public pages do not require authentication; if authentication is intentional, block the page from crawlers via robots.txt"),403=>(format!("Page is forbidden (403 {label})"),"Check server permissions and access controls; if the page should be public, fix the configuration"),410=>(format!("Page is permanently gone (410 {label})"),"Remove internal links pointing to this URL; 410 tells search engines the page is intentionally removed"),429=>(format!("Rate limited (429 {label})"),"The server is rate limiting requests; consider increasing rate limits for search engine crawlers or reduce crawl concurrency"),_=>(format!("Page returned client error {s} {label}"),"Investigate and resolve the client error; ensure the page returns a proper response for search engines")};let d=json!({"statusCode":s,"label":label,"fix":fix});if s==410||s==429{warn("technical-4xx-non-404",msg,d)}else{fail("technical-4xx-non-404",msg,d)}});
+    if (400..600).contains(&s) && c.peer_count() > 0 {
+        let rule = if s < 500 {
+            "technical-4xx-non-404"
+        } else {
+            "technical-server-error"
+        };
+        if let Some(row) = o.iter_mut().find(|r| r["ruleId"] == rule) {
+            let sources = crawl_checks::crawl_links(c).referring_pages(url);
+            row["details"]["referringPageSample"] = json!(sources);
+        }
+    }
     let actions: Vec<_> = c
         .select("form")
         .iter()

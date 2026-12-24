@@ -1,6 +1,6 @@
 import { sheetDialog } from './sheets.js';
 import { renderSearchConsole } from './search-console.js';
-import { api, statusClasses, indexabilityNames, sharedDestination, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, icon, issueAction, issueAdvice, pageHeader, provisionalScore, repairName, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
+import { api, affectedReach, classificationLabels, counted, destinationCounts, statusClasses, indexabilityNames, sharedDestination, sharedTarget, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, icon, issueAction, issueAdvice, pageHeader, provisionalScore, repairName, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
@@ -47,12 +47,11 @@ const architectureIssues = {
 };
 const priorityTitle = fixes => fixes.some(needsReview) ? 'Prioritized issues' : 'Prioritized fixes';
 const needsReview = fix => fix?.reviewState === 'needs-verification';
+const defaultClass = { fail: 'issue', warn: 'warning' };
 const priorityLabels = { high: 'Higher priority', low: 'Lower priority' };
 const countFormat = new Intl.NumberFormat();
-const counted = (count, label) => Number.isFinite(count)
-  ? `${countFormat.format(count)} ${label}${count === 1 ? '' : 's'}` : 'Count unavailable';
-
 function severityBreakdown(row, fix) {
+  if (fix?.targetScope === 'site' || row.targetScope === 'site') return null;
   const counts = Number.isInteger(fix?.failedPages) ? fix : row;
   const { failedPages, warningPages } = counts;
   if (!Number.isInteger(failedPages) || failedPages < 1) return null;
@@ -130,27 +129,50 @@ function brandingDialog(context, restoreFocus) {
   const feedback = el('p', { class: 'report-feedback', role: 'status' });
   const download = el('button', { type: 'submit', class: 'button primary' }, 'Download PDF');
   const close = button('Cancel', () => dialog.close());
+  const whiteLabel = el('input', { type: 'checkbox' });
+  const sections = [['findings', 'Prioritized findings'], ['categories', 'Category scores and coverage'],
+    ['advisory', 'E-E-A-T and GEO evidence']].map(([value, name]) =>
+    el('label', {}, el('input', { type: 'checkbox', name: 'sections', value, checked: true }), name));
+  const preview = el('button', { type: 'submit' }, 'Preview PDF');
+  const openPreview = el('a', { target: '_blank', rel: 'noopener', hidden: true }, 'Open PDF preview');
+  function clearPreview() {
+    if (openPreview.href) URL.revokeObjectURL(openPreview.href);
+    openPreview.removeAttribute('href');
+    openPreview.hidden = true;
+    feedback.textContent = '';
+  }
   const field = (label, input) => el('div', { class: 'field' }, el('label', { for: input.id }, label), input);
   const form = el('form', { class: 'report-branding-form' },
     field('Agency name', agency), field('Client name', client), field('Agency logo', logo),
     el('p', { id: 'pdf-logo-hint', class: 'muted' }, 'PNG, up to 256 KB. Branding applies to this download.'),
-    feedback, el('div', { class: 'row' }, download, close));
+    el('label', { class: 'pdf-choice' }, whiteLabel, 'White label · Remove Sonjoo branding'),
+    el('fieldset', { class: 'pdf-sections' }, el('legend', {}, 'Include in the PDF'), sections,
+      el('p', { class: 'muted' }, 'Summary, scope and score limits are always included. Sections without data are omitted.')),
+    feedback, openPreview, el('div', { class: 'row' }, download, preview, close));
   const dialog = el('dialog', { class: 'panel report-branding', 'aria-labelledby': 'report-branding-title' },
     el('h2', { id: 'report-branding-title' }, 'Brand the PDF report'), form);
-  dialog.addEventListener('close', () => restoreFocus.focus());
+  form.addEventListener('input', clearPreview);
+  dialog.addEventListener('close', () => { clearPreview(); restoreFocus.focus(); });
   dialog.addEventListener('cancel', (event) => { if (download.disabled) event.preventDefault(); });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
+    const selected = new FormData(form).getAll('sections');
+    if (!selected.length) {
+      feedback.textContent = 'Choose at least one report section.';
+      sections[0].querySelector('input').focus();
+      return;
+    }
     const file = logo.files[0];
     if (file?.size > 256 * 1024) {
       feedback.textContent = 'Choose a PNG logo no larger than 256 KB.';
       logo.focus();
       return;
     }
-    download.disabled = close.disabled = true;
+    download.disabled = preview.disabled = close.disabled = true;
+    const body = { agency: agency.value, client: client.value, whiteLabel: whiteLabel.checked, sections: selected };
+    for (const input of form.querySelectorAll('input')) input.disabled = true;
     feedback.textContent = 'Preparing PDF…';
     try {
-      const body = { agency: agency.value, client: client.value };
       if (file) {
         const bytes = new Uint8Array(await file.arrayBuffer());
         let binary = '';
@@ -165,6 +187,13 @@ function brandingDialog(context, restoreFocus) {
         throw new Error(error?.error?.message ?? 'Could not generate the PDF. Try again.');
       }
       const url = URL.createObjectURL(await response.blob());
+      if (event.submitter === preview) {
+        clearPreview();
+        openPreview.href = url;
+        openPreview.hidden = false;
+        feedback.textContent = 'Preview ready. Opens in a new tab.';
+        return;
+      }
       const filename = response.headers.get('Content-Disposition')?.match(/filename="([a-z0-9.-]+)"/i)?.[1];
       const attachment = el('a', { href: url, download: filename ?? 'seo-report.pdf' });
       form.append(attachment);
@@ -177,7 +206,9 @@ function brandingDialog(context, restoreFocus) {
     } catch (error) {
       feedback.textContent = error.message || 'Could not generate the PDF. Try again.';
     } finally {
-      download.disabled = close.disabled = false;
+      for (const input of form.querySelectorAll('input')) input.disabled = false;
+      download.disabled = preview.disabled = close.disabled = false;
+      if (!openPreview.hidden && event.submitter === preview) openPreview.focus();
     }
   });
   return dialog;
@@ -201,6 +232,34 @@ function reportMenu(toggle) {
     }
   });
   return menu;
+}
+
+// Transfer only filters, never page offsets, selected URLs or audit IDs from the old result.
+function switchedFilters(section) {
+  const state = history.state;
+  if (!state) return null;
+  if (['fix-queue', 'report-findings'].includes(section) && state.investigation) {
+    const { search, category, status, classification } = state.investigation;
+    return { investigation: { search, category, status, classification } };
+  }
+  if (section === 'crawl-explorer' && state.selection != null) {
+    return { selection: state.selection, limit: state.limit, social: state.social };
+  }
+  if (section === 'search-console' && state.searchConsole) return { searchConsole: { ...state.searchConsole, offset: 0 } };
+  if (section === 'site-architecture' && state.architecture) {
+    return { architecture: { ...state.architecture, selectedUrl: null, focusedUrl: null, offset: 0 } };
+  }
+  return null;
+}
+
+const switchKey = 'sonjoo-switch-audit';
+
+function restoreSwitchedFilters(site) {
+  try {
+    const next = JSON.parse(sessionStorage.getItem(switchKey));
+    sessionStorage.removeItem(switchKey);
+    if (site && next?.site === site && next.href === location.href && !history.state) history.replaceState(next.filters, '');
+  } catch { /* Private browsing can disable tab storage. */ }
 }
 
 function auditPicker({ id }, site, date) {
@@ -229,10 +288,18 @@ function auditPicker({ id }, site, date) {
         const sectionHash = row.source === 'validation' ? '#fix-validation'
           : section && !['report', 'fix-validation'].includes(section) ? '#' + section : '';
         const label = row.source === 'validation' ? 'Fix validation' : counted(row.pagesAudited, 'page');
-        return el('li', {}, link(reportHref(row.auditId) + sectionHash, [
+        const anchor = link(reportHref(row.auditId) + sectionHash, [
           el('strong', {}, formatDate(row.completedAt ?? row.startedAt)), el('span', {}, label),
           el('bdi', {}, row.startUrl || row.domain), el('code', {}, row.auditId),
-        ]));
+        ]);
+        anchor.onclick = event => {
+          if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || row.source === 'validation') return;
+          const filters = switchedFilters(section);
+          try {
+            if (filters) sessionStorage.setItem(switchKey, JSON.stringify({ site, href: anchor.href, filters }));
+          } catch { /* The link still works when tab storage is disabled. */ }
+        };
+        return el('li', {}, anchor);
       }));
     } catch (error) {
       status.textContent = 'Could not load recent audits. ' + error.message;
@@ -422,7 +489,7 @@ function answerBlock(aeo) {
   return section;
 }
 
-function offerSupport(host, pages, priorities) {
+function offerSupport(pages, priorities) {
   const key = 'sonjoo-donation-prompt';
   const cooldown = 30 * 24 * 60 * 60 * 1000;
   try {
@@ -458,12 +525,13 @@ function offerSupport(host, pages, priorities) {
     el('div', { class: 'support-actions' },
       link('/donate', [icon('heart', 18), 'Donate to Sonjoo'], 'button primary'),
       el('div', {}, button('Maybe later', dismiss), button('Don’t show again', optOut))));
-  host.append(prompt);
+  priorities.after(prompt);
 }
 
 function inventoryBreakdown(coverage, key, title, labels) {
   const values = coverage?.[key];
-  if (!values) return null;
+  if (!values || Object.entries(values).some(([id, count]) =>
+    !Object.hasOwn(labels, id) || !Number.isSafeInteger(count) || count < 0)) return null;
   const buckets = Object.entries(labels).filter(([id]) => values[id] > 0);
   if (!buckets.length) return null;
   const total = buckets.reduce((sum, [id]) => sum + values[id], 0);
@@ -526,7 +594,7 @@ function reportPriorities(entries, fixes) {
         el('span', { class: 'report-issue-rank', 'aria-label': 'Priority ' + (index + 1) }, index + 1),
         el('span', {}, el('strong', {}, repairName(fix)), el('small', {}, summary)),
         el('span', {}, !needsReview(fix) && (distribution ? el('small', {}, distribution) : statusChip(fix.status)),
-          el('small', {}, counted(fix.affectedUrls, fix.sharedCause || fix.brokenDestinations ? 'referring page' : 'observed URL'))),
+          el('small', {}, affectedReach(fix))),
         icon('chevron', 16),
       ])));
     }
@@ -534,6 +602,77 @@ function reportPriorities(entries, fixes) {
   } else actions.append(el('p', { class: 'muted' },
     'No fixes are prioritized for this audit. ', link('#report-findings', 'Review all checks')));
   return el('section', { class: 'report-summary-block report-triage' }, actions, categoryIssues(entries));
+}
+
+function summaryLayout(host, widgets) {
+  const key = 'sonjoo.summary.layout';
+  const defaults = Object.keys(widgets);
+  let order = defaults.slice();
+  const hidden = new Set();
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(saved?.order) && Array.isArray(saved.hidden)) {
+      order = [...new Set([...saved.order.filter(id => defaults.includes(id)), ...defaults])];
+      for (const id of saved.hidden) if (defaults.includes(id)) hidden.add(id);
+    }
+  } catch { /* The standard layout also works without storage. */ }
+
+  const layout = el('div', { class: 'summary-layout' });
+  const list = el('ol', { class: 'summary-options' });
+  const status = el('p', { class: 'muted', role: 'status' });
+  const reset = button('Reset layout', () => {
+    order = defaults.slice();
+    hidden.clear();
+    render('Default layout restored.', true);
+  });
+  const editor = disclosure('Customize summary',
+    el('p', { class: 'muted' }, 'Show or move sections across reports in this browser. Exports stay the same.'),
+    list, el('div', { class: 'row' }, reset, status));
+  host.append(el('h2', { tabindex: '-1', class: 'sr-only' }, 'Summary'), editor, layout);
+
+  function render(message, restore = false) {
+    const support = layout.querySelector('.report-support');
+    list.replaceChildren();
+    layout.replaceChildren();
+    for (const [index, id] of order.entries()) {
+      const [label, node] = widgets[id];
+      const show = el('input', { type: 'checkbox', checked: !hidden.has(id), 'aria-label': 'Show ' + label });
+      show.onchange = () => {
+        if (show.checked) hidden.delete(id);
+        else hidden.add(id);
+        render(label + (show.checked ? ' added.' : ' hidden.'));
+        list.children[index].querySelector('input').focus();
+      };
+      const move = (delta, name) => {
+        const target = index + delta;
+        const control = button(name, () => {
+          order.splice(target, 0, ...order.splice(index, 1));
+          render(`${label} moved to position ${target + 1}.`);
+          const row = list.children[target];
+          const next = row.querySelectorAll('button')[delta < 0 ? 0 : 1];
+          (next.disabled ? row.querySelector('button:enabled') : next).focus();
+        });
+        control.setAttribute('aria-label', `Move ${label} ${name.toLowerCase()}`);
+        control.disabled = target < 0 || target >= order.length;
+        return control;
+      };
+      list.append(el('li', {}, el('label', {}, show, el('span', {}, label,
+        !node && el('small', { class: 'muted' }, 'Unavailable in this audit'))), move(-1, 'Up'), move(1, 'Down')));
+      if (!node || hidden.has(id)) continue;
+      node.dataset.widget = id;
+      layout.append(node);
+      if (id === 'repairs' && support) layout.append(support);
+    }
+    if (hidden.has('coverage') && widgets.coverage[1]) layout.append(disclosure('Review rule coverage', widgets.coverage[1]));
+    if (!message) return;
+    status.textContent = message;
+    try {
+      if (restore) localStorage.removeItem(key);
+      else localStorage.setItem(key, JSON.stringify({ order, hidden: [...hidden] }));
+    } catch { status.textContent = 'Layout changed for this page only. Browser storage unavailable.'; }
+  }
+  render();
+  return layout;
 }
 
 function reportSummary(host, context, entries, fixes) {
@@ -550,7 +689,7 @@ function reportSummary(host, context, entries, fixes) {
   const lowerScore = insufficient ? null : bounds?.lower;
   const scoreLabel = lowerScore != null ? 'Minimum audit score' : 'Audit score';
   const status = result.completionState === 'completed-with-gaps' ? 'Completed with gaps' : null;
-  const overview = el('section', { class: 'report-snapshot' }, el('h2', { tabindex: '-1', class: 'sr-only' }, 'Summary'));
+  const overview = el('section', { class: 'report-snapshot' });
   const scoreLine = el('div', { class: 'report-score-main', title: lowerScore != null ? scoreLabel : null },
     el('span', { class: 'report-fact-label' }, scoreLabel),
     measured || lowerScore != null
@@ -572,6 +711,19 @@ function reportSummary(host, context, entries, fixes) {
     metrics.push([label, [value, scored != null && el('small', {}, `Page results · ${scored} scored · ${diagnostic} diagnostic`)]]);
   }
   overview.append(scoreLine, descriptionList(metrics, 'report-metrics'));
+  if (lowerScore != null && bounds.lower !== bounds.upper) {
+    const missing = entries.filter(entry => ['unmeasured', 'unknown-applicability'].includes(entry.row.scoringRole));
+    const note = el('p', { class: 'report-snapshot-note' },
+      el('strong', {}, `Estimated range ${bounds.lower}–${bounds.upper} / 100. `),
+      'The score depends on missing measurements',
+      missing.length ? ' including ' : ' or checks with unknown applicability.');
+    missing.slice(0, 3).forEach((entry, index) => {
+      if (index) note.append(', ');
+      note.append(link(findingHash(entry.id), entry.name));
+    });
+    if (missing.length) note.append('.');
+    overview.append(note);
+  }
   const browser = result.coverage?.browser;
   if (browser?.notice) {
     overview.append(el('p', { class: 'report-snapshot-note' }, browser.notice,
@@ -588,17 +740,25 @@ function reportSummary(host, context, entries, fixes) {
   const priorities = reportPriorities(entries, fixes);
   const inventory = context.architectureAvailable && result.extras.crawlIndex.coverage;
   const http = inventoryBreakdown(inventory, 'statusClass', 'HTTP status', statusClasses);
-  if (inventory?.statusClass?.none) {
+  if (http && inventory.statusClass.none) {
     const broken = entries.find(entry => entry.id === 'links-broken-internal' && entry.status === 'fail');
     http.append(el('p', { class: 'muted' }, 'A link check can record a response even if the page itself was not crawled.',
       broken && ' ', broken && link(findingHash(broken.id), 'Review broken links')));
   }
-  const findings = el('div', { class: 'report-summary-column' }, http);
-  const coverage = el('div', { class: 'report-summary-column' },
-    inventoryBreakdown(inventory, 'indexability', 'Indexability', indexabilityNames), coverageBlock(context));
+  const severity = el('div', { class: 'report-summary-column' });
+  if (entries.some(entry => entry.classification)) {
+    const classes = Object.entries(classificationLabels).map(([value, name]) => {
+      const count = entries.filter(entry => entry.classification === value).length;
+      return [name, count ? el('a', { href: '#report-findings?classification=' + value,
+        'aria-label': `Review ${counted(count, 'check')} classified as ${name}` }, countFormat.format(count)) : 0];
+    });
+    severity.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Checks by classification'),
+      descriptionList(classes, 'report-small-facts')));
+  }
+  const coverage = el('div', { class: 'report-summary-column' }, coverageBlock(context));
   if (failures != null && warnings != null) {
     const breakdown = (role) => `${counted(recordedOutcomeCount(result, role, 'fail'), 'failure')} · ${counted(recordedOutcomeCount(result, role, 'warn'), 'warning')}`;
-    findings.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Recorded outcomes'),
+    severity.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Recorded outcomes'),
       (result.run?.scoringVersion ?? result.scoringVersion) >= 11
         ? el('p', { class: 'muted' }, 'These counts show finding severity. Scoring uses the evidence verified for each criterion.') : null,
       descriptionList([['Scored checks', breakdown('measured')], ['Diagnostic checks', breakdown('diagnostic')]], 'report-small-facts')));
@@ -646,12 +806,11 @@ function reportSummary(host, context, entries, fixes) {
         ? el('a', { href: findingHash(finding.id), 'aria-label': `Evidence only. Review ${area.name} findings` }, 'Evidence only')
         : 'Evidence only'];
     });
-    findings.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Focus areas'),
+    severity.append(el('section', { class: 'report-summary-block' }, el('h3', {}, 'Focus areas'),
       descriptionList(focus, 'report-small-facts')));
   }
   const cap = capBlock(context);
   if (cap) coverage.append(cap);
-  const body = el('div', { class: 'report-summary-columns' }, findings.childElementCount > 0 && findings, coverage.childElementCount > 0 && coverage);
 
   const scope = result.extras?.crawlIndex?.scope?.mode;
   const run = { ...audit?.run, ...result.run };
@@ -679,12 +838,18 @@ function reportSummary(host, context, entries, fixes) {
     ['Mobile parity', run.mobile ? 'Enabled' : null], ['Interaction simulation', run.simulateInteraction ? 'Enabled' : null],
     ['Staging mode', run.staging ? 'Enabled' : null], ['Categories', categories],
   ], 'report-small-facts');
-  host.append(overview, priorities);
-  if (context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
+  const layout = summaryLayout(host, {
+    score: ['Score and totals', overview],
+    repairs: ['Repair priorities', priorities],
+    http: ['HTTP status', http],
+    indexability: ['Indexability', inventoryBreakdown(inventory, 'indexability', 'Indexability', indexabilityNames)],
+    severity: ['Issue severity and focus areas', severity.childElementCount ? severity : null],
+    coverage: ['Rule coverage', coverage.childElementCount ? coverage : null],
+  });
+  if (layout.contains(priorities) && context.justCompleted && !context.saveFailed && !status && !result.extras?.fixValidation
       && !browser?.notice && (measured || lowerScore != null) && Number.isSafeInteger(pages) && pages > 0) {
-    offerSupport(host, pages, priorities);
+    offerSupport(pages, priorities);
   }
-  host.append(body);
   if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
   const simulation = result.extras?.crawl?.robotsSimulation;
   if (simulation) {
@@ -709,6 +874,7 @@ function reportSummary(host, context, entries, fixes) {
       ['CI result', result.gate ? (result.gate.exitCode ? 'Failed' : 'Passed') : 'Unavailable'],
       ...Object.entries(rules.override ?? {}).map(([id, value]) => [id, [
         value.priority === 'ignore' ? 'Hidden from fix queue' : value.priority ?? 'normal',
+        classificationLabels[value.classification],
         value.fail_ci && 'Required in CI',
       ].filter(Boolean).join(' · ')]),
     ], 'report-small-facts');
@@ -829,8 +995,10 @@ function reportEntries(context) {
     for (const row of category.results ?? []) {
       const metadata = context.ruleMetadata[row.ruleId];
       const name = issueAction(row) ?? row.ruleName ?? metadata?.name ?? row.ruleId;
+      const status = ruleStatus(row);
       entries.push({
-        row, metadata, id: row.ruleId, status: ruleStatus(row), name,
+        row, metadata, id: row.ruleId, status, name,
+        classification: defaultClass[status] && (row.classification ?? defaultClass[status]),
         categoryId: category.categoryId, categoryName,
         haystack: searchable([name, row.ruleName, row.ruleId, categoryName, row.message,
           row.ruleId === 'links-broken-internal' ? 'broken links' : '',
@@ -1020,45 +1188,67 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
     copy.disabled = true;
     feedback.textContent = 'Preparing developer brief…';
     try {
-      const pages = new Map();
       const rules = fix.affectedRuleIds ?? [fix.ruleId];
-      for (const id of rules) {
-        for (let offset = 0; ;) {
-          const query = new URLSearchParams({ status: 'issues', limit: '200', offset });
-          const data = await api(`${context.base}/rules/${encodeURIComponent(id)}/pages?${query}`);
-          for (const item of data.pages ?? []) {
-            if (item.pageUrl) pages.set(JSON.stringify([id, item.pageUrl]), { id, ...item });
-          }
-          const received = data.pages?.length ?? 0;
-          offset += received;
-          if (!received || offset >= data.total) break;
-        }
-      }
-      const shared = fix.sharedCause;
+      const pageLimit = 100;
+      const characterLimit = 64000;
+      output.hidden = true;
+      const shared = sharedTarget(fix);
+      const siteWide = fix.targetScope === 'site';
       const lines = [
         repairName(fix) !== fix.ruleName && repairName(fix),
         `${fix.ruleName} (${fix.ruleId})`,
-        `${distribution ?? statusLabels[fix.status]} · ${counted(fix.affectedUrls, 'observed affected URL')}`
+        `${distribution ?? statusLabels[fix.status]} · ${affectedReach(fix)}`
           + (Number.isFinite(fix.estimatedPoints) ? ` · ${fix.estimatedPoints} estimated points` : ''),
         fix.priorityReason && 'Priority · ' + fix.priorityReason,
         fix.whyItMatters && 'Why it matters · ' + fix.whyItMatters,
         shared && `Verified shared destination · ${shared.url} ${shared.finalUrl ? '→ ' + shared.finalUrl : '(HTTP ' + shared.statusCode + ')'}`,
         fix.hypothesis && 'Hypothesis · ' + fix.hypothesis,
         rules.length > 1 && 'Affected rules · ' + rules.join(', '),
-        fix.evidence && (examplePage ? `Example from ${examplePage} · ` : 'Evidence · ') + fix.evidence,
+        fix.evidence && (siteWide ? 'Site-wide evidence · ' : examplePage ? `Example from ${examplePage} · ` : 'Evidence · ') + fix.evidence,
         recommendation && (needsReview(fix) ? 'Needs verification · ' : 'Suggested fix · ') + recommendation,
         rules.length > 1 ? 'How to verify · Rerun the audit and check every affected rule against its original evidence.'
           : 'How to verify · Rerun this rule against the recorded scope and compare the findings.',
-        'Affected URLs and evidence',
+        !siteWide && 'Affected URLs and evidence',
       ].filter(Boolean);
-      for (const page of pages.values()) {
-        const url = rules.length > 1 ? page.id + ' · ' + page.pageUrl : page.pageUrl;
-        lines.push(`${url} · ${statusLabels[page.status] ?? page.status}${page.message ? ' · ' + page.message : ''}`);
-        const evidence = structuredEvidence(page.details);
-        for (const node of evidence.querySelectorAll('li, dd')) {
-          lines.push('  ' + [...node.childNodes].map((part) => part.textContent.trim()).filter(Boolean).join(' · '));
+      let characterCount = 0;
+      let truncated = false;
+      const seen = new Set();
+      collect: for (const id of siteWide ? [] : rules) {
+        for (let offset = 0; ;) {
+          if (seen.size >= pageLimit) {
+            truncated = true;
+            break collect;
+          }
+          feedback.textContent = `Preparing developer brief… ${counted(seen.size, 'row')} collected.`;
+          const query = new URLSearchParams({ status: 'issues', limit: Math.min(50, pageLimit - seen.size), offset });
+          const data = await api(`${context.base}/rules/${encodeURIComponent(id)}/pages?${query}`);
+          for (const page of data.pages ?? []) {
+            const key = id + '\n' + page.pageUrl;
+            if (!page.pageUrl || seen.has(key)) continue;
+            const url = rules.length > 1 ? id + ' · ' + page.pageUrl : page.pageUrl;
+            const block = [`${url} · ${statusLabels[page.status] ?? page.status}${page.message ? ' · ' + page.message : ''}`];
+            const evidence = structuredEvidence(page.details);
+            for (const node of evidence.querySelectorAll('li, dd')) {
+              block.push('  ' + [...node.childNodes].map(part => part.textContent.trim()).filter(Boolean).join(' · '));
+            }
+            const text = block.join('\n');
+            characterCount += text.length + 1;
+            if (characterCount > characterLimit || seen.size >= pageLimit) {
+              truncated = true;
+              break collect;
+            }
+            seen.add(key);
+            lines.push(text);
+          }
+          const received = data.pages?.length ?? 0;
+          offset += received;
+          if (!received || offset >= data.total) break;
         }
       }
+      const limitNote = truncated
+        ? `Page evidence limited to ${pageLimit} rows or ${countFormat.format(characterLimit)} characters. ${counted(seen.size, 'row')} included. See the report for more.`
+        : '';
+      if (truncated) lines.push(limitNote);
       output.textContent = lines.join('\n');
       output.hidden = false;
       try {
@@ -1067,6 +1257,7 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
       } catch {
         feedback.textContent = 'Select the developer brief below to copy it.';
       }
+      if (truncated) feedback.append(' ', limitNote);
     } catch (error) {
       feedback.textContent = error.message || 'Could not prepare the developer brief.';
     } finally {
@@ -1082,13 +1273,16 @@ function issueDetails(context, entry, fix, fixQueue) {
   const example = needsReview(fix) || fix?.priorityReason ? fix.evidencePageUrl : null;
   const row = example && example !== entry.row.details?.pageUrl
     ? { ...entry.row, details: null, message: fix.evidence, reason: null } : entry.row;
-  const distribution = severityBreakdown(row, fix);
+  const reach = fix ?? context.fixesByRule.get(entry.id) ?? row;
+  const distribution = reach.targetScope === 'site' ? null : severityBreakdown(row, fix);
   const heading = el('h3', {
     tabindex: '-1', id: (fixQueue ? 'fix-' : 'finding-') + entry.id,
   }, entry.name);
   const panel = el('div', { class: 'report-issue-details' }, heading,
     el('div', { class: 'row report-issue-meta' },
       needsReview(fix) ? el('strong', {}, 'Needs verification') : distribution ? el('span', {}, distribution) : statusChip(entry.status),
+      entry.classification && entry.classification !== defaultClass[entry.status]
+        && el('span', {}, 'Classified as ' + classificationLabels[entry.classification]),
       el('span', { class: 'muted' }, entry.categoryName), el('code', {}, entry.id),
       fix && !issueAction(fix) && entry.name !== fix.ruleName && el('span', { class: 'muted' }, fix.ruleName),
       fix && priorityLabels[fix.priority] && el('span', { class: 'muted' }, priorityLabels[fix.priority]),
@@ -1112,10 +1306,13 @@ function issueDetails(context, entry, fix, fixQueue) {
   const recommendation = issueAdvice(row, ((fix?.sharedCause || fix?.hypothesis || fix?.affectedRuleIds?.length > 1 || needsReview(fix)) && fix.recommendation)
     || row.details?.recommendation || row.details?.suggestion || brokenLinkFix
     || (['warn', 'fail'].includes(entry.status) && performanceAdvice[entry.id]) || fix?.recommendation || (!evidenceOnly && entry.metadata?.fix));
-  const refersToTarget = fix?.sharedCause || fix?.brokenDestinations;
-  const destinations = fix?.brokenDestinations;
-  const scoreMetadata = [
-    [refersToTarget ? 'Referring pages' : fixQueue ? 'Observed affected URLs' : 'Affected pages', fix?.affectedUrls ?? row.affectedPages],
+  const destinations = destinationCounts(reach);
+  const scoreMetadata = reach.targetScope === 'site' ? [
+    ['Affected targets across site', reach.affectedUrls ?? 'Unknown'],
+    ['URLs checked', reach.checkedUrls ?? 'Unknown'],
+  ] : [
+    [sharedTarget(reach) || destinations ? 'Referring pages' : fixQueue ? 'Observed affected URLs' : 'Affected pages',
+      fixQueue ? reach.affectedUrls : row.affectedPages ?? reach.affectedUrls],
     [destinations?.sampled ? 'Broken destinations in sample' : 'Broken destinations', destinations?.observed],
     ['Pages measured', row.measuredPages],
   ];
@@ -1134,9 +1331,9 @@ function issueDetails(context, entry, fix, fixQueue) {
   }
   if (fix?.whyItMatters && !fix.whyItMatters.startsWith('This condition affects a technical check')) panel.append(el('section', { class: 'report-recommendation' },
     el('h4', {}, 'Why it matters'), el('p', {}, fix.whyItMatters)));
-  const referring = fix?.sharedCause && fix.affectedRuleIds?.length === 1;
-  if (fix?.sharedCause) {
-    const cause = fix.sharedCause;
+  const cause = sharedTarget(fix);
+  const referring = cause && fix.affectedRuleIds?.length === 1;
+  if (cause) {
     panel.append(el('section', { class: 'report-example' }, el('h4', {}, 'Verified shared destination'),
       sharedDestination(fix),
       el('p', {}, address(cause.url), cause.finalUrl ? ' redirects to ' : ` returned HTTP ${cause.statusCode}.`, cause.finalUrl && address(cause.finalUrl)),
@@ -1230,6 +1427,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   const { fixesByRule } = context;
   const source = fixQueue ? fixes.map((fix, index) => ({
     row: {}, ...byRule.get(fix.ruleId), id: fix.ruleId, status: fix.status, rank: index + 1,
+    classification: defaultClass[fix.status] && (fix.classification ?? byRule.get(fix.ruleId)?.classification ?? defaultClass[fix.status]),
     name: repairName(fix), categoryName: fix.categoryName,
     haystack: (fix.affectedRuleIds ?? [fix.ruleId]).map(id => byRule.get(id)?.haystack).join(' '),
   })) : entries;
@@ -1244,9 +1442,11 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   const pages = el('nav', { class: 'row report-pagination', 'aria-label': fixQueue ? 'Prioritized fix pages' : 'Finding pages' });
   const search = el('input', { type: 'search', maxlength: 300, placeholder: 'Rule, URL, status code or message' });
   const category = el('select', {}, el('option', { value: '' }, 'All categories'));
+  const classification = el('select', {}, el('option', { value: '' }, 'All classes'),
+    ...Object.entries(classificationLabels).map(([value, name]) => el('option', { value }, name)));
   const status = el('select', {}, ...(fixQueue
     ? [['all', 'All outcomes'], ['fail', 'Failures'], ['warn', 'Warnings']] : [
-    ['issues', 'Issues only'], ['all', 'All rules'], ['fail', 'Failures'], ['warn', 'Warnings'],
+    ['issues', 'Failed or warned'], ['all', 'All rules'], ['fail', 'Failures'], ['warn', 'Warnings'],
     ['pass', 'Passed'], ['not-measured', 'Not measured'], ['advisory', 'Advisory'],
   ]).map(([value, name]) => el('option', { value }, name)));
   const defaultStatus = 'all';
@@ -1261,7 +1461,8 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     const hash = decodeHash();
     const detail = fixQueue ? hash.startsWith('fix-') && hash !== 'fix-queue' : hash.startsWith('finding-');
     const href = detail && selected ? (fixQueue ? fixHash(selected) : findingHash(selected)) : location.hash;
-    history.replaceState({ investigation: { search: search.value, category: category.value, status: status.value, offset, selected } }, '', href);
+    history.replaceState({ investigation: { search: search.value, category: category.value, classification: classification.value,
+      status: status.value, offset, selected } }, '', href);
   }
   function changePage(step) {
     offset += step * pageSize;
@@ -1276,7 +1477,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   const next = button(fixQueue ? 'Next fixes' : 'Next rules', () => changePage(1));
   const clear = button('Reset filters', () => {
     search.value = '';
-    category.value = '';
+    category.value = classification.value = '';
     status.value = defaultStatus;
     applyFilters();
     search.focus();
@@ -1284,9 +1485,11 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   pages.append(previous, next);
 
   function applyFilters() {
+    filterNote.hidden = true;
     if (!fixQueue && location.hash.startsWith('#report-findings?')) {
       const current = new URLSearchParams(location.hash.split('?')[1]);
-      if (search.value || current.get('status') !== status.value || (current.get('category') ?? '') !== category.value) {
+      if (search.value || (current.get('status') ?? defaultStatus) !== status.value || (current.get('category') ?? '') !== category.value
+        || (current.get('classification') ?? '') !== classification.value) {
         history.replaceState(null, '', '#report-findings');
       }
     }
@@ -1305,6 +1508,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     matching = [];
     const pageMatches = [];
     for (const entry of source) {
+      if (classification.value && classification.value !== entry.classification) continue;
       if (category.value && entry.categoryId !== category.value) continue;
       if (status.value === 'issues' ? !['fail', 'warn'].includes(entry.status)
         : status.value !== 'all' && entry.status !== status.value) continue;
@@ -1314,7 +1518,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     }
     // A common sample URL (for example /broken) should not drown out an exact issue match.
     if (!matching.length) matching = pageMatches;
-    clear.disabled = !query && !category.value && status.value === defaultStatus;
+    clear.disabled = !query && !category.value && !classification.value && status.value === defaultStatus;
   }
 
   function renderList() {
@@ -1335,8 +1539,9 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
         anchor.setAttribute('aria-current', 'true');
       }
       const details = el('span', { class: 'report-issue-row-main' }, el('strong', {}, entry.name),
-        el('small', {}, needsReview(fix) ? 'Needs verification' : entry.categoryName));
-      const distribution = severityBreakdown(entry.row, fixQueue ? fix : null);
+        el('small', {}, needsReview(fix) ? 'Needs verification' : entry.categoryName,
+          entry.classification && entry.classification !== defaultClass[entry.status] && ' · ' + classificationLabels[entry.classification]));
+      const distribution = severityBreakdown(entry.row, fixQueue || fix?.targetScope === 'site' ? fix : null);
       anchor.append(details);
       if (!needsReview(fix)) anchor.append(distribution
         ? el('small', { class: 'report-issue-distribution' }, distribution) : statusChip(entry.status));
@@ -1344,7 +1549,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
         const rank = el('span', { class: 'report-issue-rank', 'aria-label': 'Priority ' + entry.rank }, entry.rank);
         anchor.prepend(rank);
         anchor.append(el('small', { class: 'report-issue-points' },
-          counted(fix.affectedUrls, fix.sharedCause || fix.brokenDestinations ? 'referring page' : 'observed URL')));
+          affectedReach(fix)));
       }
       items.append(el('li', {}, anchor));
     }
@@ -1376,9 +1581,10 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   }
   const field = (label, input) => el('label', { class: 'field' }, el('span', {}, label), input);
   filter.append(field(fixQueue ? 'Search ' + priorityTitle(fixes).toLowerCase() : 'Search findings', search),
-    field('Category', category), field('Status', status), clear);
+    field('Category', category), field('Status', status), field('Classification', classification), clear);
   search.addEventListener('input', applyFilters);
   category.addEventListener('change', applyFilters);
+  classification.addEventListener('change', applyFilters);
   status.addEventListener('change', applyFilters);
   index.append(count, items, pages);
   workbench.append(filter, index, inspector);
@@ -1388,9 +1594,15 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
       [row.categoryName, row.estimatedPoints + ' pts']);
     host.append(disclosure('Estimated points lost by category', descriptionList(breakdown, 'report-small-facts')));
   }
+  const filterNote = el('p', { class: 'report-snapshot-note', role: 'status', hidden: true });
+  workbench.before(filterNote);
   function restoreFilters(saved) {
     search.value = saved?.search ?? '';
-    category.value = saved?.category ?? '';
+    const unavailable = saved?.category && !options.has(saved.category);
+    filterNote.hidden = !unavailable;
+    if (unavailable) filterNote.textContent = 'The selected category is unavailable in this audit. Showing all categories with your other filters.';
+    category.value = unavailable ? '' : saved?.category ?? '';
+    classification.value = saved?.classification ?? '';
     status.value = saved?.status ?? defaultStatus;
     selected = saved?.selected ?? '';
     calculate();
@@ -1414,13 +1626,14 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   return (ruleId, focus, hash) => {
     if (hash === 'fix-queue?all') {
       history.replaceState(null, '', '#fix-queue');
-      search.value = category.value = selected = '';
+      search.value = category.value = classification.value = selected = '';
       status.value = defaultStatus;
       applyFilters();
     }
     if (!fixQueue && hash.startsWith('report-findings?') && !history.state?.investigation) {
       const filters = new URLSearchParams(hash.slice(hash.indexOf('?') + 1));
       search.value = '';
+      classification.value = filters.get('classification') ?? '';
       category.value = filters.get('category') ?? '';
       if (!category.value) category.value = '';
       status.value = filters.get('status') ?? 'all';
@@ -1451,7 +1664,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     let position = matching.findIndex((entry) => entry.id === ruleId);
     if (position === -1) {
       search.value = '';
-      category.value = '';
+      category.value = classification.value = '';
       status.value = 'all';
       calculate();
       position = matching.findIndex((entry) => entry.id === ruleId);
@@ -1491,7 +1704,7 @@ function reportSection(hash) {
   if (hash === 'fix-queue' || hash === 'fix-queue?all') return ['fix-queue', ''];
   if (hash === 'fix-validation') return ['fix-validation', ''];
   if (hash.startsWith('fix-')) return ['fix-queue', hash.slice(4)];
-  if (/^report-findings(\?status=(fail|warn|issues)(&category=[a-zA-Z0-9_-]+)?)?$/.test(hash)) return ['report-findings', ''];
+  if (/^report-findings(\?(status=(fail|warn|issues)(&category=[a-zA-Z0-9_-]+)?|classification=(issue|warning|opportunity)))?$/.test(hash)) return ['report-findings', ''];
   if (hash.startsWith('finding-')) return ['report-findings', hash.slice(8)];
   if (hash === 'crawl-explorer' || hash.startsWith('crawl-explorer?') || hash.startsWith('crawl-url=')) return ['crawl-explorer', ''];
   if (hash === 'site-architecture' || hash.startsWith('site-architecture?')) return ['site-architecture', ''];
@@ -1544,6 +1757,7 @@ export async function renderReport(main, route) {
   const validation = context.result.extras?.fixValidation;
   const titleAddress = context.result.url ?? context.audit?.startUrl;
   const site = context.audit?.domain || (safeAddress(titleAddress) ? new URL(titleAddress).hostname : null);
+  restoreSwitchedFilters(site);
   const date = context.audit?.completedAt ?? context.result.timestamp;
   const header = el('header', { class: 'report-header' },
     el('div', { class: 'report-heading' },
@@ -1627,7 +1841,8 @@ export async function renderReport(main, route) {
   const compareViews = el('nav', { class: 'issue-views', 'aria-label': 'Comparison type' },
     link('#audit-comparison', 'Audits'), sections.get('crawl-comparison')?.anchor);
   document.getElementById('section-nav').replaceChildren(nav);
-  page.append(jump, issueViews, compareViews, body);
+  const navigationNote = el('p', { role: 'status', class: 'report-snapshot-note', hidden: true });
+  page.append(jump, issueViews, compareViews, navigationNote, body);
   main.replaceChildren(page);
   let activeSection;
   let urlOpener;
@@ -1669,7 +1884,16 @@ export async function renderReport(main, route) {
     const [requested, ruleId] = reportSection(hash);
     if (!requested && activeSection) return;
     const key = sections.has(requested) ? requested : 'report';
-    if (requested && requested !== key) {
+    navigationNote.hidden = !requested || requested === key;
+    if (!navigationNote.hidden) {
+      const name = tabs.find(([id]) => id === requested)?.[1] ?? 'That section';
+      const reason = requested === 'fix-validation' ? 'a fix validation report'
+        : requested === 'audit-comparison' ? 'a saved audit'
+        : requested === 'crawl-comparison' ? 'a saved crawl with a URL inventory'
+        : 'a crawl with a URL inventory';
+      navigationNote.replaceChildren(`The ${name} view requires ${reason}. Summary opened instead. `,
+        site ? link('/history?' + new URLSearchParams({ domain: site }), 'Choose another audit')
+          : link('/run', 'Start a new audit'));
       hash = key;
       history.replaceState(null, '', '#' + key);
     }

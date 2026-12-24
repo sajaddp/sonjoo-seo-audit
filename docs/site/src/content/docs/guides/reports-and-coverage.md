@@ -46,7 +46,7 @@ Measured outcomes contribute to the score. Diagnostic findings can still warrant
 
 ## Understand score reliability
 
-A measured score describes technical audit health within the recorded scope. When measurements are incomplete but support a useful minimum, the dashboard shows that minimum rounded down to two decimal places. For example, a lower bound of 69.859 appears as **69.85 / 100**. Open **Score coverage** to see which measurements are missing and how much of the audit was measured. If the evidence cannot support a headline score, the dashboard shows **Insufficient evidence**.
+A measured score describes technical audit health within the recorded scope. When measurements are incomplete but support a useful minimum, the dashboard shows that minimum rounded down to two decimal places. For example, a lower bound of 69.859 appears as **69.85 / 100**. When both bounds are informative, the estimated range also shows how far the score could move as missing evidence becomes available. Open **Score coverage** to see which measurements are missing and how much of the audit was measured. If the evidence cannot support a headline score, the dashboard shows **Insufficient evidence**.
 
 A high measured-subset score can coexist with serious findings outside scoring or gaps in coverage. Open **Issues → All checks** to see results beyond the repair queue. Check any recorded score cap for verified indexing or delivery blockers. In JSON, check `completionState` and any recorded CLI `gate`. Compare scores only across compatible scoring models, crawl scopes, browser settings, and rule selections. [Scoring methodology](../scoring-methodology/) · [Score fields for integrations](../../api/runs-and-findings/#read-findings-and-url-evidence)
 

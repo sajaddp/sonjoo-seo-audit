@@ -195,12 +195,7 @@ pub(super) fn core(c: &Context, o: &mut Vec<Value>) {
         )
     });
     let can = canonical(c);
-    let header_canonicals: Vec<_> = c
-        .header("link")
-        .into_iter()
-        .flat_map(|header| split_link_header(header, ','))
-        .filter_map(|link| link_target_for_relation(link, "canonical"))
-        .collect();
+    let header_canonicals: Vec<_> = header_canonicals(c).collect();
     let hc = header_canonicals.first().copied();
     let page_url = c.document_url();
     let html_base = html_canonical_base(&c.document, Cow::Borrowed(&page_url));
