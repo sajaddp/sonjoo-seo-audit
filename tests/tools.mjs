@@ -19,3 +19,8 @@ assert.equal(metrics['Language coverage']({}),'Unmeasured');
 
 assert.equal(metrics['Main text · words']({wordCount:300}), '300–<500');
 assert.equal(metrics['H1 · characters']({h1Count:0}),'Absent');
+const rank = {query:'SEO',domain:'x.com',range:20,date:'2026-01-01',location:'UK',language:'en',device:'mobile',engine:'Google',state:'outside',complete:true};
+const competitor = {...rank,domain:'y.com',state:'ranked',position:1,url:'https://y.com/'};
+const gap = row => tools.keywordGaps([row,competitor],'x.com',['y.com'])[0].reason;
+assert.equal(gap(rank),'Confirmed gap');
+for(const change of [{complete:false},{device:'desktop'},{state:'failed'}]) assert.notEqual(gap({...rank,...change}),'Confirmed gap');

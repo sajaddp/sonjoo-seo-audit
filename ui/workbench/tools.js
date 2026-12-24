@@ -63,7 +63,7 @@ function builder() {
 }
 
 export function renderTools(main) {
-  main.replaceChildren(el('h1', {}, 'SEO tools'), builder(), draftEditor());
+  main.replaceChildren(el('h1', {}, 'SEO tools'), builder(), draftEditor(), gapsEditor());
 }
 
 export function snippet(row) {
@@ -234,4 +234,74 @@ export function checklist(domain) {
     }},'Add task'),el('button',{onclick:download},'Export Markdown')),status,body);
   draw();
   return panel;
+}
+
+const rankFields = ['query','date','location','language','device','engine','range'];
+export function keywordGaps(rows, reference, competitors) {
+  if (!Array.isArray(rows) || rows.length>10000) throw Error('Use an array of up to 10,000 observations.');
+  const groups = new Map();
+  for (const row of rows) {
+    if (!row || typeof row.domain !== 'string' || rankFields.slice(0,-1).some(key=>typeof row[key]!=='string'||!row[key].trim())
+      || !Number.isInteger(row.range) || row.range<=0 || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) throw Error('Each row needs a domain, query, date, location, language, device, engine and positive ranking range.');
+    const domain=row.domain.trim().toLowerCase();
+    if (domain!==reference && !competitors.includes(domain)) continue;
+    const key=JSON.stringify(rankFields.map(name=>row[name]));
+    if (!groups.has(key)) groups.set(key,new Map());
+    const group=groups.get(key);
+    group.set(domain,group.has(domain)?{state:'duplicate'}:row);
+  }
+  const results=[];
+  for (const [key,group] of groups) {
+    const own=group.get(reference);
+    for (const domain of competitors) {
+      const other=group.get(domain);
+      if (!other) continue;
+      const ranked=r=>Number.isInteger(r?.position)&&r.position>0&&r.position<=r.range&&r.state==='ranked' && safeAddress(r.url);
+      const reason= !ranked(other) ? 'Competitor · '+(other.state || 'unknown') :
+        own?.state==='outside' && own.complete===true && own.position==null ? 'Confirmed gap' :
+        ranked(own) ? 'Both observed' : 'Unconfirmed · '+(own?.state || 'missing comparable reference');
+      results.push({...Object.fromEntries(rankFields.map((name,i)=>[name,JSON.parse(key)[i]])),domain,
+        reference,referencePosition:own?.position,referenceUrl:own?.url,position:other.position,url:other.url,reason});
+    }
+  }
+  return results;
+}
+function gapsEditor() {
+  const file=el('input',{type:'file',accept:'.json'});
+  const reference=el('input',{placeholder:'example.org'});
+  const domains=el('input',{placeholder:'example.net, example.com'});
+  const query=el('input',{placeholder:'Search queries'});
+  const only=el('input',{type:'checkbox',checked:true});
+  const result=el('div',{class:'stack'});
+  let rows=[];
+  const sample={query:'seo',domain:'example.org',date:'2026-01-01',location:'US',language:'en',device:'mobile',engine:'Google',range:20,state:'outside',complete:true};
+  function show() {
+    try {
+      const own=reference.value.trim().toLowerCase();
+      const others=[...new Set(domains.value.toLowerCase().split(',').map(d=>d.trim()).filter(d=>d&&d!==own))];
+      if (!own || !others.length || others.length>10) throw Error('Choose a reference and 1–10 other domains.');
+      const matches=keywordGaps(rows,own,others).filter(r=>(!only.checked||r.reason==='Confirmed gap')&&r.query.toLowerCase().includes(query.value.toLowerCase()));
+      result.replaceChildren(el('p',{},'Showing '+Math.min(100,matches.length)+' of '+matches.length+' comparisons. Export includes all matching rows.'),
+        el('button',{onclick:()=>{
+          const link=el('a',{download:'keyword-gaps.json',href:URL.createObjectURL(new Blob([JSON.stringify(matches)],{type:'application/json'}))});
+          link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+        }},'Export results'),
+        matches.slice(0,100).map(r=>el('p',{},el('strong',{},r.query+' · '+r.reason),el('br'),
+          [r.engine,r.device,r.location,r.language,r.date,'Top '+r.range].join(' · '),el('br'),
+          [own,r.referencePosition ?? '—',r.referenceUrl, r.domain,r.position ?? '—',r.url].join(' · '))));
+    } catch (e) { result.textContent=e.message; }
+  }
+  file.onchange=async()=>{
+    rows=[];
+    try {
+      const input=file.files[0];
+      if(!input || input.size>4*1024*1024) throw Error('Select a JSON file up to 4 MiB.');
+      rows=JSON.parse(await input.text());show();
+    } catch { result.textContent='Select a valid JSON file up to 4 MiB.'; }
+  };
+  return el('details',{class:'panel stack'},el('summary',{},'Competitor keyword gaps'),
+    el('p',{},'Local JSON only. A gap requires an explicit complete outside result and a ranked competitor in the same sample. No provider requests or score changes.'),
+    el('details',{},el('summary',{},'Example JSON'),el('pre',{},JSON.stringify([sample,{...sample,domain:'example.net',state:'ranked',position:3,url:'https://example.net/seo'}],null,2))),
+    field('Reference domain',reference), field('Competitors (comma separated)',domains),field('Ranking observations',file),
+    field('Query contains',query),el('label',{},only,' Confirmed gaps only'),el('button',{onclick:show},'Compare'),result);
 }
