@@ -8,12 +8,11 @@ The roadmap organizes related issues into execution groups to encourage shared i
 
 | Phase | Focus | Execution groups | Issues |
 |---:|---|---:|---:|
-| 1 | Audit Accuracy, Dashboard and Reporting | 4 | 11 |
 | 2 | Crawling, Site Architecture and Archiving | 5 | 11 |
 | 3 | Content Intelligence and Search Performance | 6 | 12 |
 | 4 | External Integrations and Automation | 4 | 7 |
 | 5 | Performance, Scalability and Product Maturity | 4 | 7 |
-| | **Total** | **23** | **48** |
+| | **Total** | **19** | **37** |
 
 ## Development principles
 
@@ -75,87 +74,6 @@ The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks develop
 Individual [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) define implementation scope, technical requirements, prerequisites, and acceptance criteria.
 
 This roadmap defines development priorities, execution groups, and implementation order. The summaries below do not replace the complete requirements of individual issues.
-
----
-
-## Phase 1 — Audit Accuracy, Dashboard and Reporting
-
-### User problem
-
-SEO professionals need to trust audit findings, understand the actual impact of each problem, compare website changes, and communicate results clearly to clients and developers.
-
-Irrelevant findings, inaccurate affected URL counts, incomplete comparisons, and difficult report navigation increase investigation time and reduce confidence in audit results.
-
-### Objective
-
-Improve the accuracy, clarity, consistency, and practical usefulness of audit findings and reports throughout the Sonjoo dashboard and reporting workflow.
-
-### Group A — Finding accuracy and evidence attribution
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 1 | [#183](https://github.com/sajaddp/sonjoo-seo-audit/issues/183) | Avoid irrelevant on-page SEO warnings on HTTP error responses. |
-| 2 | [#184](https://github.com/sajaddp/sonjoo-seo-audit/issues/184) | Count affected targets accurately for sitemap and other site-wide findings. |
-| 3 | [#170](https://github.com/sajaddp/sonjoo-seo-audit/issues/170) | Identify conflicting telephone numbers and organization names in structured data and visible page content. |
-
-**Shared implementation considerations**
-
-- Rule applicability and measurement coverage.
-- Accurate attribution of findings to affected pages and targets.
-- Evidence consistency across summaries, repair priorities, and exports.
-- Regression tests for false positives, ambiguous evidence, and incorrect counts.
-
-### Group B — Dashboard usability and finding classification
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 4 | [#180](https://github.com/sajaddp/sonjoo-seo-audit/issues/180) | Allow users to classify findings as issues, warnings, or opportunities. |
-| 5 | [#197](https://github.com/sajaddp/sonjoo-seo-audit/issues/197) | Improve dashboard usability, audit insights, historical comparisons, and report navigation. |
-
-**Shared implementation considerations**
-
-- Finding classification and repair priorities.
-- Report navigation and investigation state.
-- Historical audit selection and compatible filters.
-- Evidence presentation and measurement coverage.
-- Efficient handling of large findings.
-
-Issue #197 includes all eight proposed enhancements for Sonjoo 1.7.0. Keep them together as a single issue and preserve their classification as product enhancements.
-
-### Group C — Historical audit and content comparisons
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 6 | [#178](https://github.com/sajaddp/sonjoo-seo-audit/issues/178) | Show page word count changes between saved crawls. |
-| 7 | [#176](https://github.com/sajaddp/sonjoo-seo-audit/issues/176) | Calculate and display the percentage of page content that changed between crawls. |
-| 8 | [#177](https://github.com/sajaddp/sonjoo-seo-audit/issues/177) | Compare structured data entities and properties between saved crawls. |
-
-**Shared implementation considerations**
-
-- Historical audit storage and retrieval.
-- URL matching and comparison eligibility.
-- Previous and current measurement evidence.
-- Consistent representation of additions, removals, changes, and unavailable measurements.
-- Compatibility with saved audits that lack newer evidence.
-
-### Group D — Dashboard customization and professional reporting
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 9 | [#145](https://github.com/sajaddp/sonjoo-seo-audit/issues/145) | Allow users to configure and save dashboard widget layouts. |
-| 10 | [#146](https://github.com/sajaddp/sonjoo-seo-audit/issues/146) | Provide a dedicated Social Meta Tags view for Open Graph and X Cards. |
-| 11 | [#143](https://github.com/sajaddp/sonjoo-seo-audit/issues/143) | Support fully white-label client PDF reports with selectable sections. |
-
-**Shared implementation considerations**
-
-- Reusable report components and presentation preferences.
-- Consistent metrics, filtering, and evidence presentation.
-- Dashboard and export consistency.
-- Report customization and accessibility.
-
-### Expected outcome
-
-Users can investigate accurate findings, understand affected URLs, maintain context across audits, measure website changes, customize their dashboard, and deliver professional reports to clients.
 
 ---
 
