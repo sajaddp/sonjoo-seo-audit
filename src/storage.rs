@@ -922,7 +922,7 @@ impl Store {
             })
             .transpose()?;
         let mut q = c.prepare(&format!(
-            "{AUDIT_HISTORY_SELECT}, {AUDIT_HISTORY_BOUNDS} FROM audits
+            "{AUDIT_HISTORY_SELECT}, {AUDIT_HISTORY_BOUNDS}, EXISTS(SELECT 1 FROM capture_sets WHERE audit=audits.audit_id) FROM audits
              WHERE (?1 IS NULL OR domain=?1) AND (?2 IS NULL OR project_name=?2)
              AND started_utc>=coalesce(?3,'') AND (?4 IS NULL OR status=?4)
              AND (?7 OR source IS NOT 'validation')
@@ -938,7 +938,13 @@ impl Store {
                 offset.min(i64::MAX as usize) as i64,
                 include_validation
             ],
-            history_row,
+            |row| {
+                let mut value = history_row(row)?;
+                if row.get::<_, bool>(22)? {
+                    value["hasCaptures"] = json!(true);
+                }
+                Ok(value)
+            },
         )?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }

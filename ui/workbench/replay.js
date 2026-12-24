@@ -1,0 +1,135 @@
+import { api, el } from './core.js';
+
+const action = (label, onclick) => el('button', { type: 'button', onclick }, label);
+const readable = new Set('article section main header footer aside nav div p h1 h2 h3 h4 h5 h6 span blockquote pre code strong em b i small ul ol li dl dt dd figure figcaption br hr table thead tbody tr th td'.split(' '));
+const suppressed = new Set('script style link meta noscript iframe object embed template svg math input textarea select'.split(' '));
+
+function address(value, base) {
+  try {
+    const url = new URL(value, base);
+    url.hash = '';
+    if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password) return url.href;
+  } catch { /* Invalid archived address. */ }
+}
+
+// Template contents are inert. Rebuild only allowlisted text structure, never
+// transfer source nodes, attributes, handlers, styles, or remote URLs to the DOM.
+function pageView(html, base, assets, open, file) {
+  const template = document.createElement('template');
+  template.innerHTML = html;
+  const declared = template.content.querySelector('base[href]')?.getAttribute('href');
+  if (declared) base = address(declared, base) ?? base;
+  let remaining = 12000;
+  const missing = new Set();
+  const view = el('article', { class: 'replay-content', 'aria-label': 'Archived page' });
+  function project(source, parent, depth) {
+    for (const node of source.childNodes) {
+      if (--remaining < 0 || depth > 64) { remaining = -1; return; }
+      if (node.nodeType === Node.TEXT_NODE) { parent.append(node.data); continue; }
+      const tag = node.localName;
+      if (!tag || suppressed.has(tag) || node.hidden) continue;
+      if (tag === 'img') {
+        const url = address(node.getAttribute('src') ?? '', base);
+        const item = assets.get(url);
+        if (item && /^image\/(png|jpeg|gif|webp)\b/i.test(item.mediaType)) {
+          parent.append(el('img', { src: file(item), alt: node.getAttribute('alt') ?? '', loading: 'lazy' }));
+        } else {
+          parent.append(el('span', { class: 'muted' }, '[Image unavailable]'));
+          missing.add(url ?? 'Unknown image URL');
+        }
+        continue;
+      }
+      const target = tag === 'a' && node.hasAttribute('href') && address(node.getAttribute('href'), base);
+      if (target) {
+        parent.append(action(node.textContent.trim() || node.querySelector('img')?.alt || target, () => open(target)));
+      } else {
+        const container = el(readable.has(tag) ? tag : 'span');
+        parent.append(container);
+        project(node, container, depth + 1);
+      }
+    }
+  }
+  project(template.content, view, 0);
+  return el('div', {}, remaining < 0 && el('p', {}, 'The preview reached its display limit.'),
+    missing.size > 0 && el('details', {}, el('summary', {}, missing.size + ' unavailable images'),
+      [...missing].map(url => el('p', {}, url))), view);
+}
+
+export function replayButton(endpoint, initial) {
+  return action('Replay crawl', () => {
+    const title = el('h2', {}, 'Archived crawl');
+    const status = el('p', { role: 'status' });
+    const body = el('div', { class: 'stack' });
+    const history = [];
+    let request;
+    let offset = 0;
+    const back = action('Back', () => show(history.pop()));
+    const pages = action('All pages', () => { history.length = 0; show(); });
+    const close = action('Close', () => dialog.close());
+    const dialog = el('dialog', { class: 'crawl-replay', 'aria-label': 'Archived crawl' },
+      el('div', { class: 'row' }, title, back, pages, close), status, body);
+    dialog.onclose = () => { request?.abort(); dialog.remove(); };
+    document.body.append(dialog);
+    dialog.showModal();
+    const file = item => endpoint + (item.kind.startsWith('warc-') ? '?resource=' : '?item=') + item.id;
+    function open(url) {
+      if (dialog.dataset.url) history.push(dialog.dataset.url);
+      show(url);
+    }
+    async function show(url) {
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      dialog.dataset.url = url ?? '';
+      pages.hidden = !url;
+      back.hidden = !history.length;
+      body.replaceChildren();
+      status.textContent = 'Reading saved captures…';
+      close.focus();
+      dialog.scrollTop = 0;
+      try {
+        const query = new URLSearchParams({ replay: '1', ...(url ? { url } : { offset }) });
+        const data = await api(endpoint + '?' + query, { signal });
+        if (signal.aborted) return;
+        const { items, more, omitted } = data;
+        status.textContent = `Offline preview · ${omitted} omitted capture events. Scripts and site styles are disabled.`;
+        if (!url) {
+          if (!items.length) body.append('No pages were retained.');
+          for (const item of items) {
+            body.append(action(item.url, () => open(item.url)), el('small', {}, item.observed + ' · ' + item.state));
+          }
+          if (offset > 0) body.append(action('Previous pages', () => { offset -= 100; show(); }));
+          if (more) body.append(action('Next pages', () => { offset += 100; show(); }));
+          return;
+        }
+        const saved = items.filter(item => item.state === 'saved');
+        const page = saved.find(item => item.kind === 'http-html' && item.url === url);
+        body.append(el('h3', {}, url));
+        if (!page) {
+          body.append(el('p', {}, 'Page unavailable in this crawl. No live request was made.'));
+          return;
+        }
+        body.append(el('p', {}, page.observed + ' · HTTP ' + page.status));
+        const shot = saved.find(item => item.kind === 'desktop-png');
+        if (shot) body.append(el('details', {}, el('summary', {}, 'Original screenshot'),
+          el('img', { src: file(shot), alt: 'Captured desktop viewport', loading: 'lazy' })));
+        const files = el('details', {}, el('summary', {}, 'Captured files and gaps (' + items.length + ')'));
+        for (const item of items) {
+          const label = [item.kind, item.url, item.mediaType, item.status, item.state].filter(Boolean).join(' · ');
+          files.append(el('p', {}, item.state === 'saved' ? el('a', { href: file(item) + '&download=1', download: true }, label) : label));
+        }
+        if (more) files.append(el('p', {}, 'Only the first 100 captures are shown. Export the archive for the full set.'));
+        body.append(files);
+        const response = await fetch(file(page), { cache: 'no-store', signal });
+        if (!response.ok) throw Error('Captured page unavailable.');
+        const html = await response.text();
+        if (signal.aborted) return;
+        const assets = new Map(saved.filter(item => item.kind.startsWith('warc-')).map(item => [item.url, item]));
+        body.append(pageView(html, page.documentUrl || url, assets, open, file));
+      } catch (error) {
+        if (!signal.aborted) status.textContent = 'Could not open this capture. ' + error.message;
+      }
+    }
+    show(initial);
+  });
+}

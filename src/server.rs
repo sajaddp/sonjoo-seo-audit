@@ -1698,14 +1698,34 @@ fn private_evidence(
         db.execute("DELETE FROM capture_sets WHERE audit=?", [id])?;
         return Ok(good(json!({"deleted":true})));
     }
-    if let Some(item) = field(query, "item") {
-        let (kind, body) = crate::captures::read(&db, id, item.parse()?)?;
-        let image = kind.ends_with("-png");
+    if field(query, "replay") == Some("1") {
+        let offset = field(query, "offset").unwrap_or("0").parse()?;
+        let mut response = good(crate::captures::replay::inventory(
+            &db,
+            id,
+            field(query, "url"),
+            offset,
+        )?);
+        response
+            .headers_mut()
+            .insert(header::CACHE_CONTROL, "private, no-store".parse()?);
+        return Ok(response);
+    }
+    let resource = field(query, "resource");
+    if let Some(item) = resource.or_else(|| field(query, "item")) {
+        let (kind, body) = if resource.is_some() {
+            crate::captures::replay::resource(&db, id, item.parse()?)?
+        } else {
+            crate::captures::read(&db, id, item.parse()?)?
+        };
+        let image = kind.ends_with("-png") || kind.starts_with("image/");
         let mut response = Body::from(body).into_response();
         let headers = response.headers_mut();
         headers.insert(
             header::CONTENT_TYPE,
-            if image {
+            if resource.is_some() {
+                kind.as_str()
+            } else if image {
                 "image/png"
             } else {
                 "text/plain; charset=utf-8"
@@ -1719,7 +1739,13 @@ fn private_evidence(
             "default-src 'none'; sandbox".parse()?,
         );
         if field(query, "download") == Some("1") {
-            let ext = if image { "png" } else { "txt" };
+            let ext = if resource.is_some() {
+                "bin"
+            } else if image {
+                "png"
+            } else {
+                "txt"
+            };
             headers.insert(
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"capture.{ext}\"").parse()?,
@@ -2657,6 +2683,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/home.js" => (include_bytes!("../ui/workbench/home.js"), JS),
         "/workbench/live.js" => (include_bytes!("../ui/workbench/live.js"), JS),
         "/workbench/run.js" => (include_bytes!("../ui/workbench/run.js"), JS),
+        "/workbench/replay.js" => (include_bytes!("../ui/workbench/replay.js"), JS),
         "/workbench/library.js" => (include_bytes!("../ui/workbench/library.js"), JS),
         "/workbench/profiles.js" => (include_bytes!("../ui/workbench/profiles.js"), JS),
         "/workbench/extraction-profile.js" => {

@@ -180,6 +180,8 @@ Open **Private captures** in the URL inspector to view inert text and PNGs or do
 
 **Export crawl WACZ** packages the same HTTP captures with a page list, timestamps, integrity metadata and a byte-range index for compatible archive viewers. It requires HTTP responses to have been retained during the original crawl.
 
+Choose **Replay crawl** in saved audit history or Private captures to open archived pages. Select a page or follow a recorded link, then use **Back** or **All pages**. The offline preview reconstructs text, links and supported raster images. Open **Original screenshot** to see the captured viewport. Site scripts, forms and styles are disabled. The preview lists up to 100 file records for each page, including missing items. Missing captures never trigger a live fetch.
+
 ## Inspect a URL
 
 Select an inventory URL, or choose **Inspect URL** beside a page under **Issues → Prioritized fixes**. The URL explorer opens with the recorded HTTP status, indexability, metadata and findings for that URL. Use **Jump to section** to go straight to response headers and redirects, headings and structured data, internal and external links, page resources, and available browser performance readings.

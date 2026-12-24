@@ -1,3 +1,4 @@
+import { replayButton } from './replay.js';
 import { api, auditStamp, conservativeScoreBounds, differentScoringModel, domainTrendPath, el, emptyState, formatDate, historyScoreNote, icon, chartPoints, pageHeader, reportHref, safeAddress, scoreChart, scoreHeadlineWithheld, scoringModelLabel, siteMark } from './core.js';
 import { subscribeRun } from './live.js';
 import { loadCrawlProfiles, profileHref, profileLabel, renderCrawlProfiles } from './profiles.js';
@@ -322,6 +323,7 @@ function reportRows(reports) {
     return [
       el('div', { class: 'lib-identity lib-report-identity' }, el('span', { class: 'lib-site-icon', 'aria-hidden': 'true' }, icon('reports', 17)),
         el('div', {}, localLink(href, row.startUrl || row.domain || row.auditId, 'lib-strong-link'),
+          row.hasCaptures && replayButton('/api' + reportHref(row.auditId) + '/captures'),
           row.projectName && row.projectName !== 'default' && el('div', { class: 'lib-meta' }, row.projectName),
           el('div', { class: 'lib-meta lib-archive-compact' }, `${pages} · ${source}`,
             el('div', {}, `Scored checks · ${failures}, ${warnings}`)))),

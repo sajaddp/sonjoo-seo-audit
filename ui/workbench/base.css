@@ -365,3 +365,11 @@ dialog::backdrop { background: color-mix(in srgb, #101b2c 46%, transparent); }
 }
 .nav-hint { position: fixed; z-index: 20; inset-inline-start: calc(var(--sidebar-width) + 4px); padding: 6px 10px; color: var(--surface); background: var(--ink); font-size: .8125rem; border-radius: 4px; pointer-events: none; }
 .audit-stamp small { display: block; color: var(--muted); font: .75rem/1.6 var(--mono); }
+
+.crawl-replay { width: min(60rem, 96vw); max-height: 90dvh; overflow: auto; overflow-wrap: anywhere; padding: clamp(12px, 3vw, 28px); }
+.crawl-replay h2 { margin-inline-end: auto; }
+.crawl-replay img { max-width: 100%; height: auto; }
+.crawl-replay button { white-space: normal; overflow-wrap: anywhere; }
+.crawl-replay summary { cursor: pointer; font-weight: 600; }
+.replay-content { padding: 18px; border: 1px solid var(--line); overflow: auto; max-height: 56dvh; }
+.replay-content button { color: var(--accent-strong); text-decoration: underline; }
