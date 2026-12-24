@@ -2828,7 +2828,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
 
 async fn search_console_request<T: Send + 'static>(
     app: &App,
-    request: impl FnOnce(&mut search_console::Session) -> Result<T> + Send + 'static,
+    request: impl FnOnce(&mut search_console::Session, &dyn Fn() -> bool) -> Result<T> + Send + 'static,
 ) -> Result<T, Response> {
     let Ok(mut session) = app.search_console.clone().try_lock_owned() else {
         return Err(fail(
@@ -2837,7 +2837,9 @@ async fn search_console_request<T: Send + 'static>(
             "A Search Console request is in progress.",
         ));
     };
-    match tokio::task::spawn_blocking(move || request(&mut session)).await {
+    // Dropping the handler closes the receiver while a blocking HTTP request finishes.
+    let (active, _receiver) = tokio::sync::oneshot::channel::<()>();
+    match tokio::task::spawn_blocking(move || request(&mut session, &|| active.is_closed())).await {
         Ok(Ok(result)) => Ok(result),
         Ok(Err(error)) => {
             let status = error
@@ -2910,7 +2912,13 @@ async fn sheet_action(app: &App, input: Value) -> Response {
                 return preview.upload(&mut session, &cancel);
             }
             if input["action"] == "disconnect" {
-                return session.run(search_console::Action::Disconnect, port, &store, "");
+                return session.run(
+                    search_console::Action::Disconnect,
+                    port,
+                    &store,
+                    "",
+                    &|| false,
+                );
             }
             let installed = serde_json::from_value(input["installed"].clone())
                 .map_err(|_| anyhow::anyhow!("Select a Desktop app OAuth client JSON."))?;
@@ -3080,8 +3088,8 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             let audit = audit.unwrap_or_default().to_owned();
             let store = app.store.clone();
             let port = app.port;
-            return search_console_request(&app, move |session| {
-                session.run(action, port, &store, &audit)
+            return search_console_request(&app, move |session, cancelled| {
+                session.run(action, port, &store, &audit, cancelled)
             })
             .await
             .map(good)
@@ -3445,8 +3453,8 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                         end,
                     } => {
                         let url = job.options.url.clone();
-                        match search_console_request(&app, move |session| {
-                            session.performance(&url, &property, &start, &end)
+                        match search_console_request(&app, move |session, cancelled| {
+                            session.performance(&url, &property, &start, &end, cancelled)
                         })
                         .await
                         {

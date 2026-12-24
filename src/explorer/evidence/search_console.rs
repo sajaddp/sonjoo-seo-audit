@@ -371,6 +371,7 @@ impl Session {
         property: &str,
         start: &str,
         end: &str,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Snapshot> {
         self.expire();
         let Self::Connected {
@@ -387,8 +388,9 @@ impl Session {
             contains(property, target),
             "Choose a Search Console property that covers the audit URL."
         );
-        let data =
-            fetch_pages(|offset| send(analytics_request(token, property, start, end, offset)?));
+        let data = fetch_pages(cancelled, |offset| {
+            send(analytics_request(token, property, start, end, offset)?)
+        });
         if data
             .as_ref()
             .is_err_and(|e| e.downcast_ref::<StatusCode>() == Some(&StatusCode::UNAUTHORIZED))
@@ -404,6 +406,7 @@ impl Session {
         port: u16,
         store: &Store,
         audit: &str,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Value> {
         self.expire();
         match action {
@@ -456,7 +459,7 @@ impl Session {
                 end,
             } => {
                 ensure!(store.has_native_audit(audit)?, "Saved audit not found.");
-                fetch_pages(|offset| {
+                fetch_pages(cancelled, |offset| {
                     send(analytics_request(token, &property, &start, &end, offset)?)
                 })
                 .and_then(|data| analytics(store, audit, &property, &start, &end, data))
@@ -518,8 +521,19 @@ pub(super) fn contains(property: &str, page: &str) -> bool {
     })
 }
 
-fn fetch_pages(mut fetch: impl FnMut(usize) -> Result<Value>) -> Result<Value> {
+fn fetch_pages(
+    cancelled: &dyn Fn() -> bool,
+    mut fetch: impl FnMut(usize) -> Result<Value>,
+) -> Result<Value> {
     let mut rows = Vec::new();
+    let check = || -> Result<()> {
+        ensure!(
+            !cancelled(),
+            "Search Analytics cancelled. No partial data saved."
+        );
+        Ok(())
+    };
+    check()?;
     while rows.len() < LIMIT {
         let mut reply = fetch(rows.len()).map_err(|error| {
             let message = format!(
@@ -528,6 +542,7 @@ fn fetch_pages(mut fetch: impl FnMut(usize) -> Result<Value>) -> Result<Value> {
             );
             error.context(message)
         })?;
+        check()?;
         let object = reply.as_object_mut().context(INVALID)?;
         let Some(page) = object.remove("rows") else {
             break;
@@ -858,7 +873,7 @@ mod tests {
         data["scope"] = json!(SCOPE);
         session.authorize(data, SCOPE)?;
         let (_tmp, store, id) = fixture()?;
-        let status = session.run(Action::Status, 4444, &store, &id)?;
+        let status = session.run(Action::Status, 4444, &store, &id, &|| false)?;
         assert_eq!(status, json!({"connected":true,"properties":[]}));
         assert!(
             session
@@ -870,7 +885,8 @@ mod tests {
                     },
                     4444,
                     &store,
-                    &id
+                    &id,
+                    &|| false
                 )
                 .is_err()
         );
@@ -887,7 +903,7 @@ mod tests {
         };
         let mut request = |url, site| {
             session
-                .performance(url, site, "2026-01-01", "2026-01-31")
+                .performance(url, site, "2026-01-01", "2026-01-31", &|| false)
                 .err()
                 .unwrap()
                 .to_string()
@@ -903,7 +919,8 @@ mod tests {
                     "https://example.test/",
                     property,
                     "2026-01-01",
-                    "2026-01-31"
+                    "2026-01-31",
+                    &|| false
                 )
                 .is_err()
         );
@@ -959,8 +976,16 @@ mod tests {
         let (_tmp, store, id) = fixture()?;
         let row = json!({"keys":["https://example.test/a"],"clicks":2,"impressions":5,"ctr":0.4,"position":1});
         let full = json!({"rows":vec![row; PAGE_SIZE]});
+        let interrupted = std::cell::Cell::new(false);
+        let aborted = fetch_pages(&|| interrupted.get(), |offset| {
+            assert_eq!(offset, 0);
+            interrupted.set(true);
+            Ok(full.clone())
+        })
+        .unwrap_err();
+        assert!(aborted.to_string().contains("cancelled"));
         let mut offsets = Vec::new();
-        let data = fetch_pages(|offset| {
+        let data = fetch_pages(&|| false, |offset| {
             offsets.push(offset);
             Ok(if offset == 2 * PAGE_SIZE {
                 json!({})
@@ -982,7 +1007,7 @@ mod tests {
         assert_eq!(view.counts["duplicate"], 2 * PAGE_SIZE - 1);
         assert_eq!(view.rows[0][6], "2");
         for status in [StatusCode::TOO_MANY_REQUESTS, StatusCode::REQUEST_TIMEOUT] {
-            let error = fetch_pages(|offset| {
+            let error = fetch_pages(&|| false, |offset| {
                 if offset == 0 {
                     Ok(full.clone())
                 } else {
