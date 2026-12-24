@@ -87,7 +87,7 @@ Select a URL for its captured evidence and internal links. On wide screens, you 
 
 When the audit collected [custom extraction](../ai-search-extraction/#save-extraction-rules-in-the-dashboard), enable its optional inventory column to inspect a preview or sort by the number of matched rules. Open a URL to see its recorded values and outcomes. Inventory CSV and Excel downloads include the recorded extraction evidence for the selected URLs.
 
-A missing field was checked on a usable page and found absent. An unavailable value may reflect an unfetched URL, unavailable evidence, or an older report. **Page inventory CSV** exports all available inventory columns in the current filtered order. **URL rows CSV** and **Broken-link inlinks CSV** keep their existing formats. [Crawl inventory API](../../api/runs-and-findings/#query-the-page-inventory)
+A missing field was checked on a usable page and found absent. An unavailable value may reflect an unfetched URL, unavailable evidence, or an older report. **Page inventory CSV** exports all available inventory columns in the current filtered order. **HTTP error inlinks CSV** includes final status, classification and final URL when recorded. Only 404 and 410 confirm a missing destination. [Crawl inventory API](../../api/runs-and-findings/#query-the-page-inventory)
 
 ### Reuse a segment or view
 

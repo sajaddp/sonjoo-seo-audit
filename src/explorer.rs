@@ -1677,9 +1677,9 @@ pub(crate) fn write_csv(
     output: impl std::io::Write,
 ) -> Result<()> {
     let mut selected = Selected::new(selection, inventory.budget())?;
-    selected
-        .db
-        .execute_batch("CREATE TABLE broken(url TEXT PRIMARY KEY) WITHOUT ROWID;")?;
+    selected.db.execute_batch(
+        "CREATE TABLE broken(url TEXT PRIMARY KEY, status INTEGER, final_url TEXT) WITHOUT ROWID;",
+    )?;
     let mut extraction_columns = Vec::new();
     inventory.visit("rows", |row| {
         if extraction_columns.is_empty() && export == InventoryExport::Inventory {
@@ -1693,15 +1693,11 @@ pub(crate) fn write_csv(
         if selection.matches(row) {
             let url = text(row, "url");
             if export == InventoryExport::BrokenInlinks {
-                if row["finalStatus"]
-                    .as_u64()
-                    .and_then(|status| u16::try_from(status).ok())
-                    .is_some_and(crate::rules::group3::is_broken_internal_status)
-                {
+                if let Some(status @ 400..=599) = recorded_status(&row["finalStatus"]) {
                     selected
                         .db
-                        .prepare_cached("INSERT OR IGNORE INTO broken VALUES (?1)")?
-                        .execute([url])?;
+                        .prepare_cached("INSERT OR IGNORE INTO broken VALUES (?1,?2,?3)")?
+                        .execute(rusqlite::params![url, status, text(row, "finalUrl")])?;
                 }
             } else {
                 selected.push(selection, row, row)?;
@@ -1753,11 +1749,25 @@ fn write_csv_rows(
     let mut writer = csv::Writer::from_writer(output);
     if export == InventoryExport::BrokenInlinks {
         let columns = ["sourceUrl", "targetUrl", "anchor", "linkType"];
-        writer.write_record(columns)?;
-        let mut targets = selected.db.prepare("SELECT 1 FROM broken WHERE url=?1")?;
+        writer.write_record(columns.into_iter().chain([
+            "statusCode",
+            "classification",
+            "finalUrl",
+        ]))?;
+        let mut targets = selected
+            .db
+            .prepare("SELECT status,final_url FROM broken WHERE url=?1")?;
         inventory.visit("links", |link| {
-            if link["external"] != true && targets.exists([text(link, "targetUrl")])? {
-                writer.write_record(columns.map(|key| field(&link[key])))?;
+            if link["external"] != true
+                && let Some(row) = targets.query([text(link, "targetUrl")])?.next()?
+            {
+                let status: u16 = row.get(0)?;
+                let final_url: String = row.get(1)?;
+                writer.write_record(columns.map(|key| field(&link[key])).into_iter().chain([
+                    status.to_string(),
+                    crate::external::response_class(status).to_owned(),
+                    safe_cell(final_url.into()).into_owned(),
+                ]))?;
             }
             Ok(())
         })?;
@@ -2237,8 +2247,8 @@ mod tests {
     }
 
     #[test]
-    fn broken_link_csv_matches_internal_link_rule_statuses() {
-        let statuses = [200, 403, 404, 410, 429, 500, 503];
+    fn link_error_csv_distinguishes_missing_from_unverified_destinations() {
+        let statuses = [200, 400, 401, 403, 404, 405, 408, 410, 429, 500, 502, 503];
         let rows = statuses.map(|status| {
             json!({"url":format!("https://example.com/{status}"),"status":status,"finalStatus":status})
         });
@@ -2250,16 +2260,22 @@ mod tests {
             let bytes = csv(&inventory, &selected, InventoryExport::BrokenInlinks).unwrap();
             csv::Reader::from_reader(bytes.as_slice())
                 .records()
-                .map(|row| row.unwrap().get(1).unwrap().to_owned())
+                .map(|row| {
+                    let row = row.unwrap();
+                    assert_eq!(
+                        &row[5],
+                        crate::external::response_class(row[4].parse().unwrap())
+                    );
+                    row[1].to_owned()
+                })
                 .collect::<Vec<_>>()
         };
         assert_eq!(
             read_targets(InventoryQuery::parse(|_| None).unwrap()),
-            [
-                "https://example.com/404",
-                "https://example.com/410",
-                "https://example.com/500"
-            ]
+            statuses[1..]
+                .iter()
+                .map(|status| format!("https://example.com/{status}"))
+                .collect::<Vec<_>>()
         );
         assert_eq!(
             read_targets(InventoryQuery::parse(|key| (key == "status").then_some("410")).unwrap()),

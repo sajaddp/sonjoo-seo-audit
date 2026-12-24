@@ -596,7 +596,7 @@ export function renderInventory(host, context) {
   const downloads = [
     el('a', { id: 'crawl-inventory-csv', class: 'investigation-download' }, 'Page inventory CSV'),
     el('a', { id: 'crawl-urls-csv', class: 'investigation-download' }, icon('download', 16), 'URL rows CSV'),
-    el('a', { id: 'crawl-broken-csv', class: 'investigation-download' }, icon('download', 16), 'Broken-link inlinks CSV'),
+    el('a', { id: 'crawl-broken-csv', class: 'investigation-download' }, icon('download', 16), 'HTTP error inlinks CSV'),
   ];
   const inventoryExcel = el('a', { class: 'investigation-download' }, 'Page inventory XLSX');
   const inventoryPdf = el('a', { class: 'investigation-download', hidden: true }, 'Page inventory PDF');

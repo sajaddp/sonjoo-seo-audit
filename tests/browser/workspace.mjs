@@ -347,7 +347,7 @@ try {
   assert(rowsCsv.ok());
   assert.match(rowsCsv.headers()['content-type'], /^text\/csv/);
   assert((await rowsCsv.text()).includes(`${missing},404`));
-  const inlinksCsv = await page.request.get(base + await main.getByRole('link', { name: 'Broken-link inlinks CSV' }).getAttribute('href'));
+  const inlinksCsv = await page.request.get(base + await main.getByRole('link', { name: 'HTTP error inlinks CSV' }).getAttribute('href'));
   assert((await inlinksCsv.text()).includes(`${fixture('/inventory/a')},${missing}`));
   await crawlRow.click();
   await page.waitForURL(/#crawl-url=/);
