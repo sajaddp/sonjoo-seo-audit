@@ -782,3 +782,5 @@ button.investigation-filter-tag:not(.icon-button) {
 .search-preview > div:first-of-type { font-size: 20px; color: var(--accent, LinkText); -webkit-line-clamp: 1; }
 .search-preview.mobile > div:first-of-type { -webkit-line-clamp: 2; }
 .search-preview.mobile > div:last-of-type { -webkit-line-clamp: 3; }
+
+.investigation-disclosure canvas { max-width: 100%; height: auto; }

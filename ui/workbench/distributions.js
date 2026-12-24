@@ -24,6 +24,10 @@ function lengthGroup(n, count, thresholds) {
   return band(n,thresholds);
 }
 export const metrics = {
+  'Followed incoming occurrences': r => band(r.followedOccurrences,[1,5,10,25,100]),
+  'Distinct referring pages · all link types': r => band(r.inlinkCount,[1,5,10,25,100]),
+  'Link score by shortest link distance': r => r.linkScore == null || r.linkDistance == null ? unknown :
+    'Distance '+r.linkDistance+' · Score '+band(r.linkScore,[10,25,50,75,90]),
   'Main text · words': r => band(r.wordCount,[100,300,500,1000,2500]),
   'Flesch reading ease · eligible English only': r => band(r.contentStats?.readingEase,[30,50,60,70,80,90]),
   'Title · characters': r => lengthGroup(r.contentStats?.title,r.contentStats?.titles,[30,60,80]),
@@ -56,12 +60,12 @@ function show(rows, host, urlLink) {
     let offset = 0;
     function display(start) {
       offset = start;
-      results.replaceChildren(table(['URL','Group'],group.slice(start,start+50).map(r=>[urlLink(r.url), label]),{label}));
+      results.replaceChildren(table(['URL','Group','Link score','Referring pages'],group.slice(start,start+50).map(r=>[urlLink(r.url), label,r.linkScore ?? '—',r.inlinkCount ?? '—']),{label}));
       previous.disabled = !start;
       more.disabled = start+50>=group.length;
     }
     const save = el('button', { onclick:()=>{
-      const output=group.map(r=>({url:r.url,metric:view.value,group:label}));
+      const output=group.map(r=>({url:r.url,score:r.linkScore,referringPages:r.inlinkCount,metric:view.value,group:label}));
       const link=el('a',{download:'selection.json',href:URL.createObjectURL(new Blob([JSON.stringify(output)],{type:'application/json'}))});
       link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
     } }, 'Export selection');
@@ -84,6 +88,23 @@ function show(rows, host, urlLink) {
         el('button',{onclick:()=>select(label,group)},label),String(group.length),
         el('div', {class:'row'},el('meter',{min:0,max:rows.length,value:group.length,'aria-label':label}), (100*group.length/rows.length).toFixed(1)+'%')
       ]),{label:view.value}));
+    if (view.value === 'Link score by shortest link distance') {
+      const points = rows.filter(r=>Number.isFinite(r.linkScore) && Number.isFinite(r.linkDistance));
+      const plot = el('canvas',{width:720,height:250,role:'img','aria-label':'Shortest link distance versus link score. Select a region using the table.'});
+      const ctx = plot.getContext('2d');
+      const depth = Math.max(1,...points.map(r=>r.linkDistance));
+      const high = Math.max(1,...points.map(r=>r.linkScore));
+      ctx.fillStyle = getComputedStyle(host).color;
+      ctx.fillText('Score '+high.toFixed(1),5,12);
+      ctx.fillText('0',30,229);
+      ctx.fillText('Shortest link distance · 0 to '+depth,235,243);
+      ctx.fillRect(40,18,1,206); ctx.fillRect(40,224,670,1);
+      ctx.globalAlpha=.6;
+      for (const point of points) {
+        ctx.beginPath(); ctx.arc(40+point.linkDistance*665/depth,224-200*point.linkScore/high,3,0,Math.PI*2); ctx.fill();
+      }
+      graph.prepend(plot);
+    }
   }
   view.onchange=()=>{filter.value='';draw();};
   filter.oninput=draw;

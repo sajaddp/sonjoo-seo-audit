@@ -611,6 +611,12 @@ pub(crate) fn capture_from_source(
             .prepare_cached("SELECT count(*) FROM parents WHERE target=?1")?
             .query_row([&url], |r| r.get(0))?;
         row["inlinkCount"] = json!(parents);
+        if graph.is_some() {
+            let followed:usize=db.prepare_cached("SELECT count(*) FROM edges WHERE target=?1 AND source<>?1 AND json_extract(data,'$.linkType')='follow' AND json_extract(data,'$.external')=0")?.query_row([&url],|r|r.get(0))?;
+            if followed > 0 || coverage["failed"] == 0 && coverage["notFetched"] == 0 {
+                row["followedOccurrences"] = json!(followed);
+            }
+        }
         let link_distance = graph.as_ref().and_then(|graph| graph.distance_for(&url));
         let indexability = text(&row, "indexability");
         let class = status_class(recorded_status(&row["status"]));

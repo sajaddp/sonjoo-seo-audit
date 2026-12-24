@@ -1668,6 +1668,9 @@ fn analyze_contexts_with_rows(
                 normalize,
                 extractions,
             )?;
+            if let Some(scores) = &disk.scores {
+                inventory.attach_scores(scores)?;
+            }
             if let Some(depth) = depth {
                 inventory.header["scope"]["maxDepth"] = json!(depth);
             }
