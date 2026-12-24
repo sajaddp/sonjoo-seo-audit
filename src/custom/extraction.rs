@@ -1039,17 +1039,7 @@ impl Extractor {
         let deadline = Instant::now() + PAGE_TIME;
         let mut original = (!context.html.is_empty())
             .then(|| PageInput::new(&context.html, Ok(Some(&context.document))));
-        let rendered = context
-            .rendered_html
-            .as_deref()
-            .filter(|html| !html.is_empty())
-            .filter(|_| {
-                context
-                    .render_diagnostics
-                    .as_ref()
-                    .and_then(|diagnostics| diagnostics["documentStatus"].as_u64())
-                    .is_none_or(|status| (200..300).contains(&status))
-            });
+        let rendered = usable_rendered(context);
         let needs_dom = self.rules.iter().any(|rule| {
             rule.source == Source::Rendered
                 && !matches!(
@@ -1102,6 +1092,20 @@ fn preview_rule(rule: &Value) -> Result<ExtractionRule, Value> {
         };
         json!({"name":name, "source":source, "status":status, "values":[], "message":error.to_string()})
     })
+}
+
+fn usable_rendered(context: &Context) -> Option<&str> {
+    context
+        .rendered_html
+        .as_deref()
+        .filter(|html| !html.is_empty())
+        .filter(|_| {
+            context
+                .render_diagnostics
+                .as_ref()
+                .and_then(|diagnostics| diagnostics["documentStatus"].as_u64())
+                .is_none_or(|status| (200..300).contains(&status))
+        })
 }
 
 /// A text-only projection. Never return executable markup or remote asset URLs.
@@ -1275,7 +1279,7 @@ pub(crate) fn preview_url(
     };
     if picker {
         return picker_preview(if rule.source == Source::Rendered {
-            page.rendered_html.as_deref().unwrap_or_default()
+            usable_rendered(page).unwrap_or_default()
         } else {
             &page.html
         });

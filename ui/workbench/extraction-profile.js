@@ -46,10 +46,11 @@ function ruleEditor(rule, site, network, remove) {
     placeholder: '<h1>Sample product</h1>' });
   const status = el('p', { class: 'profile-extraction-status', role: 'status' });
   const values = el('ol', { class: 'profile-extraction-values', hidden: true });
-  const test = action('Run test', () => runTest(false));
+  const inspectAll = () => !multiple.checked && ['css', 'xpath'].includes(method.value);
+  const test = action('Run test', () => runTest(false, false, inspectAll()));
   const origin = new URL(site).origin;
   const target = text('', { placeholder: origin + '/page', spellcheck: 'false', autocomplete: 'off' });
-  const fetchPage = action('Preview URL', () => runTest(true));
+  const fetchPage = action('Preview URL', () => runTest(true, false, inspectAll()));
   const sampleHint = el('p', { class: 'muted' });
   const picker = el('div', { class: 'extraction-picker', role: 'group', 'aria-label': 'Page elements', hidden: true });
   const pickSample = action('Pick from sample', () => runTest(false, true));

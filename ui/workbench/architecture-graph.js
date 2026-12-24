@@ -142,13 +142,19 @@ export function sunburst(host, data, selectBranch) {
         angle += span;
       }
     }
-    draw(scope, 0, 0);
+    if (scope.children.size) draw(scope, 0, 0);
+    else {
+      const ring = svgNode('circle', { r: 82, stroke: colors[0], 'stroke-width': 35, fill: 'none' });
+      ring.append(svgNode('title', {}, describe(scope)));
+      chart.append(ring);
+      list.append(el('p', {}, 'All URLs in this folder are listed in the table.'));
+    }
     chart.append(svgNode('text', { 'text-anchor': 'middle', y: 6, fill: 'currentColor' }, count + (count === 1 ? ' URL' : ' URLs')));
-    const heading = el('h3', { tabindex: '-1' }, crumbs.map(c => c.label).join(' › '));
+    const heading = el('h3', { tabindex: '-1', class: 'sr-only' }, crumbs.map(c => c.label).join(' › '));
     const browse = control('Browse matching URLs', () => selectBranch(scope.urls, true));
     host.replaceChildren(trail, heading,
       el('p', { class: 'architecture-note' }, `${count} URLs in scope. Window of ${root.urls.length} of ${data.matches} filtered URLs. Angles show the share of this scope. Four rings shown at a time. Paths deeper than six folders are grouped at level six.`),
-      el('div', { class: 'sunburst-layout' }, scope.children.size ? chart : null, list), browse);
+      el('div', { class: 'sunburst-layout' }, chart, list), browse);
     selectBranch(scope.urls, false);
     if (focus) heading.focus();
   }
@@ -669,7 +675,7 @@ export function exportMap(options, format) {
     function zoom(factor){scale=Math.max(.15,Math.min(5,scale*factor));map.style.width=map.viewBox.baseVal.width*scale+'px'}
     document.querySelector('#minus').onclick=()=>zoom(.8);
     document.querySelector('#plus').onclick=()=>zoom(1.25);
-    for(const title of map.querySelectorAll('g > title,path > title')){
+    for(const title of map.querySelectorAll('g > title,path > title,circle > title')){
       const item=title.parentNode;
       item.setAttribute('tabindex','0');
       item.onfocus=item.onclick=item.onmouseenter=()=>output.textContent=title.textContent;

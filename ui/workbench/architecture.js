@@ -333,7 +333,7 @@ export function renderArchitecture(host, context) {
   function relationships(node, incoming) {
     const own = incoming ? 'targetUrl' : 'sourceUrl';
     const other = incoming ? 'sourceUrl' : 'targetUrl';
-    const pairs = data.edges.filter((edge) => edge[own] === node.url && nodes.has(edge[other]));
+    const pairs = data.edges.filter((edge) => edge[own] === node.url && nodes.has(edge[other]) && (!branchUrls || branchUrls.includes(edge[other])));
     const total = data.focused?.url === node.url ? data.focused[incoming ? 'incoming' : 'outgoing'] : null;
     const entries = pairs.slice(0, 8).map((edge) => {
       const neighbor = nodes.get(edge[other]);
@@ -469,6 +469,7 @@ export function renderArchitecture(host, context) {
       else if (nodes.size) sunburst(radial, data, (urls, browse) => {
         branchUrls = urls;
         if (!urls.includes(selectedUrl)) selectUrl(urls[0]);
+        else renderInspector();
         renderResults();
         if (browse) resultsHeading.focus();
       });

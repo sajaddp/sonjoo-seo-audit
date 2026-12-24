@@ -4,30 +4,97 @@ use flate2::{Compression, write::GzEncoder};
 use std::io::{Seek, Write};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
+// SURT lookup keys are case folded after decoding escapes. Keep the
+// requested URL intact in the CDX record and WARC target URI.
+fn canonical_bytes(value: &str) -> String {
+    use std::fmt::Write as _;
+    let mut bytes = value.as_bytes().to_vec();
+    for _ in 0..8 {
+        let mut i = 0;
+        let mut end = 0;
+        while i < bytes.len() {
+            let byte = bytes[i];
+            if byte == b'%'
+                && i + 2 < bytes.len()
+                && let (Some(a), Some(b)) = (
+                    (bytes[i + 1] as char).to_digit(16),
+                    (bytes[i + 2] as char).to_digit(16),
+                )
+            {
+                bytes[end] = (a * 16 + b) as u8;
+                i += 3;
+            } else {
+                bytes[end] = byte;
+                i += 1;
+            }
+            end += 1;
+        }
+        if end == bytes.len() {
+            break;
+        }
+        bytes.truncate(end);
+    }
+    let mut result = String::new();
+    for b in bytes {
+        if !(33..127).contains(&b) || matches!(b, b'%' | b'#') {
+            write!(result, "%{b:02x}").unwrap();
+        } else {
+            result.push(b.to_ascii_lowercase() as char)
+        }
+    }
+    result
+}
+
 fn key(url: &url::Url) -> String {
-    let host = url.host_str().unwrap_or_default();
-    let host = host.strip_prefix("www.").unwrap_or(host);
+    let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']);
+    let host = host
+        .split_once('.')
+        .filter(|(label, _)| {
+            label
+                .strip_prefix("www")
+                .is_some_and(|s| s.bytes().all(|b| b.is_ascii_digit()))
+        })
+        .map_or(host, |(_, rest)| rest);
     let mut name = host.rsplit('.').collect::<Vec<_>>().join(",");
     if let Some(port) = url.port() {
         name.push_str(&format!(":{port}"))
     }
     name.push(')');
-    name.push_str(if url.path() == "/" {
+    let path = canonical_bytes(url.path());
+    name.push_str(if path == "/" {
         "/"
     } else {
-        url.path().trim_end_matches('/')
+        path.trim_end_matches('/')
     });
-    if url.query().is_some() {
-        let mut pairs = url
-            .query()
-            .unwrap_or_default()
-            .split('&')
-            .collect::<Vec<_>>();
-        pairs.sort_unstable();
+    if let Some(query) = url.query().filter(|value| !value.is_empty()) {
+        let normalized = canonical_bytes(query);
+        let mut pairs = normalized.split('&').collect::<Vec<_>>();
+        pairs.sort_unstable_by_key(|s| {
+            s.split_once('=')
+                .map_or((*s, None), |(name, value)| (name, Some(value)))
+        });
         name.push('?');
         name.push_str(&pairs.join("&"));
     }
-    name.to_ascii_lowercase()
+    name
+}
+
+#[test]
+fn lookup_keys_follow_surt_order() {
+    for (url, expected) in [
+        (
+            "https://example.test/one/two/?C=1&Z=2&a=3",
+            "test,example)/one/two?a=3&c=1&z=2",
+        ),
+        ("https://www.example.org/P%41th/", "org,example)/path"),
+        (
+            "https://www2.example.org/hi%20ya/?x=%2f",
+            "org,example)/hi%20ya?x=/",
+        ),
+        ("http://127.0.0.1:8080/a", "1,0,0,127:8080)/a"),
+    ] {
+        assert_eq!(key(&url::Url::parse(url).unwrap()), expected)
+    }
 }
 
 struct Entry<'a, W> {

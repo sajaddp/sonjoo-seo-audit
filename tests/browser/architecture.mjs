@@ -24,7 +24,7 @@ const orphan = url('guides/lost');
 const browser = await chromium.launch({ executablePath: chromiumPath, args: ['--no-sandbox'] });
 
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: 'light', reducedMotion: 'reduce' });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, hasTouch: true, colorScheme: 'light', reducedMotion: 'reduce' });
   await context.addInitScript({ path: fileURLToPath(new URL('../../assets/browser/axe.min.js', import.meta.url)) });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
@@ -131,6 +131,8 @@ try {
   await main.getByRole('button', { name: 'Sunburst', exact: true }).click();
   const radial = main.getByRole('region', { name: 'Sunburst', exact: true });
   const folders = radial.getByRole('group', { name: 'Directory sizes' });
+  await capture('sunburst');
+  await accessibility();
   await folders.getByRole('button', { name: /architecture-guides/ }).press('Enter');
   await radial.getByRole('button', { name: 'Browse matching URLs' }).click();
   assert.equal(await results.locator('tbody tr').count(), overview.nodes.filter(node => node.url.includes('/architecture-guides/')).length);
@@ -150,6 +152,16 @@ try {
       await offline.close();
     }
   }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await folders.getByRole('button', { name: /Pages here/ }).tap();
+  await radial.locator('svg circle').waitFor();
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await capture('sunburst-leaf');
+  const leafDownload = page.waitForEvent('download');
+  await main.getByRole('button', { name: 'Export SVG', exact: true }).tap();
+  const leafFile = await leafDownload;
+  assert((await (await import('node:fs/promises')).readFile(await leafFile.path(), 'utf8')).includes('<circle'));
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await radial.getByRole('button', { name: 'Reset' }).click();
   assert(await results.locator('tbody tr').count() > 3);
   for (const view of ['Crawl tree', 'Directory tree', 'Force diagram', 'Link distance']) {

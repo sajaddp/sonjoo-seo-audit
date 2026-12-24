@@ -186,6 +186,13 @@ try {
   assert.deepEqual(await testRule(title, '<main></main>', 'missing', /No match/i), []);
   assert.deepEqual(await testRule(title, '<main><h1>Preview collection</h1></main>', 'matched', /1 match/i), ['Preview collection']);
 
+  await title.getByLabel('Sample HTML', { exact: true }).fill('<main><h1 class="price">First</h1><h1 class="price">Second</h1></main>');
+  await title.getByRole('button', { name: 'Pick from sample' }).click();
+  await title.getByRole('button', { name: /First/ }).press('Enter');
+  await title.getByRole('status').filter({ hasText: /2 matches/ }).waitFor();
+  assert.equal(await title.getByLabel('Expression', { exact: true }).inputValue(), 'h1.price');
+  await title.getByLabel('Expression', { exact: true }).fill('main h1');
+
   const xpath = await addRule('Product codes', 'xpath', '//main/article[@data-product]', {
     type: 'attribute', attribute: 'data-product', multiple: true,
   });

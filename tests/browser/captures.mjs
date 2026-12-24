@@ -84,6 +84,7 @@ try {
   const replay = page.getByRole('dialog', { name: 'Archived crawl' });
   await replay.getByRole('heading', { name: url }).waitFor();
   await replay.getByRole('img', { name: 'Fixture' }).waitFor();
+  if (process.env.ARCHITECTURE_SCREENSHOTS) await page.screenshot({ path: process.env.ARCHITECTURE_SCREENSHOTS + '/replay.png' });
   await replay.getByRole('button', { name: 'Second' }).click();
   await replay.getByText(/Page unavailable in this crawl/).waitFor();
   await replay.getByRole('button', { name: 'Back' }).click();

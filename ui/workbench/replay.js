@@ -103,16 +103,12 @@ export function replayButton(endpoint, initial) {
           return;
         }
         const saved = items.filter(item => item.state === 'saved');
-        const page = saved.find(item => item.kind === 'http-html' && item.url === url);
+        const page = ['http-html', 'desktop-dom', 'mobile-dom']
+          .map(kind => saved.find(item => item.kind === kind && item.url === url)).find(Boolean);
         body.append(el('h3', {}, url));
-        if (!page) {
-          body.append(el('p', {}, 'Page unavailable in this crawl. No live request was made.'));
-          return;
-        }
-        body.append(el('p', {}, page.observed + ' · HTTP ' + page.status));
-        const shot = saved.find(item => item.kind === 'desktop-png');
+        const shot = saved.find(item => item.kind === 'desktop-png') ?? saved.find(item => item.kind === 'mobile-png');
         if (shot) body.append(el('details', {}, el('summary', {}, 'Original screenshot'),
-          el('img', { src: file(shot), alt: 'Captured desktop viewport', loading: 'lazy' })));
+          el('img', { src: file(shot), alt: 'Captured viewport', loading: 'lazy' })));
         const files = el('details', {}, el('summary', {}, 'Captured files and gaps (' + items.length + ')'));
         for (const item of items) {
           const label = [item.kind, item.url, item.mediaType, item.status, item.state].filter(Boolean).join(' · ');
@@ -120,11 +116,19 @@ export function replayButton(endpoint, initial) {
         }
         if (more) files.append(el('p', {}, 'Only the first 100 captures are shown. Export the archive for the full set.'));
         body.append(files);
+        if (!page) {
+          body.append(el('p', {}, 'Page unavailable in this crawl. No live request was made.'));
+          return;
+        }
+        body.append(el('p', {}, page.observed + ' · ' + (page.kind === 'http-html' ? 'HTTP ' + page.status : 'Saved ' + page.kind)));
         const response = await fetch(file(page), { cache: 'no-store', signal });
         if (!response.ok) throw Error('Captured page unavailable.');
         const html = await response.text();
         if (signal.aborted) return;
-        const assets = new Map(saved.filter(item => item.kind.startsWith('warc-')).map(item => [item.url, item]));
+        const assets = new Map();
+        for (const item of saved) {
+          if (item.kind.startsWith('warc-') && (!assets.has(item.url) || item.kind === 'warc-desktop')) assets.set(item.url, item);
+        }
         body.append(pageView(html, page.documentUrl || url, assets, open, file));
       } catch (error) {
         if (!signal.aborted) status.textContent = 'Could not open this capture. ' + error.message;

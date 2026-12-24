@@ -17,7 +17,7 @@ pub(crate) fn inventory(
         "SELECT seq,url,kind,state,observed,meta FROM capture_entries
          WHERE audit=?1 AND ((?2 IS NULL AND kind='http-html') OR
          (?2 IS NOT NULL AND (url=?2 OR (kind LIKE 'warc-%' AND json_extract(meta,'$.document')=?2))))
-         ORDER BY seq LIMIT 101 OFFSET ?3")?;
+         ORDER BY CASE WHEN url=?2 THEN 0 ELSE 1 END, seq LIMIT 101 OFFSET ?3")?;
     let mut items = query
         .query_map(params![id, url, offset], |r| {
             let meta = r.get::<_, String>(5)?;
@@ -89,7 +89,7 @@ fn isolates_audits_and_neutralizes_active_content() -> Result<()> {
         1
     );
     assert_eq!(
-        inventory(&db, "a", Some(url), 0)?["items"][2]["state"],
+        inventory(&db, "a", Some(url), 0)?["items"][1]["state"],
         "unavailable"
     );
     assert!(resource(&db, "b", 2).is_err());
