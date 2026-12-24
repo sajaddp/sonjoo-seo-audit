@@ -86,8 +86,16 @@ try {
   const organic = ga.getByRole('region', { name: 'Organic Search' });
   await organic.waitFor();
   assert.match(await ga.innerText(), /GA4 returned no organic landing pages for this period/);
-  assert.deepEqual(await organic.locator('tbody tr').first().locator('td').allInnerTexts().then(cells => cells.slice(1)),
-    ['Missing', '—', '—']);
+  const firstLanding = await organic.locator('tbody tr').first().locator('td').allInnerTexts();
+  assert.deepEqual(firstLanding.slice(1), ['Missing', '—', '—']);
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 375, height: 800 });
+  assert(await organic.getByText('Sessions', { exact: true }).evaluate(cell => {
+    const text = document.createRange();
+    text.selectNodeContents(cell);
+    return text.getClientRects().length === 1;
+  }));
+  await page.setViewportSize(desktop);
   assert.equal(await organic.locator('tbody tr').count(), 50);
   assert.doesNotMatch(await ga.innerText(), /false/);
   await ga.getByText('More results').press('Enter');
