@@ -145,14 +145,25 @@ try {
     assert(source.includes('architecture-guides') && source.includes('<svg'));
     if (format === 'HTML') {
       const offline = await context.newPage();
+      await offline.setViewportSize({ width: 360, height: 740 });
       await offline.setContent(source);
+      const map = offline.getByRole('region', { name: 'Architecture map' });
+      const fits = () => offline.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+      assert(await fits());
+      assert(await map.evaluate(view => view.scrollWidth === view.clientWidth));
       await offline.locator('summary').click();
       const inventory = await offline.locator('details').innerText();
       assert(inventory.includes(guide) && inventory.includes(topic) && inventory.includes(' → '), inventory);
       assert(!inventory.includes(catalog));
+      assert(await fits());
+      await offline.locator('summary').click();
       await offline.getByText('Zoom in').click();
+      assert(await fits());
+      assert(await map.evaluate(view => view.scrollWidth > view.clientWidth));
+      await offline.getByText('Fit map').click();
+      assert(await map.evaluate(view => view.scrollWidth === view.clientWidth));
       await offline.locator('path').first().focus();
-      assert(await offline.locator('output').textContent());
+      assert.equal(await offline.locator('output').textContent(), await offline.locator('path title').first().textContent());
       await offline.close();
     }
   }

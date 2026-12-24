@@ -297,5 +297,5 @@ button.architecture-result-url[aria-pressed='true']:not(.icon-button) { backgrou
 .sunburst-layout path { cursor: pointer; }
 .sunburst-layout path:hover { fill-opacity: .55; }
 .sunburst-list { display: grid; max-height: 24rem; overflow: auto; gap: 4px; padding: 4px; }
-.sunburst-list button { text-align: start; white-space: normal; font-variant-numeric: tabular-nums; }
-.sunburst-list button::before { content: ''; display: inline-block; width: .75rem; height: .75rem; border-radius: 50%; margin-inline-end: 8px; background: var(--swatch); }
+.sunburst-list button:not(.icon-button) { justify-content: flex-start; text-align: start; white-space: normal; font-variant-numeric: tabular-nums; }
+.sunburst-list button::before { content: ''; flex: none; width: .75rem; height: .75rem; border-radius: 50%; background: var(--swatch); }

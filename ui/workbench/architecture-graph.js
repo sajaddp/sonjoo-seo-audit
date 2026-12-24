@@ -135,6 +135,7 @@ export function sunburst(host, data, selectBranch) {
         chart.append(path);
         if (!depth) {
           const row = control(describe(child), enter);
+          row.dataset.folder = child.label;
           row.style.setProperty('--swatch', fill);
           list.append(row);
         }
@@ -628,7 +629,12 @@ function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption 
     for (const [key, value] of Object.entries({ x: 10, y: 100, width: 580, height: 580 })) copy.setAttribute(key, value);
     svg.append(copy);
     for (const [index, control] of [...radial.querySelectorAll('.sunburst-list button')].entries()) {
-      svg.append(label(600, 125 + index * 16, control.textContent.slice(0, 32), 12));
+      const folder = control.dataset.folder;
+      const name = [...folder];
+      const short = name.length > 16 ? name.slice(0, 11).join('') + '…' + name.slice(-4).join('') : folder;
+      const line = label(600, 125 + index * 16, short + control.textContent.slice(folder.length), 12);
+      line.append(svgNode('title', {}, control.textContent));
+      svg.append(line);
     }
     return svg;
   }
@@ -678,20 +684,45 @@ export function exportMap(options, format) {
     links.length ? el('ul', {}, links.map(edge => el('li', {},
       edge.sourceUrl + ' → ' + edge.targetUrl + (edge.broken ? ' · Broken' : '') + (edge.followed === 0 ? ' · Nofollow' : ''))))
       : el('p', {}, 'No links were recorded between these URLs.'));
-  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Site architecture</title>
-    <style>body{font:16px system-ui;margin:1rem;color:#172c36}header{position:sticky;top:0;background:white;padding:1rem;overflow-wrap:anywhere}button{padding:.5rem}svg{height:auto}details{overflow-wrap:anywhere}summary{cursor:pointer;padding:.5rem}svg :is(g,path,circle):focus{outline:3px solid #136e75}</style>
-    <header><button id="minus">Zoom out</button> <button id="plus">Zoom in</button> <output aria-live="polite"></output><p></p></header>
-    ${inventory.outerHTML}${xml}<script>
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><title>Site architecture</title>
+    <style>
+      body{font:16px/1.5 system-ui;margin:1rem;background:#fff;color:#172c36;overflow-wrap:anywhere}
+      h1{font-size:1.4rem;margin:0 0 .5rem}header{display:flex;flex-wrap:wrap;gap:.5rem}
+      button,summary{font:inherit;cursor:pointer;padding:.5rem;min-height:44px;box-sizing:border-box}
+      button{border:1px solid #557585;background:#f5f8fa;color:inherit;border-radius:5px}
+      button:hover{background:#d9f3f0}summary{color:#136e75;font-weight:600}
+      output{display:block;min-height:1.5em;max-height:4.5em;overflow:auto;margin-block:.6rem}
+      .viewport{overflow:auto;max-height:70vh;border:1px solid #b7c8ce}
+      .viewport>svg{display:block;width:100%;height:auto}
+      :focus-visible{outline:3px solid #136e75;outline-offset:2px}
+    </style>
+    <main><h1>Site architecture</h1>
+    <header><button id="minus">Zoom out</button><button id="plus">Zoom in</button><button id="fit">Fit map</button></header>
+    <output aria-live="polite" tabindex="0">Focus or select a map item for details.</output>
+    <div class="viewport" role="region" aria-label="Architecture map" tabindex="0">${xml}</div>
+    ${inventory.outerHTML}</main><script>
     const map=document.querySelector('svg'), output=document.querySelector('output');
-    document.querySelector('p').textContent=map.querySelector('title').textContent;
+    const caption=document.createElement('p');
+    caption.textContent=map.querySelector('title').textContent;
+    document.querySelector('summary').after(caption);
     let scale=1;
-    function zoom(factor){scale=Math.max(.15,Math.min(5,scale*factor));map.style.width=map.viewBox.baseVal.width*scale+'px'}
+    function zoom(factor){
+      const maximum=Math.max(5,2*map.viewBox.baseVal.width/map.parentElement.clientWidth);
+      scale=Math.max(.25,Math.min(maximum,scale*factor));
+      map.style.width=100*scale+'%';
+    }
     document.querySelector('#minus').onclick=()=>zoom(.8);
     document.querySelector('#plus').onclick=()=>zoom(1.25);
+    document.querySelector('#fit').onclick=()=>{scale=1;zoom(1);map.parentElement.scrollTo(0,0)};
     for(const title of map.querySelectorAll('g > title,path > title,circle > title')){
       const item=title.parentNode;
       item.setAttribute('tabindex','0');
-      item.onfocus=item.onclick=item.onmouseenter=()=>output.textContent=title.textContent;
+      item.setAttribute('aria-label',title.textContent);
+      item.onfocus=item.onclick=item.onmouseenter=()=>{
+        output.textContent=title.textContent;
+        output.scrollTop=0;
+      };
     }
     </script></html>`;
   const link = el('a', { download: 'site-architecture.' + format });
