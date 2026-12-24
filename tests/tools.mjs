@@ -12,3 +12,4 @@ assert.equal(tools.matchTarget('خانه، سبز', 'خانه سبز'), 'Full ph
 assert.equal(tools.matchTarget('Rooftop garden', 'roof garden'), 'Partial');
 assert.equal(tools.matchTarget('', 'one'), 'Missing input');
 assert.equal(tools.matchTarget('Cats', 'cat'), 'Absent');
+assert.equal(tools.progress([{state:'Completed'},{state:'Not applicable'},{state:'Pending'}]),'1 of 2 applicable completed');

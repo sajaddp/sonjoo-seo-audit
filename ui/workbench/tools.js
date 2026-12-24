@@ -163,3 +163,75 @@ export function targetEditor(row, context) {
     field('Target for this URL',input), el('div', {class:'row'}, el('button',{onclick:save},'Save target'),
       el('button',{onclick:()=>{input.value='';save();}},'Remove'), status),result);
 }
+
+export function progress(items) {
+  return items.filter(t => t.state === 'Completed').length + ' of ' +
+    items.filter(t => t.state !== 'Not applicable').length + ' applicable completed';
+}
+
+export function checklist(domain) {
+  const key = 'sonjoo.review.' + domain;
+  const panel = el('details', { class:'panel stack' });
+  const status = el('p', { role:'status' });
+  const summary = el('summary');
+  const body = el('div', { class:'stack' });
+  let items;
+  try { items = JSON.parse(localStorage.getItem(key) || '[]'); if (!Array.isArray(items)) throw Error(); }
+  catch { return el('p', {}, 'Cannot read the manual review list from this browser.'); }
+  function save() {
+    try { localStorage.setItem(key,JSON.stringify(items)); status.textContent = 'Saved in this browser.'; }
+    catch { status.textContent = 'Could not save. Export Markdown before leaving.'; }
+  }
+  function add(topic, title) {
+    items.push({topic,title,state:'Pending',priority:'Normal',reference:'',notes:''});
+  }
+  function draw() {
+    summary.textContent = 'Manual review · ' + progress(items);
+    body.replaceChildren();
+    if (!items.length) body.append(el('p', {}, 'No manual tasks yet.'),el('button',{onclick:()=>{
+      add('Editorial','Verify authorship and factual claims');
+      add('Editorial','Check the main search intent');
+      add('Usability','Try the main conversion on mobile');
+      add('Accessibility','Complete the main task using only the keyboard');
+      save();draw();
+    }},'Use starter checklist'));
+    for (const topic of new Set(items.map(item=>item.topic))) {
+      const tasks = items.filter(t=>t.topic===topic);
+      body.append(el('h3',{},topic+' · '+progress(tasks)));
+      for (const task of tasks) {
+        const edit = el('details', {class:'stack'},el('summary',{},[task.priority,task.title,task.state].join(' · ')));
+        for (const [name,label,choices] of [['title','Task'],['topic','Topic'],['state','Status',['Pending','Completed','Not applicable']],
+          ['priority','Priority',['High','Normal','Low']],['reference','URL or finding ID'],['notes','Review notes']]) {
+          const control = choices ? el('select',{},choices.map(c=>el('option',{},c))) : el(name==='notes'?'textarea':'input',{maxlength:2000,dir:'auto'});
+          control.value = task[name];
+          control.oninput = () => {
+            task[name] = control.value;
+            save();
+            summary.textContent = 'Manual review · ' + progress(items);
+          };
+          control.onchange = () => {
+            if (name==='topic' || name==='state') draw();
+            else edit.firstChild.textContent = [task.priority,task.title,task.state].join(' · ');
+          };
+          edit.append(field(label,control));
+        }
+        edit.append(el('button',{onclick:()=>{if(confirm('Delete this task?')){items.splice(items.indexOf(task),1);save();draw();}}},'Delete task'));
+        body.append(edit);
+      }
+    }
+  }
+  function download() {
+    const clean = value => String(value).replace(/[\r\n]+/g,' ').replace(/[^\p{L}\p{M}\p{N} \u200c]/gu,c=>'\\'+c);
+    const lines = items.map(t=>'- '+[t.topic,t.title,t.priority,t.state,t.reference,t.notes].map(clean).join(' · '));
+    const a=el('a',{download:'manual-review.md',href:URL.createObjectURL(new Blob([['# Manual review · '+clean(domain), progress(items),'',...lines].join('\n')],{type:'text/markdown'}))});
+    a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+  }
+  const task = el('input',{maxlength:200,dir:'auto'});
+  panel.append(summary,el('p',{},'Stored in this browser only. Manual decisions do not change findings or scores.'),
+    field('New task',task),el('div',{class:'row'},el('button',{onclick:()=>{
+      if (!task.value.trim()) return task.focus();
+      add('General',task.value.trim()); task.value='';save();draw();
+    }},'Add task'),el('button',{onclick:download},'Export Markdown')),status,body);
+  draw();
+  return panel;
+}
