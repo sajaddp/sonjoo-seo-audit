@@ -93,28 +93,20 @@ function analytics(endpoint, selection, urlLink) {
       data
     );
     const list = el('div');
-    let offset = 0;
-    const draw = () =>
-      list.replaceChildren(
-        table(
-          ['Landing page', 'Match', 'Sessions', 'Key events'],
-          matches
-            .slice(offset, offset + 50)
-            .map((r) => [r.state === 'Matched' ? urlLink(r.url) : r.url, r.state, r.sessions ?? '—', r.events ?? '—']),
-          { label: 'Organic Search' }
-        ),
-        offset > 0 &&
-          action('Previous results', () => {
-            offset -= 50;
-            draw();
-          }),
-        offset + 50 < matches.length &&
-          action('More results', () => {
-            offset += 50;
-            draw();
-          })
+    const draw = (offset) => {
+      const results = table(
+        ['Landing page', 'Match', 'Sessions', 'Key events'],
+        matches
+          .slice(offset, offset + 50)
+          .map((r) => [r.state === 'Matched' ? urlLink(r.url) : r.url, r.state, r.sessions ?? '—', r.events ?? '—']),
+        { label: 'Organic Search' }
       );
-    draw();
+      list.replaceChildren(results);
+      if (offset > 0) list.append(action('Previous results', () => draw(offset - 50)));
+      if (offset + 50 < matches.length) list.append(action('More results', () => draw(offset + 50)));
+      if (list.isConnected) results.focus();
+    };
+    draw(0);
     output.replaceChildren(
       el(
         'p',
