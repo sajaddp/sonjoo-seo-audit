@@ -683,6 +683,73 @@ fn compare_evidence(
     );
 }
 
+fn missing_assessment(evidence: &Value, text: Option<&PrimaryText>, base: &Url) -> &'static str {
+    if evidence["challengeEvidence"].is_string() || matches!(evidence["state"].as_str(), Some("challenge-signal"|"rate-limited")) {
+        "Inconclusive"
+    } else if matches!(evidence["status"].as_u64(),Some(404|410)){
+        "Missing"
+    } else if evidence["hops"].as_array().is_some_and(|h|h.len()>1) && base.join("/").is_ok_and(|root|evidence["finalUrl"]==evidence_url(&root)){
+        "Homepage redirect"
+    } else if evidence["status"]==200 && text.is_some_and(|text|text.complete && text.blocks.iter().take(6).any(|line| {
+        line.len()<=300 && crate::rules::compiled_regex(r"(?i)(^\s*(?:error\s*)?404\b|\b(?:page|product|article) (?:was )?not found\b|صفحه (?:مورد نظر )?یافت نشد|página não encontrada|sayfa bulunamadı|seite nicht gefunden|page introuvable)").is_match(line)
+    })){
+        "Suspected soft 404"
+    } else { "Inconclusive" }
+}
+
+#[test]
+fn missing_assessment_separates_error_templates_from_ambiguous_responses() {
+    let url = Url::parse("https://example.test/products/").unwrap();
+    let observed = json!({"status":200});
+    let text = PrimaryText {
+        complete: true,
+        blocks: vec!["صفحه یافت نشد".into()],
+    };
+    for status in [404, 410] {
+        assert_eq!(
+            missing_assessment(&json!({"status":status}), None, &url),
+            "Missing"
+        );
+    }
+    assert_eq!(
+        missing_assessment(&observed, Some(&text), &url),
+        "Suspected soft 404"
+    );
+    assert_eq!(
+        missing_assessment(
+            &json!({"status":200,"state":"challenge-signal"}),
+            Some(&text),
+            &url
+        ),
+        "Inconclusive"
+    );
+    assert_eq!(
+        missing_assessment(
+            &json!({"status":200,"hops":[1,2],"finalUrl":evidence_url(&url.join("/").unwrap())}),
+            None,
+            &url
+        ),
+        "Homepage redirect"
+    );
+    for (complete, line) in [
+        (true, "All products"),
+        (false, "Page not found"),
+        (true, "Buy model 404 today"),
+    ] {
+        assert_eq!(
+            missing_assessment(
+                &observed,
+                Some(&PrimaryText {
+                    complete,
+                    blocks: vec![line.into()]
+                }),
+                &url
+            ),
+            "Inconclusive"
+        );
+    }
+}
+
 pub(crate) fn missing_routes(
     page: &Context,
     prefixes: &[Value],
@@ -729,27 +796,7 @@ pub(crate) fn missing_routes(
         );
         let mut evidence = sample.evidence;
         let rate = evidence["state"] == "rate-limited";
-        let result = if evidence["challengeEvidence"].is_string() || rate {
-            "Inconclusive"
-        } else if matches!(evidence["status"].as_u64(), Some(404 | 410)) {
-            "Missing"
-        } else if evidence["hops"].as_array().is_some_and(|h| h.len() > 1)
-            && evidence["finalUrl"] == evidence_url(&base.join("/").unwrap())
-        {
-            "Homepage redirect"
-        } else if evidence["status"] == 200
-            && sample.text.is_some_and(|text| {
-                text.complete
-                    && crate::rules::compiled_regex(
-                        r"(?i)\b(404|page not found|product not found)\b",
-                    )
-                    .is_match(&text.blocks.join(" "))
-            })
-        {
-            "Suspected soft 404"
-        } else {
-            "Inconclusive"
-        };
+        let result = missing_assessment(&evidence, sample.text.as_ref(), &base);
         evidence["assessment"] = json!(result);
         evidence["prefix"] = json!(prefix);
         evidence["tested"] = json!(evidence_url(&url));

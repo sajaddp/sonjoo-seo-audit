@@ -247,18 +247,54 @@ fn localized_entities(
     checks: &mut Vec<Value>,
     preferred: Option<&Url>,
 ) {
-    if checks.len() >= 16 {
-        return;
-    }
-    if let Some(items) = node.as_array() {
-        for item in items {
-            localized_entities(page, item, checks, preferred);
+    // Resolve only local graph references with a unique, explicit page URL.
+    // Never fetch an identifier or treat a shared entity's @id as its page.
+    fn nodes<'a>(value: &'a Value, items: &mut Vec<&'a Value>) {
+        if let Some(array) = value.as_array() {
+            for item in array {
+                nodes(item, items);
+            }
+        } else if value.is_object() {
+            items.push(value);
+            if let Some(graph) = value.get("@graph") {
+                nodes(graph, items);
+            }
         }
-        return;
     }
-    if let Some(graph) = node.get("@graph") {
-        localized_entities(page, graph, checks, preferred);
+    let mut items = Vec::new();
+    nodes(node, &mut items);
+    let base = page.original_document_base();
+    let mut references = std::collections::BTreeMap::new();
+    for item in &items {
+        if let Some(id) = item["@id"].as_str().and_then(|id| base.join(id).ok())
+            && let Some(url) = item["url"].as_str().filter(|url| !url.is_empty())
+        {
+            references
+                .entry(id)
+                .and_modify(|prior| {
+                    if *prior != Some(url) {
+                        *prior = None
+                    }
+                })
+                .or_insert(Some(url));
+        }
     }
+    for item in items {
+        if checks.len() >= 16 {
+            break;
+        }
+        localized_node(page, item, checks, preferred, &references);
+        checks.truncate(16);
+    }
+}
+
+fn localized_node(
+    page: &Context,
+    node: &Value,
+    checks: &mut Vec<Value>,
+    preferred: Option<&Url>,
+    references: &std::collections::BTreeMap<Url, Option<&str>>,
+) {
     let values = |v: &Value| v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
     let types = values(&node["@type"]);
     let Some(kind) = types
@@ -310,13 +346,24 @@ fn localized_entities(
     };
     for property in ["url", "mainEntityOfPage"] {
         let v = &node[property];
-        let Some(raw) = v
+        let Some(mut raw) = v
             .as_str()
-            .or_else(|| v["@id"].as_str())
             .or_else(|| v["url"].as_str())
+            .or_else(|| v["@id"].as_str())
         else {
             continue;
         };
+        if property == "mainEntityOfPage"
+            && v["url"].is_null()
+            && let Ok(id) = base.join(raw)
+            && let Some(reference) = references.get(&id)
+        {
+            let Some(url) = reference else {
+                checks.push(json!({"entity":kind,"property":property,"state":"Conflicting referenced URLs"}));
+                continue;
+            };
+            raw = url;
+        }
         if raw.trim().is_empty() || raw.starts_with('#') {
             continue;
         }
@@ -324,7 +371,6 @@ fn localized_entities(
             && page.normalize_site_url(url.as_str()) != page.normalize_site_url(preferred.as_str())
             && let (Some((observed, _)), Some((expected, _))) =
                 (evidence_url(url), evidence_url(preferred.clone()))
-            && observed != expected
         {
             checks.push(json!({"entity":kind,"property":property,"state":"Mismatch","observed":observed,"expected":expected}));
         }
@@ -344,6 +390,23 @@ fn localized_article_ignores_shared_author() {
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0]["expected"], "https://example.test/fa/");
 }
+#[test]
+fn localized_references_resolve_without_following_external_links() {
+    let ctx = Context::from_html("https://example.test/fa/", "<html lang=fa-IR>");
+    let graph = json!({"@graph":[{"@type":"Article","inLanguage":"fa","mainEntityOfPage":{"@id":"#page"}},
+        {"@id":"#page","url":"../en/"},{"@type":"Organization","url":"/shared/"}]});
+    let mut checks = vec![];
+    localized_entities(
+        &ctx,
+        &graph,
+        &mut checks,
+        localized_canonical(&ctx).as_ref(),
+    );
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0]["property"], "mainEntityOfPage");
+    assert_eq!(checks[0]["observed"], "https://example.test/en/");
+}
+
 #[test]
 fn shared_and_conflicting_canonical_targets_for_schema() {
     let mut ctx = Context::from_html("https://example.test/a", "<link rel=canonical href='/b'>");
@@ -880,6 +943,24 @@ fn bing_preferences(page: &Context) -> Value {
         }
     };
     json!({"training":effective("ai-training",site),"grounding":effective("ai-grounding","allow (default)"),"siteTraining":site,"declarations":declarations.iter().take(16).collect::<Vec<_>>(),"total":declarations.len()})
+}
+
+#[test]
+fn bing_ignores_legacy_flags_and_distinguishes_invalid_and_conflicting_preferences() {
+    let mut ctx = Context::from_html(
+        "https://example.test/",
+        "<meta name=robots content='noarchive,nocache'>",
+    );
+    let prefs = bing_preferences(&ctx);
+    assert_eq!(prefs["training"], "unavailable");
+    assert_eq!(prefs["total"], 0);
+    ctx.headers.insert(
+        "x-robots-tag".into(),
+        "ai-training: allow, ai-grounding: invalid\nBingbot: ai-training:disallow".into(),
+    );
+    let prefs = bing_preferences(&ctx);
+    assert_eq!(prefs["training"], "conflict");
+    assert_eq!(prefs["grounding"], "invalid");
 }
 
 #[test]

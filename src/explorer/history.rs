@@ -770,6 +770,58 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn mapped_exposure_excludes_protected_and_unmeasured_copies() -> Result<()> {
+        let cases = [
+            (200, "indexable", "same text", "Potential exposure"),
+            (403, "unknown", "same text", "Access restricted"),
+            (301, "redirect", "same text", "Redirect"),
+            (200, "noindex", "same text", "Noindex recorded"),
+            (
+                0,
+                "robots-blocked",
+                "same text",
+                "Crawl blocked · indexing unknown",
+            ),
+            (
+                200,
+                "indexable",
+                "completely different",
+                "Below similarity threshold",
+            ),
+        ];
+        let inventory = |production: bool| {
+            json!({"rows":cases.iter().enumerate().map(|(i,(status,state,body,_))|json!({
+            "url":format!("https://{}.test/{i}",if production{"prod"}else{"stage"}),
+            "status":if production{200}else{*status},"indexability":if production{"indexable"}else{*state},
+            "analysisText":{"body":if production{"same text"}else{*body},"bodyLimited":false,"bodyMethod":"blocks"}
+        })).collect::<Vec<_>>(),"links":[]})
+        };
+        let selection = super::super::InventoryQuery::parse(|_| None)?;
+        let mut index = Index::new(Mapping::parse(Some(
+            r#"[["https://stage.test/","https://prod.test/"]]"#,
+        ))?)?;
+        let left = index.import(
+            &super::super::Source::borrowed(&inventory(false)).unwrap(),
+            0,
+            &selection,
+        )?;
+        let right = index.import(
+            &super::super::Source::borrowed(&inventory(true)).unwrap(),
+            1,
+            &selection,
+        )?;
+        let mut bytes = Vec::new();
+        index.write(&left, &right, &mut bytes)?;
+        let diff: Value = serde_json::from_slice(&bytes)?;
+        for (i, (_, _, _, expected)) in cases.iter().enumerate() {
+            let pair = &diff["stagingExposure"][i];
+            assert_eq!(pair["state"], *expected);
+            assert!(!pair.to_string().contains("same text"));
+        }
+        Ok(())
+    }
+
+    #[test]
     fn ordered_sqlite_differences_match_the_existing_crawl_comparison() -> Result<()> {
         let before = json!({
             "rows":[

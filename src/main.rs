@@ -2390,6 +2390,71 @@ mod interface_tests {
         assert_eq!(std::fs::read(path).unwrap(), b"{}");
     }
     #[test]
+    fn failed_report_flush_keeps_previous_bytes() {
+        struct FailFlush<'a>(&'a mut std::fs::File);
+        impl Write for FailFlush<'_> {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                self.0.write(bytes)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Err(io::Error::from(io::ErrorKind::StorageFull))
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        for previous in [None, Some(b"complete")] {
+            if let Some(data) = previous {
+                std::fs::write(&path, data).unwrap();
+            }
+            let error = publish_report(&path, false, |file| {
+                let mut writer = io::BufWriter::new(FailFlush(file));
+                writer.write_all(b"{}")?;
+                Ok(writer.flush()?)
+            })
+            .unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<io::Error>().unwrap().kind(),
+                io::ErrorKind::StorageFull
+            );
+            assert_eq!(std::fs::read(&path).ok(), previous.map(|b| b.to_vec()));
+            assert_eq!(
+                dir.path().read_dir().unwrap().count(),
+                usize::from(previous.is_some())
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn failed_report_rename_keeps_previous_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("report.json");
+        for previous in [None, Some(b"complete")] {
+            if let Some(data) = previous {
+                std::fs::write(&path, data).unwrap();
+            }
+            let error = write_audit_json_output(Some(&path), false, false, |writer| {
+                writer.write_all(b"{}")?;
+                // An unlinked temporary file can flush and sync but cannot be renamed.
+                let temp = dir
+                    .path()
+                    .read_dir()?
+                    .flatten()
+                    .find(|e| e.path() != path)
+                    .unwrap();
+                std::fs::remove_file(temp.path())?;
+                Ok(())
+            })
+            .unwrap_err();
+            assert_eq!(
+                error.downcast_ref::<io::Error>().unwrap().kind(),
+                io::ErrorKind::NotFound
+            );
+            assert_eq!(std::fs::read(&path).ok(), previous.map(|b| b.to_vec()));
+        }
+    }
+
+    #[test]
     fn gzip_output_preserves_destination_on_failure_and_honors_no_clobber() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("report.json.gz");
