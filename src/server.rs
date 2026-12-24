@@ -4137,10 +4137,11 @@ fn bind_failure(error: std::io::Error, port: u16) -> anyhow::Error {
         ),
         _ => return error.into(),
     };
-    anyhow::Error::new(error).context(startup_help(
+    let advice = startup_help(
         anchor,
-        &format!("{cause}. Try sonjoo serve --port {other}."),
-    ))
+        &format!("{cause} ({error}). Try sonjoo serve --port {other}."),
+    );
+    anyhow::Error::new(error).context(advice)
 }
 
 #[test]
@@ -4150,7 +4151,7 @@ fn startup_guidance_matches_docs() {
         include_str!("../docs/site/src/content/docs/resources/troubleshooting.md").to_lowercase();
     for kind in [ErrorKind::AddrInUse, ErrorKind::PermissionDenied] {
         let err = bind_failure(std::io::Error::new(kind, "original cause"), 7361);
-        assert!(format!("{err:#}").contains("original cause"));
+        assert!(err.to_string().contains("original cause"));
         assert!(err.to_string().contains("--port 7362"));
         assert!(
             docs.contains(
@@ -4234,16 +4235,35 @@ async fn serve_dashboard(
             handle.set_permissions(std::fs::Permissions::from_mode(0o600))?;
         }
         handle.write_all(&content)
-    })().map_err(|error| anyhow::Error::new(error).context(startup_help("connection-file-unwritable","Cannot write the dashboard connection file. Check write permissions and free space in SONJOO_HOME.")))?;
+    })().map_err(|error| {
+        let advice=startup_help("connection-file-unwritable",&format!("Cannot write the dashboard connection file ({error}). Check write permissions and free space in SONJOO_HOME."));
+        anyhow::Error::new(error).context(advice)
+    })?;
     println!("{} — http://127.0.0.1:{port}", crate::PRODUCT_NAME);
-    if !no_open && let Err(error) = desktop::open_browser(port) {
-        eprintln!(
-            "{error:#}. {}",
-            startup_help(
-                "browser-launch-failed",
-                &format!("Dashboard running. Open http://127.0.0.1:{port}/ manually.")
+    if !no_open {
+        let warn = move |cause: String| {
+            eprintln!(
+                "{cause}. {}",
+                startup_help(
+                    "browser-launch-failed",
+                    &format!("Dashboard running. Open http://127.0.0.1:{port}/ manually.")
+                )
             )
-        );
+        };
+        match desktop::open_browser(port) {
+            Ok(Some(mut launcher)) => {
+                // Some launchers wait for the user to close the browser.
+                std::thread::spawn(move || match launcher.wait() {
+                    Ok(status) if !status.success() => {
+                        warn(format!("Browser launcher exited with {status}"))
+                    }
+                    Err(error) => warn(error.to_string()),
+                    _ => {}
+                });
+            }
+            Ok(None) => {}
+            Err(error) => warn(format!("{error:#}")),
+        }
     }
     let shutdown_app = app.clone();
     let active = app.active.clone();
