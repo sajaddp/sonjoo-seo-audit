@@ -3515,17 +3515,22 @@ fn phase_two_unlinked_variants_preserve_scope_and_robots() {
         config,
         engine::{self, AuditOptions},
     };
-    let site = Server::new(|r| match r.path.as_str() {
+    let site = Server::new(|r| {
+        match r.path.as_str() {
         "/robots.txt" => Response::new(200, "User-agent: *\nDisallow: /blocked/$"),
         "/" => Response::html(
-            "<a href='/faq'>FAQ</a><a href='/blocked'>Blocked</a><a href='/other'>Other</a><a href='/redirect'>Redirect</a>",
+            "<a href='/faq'>FAQ</a><a href='/blocked'>Blocked</a><a href='/other'>Other</a><a href='/redirect'>Redirect</a><a href='/challenge'>Challenge</a>",
         ),
+        "/challenge" | "/challenge/" => Response::html(
+            "<main>The same verification screen appears on both variants and should never count as a duplicate article.</main>",
+        ).header("cf-mitigated", "challenge"),
         "/faq" | "/faq/" => Response::html(
             "<main>This primary text is shared by the two forms and is long enough to constitute substantial evidence.</main>",
         ),
         "/blocked/" => panic!("Disallowed variant requested"),
         "/redirect/" => Response::new(301, "").header("Location", "/redirect"),
         _ => Response::html(format!("<main>Distinct article for {}</main>", r.path)),
+    }
     });
     let mut config = config::merge_configs(
         &config::default_config(),
@@ -3543,6 +3548,7 @@ fn phase_two_unlinked_variants_preserve_scope_and_robots() {
     let pairs = result["extras"]["slashVariants"].as_array().unwrap();
     for (path, state) in [
         ("/faq", "likely-duplicate"),
+        ("/challenge", "unverified"),
         ("/blocked", "unverified"),
         ("/other", "different-content"),
         ("/redirect", "redirect-consolidation"),
@@ -3758,4 +3764,68 @@ fn phase_two_content_and_http_deltas_are_specific_to_profile_and_path() {
         profile("OAI-SearchBot")["primaryTextChanges"]["removedExamples"],
         serde_json::json!(["$12"])
     );
+}
+
+#[test]
+fn phase_two_stored_exclusions_follow_captured_filters() {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(404, ""),
+        "/" => Response::html(
+            "<nav><a href='/skip'>Skip</a></nav><footer><a href='/keep'>Keep</a></footer>",
+        ),
+        _ => Response::html("Leaf"),
+    });
+    let mut settings = config::default_config();
+    settings["crawler"]["exclude_link_selectors"] = serde_json::json!(["nav"]);
+    settings["rules"]["enable"] = serde_json::json!(["technical-trailing-slash"]);
+    let opts = AuditOptions {
+        url: site.url("/"),
+        crawl: true,
+        measure_cwv: false,
+        discover_sitemaps: Some(false),
+        ..Default::default()
+    };
+    let collected =
+        engine::collect_pages_configured(&opts, &settings, Arc::default(), |_| {}).unwrap();
+    settings["_runtime"]["storedAnalysis"] = true.into();
+    settings["crawler"]["exclude_link_selectors"] = serde_json::json!(["footer"]);
+    let result =
+        engine::analyze_contexts_configured(&opts, &settings, collected, Arc::default(), |_| {})
+            .unwrap();
+    let evidence = &result["extras"]["linkExclusions"];
+    assert_eq!(evidence["selectors"], serde_json::json!(["nav"]));
+    assert_eq!(evidence["occurrences"], 1);
+    assert_eq!(evidence["examples"][0]["target"], site.url("/skip"));
+    assert_eq!(site.count("/skip"), 0);
+}
+
+#[test]
+fn phase_two_exhausted_crawl_blocks_diagnostic_requests() {
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        "/" => Response::html("<a href='/faq'>FAQ</a><a href='/busy'>Busy</a>"),
+        "/busy" => Response::new(429, "").header("Retry-After", "0"),
+        _ => Response::html("FAQ"),
+    });
+    let result = phase_two_audit(
+        &site,
+        serde_json::json!({
+            "check_slash_variants":true,"compare_crawler_responses":true,"comparison_agents":["Applebot"],
+            "delay_ms":0,"per_host_delay_ms":0,"max_retry_after_ms":0,"concurrency":1
+        }),
+        "technical-trailing-slash",
+    );
+    let comparison = &result["extras"]["crawlerResponseComparison"];
+    assert_eq!(comparison["skippedReason"], "host-rate-limited");
+    assert_eq!(comparison["pages"], serde_json::json!([]));
+    assert_eq!(
+        result["extras"]["slashVariants"][0]["withSlash"]["reason"],
+        "host-rate-limited"
+    );
+    assert_eq!(site.count("/faq/"), 0);
+    assert_eq!(site.count("/faq"), 1);
 }

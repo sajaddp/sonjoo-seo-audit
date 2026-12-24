@@ -460,6 +460,24 @@ fn comparable_text(document: &scraper::Html) -> PrimaryText {
     sample
 }
 
+fn challenge_markup(status: u16, document: Option<&scraper::Html>) -> bool {
+    if let Some(document) = document {
+        static SCRIPT: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+            scraper::Selector::parse("script[src*='/cdn-cgi/challenge-platform/']")
+                .expect("static selector")
+        });
+        static FORM: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+            scraper::Selector::parse("form#challenge-form").expect("static selector")
+        });
+        if (document.select(&SCRIPT).next().is_some() && document.select(&FORM).next().is_some())
+            || (status == 200 && interstitial(document))
+        {
+            return true;
+        }
+    }
+    false
+}
+
 fn response_evidence(
     response: &crate::context::FetchedPage,
     body_read: bool,
@@ -481,19 +499,8 @@ fn response_evidence(
                 || media.eq_ignore_ascii_case("application/xhtml+xml")
         });
     let document = html.then(|| scraper::Html::parse_document(&response.html));
-    if let Some(document) = &document {
-        static SCRIPT: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
-            scraper::Selector::parse("script[src*='/cdn-cgi/challenge-platform/']")
-                .expect("static selector")
-        });
-        static FORM: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
-            scraper::Selector::parse("form#challenge-form").expect("static selector")
-        });
-        if (document.select(&SCRIPT).next().is_some() && document.select(&FORM).next().is_some())
-            || (response.status == 200 && interstitial(document))
-        {
-            return ("challenge-signal", None);
-        }
+    if challenge_markup(response.status, document.as_ref()) {
+        return ("challenge-signal", None);
     }
     if response.status >= 400 {
         ("http-error", None)

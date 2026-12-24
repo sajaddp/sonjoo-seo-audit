@@ -51,9 +51,16 @@ fn summary(
     location: Option<&str>,
     doc: Option<&scraper::Html>,
     source: &str,
+    mitigation: Option<&str>,
 ) -> Value {
     let redirect = location.and_then(|s| destination(url, s));
     let mut row = json!({"url":url.as_str(),"status":status,"redirect":redirect,"source":source});
+    if mitigation.is_some_and(|value| value.eq_ignore_ascii_case("challenge"))
+        || challenge_markup(status, doc)
+    {
+        row["reason"] = json!("challenge-signal");
+        return row;
+    }
     if let Some(doc) = doc.filter(|_| status == 200) {
         let selector = scraper::Selector::parse("head link[rel~=canonical i][href]").unwrap();
         let base = crate::context::discovery_base(doc, url);
@@ -73,6 +80,9 @@ fn summary(
 }
 
 fn verdict(a: &Value, b: &Value) -> &'static str {
+    if a["reason"] == "challenge-signal" || b["reason"] == "challenge-signal" {
+        return "unverified";
+    }
     if [(a, b), (b, a)].into_iter().any(|(x, y)| {
         matches!(x["status"].as_u64(), Some(301 | 302 | 303 | 307 | 308))
             && x["redirect"] == y["url"]
@@ -140,6 +150,7 @@ impl Pairs {
                 None,
                 doc,
                 "crawl-redirect-target",
+                page.header("cf-mitigated"),
             ));
         }
         let hop = page.redirect_chain.first();
@@ -150,6 +161,7 @@ impl Pairs {
             hop.and_then(|h| h["location"].as_str()),
             doc,
             "crawl",
+            page.header("cf-mitigated"),
         ));
     }
 
@@ -221,6 +233,7 @@ impl Pairs {
                         response.header("location"),
                         doc.as_ref(),
                         "probe",
+                        response.header("cf-mitigated"),
                     )
                 });
                 json!({"state":verdict(&a,&b),"withoutSlash":display(a),"withSlash":display(b)})
@@ -254,9 +267,9 @@ fn classification_requires_corroboration() {
         "<main>This is a sufficiently long article about test fixtures with a substantial amount of unique text.</main>",
     );
     let url = Url::parse("https://example.test/faq").unwrap();
-    let a = summary(&url, 200, None, Some(&doc), "crawl");
+    let a = summary(&url, 200, None, Some(&doc), "crawl", None);
     let other = url.join("/faq/").unwrap();
-    let row = |code, location, html| summary(&other, code, location, html, "probe");
+    let row = |code, location, html| summary(&other, code, location, html, "probe", None);
     assert_eq!(verdict(&a, &row(200, None, Some(&doc))), "likely-duplicate");
     assert_eq!(
         verdict(&a, &row(301, Some("/faq"), None)),
@@ -279,7 +292,7 @@ fn canonical_evidence_is_validated_and_redacted_after_comparison() {
     let url = Url::parse("https://example.test/faq").unwrap();
     let page = |href: &str| {
         let doc = scraper::Html::parse_document(&format!("<link rel=canonical href='{href}'>"));
-        summary(&url, 200, None, Some(&doc), "crawl")
+        summary(&url, 200, None, Some(&doc), "crawl", None)
     };
     for bad in [
         "javascript:void(0)",
@@ -295,7 +308,7 @@ fn canonical_evidence_is_validated_and_redacted_after_comparison() {
     assert_eq!(verdict(&a, &a), "shared-canonical");
     assert_eq!(verdict(&a, &b), "unverified");
     assert_eq!(display(a)["canonical"], "https://example.test/catalog");
-    let redirect = summary(&url, 301, Some("/faq/?key=private"), None, "crawl");
+    let redirect = summary(&url, 301, Some("/faq/?key=private"), None, "crawl", None);
     assert!(!display(redirect).to_string().contains("private"));
 }
 

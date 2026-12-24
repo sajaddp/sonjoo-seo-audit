@@ -1205,9 +1205,16 @@ fn analyze_contexts_with_rows(
         .then(diagnostics::slash_pairs::Pairs::default);
     let compare_crawlers =
         !stored_analysis && config["crawler"]["compare_crawler_responses"] == true;
-    let exclusions = crate::url_filter::UrlFilter::new(
-        crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]),
-    )?;
+    // Discovery evidence belongs to the collection, even when analyze uses
+    // different rules or does not launch a browser.
+    let filters = if stored_analysis && page_count > 0 {
+        pages.filters(0).clone()
+    } else {
+        crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"])
+    };
+    let exclusions = crate::url_filter::UrlFilter::new(filters.clone())?;
+    let rendered_discovery = crawl_report["discovery"]["javascript"]["enabled"] == true;
+    let mut missing_rendered = 0usize;
     let mut excluded_count = 0usize;
     let mut excluded_examples = Vec::new();
     // A worker's simulated policy is not the live robots evidence retained
@@ -1220,6 +1227,12 @@ fn analyze_contexts_with_rows(
         Some("robots-simulation")
     } else if crawl_report["stoppedByDeadline"] == true {
         Some("deadline")
+    } else if ["rateLimitedHosts", "abandonedHosts"].iter().any(|key| {
+        crawl_report[*key]
+            .as_array()
+            .is_some_and(|hosts| !hosts.is_empty())
+    }) {
+        Some("host-rate-limited")
     } else {
         None
     };
@@ -1265,14 +1278,17 @@ fn analyze_contexts_with_rows(
                         }
                     }
                 };
-                if opts.measure_cwv {
+                if rendered_discovery {
                     for (url,el) in page.raw_discovery_elements(){record(url,el,"html");}
                 } else {
                     for (link,el) in page.links_with_elements(){
                         if link.is_internal && let Ok(url)=url::Url::parse(&link.href){record(url,el,"html");}
                     }
                 }
-                if page.crawl_rendered_links.is_some(){page.visit_rendered_anchors(|url,el|{record(url,el,"rendered");Ok(())})?;}
+                if page.crawl_rendered_links.is_some()
+                    && !page.visit_rendered_anchors(|url,el|{record(url,el,"rendered");Ok(())})? {
+                    missing_rendered += 1;
+                }
             }
             if check_robots && robots_report.is_none() {
                 robots_report = Some(diagnostics::robots_report(page));
@@ -1703,7 +1719,7 @@ fn analyze_contexts_with_rows(
         result["extras"]["slashVariants"] = json!(pairs);
     }
     if opts.crawl && !list_mode && exclusions.has_link_rules() {
-        result["extras"]["linkExclusions"] = json!({"selectors":config["crawler"]["exclude_link_selectors"],"occurrences":excluded_count,"examples":excluded_examples});
+        result["extras"]["linkExclusions"] = json!({"selectors":filters.exclude_link_selectors,"missingRenderedPages":missing_rendered,"occurrences":excluded_count,"examples":excluded_examples});
     }
     if let Some(robots) = robots_report {
         result["extras"]["robotsDiagnostics"] = robots;

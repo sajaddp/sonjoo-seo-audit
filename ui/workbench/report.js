@@ -745,6 +745,7 @@ function reportSummary(host, context, entries, fixes) {
   const skipped = result.extras?.linkExclusions;
   if (skipped) host.append(disclosure('Links excluded by selector', el('div', {},
     el('p', {}, `${skipped.occurrences} matching links. These exclusions do not indicate broken links. Showing up to 25 examples.`),
+    skipped.missingRenderedPages > 0 && el('p', {}, `Partial count. Rendered HTML was unavailable for ${skipped.missingRenderedPages} pages.`),
     descriptionList(skipped.examples.map(item => [item.selector, `${item.source} · ${item.from} → ${item.target}`]), 'report-small-facts'))));
   const robots = result.extras?.robotsDiagnostics;
   const comparison = result.extras?.crawlerResponseComparison;
