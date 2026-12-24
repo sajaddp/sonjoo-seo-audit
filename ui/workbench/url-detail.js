@@ -1,3 +1,4 @@
+import { snippet } from './tools.js';
 import { replayButton } from './replay.js';
 import { api, confirmDeletion, crawlReachability, el, icon, issueAction, issueAdvice, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
 import { extractionEvidence } from './extraction-results.js';
@@ -508,7 +509,7 @@ export function renderUrlDetail(host, payload, options = {}) {
     target.scrollIntoView({ block: 'start' });
   };
   host.replaceChildren(
-    el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices,
+    el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices, snippet(row),
       el('div', { class: 'url-detail-tools' }, jump, recheck), facts, issues, advanced));
   return title;
 }

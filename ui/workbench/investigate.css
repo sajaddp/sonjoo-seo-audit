@@ -775,3 +775,10 @@ button.investigation-filter-tag:not(.icon-button) {
 .social-copy :is(p,strong), .social-image bdi { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .social-card[data-layout="LinkedIn"] p, .social-card[data-layout="X"] strong, .social-image bdi { -webkit-line-clamp: 1; }
 .social-sources { font-size: .85rem; }
+
+.search-preview { max-width: 600px; overflow-wrap: anywhere; font: 14px/1.5 Arial, sans-serif; }
+.search-preview.mobile { max-width: 340px; }
+.search-preview > div { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.search-preview > div:first-of-type { font-size: 20px; color: var(--accent, LinkText); -webkit-line-clamp: 1; }
+.search-preview.mobile > div:first-of-type { -webkit-line-clamp: 2; }
+.search-preview.mobile > div:last-of-type { -webkit-line-clamp: 3; }
