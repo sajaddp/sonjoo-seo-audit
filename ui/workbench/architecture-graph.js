@@ -286,7 +286,7 @@ export function architectureLayout(mode, nodes, edges, focusUrl) {
   return layout;
 }
 
-function drawEdge(context, source, target, type, color, selected, reciprocated) {
+function curve(source, target, reciprocated) {
   const yHalf = height / 2;
   const shift = reciprocated ? 10 : 0;
   const forward = target.x >= source.x;
@@ -302,6 +302,11 @@ function drawEdge(context, source, target, type, color, selected, reciprocated) 
     from.y -= 29;
     to.y += 29;
   }
+  return { start, end, from, to };
+}
+
+function drawEdge(context, source, target, type, color, selected, reciprocated) {
+  const { start, end, from, to } = curve(source, target, reciprocated);
   context.strokeStyle = context.fillStyle = color;
   context.lineWidth = (selected ? 1.75 : 1.1) + Math.min(.95, Math.log2(Math.max(1, type.followed ?? 0)) * .2);
   context.setLineDash(type.followed ? [] : [4, 4]);
@@ -595,4 +600,84 @@ export function createArchitectureGraph({ onSelect }) {
   }
 
   return { element, update, select, destroy };
+}
+
+// Use the same positions and curves as the canvas. Only generated SVG nodes
+// and text go into downloads, never the surrounding report or its credentials.
+function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption }) {
+  const layout = architectureLayout(mode, nodes, edges, focusUrl);
+  const circle = radial?.querySelector('svg');
+  const w = Math.max(840, circle ? 840 : layout.width + 80);
+  const h = circle ? 620 : layout.height;
+  const svg = svgNode('svg', { viewBox: `0 0 ${w} ${h + 96}`, width: w, height: h + 96,
+    'font-family': 'system-ui, sans-serif', 'font-size': 14, fill: '#172c36' });
+  svg.append(svgNode('title', {}, caption), svgNode('rect', { width: '100%', height: '100%', fill: '#fff' }));
+  const label = (x, y, text, size = 14) => svgNode('text', { x, y, 'font-size': size }, text);
+  svg.append(label(20, 30, 'Site architecture · ' + mode, 20),
+    label(20, 55, caption.slice(0, Math.floor(w / 9))),
+    label(20, 77, ('Selected URL · ' + selectedUrl).slice(0, Math.floor(w / 9))));
+  if (circle) {
+    const copy = circle.cloneNode(true);
+    for (const [key, value] of Object.entries({ x: 10, y: 100, width: 580, height: 580 })) copy.setAttribute(key, value);
+    svg.append(copy);
+    for (const [index, control] of [...radial.querySelectorAll('.sunburst-list button')].entries()) {
+      svg.append(label(600, 125 + index * 16, control.textContent.slice(0, 32), 12));
+    }
+    return svg;
+  }
+  const group = svgNode('g', { transform: 'translate(0 96)' });
+  const marker = svgNode('marker', { id: 'arrow', viewBox: '0 0 10 10', refX: 10, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto' });
+  marker.append(svgNode('path', { d: 'M0 0L10 5L0 10Z', fill: '#475569' }));
+  svg.append(marker, group);
+  const links = layout.edges ?? edges;
+  const keys = new Set(links.map(edge => JSON.stringify([edge.sourceUrl, edge.targetUrl])));
+  for (const edge of links) {
+    const source = layout.points.get(edge.sourceUrl);
+    const target = layout.points.get(edge.targetUrl);
+    if (!source || !target) continue;
+    const reciprocal = source !== target && keys.has(JSON.stringify([edge.targetUrl, edge.sourceUrl]));
+    const { start, from, to, end } = curve(source, target, reciprocal);
+    const path = svgNode('path', { d: `M${start.x} ${start.y} C${from.x} ${from.y} ${to.x} ${to.y} ${end.x} ${end.y}`,
+      stroke: edge.broken ? '#b53037' : '#557585', 'stroke-width': 2, 'stroke-dasharray': edge.followed === 0 ? '4 4' : 'none',
+      fill: 'none', 'marker-end': 'url(#arrow)' });
+    path.append(svgNode('title', {}, edge.sourceUrl + ' → ' + edge.targetUrl + (edge.broken ? ' · Broken' : '')));
+    group.append(path);
+  }
+  for (const lane of layout.lanes) group.append(label(lane.x, lane.y + 16, lane.label.slice(0, 27)));
+  for (const node of nodes) {
+    const { x, y } = layout.points.get(node.url);
+    const active = selectedUrl === node.url;
+    const item = svgNode('g', { transform: `translate(${x} ${y})` });
+    item.append(svgNode('title', {}, node.url + ' · ' + nodeEvidence(node).text),
+      svgNode('rect', { width, height, rx: 8, fill: active ? '#d9f3f0' : '#f5f8fa', stroke: active ? '#136e75' : '#94a3b8' }),
+      label(9, 25, pathLabel(node.url).slice(0, 22)), label(9, 49, nodeEvidence(node).text.slice(0, 26), 12));
+    group.append(item);
+  }
+  return svg;
+}
+
+export function exportMap(options, format) {
+  const svg = vectorMap(options);
+  const xml = new XMLSerializer().serializeToString(svg);
+  const html = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Site architecture</title>
+    <style>body{font:16px system-ui;margin:1rem;color:#172c36}header{position:sticky;top:0;background:white;padding:1rem;overflow-wrap:anywhere}button{padding:.5rem}svg{height:auto}svg :is(g,path):focus{outline:3px solid #136e75}</style>
+    <header><button id="minus">Zoom out</button> <button id="plus">Zoom in</button> <output aria-live="polite"></output><p></p></header>
+    ${xml}<script>
+    const map=document.querySelector('svg'), output=document.querySelector('output');
+    document.querySelector('p').textContent=map.querySelector('title').textContent;
+    let scale=1;
+    function zoom(factor){scale=Math.max(.15,Math.min(5,scale*factor));map.style.width=map.viewBox.baseVal.width*scale+'px'}
+    document.querySelector('#minus').onclick=()=>zoom(.8);
+    document.querySelector('#plus').onclick=()=>zoom(1.25);
+    for(const title of map.querySelectorAll('g > title,path > title')){
+      const item=title.parentNode;
+      item.setAttribute('tabindex','0');
+      item.onfocus=item.onclick=item.onmouseenter=()=>output.textContent=title.textContent;
+    }
+    </script></html>`;
+  const link = el('a', { download: 'site-architecture.' + format });
+  link.href = URL.createObjectURL(new Blob([format === 'svg' ? xml : html],
+    { type: format === 'svg' ? 'image/svg+xml' : 'text/html' }));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 }

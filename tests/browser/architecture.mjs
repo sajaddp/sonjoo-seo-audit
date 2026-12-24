@@ -134,6 +134,22 @@ try {
   await folders.getByRole('button', { name: /architecture-guides/ }).press('Enter');
   await radial.getByRole('button', { name: 'Browse matching URLs' }).click();
   assert.equal(await results.locator('tbody tr').count(), 3);
+  for (const format of ['SVG', 'HTML']) {
+    const download = page.waitForEvent('download');
+    await main.getByRole('button', { name: 'Export ' + format, exact: true }).click();
+    const file = await download;
+    assert.equal(file.suggestedFilename(), 'site-architecture.' + format.toLowerCase());
+    const source = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
+    assert(source.includes('architecture-guides') && source.includes('<svg'));
+    if (format === 'HTML') {
+      const offline = await context.newPage();
+      await offline.setContent(source);
+      await offline.getByText('Zoom in').click();
+      await offline.locator('path').first().focus();
+      assert(await offline.locator('output').textContent());
+      await offline.close();
+    }
+  }
   await radial.getByRole('button', { name: 'Reset' }).click();
   assert(await results.locator('tbody tr').count() > 3);
   for (const view of ['Crawl tree', 'Directory tree', 'Force diagram', 'Link distance']) {

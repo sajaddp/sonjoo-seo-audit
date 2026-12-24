@@ -1,5 +1,5 @@
 import { api, safeAddress, savedSegments, crawlReachability, el, icon, recordedCrawlDepth, table, urlDetailHref } from './core.js';
-import { createArchitectureGraph, sunburst } from './architecture-graph.js';
+import { createArchitectureGraph, sunburst, exportMap } from './architecture-graph.js';
 
 const pageSize = 36;
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -151,9 +151,17 @@ export function renderArchitecture(host, context) {
   const results = el('section', { class: 'panel architecture-results', 'aria-labelledby': resultsHeading.id, hidden: true },
     resultsHeading, resultRows, pagination);
   const jump = button('Jump to URL table', () => resultsHeading.focus(), { hidden: true });
+  const downloads = el('div', { class: 'architecture-actions', hidden: true },
+    ...['svg', 'html'].map(format => button('Export ' + format.toUpperCase(), () => {
+      const current = branchUrls ? branchUrls.map(url => nodes.get(url)) : data.nodes;
+      const caption = [progress.textContent, branchUrls && radial.querySelector('h3').textContent,
+        branchUrls && branchUrls.length + ' URLs in branch', previousRequest.split('?')[1]].filter(Boolean).join(' · ');
+      exportMap({ mode, nodes: current, edges: data.edges, focusUrl: focusedUrl, selectedUrl,
+        radial: branchUrls ? radial : null, caption }, format);
+    })));
   const root = el('div', { class: 'architecture-explorer' }, header,
     el('div', { class: 'architecture-instruments' }, overview, controls,
-      el('div', { class: 'architecture-readout' }, progress, jump), coverage), error, workspace, results);
+      el('div', { class: 'architecture-readout' }, progress, jump, downloads), coverage), error, workspace, results);
   root.addEventListener('fullscreenchange', () => {
     header.querySelector('button').textContent = document.fullscreenElement === root ? 'Exit full screen' : 'Full screen';
   });
@@ -435,6 +443,7 @@ export function renderArchitecture(host, context) {
     previousRequest = href;
     workspace.setAttribute('aria-busy', 'true');
     results.setAttribute('aria-busy', 'true');
+    downloads.hidden = true;
     progress.textContent = 'Loading architecture view…';
     error.hidden = true;
     try {
@@ -452,7 +461,7 @@ export function renderArchitecture(host, context) {
       const lens = Boolean(focusedUrl) && data.focused?.url === focusedUrl;
       renderOverview();
       jump.hidden = workspace.hidden = results.hidden = !nodes.size;
-      graphPanel.hidden = !nodes.size;
+      downloads.hidden = graphPanel.hidden = !nodes.size;
       branchUrls = null;
       radial.hidden = mode !== 'sunburst';
       graph.element.hidden = !radial.hidden;

@@ -57,3 +57,12 @@ text elements, without running page scripts in the dashboard. Select one to
 populate the expression and preview up to 100 matches. Picking from a URL
 requests the page again to test it. Edit the expression and retest, then
 choose whether to retain multiple matches and save the profile.
+
+## Explore and share directories
+
+In Site Architecture, choose **Sunburst** to explore the current filtered
+window (36 URLs per page). Each URL has equal weight. Select a folder or use
+the equivalent list, then browse the matching table. Reset returns to the
+window root. SVG and standalone HTML exports include the selected map,
+focus, scope and filters. HTML supports offline zoom and keyboard inspection.
+These files contain URLs and may include private search terms.
