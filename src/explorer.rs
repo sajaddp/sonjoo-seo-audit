@@ -351,6 +351,7 @@ pub(crate) fn capture_from_source(
     }
     let entry = normalize(&opts.url);
     let mut robots_by_body = HashMap::new();
+    let mut mismatches = detail::Mismatches::default();
     records.visit_records(|record| {
         let record=&record;
         let url = text(record, "url");
@@ -476,6 +477,7 @@ pub(crate) fn capture_from_source(
             if let Some(evidence) =
                 detail::capture(page, record, stored, html)
             {
+                mismatches.observe(url,&evidence);
                 staged::detail(&db,url,&evidence)?;
             }
             let mut sources: BTreeSet<_> = rows(&record["discoverySources"])
@@ -696,6 +698,7 @@ pub(crate) fn capture_from_source(
     if let Some(discovery) = coverage.get("discovery") {
         result["coverage"]["discovery"] = discovery.clone();
     }
+    mismatches.attach(&mut result["coverage"]);
     staged::Staged::finish(db, result)
 }
 

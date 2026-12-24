@@ -893,6 +893,13 @@ export function renderInventory(host, context) {
           ['In-scope pages not fetched', quantity(coverage?.notFetched)],
         ], 'investigation-scope-values'), el('p', { class: 'muted investigation-coverage-note' },
           'The URL inventory can include discovered URLs outside the checked scope.'));
+        if (coverage?.resourceMismatches?.length) {
+          dimensions.append(el('details', {}, el('summary', {}, 'Resource MIME mismatches'),
+            el('p', { class: 'muted' }, 'Crawl sample of up to 24 resources and five referring paths each. Resources with hidden queries are excluded.'),
+            table(['Requested', 'Final URL', 'Expected', 'Received', 'Referring pages'],
+              coverage.resourceMismatches.map(row => [row.requestedUrl ?? row.url, row.url, row.expectedType, row.contentType, row.pages.join(' · ') || 'See page details']),
+              { label: 'Resource MIME mismatches' })));
+        }
         dimensions.hidden = false;
         const discovery = coverage?.discovery;
         const enabledSources = ['sitemap', 'javascript'].filter((value) => discovery?.[value]?.enabled === true);

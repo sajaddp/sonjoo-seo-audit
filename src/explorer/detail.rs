@@ -607,6 +607,65 @@ fn observed_mime_uses_resource_role() {
     assert!(resource_mime("document", "text/html").is_none());
 }
 
+/// Keep the inventory header bounded. Redacted queries cannot establish resource identity.
+#[derive(Default)]
+pub(super) struct Mismatches(Vec<Value>);
+
+impl Mismatches {
+    pub(super) fn observe(&mut self, source: &str, evidence: &Value) {
+        let Some((page, _)) = validate_url(source).ok().and_then(evidence_url) else {
+            return;
+        };
+        for item in super::rows(&evidence["resources"]["observed"]["items"]) {
+            if item["mimeAssessment"] != "MIME mismatch"
+                || item["queryRedacted"] == true
+                || item["requestedQueryRedacted"] == true
+            {
+                continue;
+            }
+            let group = if let Some(row) = self.0.iter_mut().find(|row| {
+                ["url", "requestedUrl", "expectedType", "contentType"]
+                    .iter()
+                    .all(|key| row[*key] == item[*key])
+            }) {
+                row
+            } else {
+                if self.0.len() >= 24 {
+                    continue;
+                }
+                let mut row = item.clone();
+                row["pages"] = json!([]);
+                self.0.push(row);
+                self.0.last_mut().unwrap()
+            };
+            let pages = group["pages"].as_array_mut().unwrap();
+            if pages.len() < 5 && page.len() <= 512 && !pages.iter().any(|url| url == &page) {
+                pages.push(json!(page));
+            }
+        }
+    }
+
+    pub(super) fn attach(self, coverage: &mut Value) {
+        if !self.0.is_empty() {
+            coverage["resourceMismatches"] = Value::Array(self.0)
+        }
+    }
+}
+
+#[test]
+fn shared_resource_evidence_preserves_pages_without_queries() {
+    let mut groups = Mismatches::default();
+    let evidence = json!({"resources":{"observed":{"items":[{"url":"https://example.test/a","mimeAssessment":"MIME mismatch","contentType":"text/html","expectedType":"text/css"}]}}});
+    for path in ["one?q=private", "two", "one"] {
+        groups.observe(&format!("https://example.test/{path}"), &evidence);
+    }
+    assert_eq!(groups.0.len(), 1);
+    assert_eq!(
+        groups.0[0]["pages"],
+        json!(["https://example.test/one", "https://example.test/two"])
+    );
+}
+
 fn observed_resources(page: &Context) -> Option<Value> {
     let assets = page.assets.as_ref()?;
     let failures = page
@@ -662,12 +721,15 @@ fn observed_resources(page: &Context) -> Option<Value> {
                 {
                     item.insert("contentType".into(), json!(media.to_ascii_lowercase()));
                 }
-                if let Some((original, _)) = asset["redirectChain"][0]["url"]
+                if let Some((original, redacted)) = asset["redirectChain"][0]["url"]
                     .as_str()
                     .and_then(|u| validate_url(u).ok())
                     .and_then(evidence_url)
                 {
                     item.insert("requestedUrl".into(), json!(original));
+                    if redacted {
+                        item.insert("requestedQueryRedacted".into(), json!(true));
+                    }
                 }
                 let media = item
                     .get("contentType")
@@ -675,6 +737,7 @@ fn observed_resources(page: &Context) -> Option<Value> {
                     .unwrap_or("");
                 if let Some((expected, compatible)) = resource_mime(kind, media) {
                     let state = match asset["statusCode"].as_u64() {
+                        _ if failed => "Request failed",
                         Some(200..=299) if media.is_empty() => "Header unavailable",
                         Some(200..=299) if !compatible => "MIME mismatch",
                         Some(200..=299) if !failed => "Compatible",
