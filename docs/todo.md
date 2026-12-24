@@ -1,19 +1,15 @@
 # Sonjoo SEO Audit Roadmap
 
-The roadmap orders **75 open issues in 62 execution groups** across five levels of delivery complexity. There are 57 single-issue groups and five coordinated groups covering the other 18 issues.
+The roadmap orders **43 open issues in 30 execution groups** across three remaining levels of delivery complexity. There are 25 single-issue groups and five coordinated groups covering the other 18 issues.
 
 ## Roadmap overview
 
 | Level | Complexity | Groups | Issues | Points | Share of points | pain score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| [1](#level-1) | Simple (1–3 points) | 12 | 12 | 29 | 6.1% | 6.0/10 |
-| [2](#level-2) | Moderate | 20 | 20 | 100 | 21.0% | 6.7/10 |
-| [3](#level-3) | Moderately complex | 15 | 15 | 120 | 25.2% | 6.9/10 |
-| [4](#level-4) | Complex | 8 | 11 | 107 | 22.4% | 5.9/10 |
-| [5](#level-5) | Very complex | 7 | 17 | 121 | 25.4% | 7.2/10 |
-| **Total** | | **62** | **75** | **477** | **100%** | **6.6/10** |
-
-Completing Levels 1 and 2 would address 32 issues for 129 points, or 27.0% of the estimated work.
+| [3](#level-3) | Moderately complex | 15 | 15 | 120 | 34.5% | 6.9/10 |
+| [4](#level-4) | Complex | 8 | 11 | 107 | 30.7% | 5.9/10 |
+| [5](#level-5) | Very complex | 7 | 17 | 121 | 34.8% | 7.2/10 |
+| **Total** | | **30** | **43** | **348** | **100%** | **6.8/10** |
 
 ## How to use this roadmap
 
@@ -23,56 +19,6 @@ Completing Levels 1 and 2 would address 32 issues for 129 points, or 27.0% of th
 - `pain score` estimates how much an issue affects users on a scale from 1 (minor inconvenience) to 10 (critical disruption). It weighs severity, likely frequency and the availability of workarounds independently of engineering effort. These are planning estimates. The overview shows the mean across individual issues in each level and overall, rounded to one decimal place.
 - Review the [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) and their linked comments for the full scope and acceptance criteria. The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks progress. Close each issue only after verifying its own requirements.
 - Keep each issue intact within its assigned level. Coordinate shared data contracts and test fixtures before implementation. Use focused pull requests that can be reviewed and verified independently.
-
-## Level 1
-
-**Simple · 12 groups · 12 issues · 29 points**
-
-Start with narrowly scoped fixes and tools that use existing audit evidence. Check agreement between the CLI, dashboard and exported reports wherever the same finding appears.
-
-| Group | Issue | Scope | Points | pain score |
-| ---: | --- | --- | ---: | ---: |
-| 1 | [#225](https://github.com/sajaddp/sonjoo-seo-audit/issues/225) | Recognize additional Turkish privacy notices and terms links in E-E-A-T checks. | 1 | 3/10 |
-| 2 | [#201](https://github.com/sajaddp/sonjoo-seo-audit/issues/201) | Explain how a zero lower bound can coexist with a provisional score in Markdown and CLI reports. | 1 | 8/10 |
-| 3 | [#223](https://github.com/sajaddp/sonjoo-seo-audit/issues/223) | Link dashboard startup errors to specific troubleshooting steps. | 2 | 6/10 |
-| 4 | [#202](https://github.com/sajaddp/sonjoo-seo-audit/issues/202) | Show URLs excluded by `robots.txt` in Markdown crawl reports and distinguish samples from complete lists. | 2 | 7/10 |
-| 5 | [#215](https://github.com/sajaddp/sonjoo-seo-audit/issues/215) | Build and preview campaign URLs with UTM parameters while preserving existing query values. | 2 | 3/10 |
-| 6 | [#229](https://github.com/sajaddp/sonjoo-seo-audit/issues/229) | Check that pagination destinations declared in the document head have matching crawlable links in the page body. | 3 | 5/10 |
-| 7 | [#210](https://github.com/sajaddp/sonjoo-seo-audit/issues/210) | Preview and edit search result snippets for desktop and mobile. | 3 | 6/10 |
-| 8 | [#203](https://github.com/sajaddp/sonjoo-seo-audit/issues/203) | Exclude pages with a known referring page from orphan counts across reports and exports. | 3 | 9/10 |
-| 9 | [#230](https://github.com/sajaddp/sonjoo-seo-audit/issues/230) | Detect mismatches between resource usage and the returned MIME type. | 3 | 6/10 |
-| 10 | [#213](https://github.com/sajaddp/sonjoo-seo-audit/issues/213) | Analyze keyword use, phrase frequency and readability in unpublished drafts. | 3 | 5/10 |
-| 11 | [#224](https://github.com/sajaddp/sonjoo-seo-audit/issues/224) | Preserve the previous JSON report if an uncompressed export fails. | 3 | 9/10 |
-| 12 | [#231](https://github.com/sajaddp/sonjoo-seo-audit/issues/231) | Group XML sitemap entries by directory with URL counts, likely page types and examples. | 3 | 5/10 |
-
-## Level 2
-
-**Moderate · 20 groups · 20 issues · 100 points**
-
-Each group can ship independently. The topic view can use existing semantic clusters. Keyword gap analysis can use imported ranking data. The Excel tracker uses recorded repairs even when a project has no manual checklist.
-
-| Group | Issue | Scope | Points | pain score |
-| ---: | --- | --- | ---: | ---: |
-| 13 | [#233](https://github.com/sajaddp/sonjoo-seo-audit/issues/233) | Audit Bing AI training and grounding preferences separately from search indexing directives. | 5 | 4/10 |
-| 14 | [#228](https://github.com/sajaddp/sonjoo-seo-audit/issues/228) | Check localized structured data against the document language and canonical URL. | 5 | 6/10 |
-| 15 | [#227](https://github.com/sajaddp/sonjoo-seo-audit/issues/227) | Identify potentially indexable staging copies using authorized staging and production mappings. | 5 | 8/10 |
-| 16 | [#234](https://github.com/sajaddp/sonjoo-seo-audit/issues/234) | Compare each page with its user-defined target keyword. | 5 | 7/10 |
-| 17 | [#214](https://github.com/sajaddp/sonjoo-seo-audit/issues/214) | Track manual SEO reviews with a persistent project checklist and Markdown export. | 5 | 6/10 |
-| 18 | [#239](https://github.com/sajaddp/sonjoo-seo-audit/issues/239) | Export an Excel remediation tracker with owners, due dates, editable statuses and progress totals. | 5 | 8/10 |
-| 19 | [#247](https://github.com/sajaddp/sonjoo-seo-audit/issues/247) | Chart international SEO coverage, including languages, regions, `lang` and `hreflang`. | 5 | 5/10 |
-| 20 | [#246](https://github.com/sajaddp/sonjoo-seo-audit/issues/246) | Chart word counts, readability, titles, descriptions, H1 headings and image alt text coverage. | 5 | 6/10 |
-| 21 | [#244](https://github.com/sajaddp/sonjoo-seo-audit/issues/244) | Visualize incoming link distribution and internal link strength by crawl depth. | 5 | 7/10 |
-| 22 | [#251](https://github.com/sajaddp/sonjoo-seo-audit/issues/251) | Compare canonical targets and indexing directives across visitor and simulated crawler responses. | 5 | 9/10 |
-| 23 | [#237](https://github.com/sajaddp/sonjoo-seo-audit/issues/237) | Check whether page content, links and named controls support a specified visitor task. | 5 | 5/10 |
-| 24 | [#222](https://github.com/sajaddp/sonjoo-seo-audit/issues/222) | Manage multiple agent skill installations and preserve custom copies during replacement. | 5 | 4/10 |
-| 25 | [#212](https://github.com/sajaddp/sonjoo-seo-audit/issues/212) | Build, test and export `robots.txt` policies with [expanded crawler profiles](https://github.com/sajaddp/sonjoo-seo-audit/issues/212#issuecomment-8034558702). | 5 | 7/10 |
-| 27 | [#226](https://github.com/sajaddp/sonjoo-seo-audit/issues/226) | Test missing URLs across selected route templates for suspected soft 404 responses. | 5 | 8/10 |
-| 28 | [#181](https://github.com/sajaddp/sonjoo-seo-audit/issues/181) | Visualize existing semantic topic clusters and let users inspect their member pages. | 5 | 5/10 |
-| 29 | [#207](https://github.com/sajaddp/sonjoo-seo-audit/issues/207) | Classify HTTP errors on linked destinations and retain referring pages. | 5 | 9/10 |
-| 30 | [#236](https://github.com/sajaddp/sonjoo-seo-audit/issues/236) | Identify competitor keyword gaps using comparable imported or authorized ranking observations. | 5 | 6/10 |
-| 31 | [#250](https://github.com/sajaddp/sonjoo-seo-audit/issues/250) | Chart canonical implementation across the inventory and filter by indexability. | 5 | 7/10 |
-| 32 | [#73](https://github.com/sajaddp/sonjoo-seo-audit/issues/73) | Retrieve real-user Core Web Vitals from the Chrome UX Report (CrUX) with explicit URL and origin coverage. | 5 | 8/10 |
-| 34 | [#150](https://github.com/sajaddp/sonjoo-seo-audit/issues/150) | Extend Search Console page analytics and CSV imports beyond 1,000 rows with bounded pagination. | 5 | 8/10 |
 
 ## Level 3
 
@@ -170,7 +116,7 @@ Start with signed release metadata. The update command and the background notifi
 
 ### Group 62 — Search Console query and landing-page analysis (38 points)
 
-Build the shared query and landing-page dataset once in step 1. Group 34 expands page-level coverage independently. It cannot supply the query dimension by itself. Keep property, date range, dimensions, matching, aggregation and partial coverage consistent across these analyses.
+Build the shared query and landing-page dataset once in step 1. Page-level Search Console data alone cannot supply the query dimension. Keep property, date range, dimensions, matching, aggregation and partial coverage consistent across these analyses.
 
 | Step | Issue | Scope | Points | pain score |
 | ---: | --- | --- | ---: | ---: |
