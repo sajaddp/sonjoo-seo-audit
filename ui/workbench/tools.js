@@ -107,9 +107,9 @@ function draftEditor() {
         body: JSON.stringify({ text: text.value, language: language.value }) });
       if (current !== revision) return;
       result.replaceChildren(el('h3', {}, report.words + ' words · ' + language.selectedOptions[0].textContent),
-        report.checks.map(check => el('p', {}, check.message)),
+        ...report.checks.map(check => el('p', {}, check.message)),
         el('p', {}, 'Top phrases · share of all same-length word sequences. Select a phrase to see the first occurrence.'),
-        report.groups.map(({total,items},i) => el('details', {}, el('summary', {}, ['Words','Bigrams','Trigrams'][i] + ' · ' + total),
+        ...report.groups.map(({total,items},i) => el('details', {}, el('summary', {}, ['Words','Bigrams','Trigrams'][i] + ' · ' + total),
           items.map(item => el('button', { type:'button', dir:'auto', onclick: () => {
             text.focus(); text.setSelectionRange(item.start, item.end);
           } }, item.example + ' · ' + item.count + ' · ' + (100 * item.count / total).toFixed(2) + '%')))));
@@ -286,7 +286,7 @@ function gapsEditor() {
           const link=el('a',{download:'keyword-gaps.json',href:URL.createObjectURL(new Blob([JSON.stringify(matches)],{type:'application/json'}))});
           link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
         }},'Export results'),
-        matches.slice(0,100).map(r=>el('p',{},el('strong',{},r.query+' · '+r.reason),el('br'),
+        ...matches.slice(0,100).map(r=>el('p',{},el('strong',{},r.query+' · '+r.reason),el('br'),
           [r.engine,r.device,r.location,r.language,r.date,'Top '+r.range].join(' · '),el('br'),
           [own,r.referencePosition ?? '—',r.referenceUrl, r.domain,r.position ?? '—',r.url].join(' · '))));
     } catch (e) { result.textContent=e.message; }

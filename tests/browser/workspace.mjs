@@ -36,6 +36,22 @@ try {
     await main.getByRole('heading', { name: title, level: 1 }).waitFor();
   };
 
+  await open('/tools', 'SEO tools');
+  await main.getByText('Draft content analysis').click();
+  await main.getByRole('combobox', { name: 'Language' }).selectOption('fa');
+  await main.getByLabel('Draft text').fill('می‌روم خانه می‌روم خانه');
+  await main.getByText('Analyze draft').click();
+  await main.getByText('Bigrams · 3').click();
+  await main.getByRole('button', { name: /می‌روم خانه · 2/ }).click();
+  await main.getByText('Competitor keyword gaps').click();
+  await main.getByLabel('Reference domain').fill('example.org');
+  await main.getByLabel('Competitors (comma separated)').fill('example.net');
+  await main.getByLabel('Ranking observations').setInputFiles({
+    name: 'sample.json', mimeType: 'application/json', buffer: Buffer.from(await main.locator('pre').textContent()),
+  });
+  await main.getByText('seo · Confirmed gap').waitFor();
+  assert.doesNotMatch(await main.innerText(), /\[object HTML/);
+
   async function submit() {
     const sent = page.waitForResponse((response) => response.url() === base + '/api/runs' && response.request().method() === 'POST');
     await main.getByRole('button', { name: 'Run audit', exact: true }).click();
