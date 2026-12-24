@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import * as tools from '../ui/workbench/tools.js';
+const source = 'https://example.org/?q=a%26b&q=c&utm_medium=x#test';
+const fields = { source: 'خانه 🟢', medium: 'a+b', campaign: 'Sale & news' };
+assert.equal(tools.campaign(source, fields).url, undefined);
+const link = tools.campaign(source, fields, true).url;
+assert.deepEqual(new URL(link).searchParams.getAll('q'), ['a&b', 'c']);
+assert.equal(new URL(link).searchParams.get('utm_source'), fields.source);
+assert.ok(link.endsWith('#test'));
+assert.equal(tools.campaign(link, fields, true).url, link);
