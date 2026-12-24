@@ -19,12 +19,13 @@ fn pagination_info(u: &Url) -> Option<(u64, String)> {
         .map(|n| (n, "path".into()))
 }
 fn pagination_label(c: &Context) -> Option<String> {
+    let document = c.document_url();
     for p in ["page", "p", "pg", "offset", "start", "paged"] {
-        if re(&format!(r"(?i)[?&]{p}=\d+")).is_match(c.url.as_str()) {
+        if re(&format!(r"(?i)[?&]{p}=\d+")).is_match(document.as_str()) {
             return Some(format!("?{p}=N"));
         }
     }
-    if re(r"(?i)/page/\d+/?$").is_match(c.url.as_str()) {
+    if re(r"(?i)/page/\d+/?$").is_match(document.as_str()) {
         return Some("/page/N".into());
     }
     None
@@ -54,23 +55,24 @@ fn ni_sources(c: &Context) -> Vec<String> {
     }
     s
 }
-fn pagination_url(c: &Context, href: &str) -> Option<Url> {
+fn pagination_url(base: &Url, href: &str) -> Option<Url> {
     if href.trim().is_empty() || href.trim_start().starts_with('#') {
         return None;
     }
-    c.original_document_base()
-        .join(href)
+    base.join(href)
         .ok()
         .filter(|url| matches!(url.scheme(), "http" | "https"))
 }
 
 fn pager_evidence(c: &Context) -> Vec<Value> {
+    let base = c.original_document_base();
+    let document = c.document_url();
     let mut targets = Vec::new();
     for link in c.select("head link[rel][href]") {
-        let Some(target) = pagination_url(c, link.attr("href").unwrap()) else {
+        let Some(target) = pagination_url(&base, link.attr("href").unwrap()) else {
             continue;
         };
-        if same_resource(target.as_str(), c.document_url().as_str()) {
+        if same_resource(target.as_str(), document.as_str()) {
             continue;
         }
         for rel in link
@@ -85,7 +87,13 @@ fn pager_evidence(c: &Context) -> Vec<Value> {
     if targets.is_empty() {
         return targets;
     }
-    let base = c.original_document_base();
+    let mut pending = std::collections::HashMap::<String, Vec<usize>>::new();
+    for (index, item) in targets.iter().enumerate() {
+        pending
+            .entry(resource_key(item["destination"].as_str().unwrap()))
+            .or_default()
+            .push(index);
+    }
     let mut controls = 0;
     for anchor in c.select("body a, body button") {
         let Some(href) = anchor.attr("href").filter(|h| !h.trim().is_empty()) else {
@@ -94,23 +102,20 @@ fn pager_evidence(c: &Context) -> Vec<Value> {
         };
         if anchor.value().name() == "a"
             && let Ok(url) = base.join(href)
+            && let Some(indices) = pending.remove(&resource_key(url.as_str()))
         {
-            for item in &mut targets {
-                if same_resource(url.as_str(), item["destination"].as_str().unwrap()) {
-                    item["state"] = json!("anchor");
-                    item["href"] = json!(href);
-                }
+            for i in indices {
+                targets[i]["state"] = json!("anchor");
+                targets[i]["href"] = json!(href);
             }
         }
     }
-    let rendered = c
-        .visit_rendered_anchors(|url, element| {
-            for item in &mut targets {
-                if item["state"] == "missing"
-                    && same_resource(url.as_str(), item["destination"].as_str().unwrap())
-                {
-                    item["state"] = json!("rendered-only");
-                    item["href"] = json!(element.attr("href"));
+    let rendered = !pending.is_empty()
+        && c.visit_rendered_anchors(|url, element| {
+            if let Some(indices) = pending.remove(&resource_key(url.as_str())) {
+                for i in indices {
+                    targets[i]["state"] = json!("rendered-only");
+                    targets[i]["href"] = json!(element.attr("href"));
                 }
             }
             Ok(())
@@ -151,17 +156,34 @@ fn pager_preserves_queries_and_document_base() {
     assert_eq!(rows[1]["pageControlsWithoutHref"], 1);
 }
 
-pub(super) fn crawl(c: &Context, o: &mut Vec<Value>) {
+#[test]
+fn pagination_detects_loops_at_the_final_response_url() {
+    let mut c = Context::from_html("https://example.test/old", "<link rel=next href='?page=2'>");
+    c.redirect_chain = vec![json!({"url":"https://example.test/blog/?page=2","status":200})];
+    let mut checks = Vec::new();
+    pagination(&c, &mut checks);
+    assert!(pager_evidence(&c).is_empty());
+    assert!(
+        checks
+            .iter()
+            .any(|check| check["ruleId"] == "crawl-pagination-loop" && check["status"] == "fail"),
+        "{checks:?}"
+    );
+}
+
+fn pagination(c: &Context, o: &mut Vec<Value>) {
     let next = c.attr("link[rel~=next i]", "href");
     let prev = c.attr("link[rel~=prev i]", "href");
     let has = next.is_some() || prev.is_some();
-    let url = c.url.as_str();
+    let document = c.document_url();
+    let url = document.as_str();
+    let base = c.original_document_base();
     let mut valid = Vec::new();
     let mut invalid = Vec::new();
     let mut loops = Vec::new();
     for (rel, href) in [("next", &next), ("prev", &prev)] {
         if let Some(h) = href {
-            if let Some(u) = pagination_url(c, h) {
+            if let Some(u) = pagination_url(&base, h) {
                 valid.push(json!({"rel":rel,"href":h,"resolved":u.as_str()}));
                 if same_resource(u.as_str(), url) {
                     loops.push(json!({"rel":rel,"href":h}));
@@ -223,10 +245,14 @@ pub(super) fn crawl(c: &Context, o: &mut Vec<Value>) {
         if missing > 0 { warn("crawl-pagination-orphaned",message,details) } else { pass("crawl-pagination-orphaned",message,details) }
     }else if c.html.trim().is_empty(){not_measured("crawl-pagination-orphaned","Source HTML unavailable",Value::Null,"could-not-verify")
     }else if let Some(label)=&label{warn("crawl-pagination-orphaned",format!("URL appears paginated ({label}) but is missing rel=\"next\"/\"prev\" link tags"),json!({"url":url,"matchedPattern":label,"hasPaginationLinks":false,"impact":"Search engines may not understand the pagination series without rel=\"next\"/\"prev\"","recommendation":"Add <link rel=\"next\"> and/or <link rel=\"prev\"> to declare the pagination relationship"}))}else{pass("crawl-pagination-orphaned","Page does not appear to be paginated",json!({"isPaginated":false,"hasPaginationLinks":false}))});
-    let pi = pagination_info(&c.url);
+    let pi = pagination_info(&document);
     let can = preferred_canonical(c).map(|(base, href)| declared_canonical_target(&base, &href));
     o.push(if pi.is_none()&&!has{pass("crawl-pagination-canonical","Page does not appear to be paginated",json!({"isPaginated":false,"hasPaginationLinks":false}))}else{let mut d=json!({"isPaginated":pi.is_some(),"hasPrevLink":prev.is_some(),"hasNextLink":next.is_some(),"canonical":can,"currentUrl":url});if let Some((n,p))=&pi{d["pageNumber"]=json!(n);d["paginationMethod"]=json!(p);}
 if let Some(can)=&can{if same_resource(can,url){pass("crawl-pagination-canonical","Paginated page has self-referencing canonical (correct)",d)}else{let cp=Url::parse(can).ok().and_then(|u|pagination_info(&u));if pi.as_ref().is_some_and(|p|p.0>1)&&cp.as_ref().is_none_or(|p|p.0==1){d["issue"]=json!("Page 2 and later canonicalize to page 1, so search engines may drop them and miss the items they list");d["recommendation"]=json!("Each paginated page should have a self-referencing canonical");fail("crawl-pagination-canonical",format!("Paginated page {} canonicalizes to page 1 (incorrect)",pi.as_ref().unwrap().0),d)}else{d["recommendation"]=json!("Verify this is intentional; typically each paginated page should self-reference");warn("crawl-pagination-canonical","Paginated page canonical does not match current URL",d)}}}else{d["recommendation"]=json!("Add a self-referencing canonical tag to this paginated page");warn("crawl-pagination-canonical","Paginated page is missing canonical tag",d)}});
+}
+
+pub(super) fn crawl(c: &Context, o: &mut Vec<Value>) {
+    pagination(c, o);
     crawl_robots(c, o);
     let links = crawl_links(c);
     crawl_sitemap(c, &links, o);
@@ -237,11 +263,12 @@ fn pagination_sequence(c: &Context, next: &Option<String>, prev: &Option<String>
     let id = "crawl-pagination-sequence";
     match (next, prev) {
         (Some(next), Some(prev)) => {
-            let n = pagination_url(c, next);
-            let p = pagination_url(c, prev);
+            let base = c.original_document_base();
+            let n = pagination_url(&base, next);
+            let p = pagination_url(&base, prev);
             match (n, p) {
                 (Some(n), Some(p)) => {
-                    let mut d = json!({"currentUrl":c.url.as_str(),"nextHref":next,"prevHref":prev,"resolvedNext":n.as_str(),"resolvedPrev":p.as_str()});
+                    let mut d = json!({"currentUrl":c.document_url().as_str(),"nextHref":next,"prevHref":prev,"resolvedNext":n.as_str(),"resolvedPrev":p.as_str()});
                     if same_resource(n.as_str(), p.as_str()) {
                         d["impact"] =
                             json!("Search engines cannot determine the correct page ordering");

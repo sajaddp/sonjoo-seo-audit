@@ -4,10 +4,7 @@ use std::io::{BufRead, BufReader};
 use std::sync::mpsc;
 use url::Url;
 
-pub(crate) fn run(
-    page: Option<(&Url, &str, &crate::url_filter::UrlFilter)>,
-    cancel: Arc<AtomicBool>,
-) -> Result<Value> {
+pub(crate) fn run(page: Option<(&Url, &str, &[&str])>, cancel: Arc<AtomicBool>) -> Result<Value> {
     let root=std::env::var_os("SONJOO_LIGHTHOUSE_ROOT").map(PathBuf::from)
         .filter(|dir|dir.is_absolute() && dir.join("node_modules/lighthouse/package.json").is_file())
         .context("Set SONJOO_LIGHTHOUSE_ROOT to a trusted directory containing Lighthouse and puppeteer-core.")?;
@@ -97,7 +94,7 @@ pub(crate) fn run(
                 msg["unavailableRequests"] = json!(missed);
                 return Ok(msg);
             }
-            let (Some((target, _, filters)), Some(client)) = (page, &fetcher) else {
+            let (Some((target, _, documents)), Some(client)) = (page, &fetcher) else {
                 bail!("Unexpected runner request.");
             };
             let url = msg["url"].as_str().unwrap_or_default();
@@ -107,7 +104,7 @@ pub(crate) fn run(
                         && u.username().is_empty()
                         && u.password().is_none()
                 })
-                && (msg["navigation"] != true || filters.should_crawl(url));
+                && (msg["navigation"] != true || documents.contains(&url));
             let mut answer = json!({"id":msg["id"]});
             if allowed
                 && let Ok(response) = client.request(

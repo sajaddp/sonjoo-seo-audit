@@ -150,7 +150,7 @@ function brandingDialog(context, restoreFocus) {
     el('label', { class: 'pdf-choice' }, whiteLabel, 'White label · Remove Sonjoo branding'),
     el('fieldset', { class: 'pdf-sections' }, el('legend', {}, 'Include in the PDF'), sections,
       ...['coverage','outcomes'].map((key,i)=>el('div',{class:'row'},i?'Check outcomes':'Rule coverage',
-        ['Chart','Table'].map(part=>el('label',{},el('input',{type:'checkbox',name:'sections',value:key+part}),part)))),
+        ['Chart','Table'].map(part=>el('label',{},el('input',{type:'checkbox',name:'sections',value:key+part,'aria-label':(i?'Check outcomes ':'Rule coverage ')+part}),part)))),
       el('p', { class: 'muted' }, 'Summary, scope and score limits are always included. Sections without data are omitted.')),
     feedback, openPreview, el('div', { class: 'row' }, download, preview, close));
   const dialog = el('dialog', { class: 'panel report-branding', 'aria-labelledby': 'report-branding-title' },

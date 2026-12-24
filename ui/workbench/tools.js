@@ -188,8 +188,10 @@ export function targetEditor(row, context) {
   const panel = el('details', {class:'investigation-disclosure', oninput: () => { notes.changed(); show(); }},
     el('summary', {}, 'Target phrase'), el('p', {}, 'Editorial guidance only. Exact repetition is optional.'),
     controls,status,result);
+  let loading = false;
   panel.addEventListener('toggle', async () => {
-    if (!panel.open || !controls.disabled) return;
+    if (!panel.open || loading || !controls.disabled) return;
+    loading = true;
     status.textContent = 'Loading target…';
     try {
       input.value = await notes.read() || '';
@@ -197,6 +199,7 @@ export function targetEditor(row, context) {
       status.textContent = '';
       show();
     } catch (error) { status.textContent = error.message; }
+    finally { loading = false; }
   });
   return panel;
 }
@@ -224,6 +227,8 @@ export function checklist(domain) {
   }
   function draw(activeTask, activeField) {
     summary.textContent = 'Manual review · ' + progress(items);
+    task.disabled = addTask.disabled = items.length >= 500;
+    limit.hidden = !task.disabled;
     body.replaceChildren();
     if (!items.length) body.append(el('p', {}, 'No manual tasks yet.'),el('button',{onclick:()=>{
       add('Editorial','Verify authorship and factual claims');
@@ -275,14 +280,18 @@ export function checklist(domain) {
     a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
   }
   const task = el('input',{maxlength:200,dir:'auto'});
+  const limit = el('p', {role:'status'}, '500 tasks reached. Delete a task to add another.');
+  const addTask = el('button',{onclick:()=>{
+    if (!task.value.trim()) return task.focus();
+    add('General',task.value.trim()); task.value='';save();draw();
+  }},'Add task');
   const editor = el('div',{class:'stack',hidden:true},el('p',{},'Saved in the local database. Manual decisions do not change findings or scores.'),
-    field('New task',task),el('div',{class:'row'},el('button',{onclick:()=>{
-      if (!task.value.trim()) return task.focus();
-      add('General',task.value.trim()); task.value='';save();draw();
-    }},'Add task'),el('button',{onclick:download},'Export Markdown')),body);
+    field('New task',task),limit,el('div',{class:'row'},addTask,el('button',{onclick:download},'Export Markdown')),body);
   panel.append(summary,status,editor);
+  let loading = false;
   panel.addEventListener('toggle', async () => {
-    if (!panel.open || items) return;
+    if (!panel.open || loading || items) return;
+    loading = true;
     status.textContent = 'Loading tasks…';
     try {
       items = await notes.read() || [];
@@ -290,6 +299,7 @@ export function checklist(domain) {
       editor.hidden = false;
       status.textContent = '';
     } catch (error) { status.textContent = error.message; }
+    finally { loading = false; }
   });
   return panel;
 }
@@ -383,37 +393,46 @@ function gapsEditor() {
 }
 
 const fieldCache=new Map();
+export function fieldAddress(address) {
+  const url = new URL(address);
+  url.hash = url.search = '';
+  return url.href;
+}
+export function clearFieldCache() {
+  fieldCache.clear();
+}
+export async function fieldObservation(address, device, fallback, {signal, refresh} = {}) {
+  const body = JSON.stringify({ url: fieldAddress(address), device, fallback });
+  const hit = fieldCache.get(body);
+  if (!refresh && hit && Date.now() - hit.time < 3600000) return hit;
+  const data = await api('/api/crux', {method:'POST', signal, headers:{'Content-Type':'application/json'}, body});
+  const result = { time: Date.now(), data };
+  if (!hit && fieldCache.size >= 100) fieldCache.delete(fieldCache.keys().next().value);
+  fieldCache.set(body, result);
+  return result;
+}
 export function crux(address) {
   if (!safeAddress(address)) return null;
-  const url=new URL(address);
-  url.hash=''; url.search='';
   const device=el('select',{},['PHONE','DESKTOP','TABLET'].map(name=>el('option',{},name)));
   const fallback=el('input',{type:'checkbox'});
   const output=el('p',{role:'status'});
   const load=el('button',{onclick:async()=>{
-    const body=JSON.stringify({url:url.href,device:device.value,fallback:fallback.checked});
     load.disabled=device.disabled=fallback.disabled=true;
     output.textContent='Checking field data…';
     try {
-      let result=fieldCache.get(body);
-      if (!result || Date.now()-result.time>3600000) {
-        const data=await api('/api/crux',{method:'POST',headers:{'Content-Type':'application/json'},body});
-        result={time:Date.now(),data};
-        if(fieldCache.size>=100)fieldCache.delete(fieldCache.keys().next().value);
-        fieldCache.set(body,result);
-      }
-      const {scope,device:form,address,period,p75}=result.data;
+      const result = await fieldObservation(address, device.value, fallback.checked);
+      const {scope,device:form,address:measured,period,p75}=result.data;
       const date=d=>[d.year,d.month,d.day].join('-');
       const metric=(i,unit=' ms')=>p75[i]==null?'Unavailable':p75[i]+unit;
       output.textContent=(scope==='no-data'?'No field data for '+form:
-        [scope==='origin'?'Origin fallback':'Page', address, form, date(period.firstDate)+' – '+date(period.lastDate),
+        [scope==='origin'?'Origin fallback':'Page', measured, form, date(period.firstDate)+' – '+date(period.lastDate),
           'LCP '+metric(0),'INP '+metric(1),'CLS '+metric(2,'')].join(' · '))+' · Retrieved '+new Date(result.time).toLocaleString();
     } catch(error) {output.textContent=error.message;}
     finally {load.disabled=device.disabled=fallback.disabled=false;}
   }},'Request field data');
   return el('details',{class:'investigation-disclosure',oninput:()=>{output.textContent='';}},el('summary',{},'CrUX · real-user p75'),
     el('p',{},'Optional. Sends this address and device to Google using SONJOO_CRUX_API_KEY. Separate from lab scores. Cached in this tab for one hour.'),
-    el('bdi',{},url.href),field('Device',device),el('label',{},fallback,' Try the origin if page data is unavailable'),load,output);
+    el('bdi',{},fieldAddress(address)),field('Device',device),el('label',{},fallback,' Try the origin if page data is unavailable'),load,output);
 }
 
 export function download(name, text) {

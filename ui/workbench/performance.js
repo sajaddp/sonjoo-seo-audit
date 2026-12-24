@@ -1,6 +1,6 @@
-import { api, el, table } from './core.js';
+import { el, table } from './core.js';
 import { field, action, post, selectionRows } from './enrichment.js';
-import { download } from './tools.js';
+import { clearFieldCache, download, fieldAddress, fieldObservation } from './tools.js';
 
 const metrics = {
   'largest-contentful-paint': ['LCP · ms', 2500, 4000],
@@ -32,14 +32,11 @@ export function performancePanel(context, selection, urlLink) {
   );
   source.value = 'browser';
   const device = el('select', {}, new Option('Mobile', 'mobile'), new Option('Desktop', 'desktop'));
-  const metric = el(
-    'select',
-    {},
-    Object.entries(metrics).map(([v, [n]]) => new Option(n, v))
-  );
+  const metric = el('select');
+  const origin = new URL(context.result.url ?? context.audit.startUrl).origin;
   const selectionBox = el('select', { multiple: true, size: 6 });
-  const list = el('div', { class: 'stack' });
-  const graph = el('div', { class: 'stack' });
+  const list = el('div', { class: 'stack measurement-results' });
+  const graph = el('div', { class: 'stack measurement-bands' });
   const notice = el('p', { role: 'status' });
   const help = el('p');
   const scope = el('p');
@@ -71,13 +68,13 @@ export function performancePanel(context, selection, urlLink) {
     const groups = new Map();
     const [label, good, poor] = metrics[key];
     for (const row of records) {
-      const label = row.error
+      const label = row.state || (row.error
         ? 'Unavailable'
         : row.unavailableRequests
           ? 'Partial local run'
           : row.scope === 'origin'
             ? 'Origin fallback'
-            : performanceBand(key, row.metrics?.[key]);
+            : performanceBand(key, row.metrics?.[key]));
       if (!groups.has(label)) groups.set(label, []);
       groups.get(label).push(row);
     }
@@ -86,11 +83,13 @@ export function performancePanel(context, selection, urlLink) {
         table(
           ['Page', metrics[key][0], 'Scope', 'Time / version', 'Diagnostics'],
           rows.map((r) => [
-            urlLink(r.url),
+            r.address && r.address !== r.url
+              ? el('div', {}, urlLink(r.url), el('p', {}, 'Measured at ', el('bdi', {}, r.address)))
+              : urlLink(r.url),
             r.metrics?.[key] ?? '—',
             r.scope || sources[r.source],
-            (r.at || 'Unknown') + ' · ' + (r.version || 'Version unavailable'),
-            r.error || el('details', {}, el('summary', {}, 'Evidence'), el('pre', {}, JSON.stringify(r, null, 2))),
+            r.state ? '—' : (r.at || 'Unknown') + ' · ' + (r.version || 'Version unavailable'),
+            r.state || r.error || el('details', {}, el('summary', {}, 'Evidence'), el('pre', {}, JSON.stringify(r, null, 2))),
           ]),
           { label: metrics[key][0] }
         )
@@ -113,7 +112,9 @@ export function performancePanel(context, selection, urlLink) {
         measured +
           ' of ' +
           records.length +
-          ' selected pages measured. Shares use all selected URLs. Lab timings are diagnostic. Field measurements use the 75th percentile.'
+          (records[0].source === 'crux'
+            ? ' distinct page addresses measured. Query variants count once. Origin data is excluded from page results.'
+            : ' selected pages measured. Shares use all selected URLs. Lab timings are diagnostic.')
       ),
       table(
         [metrics[key][0], 'URLs', 'Share'],
@@ -152,30 +153,27 @@ export function performancePanel(context, selection, urlLink) {
           'interaction-to-next-paint': row.inpMs,
         },
       };
+    if (kind === 'crux') {
+      const { data: d, time } = await fieldObservation(url, mode === 'mobile' ? 'PHONE' : 'DESKTOP', true,
+        { signal, refresh: reload.checked });
+      const [lcp, inp, cls] = (d.p75 ?? []).map((v) =>
+        typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v) ? Number(v) : v
+      );
+      return {
+        url, device: mode, source: kind,
+        scope: d.scope,
+        address: d.address,
+        period: d.period,
+        at: new Date(time).toISOString(),
+        version: 'CrUX v1',
+        metrics: { 'largest-contentful-paint': lcp, 'interaction-to-next-paint': inp, 'cumulative-layout-shift': cls },
+      };
+    }
     const hit = cache.find(
       (r) => r.source === kind && r.device === mode && r.url === url && Date.now() - r.cachedAt < 3600000
     );
     if (hit && !reload.checked) return hit;
-    let data;
-    if (kind === 'crux') {
-      const d = await api('/api/crux', {
-        method: 'POST',
-        signal,
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url, device: mode === 'mobile' ? 'PHONE' : 'DESKTOP', fallback: true }),
-      });
-      const [lcp, inp, cls] = (d.p75 ?? []).map((v) =>
-        typeof v === 'string' && /^\d+(?:\.\d+)?$/.test(v) ? Number(v) : v
-      );
-      data = {
-        scope: d.scope,
-        address: d.address,
-        period: d.period,
-        at: new Date().toISOString(),
-        version: 'CrUX v1',
-        metrics: { 'largest-contentful-paint': lcp, 'interaction-to-next-paint': inp, 'cumulative-layout-shift': cls },
-      };
-    } else data = await post({ action: kind, audit: context.id, url, device: mode }, signal);
+    const data = await post({ action: kind, audit: context.id, url, device: mode }, signal);
     const record = { ...data, url, device: mode, source: kind, cachedAt: Date.now() };
     cache = [record, ...cache.filter((r) => !(r.source === kind && r.device === mode && r.url === url))].slice(0, 50);
     persist();
@@ -184,72 +182,106 @@ export function performancePanel(context, selection, urlLink) {
   const cancel = action('Cancel measurements', () => controller?.abort());
   cancel.hidden = true;
   const run = action('Measure selected URLs', async () => {
-    const targets = [...selectionBox.selectedOptions].map((o) => inventory[o.value]);
-    if (!targets.length || targets.length > 5) {
+    const selected = [...selectionBox.selectedOptions].map((o) => inventory[o.value]);
+    if (!selected.length || selected.length > 5) {
       notice.textContent = 'Choose 1–5 URLs.';
       return;
     }
+    const targets = source.value === 'crux'
+      ? [...new Map(selected.map(row => [fieldAddress(row.url), row])).values()]
+      : selected;
     controller = new AbortController();
     const { signal } = controller;
-    records = [];
+    const batch = targets.map(({url}) => ({
+      url, source: source.value, device: source.value === 'browser' ? 'Recorded profile' : device.value, state: 'Pending'
+    }));
+    records = batch;
     draw();
     cancel.hidden = false;
-    const controls = [run, source, device, selectionBox, reload, load, clear];
+    const controls = [run, source, device, selectionBox, reload, load, clear, check];
     controls.forEach((c) => (c.disabled = true));
     try {
-      for (const row of targets) {
-        notice.textContent = 'Measuring ' + (records.length + 1) + ' of ' + targets.length + '…';
+      for (const [index, row] of targets.entries()) {
+        notice.textContent = 'Measuring ' + (index + 1) + ' of ' + targets.length + '…';
         try {
-          records.push(await measure(row, signal));
+          const measurement = await measure(row, signal);
+          if (signal.aborted) break;
+          batch[index] = measurement;
         } catch (e) {
           if (signal.aborted) break;
-          records.push({
-            url: row.url,
-            source: source.value,
-            device: device.value,
-            error: e.message,
-            at: new Date().toISOString(),
-          });
+          batch[index] = {url: row.url, source: source.value, device: device.value, error: e.message, at: new Date().toISOString()};
         }
         draw();
       }
-      notice.textContent =
-        (signal.aborted ? 'Cancelled · ' : '') + records.length + ' results including unavailable observations.';
+      if (records !== batch) return;
+      for (const row of batch) if (row.state === 'Pending') row.state = 'Cancelled';
+      notice.textContent = signal.aborted ? 'Cancelled. Completed results are still available.' : 'Measurements finished.';
+      draw();
     } finally {
       controls.forEach((c) => (c.disabled = false));
       cancel.hidden = true;
       device.disabled = source.value === 'browser';
+      run.disabled = !selectionBox.selectedOptions.length;
     }
   });
+  function resetResults() {
+    records = [];
+    notice.textContent = '';
+    run.disabled = !selectionBox.selectedOptions.length;
+    draw();
+  }
+  function updateEligibility() {
+    const kind = source.value;
+    for (const option of selectionBox.options) {
+      const row = inventory[option.value];
+      option.disabled = ((kind === 'psi' || kind === 'local') && row.measurement !== 'measured')
+        || (kind === 'local' && new URL(row.url).origin !== origin);
+      if (option.disabled) option.selected = false;
+    }
+    resetResults();
+  }
   const load = action('Load filtered URLs', async () => {
+    controller = new AbortController();
+    const { signal } = controller;
+    selectionBox.replaceChildren();
+    resetResults();
     load.disabled = true;
+    scope.textContent = 'Loading URLs…';
     try {
       const query = new URLSearchParams(selection());
-      const data = await selectionRows(context.base + '/crawl', () => query);
+      const data = await selectionRows(context.base + '/crawl', () => query, 1000, signal);
+      if (signal.aborted) return;
       filters = [...query];
       inventory = data.rows;
       selectionBox.replaceChildren(...inventory.map((r, i) => new Option(r.url, i)));
       scope.textContent = inventory.length + ' of ' + data.total + ' URLs. Filter Pages to narrow the selection.';
-      records = [];
-      draw();
+      updateEligibility();
     } catch (e) {
+      if (signal.aborted) return;
+      scope.textContent = '';
       notice.textContent = e.message;
     } finally {
       load.disabled = false;
     }
   });
   metric.onchange = draw;
-  source.onchange = device.onchange = () => {
-    records = [];
-    draw();
+  selectionBox.onchange = device.onchange = resetResults;
+  source.onchange = () => {
+    const previous = metric.value;
+    const lab = source.value === 'psi' || source.value === 'local';
+    const names = lab ? Object.keys(metrics).filter(key => key !== 'interaction-to-next-paint')
+      : ['largest-contentful-paint', 'cumulative-layout-shift', 'interaction-to-next-paint'];
+    metric.replaceChildren(...names.map(key => new Option(metrics[key][0], key)));
+    if (names.includes(previous)) metric.value = previous;
+    updateEligibility();
     device.disabled = source.value === 'browser';
     check.hidden = source.value !== 'local';
     help.textContent = {
       local:
-        'Runs local Node.js, Lighthouse and Chromium. Only same-origin GET requests are allowed. Blocked requests can affect the measurements.',
+        'Choose measured pages on the audit origin. Runs local Node.js, Lighthouse and Chromium. Only same-origin GET requests are allowed. Blocked requests can affect the measurements.',
       browser: 'Uses the saved crawl profile. No new request.',
-      psi: 'Send full URLs to Google. Uses PageSpeed API quota. Remote Lighthouse only.',
-      crux: 'Send URLs without queries to Google. Origin fallback is separate from page measurements.',
+      psi: 'Send full URLs of measured pages to Google. Uses PageSpeed API quota. Remote Lighthouse only.',
+      crux: 'Send URLs without queries to Google. Query variants count once. Origin fallback is separate from page measurements.',
     }[source.value];
   };
   const check = action('Check local runner', async () => {
@@ -263,9 +295,10 @@ export function performancePanel(context, selection, urlLink) {
   source.onchange();
   const clear = action('Clear cached results', () => {
     cache = [];
+    clearFieldCache();
     persist();
-    records = [];
-    draw();
+    resetResults();
+    notice.textContent = 'Cached results cleared.';
   });
   const root = el(
     'details',
@@ -290,8 +323,8 @@ export function performancePanel(context, selection, urlLink) {
     if (!root.open) {
       controller?.abort();
       selectionBox.replaceChildren();
-      records = [];
-      draw();
+      inventory = [];
+      resetResults();
       scope.textContent = '';
     }
   };

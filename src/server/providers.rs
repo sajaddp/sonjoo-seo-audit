@@ -112,18 +112,30 @@ fn analytics(app: &App, input: &Value) -> Result<Value> {
     )
 }
 
-fn public_url(raw: &Value) -> Result<url::Url> {
+pub(super) fn public_page(raw: &Value) -> Result<url::Url> {
     let url = crate::context::validate_url(raw.as_str().unwrap_or_default())
         .ok()
         .context("Choose an HTTP or HTTPS URL.")?;
     ensure!(
         url.username().is_empty()
             && url.password().is_none()
-            && url.fragment().is_none()
-            && url.domain().is_some_and(|s| s.contains('.')
-                && !s.ends_with(".local")
-                && !s.ends_with(".localhost")),
+            && url.domain().is_some_and(|host| {
+                let host = host.trim_end_matches('.');
+                host.contains('.')
+                    && !host.ends_with(".local")
+                    && !host.ends_with(".localhost")
+                    && host.parse::<std::net::IpAddr>().is_err()
+            }),
         "Choose a public URL without credentials."
+    );
+    Ok(url)
+}
+
+fn public_url(raw: &Value) -> Result<url::Url> {
+    let url = public_page(raw)?;
+    ensure!(
+        url.fragment().is_none(),
+        "Remove the fragment from the URL."
     );
     Ok(url)
 }
@@ -343,6 +355,10 @@ fn rankings(input: &Value) -> Result<Value> {
         ("api_key", &key),
     ]);
     let data = response(search_console::client()?.get(url))?;
+    organic_position(&site, &data)
+}
+
+fn organic_position(site: &url::Url, data: &Value) -> Result<Value> {
     let rows = data["organic_results"]
         .as_array()
         .filter(|r| {
@@ -351,7 +367,8 @@ fn rankings(input: &Value) -> Result<Value> {
         .context("No verified results. Check location and quota.")?;
     let mut range = 0;
     for row in rows {
-        let link = public_url(&row["link"])?;
+        let mut link = public_page(&row["link"])?;
+        link.set_fragment(None);
         let position = row["position"]
             .as_u64()
             .filter(|v| *v > 0)
@@ -366,14 +383,14 @@ fn rankings(input: &Value) -> Result<Value> {
     Ok(json!({"outside":range,"time":data["search_metadata"]["created_at"]}))
 }
 
-fn selected_page(input: &Value, store: &Store) -> Result<url::Url> {
+fn selected_page(input: &Value, store: &Store, section: Section) -> Result<(url::Url, Value)> {
     let url = public_url(&input["url"])?;
     let id = input["audit"].as_str().context("Select a saved audit.")?;
     let (page, _) = store.crawl_url_detail(
         id,
         url_detail::Request {
             url: url.as_str(),
-            section: Section::Outlinks,
+            section,
             offset: 0,
             limit: 1,
         },
@@ -383,11 +400,11 @@ fn selected_page(input: &Value, store: &Store) -> Result<url::Url> {
         row["measurement"] == "measured",
         "Choose a measured page in this crawl."
     );
-    Ok(url)
+    Ok((url, page.evidence))
 }
 
 fn local(input: &Value, store: &Store, cancel: Arc<AtomicBool>) -> Result<Value> {
-    let url = selected_page(input, store)?;
+    let (url, evidence) = selected_page(input, store, Section::Overview)?;
     let strategy = device(input)?;
     let (entry, run) = store
         .audit_run_snapshot(input["audit"].as_str().unwrap_or_default())?
@@ -405,7 +422,20 @@ fn local(input: &Value, store: &Store, cancel: Arc<AtomicBool>) -> Result<Value>
         filters.should_crawl(url.as_str()),
         "URL outside crawl filters."
     );
-    let output = crate::browser::lighthouse::run(Some((&url, strategy, &filters)), cancel)?;
+    // A fresh browser must not follow a new navigation outside the reviewed crawl.
+    let mut documents = vec![url.as_str()];
+    if let Some(hops) = evidence
+        .pointer("/response/redirects")
+        .and_then(Value::as_array)
+    {
+        documents.extend(
+            hops.iter()
+                .filter(|hop| hop["queryRedacted"] != true)
+                .filter_map(|hop| hop["url"].as_str())
+                .filter(|s| filters.should_crawl(s)),
+        );
+    }
+    let output = crate::browser::lighthouse::run(Some((&url, strategy, &documents)), cancel)?;
     let mut result = lab(&output["result"], &url, strategy)?;
     for key in ["browser", "runtime", "unavailableRequests"] {
         result[key] = output[key].clone();
@@ -414,7 +444,7 @@ fn local(input: &Value, store: &Store, cancel: Arc<AtomicBool>) -> Result<Value>
 }
 
 fn pagespeed(input: &Value, store: &Store) -> Result<Value> {
-    let url = selected_page(input, store)?;
+    let (url, _) = selected_page(input, store, Section::Outlinks)?;
     let key = std::env::var("SONJOO_PSI_API_KEY")
         .ok()
         .filter(|s| !s.trim().is_empty())
@@ -515,11 +545,27 @@ mod tests {
         assert!(lab(&data, &url.join("/different").unwrap(), "mobile").is_err());
     }
     #[test]
+    fn rank_accepts_result_fragments_without_sending_them_to_providers() {
+        let data = json!({"search_metadata":{"status":"Success"},"organic_results":[
+            {"position":1,"link":"https://other.org/#section"},
+            {"position":2,"link":"https://a.org/item#price"}
+        ]});
+        let site = url::Url::parse("https://a.org/").unwrap();
+        let rank = organic_position(&site, &data).unwrap();
+        assert_eq!(rank["position"], 2);
+        assert_eq!(rank["landing"], "https://a.org/item");
+        assert!(public_url(&data["organic_results"][1]["link"]).is_err());
+    }
+
+    #[test]
     fn reject_credentialed_or_local_provider_urls() {
         for value in [
             "https://user:pass@a.org",
             "https://127.0.0.1/",
             "http://host.local",
+            "http://host.local.",
+            "http://docs.localhost",
+            "https://docs.localhost.",
             "file:///tmp/test",
         ] {
             assert!(public_url(&json!(value)).is_err());

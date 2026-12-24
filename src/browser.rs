@@ -1566,6 +1566,15 @@ impl<'a> Cdp<'a> {
                 }
                 if main_document {
                     self.diagnostics["documentBodyBytes"] = json!(response.bytes.len());
+                } else if resource_type == "document" {
+                    let bytes = self.diagnostics["frameBodyBytes"]
+                        .as_u64()
+                        .unwrap_or_default();
+                    self.diagnostics["frameBodyBytes"] =
+                        json!(bytes.saturating_add(response.bytes.len() as u64));
+                    if matches!(status, 206 | 304) {
+                        self.diagnostics["partialFrameBody"] = json!(true);
+                    }
                 }
                 if resource_type != "document" && self.assets.len() < MAX_CAPTURED_ASSETS {
                     let kept = response

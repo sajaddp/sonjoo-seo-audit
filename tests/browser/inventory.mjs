@@ -75,6 +75,33 @@ try {
   };
   await navigate();
   await matchResult('Showing 1–25 of 68 URLs');
+  const lab = main.locator('details').filter({ has: page.locator('summary').filter({hasText:'Performance lab and field data'}) }).last();
+  await lab.locator('summary').first().click();
+  await lab.getByText('Load filtered URLs').click();
+  const urls = lab.locator('select[multiple]');
+  await urls.locator('option').nth(1).waitFor({state:'attached'});
+  await lab.getByRole('combobox',{name:'Source',exact:true}).selectOption('crux');
+  const available = await urls.locator('option').evaluateAll(options =>
+    [...new Map(options.map(o => [o.textContent.split('?')[0], o.value])).values()].slice(0,2));
+  assert.equal(available.length, 2);
+  await urls.selectOption(available);
+  let cruxRequests = 0;
+  let release;
+  const hold = new Promise(resolve => {release = resolve;});
+  await page.route('**/api/crux', async route => {
+    if (++cruxRequests > 1) await hold;
+    await route.fulfill({json:{scope:'page',address:route.request().postDataJSON().url,p75:[2000,100,0.1]}});
+  });
+  await lab.getByText('Measure selected URLs').click();
+  await lab.getByRole('button', {name:'Good', exact:true}).waitFor();
+  await lab.getByText('Cancel measurements').click();
+  release();
+  await lab.getByRole('button',{name:'Cancelled', exact:true}).waitFor();
+  await lab.getByText('1 of 2 distinct page addresses measured.',{exact:false}).waitFor();
+  await page.unroute('**/api/crux');
+  await urls.selectOption([available[0]]);
+  assert.equal(await lab.getByText('Export measurements').count(), 0);
+  await lab.locator('summary').first().click();
   const headers = () => table.locator('thead th').evaluateAll((cells) => cells.map((cell) => cell.dataset.column));
   assert.deepEqual(await headers(), ['url', 'status', 'indexability', 'title']);
   const initialUrlWidth = await resize.getAttribute('aria-valuenow');

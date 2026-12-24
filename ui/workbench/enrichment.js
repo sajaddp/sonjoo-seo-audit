@@ -11,14 +11,14 @@ export const post = (body, signal) =>
 export const field = (label, control) => el('label', { class: 'field' }, label, control);
 export const action = (label, run) => el('button', { type: 'button', onclick: run }, label);
 
-export async function selectionRows(endpoint, selection, limit = 1000) {
+export async function selectionRows(endpoint, selection, limit = 1000, signal) {
   const params = new URLSearchParams(selection());
   const rows = [];
   let total;
   do {
     params.set('offset', rows.length);
     params.set('limit', Math.min(200, limit - rows.length));
-    const data = await api(endpoint + '?' + params);
+    const data = await api(endpoint + '?' + params, { signal });
     total = data.total;
     if (!data.rows.length) break;
     rows.push(...data.rows);
@@ -28,7 +28,7 @@ export async function selectionRows(endpoint, selection, limit = 1000) {
 
 export function matchLanding(urls, data) {
   const key = (url) => {
-    const u = new URL(url);
+    const u = url instanceof URL ? url : new URL(url);
     return u.host.toLowerCase() + u.pathname + u.search;
   };
   const pages = new Map();
@@ -36,8 +36,9 @@ export function matchLanding(urls, data) {
   const seen = new Set();
   const matches = (data.rows || []).map((row) => {
     const [hostname, path] = row.dimensionValues.map((v) => v.value);
-    const k = hostname.toLowerCase() + path;
-    const url = path.startsWith('/') && pages.get(k);
+    const address = URL.parse('https://' + hostname + path);
+    const k = path.startsWith('/') && address?.host === hostname.toLowerCase() ? key(address) : null;
+    const url = pages.get(k);
     if (pages.has(k)) seen.add(k);
     return {
       url: url || hostname + path,

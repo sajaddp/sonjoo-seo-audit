@@ -22,10 +22,10 @@ export function recorded({ result, audit = {}, id }) {
   const rules = new Map();
   for (const cat of result.categoryResults ?? [])
     for (const row of cat.results ?? []) {
-      const single = pages === 1 && ['fail', 'warn', 'pass'].includes(row.status);
+      const single = pages === 1 && !row.notMeasured && ['fail', 'warn', 'pass'].includes(row.status);
       const measured = row.measuredPages ?? (single ? 1 : null);
       const affected =
-        measured && row.status !== 'not-measured'
+        measured && !row.notMeasured && row.status !== 'not-measured'
           ? (row.affectedPages ?? (row.status === 'pass' ? 0 : single ? 1 : null))
           : null;
       rules.set(row.ruleId, {
@@ -42,6 +42,9 @@ export function recorded({ result, audit = {}, id }) {
     id: audit.auditId ?? id,
     domain: audit.domain ?? new URL(result.url).hostname,
     date: audit.completedAt ?? result.timestamp,
+    start: audit.startUrl ?? result.url,
+    limited: audit.scoreScopeComparable === false || result.scoreReliability?.crawlScopeLimited === true,
+    method: audit.scoringMethod ?? result.scoringMethod,
     version,
     scope,
     rendering,
@@ -50,6 +53,8 @@ export function recorded({ result, audit = {}, id }) {
     score,
     partial,
     config: JSON.stringify([
+      run.sitemapOnly,
+      run.seedUrls,
       run.maxPages,
       run.maxDepth,
       run.categories,
@@ -68,8 +73,11 @@ export function recorded({ result, audit = {}, id }) {
 }
 
 export function difference(a, b, key) {
+  if (a.unavailable || b.unavailable) return 'Report unavailable';
   if (a.partial || b.partial) return 'Incomplete or targeted';
+  if (a.limited || b.limited) return 'Limited or incomparable scope';
   if (
+    a.method !== b.method ||
     !a.version ||
     a.version !== b.version ||
     (key && (!a.rules.get(key)?.version || a.rules.get(key)?.version !== b.rules.get(key)?.version))
@@ -87,6 +95,12 @@ export function difference(a, b, key) {
   if (!a.pages || a.pages !== b.pages || (key && a.rules.get(key)?.measured !== b.rules.get(key)?.measured))
     return 'Coverage differs';
   return '';
+}
+
+export function historyDifference(a, b, key) {
+  if (a.unavailable || b.unavailable) return 'Report unavailable';
+  if (!a.start || a.start !== b.start) return 'Different or unknown starting URL';
+  return difference(a, b, key);
 }
 
 export function historyPanel(context, key) {
@@ -123,21 +137,21 @@ export function historyPanel(context, key) {
             measured: key ? rule?.measured : report.pages,
           });
         } catch {
-          points.push({ report: { id: row.auditId, date: row.startedAt, partial: true } });
+          points.push({ report: { id: row.auditId, date: row.completedAt ?? row.startedAt, unavailable: true } });
         }
       }
       const cells = points.map(({ report, value, measured }, i) => {
         const prev = points[i - 1];
-        const incompatible = difference(report, current, key) || (prev && difference(report, prev.report, key));
+        const incompatible = historyDifference(report, current, key) || (prev && historyDifference(report, prev.report, key));
         const delta = prev?.value != null && value != null && !incompatible ? +(value - prev.value).toFixed(2) : null;
         return [
-          el(
+          report.unavailable ? formatDate(report.date) : el(
             'a',
             { href: reportHref(report.id) + (key ? '#finding-' + encodeURIComponent(key) : '') },
             formatDate(report.date)
           ),
           value == null
-            ? 'Unmeasured'
+            ? (report.unavailable ? 'Unavailable' : 'Unmeasured')
             : el(
                 'span',
                 {},
@@ -209,6 +223,10 @@ export function compareSites(context) {
       output
     );
     more.click();
+    select.onchange = () => {
+      status.textContent = '';
+      output.replaceChildren();
+    };
     compare.onclick = async () => {
       const ids = [...select.selectedOptions].map((o) => o.value);
       if (!ids.length || ids.length > 4) {
@@ -216,7 +234,7 @@ export function compareSites(context) {
         return;
       }
       const reports = [reference];
-      compare.disabled = true;
+      select.disabled = compare.disabled = true;
       status.textContent = 'Reading saved reports…';
       output.replaceChildren();
       try {
@@ -228,11 +246,12 @@ export function compareSites(context) {
           new Option('All categories', ''),
           [...new Set([...rules.values()].map((v) => v.category))].map((c) => new Option(c, c))
         );
-        const results = el('div');
+        const results = el('div', { class: 'cross-site-results' });
         const save = el('button', {}, 'Export comparison');
         output.append(category, save, results);
         category.onchange = () => {
-          const columns = reports.map((r) =>
+          const limits = reports.map(report => difference(reference, report));
+          const columns = reports.map((r, index) =>
             [
               r.domain,
               formatDate(r.date),
@@ -240,14 +259,14 @@ export function compareSites(context) {
               r.rendering,
               (r.pages ?? 'Unknown') + ' pages',
               'v' + (r.version ?? '?'),
-              difference(reference, r) || 'Score ' + (r.score ?? 'unavailable'),
+              limits[index] || 'Score ' + (r.score ?? 'unavailable'),
             ].join(' · ')
           );
           const rows = [...rules]
             .filter(([, r]) => !category.value || category.value === r.category)
             .map(([id, r]) => [
               r.category + ' · ' + r.name + ' (' + id + ')',
-              ...reports.map((report) => {
+              ...reports.map((report, index) => {
                 const stat = report.rules.get(id);
                 if (!stat) return 'Not recorded';
                 const note = difference(reference, report, id);
@@ -255,7 +274,7 @@ export function compareSites(context) {
                   'a',
                   { href: reportHref(report.id) + '#finding-' + encodeURIComponent(id) },
                   (stat.affected == null ? 'Unmeasured' : stat.affected + ' / ' + stat.measured) +
-                    (note ? ' · ' + note : '')
+                    (note && note !== limits[index] ? ' · ' + note : '')
                 );
               }),
             ]);
@@ -282,7 +301,7 @@ export function compareSites(context) {
       } catch (e) {
         status.textContent = e.message;
       } finally {
-        compare.disabled = false;
+        select.disabled = compare.disabled = false;
       }
     };
   };

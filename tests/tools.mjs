@@ -57,7 +57,7 @@ assert.throws(()=>gap({...rank,date:'2026-02-31'}), /calendar date/);
 
 import { budgetBand } from '../ui/workbench/distributions.js';
 import { matchLanding, disavow } from '../ui/workbench/enrichment.js';
-import { difference, recorded } from '../ui/workbench/history-metrics.js';
+import { difference, recorded, historyDifference } from '../ui/workbench/history-metrics.js';
 import { redirectRules } from '../ui/workbench/redirects.js';
 import { performanceBand } from '../ui/workbench/performance.js';
 
@@ -85,10 +85,23 @@ assert.equal(testReport(4).rules.get('test').affected,0);
 assert.equal(testReport(0).rules.get('test').affected,null);
 assert.match(difference(testReport(2),testReport(4)) ,/Coverage/);
 assert.match(difference(testReport(2),testReport(2,10)),/Version/);
+const first = {...testReport(1), start:'https://example.org/product'};
+assert.equal(historyDifference(first, first), '');
+assert.match(historyDifference(first, {...first, start:'https://example.org/blog'}), /starting URL/);
+assert.match(historyDifference(first, {...first, limited:true}), /scope/);
+assert.match(historyDifference(first, {unavailable:true}), /unavailable/);
+assert.equal(difference(first, {...first, start:'https://another.org/'}), '');
+assert.equal(recorded({audit:{domain:'example.org'},result:{scoreReliability:{crawlScopeLimited:true}}}).limited,true);
 const landing=matchLanding(['https://a.org/path','https://a.org/other'],{rows:['a.org','b.org'].map(host=>({
   dimensionValues:[{value:host},{value:'/path'}],metricValues:[{value:'5'},{value:'0'}]}))});
 assert.deepEqual(landing.map(r=>r.state),['Matched','Unmatched','Missing']);
 assert.equal(landing[0].events,'0');
+assert.equal(matchLanding(['https://a.org/%D8%B3?q=1'], {rows:[
+  {dimensionValues:[{value:'a.org'},{value:'/س?q=1'}],metricValues:[]}
+]})[0].state, 'Matched');
+assert.equal(tools.fieldAddress('https://a.org/test?q=1#here'), 'https://a.org/test');
+assert.equal(recorded({audit:{domain:'a.org'},result:{coverage:{measured:1},
+  categoryResults:[{results:[{ruleId:'x',status:'warn',notMeasured:true}]}]}}).rules.get('x').affected,null);
 assert.deepEqual(matchLanding(['https://a.org/','http://a.org/'],{rows:[
   {dimensionValues:[{value:'a.org'},{value:'/'}],metricValues:[]}
 ]}).map(r=>r.state),['Ambiguous']);

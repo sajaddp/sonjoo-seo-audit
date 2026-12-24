@@ -130,7 +130,7 @@ Use authenticated `POST /api/measurements` with a JSON body. Run one action per 
 | `local-check`, `local` | Check the local runtime, then run Lighthouse on a selected page. See setup below. |
 | `reporting` | Select a scheduled audit and configure the Google Sheets destination below. |
 
-For lab runs, supply the saved `audit` ID, a measured `url` from its inventory and `device` set to `mobile` or `desktop`. The dashboard runs up to five selected URLs sequentially. Results are cached for one hour in this tab, up to 50 entries. Use **Clear cached results** to remove them. CrUX uses the separate `/api/crux` route and `SONJOO_CRUX_API_KEY`. Its field data excludes queries and can fall back to origin data.
+For lab runs, supply the saved `audit` ID, a measured `url` from its inventory and `device` set to `mobile` or `desktop`. The dashboard runs up to five selected URLs sequentially. Results are cached for one hour in this tab, up to 50 entries. Use **Clear cached results** to remove them. CrUX uses the separate `/api/crux` route and `SONJOO_CRUX_API_KEY`. Its field data excludes queries and can fall back to origin data. URL details and Performance share a separate in-memory cache for up to 100 CrUX requests per tab for one hour. **Clear cached results** also empties this cache.
 
 ### Local Lighthouse
 
@@ -141,7 +141,7 @@ export SONJOO_LIGHTHOUSE_ROOT="$HOME/.sonjoo-lighthouse"
 npm install --prefix "$SONJOO_LIGHTHOUSE_ROOT" --ignore-scripts lighthouse@13 puppeteer-core@26
 ```
 
-Open **Pages → Performance lab and field data**, choose **Local Lighthouse** and click **Check local runner**. Choose measured public pages on the audit origin. Only same-origin GET requests are served through Sonjoo's restricted fetcher. A run allows up to 200 requests and 90 seconds per URL. Blocked requests, including third-party assets, can change timings and scores. Inspect the evidence before comparing with remote results.
+Open **Pages → Performance lab and field data**, choose **Local Lighthouse** and click **Check local runner**. Choose measured public pages on the audit origin. Document navigation is limited to the selected URL and its recorded, unredacted redirect hops. Only same-origin GET requests are served through Sonjoo's restricted fetcher. A run allows up to 200 requests and 90 seconds per URL. Blocked requests, including third-party assets, can change timings and scores. Inspect the evidence before comparing with remote results.
 
 ### Scheduled Looker Studio delivery
 

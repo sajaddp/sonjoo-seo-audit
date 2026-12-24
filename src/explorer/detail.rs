@@ -780,7 +780,8 @@ pub(super) fn weights(page: &Context) -> Option<Value> {
     let assets = page.assets.as_ref()?;
     let diag = page.render_diagnostics.as_ref()?;
     let document = diag["documentBodyBytes"].as_u64();
-    let mut totals = [document.unwrap_or_default(), 0, 0, 0];
+    let frames = diag["frameBodyBytes"].as_u64().unwrap_or_default();
+    let mut totals = [document.unwrap_or_default().saturating_add(frames), 0, 0, 0];
     let mut examples: [Vec<Value>; 4] = Default::default();
     let partial = diag["captureState"] != "complete"
         || diag["renderError"].is_string()
@@ -789,7 +790,7 @@ pub(super) fn weights(page: &Context) -> Option<Value> {
         || !rows(&diag["blockedRequests"]).is_empty()
         || page.rendered_document_url().as_ref() != Some(&page.document_url());
     let mut incomplete = [partial; 4];
-    incomplete[0] |= document.is_none();
+    incomplete[0] |= document.is_none() || diag["partialFrameBody"] == true;
     for a in assets {
         let kind = match a["resourceType"].as_str() {
             Some("image") => 1,
@@ -816,7 +817,9 @@ pub(super) fn weights(page: &Context) -> Option<Value> {
             }
         }
     }
-    Some(json!({"bytes":totals,"partial":incomplete,"largest":examples,"document":document}))
+    Some(
+        json!({"bytes":totals,"partial":incomplete,"largest":examples,"document":document,"frames":frames}),
+    )
 }
 
 fn observed_resources(page: &Context) -> Option<Value> {
@@ -1318,4 +1321,9 @@ fn resource_totals_include_document_and_omit_unknown_sizes() {
     let result = weights(&page).unwrap();
     assert_eq!(result["bytes"], json!([132, 0, 0, 12]));
     assert_eq!(result["partial"], json!([true, true, false, false]));
+    page.assets.as_mut().unwrap().pop();
+    page.render_diagnostics.as_mut().unwrap()["frameBodyBytes"] = json!(1024);
+    let result = weights(&page).unwrap();
+    assert_eq!(result["bytes"], json!([1156, 0, 0, 12]));
+    assert_eq!(result["partial"][0], false);
 }

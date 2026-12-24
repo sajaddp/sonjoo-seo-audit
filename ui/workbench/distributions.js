@@ -154,7 +154,7 @@ function show(summary, scan, host, urlLink) {
       const dom = domMetrics.indexOf(metric);
       const i=budgetNames.indexOf(metric);
       const limit=summary.limits[i];
-      const columns = i>=0 ? ['URL','Result','Bytes','Limit','Over by','Largest resources · up to 3'] : dom>=0 ? ['URL','Change','Original','Rendered','Removed / added targets'] : images ? ['URL', 'Group', 'Image occurrences', 'Examples · up to 3 per page'] :
+      const columns = i>=0 ? ['URL','Result','Bytes','Limit','Over by','Largest subresources · up to 3'] : dom>=0 ? ['URL','Change','Original','Rendered','Removed / added targets'] : images ? ['URL', 'Group', 'Image occurrences', 'Examples · up to 3 per page'] :
         language ? ['URL','Group','HTML lang','Alternate tags'] :
         content ? ['URL','Group','Words','Title length','Description length','H1 length','Reading ease'] :
         ['URL', 'Group', 'Link score', 'Referring pages', 'Followed occurrences', 'Shortest distance', 'Canonical declarations'];
@@ -214,7 +214,7 @@ function show(summary, scan, host, urlLink) {
           isDOM && excluded.includes(label) ? 'Excluded' : el('div', {class:'row'},el('meter',{min:0,max:population,value:group,'aria-label':label}), (100*group/population).toFixed(1)+'%')
         ]),{label:metric}));
     })));
-    if (budgetNames.includes(view.value)) graph.prepend(el('p',{},'Decoded response bodies in bytes, excluding headers. Total includes the final document and observed subresource responses, including repeated requests and redirect bodies. Cache hits without requests add nothing. Partial totals are lower bounds. Limits in bytes · '+(summary.limits[budgetNames.indexOf(view.value)] ?? 'none')));
+    if (budgetNames.includes(view.value)) graph.prepend(el('p',{},'Decoded response bodies in bytes, excluding headers. Total includes the final document, captured frame documents and observed subresource responses, including repeated requests and redirect bodies. Cache hits without requests add nothing. Partial totals are lower bounds. Limits in bytes · '+(summary.limits[budgetNames.indexOf(view.value)] ?? 'none')));
     if (note) graph.prepend(el('p',{},note));
     if (view.value.startsWith('Image alt')) {
       const counts = imageCategories.map((label, index) => [label,
@@ -228,22 +228,21 @@ function show(summary, scan, host, urlLink) {
       const points = summary.points;
       if (!points.length) return;
       graph.prepend(el('p',{},'Plot shows the first '+points.length+' measured URLs (up to 2,000). Counts include all matching URLs.'));
-      const plot = el('canvas',{width:720,height:250,role:'img','aria-label':'Shortest link distance versus link score. Select a region using the table.'});
-      const ctx = plot.getContext('2d');
+      const svg = name => document.createElementNS('http://www.w3.org/2000/svg', name);
+      const plot = svg('svg');
       const depth = Math.max(1,...points.map(r=>r.linkDistance));
-      const high = Math.max(1,...points.map(r=>r.linkScore));
-      ctx.fillStyle = getComputedStyle(host.closest('.investigation-disclosure')).backgroundColor;
-      ctx.fillRect(0,0,plot.width,plot.height);
-      ctx.fillStyle = getComputedStyle(host).color;
-      ctx.fillText('Score '+high.toFixed(1),5,12);
-      ctx.fillText('0',30,229);
-      ctx.fillText('Shortest link distance · 0 to '+depth,235,243);
-      ctx.fillRect(40,18,1,206); ctx.fillRect(40,224,670,1);
-      ctx.globalAlpha=.6;
+      plot.setAttribute('role', 'img');
+      plot.setAttribute('aria-label', 'Link score from 0 to 100 by shortest link distance. Select a region using the table.');
       for (const point of points) {
-        ctx.beginPath(); ctx.arc(40+point.linkDistance*665/depth,224-200*point.linkScore/high,3,0,Math.PI*2); ctx.fill();
+        const dot = svg('circle');
+        dot.setAttribute('cx', point.linkDistance * 100 / depth + '%');
+        dot.setAttribute('cy', 100 - point.linkScore + '%');
+        dot.setAttribute('r', 3);
+        plot.append(dot);
       }
-      graph.prepend(plot);
+      graph.prepend(el('figure', {class:'link-score-plot'},
+        el('div', {}, el('span', {}, 'Score 100'), el('span', {}, '0')), plot,
+        el('figcaption', {}, 'Shortest link distance · 0 to ' + depth)));
     }
   }
   if (summary.limits.some(n=>n!=null)) view.value=budgetNames[summary.limits.findIndex(n=>n!=null)];
