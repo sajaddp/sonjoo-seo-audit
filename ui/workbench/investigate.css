@@ -755,3 +755,22 @@ button.investigation-filter-tag:not(.icon-button) {
 .comparison-review h3, .comparison-review h4 { margin: 0; scroll-margin-block-start: calc(var(--topline-height) + 16px); }
 .comparison-samples { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
 .comparison-samples p { max-height: 20rem; overflow: auto; white-space: pre-wrap; }
+
+.social-editor { width: min(58rem, 96vw); max-height: 92dvh; padding: 18px; overflow-wrap: anywhere; scroll-padding-top: 68px; }
+.social-header { position: sticky; top: -18px; z-index: 1; background: var(--surface); margin-top: -18px; padding-block: 12px; border-bottom: 1px solid var(--line); }
+.social-editor details p { white-space: pre-line; }
+.social-editor h2 { margin-right: auto; }
+.social-editor summary { color: var(--accent); font-weight: 650; padding-block: 6px; }
+.social-editor details[open] > summary { margin-bottom: 6px; }
+.social-editor textarea[readonly] { font-family: var(--mono); font-size: .86rem; }
+.social-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 20px; }
+.social-layout .stack { min-width: 0; }
+.social-card { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.social-image { background: var(--subtle); display: grid; place-content: center; gap: 4px; padding: 8px; text-align: center; color: var(--muted); aspect-ratio: 1.91; }
+.social-card[data-layout="X"] .social-image { aspect-ratio: 2; }
+.social-card[data-layout="square"] { display: grid; grid-template-columns: 35% 1fr; align-items: center; }
+.social-card[data-layout="square"] .social-image { aspect-ratio: 1; }
+.social-copy { padding: 12px; }
+.social-copy :is(p,strong), .social-image bdi { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.social-card[data-layout="LinkedIn"] p, .social-card[data-layout="X"] strong, .social-image bdi { -webkit-line-clamp: 1; }
+.social-sources { font-size: .85rem; }

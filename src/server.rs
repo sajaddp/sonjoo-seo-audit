@@ -2687,6 +2687,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
         "/workbench/search-console.js" => (include_bytes!("../ui/workbench/search-console.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
+        "/workbench/social.js" => (include_bytes!("../ui/workbench/social.js"), JS),
         "/workbench/architecture.js" => (include_bytes!("../ui/workbench/architecture.js"), JS),
         "/workbench/architecture-graph.js" => {
             (include_bytes!("../ui/workbench/architecture-graph.js"), JS)

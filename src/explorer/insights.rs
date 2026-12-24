@@ -1,7 +1,7 @@
 //! Disk-backed projections of one selection. Membership always refers to source URLs.
 mod content;
 mod semantic;
-pub(super) mod social;
+pub(crate) mod social;
 use super::{InventoryQuery, Source, choice, safe_cell, text};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};

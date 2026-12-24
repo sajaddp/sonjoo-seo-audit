@@ -168,6 +168,60 @@ try {
     }
     assert(await social.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
   }
+  const previewRow = social.getByRole('row').filter({ has: page.getByRole('link', { name: alpha, exact: true }) });
+  await previewRow.getByText(/og:type missing/).waitFor();
+  const remote = [];
+  const track = request => { if (!request.url().startsWith(base + '/')) remote.push(request.url()); };
+  page.on('request', track);
+  const previewButton = previewRow.getByRole('button', { name: 'Preview & edit' });
+  await previewButton.click();
+  const editor = page.getByRole('dialog', { name: 'Social preview & HTML' });
+  const network = editor.getByLabel('Preview platform');
+  const output = editor.getByLabel('HTML preview');
+  const initial = await output.inputValue();
+  assert.equal(initial.match(/property="og:image"/g).length, 2);
+  assert(!initial.includes('twitter:title'));
+  assert(!initial.includes('name="twitter:image"'));
+  await editor.getByRole('button', { name: 'Review Open Graph markup' }).click();
+  await editor.getByText(/Recorded markup · Incomplete/).waitFor();
+  const long = 'راهنمای سئو '.repeat(15) + 'Sonjoo & "<example>"';
+  await editor.getByLabel('og:title', { exact: true }).fill(long);
+  await editor.getByLabel('og:type', { exact: true }).fill('article');
+  await network.selectOption('X');
+  await editor.getByText(/Fallback · og:title/).waitFor();
+  assert.equal(await editor.locator('.social-card strong').textContent(), long);
+  assert.equal(await editor.locator('.social-card').getAttribute('data-layout'), 'square');
+  await editor.getByLabel('twitter:card').fill('summary_large_image');
+  assert.equal(await editor.locator('.social-card').getAttribute('data-layout'), 'X');
+  await network.selectOption('LinkedIn');
+  await editor.getByLabel('og:image', { exact: false }).fill('https://cdn.example.org/test.jpg');
+  await editor.getByRole('checkbox', { name: 'Page metadata' }).check();
+  await editor.getByRole('checkbox', { name: 'Mobile' }).check();
+  const draft = await output.inputValue();
+  assert(!draft.includes('rel="canonical"') && !draft.includes('name="robots"'));
+  assert(draft.includes('name="viewport"'));
+  assert.equal(await page.evaluate(text => new DOMParser().parseFromString(text, 'text/html')
+    .querySelector('meta[property="og:title"]').content, draft), long);
+  await context.grantPermissions(['clipboard-write', 'clipboard-read'], { origin: base });
+  await editor.getByRole('button', { name: 'Copy HTML' }).click();
+  await editor.getByRole('button', { name: 'Copied' }).waitFor();
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), draft);
+  await editor.evaluate(dialog => { dialog.scrollTop = 0; });
+  for (const width of [320, 390, 1360]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert(await editor.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'Editor fits viewport');
+    if (process.env.INVENTORY_SCREENSHOTS) await page.screenshot({ path: join(process.env.INVENTORY_SCREENSHOTS, 'card-' + width + '.png') });
+  }
+  await checkAccessibility('social preview');
+  await editor.getByRole('button', { name: 'Reset edits' }).click();
+  assert.equal(await output.inputValue(), initial);
+  await page.keyboard.press('Escape');
+  await editor.waitFor({ state: 'detached' });
+  assert(await previewButton.evaluate(node => document.activeElement === node));
+  page.off('request', track);
+  assert.deepEqual(remote, []);
+  const saved = await page.request.get(endpoint + '?' + new URLSearchParams({ view: 'detail', url: alpha }));
+  assert.deepEqual((await saved.json()).row.socialMeta, rows.get(alpha).socialMeta);
   await social.locator('#social-platform').selectOption('twitter');
   await social.locator('#social-problem').selectOption('missing');
   await social.getByRole('columnheader', { name: 'twitter:title', exact: true }).waitFor();

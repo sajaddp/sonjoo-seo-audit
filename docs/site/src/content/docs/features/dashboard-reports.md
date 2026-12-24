@@ -103,6 +103,12 @@ Open **Pages → Social meta tags** on a crawl. Filter by platform or tag status
 
 Each column identifies the tag and its source. An absent X title, description or image can fall back to Open Graph. Repeated Open Graph images may be alternatives. Relative URLs show the recorded value and its resolution. This view reads saved tags without loading images. Missing means no usable value was found in the captured head. Not measured means the capture is unavailable, for example on older reports or private responses.
 
+**Open Graph markup** checks the recorded title, type, image and URL together. A description is recommended. This summary adds no score penalty and does not test whether an image can be downloaded.
+
+Choose **Preview & edit** beside a URL to estimate how Facebook, LinkedIn and X might crop the image and clip the text. Sonjoo shows a placeholder because the crawl saves image URLs, not the image files. Change a field or switch platforms to compare drafts. **Reset edits** restores the starting values. Closing the preview discards edits.
+
+Select the groups to include in **HTML preview**, then choose **Copy HTML**. Replace matching tags in the page head instead of appending duplicates. Review canonical and robots settings yourself. They start blank, as do conflicting single values. Fallbacks appear in the preview only. The draft stays in this tab and the CSV always contains recorded evidence.
+
 ### Review anchor text and findings
 
 Expand **Anchor text and segment findings**. **Anchor totals** groups recorded text by assessment and counts occurrences, distinct sources, destinations and nofollow links. **Link occurrences** includes the source URL, destination, relationship, scope and discovery method. Filter by text, URL, assessment or link type. Download the matching rows as CSV.

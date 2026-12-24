@@ -324,7 +324,7 @@ function socialMetadata(endpoint, selection, remember) {
   const problem = el('select', { id: 'social-problem' }, options([
     ['', 'All tags'], ['missing', 'Missing or empty'], ['conflict', 'Conflicting values'],
     ['duplicate', 'Repeated tags'], ['fallback', 'Fallback to Open Graph'],
-    ['relative', 'Relative URLs'], ['invalid', 'Invalid URLs'], ['unmeasured', 'Not measured'],
+    ['relative', 'Relative URLs'], ['invalid', 'Invalid tags or URLs'], ['unmeasured', 'Not measured'],
   ]));
   const status = el('p', { role: 'status', class: 'muted' });
   const results = el('div', { class: 'social-results' });
@@ -353,7 +353,27 @@ function socialMetadata(endpoint, selection, remember) {
         'No URLs match these filters. Try another tag status or platform.';
       if (!data.total) return;
       query.set('export', 'csv');
-      const rows = data.rows.map(([url, ...values]) => [inventoryUrl(url), ...values.map(value => el('bdi', {}, value))]);
+      const rows = data.rows.map(([url, ...values]) => {
+        const preview = button('Preview & edit', async () => {
+          preview.disabled = true;
+          try {
+            const [{ socialPreview }, detail] = await Promise.all([
+              import('./social.js'),
+              api(endpoint + '?' + new URLSearchParams({ view: 'detail', url, limit: 1 }), { signal: request.signal }),
+            ]);
+            if (preview.isConnected && root.open && !request.signal.aborted) {
+              preview.disabled = false;
+              preview.focus({ preventScroll: true });
+              socialPreview(results, detail, platform.value);
+            }
+          } catch (error) {
+            if (!request.signal.aborted) status.textContent = error.message;
+          } finally {
+            preview.disabled = false;
+          }
+        }, { 'aria-haspopup': 'dialog' });
+        return [el('div', { class: 'stack' }, inventoryUrl(url), preview), ...values.map(value => el('bdi', {}, value))];
+      });
       results.append(table(data.columns, rows, { label: 'Social meta tags' }),
         el('div', { class: 'investigation-filter-actions' },
           button('Previous URLs', () => load(offset - limit), { disabled: !offset }),

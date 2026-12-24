@@ -36,13 +36,29 @@ pub(crate) fn capture(page: &Context) -> Value {
             } else {
                 &name
             };
-            if !TAGS.contains(&key) {
+            if !TAGS.contains(&key) && !matches!(key, "viewport" | "theme-color" | "robots") {
                 continue;
             }
             let value = meta.value().attr("content").unwrap_or("").trim();
             let item = &mut tags[key];
+            let http = key.ends_with(":image") || key == "og:url";
+            let invalid = http && !value.is_empty() && !valid_url(value);
             if !item.is_null() {
                 item["duplicate"] = json!(true);
+                if key == "og:image" {
+                    if invalid || value.is_empty() || attr != "property" {
+                        item["invalidAlternative"] = json!(true);
+                    }
+                    if let Some(images) = item["alternatives"].as_array_mut()
+                        && images.len() < 7
+                        && value.chars().nth(1024).is_none()
+                    {
+                        images.push(json!(value));
+                    } else {
+                        item["clipped"] = json!(true);
+                    }
+                    continue;
+                }
                 if item["value"] != value && item["other"].is_null() && item["clipped"] != true {
                     item["other"] = json!(super::super::compact_text(value, 1024));
                     item["otherSource"] = json!(format!("{attr}={raw}"));
@@ -50,23 +66,99 @@ pub(crate) fn capture(page: &Context) -> Value {
                 continue;
             }
             *item = json!({"source":format!("{attr}={raw}"),"value":value.chars().take(1024).collect::<String>()});
+            if key == "og:image" {
+                item["alternatives"] = json!([]);
+            }
             if item["value"] != value {
                 item["clipped"] = json!(true);
             }
-            if (key.ends_with(":image") || key == "og:url") && !value.is_empty() {
-                match base.join(value) {
-                    Ok(url) if matches!(url.scheme(), "http" | "https") => {
-                        if url::Url::parse(value).is_err() {
-                            item["relative"] =
-                                json!(super::super::compact_text(url.as_str(), 1024));
-                        }
-                    }
-                    _ => item["invalid"] = json!(true),
+            if invalid {
+                item["invalid"] = json!(true);
+                if url::Url::parse(value).is_err()
+                    && let Ok(url) = base.join(value)
+                    && matches!(url.scheme(), "http" | "https")
+                {
+                    item["relative"] = json!(super::super::compact_text(url.as_str(), 1024));
                 }
             }
         }
     }
+    let canonicals = page.select("head link[rel~=canonical i]");
+    if canonicals.len() > 1 || page.header("link").is_some() {
+        let declarations: Vec<_> = canonicals
+            .iter()
+            .filter_map(|link| link.value().attr("href"))
+            .map(|href| ("HTML", href))
+            .chain(crate::rules::group1::header_canonicals(page).map(|href| ("HTTP Link", href)))
+            .take(8)
+            .map(|(source, href)| format!("{source} · {}", super::super::compact_text(href, 1024)))
+            .collect();
+        if !declarations.is_empty() {
+            tags["canonicalSources"] = json!(declarations);
+        }
+    }
     tags
+}
+
+fn valid_url(value: &str) -> bool {
+    !value.chars().any(char::is_whitespace)
+        && value.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+        })
+        && url::Url::parse(value).is_ok_and(|url| {
+            url.has_host() && url.username().is_empty() && url.password().is_none()
+        })
+}
+
+pub(crate) fn assessment(tags: &Value) -> String {
+    if !tags.is_object() {
+        return "Not measured".into();
+    }
+    let mut problems = Vec::new();
+    let mut state = if TAGS[..5].iter().all(|key| tags[*key].is_null()) {
+        "Absent"
+    } else {
+        "Incomplete"
+    };
+    for key in ["og:title", "og:type", "og:image", "og:url"] {
+        let item = &tags[key];
+        let issue = if item.is_null() {
+            "missing"
+        } else if key != "og:image" && item["other"].is_string() {
+            state = "Invalid";
+            "conflicting"
+        } else if text(item, "value").is_empty() {
+            "empty"
+        } else if item["clipped"] == true {
+            if state != "Invalid" {
+                state = "Insufficient evidence";
+            }
+            "clipped"
+        } else if !text(item, "source").starts_with("property=")
+            || item["invalidAlternative"] == true
+            || matches!(key, "og:url" | "og:image") && !valid_url(text(item, "value"))
+        {
+            state = "Invalid";
+            "invalid"
+        } else {
+            continue;
+        };
+        problems.push(format!("{key} {issue}"));
+    }
+    let mut summary = if problems.is_empty() {
+        "Complete".to_owned()
+    } else {
+        format!("{state} · {}", problems.join(", "))
+    };
+    let description = &tags["og:description"];
+    if description["other"].is_string() {
+        summary.push_str("\nog:description conflicting (optional)");
+    } else if text(description, "value").is_empty()
+        || !text(description, "source").starts_with("property=")
+    {
+        summary.push_str("\nog:description recommended");
+    }
+    summary
 }
 
 fn cell(tags: &Value, key: &str, problem: Option<&str>) -> (String, bool) {
@@ -105,7 +197,11 @@ fn cell(tags: &Value, key: &str, problem: Option<&str>) -> (String, bool) {
     }
     if item["duplicate"] == true {
         flag("duplicate");
-        if let Some(other) = item["other"].as_str() {
+        if let Some(images) = item["alternatives"].as_array() {
+            for image in images.iter().filter_map(Value::as_str) {
+                display.push_str(&format!("\nAdditional image · {image}"));
+            }
+        } else if let Some(other) = item["other"].as_str() {
             // OG images are an ordered list, not conflicting singleton tags.
             let kind = if key == "og:image" || (label == "Fallback" && fallback == "og:image") {
                 "Additional image"
@@ -125,9 +221,17 @@ fn cell(tags: &Value, key: &str, problem: Option<&str>) -> (String, bool) {
         flag("relative");
         display.push_str(&format!("\nRelative URL → {url}"));
     }
-    if item["invalid"] == true {
+    if key.starts_with("og:") && !text(item, "source").starts_with("property=") {
         flag("invalid");
-        display.push_str("\nInvalid HTTP URL");
+        display.push_str("\nUse property= for Open Graph");
+    }
+    if item["invalid"] == true || item["relative"].is_string() {
+        flag("invalid");
+        display.push_str("\nExpected an absolute HTTP(S) URL");
+    }
+    if item["invalidAlternative"] == true {
+        flag("invalid");
+        display.push_str("\nInvalid additional image declaration");
     }
     (display, matches)
 }
@@ -150,6 +254,9 @@ pub(super) fn analyze(
             }
             members += 1;
             let mut cells = vec![text(row, "url").to_owned()];
+            if filters.platform != Some("twitter") {
+                cells.push(assessment(&row["socialMeta"]));
+            }
             let mut matched = false;
             for key in TAGS {
                 if filters.platform.is_some_and(|p| !key.starts_with(p)) {
@@ -172,6 +279,7 @@ pub(super) fn analyze(
         columns: match filters.platform {
             Some("og") => &[
                 "URL",
+                "Open Graph markup",
                 "og:title",
                 "og:description",
                 "og:image",
@@ -187,6 +295,7 @@ pub(super) fn analyze(
             ],
             _ => &[
                 "URL",
+                "Open Graph markup",
                 "og:title",
                 "og:description",
                 "og:image",
@@ -205,6 +314,65 @@ pub(super) fn analyze(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn open_graph_assesses_only_recorded_markup() {
+        let read = |head: &str| {
+            capture(&Context::from_html(
+                "https://example.org/",
+                &format!("<head>{head}</head>"),
+            ))
+        };
+        let summary = |head: &str| assessment(&read(head));
+        assert_eq!(assessment(&Value::Null), "Not measured");
+        assert!(summary("<meta name='twitter:title' content='Hi'>").starts_with("Absent"));
+        let head = "<meta property='og:title' content='سلام'><meta property='og:url' content='https://example.org/'>
+          <meta property='og:image' content='https://example.org/1'><meta property='og:image' content='https://example.org/2'>
+          <meta property='og:image' content='https://example.org/3'>";
+        assert!(summary(head).starts_with("Incomplete · og:type missing"));
+        let with_type = |value: &str| format!("{head}<meta property='og:type' content='{value}'>");
+        assert!(summary(&with_type(" ")).contains("og:type empty"));
+        let complete = with_type("custom:book");
+        let tags = read(&complete);
+        assert_eq!(assessment(&tags), "Complete\nog:description recommended");
+        assert_eq!(
+            tags["og:image"]["alternatives"].as_array().unwrap().len(),
+            2
+        );
+        assert!(
+            summary(&format!(
+                "{complete}<meta property='og:title' content='Other'>"
+            ))
+            .contains("og:title conflicting")
+        );
+        assert!(
+            summary(&complete.replace("https://example.org/3", "example.png"))
+                .contains("og:image invalid")
+        );
+        assert!(
+            summary(&complete.replace("property='og:type'", "name='og:type'"))
+                .contains("og:type invalid")
+        );
+    }
+
+    #[test]
+    fn draft_evidence_keeps_competing_canonicals_and_marks_image_limits() {
+        let images = "<meta property='og:image' content='https://example.org/a'>".repeat(9);
+        let mut page = Context::from_html(
+            "https://example.org/",
+            &format!("<head><link rel='canonical' href='/a'>{images}</head>"),
+        );
+        page.headers.insert(
+            "link".into(),
+            "</b>; rel=canonical, </c>; rel=canonical".into(),
+        );
+        let tags = capture(&page);
+        assert_eq!(
+            tags["canonicalSources"],
+            json!(["HTML · /a", "HTTP Link · /b", "HTTP Link · /c"])
+        );
+        assert!(assessment(&tags).contains("og:image clipped"));
+    }
 
     #[test]
     fn recorded_meta_distinguishes_duplicates_fallbacks_and_unavailable_evidence() -> Result<()> {
