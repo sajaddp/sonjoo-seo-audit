@@ -8,3 +8,7 @@ assert.deepEqual(new URL(link).searchParams.getAll('q'), ['a&b', 'c']);
 assert.equal(new URL(link).searchParams.get('utm_source'), fields.source);
 assert.ok(link.endsWith('#test'));
 assert.equal(tools.campaign(link, fields, true).url, link);
+assert.equal(tools.matchTarget('خانه، سبز', 'خانه سبز'), 'Full phrase');
+assert.equal(tools.matchTarget('Rooftop garden', 'roof garden'), 'Partial');
+assert.equal(tools.matchTarget('', 'one'), 'Missing input');
+assert.equal(tools.matchTarget('Cats', 'cat'), 'Absent');

@@ -119,3 +119,47 @@ function draftEditor() {
     el('summary', {}, 'Draft content analysis'), el('p', {}, 'Processed by your local Sonjoo server. No audit or saved draft.'),
     field('Language', language), field('Draft text', text), el('button', { onclick: analyze }, 'Analyze draft'), result);
 }
+
+export function matchTarget(value, target) {
+  const tokens = input => Array.from(new Intl.Segmenter(undefined, { granularity: 'word' })
+    .segment(input.normalize('NFC').toLowerCase()), entry => entry.isWordLike ? entry.segment : null).filter(Boolean);
+  const words = tokens(value || '');
+  const wanted = tokens(target);
+  if (!wanted.length || !words.length) return 'Missing input';
+  if (words.some((_, index) => wanted.every((part,i) => words[index+i] === part))) return 'Full phrase';
+  return wanted.some(word => words.includes(word)) ? 'Partial' : 'Absent';
+}
+
+export function targetEditor(row, context) {
+  if (!safeAddress(row.url)) return null;
+  const url = new URL(row.url);
+  const domain = context?.audit?.domain || new URL(context?.result?.url || row.url).hostname;
+  const key = 'sonjoo.target.' + JSON.stringify([domain, url.href]);
+  const input = el('input', { maxlength: 180, dir: 'auto', autocomplete: 'off' });
+  const result = el('div', { class: 'stack', 'aria-live':'polite' });
+  const status = el('span', { role:'status' });
+  let path = url.pathname;
+  try { path = decodeURIComponent(path); } catch { /* Retain malformed paths as recorded. */ }
+  function show() {
+    result.replaceChildren();
+    if (!input.value.trim()) return;
+    for (const [label,value] of [['Title',row.title],['Meta description',row.metaDescription],['H1',row.h1],['Path',path]]) {
+      const match = label === 'Path' && path === '/' ? 'Homepage without a slug' : matchTarget(value,input.value);
+      result.append(el('p', {}, el('strong', {}, label + ' · ' + match), ' ', el('bdi', {}, value || '—')));
+    }
+  }
+  try { input.value = localStorage.getItem(key) || ''; } catch { status.textContent = 'Browser storage unavailable.'; }
+  show();
+  function save() {
+    try {
+      if (input.value.trim()) localStorage.setItem(key, input.value.trim());
+      else localStorage.removeItem(key);
+      status.textContent = input.value.trim() ? 'Saved in this browser' : 'Removed';
+    } catch { status.textContent = 'Could not save to browser storage.'; }
+    show();
+  }
+  return el('details', { class:'investigation-disclosure', oninput: () => { status.textContent = ''; show(); } },
+    el('summary', {}, 'Target phrase'), el('p', {}, 'Editorial guidance only. Exact repetition is optional.'),
+    field('Target for this URL',input), el('div', {class:'row'}, el('button',{onclick:save},'Save target'),
+      el('button',{onclick:()=>{input.value='';save();}},'Remove'), status),result);
+}
