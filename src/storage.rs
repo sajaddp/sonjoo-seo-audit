@@ -959,16 +959,21 @@ impl Store {
     /// The empty URL holds the site checklist. Each page has its own target phrase.
     pub(crate) fn project_notes(&self, domain: &str, url: &str, input: &Value) -> Result<Value> {
         let db = self.connection()?;
+        // Never persist query parameters just to associate a target with its page.
+        let url_hash = hex::encode(Sha256::digest(url.as_bytes()));
         if let Some(data) = input.get("data") {
             let revision = input["revision"]
                 .as_i64()
                 .ok_or_else(|| anyhow!("Missing revision"))?;
+            if !url.is_empty() && data == "" && revision == 0 {
+                return Ok(json!({"revision":0}));
+            }
             let body = serde_json::to_string(data)?;
             ensure!(body.len() <= 512 * 1024, "Project notes exceed 512 KiB.");
             let changed = if revision == 0 {
-                db.execute("INSERT INTO project_notes VALUES(?1,?2,?3,1) ON CONFLICT(domain,url) DO NOTHING", params![domain,url,body])?
+                db.execute("INSERT INTO project_notes VALUES(?1,?2,?3,1) ON CONFLICT(domain,url_hash) DO NOTHING", params![domain,url_hash,body])?
             } else {
-                db.execute("UPDATE project_notes SET data=?3, revision=revision+1 WHERE domain=?1 AND url=?2 AND revision=?4", params![domain,url,body,revision])?
+                db.execute("UPDATE project_notes SET data=?3, revision=revision+1 WHERE domain=?1 AND url_hash=?2 AND revision=?4", params![domain,url_hash,body,revision])?
             };
             ensure!(
                 changed == 1,
@@ -978,8 +983,8 @@ impl Store {
         }
         let stored: Option<(String, i64)> = db
             .query_row(
-                "SELECT data,revision FROM project_notes WHERE domain=?1 AND url=?2",
-                params![domain, url],
+                "SELECT data,revision FROM project_notes WHERE domain=?1 AND url_hash=?2",
+                params![domain, url_hash],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?;
@@ -2017,8 +2022,8 @@ CREATE TABLE IF NOT EXISTS mcp_runs (
       audit_id TEXT UNIQUE REFERENCES native_audits(audit_id) ON DELETE CASCADE
     );
 CREATE TABLE IF NOT EXISTS project_notes (
-      domain TEXT NOT NULL, url TEXT NOT NULL, data TEXT NOT NULL, revision INTEGER NOT NULL,
-      PRIMARY KEY(domain,url)
+      domain TEXT NOT NULL, url_hash TEXT NOT NULL, data TEXT NOT NULL, revision INTEGER NOT NULL,
+      PRIMARY KEY(domain,url_hash)
     ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS audit_checkpoints (
       token BLOB PRIMARY KEY NOT NULL,
@@ -4272,6 +4277,25 @@ mod tests {
                 0
             );
         }
+        let page = "https://a.test/p?token=private";
+        let empty = json!({"revision":0,"data":""});
+        reopened.project_notes("a.test", page, &empty).unwrap();
+        let db = reopened.connection().unwrap();
+        let count = |sql| db.query_row(sql, [], |row| row.get::<_, usize>(0)).unwrap();
+        assert_eq!(count("SELECT count(*) FROM project_notes"), 1);
+        reopened
+            .project_notes("a.test", page, &json!({"revision":0,"data":"green"}))
+            .unwrap();
+        assert_eq!(
+            count("SELECT count(*) FROM project_notes WHERE url_hash LIKE '%private%'"),
+            0
+        );
+        assert_eq!(
+            reopened
+                .project_notes("a.test", page, &Value::Null)
+                .unwrap()["data"],
+            "green"
+        );
         reopened.clear().unwrap();
         assert_eq!(
             reopened.project_notes("a.test", "", &Value::Null).unwrap()["revision"],

@@ -234,7 +234,7 @@ fn json_ld_types(value: &Value, types: &mut BTreeSet<String>, truncated: &mut bo
 }
 
 fn localized_canonical(page: &Context) -> Option<Url> {
-    match super::canonical_declarations(page)["state"].as_str()? {
+    match super::canonical_declarations(page, true)["state"].as_str()? {
         "Missing" => Some(page.document_url().into_owned()),
         "Self" | "Other target" => crate::rules::group1::observed_canonical(page),
         _ => None,

@@ -74,6 +74,9 @@ try {
   await page.getByLabel('New task').fill('Review landing page');
   await page.getByRole('button',{name:'Add task'}).click();
   await page.getByText('Saved locally.', {exact:true}).waitFor();
+  await page.getByText(/Normal · Review landing page/).click();
+  await page.getByLabel('Review notes').fill('Check the title');
+  await page.getByText('Saved locally.', {exact:true}).waitFor();
   await page.getByText('Target phrase', {exact:true}).click();
   const targetPhrase = page.getByLabel('Target for this URL');
   await targetPhrase.fill('خانه سبز');
@@ -83,7 +86,8 @@ try {
   await page.getByText('UTM link builder').waitFor();
   await mountNotes();
   await page.getByText('Manual review', {exact:true}).click();
-  await page.getByText(/Normal · Review landing page/).waitFor();
+  await page.getByText(/Normal · Review landing page/).click();
+  assert.equal(await page.getByLabel('Review notes').inputValue(), 'Check the title');
   await page.getByText('Target phrase', {exact:true}).click();
   await page.getByRole('button',{name:'Save target'}).waitFor();
   await page.waitForFunction(()=>document.querySelector('fieldset input[maxlength="180"]')?.value==='خانه سبز');

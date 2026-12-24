@@ -134,6 +134,7 @@ export function matchTarget(value, target) {
 function projectNotes(domain, url, status) {
   let revision;
   let pending = Promise.resolve();
+  let edit = 0;
   const request = data => api('/api/project-notes', {
     method:'POST', headers:{'Content-Type':'application/json'},
     body:JSON.stringify({domain,url,revision,data}),
@@ -144,14 +145,21 @@ function projectNotes(domain, url, status) {
       revision = current.revision;
       return current.data;
     },
+    changed() {
+      edit++;
+      status.textContent = 'Unsaved changes';
+    },
     save(data) {
+      const current = ++edit;
       status.textContent = 'Saving…';
       const snapshot = structuredClone(data);
       pending = pending.then(async () => {
         try {
           revision = (await request(snapshot)).revision;
-          status.textContent = 'Saved locally.';
-        } catch (error) { status.textContent = 'Not saved. ' + error.message; }
+          if (current === edit) status.textContent = 'Saved locally.';
+        } catch (error) {
+          if (current === edit) status.textContent = 'Not saved. ' + error.message;
+        }
       });
     },
   };
@@ -179,7 +187,7 @@ export function targetEditor(row, context) {
     field('Target for this URL',input), el('div', {class:'row'},
       el('button',{onclick:()=>notes.save(input.value.trim())},'Save target'),
       el('button',{onclick:()=>{input.value='';show();notes.save('');}},'Remove')));
-  const panel = el('details', {class:'investigation-disclosure', oninput: () => { status.textContent = ''; show(); }},
+  const panel = el('details', {class:'investigation-disclosure', oninput: () => { notes.changed(); show(); }},
     el('summary', {}, 'Target phrase'), el('p', {}, 'Editorial guidance only. Exact repetition is optional.'),
     controls,status,result);
   panel.addEventListener('toggle', async () => {
@@ -207,7 +215,12 @@ export function checklist(domain) {
   const body = el('div', { class:'stack' });
   const notes = projectNotes(domain, '', status);
   let items;
-  function save() { notes.save(items); }
+  let timer;
+  function save() {
+    clearTimeout(timer);
+    timer = undefined;
+    notes.save(items);
+  }
   function add(topic, title) {
     items.push({topic,title,state:'Pending',priority:'Normal',reference:'',notes:''});
   }
@@ -236,10 +249,13 @@ export function checklist(domain) {
           }
           control.oninput = () => {
             task[name] = control.value;
+            notes.changed();
+            clearTimeout(timer);
+            timer = setTimeout(save, 350);
             summary.textContent = 'Manual review · ' + progress(items);
           };
           control.onchange = () => {
-            save();
+            if (timer !== undefined) save();
             if (name==='topic' || name==='state') draw(task, name);
             else edit.firstChild.textContent = [task.priority,task.title,task.state].join(' · ');
           };
