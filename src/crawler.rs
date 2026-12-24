@@ -2911,6 +2911,7 @@ fn crawl_internal(
             "gaps":if discover_sitemaps { inventory.gaps.as_slice() } else { &[] },
         });
         if sitemap_only {
+            coverage["sitemap"]["directories"] = sitemap::directories(&inventory)?;
             coverage["sitemap"]["outOfScopeEntries"] = json!(outside_sitemap_scope);
             coverage["sitemap"]["root"] = json!(start_url);
             coverage["sitemap"]["isIndex"] = json!(inventory.is_index);

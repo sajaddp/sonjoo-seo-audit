@@ -1566,3 +1566,85 @@ mod discovery_tests {
         assert!(!result.complete);
     }
 }
+
+pub(crate) fn directories(inventory: &SitemapResult) -> Result<Value> {
+    let db = crate::resource::scratch()?;
+    db.execute_batch("CREATE TABLE declared(folder TEXT,url TEXT,hits INTEGER,PRIMARY KEY(folder,url)) WITHOUT ROWID;")?;
+    let mut skipped = 0;
+    {
+        let mut insert = db.prepare(
+            "INSERT INTO declared VALUES(?,?,1) ON CONFLICT(folder,url) DO UPDATE SET hits=hits+1",
+        )?;
+        let mut add = |raw: &str| -> Result<()> {
+            let Some(url) = sitemap_location(raw) else {
+                skipped += 1;
+                return Ok(());
+            };
+            let folder = url.join(".")?;
+            insert.execute([folder.as_str(), url.as_str()])?;
+            Ok(())
+        };
+        if let Some(rows) = &inventory.rows {
+            rows.visit(add)?
+        } else {
+            for url in &inventory.urls {
+                add(url)?;
+            }
+        }
+    }
+    let mut groups = Vec::new();
+    let mut total = 0usize;
+    let mut distinct = 0usize;
+    let mut duplicates = 0usize;
+    let mut query=db.prepare("SELECT folder,count(*),sum(hits)-count(*) FROM declared GROUP BY folder ORDER BY count(*) DESC,folder")?;
+    let mut examples =
+        db.prepare("SELECT url FROM declared WHERE folder=? ORDER BY url LIMIT 3")?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let folder: String = row.get(0)?;
+        let count: usize = row.get(1)?;
+        let extra: usize = row.get(2)?;
+        distinct += count;
+        duplicates += extra;
+        total += 1;
+        if groups.len() >= 100 {
+            continue;
+        }
+        let kind = match Url::parse(&folder)?
+            .path()
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+        {
+            Some("blog" | "articles" | "news") => "Article",
+            Some("product" | "products") => "Product",
+            Some("category" | "categories") => "Category",
+            _ => "Unknown",
+        };
+        let urls = examples
+            .query_map([&folder], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        groups.push(json!({"folder":folder,"distinct":count,"duplicates":extra,"estimatedType":kind,"examples":urls}));
+    }
+    Ok(
+        json!({"groups":groups,"total":total,"distinct":distinct,"duplicates":duplicates,"invalid":skipped}),
+    )
+}
+#[test]
+fn sitemap_directory_duplicates_are_host_scoped() {
+    let result = directories(&SitemapResult {
+        urls: [
+            "https://a.test/",
+            "https://a.test/fa/blog/a",
+            "https://a.test/fa/blog/a",
+            "https://b.test/fa/blog/a",
+        ]
+        .map(String::from)
+        .to_vec(),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(result["total"], 3);
+    assert_eq!(result["distinct"], 3);
+    assert_eq!(result["duplicates"], 1);
+}
