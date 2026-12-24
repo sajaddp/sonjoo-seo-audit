@@ -314,9 +314,9 @@ function resourcesEvidence(data, markupState, browserState) {
       recordedTable(data?.declared ?? { state: markupState }, ['Resource', 'Type'], (entry) => [observedAddress(entry), entry.type],
         'Declared resources', 'No resources were declared in the recorded markup.')),
     el('section', { class: 'url-detail-subsection' }, el('h3', {}, 'Observed by Chromium'),
-      recordedTable(data?.observed ?? { state: browserState }, ['Resource', 'Type', 'HTTP status', 'Content-Length', 'Content type'], (entry) => [
+      recordedTable(data?.observed ?? { state: browserState }, ['Resource', 'Type', 'HTTP status', 'Content-Length', 'Content type', 'Expected', 'Assessment', 'Before redirect'], (entry) => [
         observedAddress(entry), entry.type, entry.status ?? (entry.failed ? 'Request failed' : null),
-        Number.isFinite(entry.sizeBytes) ? `${count(entry.sizeBytes)} B` : null, entry.contentType,
+        Number.isFinite(entry.sizeBytes) ? `${count(entry.sizeBytes)} B` : null, entry.contentType, entry.expectedType, entry.mimeAssessment, entry.requestedUrl,
       ], 'Observed resources', 'No resource requests were recorded.')));
 }
 

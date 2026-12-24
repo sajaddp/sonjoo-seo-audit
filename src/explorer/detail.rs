@@ -440,6 +440,64 @@ fn declared_resources(page: &Context) -> Value {
     list.finish()
 }
 
+fn resource_mime(kind: &str, media: &str) -> Option<(&'static str, bool)> {
+    let m = media
+        .strip_prefix("application/")
+        .or_else(|| media.strip_prefix("text/"));
+    Some(match kind {
+        "script" => (
+            "JavaScript",
+            matches!(
+                m,
+                Some("javascript" | "x-javascript" | "ecmascript" | "x-ecmascript")
+            ) || matches!(
+                media,
+                "text/jscript"
+                    | "text/livescript"
+                    | "text/javascript1.0"
+                    | "text/javascript1.1"
+                    | "text/javascript1.2"
+                    | "text/javascript1.3"
+                    | "text/javascript1.4"
+                    | "text/javascript1.5"
+            ),
+        ),
+        "style" | "stylesheet" => ("text/css", media == "text/css"),
+        "image" => ("image/*", media.starts_with("image/")),
+        "font" => (
+            "font/*",
+            media.starts_with("font/")
+                || matches!(
+                    media,
+                    "application/font-woff"
+                        | "application/x-font-ttf"
+                        | "application/x-font-opentype"
+                        | "application/vnd.ms-fontobject"
+                        | "application/font-sfnt"
+                ),
+        ),
+        "track" => ("text/vtt", media == "text/vtt"),
+        _ => return None,
+    })
+}
+
+#[test]
+fn observed_mime_uses_resource_role() {
+    assert_eq!(
+        resource_mime("stylesheet", "text/html"),
+        Some(("text/css", false))
+    );
+    assert_eq!(
+        resource_mime("script", "application/x-javascript"),
+        Some(("JavaScript", true))
+    );
+    assert_eq!(
+        resource_mime("image", "image/avif"),
+        Some(("image/*", true))
+    );
+    assert!(resource_mime("document", "text/html").is_none());
+}
+
 fn observed_resources(page: &Context) -> Option<Value> {
     let assets = page.assets.as_ref()?;
     let failures = page
@@ -494,6 +552,29 @@ fn observed_resources(page: &Context) -> Option<Value> {
                     && let Some(media) = super::media_type(value)
                 {
                     item.insert("contentType".into(), json!(media.to_ascii_lowercase()));
+                }
+                if let Some((original, _)) = asset["redirectChain"][0]["url"]
+                    .as_str()
+                    .and_then(|u| validate_url(u).ok())
+                    .and_then(evidence_url)
+                {
+                    item.insert("requestedUrl".into(), json!(original));
+                }
+                let media = item
+                    .get("contentType")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                if let Some((expected, compatible)) = resource_mime(kind, media) {
+                    let state = match asset["statusCode"].as_u64() {
+                        Some(200..=299) if media.is_empty() => "Header unavailable",
+                        Some(200..=299) if !compatible => "MIME mismatch",
+                        Some(200..=299) if !failed => "Compatible",
+                        None if !failed => "Unmeasured",
+                        Some(300..=399) => "Redirect or cached response",
+                        _ => "Request failed",
+                    };
+                    item.insert("expectedType".into(), json!(expected));
+                    item.insert("mimeAssessment".into(), json!(state));
                 }
                 Value::Object(item)
             });
