@@ -422,6 +422,15 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
     if let Err(error) = crate::crawler::robots_store::Simulation::configured(&config["crawler"]) {
         errors.push(issue("crawler.robots_simulation", error.to_string(), None));
     }
+    if let Err(error) =
+        crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]).link_rules()
+    {
+        errors.push(issue(
+            "crawler.exclude_link_selectors",
+            error.to_string(),
+            None,
+        ));
+    }
     if let Err(error) = crate::network_profile::validate(&config["crawler"]) {
         errors.push(issue("crawler.network_profile", error.to_string(), None));
     }
@@ -507,6 +516,7 @@ pub fn validate_config(config: &Value, unknown_rule_option_ids_warning: bool) ->
     for path in [
         "crawler.include",
         "crawler.exclude",
+        "crawler.exclude_link_selectors",
         "crawler.allow_query_params",
         "crawler.drop_query_prefixes",
         "rules.enable",

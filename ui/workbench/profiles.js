@@ -179,6 +179,7 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
   const rules = config.rules ?? {};
   const include = lineField(crawler.include);
   const exclude = lineField(crawler.exclude);
+  const linkRules = lineField(crawler.exclude_link_selectors);
   const allow = lineField(crawler.allow_query_params);
   const drop = lineField(crawler.drop_query_prefixes);
   const enable = lineField(rules.enable);
@@ -187,7 +188,7 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
   const categories = el('details', { class: 'profile-category-menu' }, el('summary', {}, 'Select categories'));
   const categoriesBody = el('div', { class: 'profile-category-list' });
   categories.append(categoriesBody);
-  for (const input of [include, exclude, allow, drop, enable, disable]) input.oninput = change;
+  for (const input of [include, exclude, linkRules, allow, drop, enable, disable]) input.oninput = change;
   categories.addEventListener('toggle', async () => {
     if (!categories.open || categories.dataset.loaded === 'true') return;
     categoriesBody.replaceChildren(el('p', { role: 'status' }, 'Loading categories…'));
@@ -228,6 +229,7 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
       el('p', { class: 'muted' }, 'Enter one pattern or parameter name per line.'),
       grid(field('Include URL patterns', include, 'For example, /products/**.'),
         field('Exclude URL patterns', exclude, 'For example, /account/**.'),
+        field('Skip links by CSS selector', linkRules, 'Match the link or any ancestor, such as nav or footer. Other links to the same URL, seeds and sitemaps still count.'),
         field('Allowed query parameters', allow), field('Dropped query prefixes', drop))),
     disclose(title('Rule selection'),
       el('p', { class: 'muted' }, 'By default all rules and categories run. Use one pattern per line, with * as a wildcard. Excluding checks can remove security findings and change scoring coverage.'),
@@ -250,7 +252,7 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
     changed() {
       const patch = {};
       for (const [section, fields] of [
-        ['crawler', { include, exclude, allow_query_params: allow, drop_query_prefixes: drop }],
+        ['crawler', { include, exclude, exclude_link_selectors: linkRules, allow_query_params: allow, drop_query_prefixes: drop }],
         ['rules', { enable, disable }],
       ]) {
         for (const [key, input] of Object.entries(fields)) {

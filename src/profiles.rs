@@ -230,6 +230,7 @@ fn validate_patch(patch: &Value, temporary: bool) -> Result<()> {
                 "max_depth",
                 "include",
                 "exclude",
+                "exclude_link_selectors",
                 "allow_query_params",
                 "drop_query_prefixes",
                 "delay_ms",

@@ -1210,6 +1210,11 @@ fn analyze_contexts_with_rows(
             )
         })
         .transpose()?;
+    let exclusions = crate::url_filter::UrlFilter::new(
+        crate::url_filter::UrlFilterOptions::from_crawler_config(&config["crawler"]),
+    )?;
+    let mut excluded_count = 0usize;
+    let mut excluded_examples = Vec::new();
     let mut robots_report = None;
     let mut comparisons = Vec::<Value>::new();
     let mut comparison_requests = diagnostics::MAX_REQUESTS;
@@ -1240,6 +1245,18 @@ fn analyze_contexts_with_rows(
                 let source = page.document_url();
                 rules::security_txt::observe(page, &source, config, opts, &mut disclosure_origins)
             }).transpose()?;
+            if opts.crawl && exclusions.has_link_rules() {
+                let mut record = |url: url::Url, el: scraper::ElementRef<'_>, source:&str| {
+                    if let Some(selector)=exclusions.excluded_by(el) {
+                        excluded_count+=1;
+                        if excluded_examples.len()<25 {
+                            excluded_examples.push(json!({"from":page.url.as_str(),"target":url.as_str().chars().take(2048).collect::<String>(),"source":source,"selector":selector}));
+                        }
+                    }
+                };
+                for (url,el) in page.raw_discovery_elements(){record(url,el,"html");}
+                if page.crawl_rendered_links.is_some(){page.visit_rendered_anchors(|url,el|{record(url,el,"rendered");Ok(())})?;}
+            }
             if check_robots && robots_report.is_none() {
                 robots_report = Some(diagnostics::robots_report(page));
             }
@@ -1621,6 +1638,9 @@ fn analyze_contexts_with_rows(
             result["extras"] = json!({});
         }
         result["extras"]["externalLinks"] = external;
+    }
+    if opts.crawl && exclusions.has_link_rules() {
+        result["extras"]["linkExclusions"] = json!({"selectors":config["crawler"]["exclude_link_selectors"],"occurrences":excluded_count,"examples":excluded_examples});
     }
     if let Some(robots) = robots_report {
         result["extras"]["robotsDiagnostics"] = robots;

@@ -9,6 +9,8 @@ use url::Url;
 pub struct UrlFilterOptions {
     pub include: Vec<String>,
     pub exclude: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exclude_link_selectors: Vec<String>,
     pub allow_query_params: Vec<String>,
     pub drop_query_prefixes: Vec<String>,
 }
@@ -17,6 +19,7 @@ impl Default for UrlFilterOptions {
         Self {
             include: vec![],
             exclude: vec![],
+            exclude_link_selectors: vec![],
             allow_query_params: vec![],
             drop_query_prefixes: ["utm_", "gclid", "fbclid", "mc_", "_ga"]
                 .map(str::to_owned)
@@ -25,6 +28,21 @@ impl Default for UrlFilterOptions {
     }
 }
 impl UrlFilterOptions {
+    pub(crate) fn link_rules(&self) -> Result<Vec<scraper::Selector>> {
+        anyhow::ensure!(
+            self.exclude_link_selectors.len() <= 32,
+            "At most 32 link selectors are supported"
+        );
+        self.exclude_link_selectors
+            .iter()
+            .map(|rule| {
+                anyhow::ensure!(rule.len() <= 512, "Link selector exceeds 512 bytes");
+                scraper::Selector::parse(rule)
+                    .map_err(|_| anyhow::anyhow!("Invalid link exclusion CSS selector: {rule}"))
+            })
+            .collect()
+    }
+
     pub(crate) fn from_crawler_config(config: &serde_json::Value) -> Self {
         let array = |key: &str| {
             config[key]
@@ -38,6 +56,7 @@ impl UrlFilterOptions {
         Self {
             include: array("include"),
             exclude: array("exclude"),
+            exclude_link_selectors: array("exclude_link_selectors"),
             allow_query_params: array("allow_query_params"),
             drop_query_prefixes: array("drop_query_prefixes"),
         }
@@ -48,6 +67,7 @@ pub struct UrlFilter {
     options: UrlFilterOptions,
     include: Vec<Regex>,
     exclude: Vec<Regex>,
+    selectors: Vec<scraper::Selector>,
 }
 pub fn glob_to_regex(pattern: &str) -> Result<Regex> {
     let mut out = String::new();
@@ -81,6 +101,22 @@ fn pathname(input: &str) -> String {
         })
 }
 impl UrlFilter {
+    pub(crate) fn excluded_by(&self, link: scraper::ElementRef<'_>) -> Option<&str> {
+        self.selectors
+            .iter()
+            .position(|selector| {
+                selector.matches(&link)
+                    || link
+                        .ancestors()
+                        .filter_map(scraper::ElementRef::wrap)
+                        .any(|el| selector.matches(&el))
+            })
+            .map(|index| self.options.exclude_link_selectors[index].as_str())
+    }
+    pub(crate) fn has_link_rules(&self) -> bool {
+        !self.selectors.is_empty()
+    }
+
     pub fn new(options: UrlFilterOptions) -> Result<Self> {
         let include = options
             .include
@@ -93,6 +129,7 @@ impl UrlFilter {
             .map(|s| glob_to_regex(s))
             .collect::<Result<Vec<_>>>()?;
         Ok(Self {
+            selectors: options.link_rules()?,
             options,
             include,
             exclude,

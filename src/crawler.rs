@@ -846,8 +846,18 @@ impl Discovery<'_, '_> {
             .index
             .depth(&self.filter.normalize_url(context.url.as_str()))?;
         if self.use_html_base {
-            for (url, nofollow) in context.raw_discovery_links() {
+            for (url, element) in context.raw_discovery_elements() {
+                if self.filter.excluded_by(element).is_some() {
+                    continue;
+                }
+                let nofollow = crate::context::has_link_rel(element, "nofollow");
                 self.discover_link(url.as_str(), parent + 1, nofollow)?;
+            }
+        } else if self.filter.has_link_rules() {
+            for (link, element) in context.links_with_elements() {
+                if link.is_internal && self.filter.excluded_by(element).is_none() {
+                    self.discover_link(&link.href, parent + 1, link.is_no_follow)?;
+                }
             }
         } else {
             for link in context.links.iter().filter(|link| link.is_internal) {
@@ -1050,7 +1060,11 @@ fn rendered_links(
     let mut raw = db.prepare(
         "INSERT INTO raw VALUES(?1,?2) ON CONFLICT(url) DO UPDATE SET nofollow=0 WHERE excluded.nofollow=0",
     )?;
-    for (url, nofollow) in context.raw_discovery_links() {
+    for (url, element) in context.raw_discovery_elements() {
+        if filter.excluded_by(element).is_some() {
+            continue;
+        }
+        let nofollow = crate::context::has_link_rel(element, "nofollow");
         // Normalization can only remove bytes after the path.
         if url[..url::Position::AfterPath].len() <= crate::context::MAX_URL_BYTES {
             raw.execute(rusqlite::params![
@@ -1074,6 +1088,9 @@ fn rendered_links(
          WHERE rendered.nofollow=1 AND excluded.nofollow=0",
     )?;
     if !context.visit_rendered_anchors(|url, element| {
+        if filter.excluded_by(element).is_some() {
+            return Ok(());
+        }
         if url.as_str().len() > crate::context::MAX_URL_BYTES
             || crate::context::validate_url(url.as_str()).is_err()
             || &url.origin() != origin
@@ -3148,6 +3165,48 @@ mod journal_render_tests {
         io::{BufRead, BufReader, Write},
         net::TcpListener,
     };
+
+    #[test]
+    fn selector_occurrences_precede_render_deduplication() -> Result<()> {
+        for reverse in [true, false] {
+            let nav = "<nav><a href='/a'>A</a><a href='/b'>B</a></nav>";
+            let body = "<main><a href='/a'>A</a></main>";
+            let mut page = Context::from_html(
+                "https://example.com/",
+                &if reverse {
+                    format!("{nav}{body}")
+                } else {
+                    format!("{body}{nav}")
+                },
+            );
+            let origin = page.url.origin();
+            page.capture_lease = Some(MemoryBudget::reader().acquire("fixture", 4096)?);
+            page.rendered_html = Some(format!(
+                "{nav}{body}<a href='/b'>Visible</a><a class='skip' href='/c'>Hidden</a>"
+            ));
+            let rules = UrlFilter::new(UrlFilterOptions {
+                exclude_link_selectors: vec!["nav".into(), "a.skip".into()],
+                ..Default::default()
+            })?;
+            assert_eq!(
+                page.raw_discovery_elements()
+                    .filter(|(_, el)| rules.excluded_by(*el).is_none())
+                    .count(),
+                1
+            );
+            let links = rendered_links(&mut page, &rules, &origin)?.unwrap();
+            assert_eq!(links.len(), 1);
+            assert_eq!(links[0].text, "Visible");
+        }
+        assert!(
+            UrlFilter::new(UrlFilterOptions {
+                exclude_link_selectors: vec!["[".into()],
+                ..Default::default()
+            })
+            .is_err()
+        );
+        Ok(())
+    }
 
     #[test]
     fn long_live_base_does_not_expand_retained_anchors_or_reorder_follow_updates() -> Result<()> {

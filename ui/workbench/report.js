@@ -728,6 +728,10 @@ function reportSummary(host, context, entries, fixes) {
   }
   const collection = result.extras?.crawl?.diagnostics;
   if (collection) host.append(disclosure('Collection details', collectionDetails(collection)));
+  const skipped = result.extras?.linkExclusions;
+  if (skipped) host.append(disclosure('Links excluded by selector', el('div', {},
+    el('p', {}, `${skipped.occurrences} matching links. These exclusions do not indicate broken links. Showing up to 25 examples.`),
+    descriptionList(skipped.examples.map(item => [item.selector, `${item.source} · ${item.from} → ${item.target}`]), 'report-small-facts'))));
   const robots = result.extras?.robotsDiagnostics;
   const comparison = result.extras?.crawlerResponseComparison;
   if (robots || comparison) {
