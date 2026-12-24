@@ -300,7 +300,8 @@ fn localized_entities(page: &Context, node: &Value, checks: &mut Vec<Value>) {
         );
         return;
     }
-    let preferred = canonical.as_ref().unwrap_or_else(|| page.document_url());
+    let document = page.document_url();
+    let preferred = canonical.as_ref().unwrap_or(&document);
     for property in ["url", "mainEntityOfPage"] {
         let v = &node[property];
         let Some(raw) = v
