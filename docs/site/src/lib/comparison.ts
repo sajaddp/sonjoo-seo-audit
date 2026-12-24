@@ -20,7 +20,7 @@ export const [pickColumns, ...picks] = tables.at(-1)!;
 export const highlights = [
   'Server log analysis', 'Free crawling', 'Account required', 'Competitor audits',
   'JavaScript rendering', 'Website speed', 'Indexability checks', 'Google Search Console',
-  'Crawl processing', 'Open source',
+  'Google Analytics 4', 'Open source',
 ].map(label => {
   const row = features.find(([feature]) => feature === label);
   if (!row) throw new Error('Missing comparison row: ' + label);

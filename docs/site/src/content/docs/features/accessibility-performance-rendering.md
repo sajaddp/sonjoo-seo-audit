@@ -15,7 +15,7 @@ sonjoo audit 'https://example.com/' --render --mobile --no-save --format json
 sonjoo audit 'https://example.com/' --render --simulate-interaction --no-save --format json
 ~~~
 
-Install an available Chromium-based browser or point `SONJOO_CHROMIUM` at its executable. The CLI `--render` and `--cwv` enable the same rendering and measurement path. For the [HTTP API](../../api/reference/#start-request-options), use `measureCwv`, and set `mobile` or `simulateInteraction` as appropriate for the audit mode. A rendered linked crawl runs desktop measurements with bounded concurrency; mobile parity and interaction simulation are single-page features.
+Install an available Chromium-based browser or point `SONJOO_CHROMIUM` at its executable. The CLI `--render` and `--cwv` enable the same rendering and measurement path. For the [HTTP API](../../api/reference/#start-request-options), use `measureCwv`, and set `mobile` or `simulateInteraction` as appropriate for the audit mode. A rendered linked crawl runs desktop measurements with bounded concurrency. Mobile parity can sample the crawl. Interaction simulation requires a single page.
 
 Browser-required rules can be unmeasured when rendering is disabled, fails, or produces no usable evidence. Sonjoo retains supported HTML checks and reports browser coverage gaps. Check the [installation guide](../../start/install/) and [troubleshooting](../../resources/troubleshooting/) when a browser feature is unavailable.
 
@@ -30,6 +30,21 @@ A rendered crawl can discover additional links from the Chromium-rendered page a
 Each crawl allows up to 25 mobile attempts in addition to the desktop renders. Each viewport has its own timeout within the overall crawl deadline. The inspector reports missing mobile layout evidence as unmeasured. Use **Mobile lab diagnostics** to open a matching mobile Lighthouse or PageSpeed Insights JSON file up to 10 MiB locally. Only applicable binary viewport and target-size checks are shown. These lab diagnostics provide no field measurements or guarantee of usability.
 
 **Mobile parity** compares desktop and emulated mobile content, titles, canonicals, structured data, and links. This can reveal a mobile rendering or template discrepancy. Other [mobile layout rules](../rules/mobile/) look at viewport declarations, likely horizontal overflow, small fonts, and interstitial patterns. The emulated run covers one browser configuration. Verify device-specific and interactive scenarios on representative devices when they matter.
+
+## Choose a performance source
+
+In a saved crawl, filter **Pages**, expand **Performance lab and field data**, then choose **Load filtered URLs**. Choose a source, select up to five eligible URLs and choose **Measure selected URLs**. Pick a device for a new measurement. The recorded crawl retains its original profile.
+
+| Source | Use it to answer | Requirements |
+| --- | --- | --- |
+| Recorded Chromium | What happened during this crawl? | Saved browser measurements. No new request. |
+| Local Lighthouse | Can I reproduce the slowdown on this computer? | [Local runner](../../api/evidence-and-exports/#local-lighthouse) and a measured page on the audited public origin. No API key. |
+| PageSpeed Insights | What does a Google lab run report on mobile or desktop? | `SONJOO_PSI_API_KEY`. Google receives the full measured URL, including its query. |
+| CrUX | What did real visitors experience at the 75th percentile? | `SONJOO_CRUX_API_KEY`. Google receives the address without the query or fragment. |
+
+Select a metric and a band to see the URLs behind it. Use **Show all results** to return to the full selection. For a redirect, check the final address. Blocked requests can make a local run partial. **Cancel measurements** preserves completed results and marks the remaining URLs as cancelled. **Export measurements** includes their states.
+
+CrUX groups query variants together. **Origin fallback** covers the whole origin when page data is unavailable. It is counted separately from page measurements. A missing value does not mean a fast page. [Configure the Google APIs](../../api/evidence-and-exports/#google-access) before requesting remote results.
 
 ## Automated accessibility checks
 

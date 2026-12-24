@@ -142,6 +142,8 @@ To try an export without your own logs, open **Log analysis → Try 100 sample U
 4. The preview appears automatically. Check the row count and expand **Preview all columns** to inspect the first few rows. Changing the address option refreshes the preview automatically. Use **Preview summary and settings** to inspect the other tabs. If you change the name, choose **Refresh preview**. The connection also works for [audit reports](../dashboard-reports/#send-an-audit-to-google-sheets). Each preview replaces the previous one across logs and audits and expires after five minutes.
 5. Choose **Create spreadsheet** to send the previewed workbook to Google Drive. Select **Open spreadsheet** to see it in My Drive. Existing spreadsheets are never modified.
 
+This export creates a new workbook. [Scheduled delivery](../history-scheduling/#send-scheduled-results-to-google-sheets) appends audit summaries only and requires a separate Sheets permission.
+
 Google Sheets allows up to 10 million cells. If you stop the upload or lose the connection, check My Drive before retrying. Reconnect if access expired. **Disconnect and revoke access** may affect other Google permissions granted to the same project.
 
 ## Limits and recovery

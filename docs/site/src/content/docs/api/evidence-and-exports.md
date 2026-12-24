@@ -115,6 +115,23 @@ Treat missing measurements as unknown. JSON can omit fields or return null. Spre
 
 Downloads use recorded data and are generated locally. PDFs require supported local Chromium. The server returns `503` if Chromium is unavailable and `429` if two professional downloads are already active or another PDF is being rendered. The new formats omit private configuration and redact recognized secrets in recorded evidence. Use the existing JSON export for raw analysis inside a trusted environment. [Dashboard reporting formats](../../features/dashboard-reports/#choose-a-report-format)
 
+## Google access
+
+Core audits, local Lighthouse and Search Console CSV imports need no Google account. In the [Google Cloud API Library](https://console.cloud.google.com/apis/library), select the project that owns your credentials and enable only the services you use.
+
+| Task | Enable in Google Cloud | Give Sonjoo |
+| --- | --- | --- |
+| [Search performance and URL Inspection](../../features/dashboard-reports/#google-search-console) | Google Search Console API | Desktop OAuth JSON and read-only access to the site |
+| [Organic landing pages](../../features/dashboard-reports/#google-analytics-4) | Google Analytics Data API | Desktop OAuth JSON, read-only access and the numeric GA4 property ID |
+| [Create an audit workbook](../../features/dashboard-reports/#send-an-audit-to-google-sheets) or [export logs](../../features/log-import/#optional-google-sheets-export) | Google Drive API | Desktop OAuth JSON and permission for files the app creates (`drive.file`) |
+| [Append scheduled results](#scheduled-looker-studio-delivery) | Google Sheets API | Separate offline authorization and a destination spreadsheet ID |
+| [Remote lab test](../../features/accessibility-performance-rendering/#choose-a-performance-source) | PageSpeed Insights API | `SONJOO_PSI_API_KEY` |
+| [Real-user performance](../../features/accessibility-performance-rendering/#choose-a-performance-source) | Chrome UX Report API | `SONJOO_CRUX_API_KEY` |
+
+For interactive connections, choose **Google Auth Platform → Clients → Create client → Desktop app** or reuse a Desktop client JSON from the same project. Sign in separately for each permission. If the external app is in testing, add the account under **Audience → Test users**. Google can revoke multiple grants for the same project when you disconnect.
+
+For PageSpeed and CrUX, create a key under [Credentials](https://console.cloud.google.com/apis/credentials). Restrict it to the APIs you use. One key restricted to both APIs can supply both variables. Set them in the process that launches Sonjoo and restart it. Keep the JSON, keys and tokens outside your repository and readable only by your user.
+
 ## Optional measurements
 
 Only request external data for URLs you can share with the provider. These lookups are independent of audit scores. Configure keys in the environment of the process that runs Sonjoo, then restart it. Never put secrets in report links, CSV files or the repository.
@@ -145,12 +162,14 @@ Open **Pages → Performance lab and field data**, choose **Local Lighthouse** a
 
 ### Scheduled Looker Studio delivery
 
-1. Enable the Google Sheets API. Use a dedicated account with access only to the destination spreadsheet. Obtain an offline OAuth grant for `https://www.googleapis.com/auth/spreadsheets`. Set `SONJOO_LOOKER_CLIENT_ID`, `SONJOO_LOOKER_CLIENT_SECRET` and `SONJOO_LOOKER_REFRESH_TOKEN` on the machine that runs the dashboard.
+A [manual export](../../features/dashboard-reports/#send-an-audit-to-google-sheets) creates a new file through Drive. Scheduled delivery uses the Sheets API to append rows to an existing spreadsheet you can edit. The Desktop JSON does not contain a refresh token.
+
+1. Enable the Google Sheets API. Use a dedicated account with access only to the destination spreadsheet. Use the [offline OAuth flow for desktop apps](https://developers.google.com/identity/protocols/oauth2/native-app) with the `https://www.googleapis.com/auth/spreadsheets` scope. The refresh token must belong to the same client ID and secret. Set `SONJOO_LOOKER_CLIENT_ID`, `SONJOO_LOOKER_CLIENT_SECRET` and `SONJOO_LOOKER_REFRESH_TOKEN` on the machine that runs the dashboard.
 2. Create a tab named `Sonjoo` with these headers in columns A through J, in order. Connect Looker Studio to this tab using the Google Sheets connector.
 
    ```text
    auditId,date,scope,measured,attempted,completionState,scoringVersion,score,failed,warnings
    ```
 
-3. Schedule a saved crawl. In **Looker Studio · scheduled delivery**, enter the spreadsheet ID, select score or issue counts or both, and authorize uploads. The first seven fields always accompany a delivery. Unselected fields and unavailable comparable scores stay blank.
+3. [Schedule a saved crawl](../../features/history-scheduling/#schedule-a-recurring-website-crawl). In **Schedule this crawl → Looker Studio · scheduled delivery**, enter the spreadsheet ID, select score or issue counts or both, and choose **Authorize scheduled uploads**. The first seven fields always accompany a delivery. Unselected fields and unavailable comparable scores stay blank.
 4. Keep Sonjoo running for scheduled crawls. Each successful scheduled save triggers a row append. **Check delivery** shows the last status. Delivery errors leave the audit intact. Looker Studio refreshes according to its own data freshness settings. Use **Stop uploads** to disable future deliveries and revoke the OAuth grant at Google if no longer needed.
