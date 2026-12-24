@@ -469,6 +469,15 @@ export function renderUrlDetail(host, payload, options = {}) {
   const browserState = row.rendered || evidence?.resources?.observed || documentSource ? 'unavailable'
     : evidence || markupState === 'unmeasured' || row.rendered === false ? 'unmeasured' : 'unavailable';
   const advanced = el('div', { class: 'url-detail-sections' },
+    evidence?.bingPreferences && disclosure('Bing AI preferences', () => {
+      const prefs = evidence.bingPreferences;
+      return el('div', {}, pairs([['Training', prefs.training], ['Grounding', prefs.grounding],
+        ['robots.txt · __usage_ai-training', prefs.siteTraining],
+        ...prefs.declarations.map(d => [d.source + ' · ' + d.agent, d.name + ' · ' + d.value])]),
+        el('p', {}, 'Page settings override site training. Grounding is page-only. DisallowExtended limits grounding to Microsoft experiences. Preferences do not prove usage or affect search eligibility.'),
+        el('a', { href: 'https://www.bing.com/webmasters/help/new-ai-preferences-2t1cc16d', rel: 'noreferrer', target: '_blank' },
+          'Bing transition · enforcement from Feb 1, 2027 · NoCache and NoArchive transition Mar 1 · temporary preferences expire Sep 30'));
+    }),
     disclosure('HTTP response and redirects', () => responses(row, response)),
     disclosure('Indexability and directives', () => pairs([
       ['Indexability', renderIndexability?.(row)], ['Canonical status', canonicalLabel?.(row.canonicalState)],

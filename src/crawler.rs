@@ -241,7 +241,7 @@ struct RobotsGroup {
 pub struct RobotsMatcher {
     rules: Vec<RobotsRule>,
     normalize_paths: bool,
-    matched_agent: Option<String>,
+    pub(crate) matched_agent: Option<String>,
     pub crawl_delay_seconds: Option<f64>,
 }
 

@@ -631,6 +631,84 @@ fn performance(page: &Context) -> Option<Value> {
     (!group.is_empty()).then_some(Value::Object(group))
 }
 
+// https://www.bing.com/webmasters/help/new-ai-preferences-2t1cc16d
+fn bing_preferences(page: &Context) -> Value {
+    let mut declarations = Vec::new();
+    let mut collect = |agent: &str, source: &str, raw: &str| {
+        let Some((name, value)) = raw.split_once(':') else {
+            return;
+        };
+        let name = name.trim().to_ascii_lowercase();
+        if !matches!(name.as_str(), "ai-training" | "ai-grounding") {
+            return;
+        }
+        let value = compact_text(value.trim(), 40).to_ascii_lowercase();
+        let valid = matches!(value.as_str(), "allow" | "disallow")
+            || (name == "ai-grounding" && value == "disallowextended");
+        declarations.push(json!({"source":source,"agent":agent,"name":name,"value":if valid{&value}else{"invalid"}}));
+    };
+    for name in ["robots", "bingbot"] {
+        for tag in page.select(&format!("head meta[name={name} i]")) {
+            for part in tag.attr("content").unwrap_or("").split(',') {
+                collect(name, "meta", part)
+            }
+        }
+    }
+    for (agent, part) in
+        crate::engine::robots_header_values(page.header("x-robots-tag").unwrap_or(""))
+    {
+        if agent.is_none_or(|a| a == "*" || a.eq_ignore_ascii_case("bingbot")) {
+            collect(agent.unwrap_or("*"), "X-Robots-Tag", part);
+        }
+    }
+    let site = match (page.robots_response_status, page.robots_txt.as_deref()) {
+        (Some(200), Some(body)) => {
+            let matcher = crate::crawler::RobotsMatcher::for_product(body, "__usage_ai-training");
+            if matcher.matched_agent.as_deref() != Some("__usage_ai-training") {
+                "allow (default)"
+            } else {
+                match matcher.decision(page.document_url().as_str()) {
+                    (_, None) => "allow (default)",
+                    (true, _) => "allow",
+                    (false, _) => "disallow",
+                }
+            }
+        }
+        (Some(404 | 410), _) => "allow (default)",
+        _ => "unavailable",
+    };
+    let effective = |name: &str, fallback: &str| {
+        let values = declarations
+            .iter()
+            .filter(|v| v["name"] == name)
+            .map(|v| v["value"].as_str().unwrap())
+            .collect::<BTreeSet<_>>();
+        match values.len() {
+            0 => fallback.to_owned(),
+            1 => values.first().unwrap().to_string(),
+            _ => "conflict".to_owned(),
+        }
+    };
+    json!({"training":effective("ai-training",site),"grounding":effective("ai-grounding","allow (default)"),"siteTraining":site,"declarations":declarations.iter().take(16).collect::<Vec<_>>(),"total":declarations.len()})
+}
+
+#[test]
+fn bing_page_preferences_override_site_without_changing_crawl() {
+    let mut page = Context::from_html(
+        "https://example.test/",
+        "<meta name=bingbot content='ai-training:allow'>",
+    );
+    page.robots_response_status = Some(200);
+    page.robots_txt = Some("User-agent: __usage_ai-training\nDisallow: /".into());
+    page.headers.insert(
+        "x-robots-tag".into(),
+        "Bingbot: ai-grounding:disallowextended\nGooglebot: ai-training:disallow".into(),
+    );
+    let pref = bing_preferences(&page);
+    assert_eq!(pref["siteTraining"], "disallow");
+    assert_eq!(pref["training"], "allow");
+    assert_eq!(pref["grounding"], "disallowextended");
+}
 pub(super) fn capture(
     page: Option<&Context>,
     record: &Value,
@@ -644,6 +722,7 @@ pub(super) fn capture(
     if let Some(page) = page {
         let mut resources = Map::new();
         if html {
+            evidence.insert("bingPreferences".into(), bing_preferences(page));
             evidence.insert("headings".into(), headings(page));
             evidence.insert("structuredData".into(), structured_data(page));
             evidence.insert("externalLinks".into(), external_links(page));

@@ -669,7 +669,9 @@ fn snapshot(c: &Context) -> Value {
     }
     p
 }
-const ROBOTS_ARGUMENTS: [&str; 4] = [
+const ROBOTS_ARGUMENTS: [&str; 6] = [
+    "ai-training",
+    "ai-grounding",
     "max-snippet",
     "max-image-preview",
     "max-video-preview",
