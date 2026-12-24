@@ -85,14 +85,12 @@ export function snippet(row) {
     update();
   }
   reset();
-  return el('details', { class: 'investigation-disclosure', oninput: update },
-    el('summary', {}, 'Search result preview'),
-    el('section', { class: 'stack' }, el('p', {}, 'Approximation only. Search engines may rewrite both fields for each query.'),
+  return el('section', { class: 'stack', oninput: update }, el('p', {}, 'Approximation only. Search engines may rewrite both fields for each query.'),
       field('Layout', mode), preview, field('Proposed title', title), field('Proposed description', description),
       el('div', { class: 'row' }, copyButton(() => [title.value, description.value].join('\n')),
         el('button', { type: 'button', onclick: reset }, 'Reset draft')),
       el('p', {}, 'Recorded title · ', el('bdi', {}, row.title || 'Missing')),
-      el('p', {}, 'Recorded description · ', el('bdi', {}, row.metaDescription || 'Missing'))));
+      el('p', {}, 'Recorded description · ', el('bdi', {}, row.metaDescription || 'Missing')));
 }
 
 function draftEditor() {

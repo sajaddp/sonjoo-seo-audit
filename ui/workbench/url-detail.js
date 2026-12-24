@@ -521,7 +521,8 @@ export function renderUrlDetail(host, payload, options = {}) {
     target.scrollIntoView({ block: 'start' });
   };
   host.replaceChildren(
-    el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices, snippet(row), targetEditor(row,options.context), crux(row.url),
+    el('section', { class: 'url-detail', 'aria-labelledby': title.id }, header, ...notices,
+      disclosure('Search result preview', () => snippet(row)), targetEditor(row,options.context), crux(row.url),
       el('div', { class: 'url-detail-tools' }, jump, recheck), facts, issues, advanced));
   return title;
 }
