@@ -973,8 +973,7 @@ impl Fetcher {
                         return head;
                     }
                     rejected_head = head.as_ref().ok().map(|p| p.status);
-                    let get = self.send(&url, &options);
-                    get
+                    self.send(&url, &options)
                 }
             })?;
             if persists

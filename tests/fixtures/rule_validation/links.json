@@ -53,24 +53,7 @@
       "policy": "Only observed 404 and 410 establish a missing destination. Server errors require verification. Access restrictions, rate limits and transport failures leave completion unmeasured when no concrete failure was observed.",
       "binary_defect_statuses": [
         "fail"
-      ],
-      "review": {
-        "content_digest": "0bcb1117b5daa0153e9cf5e1f046cf6739edf1ae4eb592d3abe2aa1388c4be2f",
-        "reviewer": "score_review",
-        "date": "2026-12-03",
-        "note": "Independently reviewed revised rule semantics and evidence assertions. Preserved existing case IDs, order, options, request assertions and measured-defect controls. Existing input changes are confined to millisecond timestamp encodings for the same instant.",
-        "case_ids": [
-          "links-broken-internal.defect-with-unavailable-peer",
-          "links-broken-internal.duplicate-and-fragment",
-          "links-broken-internal.explicitly-gone",
-          "links-broken-internal.no-links",
-          "links-broken-internal.partially-unavailable",
-          "links-broken-internal.target-deleted",
-          "links-broken-internal.target-errors",
-          "links-broken-internal.target-reachable",
-          "links-broken-internal.target-temporarily-unavailable"
-        ]
-      }
+      ]
     },
     {
       "rule_id": "links-external-valid",
@@ -828,20 +811,7 @@
       "policy": "One or more distinct source pages pass and zero fails for non-entry pages. Orphan status is relative to the collected graph.",
       "binary_defect_statuses": [
         "fail"
-      ],
-      "review": {
-        "content_digest": "bcdfd143a3789d00b64177890938ce3603af6f13c05410ddf9d23f82c258099c",
-        "reviewer": "Independent content and standards reviewer",
-        "date": "2026-11-26",
-        "note": "Reviewed entry exemption and the zero/one/two distinct inbound source graph cases; duplicated links from one page do not change the source count.",
-        "case_ids": [
-          "links-orphan-pages.entry-page",
-          "links-orphan-pages.no-crawl-graph",
-          "links-orphan-pages.one-linking-page",
-          "links-orphan-pages.two-linking-pages",
-          "links-orphan-pages.unlinked-seed"
-        ]
-      }
+      ]
     },
     {
       "rule_id": "links-localhost",
