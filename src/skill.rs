@@ -14,9 +14,19 @@ const CLI_RANGE: &str = ">=1.6.2, <2.0.0";
 #[derive(Subcommand)]
 pub enum Command {
     /// Install the bundled skill offline. Existing copies are preserved.
-    Install(Target),
+    Install {
+        #[command(flatten)]
+        options: Options,
+        #[arg(long)]
+        replace: bool,
+    },
     /// Update an unmodified CLI-managed skill to the bundled revision.
-    Update(Target),
+    Update {
+        #[command(flatten)]
+        options: Options,
+        #[arg(long,conflicts_with_all=["dir","scope","agent"])]
+        all: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -174,26 +184,167 @@ fn inspect(root: &Path, path: &Path) -> Result<CopyState> {
     Ok(CopyState::Managed(receipt))
 }
 
+#[derive(Args)]
+pub struct Options {
+    #[arg(long, requires = "scope")]
+    agent: Option<Agent>,
+    #[arg(long, requires = "agent")]
+    scope: Option<Scope>,
+    /// Absolute parent directory for the bundled sonjoo-audit skill.
+    #[arg(long,conflicts_with_all=["agent","scope"])]
+    dir: Option<PathBuf>,
+    #[arg(long)]
+    json: bool,
+}
+fn registry() -> PathBuf {
+    sonjoo::storage::home().join("skill-destinations.json")
+}
+fn custom_dirs() -> Result<Vec<PathBuf>> {
+    let path = registry();
+    if metadata(&path)?.is_none() {
+        return Ok(vec![]);
+    }
+    Ok(serde_json::from_slice(&read_file(&path, 1024 * 1024)?)?)
+}
+fn remember(dir: &Path) -> Result<()> {
+    let mut dirs = custom_dirs()?;
+    if dirs.iter().any(|d| d == dir) {
+        return Ok(());
+    }
+    dirs.push(dir.into());
+    let path = registry();
+    let parent = path.parent().unwrap();
+    fs::create_dir_all(parent)?;
+    let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+    serde_json::to_writer(&mut temp, &dirs)?;
+    temp.persist(path)?;
+    Ok(())
+}
+fn custom_root(dir: &Path) -> Result<PathBuf> {
+    ensure!(
+        dir.is_absolute()
+            && dir.file_name().is_some()
+            && !dir
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir)),
+        "Use an absolute skills directory without parent traversal"
+    );
+    Ok(dir.ancestors().last().unwrap().into())
+}
 impl Command {
     pub fn run(self) -> Result<u8> {
-        let (target, update) = match self {
-            Self::Install(t) => (t, false),
-            Self::Update(t) => (t, true),
+        let (opts, update, all, force) = match self {
+            Self::Install { options, replace } => (options, false, false, replace),
+            Self::Update { options, all } => (options, true, all, false),
         };
-        let root = target.root()?;
-        let path = target.path(&root);
-        let action = install(target, &root, update)
-            .map_err(|error| anyhow::anyhow!("{} — {error:#}", path.display()))?;
-        println!("{action} {NAME} at {}", path.display());
-        Ok(0)
+        let mut paths = std::collections::BTreeMap::new();
+        if all {
+            for scope in [Scope::User, Scope::Project] {
+                for agent in [Agent::Codex, Agent::ClaudeCode, Agent::Antigravity] {
+                    let target = Target { agent, scope };
+                    let root = target.root()?;
+                    paths.insert(target.path(&root), (root, Some(target)));
+                }
+            }
+            for dir in custom_dirs()? {
+                paths.insert(dir.join(NAME), (custom_root(&dir)?, None));
+            }
+        } else if let Some(dir) = &opts.dir {
+            paths.insert(dir.join(NAME), (custom_root(dir)?, None));
+        } else {
+            let target = Target {
+                agent: opts.agent.context("Choose --agent and --scope, or --dir")?,
+                scope: opts.scope.context("Choose a scope")?,
+            };
+            let root = target.root()?;
+            paths.insert(target.path(&root), (root, Some(target)));
+        }
+        let mut results = Vec::new();
+        let mut failed = false;
+        for (path, (root, target)) in paths {
+            let mut backup = None;
+            let action = (|| -> Result<&str> {
+                let state = inspect(&root, &path)?;
+                if all && !matches!(state, CopyState::Managed(_)) {
+                    return Ok("Skipped unmanaged, missing or edited destination");
+                }
+                if force && !matches!(state, CopyState::Missing) {
+                    let saved = tempfile::Builder::new()
+                        .prefix(".sonjoo-backup-")
+                        .tempdir_in(path.parent().unwrap())?;
+                    let previous = saved.path().join(NAME);
+                    fs::rename(&path, &previous)?;
+                    saved.keep();
+                    backup = Some(previous.clone());
+                    if let Err(error) = install_at(target, &root, &path, false) {
+                        if let Err(restore) = fs::rename(&previous, &path) {
+                            bail!(
+                                "{error}. Restore {} manually ({restore})",
+                                previous.display()
+                            )
+                        }
+                        backup = None;
+                        fs::remove_dir(previous.parent().unwrap())?;
+                        return Err(error);
+                    }
+                    if let Some(dir) = &opts.dir {
+                        remember(dir)?
+                    }
+                    return Ok("Replaced");
+                }
+                let result = install_at(target, &root, &path, update)?;
+                if let Some(dir) = &opts.dir {
+                    remember(dir)?
+                }
+                Ok(result)
+            })();
+            let (outcome, error) = match action {
+                Ok(status) => (status, None),
+                Err(e) => {
+                    failed = true;
+                    ("Failed", Some(format!("{e:#}")))
+                }
+            };
+            if !opts.json {
+                if let Some(error) = &error {
+                    eprintln!("{} — {error}", path.display());
+                } else {
+                    println!("{outcome} {NAME} at {}", path.display());
+                }
+                if let Some(old) = &backup {
+                    println!("Backup: {}", old.display());
+                }
+            }
+            results.push(serde_json::json!({"destination":path,"revision":hex::encode(Sha256::digest(CONTENT)),"outcome":outcome,"error":error,"backup":backup}));
+        }
+        if opts.json {
+            println!("{}", serde_json::Value::Array(results));
+        }
+        Ok(if failed { 2 } else { 0 })
     }
 }
 
+#[cfg(test)]
 fn install(target: Target, root: &Path, update: bool) -> Result<&'static str> {
-    let path = target.path(root);
+    install_at(Some(target), root, &target.path(root), update)
+}
+fn install_at(
+    target: Option<Target>,
+    root: &Path,
+    path: &Path,
+    update: bool,
+) -> Result<&'static str> {
+    let command = |action: &str| {
+        target.map(|t| t.command(action)).unwrap_or_else(|| {
+            format!(
+                "sonjoo skill {action} --dir {}",
+                path.parent().unwrap().display()
+            )
+        })
+    };
     let bundled = Receipt::new(CONTENT, CLI_RANGE.parse()?);
-    let previous = match inspect(root, &path)? {
-        CopyState::Missing if update => bail!("Skill missing. Run {}", target.command("install")),
+    let previous = match inspect(root, path)? {
+        CopyState::Missing if update => bail!("Skill missing. Run {}", command("install")),
         CopyState::Missing => None,
         CopyState::External => {
             bail!("Externally managed copy. Use its original installer or move it aside first.")
@@ -206,7 +357,7 @@ fn install(target: Target, root: &Path, update: bool) -> Result<&'static str> {
         }
         CopyState::Managed(r) if r == bundled => return Ok("Already current"),
         CopyState::Managed(_) if !update => {
-            bail!("Already installed. Run {}", target.command("update"))
+            bail!("Already installed. Run {}", command("update"))
         }
         CopyState::Managed(r) => Some(r),
     };
@@ -220,7 +371,7 @@ fn install(target: Target, root: &Path, update: bool) -> Result<&'static str> {
     fs::write(new.join("SKILL.md"), CONTENT)?;
     fs::write(new.join(RECEIPT), serde_json::to_vec_pretty(&bundled)?)?;
     if let Some(previous) = previous {
-        replace(&path, stage, previous)?;
+        replace(path, stage, previous)?;
         Ok("Updated")
     } else {
         fs::rename(new, path)?;
@@ -282,6 +433,23 @@ fn describe(target: Target, state: &CopyState, cli: &semver::Version) -> String 
 pub fn diagnostics(project: &Path, home: Option<&Path>) -> Vec<String> {
     let cli = semver::Version::parse(env!("CARGO_PKG_VERSION")).expect("Cargo package version");
     let mut lines = Vec::new();
+    match custom_dirs() {
+        Ok(dirs) => {
+            for dir in dirs {
+                let path = dir.join(NAME);
+                let state = match custom_root(&dir).and_then(|root| inspect(&root, &path)) {
+                    Ok(CopyState::Managed(receipt)) if receipt.cli.matches(&cli) => "managed",
+                    Ok(CopyState::Managed(_)) => "incompatible",
+                    Ok(CopyState::Edited(_)) => "edited",
+                    Ok(CopyState::External) => "external",
+                    Ok(CopyState::Missing) => "missing",
+                    Err(_) => "unsafe or unreadable",
+                };
+                lines.push(format!("Custom skill {} — {state}", path.display()));
+            }
+        }
+        Err(error) => lines.push(format!("Cannot read skill destinations: {error}")),
+    }
     if home.is_none() {
         lines.push("Unknown user skill location. Check your home directory setting.".to_owned());
     }
