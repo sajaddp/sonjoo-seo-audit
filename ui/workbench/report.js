@@ -728,6 +728,10 @@ function reportSummary(host, context, entries, fixes) {
   }
   const collection = result.extras?.crawl?.diagnostics;
   if (collection) host.append(disclosure('Collection details', collectionDetails(collection)));
+  const pairs = result.extras?.slashVariants;
+  if (pairs) host.append(disclosure('Trailing slash comparisons', el('div', {},
+    pairs.length ? pairs.map(pair => disclosure(pair.withoutSlash.url + ' · ' + pair.state.replaceAll('-', ' '),
+      el('pre', {}, JSON.stringify(pair, null, 2)))) : 'No eligible paths were observed.')));
   const skipped = result.extras?.linkExclusions;
   if (skipped) host.append(disclosure('Links excluded by selector', el('div', {},
     el('p', {}, `${skipped.occurrences} matching links. These exclusions do not indicate broken links. Showing up to 25 examples.`),

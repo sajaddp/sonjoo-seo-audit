@@ -28,7 +28,7 @@ pub(super) fn schemas(tools: &mut [Value]) {
         "interactions":{"type":"array","items":{"type":"object"}}}),
     );
     let crawler = object(
-        json!({"include":strings,"exclude":strings,"exclude_link_selectors":strings,"allow_query_params":strings,
+        json!({"include":strings,"exclude":strings,"check_slash_variants":flag,"exclude_link_selectors":strings,"allow_query_params":strings,
         "drop_query_prefixes":strings,"delay_ms":range(0,60000),"per_host_delay_ms":range(0,60000),
         "per_host_concurrency":range(1,5),"max_retry_after_ms":range(0,600000),
         "max_depth":props["maxDepth"],"record_text":flag,"user_agent":text,"network_profile":text,

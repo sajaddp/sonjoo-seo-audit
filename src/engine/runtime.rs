@@ -1201,6 +1201,8 @@ fn analyze_contexts_with_rows(
     let page_count = pages.len();
     let check_security_txt = active_ids.contains(rules::security_txt::ID);
     let mut disclosure_origins = crate::resource::Distinct::default();
+    let mut slash_pairs = (config["crawler"]["check_slash_variants"] == true)
+        .then(diagnostics::slash_pairs::Pairs::default);
     let compare_crawlers =
         !stored_analysis && config["crawler"]["compare_crawler_responses"] == true;
     let probe_filter = compare_crawlers
@@ -1245,6 +1247,7 @@ fn analyze_contexts_with_rows(
                 let source = page.document_url();
                 rules::security_txt::observe(page, &source, config, opts, &mut disclosure_origins)
             }).transpose()?;
+            if let Some(pairs)=&mut slash_pairs {pairs.observe(page);}
             if opts.crawl && exclusions.has_link_rules() {
                 let mut record = |url: url::Url, el: scraper::ElementRef<'_>, source:&str| {
                     if let Some(selector)=exclusions.excluded_by(el) {
@@ -1368,6 +1371,25 @@ fn analyze_contexts_with_rows(
             Ok(())
         })??;
     }
+    let slash_report = if let Some(pairs) = slash_pairs
+        && page_count > 0
+    {
+        Some(pages.with_context(0, |entry| {
+            pairs.finish(
+                entry,
+                &exclusions,
+                audit_agent,
+                !stored_analysis
+                    && !opts.staging
+                    && entry.collect_tls
+                    && config["crawler"]["network_profile"].is_null()
+                    && crawl_report["stoppedByDeadline"] != true
+                    && !comparisons.iter().any(|s| s["hostRateLimited"] == true),
+            )
+        })?)
+    } else {
+        None
+    };
     // Fresh audits own the response memo. Report assembly reads captured evidence.
     if owns_fetcher {
         pages.release_cached_responses();
@@ -1638,6 +1660,9 @@ fn analyze_contexts_with_rows(
             result["extras"] = json!({});
         }
         result["extras"]["externalLinks"] = external;
+    }
+    if let Some(pairs) = slash_report {
+        result["extras"]["slashVariants"] = json!(pairs);
     }
     if opts.crawl && exclusions.has_link_rules() {
         result["extras"]["linkExclusions"] = json!({"selectors":config["crawler"]["exclude_link_selectors"],"occurrences":excluded_count,"examples":excluded_examples});

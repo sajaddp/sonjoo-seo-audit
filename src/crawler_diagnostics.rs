@@ -12,6 +12,8 @@ use sha2::{Digest, Sha256};
 use std::time::Instant;
 use url::Url;
 
+#[path = "slash_pairs.rs"]
+pub(crate) mod slash_pairs;
 const BROWSER: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 pub(crate) const MAX_PAGES: usize = 2;
 pub(crate) const MAX_REQUESTS: usize = 24;
