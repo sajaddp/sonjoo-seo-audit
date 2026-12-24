@@ -18,6 +18,7 @@ pub(crate) struct Filters<'a> {
     source: &'a str,
     n: usize,
     threshold: f64,
+    topic: Option<usize>,
     reference: Option<&'a str>,
 }
 impl<'a> Filters<'a> {
@@ -35,6 +36,7 @@ impl<'a> Filters<'a> {
         Ok(Self {
             view,
             threshold,
+            topic: get("topic").map(str::parse).transpose()?,
             platform: choice("platform", get("platform"), &["og", "twitter"])?,
             problem: choice(
                 "problem",

@@ -430,6 +430,8 @@ function selectionEvidence(endpoint, selection) {
   const root = disclosure('Anchor text and segment findings', el('div', { class: 'investigation-stack' },
     field('Evidence for selected URLs', view), controls, phrases, semantic, status, results), { id: 'selection-evidence' });
   let active;
+  let topic;
+  let previousScope;
   const limit = 25;
   async function load(offset = 0) {
     active?.abort();
@@ -447,6 +449,9 @@ function selectionEvidence(endpoint, selection) {
     if (!semantic.hidden) {
       query.set('threshold', threshold.value);
       if (reference.value) query.set('reference', reference.value);
+      if (previousScope !== query.toString()) topic = undefined;
+      previousScope = query.toString();
+      if (topic) query.set('topic',topic);
     }
     controls.hidden = !semantic.hidden || !phrases.hidden || view.value === 'findings';
     if (!controls.hidden) {
@@ -477,9 +482,15 @@ function selectionEvidence(endpoint, selection) {
         (c.externalRecorded ? 'HTML links and recorded JavaScript links. ' : 'External link coverage unavailable. ') +
         'Text is limited to 200 characters. Generic wording is assessed on English pages. ') +
         quantity(data.total) + ' rows.';
+      if (!semantic.hidden && c.clusters) {
+        results.append(el('h3',{},'Topic clusters'),button('All topics',()=>{topic=undefined;load();}),
+          el('p',{},(c.members-c.measured)+' pages could not be analyzed. Single-member topics are isolated at this threshold.'),
+          el('div',{class:'row'},c.clusters.map(([id,n])=>el('button',{type:'button','aria-pressed':id===topic,onclick:()=>{topic=id;load();}},
+            'Topic '+id+' · '+n+(n===1?' isolated':''),el('meter',{min:0,max:c.measured,value:n,'aria-label':'URLs in topic '+id})))));
+      }
       if (!data.total) return;
       query.set('export', 'csv');
-      const rows = data.rows.map((row) => row.map((cell, index) => !index && !cell ? '(empty)' : cell));
+      const rows = data.rows.map((row) => row.map((cell, index) => !index && !semantic.hidden ? inventoryUrl(cell) : !index && !cell ? '(empty)' : cell));
       results.append(table(data.columns, rows, { label: view.selectedOptions[0].textContent }),
         el('div', { class: 'investigation-filter-actions' },
           button('Previous evidence', () => load(offset - limit), { disabled: !offset }),

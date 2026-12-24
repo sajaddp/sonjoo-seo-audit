@@ -169,10 +169,17 @@ pub(super) fn analyze(
             )?;
         }
     }
+    let sizes = db
+        .prepare("SELECT topic,count(*) FROM topics GROUP BY topic ORDER BY topic")?
+        .query_map([], |r| Ok([r.get::<_, usize>(0)?, r.get::<_, usize>(1)?]))?
+        .collect::<Result<Vec<_>, _>>()?;
+    if let Some(topic) = filters.topic {
+        db.execute("DELETE FROM topics WHERE topic<>?", [topic])?;
+    }
     Ok(Insights{db,budget:source.budget(),columns:&["URL","Topic","Focus cosine","Focus","Reference cosine","Language","Matched","Words","Passage"],
         sql:"SELECT json_array(url,topic,coalesce(round(focus,5),'—'),state,coalesce(round(comparison,5),'—'),lang,matched,tokens,excerpt)
           FROM topics JOIN pages USING(url) ORDER BY comparison DESC,topic,url",
-        coverage:json!({"model":id,"languages":languages,"threshold":filters.threshold,"reference":filters.reference,
+        coverage:json!({"clusters":sizes,"model":id,"languages":languages,"threshold":filters.threshold,"reference":filters.reference,
             "population":population,"members":members,"missing":missing,"limited":limited,"unsupported":unsupported,"measured":measured,"unmatched":members-missing-unsupported-measured})})
 }
 
