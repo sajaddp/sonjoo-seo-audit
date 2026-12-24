@@ -967,9 +967,12 @@ function reportSummary(host, context, entries, fixes) {
         if (!sample.browser) continue;
         diagnostics.append(descriptionList([
           ['Browser User-Agent', response(sample.browser)],
-          ...sample.crawlers.map(({ crawler, userAgentMode, robots, observed, challengeScope, differentHttpPath, contentState, primaryTextChanges, recommendation }) => [
+          ...sample.crawlers.map(({ crawler, userAgentMode, robots, observed, indexComparison, challengeScope, differentHttpPath, contentState, primaryTextChanges, recommendation }) => [
             userAgentMode === 'product-token-simulation' ? `${crawler} (product token)` : crawler,
             [`Robots policy: ${formatState(robots.state)}`, response(observed),
+              indexComparison && 'Simulated indexing · ' + indexComparison,
+              indexComparison && 'Visitor · ' + (sample.browser.indexDeclarations?.join(', ') ?? 'Unavailable'),
+              indexComparison && 'Crawler · ' + (observed.indexDeclarations?.join(', ') ?? 'Unavailable'),
               challengeScope && 'Likely challenge · ' + formatState(challengeScope),
               differentHttpPath && 'Observed HTTP path differs',
               (primaryTextChanges?.addedBlocks || primaryTextChanges?.removedBlocks)

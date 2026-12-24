@@ -90,7 +90,7 @@ pub(crate) fn noindex(c: &Context) -> bool {
         .any(|directive| matches!(directive.as_str(), "noindex" | "none"))
 }
 // Commas and semicolons can occur inside a link target or quoted parameter.
-fn split_link_header(value: &str, delimiter: char) -> impl Iterator<Item = &str> {
+pub(crate) fn split_link_header(value: &str, delimiter: char) -> impl Iterator<Item = &str> {
     let mut in_target = false;
     let mut in_quotes = false;
     let mut escaped = false;
@@ -122,7 +122,7 @@ pub(crate) fn link_target_with_relation<'a>(value: &'a str, expected: &str) -> O
     split_link_header(value, ',').find_map(|link| link_target_for_relation(link, expected))
 }
 
-fn link_target_for_relation<'a>(link: &'a str, expected: &str) -> Option<&'a str> {
+pub(crate) fn link_target_for_relation<'a>(link: &'a str, expected: &str) -> Option<&'a str> {
     let (target, parameters) = link.trim().strip_prefix('<')?.split_once('>')?;
     let parameters = parameters.trim_start().strip_prefix(';')?;
     let relation = split_link_header(parameters, ';')

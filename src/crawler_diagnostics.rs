@@ -394,6 +394,7 @@ fn probe(
             evidence["bodySha256"] = json!(hex::encode(Sha256::digest(&response.bytes)));
         }
         if let Some(text) = &text {
+            evidence["indexDeclarations"] = probe_directives(&response);
             evidence["primaryTextSample"] = json!(
                 text.blocks
                     .first()
@@ -476,6 +477,76 @@ fn challenge_markup(status: u16, document: Option<&scraper::Html>) -> bool {
         }
     }
     false
+}
+
+fn probe_directives(response: &crate::context::FetchedPage) -> Value {
+    use crate::rules::group1::{link_target_for_relation, split_link_header};
+    let document = scraper::Html::parse_document(&response.html);
+    let base = crate::context::discovery_base(&document, &response.url);
+    let mut entries = std::collections::BTreeSet::new();
+    let mut canonical = |source: &str, base: &Url, href: &str| {
+        let dest = base
+            .join(href)
+            .ok()
+            .filter(|url| matches!(url.scheme(), "http" | "https") && !href.is_empty());
+        entries.insert(format!(
+            "{source} canonical {}",
+            dest.as_ref()
+                .map(evidence_url)
+                .as_deref()
+                .unwrap_or("invalid")
+        ));
+    };
+    for tag in document
+        .select(&scraper::Selector::parse("head link[rel~=canonical i][href]").unwrap())
+        .take(16)
+    {
+        canonical("HTML", &base, tag.attr("href").unwrap());
+    }
+    for target in split_link_header(response.header("link").unwrap_or(""), ',')
+        .filter_map(|s| link_target_for_relation(s, "canonical"))
+        .take(16)
+    {
+        canonical("HTTP", &response.url, target);
+    }
+    let mut note = |source: &str, agent: &str, raw: &str| {
+        for token in crate::engine::robots_directive_tokens(raw) {
+            if matches!(
+                token.as_str(),
+                "index"
+                    | "noindex"
+                    | "all"
+                    | "none"
+                    | "follow"
+                    | "nofollow"
+                    | "nosnippet"
+                    | "noimageindex"
+            ) {
+                entries.insert(format!("{source} {} {token}", agent.to_ascii_lowercase()));
+            }
+        }
+    };
+    for tag in document.select(&scraper::Selector::parse("head meta[name][content]").unwrap()) {
+        let agent = tag.attr("name").unwrap();
+        if agent.eq_ignore_ascii_case("robots")
+            || crawler_agents()
+                .as_object()
+                .unwrap()
+                .keys()
+                .any(|a| agent.eq_ignore_ascii_case(a))
+        {
+            note("meta", agent, tag.attr("content").unwrap());
+        }
+    }
+    for (agent, value) in
+        crate::engine::robots_header_values(response.header("x-robots-tag").unwrap_or(""))
+    {
+        let name = agent.unwrap_or("robots");
+        if name.len() < 48 {
+            note("X-Robots-Tag", name, value);
+        }
+    }
+    json!(entries.into_iter().take(48).collect::<Vec<_>>())
 }
 
 fn response_evidence(
@@ -653,6 +724,15 @@ pub(crate) fn compare(
             "userAgentMode": if agent.eq_ignore_ascii_case(product) { "product-token-simulation" } else { "documented-header-simulation" },
             "robots":permission(&policy,url)});
         compare_evidence(&baseline, &baseline_shingles, &observed, &mut comparison);
+        let left=&baseline.evidence["indexDeclarations"];
+        let right=&observed.evidence["indexDeclarations"];
+        let scoped=format!(" {} ",product.to_ascii_lowercase());
+        comparison["indexComparison"]=json!(if comparison["contentState"]!="compared"|| !left.is_array()|| !right.is_array(){
+            "Inconclusive"
+        } else if left!=right {"Response declarations differ"}
+        else if left.as_array().unwrap().iter().any(|entry|entry.as_str().is_some_and(|s|s.contains(&scoped))){
+            "Same declarations with crawler-specific scope"
+        }else{"Same declarations"});
         let recommendation = match observed.evidence["state"].as_str() {
             Some("rate-limited") => Some("Review rate limits for this route and crawler identity."),
             Some("http-error" | "challenge-signal") => Some("Check server, CDN, or bot-protection logs for this response."),
