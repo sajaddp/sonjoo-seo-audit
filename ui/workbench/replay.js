@@ -79,6 +79,7 @@ export function replayButton(endpoint, initial) {
     const status = el('p', { role: 'status' });
     const body = el('div', { class: 'stack' });
     const history = [];
+    const task = { title: "", requirements: "" };
     let request;
     let offset = 0;
     let preferred = 'desktop-dom';
@@ -185,7 +186,7 @@ export function replayButton(endpoint, initial) {
             for (const item of saved) {
               if (item.kind.startsWith('warc-') && (!assets.has(item.url) || item.kind === 'warc-' + device)) assets.set(item.url, item);
             }
-            preview.append(taskCheck(html, page.documentUrl || url, omitted > 0 || more));
+            preview.append(taskCheck(html, page.documentUrl || url, omitted > 0 || more, task));
             preview.append(pageView(html, page.documentUrl || url, assets, open, file));
           } catch (error) {
             if (!signal.aborted && preview.contains(info)) preview.append(el('p', { role: 'alert' }, error.message));
@@ -203,9 +204,11 @@ export function replayButton(endpoint, initial) {
   });
 }
 
-function taskCheck(html, url, incomplete) {
+export function taskCheck(html, url, incomplete, task = {}) {
   const title = el('input',{placeholder:'Contact form','aria-label':'Task name'});
   const expected = el('textarea',{rows:5,'aria-label':'Requirements',placeholder:'Text: Contact\nLink: Book | /booking\nField: Email\nButton: Send'});
+  title.value = task.title || '';
+  expected.value = task.requirements || '';
   const result = el('div',{'aria-live':'polite'});
   function check() {
     const template=document.createElement('template');
@@ -213,8 +216,24 @@ function taskCheck(html, url, incomplete) {
     const root=template.content;
     root.querySelectorAll('script,style,noscript,template').forEach(node=>node.remove());
     const normalize=s=>(s||'').trim().replace(/\s+/gu,' ').normalize('NFC');
-    const name=node=>normalize(node.getAttribute('aria-labelledby')?.split(/\s+/).map(id=>root.getElementById(id)?.textContent).join(' ')
-      || node.getAttribute('aria-label') || Array.from(node.labels||[],l=>l.textContent).join(' ') || node.textContent || node.getAttribute('value'));
+    // Detached template fragments do not expose control.labels consistently.
+    const labelsById = new Map();
+    for (const label of root.querySelectorAll('label[for]')) {
+      const id = label.getAttribute('for');
+      if (!id) continue;
+      if (!labelsById.has(id)) labelsById.set(id, []);
+      labelsById.get(id).push(label.textContent);
+    }
+    function name(node) {
+      const byId = node.getAttribute('aria-labelledby')?.trim().split(/\s+/)
+        .map(id => root.getElementById(id)?.textContent).join(' ');
+      const labels = labelsById.get(node.id)?.join(' ') || node.closest('label:not([for])')?.textContent;
+      return normalize(byId) || normalize(node.getAttribute('aria-label')) || normalize(labels)
+        || (node.matches('input[type=submit],input[type=button]') ? normalize(node.value) : '')
+        || (node.matches('input[type=image]') ? normalize(node.alt) : '')
+        || (node.matches('a,button,[role=button]') ? normalize(node.textContent) || normalize(node.querySelector('img')?.alt) : '')
+        || normalize(node.getAttribute('title'));
+    }
     function resolve(href) {
       try { return new URL(href,new URL(root.querySelector('base[href]')?.getAttribute('href') || url,url)).href; }
       catch { return null; }
@@ -229,8 +248,10 @@ function taskCheck(html, url, incomplete) {
       if (!match) return el('li',{},'Invalid requirement · '+line);
       const kind=match[1].toLowerCase();
       const [wanted,href]=kind==='link'?match[2].split('|').map(normalize):[normalize(match[2])];
-      const selector={button:'button,[role=button],input[type=submit],input[type=button]',link:'a[href]',field:'input:not([type=hidden]),textarea,select'}[kind];
-      const found=selector ? Array.from(root.querySelectorAll(selector)).some(node=>name(node)===wanted &&
+      const selector={button:'button,[role=button],input[type=submit],input[type=button],input[type=image]',link:'a[href]',field:'input:not([type=hidden],[type=button],[type=image],[type=submit],[type=reset]),textarea,select'}[kind];
+      if (!wanted || kind === 'link' && (!href || !resolve(href))) return el('li',{},'Invalid requirement · '+line);
+      const found=selector ? Array.from(root.querySelectorAll(selector)).some(node=>
+        !node.closest('[hidden],[aria-hidden=true i],[inert]') && name(node)===wanted &&
         (kind!=='link'||(href && resolve(href) && resolve(node.getAttribute('href'))===resolve(href)))) :
         normalize(root.textContent).includes(wanted);
       if (found) count++;
@@ -238,8 +259,12 @@ function taskCheck(html, url, incomplete) {
     });
     result.replaceChildren(el('strong',{},title.value+' · '+count+' of '+requirements.length+' present'),el('ul',{},evidence));
   }
-  return el('details',{class:'stack',oninput:()=>result.replaceChildren()},el('summary',{},'Check task requirements'),
-    el('p',{},'Checks markup from the selected source only. No links or forms are activated. Matches do not prove the task works.'),
+  return el('details',{class:'stack',open:Boolean(task.title || task.requirements),oninput:()=>{
+    task.title = title.value;
+    task.requirements = expected.value;
+    result.replaceChildren();
+  }},el('summary',{},'Check task requirements'),
+    el('p',{},'Check the same task on another page or source in this replay. The task is cleared when you close replay. No links or forms are activated. Matches do not prove the task works.'),
     el('label',{class:'field'},'Task name',title),el('label',{class:'field'},'One per line · Text, Link (name | URL), Field or Button',expected),
     action('Check captured page',check),result);
 }

@@ -103,16 +103,20 @@ When the audit collected [custom extraction](../ai-search-extraction/#save-extra
 
 A missing field was checked on a usable page and found absent. An unavailable value may reflect an unfetched URL, unavailable evidence, or an older report. **Page inventory CSV** exports all available inventory columns in the current filtered order. **HTTP error inlinks CSV** includes final status, classification and final URL when recorded. Only 404 and 410 confirm a missing destination. [Crawl inventory API](../../api/runs-and-findings/#query-the-page-inventory)
 
+In a sitemap-only crawl, open **Declared sitemap directories** to inspect and export a directory as JSON. Counts include all parsed declarations, even when a page was never fetched. Hosts stay separate. The 100 largest directories retain up to 1,000 sorted URLs each. Beyond three examples per directory they share a 256 KiB budget. Limited groups are labeled as samples. Check collection gaps for unreadable child sitemaps.
+
 ### Explore distributions and page evidence
 
-Apply inventory filters before opening **Page distributions**. Tables and percentages cover the first 2,000 matching URLs in inventory order. Narrow larger selections and check the displayed count before comparing groups. Choose a group to review URLs or export its members. Display bands are descriptive and have no scoring effect.
+Apply inventory filters before opening **Page distributions**. Tables and percentages cover all matching URLs. The scatter plot shows up to 2,000 measured pages. Select a group to inspect or export its URLs in batches of 2,000. Display bands are descriptive and have no scoring effect.
 
 - Title, description and heading lengths use characters. Main text uses Unicode words. Band labels include the lower bound and exclude the upper bound. Flesch reading ease is limited to eligible English text.
-- Image counts refer to occurrences. A page may occur in multiple alternative-text groups. An empty attribute can be intentional. Several hreflang values can also describe one page.
+- Image counts refer to occurrences. A page may occur in multiple alternative-text groups. Explicit presentation or hidden markup is reported separately for empty alternatives. Examples show up to three occurrences per category and page with queries hidden. Several hreflang values can also describe one page.
 - Link scores are plotted against shortest observed link distance. Repeated followed links and distinct referring pages answer different questions. A missing measurement is unknown.
-- Canonical states are exclusive. Another destination may be intentional. The declaration alone cannot verify whether that destination is accessible.
+- Canonical states are exclusive. Another destination may be intentional. Target status comes from recorded inventory responses. Redacted queries and unobserved destinations have unknown status.
 
 Open a URL to edit a **Search result preview** or set a **Target phrase** for that URL. Search engines can rewrite titles and descriptions. Phrase matches are editorial guidance. **CrUX · real-user p75** requires the Chrome UX Report API and the environment variable `SONJOO_CRUX_API_KEY` on the local server. Requesting field data sends the displayed address without its query or fragment and the device type to Google. Origin fallback is optional. Field data stays separate from local measurements and is cached in the tab for one hour.
+
+In **Replay crawl**, choose a captured page and a source, then expand **Check task requirements**. Name a task and enter one requirement per line, such as `Text: Contact`, `Link: Book | /booking`, `Field: Email` or `Button: Send`. Reuse it on other pages or sources until you close replay. A missing match is inconclusive when the capture has gaps. This inspects markup without following links or submitting forms.
 
 ### Test crawl policies
 
