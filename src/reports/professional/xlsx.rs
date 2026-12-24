@@ -1129,6 +1129,32 @@ mod tests {
     }
 
     #[test]
+    fn remediation_tracks_one_group_and_keeps_input_literal() {
+        let mut report = fixture("report", None);
+        for entries in [
+            json!([]),
+            json!([{"ruleId":"core-title-present","recommendation":"=SUM(1,2) فارسی","affectedUrls":42,"evidence":"Missing title"}]),
+        ] {
+            let empty = entries.as_array().unwrap().is_empty();
+            report.header["reportSummary"]["repairQueue"] = entries;
+            let mut output = Vec::new();
+            repairs(&report, &mut output).unwrap();
+            let mut archive = Zip::new(Cursor::new(&output)).unwrap();
+            let actions = entry(&mut archive, "xl/worksheets/sheet1.xml");
+            let progress = entry(&mut archive, "xl/worksheets/sheet2.xml");
+            assert!(!actions.contains("<f>"));
+            assert!(progress.contains("COUNTIF(Actions!H2:H2,A2)"));
+            assert!(progress.contains("B2+B3"));
+            assert_eq!(actions.contains("Open,Completed,Excluded"), !empty);
+            if !empty {
+                assert_eq!(cell(&actions, "B2").as_deref(), Some("=SUM(1,2) فارسی"));
+                assert_eq!(cell(&actions, "H2").as_deref(), Some("Open"));
+                assert!(!actions.contains("H3"));
+            }
+        }
+    }
+
+    #[test]
     fn large_inventory_keeps_every_row_typed_and_filterable_without_formulas() {
         let rows: Vec<_> = (1..=10_000)
             .map(|i| {
