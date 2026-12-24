@@ -310,6 +310,14 @@ fn word_segmentation_unavailable(id: &str) -> Value {
     )
 }
 
+pub(crate) fn reading_ease(ctx: &Context) -> Option<f64> {
+    let text = ctx.main_text_with_block_boundaries();
+    if !english_sample(ctx, &text) {
+        return None;
+    }
+    reading(ctx, &text, true)["details"]["score"].as_f64()
+}
+
 fn english_sample(ctx: &Context, text: &str) -> bool {
     crate::context::english_document(&ctx.document) && !re(r"[\p{L}&&\P{Latin}]").is_match(text)
 }

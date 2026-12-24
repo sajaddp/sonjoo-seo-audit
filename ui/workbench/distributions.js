@@ -12,7 +12,29 @@ function languages(tags, region = false) {
     } catch { return 'Invalid'; }
   }))];
 }
+function band(n, thresholds) {
+  if (!Number.isFinite(n)) return unknown;
+  const i = thresholds.findIndex(cut => n < cut);
+  return i < 0 ? thresholds.at(-1)+'+' : i ? thresholds[i-1]+'–<'+thresholds[i] : '<'+thresholds[0];
+}
+function lengthGroup(n, count, thresholds) {
+  if (count === 0) return 'Absent';
+  if (count > 1) return 'Multiple';
+  if (n === 0) return 'Empty';
+  return band(n,thresholds);
+}
 export const metrics = {
+  'Main text · words': r => band(r.wordCount,[100,300,500,1000,2500]),
+  'Flesch reading ease · eligible English only': r => band(r.contentStats?.readingEase,[30,50,60,70,80,90]),
+  'Title · characters': r => lengthGroup(r.contentStats?.title,r.contentStats?.titles,[30,60,80]),
+  'Description · characters': r => lengthGroup(r.contentStats?.description,r.contentStats?.descriptions,[70,120,160]),
+  'H1 · characters': r => lengthGroup(r.contentStats?.heading,r.h1Count,[20,60,100]),
+  'Image alt · pages with occurrences': r => {
+    const images = r.contentStats?.images;
+    if (!images) return unknown;
+    if (!images.some(Boolean)) return 'No images';
+    return ['Missing alt','Empty alt (may be decorative)','Nonempty alt'].filter((_,i)=>images[i]);
+  },
   'Language coverage': r => !r.languages ? unknown : r.languages.html.length
     ? r.languages.alternates.length ? 'Both' : 'HTML only'
     : r.languages.alternates.length ? 'Alternates only' : 'Neither',
@@ -57,7 +79,7 @@ function show(rows, host, urlLink) {
       }
     }
     const visible = [...groups].filter(([key])=>key.toLowerCase().includes(filter.value.toLowerCase())).sort((a,b)=>b[1].length-a[1].length);
-    graph.replaceChildren(el('p',{},'Showing '+Math.min(100,visible.length)+' of '+visible.length+' groups. Alternate groups can overlap.'),
+    graph.replaceChildren(el('p',{},'Showing '+Math.min(100,visible.length)+' of '+visible.length+' groups. Groups can overlap. Bands are descriptive, not scoring rules.'),
       table(['Group','URLs','Share of displayed URLs'],visible.slice(0,100).map(([label,group])=>[
         el('button',{onclick:()=>select(label,group)},label),String(group.length),
         el('div', {class:'row'},el('meter',{min:0,max:rows.length,value:group.length,'aria-label':label}), (100*group.length/rows.length).toFixed(1)+'%')

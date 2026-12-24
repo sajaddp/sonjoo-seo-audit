@@ -16,3 +16,6 @@ assert.equal(tools.progress([{state:'Completed'},{state:'Not applicable'},{state
 import { metrics } from '../ui/workbench/distributions.js';
 assert.deepEqual(metrics['Alternate regions']({languages:{alternates:['fa-IR','en-IR','x-default']}}),['IR','x-default']);
 assert.equal(metrics['Language coverage']({}),'Unmeasured');
+
+assert.equal(metrics['Main text · words']({wordCount:300}), '300–<500');
+assert.equal(metrics['H1 · characters']({h1Count:0}),'Absent');

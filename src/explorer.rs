@@ -811,6 +811,21 @@ fn page_observations(
             "h1".into(),
             json!(compact_text(first.as_deref().unwrap_or(""), 300)),
         );
+        let mut images = [0usize; 3];
+        for image in page.select("img") {
+            images[match image.attr("alt") {
+                None => 0,
+                Some(value) if value.trim().is_empty() => 1,
+                _ => 2,
+            }] += 1;
+        }
+        let length = |v: &Option<String>| v.as_ref().map(|text| text.trim().chars().count());
+        fields.insert("contentStats".into(),json!({
+            "title":length(&title),"titles":page.select("title").len(),
+            "description":length(&description),"descriptions":page.select("meta[name=description i]").len(),
+            "heading":length(&first),"images":images,
+            "readingEase":crate::rules::group2::reading_ease(page)
+        }));
         fields.insert("h1Count".into(), json!(headings.len()));
         fields.insert("wordCountSource".into(), json!("main-unicode-v1"));
         fields.insert(
