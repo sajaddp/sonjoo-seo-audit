@@ -233,18 +233,31 @@ fn json_ld_types(value: &Value, types: &mut BTreeSet<String>, truncated: &mut bo
     }
 }
 
-fn localized_entities(page: &Context, node: &Value, checks: &mut Vec<Value>) {
+fn localized_canonical(page: &Context) -> Option<Url> {
+    match super::canonical_declarations(page)["state"].as_str()? {
+        "Missing" => Some(page.document_url().into_owned()),
+        "Self" | "Other target" => crate::rules::group1::observed_canonical(page),
+        _ => None,
+    }
+}
+
+fn localized_entities(
+    page: &Context,
+    node: &Value,
+    checks: &mut Vec<Value>,
+    preferred: Option<&Url>,
+) {
     if checks.len() >= 16 {
         return;
     }
     if let Some(items) = node.as_array() {
         for item in items {
-            localized_entities(page, item, checks);
+            localized_entities(page, item, checks, preferred);
         }
         return;
     }
     if let Some(graph) = node.get("@graph") {
-        localized_entities(page, graph, checks);
+        localized_entities(page, graph, checks, preferred);
     }
     let values = |v: &Value| v.as_array().cloned().unwrap_or_else(|| vec![v.clone()]);
     let types = values(&node["@type"]);
@@ -289,19 +302,12 @@ fn localized_entities(page: &Context, node: &Value, checks: &mut Vec<Value>) {
         }
     }
     let base = page.original_document_base();
-    let tags = page.select("link[rel~=canonical i]");
-    let canonical = crate::rules::group1::observed_canonical(page);
-    if tags.len() > 1
-        || (!tags.is_empty() && canonical.is_none())
-        || page.header("link").is_some_and(|h| h.contains("canonical")) && !tags.is_empty()
-    {
+    let Some(preferred) = preferred else {
         checks.push(
             json!({"entity":kind,"property":"canonical","state":"Ambiguous. URL checks skipped"}),
         );
         return;
-    }
-    let document = page.document_url();
-    let preferred = canonical.as_ref().unwrap_or(&document);
+    };
     for property in ["url", "mainEntityOfPage"] {
         let v = &node[property];
         let Some(raw) = v
@@ -333,9 +339,20 @@ fn localized_article_ignores_shared_author() {
         &ctx,
         &json!({"@graph":[{"@type":"Article","inLanguage":["en","fa"],"url":"/en/"},{"@type":"Person","url":"/author/"}]}),
         &mut checks,
+        localized_canonical(&ctx).as_ref(),
     );
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0]["expected"], "https://example.test/fa/");
+}
+#[test]
+fn shared_and_conflicting_canonical_targets_for_schema() {
+    let mut ctx = Context::from_html("https://example.test/a", "<link rel=canonical href='/b'>");
+    ctx.headers
+        .insert("link".into(), "</b>; rel=canonical".into());
+    assert_eq!(localized_canonical(&ctx).unwrap().path(), "/b");
+    ctx.headers
+        .insert("link".into(), "</c>; rel=canonical".into());
+    assert!(localized_canonical(&ctx).is_none());
 }
 fn structured_data(page: &Context) -> Value {
     static SCRIPTS: LazyLock<Selector> = LazyLock::new(|| {
@@ -345,6 +362,7 @@ fn structured_data(page: &Context) -> Value {
         LazyLock::new(|| Selector::parse("[itemscope], [typeof]").expect("fixed selector"));
     let (mut total, mut valid, mut invalid, mut microdata, mut rdfa) = (0, 0, 0, 0, 0);
     let mut localized = Vec::new();
+    let canonical = std::cell::LazyCell::new(|| localized_canonical(page));
     let mut remaining = JSON_LD_READ_LIMIT;
     let mut types = BTreeSet::new();
     let mut truncated = false;
@@ -366,7 +384,7 @@ fn structured_data(page: &Context) -> Value {
             match crate::rules::group2::jsonld::parse(&body) {
                 Ok(value) => {
                     valid += 1;
-                    localized_entities(page, &value, &mut localized);
+                    localized_entities(page, &value, &mut localized, canonical.as_ref());
                     json_ld_types(&value, &mut types, &mut truncated);
                 }
                 Err(error) if error.starts_with(crate::rules::group2::jsonld::SAFETY_PREFIX) => (),
