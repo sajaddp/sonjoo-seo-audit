@@ -1,5 +1,6 @@
 //! Loopback-only audit dashboard and HTTP API.
 mod crux;
+mod providers;
 use crate::{
     desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
     engine::{self, AuditOptions},
@@ -140,6 +141,7 @@ struct App {
     extraction_preview_slots: Arc<Semaphore>,
     picker_samples: PickerSamples,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
+    analytics: Arc<tokio::sync::Mutex<search_console::Session>>,
     sheets: Arc<tokio::sync::Mutex<search_console::Session>>,
     sheet_preview: Arc<tokio::sync::Mutex<Option<crate::sheets::Preview>>>,
     search_console: Arc<tokio::sync::Mutex<search_console::Session>>,
@@ -492,6 +494,8 @@ fn routes() -> Value {
      {"method":"POST","path":"/api/project-notes","purpose":"Read or update a site checklist or URL target locally"},
      {"method":"POST","path":"/api/crux","purpose":"Request optional field observations from Google CrUX"},
      {"method":"POST","path":"/api/draft","purpose":"Analyze unsaved draft text locally"},
+     {"method":"POST","path":"/api/measurements","purpose":"Request optional external or local measurements"},
+     {"method":"POST","path":"/api/markup","purpose":"Validate proposed JSON-LD"},
      {"method":"POST","path":"/api/logs","purpose":"Import access logs, manage log projects or inspect crawler activity"},
      {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
      {"method":"POST","path":"/api/extraction/preview","purpose":"Test an extraction rule on sample HTML or a same-origin URL"},
@@ -1813,14 +1817,14 @@ fn crawl_inventory(
     let view = field(query, "view").filter(|v| {
         matches!(
             *v,
-            "anchors" | "links" | "findings" | "phrases" | "semantic" | "social"
+            "anchors" | "links" | "redirects" | "findings" | "phrases" | "semantic" | "social"
         )
     });
     let source = match report.inventory_source(
         store,
         url.is_some()
             || kind == Some("broken-inlinks")
-            || matches!(view, Some("anchors" | "links"))
+            || matches!(view, Some("anchors" | "links" | "redirects"))
             || (view == Some("phrases") && field(query, "textSource") == Some("anchors")),
     ) {
         Ok(Some(source)) => source,
@@ -1878,7 +1882,7 @@ fn crawl_inventory(
         if let Err(e) = source.related("url", url, |row| {
             if page.is_none() {
                 serde_json::to_writer(&mut retained, row)?;
-                page = Some(crate::explorer::inventory_row(row));
+                page = Some(crate::explorer::detail_row(row));
             }
             Ok(())
         }) {
@@ -2687,6 +2691,16 @@ fn launch_run(
                     };
                     session.result = Some(match saved {
                         Ok(id) => {
+                            if let (Some(run), Some(audit)) = (scheduled, id.as_ref())
+                                && let Err(e) = providers::deliver(
+                                    app.store.clone(),
+                                    run,
+                                    audit.clone(),
+                                    &report.header,
+                                )
+                            {
+                                eprintln!("Could not start scheduled delivery: {e}");
+                            }
                             session.state["status"] = json!("complete");
                             session.state["auditId"] = json!(id);
                             match id {
@@ -2807,6 +2821,12 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/social.js" => (include_bytes!("../ui/workbench/social.js"), JS),
         "/workbench/tools.js" => (include_bytes!("../ui/workbench/tools.js"), JS),
+        "/workbench/performance.js" => (include_bytes!("../ui/workbench/performance.js"), JS),
+        "/workbench/redirects.js" => (include_bytes!("../ui/workbench/redirects.js"), JS),
+        "/workbench/enrichment.js" => (include_bytes!("../ui/workbench/enrichment.js"), JS),
+        "/workbench/history-metrics.js" => {
+            (include_bytes!("../ui/workbench/history-metrics.js"), JS)
+        }
         "/workbench/distributions.js" => (include_bytes!("../ui/workbench/distributions.js"), JS),
         "/workbench/architecture.js" => (include_bytes!("../ui/workbench/architecture.js"), JS),
         "/workbench/architecture-graph.js" => {
@@ -2990,7 +3010,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
     {
         let drive = url::form_urlencoded::parse(req.uri().query().unwrap_or_default().as_bytes())
             .any(|(k, v)| k == "state" && v.starts_with("drive."));
-        let session = if drive {
+        let analytics =
+            url::form_urlencoded::parse(req.uri().query().unwrap_or_default().as_bytes())
+                .any(|(k, v)| k == "state" && v.starts_with("ga."));
+        let session = if analytics {
+            app.analytics
+        } else if drive {
             app.sheets
         } else {
             app.search_console
@@ -3098,6 +3123,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             .map(good)
             .unwrap_or_else(|response| response);
         }
+        if path == "/api/measurements" {
+            let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+                return option_error("Expected a measurement request.");
+            };
+            return providers::request(&app, input).await;
+        }
         if path == "/api/sheets" {
             let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
                 return option_error("Expected a Google Sheets request.");
@@ -3148,6 +3179,15 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             {
                 Ok(response) => response,
                 Err(_) => option_error("Could not access project notes."),
+            };
+        }
+        if path == "/api/markup" {
+            let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+                return option_error("Invalid JSON-LD.");
+            };
+            return match crate::rules::group2::check_markup(&input) {
+                Ok(data) => good(data),
+                Err(msg) => option_error(msg),
             };
         }
         if path == "/api/draft" || path == "/api/crux" {
@@ -4257,6 +4297,7 @@ async fn serve_dashboard(
         extraction_preview_slots: Arc::new(Semaphore::new(2)),
         picker_samples: PickerSamples::default(),
         architecture: Arc::new(Mutex::new(None)),
+        analytics: Arc::default(),
         sheets: Arc::default(),
         sheet_preview: Arc::default(),
         search_console: Arc::default(),
@@ -4835,6 +4876,7 @@ mod interface_tests {
             extraction_preview_slots: Arc::new(Semaphore::new(2)),
             picker_samples: PickerSamples::default(),
             architecture: Arc::new(Mutex::new(None)),
+            analytics: Arc::default(),
             sheets: Arc::default(),
             sheet_preview: Arc::default(),
             search_console: Arc::default(),

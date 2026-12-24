@@ -111,6 +111,46 @@ Treat missing measurements as unknown. JSON can omit fields or return null. Spre
 - Use `POST /api/sheets` with `{"action":"status"}` to check the connection. [Connect in the dashboard](../../features/dashboard-reports/#send-an-audit-to-google-sheets) or send `action: connect` with the Desktop client’s `installed` object and open the returned `authorizationUrl`. After reviewing the preview, send `{"action":"upload","id":"<preview-id>","confirm":true}`. The response includes the new spreadsheet’s `url`. Use `{"action":"disconnect"}` to revoke access.
 - Add `&ruleId=core-title-present` to an XLSX or PDF export to download an individual issue. Use the same parameter with an advisory rule ID to download its recorded observations, including measured and unmeasured rows. Scored issue exports list affected URLs and suggested fixes. Exports label sampled evidence when individual page results are unavailable.
 - Use `GET /api/audits/:id/crawl?export=inventory&format=xlsx&statusClass=2xx`, or the retained crawl route, to export the current selection. The same filters, search and sort apply to all matching rows regardless of pagination. Use `format=pdf` for a printable inventory with the primary page columns.
-- Send `POST` to the report export route with `format=pdf` and an `application/json` body for optional report branding. `agency` and `client` are plain text names of up to 100 characters. `logo` is a base64-encoded static PNG of up to 256 KiB and 2048 × 2048 pixels. Set `whiteLabel` to `true` to omit product branding from the PDF. The optional `sections` array accepts `findings`, `categories` and `advisory`. Omitting it includes all available sections. An empty array is invalid. Summary, scope and coverage remain in the report. The body applies to this download only.
+- Send `POST` to the report export route with `format=pdf` and an `application/json` body for optional report branding. `agency` and `client` are plain text names of up to 100 characters. `logo` is a base64-encoded static PNG of up to 256 KiB and 2048 × 2048 pixels. Set `whiteLabel` to `true` to omit product branding from the PDF. The optional `sections` array accepts `findings`, `categories`, `advisory`, `coverageChart`, `coverageTable`, `outcomesChart` and `outcomesTable`. Omitting it keeps the original findings, categories and advisory sections. Charts and their tables are opt-in. An empty array is invalid. Summary, scope and coverage remain in the report. The body applies to this download only.
 
 Downloads use recorded data and are generated locally. PDFs require supported local Chromium. The server returns `503` if Chromium is unavailable and `429` if two professional downloads are already active or another PDF is being rendered. The new formats omit private configuration and redact recognized secrets in recorded evidence. Use the existing JSON export for raw analysis inside a trusted environment. [Dashboard reporting formats](../../features/dashboard-reports/#choose-a-report-format)
+
+## Optional measurements
+
+Only request external data for URLs you can share with the provider. These lookups are independent of audit scores. Configure keys in the environment of the process that runs Sonjoo, then restart it. Never put secrets in report links, CSV files or the repository.
+
+Use authenticated `POST /api/measurements` with a JSON body. Run one action per request. A provider error or a missing measurement does not mean zero.
+
+| Action | Setup and scope |
+| --- | --- |
+| `connect`, `status`, `disconnect`, `analytics` | Enable the Google Analytics Data API. Choose a Desktop OAuth client in **Pages → Google Analytics 4** and authorize read-only access. Specify the numeric `property` and inclusive `start` and `end` dates in YYYY-MM-DD format. Google receives the property and period. The session is separate from Search Console. |
+| `backlinks` | Set `SONJOO_MAJESTIC_KEY`. Majestic Fresh receives up to 50 reviewed public `urls` and charges API units. Review the returned URL metrics before importing. You can also import provider CSV files offline. |
+| `rank` | Set `SONJOO_SERPAPI_KEY`. Each check sends a `keyword`, `location` and `device` to SerpApi. Sonjoo matches the host of `url` against the first organic results page. A site outside that range has no known position. |
+| `psi` | Enable PageSpeed Insights and set `SONJOO_PSI_API_KEY`. Google receives the full public URL, including its query. Requests consume quota. |
+| `local-check`, `local` | Check the local runtime, then run Lighthouse on a selected page. See setup below. |
+| `reporting` | Select a scheduled audit and configure the Google Sheets destination below. |
+
+For lab runs, supply the saved `audit` ID, a measured `url` from its inventory and `device` set to `mobile` or `desktop`. The dashboard runs up to five selected URLs sequentially. Results are cached for one hour in this tab, up to 50 entries. Use **Clear cached results** to remove them. CrUX uses the separate `/api/crux` route and `SONJOO_CRUX_API_KEY`. Its field data excludes queries and can fall back to origin data.
+
+### Local Lighthouse
+
+Install Chromium and Node.js 24. Install the optional packages in a trusted directory outside the site being audited. For example, on macOS or Linux, start Sonjoo from the same shell after running these commands.
+
+```sh
+export SONJOO_LIGHTHOUSE_ROOT="$HOME/.sonjoo-lighthouse"
+npm install --prefix "$SONJOO_LIGHTHOUSE_ROOT" --ignore-scripts lighthouse@13 puppeteer-core@26
+```
+
+Open **Pages → Performance lab and field data**, choose **Local Lighthouse** and click **Check local runner**. Choose measured public pages on the audit origin. Only same-origin GET requests are served through Sonjoo's restricted fetcher. A run allows up to 200 requests and 90 seconds per URL. Blocked requests, including third-party assets, can change timings and scores. Inspect the evidence before comparing with remote results.
+
+### Scheduled Looker Studio delivery
+
+1. Enable the Google Sheets API. Use a dedicated account with access only to the destination spreadsheet. Obtain an offline OAuth grant for `https://www.googleapis.com/auth/spreadsheets`. Set `SONJOO_LOOKER_CLIENT_ID`, `SONJOO_LOOKER_CLIENT_SECRET` and `SONJOO_LOOKER_REFRESH_TOKEN` on the machine that runs the dashboard.
+2. Create a tab named `Sonjoo` with these headers in columns A through J, in order. Connect Looker Studio to this tab using the Google Sheets connector.
+
+   ```text
+   auditId,date,scope,measured,attempted,completionState,scoringVersion,score,failed,warnings
+   ```
+
+3. Schedule a saved crawl. In **Looker Studio · scheduled delivery**, enter the spreadsheet ID, select score or issue counts or both, and authorize uploads. The first seven fields always accompany a delivery. Unselected fields and unavailable comparable scores stay blank.
+4. Keep Sonjoo running for scheduled crawls. Each successful scheduled save triggers a row append. **Check delivery** shows the last status. Delivery errors leave the audit intact. Looker Studio refreshes according to its own data freshness settings. Use **Stop uploads** to disable future deliveries and revoke the OAuth grant at Google if no longer needed.

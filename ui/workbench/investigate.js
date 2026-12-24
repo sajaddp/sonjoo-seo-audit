@@ -1,6 +1,10 @@
+import { performancePanel } from './performance.js';
+import { redirectPanel } from './redirects.js';
+import { analyticsPanel, backlinkLookup, disavowEditor } from './enrichment.js';
+import { compareSites } from './history-metrics.js';
 import { distributions } from './distributions.js';
 import { api, statusClasses, indexabilityNames, savedSegments, el, formatDate, historyScoreNote, icon, reportHref, safeAddress, scoringModelLabel, siteArchitectureHref, table, urlDetailHref, urlDetailRoute } from './core.js';
-import { createInventoryTable } from './inventory.js';
+import { createInventoryTable, inventoryKeys } from './inventory.js';
 
 const discoveryNames = {
   entry: 'Starting URL',
@@ -174,7 +178,7 @@ function inventoryUrl(url) {
     dataset: { crawlUrl: url } }, url);
 }
 
-function localEvidence(base) {
+function localEvidence(base,selection) {
   const endpoint = base + '/evidence';
   const source = el('input', { id: 'evidence-source', required: true, maxlength: 120, placeholder: 'e.g. Sales export' });
   const date = el('input', { id: 'evidence-date', type: 'date', required: true });
@@ -200,6 +204,10 @@ function localEvidence(base) {
   const snapshot = el('small', { class: 'muted' });
   const other = el('details', { class: 'other-evidence' }, el('summary', {}, 'Import a CSV or URL list'), upload);
   const root = el('div', { class: 'investigation-filter-form' }, other, filters, message, snapshot, results);
+  root.prepend(backlinkLookup(base+"/crawl",selection,csv=>{
+    other.open=true;format.value="csv";source.value="Majestic Fresh · URL";date.value=new Date().toISOString().slice(0,10);input.value=csv;
+  }));
+  root.append(disclosure("Manual disavow export",disavowEditor));
 
   async function readFile(selected) {
     if (selected.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
@@ -640,8 +648,11 @@ export function renderInventory(host, context) {
   crawlHeading.append(related);
   const charts = distributions(endpoint, () => applied, inventoryUrl);
   const utilities = el('div', { class: 'inventory-tools' }, insights.root, social.root);
+  utilities.append(redirectPanel(endpoint,()=>applied,context.result.url || context.audit?.startUrl || location.origin));
+  if (!context.retained) utilities.append(performancePanel(context,()=>applied,inventoryUrl));
+  if (!context.retained) utilities.append(analyticsPanel(endpoint, () => applied, inventoryUrl));
   if (!context.retained) utilities.append(disclosure('URL evidence · Local files',
-    () => localEvidence(context.base), { id: 'crawl-evidence' }));
+    () => localEvidence(context.base,()=>applied), { id: 'crawl-evidence' }));
   const tablePanel = el('section', { class: 'investigation-results', 'aria-labelledby': 'crawl-results-title' },
     toolbar, grid.settings, filters, activeFilters, utilities, charts,
     el('div', { class: 'investigation-results-head' },
@@ -675,6 +686,54 @@ export function renderInventory(host, context) {
   let detailRule;
   let opener;
   let renderedTitle;
+
+  let shared, sharedLayout, updateShare;
+  if (!context.retained) {
+    // Only closed enumerations and bounded numbers travel in a shared URL.
+    const options = new Map(advanced.filter(([,c])=>c.tagName==='SELECT')
+      .map(([,c])=>[c.name, [...c.options].map(o=>o.value).filter(Boolean)]));
+    options.set('source', Object.keys(discoveryNames));
+    options.set('sort', inventoryKeys);
+    options.set('order', ['asc','desc']);
+    options.set('orphans',['true']);
+    const safe = (key,value) => options.get(key)?.includes(value) ||
+      (key==='status' && /^[1-5]\d{2}$/.test(value)) ||
+      (['maxDepth','minInlinks'].includes(key) && /^\d{1,5}$/.test(value) && Number(value)<=10000);
+    const preview = el('div',{class:'stack'});
+    const share = disclosure('Share page view', preview);
+    utilities.append(share);
+    const refresh = () => {
+      const url = new URL(location.pathname, location.origin);
+      url.hash = 'crawl-explorer';
+      const params = new URLSearchParams([...applied].filter(([key,value])=>safe(key,value)));
+      params.set('columns',grid.preferences().visible.join(','));
+      url.searchParams.set('view',params.toString());
+      const text = el('input',{readonly:true,value:url.href,'aria-label':'View link'});
+      const status = el('span',{role:'status'});
+      preview.replaceChildren(el('p',{},'Same dashboard and saved audit access required. Free-text searches and private filters are omitted.'),
+        el('code',{},[...params].map(([k,v])=>k+' = '+v).join(' · ')),text,
+        button('Copy view link', async()=>{
+          try { await navigator.clipboard.writeText(text.value); status.textContent='Copied'; }
+          catch { text.select(); status.textContent='Copy the selected link manually.'; }
+        }),status);
+    };
+    updateShare = () => { if (share.open) refresh(); };
+    share.ontoggle = updateShare;
+    grid.settings.addEventListener('change',()=>{if(share.open)refresh();});
+    const raw = new URLSearchParams(location.search).get('view');
+    if (raw !== null && location.hash==='#crawl-explorer') {
+      const query = new URLSearchParams(raw.slice(0,2000));
+      const visible = (query.get('columns')||'').split(',');
+      const valid = raw.length<=2000 && query.getAll('columns').length===1 && visible.includes('url')
+        && visible.every(k=>inventoryKeys.includes(k));
+      query.delete('columns');
+      if (valid && [...query].every(([k,v])=>safe(k,v) && query.getAll(k).length===1)) {
+        shared={query,visible};
+      } else {
+        roster.prepend(el('p',{role:'alert'},'Shared view unavailable. A column or filter is invalid. Showing the saved report.'));
+      }
+    }
+  }
 
   const segmentStatus = el('p', { class: 'muted', role: 'status' });
   const segmentName = el('input', { id: 'segment-name', maxlength: 60, type: 'text' });
@@ -859,7 +918,12 @@ export function renderInventory(host, context) {
     if (location.hash !== '#crawl-explorer' && !location.hash.startsWith('#crawl-explorer?')) return;
     // Keep chart links shareable, but keep custom filters private to this history entry.
     const hash = location.hash === '#crawl-explorer?' + applied ? location.hash : '#crawl-explorer';
-    history.replaceState({ selection: applied.toString(), offset, limit, social: social.state() }, '', hash);
+    const route = new URL(location.href);
+    route.searchParams.delete('view');
+    route.hash = hash;
+    history.replaceState({ selection: applied.toString(), offset, limit, social: social.state(),
+      sharedLayout: sharedLayout && grid.preferences() }, '', route);
+    updateShare?.();
   }
 
   async function loadList(query = applied, pageOffset = 0, pageLimit = Number(sizeSelect.value), layout = null) {
@@ -870,6 +934,9 @@ export function renderInventory(host, context) {
     listController = controller;
     desired = new URLSearchParams(query);
     charts.open = false;
+    for (const item of utilities.querySelectorAll('details')) {
+      if (item.ontoggle) item.open = false;
+    }
     const previouslyFocused = document.activeElement;
     rowsArea.setAttribute('aria-busy', 'true');
     retry.hidden = true;
@@ -1075,9 +1142,19 @@ export function renderInventory(host, context) {
       renderedTitle = null;
       markSelected();
     }
+    if (shared) {
+      const {query,visible} = shared;
+      shared = null;
+      rosterStarted = true;
+      loadFiltersFrom(query);
+      sharedLayout = {visible};
+      loadList(query,0,limit,sharedLayout);
+      return true;
+    }
     const drill = /^crawl-explorer\?(statusClass|indexability)=([a-z0-9-]+)$/.exec(hash);
     const chart = drill && Object.hasOwn(drill[1] === 'statusClass' ? statusClasses : indexabilityNames, drill[2]);
     const saved = history.state;
+    if (total == null) sharedLayout = saved?.sharedLayout;
     rosterStarted = true;
     const selection = new URLSearchParams(chart ? { [drill[1]]: drill[2] } : saved?.selection ?? applied);
     for (const key of [...selection.keys()]) if (!allowed.has(key)) selection.delete(key);
@@ -1088,7 +1165,7 @@ export function renderInventory(host, context) {
       loadFiltersFrom(selection);
     }
     if (total == null || rowsArea.hasAttribute('aria-busy') || applied.toString() !== selection.toString()
-        || offset !== start || limit !== size) loadList(selection, start, size);
+        || offset !== start || limit !== size) loadList(selection, start, size, total == null ? sharedLayout : null);
     else rememberList();
     if (chart && !returning) {
       if (focus) focusItem(byIdIn(host, 'crawl-results-title'));
@@ -1731,5 +1808,6 @@ export async function renderComparison(host, context, crawl) {
   const title = crawl ? heading('Compare crawl URLs', 'Pages filters apply to each crawl separately. Removed URLs may still exist outside the selection.')
     : heading('Compare audits');
   host.replaceChildren(title, compare.root);
+  if (!crawl && !context.retained) host.insertBefore(compareSites(context),compare.root);
   await compare.start();
 }

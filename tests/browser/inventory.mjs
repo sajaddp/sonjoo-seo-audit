@@ -84,6 +84,11 @@ try {
   await search.fill('inventory-no-matching-page-fixture');
   await matchResult('0 URLs');
   await main.getByText('No URLs match this search and filters.').waitFor();
+  const share = main.getByText('Share page view', { exact: true });
+  await share.click();
+  const viewLink = main.getByLabel('View link', { exact: true });
+  assert.doesNotMatch(await viewLink.inputValue(), /inventory-no-matching-page-fixture/);
+  await share.click();
   await page.route((url) => url.pathname === new URL(endpoint).pathname && !url.searchParams.has('q'),
     (route) => route.fulfill({ status: 503, json: { error: { message: 'Fixture temporarily unavailable.' } } }),
     { times: 1 });
@@ -308,6 +313,23 @@ try {
   assert.equal(await table.locator('tbody a').first().getAttribute('data-crawl-url'), zulu);
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Sort by Page title');
   assert.equal(await titleHeader.getAttribute('aria-sort'), 'descending');
+
+  await share.click();
+  const sharedUrl = new URL(await viewLink.inputValue());
+  assert.equal(sharedUrl.pathname, auditPath);
+  const view = new URLSearchParams(sharedUrl.searchParams.get('view'));
+  assert.equal(view.get('sort'), 'title');
+  assert.equal(view.get('order'), 'desc');
+  view.set('columns', 'url,title');
+  sharedUrl.searchParams.set('view', view.toString());
+  const recipient = await context.newPage();
+  const savedPrefs = await page.evaluate(() => localStorage.getItem('sonjoo-inventory-columns-v1'));
+  await recipient.goto(sharedUrl.href);
+  await recipient.locator('#crawl-table th[data-column="title"][aria-sort="descending"]').waitFor();
+  assert.deepEqual(await recipient.locator('#crawl-table thead th').evaluateAll(cells => cells.map(c => c.dataset.column)), ['url', 'title']);
+  assert.equal(await recipient.evaluate(() => localStorage.getItem('sonjoo-inventory-columns-v1')), savedPrefs);
+  await recipient.close();
+  await share.click();
 
   await pageSize.selectOption('50');
   await matchResult('Showing 1–50 of 68 URLs');

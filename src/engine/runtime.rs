@@ -1319,6 +1319,17 @@ fn analyze_contexts_with_rows(
                 &mut last_category_update,
                 &mut progress,
             )?;
+            if opts.crawl {
+                for (target, response) in page.link_responses.get_mut().drain() {
+                    page_records.set("probe", &target, &response)?;
+                }
+                if let Some(observations) = page.external_link_check["results"].as_object() {
+                    for (target, response) in observations {
+                        page_records.set("externalProbe", target, response)?;
+                    }
+                }
+                page_records.set("httpResponse", page.url.as_str(), &json!({"status":page.status,"redirectChain":page.redirect_chain}))?;
+            }
             let trusted_render = page.rendered_document_url()
                 .is_some_and(|rendered| rendered.origin() == page.document_url().origin());
             browser_coverage.record(page, trusted_render);
@@ -1686,6 +1697,11 @@ fn analyze_contexts_with_rows(
             if config["crawler"]["record_text"] == true {
                 result["coverage"]["textAnalysis"] = json!(true);
             }
+            page_records.set(
+                "externalEnabled",
+                "",
+                &json!(external.is_some() && config["external_links"]["enabled"] != false),
+            )?;
             let mut inventory = crate::explorer::capture_from_source(
                 opts,
                 &pages,

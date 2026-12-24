@@ -1,5 +1,6 @@
 //! Native Chromium DevTools capture. Remote HTTP responses are fulfilled by the
 //! DNS-pinned Rust transport; a rejecting local proxy fences browser networking.
+pub(crate) mod lighthouse;
 use crate::context::{Fetcher, RequestOptions, validate_url};
 use anyhow::{Context as _, Result, anyhow, bail};
 use base64::{
@@ -1563,6 +1564,9 @@ impl<'a> Cdp<'a> {
                     chain.extend_from_slice(history);
                     chain.push(json!({"url":prev["url"],"statusCode":prev["status"],"location":prev["location"]}));
                 }
+                if main_document {
+                    self.diagnostics["documentBodyBytes"] = json!(response.bytes.len());
+                }
                 if resource_type != "document" && self.assets.len() < MAX_CAPTURED_ASSETS {
                     let kept = response
                         .headers
@@ -1594,7 +1598,7 @@ impl<'a> Cdp<'a> {
                             .or_default()
                             .push(self.assets.len());
                     }
-                    self.assets.push(json!({"url":url,"resourceType":resource_type,"statusCode":status,"headers":kept,"redirectChain":asset_chain,"redirectLoop":looped}));
+                    self.assets.push(json!({"url":url,"bodyBytes":response.bytes.len(),"resourceType":resource_type,"statusCode":status,"headers":kept,"redirectChain":asset_chain,"redirectLoop":looped}));
                 }
                 let mut record = json!({"url":url,"status":status});
                 if let Some(location) = response.headers.get("location") {

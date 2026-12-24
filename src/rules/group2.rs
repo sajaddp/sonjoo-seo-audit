@@ -68,6 +68,7 @@ pub mod jsonld;
 pub mod near_duplicates;
 mod schema;
 pub(crate) use schema::appearance::inspect as structured_data;
+pub(crate) use schema::check_markup;
 mod social;
 
 pub fn run(ctx: &Context) -> Vec<Value> {

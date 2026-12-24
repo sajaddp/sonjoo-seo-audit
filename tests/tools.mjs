@@ -54,3 +54,59 @@ assert.equal(metrics['Language coverage']({languages:{html:['fa'], alternates:['
 assert.match(tools.keywordGaps([rank], 'x.com', ['y.com'])[0].reason, /missing sample/);
 assert.match(gap({...rank,device:'desktop'}), /incompatible sample/);
 assert.throws(()=>gap({...rank,date:'2026-02-31'}), /calendar date/);
+
+import { budgetBand } from '../ui/workbench/distributions.js';
+import { matchLanding, disavow } from '../ui/workbench/enrichment.js';
+import { difference, recorded } from '../ui/workbench/history-metrics.js';
+import { redirectRules } from '../ui/workbench/redirects.js';
+import { performanceBand } from '../ui/workbench/performance.js';
+
+const article=tools.schemaDraft('Article',{title:'سلام </script>',url:source},[{name:'رضا'}]);
+const block=tools.scriptBlock(article);
+assert.equal(block.match(/<\/script>/gi).length,1);
+assert.deepEqual(JSON.parse(block.slice(block.indexOf('>')+1,-9)),article);
+assert.equal(article.author,'رضا');
+assert.deepEqual(tools.schemaDraft('Product',{url:source}).offers,[]);
+assert.equal(tools.schemaDraft('Article',{},[{name:'A'},{name:'B'}]).author,'');
+for(const i of [0,1,2,3]){
+  const weight={bytes:[100,100,100,100],partial:[false,false,false,false]};
+  assert.equal(budgetBand(weight,i,100),'Within');
+  assert.equal(budgetBand(weight,i,101),'Within');
+  assert.equal(budgetBand(weight,i,99),'Over');
+  weight.partial[i]=true;
+  assert.equal(budgetBand(weight,i,99),'Over · lower bound');
+  assert.equal(budgetBand(weight,i,101),'Incomplete');
+}
+assert.deepEqual(metrics['Rendered · Title']({domChanges:[null,null,{state:'Modified',duplicate:true}]}),['Modified','Multiple declarations']);
+assert.equal(metrics['Rendered · Title']({domChanges:'Failed'}),'Failed');
+const testReport=(pages,version=11)=>recorded({audit:{domain:'example.org'},result:{coverage:{measured:pages},run:{crawl:true,measureCwv:true,scoringVersion:version},
+  categoryResults:[{categoryId:'links',results:[{ruleId:'test',status:'pass',measuredPages:pages}]}]}});
+assert.equal(testReport(4).rules.get('test').affected,0);
+assert.equal(testReport(0).rules.get('test').affected,null);
+assert.match(difference(testReport(2),testReport(4)) ,/Coverage/);
+assert.match(difference(testReport(2),testReport(2,10)),/Version/);
+const landing=matchLanding(['https://a.org/path','https://a.org/other'],{rows:['a.org','b.org'].map(host=>({
+  dimensionValues:[{value:host},{value:'/path'}],metricValues:[{value:'5'},{value:'0'}]}))});
+assert.deepEqual(landing.map(r=>r.state),['Matched','Unmatched','Missing']);
+assert.equal(landing[0].events,'0');
+assert.deepEqual(matchLanding(['https://a.org/','http://a.org/'],{rows:[
+  {dimensionValues:[{value:'a.org'},{value:'/'}],metricValues:[]}
+]}).map(r=>r.state),['Ambiguous']);
+const reviewed=disavow('# review\nhttps://sub.bad.org/a\nhttps://sub.bad.org/a\ndomain:bad.org\ndomain:bad.org/path\njavascript:no');
+assert.deepEqual(reviewed.invalid,[5,6]);
+assert.equal(reviewed.text,'# review\nhttps://sub.bad.org/a\ndomain:bad.org\n');
+assert.equal(reviewed.overlap.length,1);
+const origin='https://a.org';
+const migration=(pairs,fmt='Apache',status=301)=>redirectRules(pairs,origin,fmt,status,false);
+assert.throws(()=>migration(origin+'/a '+origin+'/b\n'+origin+'/b '+origin+'/a'),/cycle/);
+assert.throws(()=>migration(origin+'/a https://b.org/c'),/origin/);
+assert.throws(()=>migration(origin+'/a '+origin+'/b\n'+origin+'/a '+origin+'/c'),/Conflict/);
+assert.throws(()=>migration(origin+'/a '+origin+'/b','Vercel',301),/307/);
+assert.match(migration(origin+'/a.b '+origin+'/b'),/a\\\.b/);
+assert.match(migration(origin+'/a '+origin+'/b','Nginx',302),/return 302/);
+assert.equal(JSON.parse(migration(origin+'/a '+origin+'/b','Next.js',307))[0].permanent,false);
+assert.equal(JSON.parse(migration(origin+'/a '+origin+'/b','Vercel',308)).redirects[0].permanent,true);
+assert.equal(performanceBand('largest-contentful-paint',2500),'Good');
+assert.equal(performanceBand('largest-contentful-paint',4000),'Needs improvement');
+assert.equal(performanceBand('cumulative-layout-shift',0.251),'Poor');
+assert.equal(performanceBand('interaction-to-next-paint',null),'Missing');

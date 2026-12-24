@@ -132,6 +132,26 @@ Open **Saved segments and views**, name the selection and choose **Save segment*
 
 Segments may overlap. The same URL can count in several segments, so their totals cannot be added. Opening a report still shows the full inventory. Applying a segment leaves the recorded audit score unchanged. Exports follow the selection. **Compare → Crawl URLs** evaluates membership separately for each crawl. A URL may enter or leave a segment because its status or extracted value changed.
 
+**Share page view** previews the saved audit, selected columns, sort order and supported filters. Free text and private filter values stay out of the link. The recipient needs access to the same dashboard and saved audit. A loopback link opened on another computer points to that computer. Opening a view leaves saved column preferences intact.
+
+### Investigate changes and performance
+
+- In **Page distributions**, compare recorded HTML and rendered robots tags, canonical links, titles, descriptions, internal links and external links. Missing, failed and incomplete captures are outside the comparable count. A change to links can include additions and removals together. Select a band to review examples or export the selection.
+- Open **Page budgets · bytes** to set optional limits on decoded response bodies. The total includes the final document and observed subresource responses, including repeats and redirect bodies. It excludes headers and cache hits with no request. A partial sum can prove an overrun but cannot establish a pass.
+- **Performance lab and field data** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, select up to five and choose the source. Inspect missing or partial observations before comparing bands.
+- **Redirecting links and rules** shows observed source and destination pairs. Update links at the source where possible. Review mappings, choose a server and status and preview rules before download. Test in staging. Sonjoo never changes the server.
+- Open a URL and choose **Keyphrases** for English or Persian text recorded during the crawl. Suggestions use up to 16 KiB and 2,048 words. Repeated two- and three-word phrases rank by frequency and length. **JSON-LD editor** prepares an editable draft from available evidence. Verify facts before publishing. Validation cannot guarantee a rich result.
+
+### Review trends and optional data
+
+Open **Score and coverage history** in a saved summary or **Affected page history** on a finding. Select a date to inspect that report. Changes require compatible measurement settings, versions and coverage. In **Compare → Compare multiple sites**, add up to four saved audits to the current report, filter by category and choose a rule cell for evidence.
+
+**Google Analytics 4** matches up to 1,000 organic landing rows with up to 1,000 filtered URLs by host, path and query. Ambiguous or missing matches are unknown. **Google rank history** in the summary stores up to 200 observations per site in this browser. Clear site history and forget saved Analytics snapshots separately on a shared device.
+
+In **URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
+
+See [optional measurement setup](../../api/evidence-and-exports/#optional-measurements) for credentials, quotas, local Lighthouse and scheduled Looker Studio uploads.
+
 ### Compare social meta tags
 
 Open **Pages → Social meta tags** on a crawl. Filter by platform or tag status. Select a URL to inspect its evidence, or choose **Download all matching tags CSV** for the full filtered selection across pages.
@@ -288,7 +308,7 @@ The preview stays local for five minutes or until you prepare another export. If
 
 ### Download a PDF or a selection
 
-Choose **Client PDF** for a ready-to-share audit summary with prioritized fixes and coverage limitations. **Branded PDF** lets you add an agency name, a client name and a PNG logo for that copy. Choose **White label** to omit Sonjoo branding. Select at least one section. The executive summary, scope and measurement limits stay in the PDF. Choose **Preview PDF**, then **Open PDF preview** to inspect the document before downloading. Changes apply only to this copy. Check your own text and recorded evidence for names you want to keep private.
+Choose rule coverage and check outcomes as charts, tables or both in the PDF options. The summary and scope remain visible. Choose **Client PDF** for a ready-to-share audit summary with prioritized fixes and coverage limitations. **Branded PDF** lets you add an agency name, a client name and a PNG logo for that copy. Choose **White label** to omit Sonjoo branding. Select at least one section. The executive summary, scope and measurement limits stay in the PDF. Choose **Preview PDF**, then **Open PDF preview** to inspect the document before downloading. Changes apply only to this copy. Check your own text and recorded evidence for names you want to keep private.
 
 In **URL inventory**, Excel and PDF downloads use the current search, filters and sort across the full selection, including rows on other pages. Choose Excel for the complete analysis columns or PDF for the primary page columns. **Export issue** includes recorded affected URL evidence for a non-advisory failure or warning. **Export evidence** includes recorded observations for an advisory finding, including unmeasured rows. Both label gaps or historical samples. Professional downloads exclude private configuration and redact recognizable secrets in recorded evidence. Review client-facing files before sharing. [Professional download routes](../../api/evidence-and-exports/#professional-downloads)
 

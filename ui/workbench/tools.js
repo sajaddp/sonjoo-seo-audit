@@ -415,3 +415,61 @@ export function crux(address) {
     el('p',{},'Optional. Sends this address and device to Google using SONJOO_CRUX_API_KEY. Separate from lab scores. Cached in this tab for one hour.'),
     el('bdi',{},url.href),field('Device',device),el('label',{},fallback,' Try the origin if page data is unavailable'),load,output);
 }
+
+export function download(name, text) {
+  const href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+  el('a', { href, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+export function schemaDraft(kind, row, authors = []) {
+  const article = kind === 'Article';
+  const base = { '@context': 'https://schema.org', '@type': kind, url: row.finalUrl || row.url };
+  if (kind === 'BreadcrumbList') return { ...base, itemListElement: ['', row.h1 || row.title || '']
+    .map((name,i) => ({ '@type':'ListItem', name, position:i+1, item:i ? base.url : '' })) };
+  const names = new Set(authors.map(a=>a.name).filter(Boolean));
+  return { ...base, [article ? 'headline' : 'name']: ['Organization','LocalBusiness'].includes(kind) ? '' : row.h1 || row.title || '',
+    description:row.metaDescription || '', ...({
+      Article:{ author:names.size === 1 ? [...names][0] : '', datePublished:'' },
+      Product:{ offers:[] }, LocalBusiness:{ address:'' }, Event:{ startDate:'', location:'' },
+    })[kind] };
+}
+
+export function scriptBlock(value) {
+  return '<script type="application/ld+json">\n' + JSON.stringify(value,null,2).replaceAll('<','\\u003c') + '\n</script>';
+}
+
+export function markupEditor(row, evidence) {
+  const type = el('select', {}, ['Article','Product','Organization','LocalBusiness','Event','BreadcrumbList'].map(k=>el('option',{},k)));
+  const input = el('textarea',{ rows:12, spellcheck:false, maxlength:32768 });
+  const result = el('div',{role:'status'});
+  const authors = evidence?.authors || [];
+  const reset = () => {
+    input.value = JSON.stringify(schemaDraft(type.value,row,authors), null, 2);
+    result.replaceChildren();
+  };
+  reset();
+  type.onchange = reset;
+  input.oninput = () => result.replaceChildren();
+  const validate = async () => {
+    const draft = input.value;
+    try {
+      const value = JSON.parse(draft);
+      if (value?.['@type'] !== type.value) throw Error('Match @type to the selected template.');
+      const data = await api('/api/markup',{method:'POST', headers:{'Content-Type':'application/json'}, body:draft});
+      if (input.value !== draft) return;
+      const script = scriptBlock(value);
+      result.replaceChildren(el('p',{},'Missing required fields · '+(data.missing.join(', ') || 'None')),
+        el('p',{},'Recommended · '+(data.recommended.join(', ') || 'None')),
+        el('textarea',{readonly:true,rows:10,'aria-label':'Script preview'},script),
+        el('div',{class:'row'}, copyButton(()=>script), el('button',{onclick:()=>download('schema.html',script)},'Download script')));
+    } catch (e) { if (draft === input.value) result.textContent = 'Cannot validate · '+e.message; }
+  };
+  const types = evidence?.structuredData?.types || [];
+  return el('div',{class:'stack'},field('Template · changing resets the draft', type),
+    el('p',{},'Suggestions use the recorded URL, H1 or title and meta description. Confirm facts before publishing. Field checks do not guarantee rich results.'),
+    authors.map(a=>el('p',{},a.source+' · '+a.name)),
+    new Set(authors.map(a=>a.name)).size>1 && el('strong',{},'Conflicting authors. Choose the correct author.'),
+    types.length>0 && el('strong',{},'Existing entities · '+types.join(', ')+'. Check for conflicts before adding a second entity.'),
+    field('Edit JSON-LD', input),el('button',{onclick:validate},'Validate and preview'),result);
+}

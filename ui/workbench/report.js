@@ -1,5 +1,7 @@
 import { sheetDialog } from './sheets.js';
 import { renderSearchConsole } from './search-console.js';
+import { looker, rankHistory } from './enrichment.js';
+import { historyPanel } from './history-metrics.js';
 import { api, affectedReach, classificationLabels, counted, destinationCounts, statusClasses, indexabilityNames, sharedDestination, sharedTarget, collectionDetails, conservativeScoreBounds, el, emptyState, formatDate, getInfo, icon, issueAction, issueAdvice, pageHeader, provisionalScore, repairName, reportHref, safeAddress, scoreHeadlineWithheld, scoringModelLabel, siteArchitectureHref, urlDetailHref, urlDetailRoute } from './core.js';
 import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
@@ -147,6 +149,8 @@ function brandingDialog(context, restoreFocus) {
     el('p', { id: 'pdf-logo-hint', class: 'muted' }, 'PNG, up to 256 KB. Branding applies to this download.'),
     el('label', { class: 'pdf-choice' }, whiteLabel, 'White label · Remove Sonjoo branding'),
     el('fieldset', { class: 'pdf-sections' }, el('legend', {}, 'Include in the PDF'), sections,
+      ...['coverage','outcomes'].map((key,i)=>el('div',{class:'row'},i?'Check outcomes':'Rule coverage',
+        ['Chart','Table'].map(part=>el('label',{},el('input',{type:'checkbox',name:'sections',value:key+part}),part)))),
       el('p', { class: 'muted' }, 'Summary, scope and score limits are always included. Sections without data are omitted.')),
     feedback, openPreview, el('div', { class: 'row' }, download, preview, close));
   const dialog = el('dialog', { class: 'panel report-branding', 'aria-labelledby': 'report-branding-title' },
@@ -403,7 +407,7 @@ function scheduleControl(context) {
     el('p', {}, 'The schedule follows an available linked-page default or starts with settings from this audit. Keep Sonjoo open at the scheduled time.'),
     el('div', { class: 'report-schedule-controls' },
       el('label', { class: 'field', for: 'report-schedule-interval' }, el('span', {}, 'Repeat'), cadence),
-      create, link('/schedules', 'Manage schedules')), status);
+      create, link('/schedules', 'Manage schedules')), status, looker(context.id));
   schedule.id = 'report-schedule';
   return schedule;
 }
@@ -851,6 +855,8 @@ function reportSummary(host, context, entries, fixes) {
       && !browser?.notice && (measured || lowerScore != null) && Number.isSafeInteger(pages) && pages > 0) {
     offerSupport(pages, priorities);
   }
+  if (!context.retained) host.append(historyPanel(context));
+  if (!context.retained && safeAddress(result.url)) host.append(rankHistory(result.url));
   if (setup.childElementCount) host.append(disclosure('Audit setup', setup));
   const simulation = result.extras?.crawl?.robotsSimulation;
   if (simulation) {
@@ -1341,6 +1347,7 @@ function issueDetails(context, entry, fix, fixQueue) {
   const related = el('div', { class: 'row issue-links' });
   panel.append(actions);
   if (metadata.childElementCount) panel.append(metadata);
+  if (!context.retained) panel.append(historyPanel(context,entry.id));
   if (destinations?.sampled) panel.append(el('p', { class: 'muted' },
     'Only some link targets were recorded. The total number of broken destinations is unknown.'));
   if (fix?.priorityReason) panel.append(el('p', {}, fix.priorityReason));
@@ -1435,6 +1442,8 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     fixQueue ? 'This fix is unavailable in this report. Choose a fix below.'
       : 'This finding is unavailable in this report. Choose a rule below.');
   host.append(heading, unavailable);
+  const redirects=context.result.extras?.crawlIndex?.coverage?.redirects;
+  if (fixQueue && redirects?.targets) host.append(el('a',{href:'#crawl-explorer'},redirects.referrers+' referring pages · '+redirects.targets+' redirecting destinations · Review redirecting links in Pages'));
   const scoreCap = context.result.scoreCap ?? context.result.extras?.scoreCap;
   if (fixQueue && scoreCap?.caps?.length) {
     const limit = scoreCap.caps.filter((cap) => Number.isFinite(cap.ceiling))

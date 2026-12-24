@@ -572,6 +572,7 @@ pub struct Context {
     pub now: Option<i64>,
     pub url_filter_options: crate::url_filter::UrlFilterOptions,
     pub site_analysis_cache: Arc<Mutex<HashMap<String, Value>>>,
+    pub(crate) link_responses: std::cell::RefCell<HashMap<String, Value>>,
     pub external_link_check: Arc<Value>,
     pub sitemap_inventory: Option<Arc<Value>>,
     pub(crate) inventory_lease: Option<Arc<crate::resource::OwnedDocument>>,
@@ -769,6 +770,7 @@ impl Context {
             now: None,
             url_filter_options: Default::default(),
             site_analysis_cache: Arc::new(Mutex::new(HashMap::new())),
+            link_responses: Default::default(),
             external_link_check: Arc::new(Value::Null),
             sitemap_inventory: None,
         };
