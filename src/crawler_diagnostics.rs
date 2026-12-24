@@ -440,6 +440,22 @@ fn interstitial(document: &scraper::Html) -> bool {
         .any(|prompt| text.contains(prompt))
 }
 
+fn comparable_text(document: &scraper::Html) -> PrimaryText {
+    static VOLATILE: std::sync::LazyLock<scraper::Selector> = std::sync::LazyLock::new(|| {
+        scraper::Selector::parse(
+        "time[datetime], [role=banner], [aria-roledescription=carousel i], .rotating-banner, .timestamp").unwrap()
+    });
+    static TIMESTAMP: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"(?i)^(?:(?:last )?updated:?\s*)?\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?Z?$",
+        )
+        .unwrap()
+    });
+    let mut sample = PrimaryText::filtered(document, |el| VOLATILE.matches(&el));
+    sample.blocks.retain(|block| !TIMESTAMP.is_match(block));
+    sample
+}
+
 fn response_evidence(
     response: &crate::context::FetchedPage,
     body_read: bool,
@@ -486,7 +502,7 @@ fn response_evidence(
                         && std::str::from_utf8(&response.bytes).is_ok()
                 })
                 .as_ref()
-                .map(PrimaryText::sample),
+                .map(comparable_text),
         )
     }
 }
@@ -521,16 +537,34 @@ fn compare_evidence(
             .zip(observed.path.as_ref())
             .map(|(a, b)| a != b)
     );
+    row["contentSource"] = json!("initial-html");
+    if [&baseline, &observed]
+        .iter()
+        .any(|probe| probe.path.as_ref().is_some_and(|path| path.len() > 1))
+    {
+        row["contentState"] = json!("redirect");
+        row["primaryTextDifference"] = Value::Null;
+        row["primaryTextSimilarity"] = Value::Null;
+        return;
+    }
     let pair = baseline
         .text
         .as_ref()
         .zip(observed.text.as_ref())
         .filter(|(a, b)| a.complete && b.complete);
     let Some((before, after)) = pair else {
+        row["contentState"] = json!("inconclusive");
         row["primaryTextSimilarity"] = Value::Null;
         row["primaryTextDifference"] = Value::Null;
         return;
     };
+    row["contentState"] = json!("compared");
+    if before.blocks.join(" ") == after.blocks.join(" ") {
+        row["primaryTextDifference"] = json!(false);
+        row["primaryTextChanges"] = json!({"addedBlocks":0,"removedBlocks":0,"addedExamples":[],"removedExamples":[],"interpretation":"observed-advisory"});
+        row["primaryTextSimilarity"] = json!(1.0);
+        return;
+    }
     let (added, added_examples) = changed_blocks(after, before);
     let (removed, removed_examples) = changed_blocks(before, after);
     row["primaryTextDifference"] = json!(added != 0 || removed != 0);
@@ -922,6 +956,21 @@ mod tests {
     }
 
     #[test]
+    fn crawler_blocks_ignore_volatile_markup_but_keep_prices() {
+        let sample = |html| comparable_text(&scraper::Html::parse_document(html));
+        let baseline = sample(
+            "<main><h1>Books</h1><p>$12</p><time datetime='x'>Today</time><p>Updated: 2026-04-04 10:30</p></main>",
+        );
+        let same = sample(
+            "<main><h2>Books</h2><p><strong>$12</strong></p><div class=rotating-banner>New</div></main>",
+        );
+        assert_eq!(baseline.blocks, same.blocks);
+        let other = sample("<main><h1>Books</h1><p>Discount keywords</p></main>");
+        assert_eq!(changed_blocks(&baseline, &other).1, ["$12"]);
+        assert_eq!(changed_blocks(&other, &baseline).1, ["Discount keywords"]);
+    }
+
+    #[test]
     fn challenge_needs_evidence_and_a_comparable_visitor() {
         let test = |html| interstitial(&scraper::Html::parse_document(html));
         assert!(test(
@@ -1042,7 +1091,7 @@ mod tests {
             path: Some(vec![(302, Some(url)), (200, None)]),
             text: Some(PrimaryText::sample(&scraper::Html::parse_document(html))),
         };
-        let baseline = probe(
+        let mut baseline = probe(
             destination("first"),
             "<main><p>Shared heading</p><p>Old delivery terms</p></main>",
         );
@@ -1054,6 +1103,11 @@ mod tests {
         assert_eq!(baseline.evidence, observed.evidence);
         compare_evidence(&baseline, &[], &observed, &mut row);
         assert_eq!(row["differentHttpPath"], true);
+        assert_eq!(row["contentState"], "redirect");
+        assert!(row["primaryTextChanges"].is_null());
+        baseline.path = Some(vec![(200, None)]);
+        observed.path = baseline.path.clone();
+        compare_evidence(&baseline, &[], &observed, &mut row);
         assert_eq!(
             row["primaryTextChanges"]["removedExamples"],
             json!(["Old delivery terms"])

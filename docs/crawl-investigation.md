@@ -41,3 +41,9 @@ selects all registered profiles. The browser baseline and crawler requests
 share limits of two pages, 24 requests and 12 seconds. Inspect Crawler
 diagnostics for timestamped HTTP hops. Query values are omitted from
 displayed URLs. A changed User-Agent header cannot verify a bot's identity.
+
+Challenge signals distinguish shared, browser-only, crawler-only and
+inconclusive observations. No challenge is solved. Initial HTML comparisons
+skip redirect chains and incomplete observations, filter common timestamp
+and rotating banner markup, and show up to five examples in each direction.
+Differences are evidence to investigate, not proof of intent.
