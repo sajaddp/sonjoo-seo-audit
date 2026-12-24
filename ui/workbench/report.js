@@ -765,7 +765,7 @@ function reportSummary(host, context, entries, fixes) {
       diagnostics.append(el('h3', {}, 'Simulated crawler responses'),
         el('p', {}, 'These requests change the User-Agent header. They describe responses from this audit and do not verify how a real crawler fetched or indexed a page.'));
       const response = (sample) => [
-        formatState(sample?.state), (sample?.hops ?? []).map(hop => [hop.status, hop.url, hop.location && '→ ' + hop.location, hop.observedAt].filter(Boolean).join(' ')).join(' · '),
+        formatState(sample?.state), sample?.challengeEvidence, (sample?.hops ?? []).map(hop => [hop.status, hop.url, hop.location && '→ ' + hop.location, hop.observedAt].filter(Boolean).join(' ')).join(' · '),
         sample?.bodyState === 'unavailable' && 'response body unavailable',
       ].filter(Boolean).join(' · ');
       if (comparison.skippedReason) diagnostics.append(el('p', {}, `Some or all probes were skipped · ${formatState(comparison.skippedReason)}`));
@@ -777,9 +777,10 @@ function reportSummary(host, context, entries, fixes) {
         if (!sample.browser) continue;
         diagnostics.append(descriptionList([
           ['Browser User-Agent', response(sample.browser)],
-          ...sample.crawlers.map(({ crawler, userAgentMode, robots, observed, differentHttpPath, primaryTextChanges, recommendation }) => [
+          ...sample.crawlers.map(({ crawler, userAgentMode, robots, observed, challengeScope, differentHttpPath, primaryTextChanges, recommendation }) => [
             userAgentMode === 'product-token-simulation' ? `${crawler} (product token)` : crawler,
             [`Robots policy: ${formatState(robots.state)}`, response(observed),
+              challengeScope && 'Likely challenge · ' + formatState(challengeScope),
               differentHttpPath && 'Observed HTTP path differs',
               (primaryTextChanges?.addedBlocks || primaryTextChanges?.removedBlocks)
                 && `${primaryTextChanges.addedBlocks} text blocks added, ${primaryTextChanges.removedBlocks} removed`,
