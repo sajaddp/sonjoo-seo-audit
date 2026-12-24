@@ -3591,3 +3591,171 @@ fn phase_two_selected_agent_uses_visitor_baseline_and_reports_challenge() {
     assert!(rows[0]["observed"]["hops"][0]["observedAt"].is_string());
     assert!(rows[0]["primaryTextDifference"].is_null());
 }
+
+fn phase_two_audit(site: &Server, crawler: serde_json::Value, rule: &str) -> serde_json::Value {
+    use sonjoo::{
+        config,
+        engine::{self, AuditOptions},
+    };
+    let mut config = config::merge_configs(
+        &config::default_config(),
+        &serde_json::json!({"crawler":crawler, "rules":{"enable":[rule]}}),
+    );
+    config["_runtime"]["network"] = serde_json::json!({"mode":"strict","allowedOrigins":[site.base],"allowHosts":[Url::parse(&site.base).unwrap().authority()]});
+    let opts = AuditOptions {
+        crawl: true,
+        measure_cwv: false,
+        save: false,
+        discover_sitemaps: Some(false),
+        ..AuditOptions::from_config(site.url("/"), &config).unwrap()
+    };
+    engine::audit_configured(&opts, &config, Arc::default(), |_| {}).unwrap()
+}
+
+#[test]
+fn phase_two_simulation_keeps_probes_within_the_worker_policy() {
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        "/" => Response::html("<a href='/faq'>FAQ</a>"),
+        _ => Response::html("<main>Answer</main>"),
+    });
+    let outcome = phase_two_audit(
+        &site,
+        serde_json::json!({
+            "robots_simulation":{"origin":site.base,"authorized":true,"text":"User-agent: *\nDisallow: /faq/$"},
+            "check_slash_variants":true,"compare_crawler_responses":true,"comparison_agents":["Applebot"],
+            "delay_ms":0,"per_host_delay_ms":0
+        }),
+        "technical-trailing-slash",
+    );
+    assert_eq!(site.count("/faq/"), 0);
+    assert_eq!(site.count("/faq"), 1);
+    assert_eq!(
+        outcome["extras"]["slashVariants"][0]["withSlash"]["reason"],
+        "robots-simulation"
+    );
+    assert_eq!(
+        outcome["extras"]["crawlerResponseComparison"]["skippedReason"],
+        "robots-simulation"
+    );
+}
+
+#[test]
+fn phase_two_retry_after_on_a_redirect_stops_followups() {
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        "/" if r
+            .headers
+            .get("user-agent")
+            .is_some_and(|s| s.contains("Applebot")) =>
+        {
+            Response::new(302, "")
+                .header("Location", "/later")
+                .header("Retry-After", "30")
+        }
+        _ => Response::html("<main>Answer</main>"),
+    });
+    let outcome = phase_two_audit(
+        &site,
+        serde_json::json!({
+            "compare_crawler_responses":true,"comparison_agents":["Applebot"],"delay_ms":0,"per_host_delay_ms":0
+        }),
+        "technical-trailing-slash",
+    );
+    let comparison = &outcome["extras"]["crawlerResponseComparison"];
+    assert_eq!(comparison["skippedReason"], "host-rate-limited");
+    assert_eq!(
+        comparison["pages"][0]["crawlers"][0]["observed"]["hops"][0]["status"],
+        302
+    );
+    assert_eq!(site.count("/later"), 0);
+}
+
+#[test]
+#[ignore = "requires SONJOO_AMP_VALIDATOR and Node"]
+fn phase_two_standalone_amp_survives_mixed_crawl_aggregation() {
+    let site = Server::new(|r| match r.path.as_str() {
+        "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+        "/" => Response::html("<a href='/amp'>Story</a>"),
+        _ => Response::html("<html amp><body>Invalid</body></html>"),
+    });
+    let outcome = phase_two_audit(
+        &site,
+        serde_json::json!({"delay_ms":0,"per_host_delay_ms":0}),
+        "technical-amp-pairing",
+    );
+    let samples = &outcome["extras"]["ampValidation"];
+    assert_eq!(samples["total"], 1, "{samples}");
+    assert_eq!(samples["samples"][0]["status"], "FAIL");
+    assert_eq!(samples["samples"][0]["url"], site.url("/amp"));
+    assert!(samples["samples"][0]["diagnostics"][0]["line"].is_number());
+}
+
+#[test]
+fn phase_two_content_and_http_deltas_are_specific_to_profile_and_path() {
+    let site = Server::new(|r| {
+        let agent = r
+            .headers
+            .get("user-agent")
+            .map(String::as_str)
+            .unwrap_or_default();
+        match r.path.as_str() {
+            "/robots.txt" => Response::new(200, "User-agent: *\nAllow: /"),
+            "/" => Response::html("<main><a href='/services'>Services</a></main>"),
+            "/services" if agent.contains("PerplexityBot") => Response::new(403, ""),
+            "/services" if agent.contains("ClaudeBot") => {
+                Response::new(302, "").header("Location", "/unavailable")
+            }
+            "/unavailable" => Response::new(503, ""),
+            "/services" if agent.contains("Googlebot") => {
+                Response::html("<main><h1>Plans</h1><p>$12</p><p>Extra keywords</p></main>")
+            }
+            "/services" if agent.contains("OAI-SearchBot") => {
+                Response::html("<main><h1>Plans</h1></main>")
+            }
+            _ => Response::html(
+                "<main><h2>Plans</h2><p>$12</p><time datetime='x'>Today</time></main>",
+            ),
+        }
+    });
+    let outcome = phase_two_audit(
+        &site,
+        serde_json::json!({
+            "compare_crawler_responses":true,"comparison_agents":["PerplexityBot","ClaudeBot","Googlebot","OAI-SearchBot"],
+            "delay_ms":0,"per_host_delay_ms":0
+        }),
+        "technical-trailing-slash",
+    );
+    let pages = &outcome["extras"]["crawlerResponseComparison"]["pages"];
+    assert_eq!(pages[0]["url"], site.url("/"));
+    assert!(
+        pages[0]["crawlers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["differentHttpPath"] == false && row["primaryTextDifference"] == false)
+    );
+    assert_eq!(pages[1]["url"], site.url("/services"));
+    let profile = |name| {
+        pages[1]["crawlers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["crawler"].as_str() == Some(name))
+            .unwrap()
+    };
+    assert_eq!(profile("PerplexityBot")["observed"]["status"], 403);
+    let redirect = profile("ClaudeBot");
+    assert_eq!(redirect["observed"]["hops"][0]["status"], 302);
+    assert_eq!(redirect["observed"]["status"], 503);
+    assert_eq!(redirect["observed"]["finalUrl"], site.url("/unavailable"));
+    assert_eq!(redirect["contentState"], "redirect");
+    assert_eq!(
+        profile("Googlebot")["primaryTextChanges"]["addedExamples"],
+        serde_json::json!(["Extra keywords"])
+    );
+    assert_eq!(
+        profile("OAI-SearchBot")["primaryTextChanges"]["removedExamples"],
+        serde_json::json!(["$12"])
+    );
+}

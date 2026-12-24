@@ -70,7 +70,7 @@ pub(super) fn observe(url: &str, status: u16, html: &str) -> Option<Value> {
         _ => json!({"status":"inaccessible"}),
     };
     result["url"] = json!(url);
-    result["httpStatus"] = json!(status);
+    result["httpStatus"] = json!((status != 0).then_some(status));
     Some(result)
 }
 

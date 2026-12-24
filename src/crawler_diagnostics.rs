@@ -353,6 +353,10 @@ fn probe(
             "retryAfter":response.header("retry-after").map(|value| value.chars().take(64).collect::<String>()),
             "challengeHeader":response.header("cf-mitigated").is_some_and(|value| value.eq_ignore_ascii_case("challenge"))}));
         if matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+            if response.header("retry-after").is_some() {
+                // A redirect with Retry-After cannot be followed immediately.
+                return Probe::skipped(hops, "rate-limited");
+            }
             let Some(mut next) = location.filter(|next| {
                 next.origin() == start.origin()
                     && next.username().is_empty()

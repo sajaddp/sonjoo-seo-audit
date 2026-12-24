@@ -728,6 +728,16 @@ function reportSummary(host, context, entries, fixes) {
   }
   const collection = result.extras?.crawl?.diagnostics;
   if (collection) host.append(disclosure('Collection details', collectionDetails(collection)));
+  const amp = result.extras?.ampValidation;
+  if (amp?.samples?.length) host.append(disclosure('Official AMP validation',
+    el('p', {}, `Showing ${amp.samples.length} of ${amp.total} observations. These diagnostics do not affect scoring.`),
+    amp.samples.map(item => disclosure(`${item.status} · ${item.url}`,
+      descriptionList([
+        ['HTTP status', item.httpStatus], ['Validator revision', item.validatorRevision],
+        ['Specification revision', item.specFileRevision], ['Total diagnostics', item.totalDiagnostics],
+      ], 'report-small-facts'),
+      (item.diagnostics ?? []).map(error => el('p', {},
+        `${error.severity} · ${error.code} · Line ${error.line}, column ${error.column} · ${error.message}`))))));
   const pairs = result.extras?.slashVariants;
   if (pairs) host.append(disclosure('Trailing slash comparisons', el('div', {},
     pairs.length ? pairs.map(pair => disclosure(pair.withoutSlash.url + ' · ' + pair.state.replaceAll('-', ' '),

@@ -1106,7 +1106,13 @@ fn amp_pairing(c: &Context) -> Value {
             return not_measured(
                 ID,
                 format!("The AMP page could not be checked: {error}"),
-                json!({"ampUrl":url.as_str()}),
+                {
+                    let mut details = json!({"ampUrl":url.as_str()});
+                    if let Some(result) = amp::observe(url.as_str(), 0, "") {
+                        details["officialValidator"] = result;
+                    }
+                    details
+                },
                 "could-not-verify",
             );
         }
@@ -1135,7 +1141,7 @@ fn amp_pairing(c: &Context) -> Value {
         return not_measured(
             ID,
             "AMP parser memory exhausted",
-            Value::Null,
+            response,
             "could-not-verify",
         );
     };

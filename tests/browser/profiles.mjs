@@ -87,6 +87,10 @@ try {
     if (exclusion) {
       await section(form, 'URL filters');
       await form.getByLabel('Exclude URL patterns').fill(exclusion);
+      if (preferred) {
+        await form.getByLabel('Skip links by CSS selector').fill('a[href="/inventory/missing"]');
+        await form.getByLabel('Crawler profiles').fill('Applebot');
+      }
     }
     await section(form, 'Rule selection');
     await form.getByLabel('Include rule patterns').fill(rule);
@@ -178,6 +182,11 @@ try {
   assert.equal(settings(baseline.report).effectiveConfig.crawler.max_depth, 2);
   assert.equal(settings(baseline.report).effectiveOptions.concurrency, 2);
   assert.deepEqual(settings(baseline.report).effectiveConfig.crawler.exclude, ['/inventory/b']);
+  const selectors = ['a[href="/inventory/missing"]'];
+  assert.deepEqual(settings(baseline.report).effectiveConfig.crawler.exclude_link_selectors, selectors);
+  assert.deepEqual(settings(baseline.report).effectiveConfig.crawler.comparison_agents, ['Applebot']);
+  assert.deepEqual(baseline.report.result.extras.linkExclusions.selectors, selectors);
+  assert(baseline.report.result.extras.linkExclusions.examples.some(item => item.target === entry('/inventory/missing')));
   observed(baseline.report, entry('/inventory/a'), entry('/inventory/b'));
 
   await showAudit(site, defaultId);
@@ -242,6 +251,7 @@ try {
   assert.equal(settings(repeat.report).effectiveOptions.maxPages, 3);
   assert.equal(settings(repeat.report).maxDepth, 2);
   assert.equal(settings(repeat.report).effectiveConfig.crawler.max_depth, 2);
+  assert.deepEqual(settings(repeat.report).effectiveConfig.crawler.exclude_link_selectors, selectors);
   observed(repeat.report, entry('/inventory/a'), entry('/inventory/b'));
 
   await showAudit(site, defaultId);

@@ -1210,6 +1210,21 @@ fn analyze_contexts_with_rows(
     )?;
     let mut excluded_count = 0usize;
     let mut excluded_examples = Vec::new();
+    // A worker's simulated policy is not the live robots evidence retained
+    // on a page. Do not send follow-up probes outside that worker policy.
+    let diagnostic_skip = if opts.staging {
+        Some("staging")
+    } else if crawl_report.get("robotsSimulation").is_some()
+        || config["crawler"]["robots_simulation"].is_object()
+    {
+        Some("robots-simulation")
+    } else if crawl_report["stoppedByDeadline"] == true {
+        Some("deadline")
+    } else {
+        None
+    };
+    let mut amp_samples = Vec::new();
+    let mut amp_total = 0usize;
     let mut robots_report = None;
     let mut comparisons = Vec::<Value>::new();
     let mut comparison_requests = diagnostics::MAX_REQUESTS;
@@ -1263,10 +1278,9 @@ fn analyze_contexts_with_rows(
                 robots_report = Some(diagnostics::robots_report(page));
             }
             if let Some(filter) = compare_crawlers.then_some(&exclusions).filter(|_| {
-                page.collect_tls && !opts.staging && (200..300).contains(&page.status)
+                page.collect_tls && diagnostic_skip.is_none() && (200..300).contains(&page.status)
                     && comparisons.len() < diagnostics::MAX_PAGES
                     && comparisons.last().is_none_or(|sample| sample["hostRateLimited"] != true)
-                    && crawl_report["stoppedByDeadline"] != true
             }) {
                 let origin = page.document_url().origin();
                 if *comparison_origin.get_or_insert_with(|| origin.clone()) == origin {
@@ -1301,6 +1315,21 @@ fn analyze_contexts_with_rows(
             if opts.crawl && rendered_block {page_records.set("renderedBlock",page.url.as_str(),&Value::Bool(true))?;}
             let page_applicable = scoring.page(page, opts, trusted_render, rendered_block);
             for (rule, row) in &mut rows {
+                if rule.id == "technical-amp-pairing" {
+                    // Preserve diagnostics even when aggregation selects a different pairing row.
+                    for key in ["officialValidator", "observedAmpValidator"] {
+                        let validation = &row["details"][key];
+                        if !validation.is_object() { continue; }
+                        amp_total += 1;
+                        if amp_samples.len() < 25 {
+                            amp_samples.push(validation.clone());
+                        } else if validation["status"] != "PASS"
+                            && let Some(slot) = amp_samples.iter_mut().find(|item| item["status"] == "PASS")
+                        {
+                            *slot = validation.clone();
+                        }
+                    }
+                }
                 if rule.id == "images-broken"
                     && let Some(urls) = row["details"].as_object_mut().and_then(|d| d.remove("verifiedImages"))
                     && opts.crawl
@@ -1378,13 +1407,19 @@ fn analyze_contexts_with_rows(
                 entry,
                 &exclusions,
                 audit_agent,
-                !stored_analysis
-                    && !list_mode
-                    && !opts.staging
-                    && entry.collect_tls
-                    && config["crawler"]["network_profile"].is_null()
-                    && crawl_report["stoppedByDeadline"] != true
-                    && !comparisons.iter().any(|s| s["hostRateLimited"] == true),
+                diagnostic_skip.or_else(|| {
+                    if stored_analysis
+                        || list_mode
+                        || !entry.collect_tls
+                        || config["crawler"]["network_profile"].is_string()
+                    {
+                        Some("probe-unavailable")
+                    } else if comparisons.iter().any(|s| s["hostRateLimited"] == true) {
+                        Some("host-rate-limited")
+                    } else {
+                        None
+                    }
+                }),
             )
         })?)
     } else {
@@ -1661,6 +1696,9 @@ fn analyze_contexts_with_rows(
         }
         result["extras"]["externalLinks"] = external;
     }
+    if amp_total > 0 {
+        result["extras"]["ampValidation"] = json!({"total":amp_total,"samples":amp_samples});
+    }
     if let Some(pairs) = slash_report {
         result["extras"]["slashVariants"] = json!(pairs);
     }
@@ -1694,8 +1732,7 @@ fn analyze_contexts_with_rows(
             "state":state,
             "requestLimit":diagnostics::MAX_REQUESTS,
             "pageLimit":diagnostics::MAX_PAGES,
-            "skippedReason":if opts.staging { Some("staging") }
-                else if crawl_report["stoppedByDeadline"] == true { Some("deadline") }
+            "skippedReason":if diagnostic_skip.is_some() { diagnostic_skip }
                 else if comparisons.iter().any(|sample| sample["hostRateLimited"] == true) { Some("host-rate-limited") }
                 else if comparisons.is_empty() { Some("no-eligible-page") }
                 else { None },
