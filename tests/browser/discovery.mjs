@@ -29,10 +29,16 @@ try {
     await main.getByRole('heading', { name: 'New audit', level: 1 }).waitFor();
   };
   const submit = async ({ enabled, pageLimit, standalone = false }) => {
+    const { temporaryRunId } = await (await page.request.get(base + '/api/runs/current')).json();
     const sent = page.waitForResponse((response) =>
       response.url() === base + '/api/runs' && response.request().method() === 'POST');
     await main.getByRole('button', { name: 'Run audit', exact: true }).click();
+    if (temporaryRunId) {
+      await main.getByRole('dialog', { name: 'Replace the unsaved report?' })
+        .getByRole('button', { name: 'Replace and run' }).click();
+    }
     const response = await sent;
+    assert.equal(response.request().headers()['x-sonjoo-temporary'], temporaryRunId ?? 'none');
     assert.equal(response.status(), 202);
     const { crawl, discoverSitemaps, measureCwv, maxPages } = response.request().postDataJSON();
     if (standalone) {

@@ -398,9 +398,15 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             .unwrap_or_else(|| same_as(ctx));
         let comparisons = evidence_comparisons(ctx, &all);
         let broken = declarations.iter().any(crate::external::broken_reference);
-        let difference = comparisons
-            .iter()
-            .any(|pair| pair["relationship"] == "possible-difference");
+        let conflicts = identity_conflicts(ctx, &all);
+        let name_conflict = conflicts.iter().any(|r| r["relationship"] == "same-entity");
+        if !conflicts.is_empty() {
+            identity["details"]["identityConflicts"] = Value::Array(conflicts);
+        }
+        let difference = name_conflict
+            || comparisons
+                .iter()
+                .any(|pair| pair["relationship"] == "possible-difference");
         if !declarations.is_empty() {
             identity["details"]["sameAs"] = Value::Array(declarations);
         }
@@ -414,8 +420,9 @@ pub(super) fn run(ctx: &Context) -> Vec<Value> {
             identity["advisory"] = json!(true);
             identity["status"] = json!("warn");
             identity["message"] = json!(match (broken, difference) {
-                (true, true) =>
-                    "Review broken sameAs references and possible differences in visible business details.",
+                (true, true) => "Review broken sameAs references and conflicting business details.",
+                _ if name_conflict =>
+                    "The same organization has different names in structured data. Check the recorded nodes.",
                 (true, false) => "Review invalid or broken sameAs references.",
                 _ =>
                     "Check whether the differing visible and structured details describe the same entity.",
@@ -1408,6 +1415,63 @@ fn organization_type(kind: &str) -> bool {
     )
 }
 
+fn phone_digits(value: &str) -> String {
+    value
+        .chars()
+        .filter_map(|c| match c {
+            '0'..='9' => Some(c),
+            '۰'..='۹' => char::from_digit(c as u32 - '۰' as u32, 10),
+            '٠'..='٩' => char::from_digit(c as u32 - '٠' as u32, 10),
+            _ => None,
+        })
+        .collect()
+}
+
+fn identity_conflicts(ctx: &Context, all: &[Item]) -> Vec<Value> {
+    let mut sources = Vec::new();
+    let mut conflicts = Vec::new();
+    for (index, item) in all
+        .iter()
+        .enumerate()
+        .filter(|(_, i)| organization_type(&i.kind))
+        .take(32)
+    {
+        let Some(name) = item.data["name"]
+            .as_str()
+            .filter(|v| !v.trim().is_empty() && v.len() <= 512)
+        else {
+            continue;
+        };
+        let address = |key: &str| {
+            item.data[key]
+                .as_str()
+                .filter(|v| !v.trim().is_empty() && v.len() <= 2048)
+                .and_then(|v| ctx.document_url().join(v).ok())
+                .filter(|url| matches!(url.scheme(), "http" | "https"))
+        };
+        let id = address("@id");
+        let url = address("url");
+        let folded = crate::context::fold_text(&crate::context::normalize_whitespace(name));
+        let location = json!({"entity":index+1,"type":item.kind,"name":name,"id":id,"url":url});
+        for (other_id, other_url, other_name, other) in &sources {
+            if other_name == &folded || matches!((&id, other_id), (Some(a), Some(b)) if a != b) {
+                continue;
+            }
+            let same = id.is_some() && other_id == &id;
+            conflicts.push(json!({"field":"name","first":other,"second":location,
+                "relationship":if same {"same-entity"} else {"ambiguous"},
+                "reason":if same {"Both nodes use the same @id."} else if url.is_some() && other_url == &url {
+                    "Shared URL without a matching @id. Check whether these names identify separate departments."
+                } else {"No shared identifier. These names may belong to different organizations."}}));
+            if conflicts.len() == 16 {
+                return conflicts;
+            }
+        }
+        sources.push((id, url, folded, location));
+    }
+    conflicts
+}
+
 fn evidence_comparisons(ctx: &Context, all: &[Item]) -> Vec<Value> {
     let mut rows = Vec::new();
     if !all.iter().any(|i| organization_type(&i.kind)) {
@@ -1418,7 +1482,7 @@ fn evidence_comparisons(ctx: &Context, all: &[Item]) -> Vec<Value> {
     for (field, selector) in [
         (
             "telephone",
-            "a[href^='tel:' i],[itemprop~=telephone],.tel,.p-tel",
+            "a[href^='tel:' i],[itemprop~=telephone],.tel,.p-tel,address,p,li",
         ),
         (
             "name",
@@ -1431,9 +1495,18 @@ fn evidence_comparisons(ctx: &Context, all: &[Item]) -> Vec<Value> {
             .enumerate()
             .filter(|(_, e)| !hidden.matches(e) && !inside(*e, &hidden))
             .filter_map(|(index, e)| {
+                if e.select(&hidden).next().is_some() { return None; }
                 let value = text(e);
                 if value.is_empty() || value.chars().count() > 180 {
                     return None;
+                }
+                if field == "telephone" {
+                    if matches!(e.value().name(),"p"|"li"|"address") && !e.attr("class").is_some_and(|v| v.split_whitespace().any(|c| matches!(c,"tel"|"p-tel")))
+                        && e.attr("itemprop") != Some("telephone") && !re(r"(?i)^(?:\s*\+|.*(?:\b(?:tel(?:ephone)?|phone|call|mobile)\b|تلفن|تماس))").is_match(&value) {
+                        return None;
+                    }
+                    let phone = re(r"(?u)\+?[0-9۰-۹٠-٩(][0-9۰-۹٠-٩. ()–-]{4,}[0-9۰-۹٠-٩]").find(&value)?;
+                    return Some((index + 1, phone.as_str().to_owned()));
                 }
                 Some((index + 1, value))
             })
@@ -1444,11 +1517,20 @@ fn evidence_comparisons(ctx: &Context, all: &[Item]) -> Vec<Value> {
         }
         let normalize = |s: &str| {
             if field == "telephone" {
-                s.chars().filter(char::is_ascii_digit).collect::<String>()
+                phone_digits(s)
             } else {
                 crate::context::fold_text(s.split_whitespace().collect::<Vec<_>>().join(" ").trim())
             }
         };
+        let ambiguous = all
+            .iter()
+            .filter(|i| organization_type(&i.kind) && !i.data[field].is_null())
+            .count()
+            > 1
+            || visible
+                .iter()
+                .skip(1)
+                .any(|(_, v)| normalize(v) != normalize(&visible[0].1));
         for (index, entity) in all
             .iter()
             .enumerate()
@@ -1475,9 +1557,9 @@ fn evidence_comparisons(ctx: &Context, all: &[Item]) -> Vec<Value> {
                     if field == "telephone" && (other.len() < 6 || value.len() < 6) {
                         continue;
                     }
-                    rows.push(json!({"field":field,"schemaValue":raw,"schemaLocation":{"format":"JSON-LD","entity":index+1,"type":entity.kind,"property":field},
+                    rows.push(json!({"field":field,"schemaValue":raw,"schemaLocation":{"format":"JSON-LD","entity":index+1,"type":entity.kind,"id":entity.data["@id"].as_str().filter(|s|s.len()<=2048),"property":field},
                         "visibleValue":observed,"visibleLocation":{"selector":selector,"match":ordinal},
-                        "relationship":if value==other{"match"}else{"possible-difference"}}));
+                        "relationship":if value==other{"match"}else if ambiguous{"ambiguous"}else{"possible-difference"}}));
                     if rows.len() == 16 {
                         return rows;
                     }
@@ -1715,7 +1797,10 @@ fn entity_crawl_site(ctx: &Context) -> Vec<Value> {
                     fact.execute(["logo", id, logo])?;
                 }
                 if let Some(phone) = item.data["telephone"].as_str() {
-                    fact.execute(["phone", id, phone.trim()])?;
+                    let phone = phone_digits(phone);
+                    if phone.len() >= 6 {
+                        fact.execute(["phone", id, &phone])?;
+                    }
                 }
                 if (item.kind == "Person"
                     || item.kind.ends_with("Organization")

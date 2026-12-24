@@ -157,6 +157,32 @@ try {
   await checkAccessibility('selection evidence');
   await evidence.locator('summary').click();
 
+  const social = main.locator('#social-tags');
+  await social.locator('summary').click();
+  await social.getByRole('columnheader', { name: 'og:title', exact: true }).waitFor();
+  for (const width of [390, 1360]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const select of await social.locator('select').all()) {
+      const box = await select.boundingBox();
+      assert(box.x >= 0 && box.x + box.width <= width, 'Social filters fit the viewport');
+    }
+    assert(await social.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
+  }
+  await social.locator('#social-platform').selectOption('twitter');
+  await social.locator('#social-problem').selectOption('missing');
+  await social.getByRole('columnheader', { name: 'twitter:title', exact: true }).waitFor();
+  assert.equal(await social.locator('th').count(), 5);
+  const csvHref = await social.getByRole('link', { name: 'Download all matching tags CSV' }).getAttribute('href');
+  assert(csvHref.includes('platform=twitter') && csvHref.includes('problem=missing'));
+  const tags = await page.request.get(new URL(csvHref, base).href);
+  assert(tags.ok() && (await tags.text()).includes('twitter:description'));
+  await checkAccessibility('social tags');
+  if (process.env.INVENTORY_SCREENSHOTS) {
+    await mkdir(process.env.INVENTORY_SCREENSHOTS, { recursive: true });
+    await page.screenshot({ path: join(process.env.INVENTORY_SCREENSHOTS, 'social.png') });
+  }
+  await social.locator('summary').click();
+
   await search.fill('SKU-482');
   await matchResult('Showing 1–3 of 3 URLs');
   await filters.click();

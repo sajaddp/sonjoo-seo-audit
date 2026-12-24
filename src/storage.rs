@@ -20,6 +20,7 @@ use std::{
 };
 
 mod archive;
+mod comparison;
 mod detail;
 mod domains;
 mod graph;

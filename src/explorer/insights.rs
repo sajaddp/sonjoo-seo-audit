@@ -1,6 +1,7 @@
 //! Disk-backed projections of one selection. Membership always refers to source URLs.
 mod content;
 mod semantic;
+pub(super) mod social;
 use super::{InventoryQuery, Source, choice, safe_cell, text};
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
@@ -9,6 +10,8 @@ use std::io::Write;
 
 pub(crate) struct Filters<'a> {
     pub view: &'a str,
+    platform: Option<&'a str>,
+    problem: Option<&'a str>,
     quality: Option<&'a str>,
     link_type: Option<&'a str>,
     search: String,
@@ -32,6 +35,21 @@ impl<'a> Filters<'a> {
         Ok(Self {
             view,
             threshold,
+            platform: choice("platform", get("platform"), &["og", "twitter"])?,
+            problem: choice(
+                "problem",
+                get("problem"),
+                &[
+                    "missing",
+                    "duplicate",
+                    "conflict",
+                    "relative",
+                    "invalid",
+                    "fallback",
+                    "unmeasured",
+                ],
+            )?,
+
             reference: get("reference").filter(|s| !s.is_empty()),
             source: choice(
                 "textSource",
@@ -68,6 +86,9 @@ impl Insights {
         filters: &Filters<'_>,
         scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<bool>,
     ) -> Result<Self> {
+        if filters.view == "social" {
+            return social::analyze(source, selection, filters);
+        }
         if filters.view == "semantic" {
             let path = std::env::var_os("SONJOO_EMBEDDINGS").ok_or_else(|| {
                 anyhow::anyhow!(

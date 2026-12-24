@@ -19,9 +19,9 @@ Open **Sites → Manage crawl profiles**. Enter the website address, select **Sh
 
 Open **New audit** and enter a website to load its default. Choose a different saved profile or **Application defaults** from **Crawl profile**. Change fields in **New audit** to override them for this run. This leaves the saved profile intact. The order is application defaults, the selected or default site profile, then your run-specific overrides. CLI and MCP configuration files keep their existing precedence.
 
-For linked pages, set **Crawl depth limit** to control how far the crawl follows links. In **Repair priorities**, choose a rule and set it to **Higher**, **Normal**, **Lower**, or **Hide from fix queue**. Hidden rules are listed separately in text reports and remain visible in **Issues → All checks** and structured evidence. Rule selection, scoring, and CI gates keep their own settings. A schedule bound to the profile uses its saved settings when it runs.
+For linked pages, set **Crawl depth limit** to control how far the crawl follows links. In **Repair priorities and classification**, choose a rule and set it to **Higher**, **Normal**, **Lower**, or **Hide from fix queue**. Use **Report classification** to choose Issue, Warning or Opportunity independently of priority. Restore the default to follow the measured outcome. Hidden rules are listed separately in text reports and remain visible in **Issues → All checks** and structured evidence. Rule selection, scoring, and CI gates keep their own settings. A schedule bound to the profile uses its saved settings when it runs.
 
-In **Rule selection**, use one pattern per line. Excluding a rule removes its measurement and can change security coverage. In **Repair priorities**, select **Require this rule in CI** and choose **Set priority** to apply the choice. Required rules must remain in the selected categories and rule patterns. A hidden repair can still fail CI.
+In **Rule selection**, use one pattern per line. Excluding a rule removes its measurement and can change security coverage. In **Repair priorities and classification**, select **Require this rule in CI** and choose **Apply rule settings** to apply the choice. Required rules must remain in the selected categories and rule patterns. A hidden repair can still fail CI.
 
 In **CI policy**, choose minimum score and page coverage percentages. **Restore rule and CI defaults** selects every category and rule, restores normal priorities, clears required rules and resets thresholds to 70 for score and 0% for coverage. Confirm the change and save the profile, or use it for one audit. Review **Recorded rule and CI settings** on the report to see which choices applied.
 
@@ -32,6 +32,8 @@ Dashboard reports keep a copy of the options and configuration that ran. **Audit
 Open **Sites** and select a domain for its score history. **Minimum** marks the lower bound supported by the recorded evidence. **Insufficient evidence** means the audit cannot support a headline number. Open **View recorded scores** to inspect individual runs, including those omitted from the trend.
 
 Open a saved report and use **Compare → Audits** to choose another audit for the same domain. The comparison shows overall score changes, category deltas, improved and regressed rule outcomes, and newly or no-longer measured rules. Use the linked rule details to check the affected evidence before acting.
+
+Open **Findings by URL** to compare each rule on the same exact URL. Select a change and use the previous and current evidence links to investigate. A passing check followed by an issue is **New**. An issue in both reports is **Persistent**. Only a measured pass for a previously affected URL confirms **Resolved**. A missing page, skipped check or different scoring model cannot verify a repair. New observations without a measured baseline appear separately. Site-wide findings remain in the rule summary.
 
 Run `sonjoo compare example.com --json` for CLI comparisons. Use `--against <audit-id>` for a particular baseline or `--trend` for saved score history. The dashboard API also accepts an explicit `against` audit ID and can select a preceding completed same-domain audit when a baseline is omitted. Check runtime profile and version differences such as rules, rendering, limits or staging. The same issue can appear or disappear when the two runs cover different pages or measure different rules. [Report coverage](../dashboard-reports/#distinguish-crawl-results-from-rule-results) · [CI regression gating](../../guides/ci-gates/)
 
@@ -44,6 +46,14 @@ In a crawl or URL-list report with an inventory, open **Pages** to use **Crawl E
 Open **Export** and choose **URL rows CSV** to download the filtered inventory or **Broken-link inlinks CSV** to find recorded incoming links for targets with a broken final HTTP status in that inventory. Targets checked only by a rule probe can be absent from the CSV. Review the corresponding findings for that evidence. The local HTTP crawl routes offer the same CSV exports. [Crawl inputs and limits](../crawling/) · [HTTP filter and export parameters](../../api/reference/#routes)
 
 Use **Compare → Crawl URLs** in a saved crawl with inventory and choose a saved baseline that also has inventory. Sonjoo reports added and removed observed URLs, changes in initial or final HTTP status, final URL, canonical, indexability, and recorded incoming links. It also shows scope, coverage and run setting differences. Check these differences before treating an inventory removal as evidence that the page disappeared from the site.
+
+### Compare content by URL
+
+Open **Content changes by URL** for pages matched in both crawls. Choose **Most words lost** to find shortened pages or **Most words gained** to spot unexpected additions. Sonjoo counts Unicode words in main content. A dash means no usable count. A previous count of zero permits an absolute difference only. Review the counting method warning before interpreting differences across versions.
+
+To compare body text and structured data, enable **Save text for content analysis** before both crawls. These samples stay in the report and can contain sensitive information. Choose **Largest text change**, then **Review** for the two samples side by side. The percentage estimates how many adjacent pairs of Unicode tokens, including punctuation, are unmatched across both body samples. It may miss rearrangements. **Unchanged** requires identical complete samples. Missing and partial captures have no percentage. Body text can include navigation that the main word count excludes.
+
+Choose **JSON-LD changed** and select an entity to inspect previous and current property values. Sonjoo matches top-level and `@graph` entities by `@id` or by a unique `@type` when no ID is present. Nested properties appear as JSON. An empty successful capture can confirm removal. An absent sample, invalid markup, ambiguous identity or exceeded limit leaves changes unverified. Comparisons cover JSON-LD in the original HTML.
 
 ## Schedule a recurring website crawl
 

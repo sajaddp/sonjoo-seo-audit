@@ -169,6 +169,29 @@ fn equivalent_json(actual: &Value, expected: &Value) -> bool {
     }
 }
 #[test]
+fn report_classification_validates_independently_of_priority_and_gate() {
+    let id = "core-title-present";
+    for value in ["default", "issue", "warning", "opportunity", "high"] {
+        let overrides = json!({id: {"classification":value, "priority":"low","fail_ci":true}});
+        let cfg = json!({"rules":{"override":overrides}});
+        assert_eq!(config::validate_config(&cfg, false).valid, value != "high");
+        if value == "high" {
+            continue;
+        }
+        let mut report = json!({"categoryResults":[{"results":[{"ruleId":id,"status":"fail"}]}]});
+        config::apply_rule_overrides(&mut report, &overrides);
+        let row = &report["categoryResults"][0]["results"][0];
+        assert_eq!(row["status"], "fail");
+        assert_eq!(
+            row["classification"],
+            if value == "default" { "issue" } else { value }
+        );
+        assert_eq!(row["overridden"]["priority"], "low");
+        assert_eq!(row["overridden"]["failCi"], true);
+    }
+}
+
+#[test]
 fn matches_executed_reference_config_custom_and_gate_oracles() {
     let oracle: Value =
         serde_json::from_str(include_str!("fixtures/config-custom-reference.json")).unwrap();
@@ -187,10 +210,16 @@ fn matches_executed_reference_config_custom_and_gate_oracles() {
             case["unknownAsWarning"] == true,
         ))
         .unwrap();
-        if !equivalent_json(&actual, &case["expected"]) {
+        let mut expected = case["expected"].clone();
+        // The captured reference predates the report classification setting.
+        if case["config"]["rules"]["override"]["core-title-present"]["fail_cl"] == true {
+            expected["errors"][2]["message"] = json!(
+                "unknown override key \"fail_cl\". Did you mean \"fail_ci\"? Valid keys: priority, classification, fail_ci"
+            );
+        }
+        if !equivalent_json(&actual, &expected) {
             failures.push(format!(
-                "validation {index}\nexpected: {}\nactual: {actual}",
-                case["expected"]
+                "validation {index}\nexpected: {expected}\nactual: {actual}"
             ));
         }
     }

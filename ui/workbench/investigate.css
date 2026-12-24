@@ -19,13 +19,15 @@
 .inventory-range { gap: 3px 12px; }
 .inventory-range .investigation-result-status { margin-top: 0; }
 .inventory-tools {
+  min-width: 0;
   display: flex;
   flex-wrap: wrap;
   gap: 0 15px;
   padding-inline: 14px;
   border-block-end: 1px solid var(--line);
 }
-.inventory-tools > details[open] { width: 100%; }
+.inventory-tools > details[open] { width: 100%; min-width: 0; }
+.inventory-tools .investigation-stack > * { min-width: 0; }
 .inventory-tools > details > summary {
   display: flex;
   gap: 5px;
@@ -734,3 +736,22 @@ button.investigation-filter-tag:not(.icon-button) {
 .capture-management summary { color: var(--danger); }
 .capture-management p { margin-block: 10px; }
 .inventory-column-settings, #crawl-filter-panel { max-block-size: min(510px, 60dvh); overflow: auto; scroll-padding-block-end: 60px; }
+
+.comparison-results { padding: 12px; }
+.comparison-rows { min-width: 0; }
+.comparison-rows :is(th, td) { min-width: 6rem; vertical-align: top; }
+.comparison-rows .investigation-rule { min-width: 12rem; overflow-wrap: anywhere; }
+
+.social-results td {
+  vertical-align: top;
+  min-width: 15rem;
+  max-width: 25rem;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.social-results .investigation-filter-actions { margin-top: 0.75rem; }
+.comparison-rows td, .comparison-review { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.comparison-detail:empty { display: none; }
+.comparison-review h3, .comparison-review h4 { margin: 0; scroll-margin-block-start: calc(var(--topline-height) + 16px); }
+.comparison-samples { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.comparison-samples p { max-height: 20rem; overflow: auto; white-space: pre-wrap; }

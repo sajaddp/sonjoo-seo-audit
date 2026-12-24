@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -163,6 +163,42 @@ with ZipFile(argv[1]) as archive:
   await dialog.waitFor({ state: 'hidden' });
   assert.equal(await exportReport.evaluate(node => document.activeElement === node), true);
 
+  await exportReport.click();
+  await main.getByRole('button', { name: 'Branded PDF', exact: true }).click();
+  await dialog.getByLabel('White label', { exact: false }).check();
+  await dialog.getByLabel('Agency name').fill('استودیو ' + 'Bright '.repeat(12));
+  await dialog.getByLabel('Client name').fill('بازار مشتری');
+  for (const section of await dialog.locator('[name="sections"]').all()) await section.uncheck();
+  await dialog.getByRole('button', { name: 'Download PDF' }).click();
+  await dialog.getByText('Choose at least one report section.').waitFor();
+  await dialog.getByLabel('Prioritized findings').check();
+  await dialog.getByRole('button', { name: 'Preview PDF' }).click();
+  const openPreview = dialog.getByRole('link', { name: 'Open PDF preview' });
+  await openPreview.waitFor();
+  assert((await openPreview.getAttribute('href')).startsWith('blob:'));
+  await dialog.getByLabel('Agency name').fill('استودیو ' + 'Design '.repeat(12));
+  assert(await openPreview.isHidden());
+  const whitePath = await download(dialog.getByRole('button', { name: 'Download PDF' }), 'white-label', 'pdf');
+  const checkOutline = (pdf, included, omitted) => {
+    const data = pdf.toString('latin1');
+    for (const title of ['SEO audit report', 'Scope and measurement coverage', included]) {
+      assert(data.includes('/Title (' + title + ')'), 'Missing PDF outline entry ' + title);
+    }
+    assert(!data.includes('/Title (' + omitted + ')'));
+    assert(!data.includes('SEO audit report | Sonjoo'));
+  };
+  checkOutline(await readFile(whitePath), 'Prioritized findings', 'Scores by category');
+  await dialog.waitFor({ state: 'hidden' });
+  const empty = await page.request.post(base + '/api' + saved + '/export?format=pdf',
+    { data: { whiteLabel: true, sections: [] } });
+  assert.equal(empty.status(), 400);
+  const logoReport = await page.request.post(base + '/api' + saved + '/export?format=pdf',
+    { data: { whiteLabel: true, agency: 'Sonjoo customer', sections: ['categories'],
+      logo: 'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAG0lEQVR4nGMQ0XUnCTGMahiiGn4czCcJjUgNAPv3JBBW1uukAAAAAElFTkSuQmCC' } });
+  assert(logoReport.ok());
+  const logoBytes = await logoReport.body();
+  checkOutline(logoBytes, 'Scores by category', 'Prioritized findings');
+  await writeFile(join(artifacts, 'white-logo.pdf'), logoBytes);
   await page.goto(base + saved + '#fix-core-title-present');
   const exportIssue = main.getByText('Export issue', { exact: true });
   await checkMenu(exportIssue);

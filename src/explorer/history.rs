@@ -1,11 +1,13 @@
 //! Stream exact historical crawl differences using indexed, private scratch.
 
+mod content;
 use super::{COMPARED_PAGE_FIELDS, text};
 use crate::{
     crawl_store::DiscardJson,
     storage::{Store, compare_run_profiles},
 };
 use anyhow::Result;
+pub(super) use content::{ContentQuery, schema_sample};
 use rusqlite::{Connection, Statement, params};
 use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::{Deserializer, Serialize};
@@ -145,12 +147,14 @@ impl Index {
                 } else {
                     row
                 };
-                let fields = if selection.matches(row) {
+                let fields = if !selection.matches(row) {
+                    None
+                } else if selection.content.is_some() {
+                    Some(serde_json::to_string(&content::sample(row))?)
+                } else {
                     Some(serde_json::to_string(
                         &COMPARED_PAGE_FIELDS.map(|field| &row[field]),
                     )?)
-                } else {
-                    None
                 };
                 pages.execute(params![
                     side,
@@ -180,6 +184,8 @@ impl Index {
                 transaction.execute_batch("CREATE TEMP TABLE collisions AS SELECT url FROM pages WHERE side=0 AND url IS NOT NULL GROUP BY url HAVING count(*)>1;
                     UPDATE pages SET url=NULL WHERE side=0 AND url IN (SELECT url FROM collisions);")?;
             }
+        }
+        if selection.content.is_none() {
             let mut links = transaction.prepare(
                 "INSERT OR IGNORE INTO links SELECT ?1,?2,?3,?4,?5
                  WHERE EXISTS (SELECT 1 FROM pages WHERE side=?1 AND url=?2)",
@@ -622,7 +628,7 @@ pub(crate) fn spool(
     let mut index = Index::new(mapping)?;
     let read = |index: &mut Index, id, side| {
         store
-            .inventory_source(id, true)?
+            .inventory_source(id, selection.content.is_none())?
             .map(|source| index.import(&source, side, selection))
             .transpose()
     };
@@ -635,7 +641,11 @@ pub(crate) fn spool(
     let mut file = tempfile::tempfile()?;
     {
         let mut writer = BufWriter::with_capacity(64 * 1024, &mut file);
-        index.write(&before, &after, &mut writer)?;
+        if let Some(query) = &selection.content {
+            query.write(&index.database, &mut writer)?;
+        } else {
+            index.write(&before, &after, &mut writer)?;
+        }
         writer.flush()?;
     }
     let length = file.stream_position()?;

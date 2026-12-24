@@ -1,4 +1,4 @@
-import { api, el, getInfo, icon } from './core.js';
+import { api, classificationLabels, el, getInfo, icon } from './core.js';
 import { extractionProfile } from './extraction-profile.js';
 
 const endpoint = '/api/profiles';
@@ -85,8 +85,10 @@ const grid = (...children) => el('div', { class: 'profile-grid' }, ...children);
 const priorityChoices = [['normal', 'Normal'], ['high', 'Higher'], ['low', 'Lower'], ['ignore', 'Hide from fix queue']];
 
 function repairPreferences(overrides = {}, title, change) {
-  const priorities = new Map(Object.entries(overrides).filter(([, value]) => value.priority || value.fail_ci)
+  const priorities = new Map(Object.entries(overrides).filter(([, value]) => value.priority || value.fail_ci || value.classification)
     .map(([id, value]) => [id, value.priority ?? 'normal']));
+  const classifications = new Map([...priorities.keys()].map(id => [id, overrides[id].classification ?? 'default']));
+  const classification = choice([['default', 'Use recorded result'], ...Object.entries(classificationLabels)], 'default');
   const required = checkbox('Require this rule in CI', false);
   const gates = new Set([...priorities.keys()].filter((id) => overrides[id].fail_ci));
   const rules = new Map();
@@ -94,25 +96,27 @@ function repairPreferences(overrides = {}, title, change) {
   const rule = choice([['', 'Choose a rule']], '');
   const priority = choice(priorityChoices, 'normal');
   const status = el('p', { class: 'muted', role: 'status' });
-  const add = action('Set priority', () => {
+  const add = action('Apply rule settings', () => {
     if (!rule.value) return;
     priorities.set(rule.value, priority.value);
+    classifications.set(rule.value, classification.value);
     if (required.input.checked) gates.add(rule.value);
     else gates.delete(rule.value);
-    status.textContent = `Priority set for ${rules.get(rule.value) ?? rule.value}.`;
+    status.textContent = `Settings applied to ${rules.get(rule.value) ?? rule.value}.`;
     render();
     change();
   });
   const details = disclose(title,
-    el('p', { class: 'muted' }, 'Choose which fixes to prioritize for this site. Text reports list hidden repairs separately. All checks and structured reports retain the full evidence. Rule selection, SEO scoring, and CI policies use their own settings.'),
+    el('p', { class: 'muted' }, 'By default, failures are issues and warnings stay warnings. Classification changes the label only. Hidden repairs remain in All checks.'),
     rows,
-    grid(field('Rule to prioritize', rule), field('Repair priority', priority)),
+    grid(field('Rule to configure', rule), field('Repair priority', priority), field('Report classification', classification)),
     required.label,
     el('small', { class: 'muted' }, 'A required rule must be selected, measured and pass, even when hidden. The security.txt check is evidence only.'),
     el('div', { class: 'row profile-actions' }, add), status);
   const syncEditor = () => {
     add.disabled = !rule.value;
-    priority.disabled = !rule.value;
+    priority.disabled = classification.disabled = !rule.value;
+    classification.value = classifications.get(rule.value) ?? 'default';
     required.input.disabled = !rule.value || rule.value === 'security-security-txt';
     required.input.checked = gates.has(rule.value);
     priority.value = priorities.get(rule.value) ?? 'normal';
@@ -123,8 +127,9 @@ function repairPreferences(overrides = {}, title, change) {
       .map(([id, value]) => {
         const name = rules.get(id) ?? id;
         const edit = el('button', { type: 'button', class: 'button', disabled: !rules.has(id),
-          'aria-label': `Edit priority for ${name}`, onClick: () => { rule.value = id; syncEditor(); priority.focus(); } }, 'Edit');
+          'aria-label': `Edit settings for ${name}`, onClick: () => { rule.value = id; syncEditor(); priority.focus(); } }, 'Edit');
         return el('li', {}, el('span', {}, name), el('span', { class: 'muted' }, priorityChoices.find(([key]) => key === value)?.[1],
+          classificationLabels[classifications.get(id)] && ' · ' + classificationLabels[classifications.get(id)],
           gates.has(id) && ' · Required in CI'), edit);
       }));
     rows.hidden = !priorities.size;
@@ -156,6 +161,7 @@ function repairPreferences(overrides = {}, title, change) {
     details,
     reset() {
       gates.clear();
+      classifications.clear();
       for (const id of priorities.keys()) priorities.set(id, 'normal');
       status.textContent = '';
       render();
@@ -165,6 +171,8 @@ function repairPreferences(overrides = {}, title, change) {
       for (const [id, value] of priorities) {
         const original = overrides[id] ?? {};
         const entry = {};
+        const label = classifications.get(id) ?? 'default';
+        if (label !== (original.classification ?? 'default')) entry.classification = label;
         if (value !== (original.priority ?? 'normal')) entry.priority = value;
         if (gates.has(id) !== Boolean(original.fail_ci)) entry.fail_ci = gates.has(id);
         if (Object.keys(entry).length) changes[id] = { ...original, ...entry };
@@ -216,7 +224,7 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
     input.oninput = change;
     thresholds[key] = input;
   }
-  const repairs = repairPreferences(rules.override, title('Repair priorities'), change);
+  const repairs = repairPreferences(rules.override, title('Repair priorities and classification'), change);
   return {
     setDefaults(ci) {
       ciDefaults = ci;
@@ -234,10 +242,10 @@ export function auditConfigurationFields(config = {}, selected = [], { ciDefault
       categories, grid(field('Include rule patterns', enable), field('Exclude rule patterns', disable))),
     repairs.details,
     disclose(title('CI policy'),
-      el('p', { class: 'muted' }, 'Set required rules under Repair priorities. Thresholds affect CI results only.'),
+      el('p', { class: 'muted' }, 'Set required rules under Repair priorities and classification. Thresholds affect CI results only.'),
       grid(field('Minimum score', thresholds.fail_under), field('Minimum coverage (%)', thresholds.min_coverage)),
       action('Restore rule and CI defaults', () => {
-        if (!ciDefaults || !confirm('Run all categories and rules, show all priorities as normal, and remove required rules and custom CI thresholds?')) return;
+        if (!ciDefaults || !confirm('Run all categories and rules, restore default priorities and classifications, and remove required rules and custom CI thresholds?')) return;
         categorySet.clear();
         for (const input of categoriesBody.querySelectorAll('input')) input.checked = false;
         enable.value = '*';

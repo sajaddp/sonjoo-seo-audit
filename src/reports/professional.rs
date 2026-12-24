@@ -571,8 +571,11 @@ impl<'a> IssueRows<'a> {
                 "ruleId":self.id,"ruleName":rule_name,"status":outcome,
                 "scoringRole":row["scoringRole"],
                 "evidence":row["message"],"recommendation":finding_recommendation(row, self.id, rule_name, advisory),
-                "affectedUrls":row["affectedPages"],
+                "affectedUrls":row["affectedPages"],"classification":row["classification"],
             }));
+        }
+        if let Some(scope) = super::summary::target_scope(row) {
+            scope.apply(evidence.summary.as_mut().expect("recorded summary"));
         }
         if !advisory && !adverse(row, outcome) {
             return Ok(());
@@ -701,7 +704,14 @@ impl<'a> IssueRows<'a> {
         let legacy_affected = observation
             .as_ref()
             .and_then(|row| row["affectedUrls"].as_u64());
-        if let Some(count) = legacy_affected.filter(|_| historical) {
+        if let Some(targets) = observation
+            .as_ref()
+            .filter(|row| row["targetScope"] == "site")
+        {
+            for key in ["targetScope", "affectedUrls", "checkedUrls"] {
+                summary[key] = targets[key].clone();
+            }
+        } else if let Some(count) = legacy_affected.filter(|_| historical) {
             summary["affectedUrls"] = json!(count);
         } else if !historical && !summary_only || summary["affectedUrls"].is_null() {
             summary["affectedUrls"] = json!(evidence.distinct);

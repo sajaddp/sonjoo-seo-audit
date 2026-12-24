@@ -80,13 +80,14 @@ try {
 
   const disclosure = (scope, label) => scope.locator('summary').filter({ hasText: new RegExp(`^${label}$`) });
 
-  async function preference(scope, id, value, temporary = false) {
-    await disclosure(scope, temporary ? 'Repair priorities for this audit' : 'Repair priorities').press('Enter');
-    const rule = scope.getByRole('combobox', { name: 'Rule to prioritize', exact: true });
+  async function preference(scope, id, value, temporary = false, classification = null) {
+    await disclosure(scope, temporary ? 'Repair priorities and classification for this audit' : 'Repair priorities and classification').press('Enter');
+    const rule = scope.getByRole('combobox', { name: 'Rule to configure', exact: true });
     await rule.locator(`option[value="${id}"]`).waitFor({ state: 'attached' });
     await rule.selectOption(id);
     await scope.getByRole('combobox', { name: 'Repair priority', exact: true }).selectOption(value);
-    await scope.getByRole('button', { name: 'Set priority', exact: true }).press('Enter');
+    if (classification) await scope.getByRole('combobox', { name: 'Report classification', exact: true }).selectOption(classification);
+    await scope.getByRole('button', { name: 'Apply rule settings', exact: true }).press('Enter');
   }
 
   const profilesUrl = '/sites?' + new URLSearchParams({ profileSite: origin }) + '#crawl-profiles';
@@ -100,18 +101,18 @@ try {
   await form.getByRole('spinbutton', { name: 'Crawl depth limit', exact: true }).fill('2');
   await disclosure(form, 'Rule selection').press('Enter');
   await form.getByLabel('Include rule patterns').fill([linkRule, diagnosticRule, titleRule].join('\n'));
-  await preference(form, diagnosticRule, 'high');
+  await preference(form, diagnosticRule, 'high', false, 'opportunity');
   await disclosure(form, 'CI policy').press('Enter');
   assert.equal(await form.getByLabel('Minimum score').inputValue(), '70');
   await form.getByLabel('Minimum score').fill('85');
   await checkAccessibility('#crawl-profiles');
-  await capture('profile-priorities', disclosure(form, 'Repair priorities'));
+  await capture('profile-priorities', disclosure(form, 'Repair priorities and classification'));
   await form.getByRole('button', { name: 'Save profile', exact: true }).press('Enter');
   await profilePanel.getByRole('button', { name: `Edit ${profileName}`, exact: true }).waitFor();
   const [profile] = await json('/api/profiles?' + new URLSearchParams({ url: origin }));
   assert.equal(profile.options.maxDepth, 2);
   assert.equal(profile.config.ci.fail_under, 85);
-  assert.deepEqual(profile.config.rules.override, { [diagnosticRule]: { priority: 'high' } });
+  assert.deepEqual(profile.config.rules.override, { [diagnosticRule]: { priority: 'high', classification: 'opportunity' } });
 
   const runUrl = '/run?' + new URLSearchParams({ url: origin, profileId: profile.id });
   const setup = main.locator('#audit-setup');
@@ -141,12 +142,49 @@ try {
   assert.equal(baseline.result.coverage.browser.state, 'partial');
   assert.equal(await report.locator('.report-support').count(), 0, 'Skip the prompt when browser evidence is incomplete');
   assert.equal(await page.evaluate(() => localStorage.getItem('sonjoo-donation-prompt')), null);
+  const editor = disclosure(report, 'Customize summary');
+  const widgets = report.locator('.summary-layout > [data-widget]');
+  const widgetOrder = () => widgets.evaluateAll(nodes => nodes.map(node => node.dataset.widget));
+  await editor.press('Enter');
+  const defaults = await widgetOrder();
+  assert.deepEqual(defaults, ['score', 'repairs', 'http', 'indexability', 'severity', 'coverage']);
+  await report.getByRole('button', { name: 'Move HTTP status up' }).press('Enter');
+  const showCoverage = report.getByRole('checkbox', { name: 'Show Rule coverage' });
+  await showCoverage.press('Space');
+  await disclosure(report, 'Review rule coverage').press('Enter');
+  await disclosure(report, 'Coverage details').waitFor();
+  await page.reload();
+  await editor.waitFor();
+  assert.deepEqual(await widgetOrder(), ['score', 'http', 'repairs', 'indexability', 'severity']);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await editor.press('Enter');
+  await showCoverage.press('Space');
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  assert.equal((await widgetOrder()).at(-1), 'coverage');
+  await report.getByRole('button', { name: 'Reset layout' }).press('Enter');
+  assert.deepEqual(await widgetOrder(), defaults);
+  assert.equal(await page.evaluate(() => localStorage.getItem('sonjoo.summary.layout')), null);
+  await page.evaluate(() => localStorage.setItem('sonjoo.summary.layout',
+    JSON.stringify({ order: ['retired', 'score', 'score'], hidden: ['obsolete'] })));
+  await page.reload();
+  await editor.waitFor();
+  assert.deepEqual(await widgetOrder(), defaults);
+  await page.evaluate(() => localStorage.removeItem('sonjoo.summary.layout'));
+  await page.setViewportSize({ width: 1360, height: 980 });
   const queue = baseline.result.reportSummary.repairQueue;
   const diagnostic = queue.find(({ ruleId }) => ruleId === diagnosticRule);
   const brokenLink = queue.find(({ ruleId }) => ruleId === linkRule);
   assert.equal(diagnostic.scoringRole, 'diagnostic');
   assert.equal(diagnostic.estimatedPoints, null);
   assert.equal(diagnostic.priority, 'high');
+  assert.equal(diagnostic.classification, 'opportunity');
+  assert(['fail', 'warn'].includes(diagnostic.status));
+  await report.locator('a[href="#report-findings?classification=opportunity"]').click();
+  const findings = main.locator('#report-findings');
+  await findings.getByText('Classified as Opportunity', { exact: true }).waitFor();
+  assert.equal(await findings.getByRole('combobox', { name: 'Classification', exact: true }).inputValue(), 'opportunity');
+  assert.equal(await findings.locator('.report-issue-row').count(), 1);
+  await page.getByRole('navigation', { name: 'Report sections' }).getByRole('link', { name: 'Summary' }).click();
   const titleRepair = queue.find(({ ruleId }) => ruleId === titleRule);
   assert.equal(titleRepair.scoringRole, 'measured');
   assert.match(titleRepair.hypothesis, /template/);
@@ -154,12 +192,17 @@ try {
   assert.equal(baseline.result.gate.failUnder, 85);
   await disclosure(report, 'Recorded rule and CI settings').press('Enter');
   assert.equal(brokenLink.affectedUrls, 2);
+  const sharedReach = '1 broken destination · 2 referring pages';
+  await report.locator('.report-priority-list').getByText(sharedReach, { exact: true }).waitFor();
   assert.deepEqual(brokenLink.sharedCause, { kind: 'broken-link-target', url: origin + '/removed', statusCode: 410 });
   assert(baseline.result.coverage.pages.includes(origin + '/reference'));
   assert(baseline.result.coverage.pages.includes(origin + '/handbook'));
   await capture('audit-summary', report.getByRole('heading', { name: 'Start with these fixes', exact: true }));
   await report.getByRole('link', { name: 'All issues', exact: true }).press('Enter');
   const search = fixQueue.getByRole('searchbox', { name: 'Search prioritized fixes' });
+  await fixQueue.getByRole('combobox', { name: 'Classification', exact: true }).selectOption('opportunity');
+  await fixQueue.getByText('Classified as Opportunity', { exact: true }).waitFor();
+  assert.equal(await fixQueue.locator('.report-issue-row').count(), 1);
   await search.fill('no-such-repair');
   await fixQueue.getByText('No matching fixes', { exact: true }).waitFor();
   await fixQueue.getByRole('button', { name: 'Reset filters' }).click();
@@ -187,6 +230,8 @@ try {
   for (const name of ['Why it matters', 'Suggested fix']) {
     await fixQueue.getByRole('heading', { name, exact: true }).waitFor();
   }
+  await fixQueue.locator('.report-issue-list').getByText(sharedReach, { exact: true }).waitFor();
+  await fixQueue.locator('.report-issue-details').getByText(sharedReach, { exact: true }).waitFor();
   await fixQueue.locator('.link-map .link-target').getByText('HTTP 410').waitFor();
   await disclosure(fixQueue, 'Inspect referring pages').click();
   const referring = fixQueue.getByRole('list', { name: 'Page evidence' });
@@ -216,6 +261,23 @@ try {
   assert(instructions.includes(origin + '/reference'));
   assert(instructions.includes(origin + '/handbook'));
   await capture('developer-brief', brief);
+  const evidencePath = base + '/api' + baseline.path + '/rules/' + linkRule + '/pages?**';
+  let loaded = 0;
+  await page.route(evidencePath, route => {
+    const request = new URL(route.request().url());
+    const limit = Number(request.searchParams.get('limit'));
+    const offset = Number(request.searchParams.get('offset'));
+    assert.equal(offset, loaded);
+    assert.equal(limit, 50);
+    loaded += limit;
+    return route.fulfill({ json: { total: 1000000, pages: Array.from({ length: limit }, (_, i) =>
+      ({ pageUrl: origin + '/referrer-' + (offset + i), status: 'fail' })) } });
+  }, { times: 2 });
+  await fixQueue.getByRole('button', { name: 'Copy developer brief', exact: true }).click();
+  await fixQueue.locator('.report-inline-status').getByText(/100 rows included/).waitFor();
+  assert.equal(loaded, 100);
+  assert.match(await brief.textContent(), /referrer-99[\s\S]+Page evidence limited/);
+  await page.unroute(evidencePath);
   await disclosure(fixQueue, 'Validate fix').press('Enter');
   const start = fixQueue.getByRole('button', { name: 'Start validation', exact: true });
   await start.waitFor();
@@ -249,9 +311,16 @@ try {
   await prepareAudit();
   await preference(setup, linkRule, 'ignore', true);
   await setup.getByLabel('Require this rule in CI').check();
-  await setup.getByRole('button', { name: 'Set priority', exact: true }).press('Enter');
+  await setup.getByRole('button', { name: 'Apply rule settings', exact: true }).press('Enter');
+  await setup.getByRole('combobox', { name: 'Rule to configure', exact: true }).selectOption(diagnosticRule);
+  assert.equal(await setup.getByRole('combobox', { name: 'Report classification', exact: true }).inputValue(), 'opportunity');
+  await setup.getByRole('combobox', { name: 'Report classification', exact: true }).selectOption('default');
+  await setup.getByRole('button', { name: 'Apply rule settings', exact: true }).press('Enter');
   const hidden = await audit();
   assert.equal(hidden.result.gate.exitCode, 1);
+  const defaultRepair = hidden.result.reportSummary.repairQueue.find(({ ruleId }) => ruleId === diagnosticRule);
+  assert.equal(defaultRepair.classification, diagnostic.status === 'fail' ? 'issue' : 'warning');
+  assert.equal(defaultRepair.priority, 'high');
   assert(hidden.result.gate.failedCiRules.some(rule => rule.ruleId === linkRule));
   assert.equal(hidden.result.overallScore, baseline.result.overallScore);
   assert.deepEqual([...hidden.result.coverage.pages].sort(), [...baseline.result.coverage.pages].sort());
@@ -339,6 +408,47 @@ try {
   }
   await search.clear();
   await capture('priority', fixQueue.locator('.report-issue-details'));
+
+  // The new audit keeps compatible filters and drops the unavailable category.
+  const filter = fixQueue.getByRole('combobox', { name: 'Category', exact: true });
+  await filter.selectOption('security');
+  await fixQueue.getByRole('combobox', { name: 'Status', exact: true }).selectOption('fail');
+  await search.fill('header');
+  await main.locator('.report-picker summary').click();
+  await main.locator(`.report-picker a[href="${baseline.path}#fix-queue"]`).click();
+  await fixQueue.getByText(/selected category is unavailable/).waitFor();
+  assert.equal(await filter.inputValue(), '');
+  assert.equal(await search.inputValue(), 'header');
+  assert.equal(await fixQueue.getByRole('combobox', { name: 'Status', exact: true }).inputValue(), 'fail');
+  assert(!page.url().includes('header'));
+  const sitePath = await page.locator('#project-link').getAttribute('href');
+  const domain = new URL(sitePath, base).searchParams.get('domain');
+  await page.route(base + '/api/schedules', route => route.fulfill({ json: [
+    { domain, enabled: true, intervalHours: 168, nextAt: '2030-01-04T00:00:00Z' },
+    { domain, enabled: false, intervalHours: 24, nextAt: '2030-01-01T00:00:00Z' },
+    { domain, enabled: true, intervalHours: 24, nextAt: '2030-01-02T00:00:00Z' },
+  ] }));
+  await page.goto(base + sitePath);
+  const schedule = main.getByRole('status').filter({ hasText: 'Next audit' });
+  await schedule.waitFor();
+  assert.match(await schedule.innerText(), /Daily · 2 active · 1 paused/);
+  assert.equal(await schedule.locator('time').getAttribute('datetime'), '2030-01-02T00:00:00Z');
+  await main.getByRole('link', { name: 'Manage schedules' }).waitFor();
+  // A repeated site check must not turn the crawled pages into an affected URL list.
+  await page.route(base + '/api' + baseline.path, async route => {
+    const payload = await (await route.fetch()).json();
+    payload.result.reportSummary.repairQueue.push({
+      ruleId: 'crawl-sitemap-non-200', ruleName: 'Sitemap response codes', categoryId: 'crawl',
+      status: 'warn', targetScope: 'site', affectedUrls: 1, checkedUrls: 9, evidence: 'One affected target.',
+    });
+    return route.fulfill({ json: payload });
+  }, { times: 1 });
+  await page.goto(base + baseline.path + '#fix-crawl-sitemap-non-200');
+  await fixQueue.getByText('Site-wide · 1 affected target · 9 URLs checked').waitFor();
+  await fixQueue.getByRole('button', { name: 'Copy developer brief', exact: true }).click();
+  await brief.waitFor();
+  assert.match(await brief.textContent(), /Site-wide evidence · One affected target/);
+  assert.doesNotMatch(await brief.textContent(), /Affected URLs and evidence|referring page/);
   assert.deepEqual(errors, [], 'No uncaught errors across the repair workflow');
   console.log('Repair queue: profile priorities, diagnostic scope, shared evidence, developer brief, validation, mobile and axe');
 } finally {
