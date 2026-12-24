@@ -133,7 +133,7 @@ try {
   const folders = radial.getByRole('group', { name: 'Directory sizes' });
   await folders.getByRole('button', { name: /architecture-guides/ }).press('Enter');
   await radial.getByRole('button', { name: 'Browse matching URLs' }).click();
-  assert.equal(await results.locator('tbody tr').count(), 3);
+  assert.equal(await results.locator('tbody tr').count(), overview.nodes.filter(node => node.url.includes('/architecture-guides/')).length);
   for (const format of ['SVG', 'HTML']) {
     const download = page.waitForEvent('download');
     await main.getByRole('button', { name: 'Export ' + format, exact: true }).click();
