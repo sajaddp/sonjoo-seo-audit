@@ -1,4 +1,4 @@
-import { api, el, reportHref, table, urlDetailHref } from './core.js';
+import { api, el, reportHref, startAudit, table, urlDetailHref } from './core.js';
 
 const outcomes = [
   ['resolved', 'resolved', 'Resolved', 'ok'],
@@ -90,15 +90,15 @@ export function fixValidationAction(context, selection, label = 'Validate fix', 
     status.textContent = 'Starting validation…';
     error.textContent = '';
     try {
-      const { runId } = await api(endpoint, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(selection) });
-      location.assign(`/activity?${new URLSearchParams({ run: runId, open: 'report' })}`);
+      const started = await startAudit(JSON.stringify(selection), endpoint);
+      if (started) location.assign(`/activity?${new URLSearchParams({ run: started.runId, open: 'report' })}`);
     } catch (failure) {
+      error.textContent = failure.message || 'Validation could not be started.';
+      if (failure.status === 409) error.append(' ', link('/activity', 'Open Activity'));
+    } finally {
       starting = false;
       start.removeAttribute('aria-disabled');
       status.textContent = '';
-      error.textContent = failure.message || 'Validation could not be started.';
-      if (failure.status === 409) error.append(' ', link('/activity', 'Open Activity'));
     }
   }
 

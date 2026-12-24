@@ -15,11 +15,21 @@ const MAX_LOGO_DIMENSION: u32 = 2048;
 // Chromium repeats table fragmentation work across pages. Bound each printed table.
 const INVENTORY_ROWS_PER_TABLE: usize = 100;
 
+#[derive(Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Section {
+    Findings,
+    Categories,
+    Advisory,
+}
+
 #[derive(Default)]
 pub(crate) struct Branding {
     agency: Option<String>,
     client: Option<String>,
     logo: Option<String>,
+    white_label: bool,
+    sections: Option<Vec<Section>>,
 }
 
 impl Branding {
@@ -42,7 +52,27 @@ impl Branding {
             agency: name(agency)?,
             client: name(client)?,
             logo,
+            ..Self::default()
         })
+    }
+
+    pub(crate) fn customize(
+        mut self,
+        white_label: bool,
+        sections: Option<Vec<Section>>,
+    ) -> Result<Self> {
+        if sections.as_ref().is_some_and(Vec::is_empty) {
+            bail!("Choose at least one report section.");
+        }
+        self.white_label = white_label;
+        self.sections = sections;
+        Ok(self)
+    }
+
+    fn includes(&self, section: Section) -> bool {
+        self.sections
+            .as_ref()
+            .is_none_or(|items| items.contains(&section))
     }
 }
 
@@ -90,17 +120,17 @@ fn validate_logo(value: &str) -> Result<String> {
     bail!("The PNG logo is incomplete")
 }
 
+const BRAND_FOOTER: &str =
+    "@page { @bottom-left { content: 'Sonjoo'; color: #495e73; font: 8pt Arial, sans-serif; } }";
 const PRINT_STYLE: &str = r#"
 @page {
   size: A4;
   margin: 15mm 15mm 19mm;
-  @bottom-left { content: 'Sonjoo'; color: #495e73; font: 8pt Arial, sans-serif; }
   @bottom-right { content: counter(page) ' / ' counter(pages); color: #495e73; font: 8pt Arial, sans-serif; }
 }
 @page inventory {
   size: A4 landscape;
   margin: 14mm 15mm 17mm;
-  @bottom-left { content: 'Sonjoo'; color: #495e73; font: 8pt Arial, sans-serif; }
   @bottom-right { content: counter(page) ' / ' counter(pages); color: #495e73; font: 8pt Arial, sans-serif; }
 }
 *, *::before, *::after { box-sizing: border-box; }
@@ -108,7 +138,8 @@ body { margin: 0; color: var(--color-ink); background: white; font: 10pt/1.48 'D
 body.inventory { page: inventory; }
 header { padding: 5mm 6mm 6mm; margin-bottom: 6mm; border-top: 1.1mm solid var(--color-gold); background: var(--color-night); color: white; }
 .header-brand { display: flex; align-items: center; gap: 3mm; min-height: 7mm; font-size: 11pt; font-weight: 700; }
-.header-brand img.sonjoo { width: 7mm; height: 7mm; border-radius: 1.4mm; padding: .8mm; background: white; }
+.header-brand:empty { display: none; }
+.header-brand img.product-mark { width: 7mm; height: 7mm; border-radius: 1.4mm; padding: .8mm; background: white; }
 .agency-logo { margin-inline-start: auto; max-width: 40mm; max-height: 12mm; object-fit: contain; background: white; padding: 1.1mm; }
 .prepared { margin: 1.5mm 0 0; color: var(--color-night-muted); }
 header p { margin: 2mm 0 0; }
@@ -185,16 +216,27 @@ fn write_document(report: &ExportReport, branding: &Branding, out: &mut impl Wri
     };
     let theme = include_str!("../../../assets/report/theme.css");
     let font = STANDARD.encode(include_bytes!("../../../ui/fonts/dm-sans.woff2"));
-    let mark = STANDARD.encode(include_bytes!("../../../ui/images/sonjoo-mark.png"));
+    let (suffix, footer) = if branding.white_label {
+        ("", "")
+    } else {
+        (" | Sonjoo", BRAND_FOOTER)
+    };
     write!(
         out,
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="no-referrer"><title>{title} | Sonjoo</title><style>
+<meta name="referrer" content="no-referrer"><title>{title}{suffix}</title><style>
 @font-face{{font-family:'DM Sans';src:url('data:font/woff2;base64,{font}') format('woff2');font-weight:400 700}}
-{theme}{PRINT_STYLE}</style></head><body class="{body_class}"><header>
-<div class="header-brand"><img class="sonjoo" src="data:image/png;base64,{mark}" alt="">Sonjoo"#
+{theme}{PRINT_STYLE}{footer}</style></head><body class="{body_class}"><header>
+<div class="header-brand">"#
     )?;
+    if !branding.white_label {
+        let mark = STANDARD.encode(include_bytes!("../../../ui/images/sonjoo-mark.png"));
+        write!(
+            out,
+            r#"<img class="product-mark" src="data:image/png;base64,{mark}" alt="">Sonjoo"#
+        )?;
+    }
     if let Some(logo) = &branding.logo {
         write!(
             out,
@@ -242,7 +284,7 @@ fn write_document(report: &ExportReport, branding: &Branding, out: &mut impl Wri
             metadata,
             report.issue.as_ref().context("No recorded issue")?,
         )?,
-        _ => write_report(out, metadata)?,
+        _ => write_report(out, metadata, branding)?,
     }
     write!(out, "</main></body></html>")?;
     Ok(())
@@ -338,7 +380,7 @@ fn write_coverage(out: &mut impl Write, metadata: &Value) -> Result<()> {
     if metadata["completionState"] == "completed-with-gaps" {
         write!(
             out,
-            "<li>The run completed with coverage gaps. Findings describe the pages Sonjoo was able to measure.</li>"
+            "<li>The run completed with coverage gaps. Findings cover only the pages measured.</li>"
         )?;
     }
     if metadata["coverage"]["detail"] == "aggregated" {
@@ -387,7 +429,7 @@ fn text_paragraph(out: &mut impl Write, label: &str, text: &str) -> Result<()> {
     Ok(())
 }
 
-fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
+fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> Result<()> {
     let findings = summary::repair_queue(&metadata["reportSummary"]);
     let queue = findings.unwrap_or_default();
     write!(
@@ -414,9 +456,10 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
         issue_count.as_deref().unwrap_or("Unavailable"),
     )?;
     write!(out, "</dl>")?;
-    if let Some(first) = queue
-        .first()
-        .filter(|first| !s(first, "ruleName").is_empty())
+    if branding.includes(Section::Findings)
+        && let Some(first) = queue
+            .first()
+            .filter(|first| !s(first, "ruleName").is_empty())
     {
         let failed = queue.iter().filter(|item| item["status"] == "fail").count();
         let warnings = queue.iter().filter(|item| item["status"] == "warn").count();
@@ -444,61 +487,63 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
     }
     write!(out, "</section>")?;
     write_coverage(out, metadata)?;
-    write!(out, "<section><h2>Prioritized findings</h2>")?;
-    if findings.is_none() {
-        write!(
-            out,
-            "<p>Prioritized findings are unavailable for this recorded audit.</p>"
-        )?;
-    } else if queue.is_empty() {
-        write!(
-            out,
-            "<p>The recorded fix queue contains no prioritized findings for this scope.</p>"
-        )?;
-    } else {
-        write!(
-            out,
-            "<p class=\"section-note\">Review the highest-priority repairs first. Estimated points refer to scored checks.</p>"
-        )?;
-    }
-    for finding in queue {
-        let name = finding["ruleName"]
-            .as_str()
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| s(finding, "ruleId"));
-        write!(
-            out,
-            "<article class=\"finding\"><h3><bdi>{}</bdi></h3><p class=\"finding-meta\">",
-            xml(name)
-        )?;
-        if finding["affectedUrls"].is_u64() {
-            write!(out, "{}", xml(&summary::finding_scope(finding)))?;
+    if branding.includes(Section::Findings) {
+        write!(out, "<section><h2>Prioritized findings</h2>")?;
+        if findings.is_none() {
+            write!(
+                out,
+                "<p>Prioritized findings are unavailable for this recorded audit.</p>"
+            )?;
+        } else if queue.is_empty() {
+            write!(
+                out,
+                "<p>The recorded fix queue contains no prioritized findings for this scope.</p>"
+            )?;
         } else {
-            badge(out, s(finding, "status"))?;
-            write!(out, "Affected URL count unavailable")?;
+            write!(
+                out,
+                "<p class=\"section-note\">Review the highest-priority repairs first. Estimated points refer to scored checks.</p>"
+            )?;
         }
-        if finding["estimatedPoints"].is_number() {
-            write!(out, " · {} estimated points", finding["estimatedPoints"])?;
+        for finding in queue {
+            let name = finding["ruleName"]
+                .as_str()
+                .filter(|name| !name.is_empty())
+                .unwrap_or_else(|| s(finding, "ruleId"));
+            write!(
+                out,
+                "<article class=\"finding\"><h3><bdi>{}</bdi></h3><p class=\"finding-meta\">",
+                xml(name)
+            )?;
+            if finding["affectedUrls"].is_u64() || finding["targetScope"] == "site" {
+                write!(out, "{}", xml(&summary::finding_scope(finding)))?;
+            } else {
+                badge(out, s(finding, "status"))?;
+                write!(out, "Affected URL count unavailable")?;
+            }
+            if finding["estimatedPoints"].is_number() {
+                write!(out, " · {} estimated points", finding["estimatedPoints"])?;
+            }
+            if let Some(role) = super::super::role_label(finding) {
+                write!(out, " · {role}")?;
+            }
+            write!(out, "</p>")?;
+            text_paragraph(out, "Recorded observation", s(finding, "evidence"))?;
+            if let Some(reason) = finding["priorityReason"].as_str() {
+                text_paragraph(out, "Priority", reason)?;
+            }
+            let label = if finding["reviewState"] == "needs-verification" {
+                "What to check"
+            } else {
+                "Recommended fix"
+            };
+            text_paragraph(out, label, s(finding, "recommendation"))?;
+            write!(out, "</article>")?;
         }
-        if let Some(role) = super::super::role_label(finding) {
-            write!(out, " · {role}")?;
-        }
-        write!(out, "</p>")?;
-        text_paragraph(out, "Recorded observation", s(finding, "evidence"))?;
-        if let Some(reason) = finding["priorityReason"].as_str() {
-            text_paragraph(out, "Priority", reason)?;
-        }
-        let label = if finding["reviewState"] == "needs-verification" {
-            "What to check"
-        } else {
-            "Recommended fix"
-        };
-        text_paragraph(out, label, s(finding, "recommendation"))?;
-        write!(out, "</article>")?;
+        write!(out, "</section>")?;
     }
-    write!(out, "</section>")?;
     let categories = array(metadata, "categoryResults");
-    if !categories.is_empty() {
+    if branding.includes(Section::Categories) && !categories.is_empty() {
         write!(
             out,
             "<section><h2>Scores by category</h2><table><thead><tr><th>Category</th><th>Score</th><th>Failed</th><th>Warnings</th><th>Not measured</th></tr></thead><tbody>"
@@ -545,7 +590,7 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
         write!(out, "</tbody></table></section>")?;
     }
     let category_coverage = summary::category_coverage_lines(metadata);
-    if !category_coverage.is_empty() {
+    if branding.includes(Section::Categories) && !category_coverage.is_empty() {
         write!(out, "<section><h2>Score coverage by category</h2><ul>")?;
         for line in category_coverage {
             write!(out, "<li>{}</li>", xml(&line))?;
@@ -553,7 +598,7 @@ fn write_report(out: &mut impl Write, metadata: &Value) -> Result<()> {
         write!(out, "</ul></section>")?;
     }
     let evidence = array(&metadata["reportSummary"], "focusEvidence");
-    if !evidence.is_empty() {
+    if branding.includes(Section::Advisory) && !evidence.is_empty() {
         write!(
             out,
             "<section><h2>E-E-A-T and GEO evidence</h2><p>Advisory checks with one example per rule.</p>"
@@ -694,15 +739,27 @@ fn write_issue(out: &mut impl Write, metadata: &Value, issue: &ExportIssue) -> R
         },
     )?;
     write!(out, "<bdi>{}</bdi></p><dl class=\"metrics\">", xml(id))?;
-    metric(
-        out,
-        if advisory {
-            "Recorded URLs"
-        } else {
-            "Recorded affected URLs"
-        },
-        &issue.affected_urls.to_string(),
-    )?;
+    if let Some(class) = finding["classification"].as_str() {
+        metric(out, "Classification", class)?;
+    }
+    if !advisory && finding["targetScope"] == "site" {
+        metric(
+            out,
+            "Affected targets",
+            &displayed(&finding["affectedUrls"]),
+        )?;
+        metric(out, "Targets checked", &displayed(&finding["checkedUrls"]))?;
+    } else {
+        metric(
+            out,
+            if advisory {
+                "Recorded URLs"
+            } else {
+                "Recorded affected URLs"
+            },
+            &issue.affected_urls.to_string(),
+        )?;
+    }
     metric(
         out,
         "Recorded evidence rows",
@@ -876,6 +933,24 @@ mod tests {
         assert!(!html.contains("<script>"));
         assert!(html.find("Title Tag Present").unwrap() < html.find("Title Tag Length").unwrap());
         assert!(!html.contains("estimated points"));
+        assert!(html.contains("SEO audit report | Sonjoo"));
+        assert!(Branding::default().customize(true, Some(vec![])).is_err());
+        let custom = branding
+            .customize(true, Some(vec![Section::Categories]))
+            .unwrap();
+        let html = write_html(&report, &custom);
+        for expected in [
+            "<title>SEO audit report</title>",
+            "Scores by category",
+            "Measured 2 of 3 pages",
+            "مشتری",
+            "52/100",
+        ] {
+            assert!(html.contains(expected));
+        }
+        for omitted in ["Sonjoo", "Prioritized findings", "Title Tag Present"] {
+            assert!(!html.contains(omitted));
+        }
     }
 
     #[test]

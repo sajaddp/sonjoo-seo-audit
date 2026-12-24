@@ -113,7 +113,7 @@ try {
   const saveProfile = () => form.getByRole('button', { name: 'Save profile', exact: true });
   const editProfile = () => panel.getByRole('button', { name: 'Edit ' + name, exact: true });
 
-  async function runAudit({ id, save = true, rendered = true, single = false }) {
+  async function runAudit({ id, save = true, rendered = true, single = false, replace }) {
     await panel.getByRole('link', { name: `Use profile ${name} for a new audit`, exact: true }).press('Enter');
     const setup = main.locator('#audit-setup');
     const selected = setup.getByRole('combobox', { name: 'Crawl profile', exact: true });
@@ -125,6 +125,11 @@ try {
     const submitted = page.waitForResponse((response) =>
       new URL(response.url()).pathname === '/api/runs' && response.request().method() === 'POST');
     await setup.getByRole('button', { name: 'Run audit', exact: true }).press('Enter');
+    if (replace) {
+      const dialog = main.getByRole('dialog', { name: 'Replace the unsaved report?' });
+      assert.equal(await dialog.getByRole('link', { name: /Review or export/ }).getAttribute('href'), replace);
+      await dialog.getByRole('button', { name: 'Replace and run' }).press('Enter');
+    }
     const response = await submitted;
     if (response.status() !== 202) assert.fail(`Audit returned ${response.status()}: ${await response.text()}`);
     await page.waitForURL(save ? /\/audits\/[^/#]+$/ : /\/runs\/[^/#]+$/, { timeout: 50000 });
@@ -328,7 +333,7 @@ try {
   await evidenceRow('Rendered stock').getByText('Source unavailable', { exact: true }).waitFor();
 
   await showProfiles();
-  const single = await runAudit({ id: savedProfile.id, rendered: false, single: true });
+  const single = await runAudit({ id: savedProfile.id, rendered: false, single: true, replace: retained });
   await page.goto(base + single);
   await open(main.locator('summary').filter({ hasText: /^Custom extraction$/ }));
   await evidenceRow('Collection title').getByText('Edited selection', { exact: true }).waitFor();

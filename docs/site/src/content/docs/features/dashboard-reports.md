@@ -29,6 +29,12 @@ The dashboard uses the default web browser and needs JavaScript. Choose System, 
 
 Choose **Donate to Sonjoo** in the sidebar to copy or scan a [recipient wallet](../../contribute/support/). Solana Mainnet supports SOL, USDT (SPL) and native USDC at the same address. Select the asset in your wallet and keep SOL for fees. You can also send USDT on Ethereum or BTC on Bitcoin. Donations are optional and sent from your own wallet. After a successful manual audit, a donation prompt can appear below **Summary** at most once every 30 days in this browser. Choose **Maybe later** to dismiss it or **Don’t show again** to turn it off.
 
+## Customize the summary
+
+In **Summary → Customize summary**, choose which sections to show and move them up or down. The layout applies to reports in this browser. **Reset layout** restores the defaults. Hidden coverage remains available for review. A section without recorded data may be unavailable on older audits. These choices never change the score or exported report.
+
+When you switch audits for the same site, compatible investigation filters follow you. If a section needs evidence that the selected audit lacks, the dashboard explains the change. Before replacing a temporary report, you can open it in another tab to review or export it, cancel, or continue. Export it before continuing. Opening another tab does not save it.
+
 ## Understand scores and coverage
 
 Sonjoo combines applicable, measured findings into a technical website audit-health score. Search rankings require separate evidence. Rules and categories have explicit weights. Related checks share a construct to avoid duplicating a penalty. A verified blocker affects the intended public pages it reaches. A confirmed foundational blocker on the public entry limits the overall score. Optional features, diagnostics and advisory observations retain their evidence. [Scoring methodology and rule evidence](../../guides/scoring-methodology/)
@@ -49,6 +55,12 @@ Page coverage relates measured pages to the crawl's attempted set, which can inc
 
 ## Prioritize and investigate findings
 
+A page that returns an HTTP error can still provide response diagnostics and links to the page that referred you there. Checks that need the intended content are not applicable to the error template. For site-wide findings such as a broken sitemap entry, compare affected targets with checked URLs. An unavailable count means the evidence cannot establish the total. A broken destination can have several referring pages.
+
+For business identity findings, compare the recorded JSON-LD entity, identifier and value with the location and visible text. A different name on a node with the same identifier deserves review. Separate offices or organizations can legitimately publish different contact details.
+
+Use **Classification** to separate issues, warnings and opportunities. Set the classification in a crawl profile or the audit settings. The recorded outcome and priority remain visible.
+
 **Summary** shows up to three suggested repairs. Open **Issues → Prioritized fixes** for the full list, including actionable diagnostics. If a finding needs confirmation, the list is called **Prioritized issues**. Check the evidence for any item marked **Needs verification** before changing your site.
 
 Search for a broken link by its destination, a path such as `/gone`, or a response code such as `404`. Search results keep their original priority numbers. Choose **Reset filters** after an empty search or **All issues** in the summary to see the full queue.
@@ -59,9 +71,9 @@ When several pages link to the same broken destination, select **Inspect referri
 
 A verified shared destination can connect several rules. For example, a broken link and image may reference the same missing URL. Open the affected rules to review each source page. Sonjoo counts overlapping URLs once and leaves the combined point estimate empty. A repeated title can suggest a shared template. Check the source of each title before treating that hypothesis as a cause.
 
-Some scoring issues show estimated points. The estimate describes the score change from correcting that finding while holding the other measured evidence constant. Repairs can still matter when no point estimate applies. Use **Repair priorities** in a crawl profile or **Repair priorities for this audit** in **New audit** to raise, lower, or hide rules in the queue. Their recorded findings remain available for investigation. [Crawl profiles](../history-scheduling/#save-crawl-profiles-for-a-site)
+Some scoring issues show estimated points. The estimate describes the score change from correcting that finding while holding the other measured evidence constant. Repairs can still matter when no point estimate applies. Use **Repair priorities and classification** in a crawl profile or **Repair priorities and classification for this audit** in **New audit** to raise, lower, or hide rules in the queue. Their recorded findings remain available for investigation. [Crawl profiles](../history-scheduling/#save-crawl-profiles-for-a-site)
 
-Select a prioritized fix and choose **Copy developer brief** to hand off one issue. The brief contains the rule ID, status, estimated points, suggested fix, and available per-URL issue evidence from the saved or retained report. If clipboard access fails, select the displayed text manually. In an offline HTML report, open **Developer briefs** to read the briefs included in that export.
+Select a prioritized fix and choose **Copy developer brief** to hand off one issue. The brief contains the rule ID, status, estimated points, suggested fix, and available per-URL issue evidence from the saved or retained report. The dashboard collects up to 100 rule and URL pairs and 64,000 characters of URL evidence. A limit notice tells you when to use the full issue export. If clipboard access fails, select the displayed text manually. In an offline HTML report, open **Developer briefs** to read the briefs included in that export.
 
 In **Issues → All checks**, search by rule ID, name or message and filter by category or outcome. Open an issue to read the recommendation and recorded evidence. Where the report retains page evidence, expand or page through affected URLs. Aggregate reports can show only example URLs at first. The [per-rule page results](../../api/runs-and-findings/) provide drill-down for retained or saved reports. Deep links use `#finding-<rule-id>` in the dashboard, such as `#finding-core-title-present`. The [rule catalog entry for `core-title-present`](../rules/core/#core-title-present) describes the check independently of any run.
 
@@ -85,6 +97,18 @@ Open **Saved segments and views**, name the selection and choose **Save segment*
 
 Segments may overlap. The same URL can count in several segments, so their totals cannot be added. Opening a report still shows the full inventory. Applying a segment leaves the recorded audit score unchanged. Exports follow the selection. **Compare → Crawl URLs** evaluates membership separately for each crawl. A URL may enter or leave a segment because its status or extracted value changed.
 
+### Compare social meta tags
+
+Open **Pages → Social meta tags** on a crawl. Filter by platform or tag status. Select a URL to inspect its evidence, or choose **Download all matching tags CSV** for the full filtered selection across pages.
+
+Each column identifies the tag and its source. An absent X title, description or image can fall back to Open Graph. Repeated Open Graph images may be alternatives. Relative URLs show the recorded value and its resolution. This view reads saved tags without loading images. Missing means no usable value was found in the captured head. Not measured means the capture is unavailable, for example on older reports or private responses.
+
+**Open Graph markup** checks the recorded title, type, image and URL together. A description is recommended. This summary adds no score penalty and does not test whether an image can be downloaded.
+
+Choose **Preview & edit** beside a URL to estimate how Facebook, LinkedIn and X might crop the image and clip the text. Sonjoo shows a placeholder because the crawl saves image URLs, not the image files. Change a field or switch platforms to compare drafts. **Reset edits** restores the starting values. Closing the preview discards edits.
+
+Select the groups to include in **HTML preview**, then choose **Copy HTML**. Replace matching tags in the page head instead of appending duplicates. Review canonical and robots settings yourself. They start blank, as do conflicting single values. Fallbacks appear in the preview only. The draft stays in this tab and the CSV always contains recorded evidence.
+
 ### Review anchor text and findings
 
 Expand **Anchor text and segment findings**. **Anchor totals** groups recorded text by assessment and counts occurrences, distinct sources, destinations and nofollow links. **Link occurrences** includes the source URL, destination, relationship, scope and discovery method. Filter by text, URL, assessment or link type. Download the matching rows as CSV.
@@ -97,7 +121,7 @@ The segment selects source pages. A destination can be outside the segment or th
 
 **Phrase frequencies** counts one to five consecutive words in stored titles (300 characters), internal link labels (200 characters), body text or headings. A phrase cannot cross two headings or links. The CSV gives total occurrences and distinct source URLs. Missing input and recorded samples with zero matches are separate. Unicode word boundaries and lowercase matching can split compounds and perform poorly in languages without spaces. There is no stemming or language-specific tokenizer.
 
-For body or heading analysis, enable **Save text for content analysis** before crawling. This adds the first 16 KiB of extracted visible body text and up to 64 headings of 256 characters each to the report. CSS visibility and dynamically inserted text can differ from this HTTP sample. Treat exported reports as sensitive. Deleting separate private captures leaves these report samples intact.
+For body or heading analysis, enable **Save text for content analysis** before crawling. This adds the first 16 KiB of extracted visible body text, up to 64 headings of 256 characters each and up to 16 KiB of JSON-LD (32 entities, 24 levels) to the report for [content comparisons](../history-scheduling/#compare-content-by-url). CSS visibility and dynamically inserted text can differ from this HTTP sample. Treat exported reports as sensitive. Deleting separate private captures leaves these report samples intact.
 
 **Semantic similarity** uses a local word-vector model. Prepare a trusted UTF-8 word2vec text file with a vocabulary-size and dimension header, lowercase words and up to 512 dimensions. Index it once and start the dashboard with the index path.
 
@@ -223,7 +247,7 @@ The preview stays local for five minutes or until you prepare another export. If
 
 ### Download a PDF or a selection
 
-Choose **Client PDF** for a ready-to-share audit summary with prioritized fixes and coverage limitations. **Branded PDF** lets you add an agency name, a client name and a PNG logo for that copy. Branding applies to the downloaded copy.
+Choose **Client PDF** for a ready-to-share audit summary with prioritized fixes and coverage limitations. **Branded PDF** lets you add an agency name, a client name and a PNG logo for that copy. Choose **White label** to omit Sonjoo branding. Select at least one section. The executive summary, scope and measurement limits stay in the PDF. Choose **Preview PDF**, then **Open PDF preview** to inspect the document before downloading. Changes apply only to this copy. Check your own text and recorded evidence for names you want to keep private.
 
 In **URL inventory**, Excel and PDF downloads use the current search, filters and sort across the full selection, including rows on other pages. Choose Excel for the complete analysis columns or PDF for the primary page columns. **Export issue** includes recorded affected URL evidence for a non-advisory failure or warning. **Export evidence** includes recorded observations for an advisory finding, including unmeasured rows. Both label gaps or historical samples. Professional downloads exclude private configuration and redact recognizable secrets in recorded evidence. Review client-facing files before sharing. [Professional download routes](../../api/evidence-and-exports/#professional-downloads)
 

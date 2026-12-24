@@ -179,7 +179,7 @@ def launch_installed_app(app, version, work, *, check_cli=True):
         raise ValueError("The installed dashboard did not stop")
 
 
-def verify(target, dmg, version, fresh_install):
+def verify(target, dmg, version):
     arch = ARCH[target]
     if platform.machine() != arch or run("sysctl", "-in", "sysctl.proc_translated", capture_output=True).strip() == "1":
         raise ValueError(f"Verification requires native macOS {arch}")
@@ -206,7 +206,7 @@ def verify(target, dmg, version, fresh_install):
             if not background.is_file() or background.read_bytes() != BACKGROUND.read_bytes():
                 raise ValueError("The disk image is missing the current Finder background")
             run("ditto", mount / APP, installed)
-            if arch == "x86_64" and not fresh_install:
+            if arch == "x86_64":
                 # Exercise Finder's Replace operation with an existing stopped app.
                 first = work / "first-launch"
                 first.mkdir()
@@ -239,7 +239,6 @@ def main():
     package.add_argument("--cli-archive", type=Path, required=True)
     package.add_argument("--output-dir", type=Path, required=True)
     smoke = commands.add_parser("verify", help="Install in a temporary directory and test the app")
-    smoke.add_argument("--fresh-install", action="store_true", help="Verify a fresh install without replacement")
     smoke.add_argument("--dmg", type=Path, required=True)
     smoke.add_argument("--version", required=True)
     for command in (package, smoke):
@@ -251,7 +250,7 @@ def main():
         if args.command == "build":
             build(args.target, args.version, args.binary, args.cli_archive, args.output_dir)
         else:
-            verify(args.target, args.dmg, args.version, args.fresh_install)
+            verify(args.target, args.dmg, args.version)
     except (OSError, ValueError, subprocess.SubprocessError, tarfile.TarError) as error:
         parser.error(str(error))
 

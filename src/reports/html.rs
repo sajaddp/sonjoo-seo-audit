@@ -443,6 +443,9 @@ fn write_row(
     {
         write!(out, "<p>{role}</p>")?;
     }
+    if let Some(class) = row["classification"].as_str() {
+        write!(out, "<p>Classification: {}</p>", xml(class))?;
+    }
     if let Some(reason) = row["reason"].as_str() {
         write!(out, "<p>{}</p>", xml(reason))?;
     }

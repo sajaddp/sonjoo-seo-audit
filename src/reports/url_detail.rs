@@ -150,6 +150,7 @@ impl Inventory {
             Section::Inlinks => self.inlinks.response(inlink_state, &self.known),
             Section::Outlinks => self.outlinks.response(outlink_state, &self.known),
             Section::Overview => json!({
+                "openGraph":crate::explorer::insights::social::assessment(&row["socialMeta"]),
                 "row":row,"evidence":self.evidence,"findings":findings.response(observed),
                 "inlinks":self.inlinks.response(inlink_state,&self.known),
                 "outlinks":self.outlinks.response(outlink_state,&self.known),

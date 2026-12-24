@@ -57,7 +57,8 @@ impl Groups {
         {
             return Ok(id);
         }
-        let unknown = row["affectedPages"].is_u64() && scope.is_none();
+        let unknown = (row["affectedPages"].is_u64() || summary::target_scope(row).is_some())
+            && scope.is_none();
         self.db
             .prepare_cached(
                 "INSERT INTO reps(key,category,rule,status,severity,body,affected,unknown)
@@ -119,6 +120,10 @@ impl Groups {
             serde_json::to_string(&(cid, fields.rule_id, st, normalize_message(fields.message)))?;
         let rule = serde_json::json!({"ruleId":row["ruleId"],"message":row["message"],
             "scoringRole":row["scoringRole"],"priority":row["priority"],"overridden":row["overridden"]});
+        if let Some(scope) = summary::target_scope(row) {
+            let group = self.representative(&key, cid, row, st, scope.affected)?;
+            return pages(row, st, |url, count| self.sample(group, None, url, count));
+        }
         let group = self.representative(&key, cid, &rule, st, None)?;
         if let Some(page) = row
             .pointer("/details/pageUrl")
@@ -358,6 +363,9 @@ fn observations<E>(
         }
         emit(key, example, st, scope)
     };
+    if let Some(targets) = summary::target_scope(row) {
+        return group(row, st, targets.affected);
+    }
     let aggregated = row["affectedPages"].as_u64();
     let scope = aggregated.and_then(|total| match st {
         "fail" => row["failedPages"].as_u64(),
@@ -397,6 +405,26 @@ fn pages<E>(
     st: &str,
     mut emit: impl FnMut(&str, bool) -> Result<(), E>,
 ) -> Result<(), E> {
+    if summary::target_scope(row).is_some() {
+        for field in [
+            "clientErrors",
+            "serverErrors",
+            "redirects",
+            "disallowedUrls",
+            "canonicalisedUrls",
+            "orphanUrls",
+            "duplicateUrls",
+            "duplicates",
+            "invalidDomainUrls",
+        ] {
+            for entry in array(&row["details"], field) {
+                if let Some(url) = entry["url"].as_str().or_else(|| entry.as_str()) {
+                    emit(url, false)?;
+                }
+            }
+        }
+        return Ok(());
+    }
     let aggregated = row["affectedPages"].is_u64();
     if let Some(page) = row
         .pointer("/details/pageUrl")
@@ -443,7 +471,9 @@ pub(super) fn owned(result: &Value) -> Vec<Value> {
                         pages: vec![],
                         unique_pages: 0,
                         page_count: scope.unwrap_or(0),
-                        unknown_scope: example["affectedPages"].is_u64() && scope.is_none(),
+                        unknown_scope: (example["affectedPages"].is_u64()
+                            || summary::target_scope(example).is_some())
+                            && scope.is_none(),
                         measured_pages: 0,
                     });
                     members.push(Default::default());

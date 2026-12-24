@@ -29,6 +29,7 @@ struct Rule {
     total: usize,
     measured: usize,
     affected: usize,
+    targets: Option<summary::TargetScope>,
     failed: usize,
     warned: usize,
     worst_rank: u8,
@@ -70,6 +71,7 @@ impl Rules {
         } else {
             matches!(status.as_str(), Some("pass" | "warn" | "fail"))
         };
+        summary::TargetScope::record(&mut rule.targets, row);
         rule.total += 1;
         rule.measured += usize::from(measured);
         rule.affected += usize::from(measured && status != "pass");
@@ -118,6 +120,18 @@ impl Rules {
                 worst["ruleName"] = json!(
                     engine::rule_definition(&id).map_or(id.as_str(), |rule| rule.name.as_str())
                 );
+                if let Some(scope) = rule.targets {
+                    scope.apply(&mut worst);
+                    worst["affectedPages"] = json!(scope.affected);
+                    worst["measuredPages"] = json!(scope.checked);
+                    worst["totalPages"] = json!(rule.total);
+                    worst["notMeasured"] = json!(rule.measured == 0);
+                    if projection == Projection::Dashboard {
+                        // Pages repeating a site check are not examples of affected targets.
+                        worst["samplePages"] = json!([]);
+                    }
+                    return worst;
+                }
                 if projection == Projection::Comparison {
                     worst["totalPages"] = json!(rule.total);
                     worst["affectedPages"] = json!(rule.affected);
@@ -686,6 +700,22 @@ fn crawl_index(index: &Value) -> Value {
 mod tests {
     use super::*;
     use crate::storage::detail;
+
+    #[test]
+    fn dashboard_keeps_site_targets_separate_from_page_samples() {
+        let mut rules = Rules::default();
+        let id = "crawl-sitemap-non-200";
+        for page in 0..9 {
+            let row = json!({"ruleId":id,"status":"fail","details":{
+                "pageUrl":format!("https://example.test/{page}"),"checkedCount":9,
+                "clientErrorCount":1,"serverErrorCount":0,"redirectCount":0}});
+            rules.record(id, &row, Projection::Dashboard);
+        }
+        let result = rules.finish(Projection::Dashboard);
+        assert_eq!(result[0]["affectedUrls"], 1);
+        assert_eq!(result[0]["checkedUrls"], 9);
+        assert_eq!(result[0]["samplePages"], json!([]));
+    }
 
     #[test]
     fn rejects_ambiguous_results_and_invalid_extras() {

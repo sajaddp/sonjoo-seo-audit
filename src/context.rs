@@ -1004,10 +1004,13 @@ impl Context {
         self.url.join(h).ok()
     }
     pub fn body_text(&self) -> String {
+        self.normalized_body_text(false)
+    }
+    pub(crate) fn normalized_body_text(&self, break_blocks: bool) -> String {
         static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {
             Selector::parse("script,style,noscript,template:not([shadowrootmode])").unwrap()
         });
-        normalize_whitespace(&self.visible_text(&EXCLUDED, false))
+        normalize_whitespace(&self.visible_text(&EXCLUDED, break_blocks))
     }
     pub fn main_text(&self) -> String {
         static EXCLUDED: std::sync::LazyLock<Selector> = std::sync::LazyLock::new(|| {

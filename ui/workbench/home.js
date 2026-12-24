@@ -1,4 +1,4 @@
-import { api, auditStamp, emptyState, sharedDestination, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, chartPoints, pageHeader, repairName, reportHref, scoreChart, scoringModelLabel, table } from './core.js';
+import { api, affectedReach, auditStamp, emptyState, sharedDestination, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, chartPoints, pageHeader, repairName, reportHref, scoreChart, scoringModelLabel, table } from './core.js';
 import { subscribeRun } from './live.js';
 
 const addAudit = () => el('a', { class: 'button primary', href: '/run' }, icon('plus', 17), 'New audit');
@@ -41,7 +41,7 @@ export async function priorities(host, audit) {
       host.replaceChildren(main, sharedDestination(first) ?? (fixes.length > 1
         ? el('div', { class: 'more-fixes' }, el('h3', {}, 'Next priorities'),
           fixes.slice(1).map(fix => detailLink(action(fix), repairName(fix))))
-        : el('p', { class: 'muted' }, first.affectedUrls ? first.affectedUrls + ' affected URLs' : 'Review the recorded evidence.')));
+        : el('p', { class: 'muted' }, affectedReach(first))));
     } else {
       host.replaceChildren(el('h2', {}, 'No prioritized fixes'),
         detailLink(href + '#report-findings', 'Review all checks'));

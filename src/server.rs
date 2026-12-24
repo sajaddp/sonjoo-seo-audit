@@ -163,6 +163,13 @@ struct CachedArchitecture {
     graph: Arc<Architecture>,
 }
 impl Session {
+    fn temporary_id(&self) -> Option<&str> {
+        match &self.result {
+            None | Some(RetainedReport::Saved(_)) => None,
+            Some(_) => self.state["runId"].as_str(),
+        }
+    }
+
     fn expire_result(&mut self) {
         if self
             .finished
@@ -1023,8 +1030,11 @@ impl ProfessionalFormat {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ExportBranding {
+    #[serde(default)]
+    white_label: bool,
+    sections: Option<Vec<professional::pdf::Section>>,
     agency: Option<String>,
     client: Option<String>,
     logo: Option<String>,
@@ -1059,10 +1069,11 @@ async fn professional_branding(req: Request) -> Result<Branding, Box<Response>> 
     })?;
     let input: ExportBranding = serde_json::from_slice(&bytes).map_err(|_| {
         Box::new(option_error(
-            "Send a JSON object with optional agency, client and logo strings.",
+            "Send agency, client and logo strings, a whiteLabel boolean and sections from findings, categories or advisory. All fields are optional.",
         ))
     })?;
     Branding::new(input.agency, input.client, input.logo)
+        .and_then(|branding| branding.customize(input.white_label, input.sections))
         .map_err(|error| Box::new(option_error(error)))
 }
 
@@ -1762,7 +1773,7 @@ fn crawl_inventory(
     let view = field(query, "view").filter(|v| {
         matches!(
             *v,
-            "anchors" | "links" | "findings" | "phrases" | "semantic"
+            "anchors" | "links" | "findings" | "phrases" | "semantic" | "social"
         )
     });
     let source = match report.inventory_source(
@@ -2197,6 +2208,7 @@ async fn dispatch_validation(
     query: &[(String, String)],
     req: Request,
 ) -> Response {
+    let confirmed = temporary_confirmation(&req);
     let preview = req.method() == axum::http::Method::GET;
     let target = if preview {
         Target {
@@ -2266,7 +2278,7 @@ async fn dispatch_validation(
         let mut job =
             DashboardRun::new(prepared.plan.options.clone(), prepared.plan.config.clone());
         job.validation = Some(prepared);
-        match start_manual_run(app, job) {
+        match start_manual_run(app, job, confirmed) {
             Ok(value) => accepted_run(value),
             Err(response) => *response,
         }
@@ -2281,7 +2293,17 @@ async fn dispatch_validation(
     })
 }
 
-fn start_manual_run(app: App, job: DashboardRun) -> Result<Value, Box<Response>> {
+fn temporary_confirmation(req: &Request) -> Option<String> {
+    req.headers()
+        .get("x-sonjoo-temporary")
+        .map(|v| v.to_str().unwrap_or_default().to_owned())
+}
+
+fn start_manual_run(
+    app: App,
+    job: DashboardRun,
+    confirmed: Option<String>,
+) -> Result<Value, Box<Response>> {
     let opts = &job.options;
     if job.config["_runtime"]["captureMiB"].is_number() {
         let crawler = &job.config["crawler"];
@@ -2325,7 +2347,17 @@ fn start_manual_run(app: App, job: DashboardRun) -> Result<Value, Box<Response>>
     opts.validate().map_err(option_error)?;
     crate::config::assert_runnable_config(&job.config, None, &opts.categories)
         .map_err(option_error)?;
-    let session = app.inner.lock().unwrap();
+    let mut session = app.inner.lock().unwrap();
+    session.expire_result();
+    if let Some(id) = session.temporary_id()
+        && confirmed.as_deref().is_some_and(|expected| expected != id)
+    {
+        return Err(Box::new(fail(
+            StatusCode::CONFLICT,
+            "temporary-report-changed",
+            "A new temporary report is available. Review it before starting another audit.",
+        )));
+    }
     if app.active.load(Ordering::SeqCst) {
         let state = &session.state;
         let mut r = api_error(
@@ -2655,6 +2687,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/report.js" => (include_bytes!("../ui/workbench/report.js"), JS),
         "/workbench/search-console.js" => (include_bytes!("../ui/workbench/search-console.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
+        "/workbench/social.js" => (include_bytes!("../ui/workbench/social.js"), JS),
         "/workbench/architecture.js" => (include_bytes!("../ui/workbench/architecture.js"), JS),
         "/workbench/architecture-graph.js" => {
             (include_bytes!("../ui/workbench/architecture-graph.js"), JS)
@@ -3170,6 +3203,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             };
         }
         if path == "/api/runs" && method == "POST" {
+            let confirmed = temporary_confirmation(&req);
             if !req
                 .headers()
                 .get(header::CONTENT_TYPE)
@@ -3282,7 +3316,7 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                     }
                 });
             }
-            return match start_manual_run(app, job) {
+            return match start_manual_run(app, job, confirmed) {
                 Ok(v) => accepted_run(v),
                 Err(r) => *r,
             };
@@ -3290,9 +3324,12 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
         if path == "/api/runs/current" {
             let mut s = app.inner.lock().unwrap();
             if method == "GET" {
-                return good(
-                    json!({"run":if app.active.load(Ordering::SeqCst){s.state.clone()}else{Value::Null}}),
-                );
+                s.expire_result();
+                let mut current = json!({"run":if app.active.load(Ordering::SeqCst){s.state.clone()}else{Value::Null}});
+                if let Some(id) = s.temporary_id() {
+                    current["temporaryRunId"] = json!(id);
+                }
+                return good(current);
             }
             if method == "DELETE" {
                 if !app.active.load(Ordering::SeqCst) {
@@ -3582,6 +3619,41 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             }
             let comparing = seg.get(3) == Some(&"compare") && method == "GET";
             let against = field(&query, "against");
+            if comparing && field(&query, "view") == Some("findings") {
+                let Some(previous) = against.filter(|value| valid_id(value) && *value != id) else {
+                    return option_error("Choose a different saved audit to compare.");
+                };
+                let offset = match bounded(&query, "offset", 0, 0, 100_000_000) {
+                    Ok(n) => n,
+                    Err(error) => return *error,
+                };
+                let filter = field(&query, "change").unwrap_or_default();
+                if !matches!(
+                    filter,
+                    "" | "new" | "persistent" | "resolved" | "unverified" | "unconfirmed"
+                ) {
+                    return option_error("Choose a supported URL finding group.");
+                }
+                let (store, current, previous, filter) = (
+                    app.store.clone(),
+                    id.to_owned(),
+                    previous.to_owned(),
+                    filter.to_owned(),
+                );
+                return match tokio::task::spawn_blocking(move || {
+                    store.compare_findings(&current, &previous, &filter, offset)
+                })
+                .await
+                {
+                    Ok(Ok(value)) => good(value),
+                    Ok(Err(error)) => option_error(error),
+                    Err(error) => fail(
+                        StatusCode::INTERNAL_SERVER_ERROR,
+                        "internal",
+                        error.to_string(),
+                    ),
+                };
+            }
             let comparison_failure = if comparing && against.is_none_or(valid_id) {
                 match app.store.compare_dashboard(id, against) {
                     Ok(value) => return good(value),
@@ -3936,7 +4008,7 @@ async fn serve_dashboard(
         desktop,
     };
     if let Some(job) = initial {
-        start_manual_run(app.clone(), job)
+        start_manual_run(app.clone(), job, None)
             .map_err(|_| anyhow::anyhow!("The initial audit options are not valid"))?;
     }
     let file = storage::home().join(if desktop {
@@ -4488,6 +4560,24 @@ mod interface_tests {
             desktop: false,
         }
     }
+    #[test]
+    fn stale_confirmation_never_replaces_a_new_temporary_report() {
+        let app = app();
+        {
+            let mut session = app.inner.lock().unwrap();
+            session.state["runId"] = json!("new-run");
+            session.result = Some(RetainedReport::InMemory(Arc::new(json!({}))));
+        }
+        for stale in ["none", "old-run"] {
+            let job =
+                resolve_dashboard_run(&app.store, &json!({"url":"https://example.test/"})).unwrap();
+            let error = start_manual_run(app.clone(), job, Some(stale.into())).unwrap_err();
+            assert_eq!(error.status(), StatusCode::CONFLICT);
+            assert_eq!(app.inner.lock().unwrap().temporary_id(), Some("new-run"));
+            assert!(!app.active.load(Ordering::SeqCst));
+        }
+    }
+
     fn request(path: &str) -> Request {
         Request::builder()
             .uri(path)

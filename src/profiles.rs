@@ -638,6 +638,32 @@ mod tests {
     }
 
     #[test]
+    fn reporting_classification_is_separate_from_the_recorded_outcome_and_priority() {
+        let base = config::default_config();
+        let profile = json!({"rules":{"override":{"core-title-present":{"priority":"low","classification":"opportunity"}}}});
+        for (choice, expected) in [
+            ("opportunity", "opportunity"),
+            ("warning", "warning"),
+            ("issue", "issue"),
+            ("default", "issue"),
+        ] {
+            let patch =
+                json!({"rules":{"override":{"core-title-present":{"classification":choice}}}});
+            let merged = merge_config(&base, &profile, &patch, &[]).unwrap();
+            let mut row =
+                json!({"ruleId":"core-title-present","status":"fail","details":{"title":""}});
+            config::apply_rule_override(&mut row, &merged["rules"]["override"]);
+            assert_eq!(row["classification"], expected);
+            assert_eq!(row["status"], "fail");
+            assert_eq!(row["overridden"]["priority"], "low");
+            assert_eq!(row["details"]["title"], "");
+        }
+        let invalid =
+            json!({"rules":{"override":{"core-title-present":{"classification":"hidden"}}}});
+        assert!(merge_config(&base, &profile, &invalid, &[]).is_err());
+    }
+
+    #[test]
     fn profile_gates_survive_reporting_preferences_and_reject_unreachable_rules() {
         let base = config::default_config();
         let profile = json!({"rules":{"override":{"core-title-present":{"priority":"high","fail_ci":true}}},"ci":{"min_coverage":95,"fail_under":80}});

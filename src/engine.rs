@@ -422,6 +422,44 @@ pub(crate) fn category_has_scored_results(category: &Value) -> bool {
         .any(|key| category[*key].as_u64().is_some_and(|count| count > 0))
 }
 
+// An error template is evidence about delivery, not the requested document.
+fn requires_intended_page(category: &str, rule: &str) -> bool {
+    match category {
+        "technical" => matches!(
+            rule,
+            "technical-form-get-method"
+                | "technical-duplicate-gtm"
+                | "technical-duplicate-ga"
+                | "technical-consent-mode"
+                | "technical-amp-pairing"
+        ),
+        "security" | "url" | "redirect" | "perf" | "a11y" => false,
+        "js" => {
+            rule.starts_with("js-rendered-")
+                || matches!(rule, "js-ssr-check" | "js-noindex-mismatch")
+        }
+        "crawl" => {
+            rule == "crawl-sitemap-date-drift"
+                || !(rule.starts_with("crawl-sitemap-") || rule == "crawl-crawl-delay")
+        }
+        "geo" => matches!(
+            rule,
+            "geo-semantic-html"
+                | "geo-content-structure"
+                | "geo-schema-drift"
+                | "geo-markdown-page"
+        ),
+        "links" => !matches!(
+            rule,
+            "links-broken-internal"
+                | "links-external-valid"
+                | "links-redirect-chains"
+                | "links-broken-fragment"
+        ),
+        _ => true,
+    }
+}
+
 fn run_rules(
     ctx: &Context,
     opts: &AuditOptions,
@@ -503,7 +541,15 @@ fn run_rules(
         let mut rows = vec![];
         for rule in &selected_rules {
             let rule_id = rule.id;
-            let mut row = if rule.requires_render && ctx.rendered_html.is_none() {
+            let mut row = if (400..600).contains(&ctx.status) && requires_intended_page(id, rule_id)
+            {
+                rules::not_measured(
+                    rule_id,
+                    format!("HTTP {} replaced the requested page", ctx.status),
+                    json!({"statusCode":ctx.status}),
+                    "not-applicable",
+                )
+            } else if rule.requires_render && ctx.rendered_html.is_none() {
                 let details = if opts.measure_cwv
                     && matches!(
                         rule_id,

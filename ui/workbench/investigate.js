@@ -69,10 +69,10 @@ function address(value) {
     : el('span', { class: 'investigation-address' }, value);
 }
 
-function focusItem(item) {
+function focusItem(item, block = 'nearest') {
   if (!item || !item.isConnected || item.closest('[hidden]')) return;
   item.focus({ preventScroll: true });
-  item.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  item.scrollIntoView({ block, inline: 'nearest' });
 }
 
 function updateFocus(previous, next) {
@@ -317,6 +317,89 @@ function localEvidence(base) {
   return root;
 }
 
+function socialMetadata(endpoint, selection, remember) {
+  const platform = el('select', { id: 'social-platform' }, options([
+    ['', 'Both platforms'], ['og', 'Open Graph'], ['twitter', 'X / Twitter'],
+  ]));
+  const problem = el('select', { id: 'social-problem' }, options([
+    ['', 'All tags'], ['missing', 'Missing or empty'], ['conflict', 'Conflicting values'],
+    ['duplicate', 'Repeated tags'], ['fallback', 'Fallback to Open Graph'],
+    ['relative', 'Relative URLs'], ['invalid', 'Invalid tags or URLs'], ['unmeasured', 'Not measured'],
+  ]));
+  const status = el('p', { role: 'status', class: 'muted' });
+  const results = el('div', { class: 'social-results' });
+  const root = disclosure('Social meta tags', el('div', { class: 'investigation-stack' },
+    el('div', { class: 'investigation-filter-fields' }, field('Platform', platform), field('Tag status', problem)),
+    el('p', { class: 'muted' }, 'Recorded page tags only. X can use Open Graph when a tag is absent. Images are never loaded here.'),
+    status, results), { id: 'social-tags' });
+  let active;
+  const limit = 25;
+  async function load(offset = 0) {
+    active?.abort();
+    if (!root.open) return;
+    const request = new AbortController();
+    active = request;
+    const query = new URLSearchParams(selection());
+    query.set('view', 'social');
+    if (platform.value) query.set('platform', platform.value);
+    if (problem.value) query.set('problem', problem.value);
+    status.textContent = 'Reading recorded tags…';
+    results.replaceChildren();
+    try {
+      const data = await api(endpoint + '?' + query + '&limit=' + limit + '&offset=' + offset, { signal: request.signal });
+      if (active !== request) return;
+      const end = offset + data.rows.length;
+      status.textContent = data.total ? `Showing ${offset + 1}–${end} of ${quantity(data.total)} matching URLs` :
+        'No URLs match these filters. Try another tag status or platform.';
+      if (!data.total) return;
+      query.set('export', 'csv');
+      const rows = data.rows.map(([url, ...values]) => {
+        const preview = button('Preview & edit', async () => {
+          preview.disabled = true;
+          try {
+            const [{ socialPreview }, detail] = await Promise.all([
+              import('./social.js'),
+              api(endpoint + '?' + new URLSearchParams({ view: 'detail', url, limit: 1 }), { signal: request.signal }),
+            ]);
+            if (preview.isConnected && root.open && !request.signal.aborted) {
+              preview.disabled = false;
+              preview.focus({ preventScroll: true });
+              socialPreview(results, detail, platform.value);
+            }
+          } catch (error) {
+            if (!request.signal.aborted) status.textContent = error.message;
+          } finally {
+            preview.disabled = false;
+          }
+        }, { 'aria-haspopup': 'dialog' });
+        return [el('div', { class: 'stack' }, inventoryUrl(url), preview), ...values.map(value => el('bdi', {}, value))];
+      });
+      results.append(table(data.columns, rows, { label: 'Social meta tags' }),
+        el('div', { class: 'investigation-filter-actions' },
+          button('Previous URLs', () => load(offset - limit), { disabled: !offset }),
+          button('Next URLs', () => load(end), { disabled: end >= data.total }),
+          el('a', { class: 'investigation-download', href: endpoint + '?' + query }, 'Download all matching tags CSV')));
+    } catch (error) {
+      if (active === request && !request.signal.aborted) status.textContent = error.message;
+    }
+  }
+  function onChange() {
+    remember();
+    load();
+  }
+  root.addEventListener('toggle', onChange);
+  platform.onchange = problem.onchange = onChange;
+  return {
+    root, refresh: () => load(),
+    state: () => ({ open: root.open, platform: platform.value, problem: problem.value }),
+    restore(saved) {
+      platform.value = saved.platform;
+      problem.value = saved.problem;
+      root.open = saved.open;
+    },
+  };
+}
+
 function selectionEvidence(endpoint, selection) {
   const view = el('select', { id: 'selection-view' }, options([
     ['anchors', 'Anchor totals'], ['links', 'Link occurrences'], ['findings', 'Findings by rule'], ['phrases', 'Phrase frequencies'], ['semantic', 'Semantic similarity'],
@@ -535,12 +618,13 @@ export function renderInventory(host, context) {
   const toolbar = el('div', { class: 'inventory-controls-bar' }, searchForm,
     el('div', { class: 'inventory-actions' }, filterToggle, grid.controls));
   const insights = selectionEvidence(endpoint, () => applied);
+  const social = socialMetadata(endpoint, () => applied, rememberList);
   const related = el('div', { class: 'inventory-links' });
   if (!context.retained) related.append(el('a', { href: '#crawl-comparison' }, icon('compare', 16), 'Compare crawl URLs'));
   if (context.architectureAvailable) related.append(el('a', { href: siteArchitectureHref() }, icon('scope-crawl', 16), 'Open Site Architecture'));
   const crawlHeading = heading('Crawl Explorer');
   crawlHeading.append(related);
-  const utilities = el('div', { class: 'inventory-tools' }, insights.root);
+  const utilities = el('div', { class: 'inventory-tools' }, insights.root, social.root);
   if (!context.retained) utilities.append(disclosure('URL evidence · Local files',
     () => localEvidence(context.base), { id: 'crawl-evidence' }));
   const tablePanel = el('section', { class: 'investigation-results', 'aria-labelledby': 'crawl-results-title' },
@@ -760,7 +844,7 @@ export function renderInventory(host, context) {
     if (location.hash !== '#crawl-explorer' && !location.hash.startsWith('#crawl-explorer?')) return;
     // Keep chart links shareable, but keep custom filters private to this history entry.
     const hash = location.hash === '#crawl-explorer?' + applied ? location.hash : '#crawl-explorer';
-    history.replaceState({ selection: applied.toString(), offset, limit }, '', hash);
+    history.replaceState({ selection: applied.toString(), offset, limit, social: social.state() }, '', hash);
   }
 
   async function loadList(query = applied, pageOffset = 0, pageLimit = Number(sizeSelect.value), layout = null) {
@@ -821,13 +905,16 @@ export function renderInventory(host, context) {
         }
       }
       const changed = applied.toString() !== query.toString();
+      const savedSocial = total == null && history.state?.social;
       if (layout) grid.restore(layout);
       [applied, offset, total, limit] = [query, pageOffset, data.total, pageLimit];
       renderRoster(data);
+      if (savedSocial) social.restore(savedSocial);
       rememberList();
       markSelected();
       if (changed) {
         insights.refresh();
+        if (!savedSocial) social.refresh();
         context.crawlSelection = applied;
         context.refreshComparison?.();
       }
@@ -1106,7 +1193,93 @@ function crawlDifference(row, baselineId) {
     links && changedInlinks(links[1]));
 }
 
-function crawlComparison(data, baselineId) {
+function structuredDataEvidence(row) {
+  const { before, after } = row;
+  const previous = before?.entities;
+  const current = after?.entities;
+  if (row.schemaState === 'unverified') {
+    const reason = (value) => {
+      if (value && typeof value === 'object') return quantity(Object.keys(value).length) + ' recorded';
+      return { invalid: 'Invalid JSON-LD', limited: 'Capture limit reached', ambiguous: 'Ambiguous identity' }[value] ?? 'Missing capture';
+    };
+    return el('p', {}, 'Previous · ', reason(previous), '. Current · ', reason(current), '. Changes cannot be confirmed.');
+  }
+
+  const keys = (a, b) => [...new Set([...Object.keys(a), ...Object.keys(b)])];
+  const difference = (a, b, key) => {
+    if (!Object.hasOwn(a, key)) return 'Added';
+    if (!Object.hasOwn(b, key)) return 'Removed';
+    return JSON.stringify(a[key]) === JSON.stringify(b[key]) ? 'Unchanged' : 'Modified';
+  };
+  const entities = keys(previous, current).map(key => [key, difference(previous, current, key)]);
+  if (!entities.length) return el('p', {}, 'Neither page contained JSON-LD.');
+  entities.sort(([, a], [, b]) => Number(a === 'Unchanged') - Number(b === 'Unchanged'));
+  const result = el('div', { class: 'comparison-rows' });
+  const select = el('select', { id: 'comparison-entity', onchange: show },
+    options(entities.map(([key, change]) => [key, change + ' · ' + key])));
+  function show() {
+    const a = previous[select.value] ?? {};
+    const b = current[select.value] ?? {};
+    const value = (item, key) => Object.hasOwn(item, key)
+      ? el('bdi', {}, JSON.stringify(item[key])) : el('span', { class: 'muted' }, 'Absent');
+    result.replaceChildren(table(['Property', 'Change', 'Previous', 'Current'],
+      keys(a, b).map(key => [el('bdi', {}, key), difference(a, b, key), value(a, key), value(b, key)]),
+      { label: 'JSON-LD properties' }));
+  }
+  show();
+  return el('div', { class: 'investigation-stack' }, field('JSON-LD entity', select), result);
+}
+
+function contentEvidence(row, returnTo) {
+  const sample = (label, observation) => el('div', {}, el('h4', {}, label, observation?.limited && ' · Partial'),
+    el('p', { dir: 'auto' }, observation?.text == null ? 'Missing capture' : observation.text || 'Empty body'));
+  const title = el('h3', { tabindex: '-1' }, 'Content evidence');
+  return el('section', { class: 'investigation-stack comparison-review' }, title,
+    el('div', { class: 'investigation-picker' }, el('bdi', {}, row.url), button('Back to results', () => focusItem(returnTo))),
+    el('div', { class: 'comparison-samples' }, sample('Previous body', row.before), sample('Current body', row.after)),
+    el('h4', {}, 'Structured data'), structuredDataEvidence(row));
+}
+
+function contentComparison(context, params) {
+  const query = new URLSearchParams(params);
+  query.set('view', 'content');
+  const review = el('div', { class: 'comparison-detail' });
+  function showRow(row) {
+    const inspect = button('Review', () => {
+      review.replaceChildren(contentEvidence(row, inspect));
+      focusItem(review.querySelector('h3'), 'start');
+    }, { 'aria-label': 'Review content for ' + row.url });
+    const delta = row.wordDelta;
+    const percent = value => value !== 0 && Math.abs(value) < 0.1
+      ? (value < 0 ? '−' : '') + '<0.1%' : quantity(Math.round(value * 10) / 10) + '%';
+    const words = Number.isFinite(delta)
+      ? (delta > 0 ? '+' : '') + quantity(delta) + (row.wordPercent == null ? '' : ' (' + percent(row.wordPercent) + ')') : 'Unavailable';
+    const text = row.textState === 'changed' ? (row.textPercent ? percent(row.textPercent) + ' changed' : 'Changed')
+      : { unchanged: 'Unchanged', incomplete: 'Partial', missing: 'Not recorded', incompatible: 'Different extraction methods' }[row.textState];
+    return [
+      el('div', { class: 'investigation-rule' }, crawlDiffAddress(row.url),
+        row.url !== row.baselineUrl && crawlDiffAddress(row.baselineUrl, params.get('against'))),
+      quantity(row.before?.words), quantity(row.after?.words),
+      el('div', {}, words, delta != null && row.wordScope !== 'same' && el('p', { class: 'muted' },
+        row.wordScope === 'different' ? 'Different counting methods' : 'Counting method unknown')),
+      text, { changed: 'Changed', unchanged: 'Unchanged', unverified: 'Unverified' }[row.schemaState], inspect,
+    ];
+  }
+  return disclosure('Content changes by URL', () => comparisonTable({
+    label: 'Matched page content', endpoint: context.base + '/crawl', query, review,
+    help: 'Words count main content. Text change estimates the share of unmatched adjacent tokens in the body. Enable “Save text for content analysis” in both crawls to compare body text and JSON-LD.',
+    controls: [
+      ['contentFilter', 'Content filter', [['', 'All matched URLs'], ['gained', 'Words gained'], ['lost', 'Words lost'],
+        ['unmeasured', 'Missing word count'], ['text', 'Body text changed'], ['incomplete', 'No comparable body text'],
+        ['schema', 'JSON-LD changed'], ['unverified', 'Unverified JSON-LD']]],
+      ['contentSort', 'Order pages by', [['url', 'URL'], ['gain', 'Most words gained'], ['loss', 'Most words lost'], ['text', 'Largest text change']]],
+    ],
+    columns: ['Page', 'Previous words', 'Current words', 'Difference', 'Body text', 'JSON-LD', 'Evidence'],
+    render: showRow,
+  }));
+}
+
+function crawlComparison(data, baselineId, context, params) {
   const added = items(data.added);
   const removed = items(data.removed);
   const changed = items(data.changed);
@@ -1145,6 +1318,7 @@ function crawlComparison(data, baselineId) {
     data.ambiguous?.length > 0 && disclosure('Ambiguous baseline URLs', () =>
       pagedTable(['URL'], data.ambiguous, url => [crawlDiffAddress(url, baselineId)], 'Ambiguous baseline URLs'),
       { size: data.ambiguous.length }),
+    contentComparison(context, params),
     data.scopeChanged && el('p', { class: 'investigation-notice' },
       'Crawl scope differs. Added and removed URLs can reflect what each crawl covered.'),
     el('div', { class: 'comparison-breakdown' }, panels,
@@ -1194,7 +1368,89 @@ function changeGroups(rows, previous, current, groups) {
   }));
 }
 
-function auditComparison(data) {
+function comparisonTable({ label, help, endpoint, query, controls, columns, render, review }) {
+  const status = el('p', { role: 'status', class: 'investigation-result-status' });
+  const output = el('div', { class: 'comparison-rows' });
+  const previous = button('Previous', () => load(offset - pageSize));
+  const next = button('Next', () => load(offset + pageSize));
+  const pager = el('div', { class: 'investigation-picker' }, previous, next);
+  const fields = controls.map(([name, title, choices]) => {
+    const select = el('select', { id: 'compare-' + name, name, onchange: () => load(0) }, options(choices));
+    return field(title, select);
+  });
+  let revision = 0;
+  let offset = 0;
+  async function load(start) {
+    const current = ++revision;
+    const params = new URLSearchParams(query);
+    for (const control of fields) {
+      const select = control.querySelector('select');
+      params.set(select.name, select.value);
+    }
+    params.set('offset', start);
+    const paging = pager.contains(document.activeElement);
+    review?.replaceChildren();
+    status.textContent = 'Comparing saved evidence…';
+    output.replaceChildren();
+    pager.hidden = true;
+    try {
+      const data = await api(endpoint + '?' + params);
+      if (revision !== current) return;
+      if (data.available === false) {
+        status.textContent = 'One report lacks individual URL findings. Compare the rule summaries below.';
+        return;
+      }
+      offset = start;
+      const end = offset + data.rows.length;
+      status.textContent = data.total
+        ? quantity(offset + 1) + '–' + quantity(end) + ' of ' + quantity(data.total)
+        : 'No matches. Choose another filter or baseline.';
+      if (data.rows.length) output.append(table(columns, data.rows.map(row => render(row, params)), { label }));
+      pager.hidden = data.total <= pageSize;
+      previous.disabled = offset === 0;
+      next.disabled = end >= data.total;
+      if (paging && document.activeElement === document.body) focusItem(output.querySelector('.table-scroll'));
+    } catch (error) {
+      if (revision !== current) return;
+      status.textContent = 'Could not compare the saved evidence. ' + error.message;
+      output.append(button('Retry', () => load(start)));
+    }
+  }
+  load(0);
+  return el('div', { class: 'investigation-stack comparison-results' }, el('p', { class: 'muted' }, help),
+    el('div', { class: 'investigation-picker' }, fields), status, output, pager, review);
+}
+
+function findingComparison(context, data) {
+  const names = {
+    new: 'New', persistent: 'Persistent', resolved: 'Resolved',
+    unverified: 'Not re-evaluated', unconfirmed: 'No comparable baseline',
+  };
+  function evidence(row, audit, side) {
+    const entry = row[side];
+    if (!entry) return 'No unique observation';
+    return el('div', { class: 'investigation-rule' },
+      el('a', { href: reportHref(audit.auditId) + '#finding-' + encodeURIComponent(row.ruleId),
+        'aria-label': side + ' evidence for ' + row.ruleId + ' on ' + row.url },
+      ruleOutcomes[entry.status]?.[0] ?? entry.status),
+      el('bdi', {}, entry.message));
+  }
+  return disclosure('Findings by URL', () => comparisonTable({
+    label: 'Findings by URL', endpoint: context.base + '/compare',
+    query: { against: data.previous.auditId, view: 'findings' },
+    help: 'Only a recorded pass for the same rule, URL and scoring model confirms a resolution. Site-wide checks stay in the rule summary.',
+    controls: [['change', 'Finding change', [['', 'All changes'], ...Object.entries(names)]]],
+    columns: ['Page and rule', 'Change', 'Previous', 'Current'],
+    render: row => [
+      el('div', { class: 'investigation-rule' },
+        el('strong', {}, row.current?.ruleName ?? row.previous?.ruleName ?? row.ruleId),
+        el('bdi', {}, row.url)),
+      names[row.change], evidence(row, data.previous, 'previous'), evidence(row, data.current, 'current'),
+    ],
+  }));
+}
+
+function auditComparison(data, context) {
   const { previous, current } = data;
   const settings = items(data.measurementDifferences);
   const coverage = data.comparisonCoverage;
@@ -1235,6 +1491,7 @@ function auditComparison(data) {
     data.engineChanged && el('p', { class: 'investigation-notice' },
       `Audit engine changed from ${previous.engineVersion} to ${current.engineVersion}.`),
     auditSummary(previous, current, data.scoreDelta, coverage, data.scoringModelChanged),
+    findingComparison(context, data),
     el('div', { class: 'comparison-breakdown' },
       el('div', { class: 'investigation-findings' },
         el('h3', {}, comparable ? 'Rule changes' : 'Rule result differences'),
@@ -1333,13 +1590,13 @@ function createComparison(context, crawl, selection = () => []) {
     }
   }
 
-  function showResult(data) {
+  function showResult(data, params) {
     if (crawl) {
       output.replaceChildren(definitionList([
         ['Baseline crawl', el('a', { href: reportHref(select.value) + '#crawl-explorer' }, select.selectedOptions[0].textContent)],
         ['Current crawl', el('a', { href: '#crawl-explorer' }, reportOption(context.audit))],
-      ], 'investigation-audit-strip'), crawlComparison(data, select.value));
-    } else output.replaceChildren(auditComparison(data));
+      ], 'investigation-audit-strip'), crawlComparison(data, select.value, context, params));
+    } else output.replaceChildren(auditComparison(data, context));
     comparisonStatus.textContent = crawl ? 'Crawl comparison ready.' : 'Audit comparison ready.';
   }
 
@@ -1372,7 +1629,7 @@ function createComparison(context, crawl, selection = () => []) {
       }
       const data = await api(context.base + '/' + kind + '?' + params);
       if (request !== comparisonRequest) return;
-      showResult(data);
+      showResult(data, params);
       if (active?.dataset.comparisonRetry) updateFocus(active, select);
     } catch (error) {
       if (request !== comparisonRequest) return;
