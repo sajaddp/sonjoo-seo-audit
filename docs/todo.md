@@ -1,386 +1,192 @@
 # Sonjoo SEO Audit Roadmap
 
-Sonjoo's development roadmap follows a **user pain point first** approach. Development priorities reflect the problems SEO professionals, developers, and agencies encounter when auditing websites, investigating findings, managing changes, and identifying opportunities for improvement.
-
-The roadmap organizes related issues into execution groups to encourage shared implementation, reduce duplicated work, improve architectural consistency, and simplify testing and verification.
+The roadmap orders **75 open issues in 62 execution groups** from the smallest changes to the most complex work. There are 57 single-issue groups and five coordinated groups covering the other 18 issues.
 
 ## Roadmap overview
 
-| Phase | Focus | Execution groups | Issues |
-|---:|---|---:|---:|
-| 3 | Content Intelligence and Search Performance | 6 | 12 |
-| 4 | External Integrations and Automation | 4 | 7 |
-| 5 | Performance, Scalability and Product Maturity | 4 | 7 |
-| | **Total** | **14** | **26** |
+| Level | Complexity | Groups | Issues | Points | Share of points |
+| --- | --- | ---: | ---: | ---: | ---: |
+| [1](#level-1) | Simple (1–3 points) | 12 | 12 | 29 | 6.1% |
+| [2](#level-2) | Moderate | 22 | 22 | 110 | 23.1% |
+| [3](#level-3) | Moderately complex | 16 | 16 | 128 | 26.8% |
+| [4](#level-4) | Complex | 8 | 11 | 107 | 22.4% |
+| [5](#level-5) | Very complex | 4 | 14 | 103 | 21.6% |
+| **Total** | | **62** | **75** | **477** | **100%** |
+
+Completing Levels 1 and 2 would address 34 issues for 139 points, or 29.1% of the estimated work.
+
+## How to use this roadmap
+
+- Follow the numbered groups in order of increasing complexity. Independent groups and tasks with the same step number can proceed in parallel when their inputs are ready and their changes are compatible. Verify each level before moving to the next.
+- Each issue appears in exactly one group. A single-issue group can meet its acceptance criteria without another open issue being completed first. A coordinated group shares evidence or has a specific prerequisite described below.
+- Points estimate relative engineering effort, including implementation, integration, testing and regression risk. Use 1, 2, 3, 5, 8, 13 or 21 points per issue. Count shared work once and sum the member estimates to place a coordinated group. Points exclude calendar delays such as obtaining signing credentials.
+- Review the [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) and their linked comments for the full scope and acceptance criteria. The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks progress. Close each issue only after verifying its own requirements.
+- Keep each issue intact within its assigned level. Coordinate shared data contracts and test fixtures before implementation. Use focused pull requests that can be reviewed and verified independently.
+
+## Level 1
+
+**Simple · 12 groups · 12 issues · 29 points**
+
+Start with narrowly scoped fixes and tools that use existing audit evidence. Check agreement between the CLI, dashboard and exported reports wherever the same finding appears.
+
+| Group | Issue | Scope | Points |
+| ---: | --- | --- | ---: |
+| 1 | [#225](https://github.com/sajaddp/sonjoo-seo-audit/issues/225) | Recognize additional Turkish privacy notices and terms links in E-E-A-T checks. | 1 |
+| 2 | [#201](https://github.com/sajaddp/sonjoo-seo-audit/issues/201) | Explain how a zero lower bound can coexist with a provisional score in Markdown and CLI reports. | 1 |
+| 3 | [#223](https://github.com/sajaddp/sonjoo-seo-audit/issues/223) | Link dashboard startup errors to specific troubleshooting steps. | 2 |
+| 4 | [#202](https://github.com/sajaddp/sonjoo-seo-audit/issues/202) | Show URLs excluded by `robots.txt` in Markdown crawl reports and distinguish samples from complete lists. | 2 |
+| 5 | [#215](https://github.com/sajaddp/sonjoo-seo-audit/issues/215) | Build and preview campaign URLs with UTM parameters while preserving existing query values. | 2 |
+| 6 | [#229](https://github.com/sajaddp/sonjoo-seo-audit/issues/229) | Check that pagination destinations declared in the document head have matching crawlable links in the page body. | 3 |
+| 7 | [#210](https://github.com/sajaddp/sonjoo-seo-audit/issues/210) | Preview and edit search result snippets for desktop and mobile. | 3 |
+| 8 | [#203](https://github.com/sajaddp/sonjoo-seo-audit/issues/203) | Exclude pages with a known referring page from orphan counts across reports and exports. | 3 |
+| 9 | [#230](https://github.com/sajaddp/sonjoo-seo-audit/issues/230) | Detect mismatches between resource usage and the returned MIME type. | 3 |
+| 10 | [#213](https://github.com/sajaddp/sonjoo-seo-audit/issues/213) | Analyze keyword use, phrase frequency and readability in unpublished drafts. | 3 |
+| 11 | [#224](https://github.com/sajaddp/sonjoo-seo-audit/issues/224) | Preserve the previous JSON report if an uncompressed export fails. | 3 |
+| 12 | [#231](https://github.com/sajaddp/sonjoo-seo-audit/issues/231) | Group XML sitemap entries by directory with URL counts, likely page types and examples. | 3 |
+
+## Level 2
+
+**Moderate · 22 groups · 22 issues · 110 points**
+
+Each group can ship independently. The topic view can use existing semantic clusters. Keyword gap analysis can use imported ranking data. The Excel tracker uses recorded repairs even when a project has no manual checklist.
+
+| Group | Issue | Scope | Points |
+| ---: | --- | --- | ---: |
+| 13 | [#233](https://github.com/sajaddp/sonjoo-seo-audit/issues/233) | Audit Bing AI training and grounding preferences separately from search indexing directives. | 5 |
+| 14 | [#228](https://github.com/sajaddp/sonjoo-seo-audit/issues/228) | Check localized structured data against the document language and canonical URL. | 5 |
+| 15 | [#227](https://github.com/sajaddp/sonjoo-seo-audit/issues/227) | Identify potentially indexable staging copies using authorized staging and production mappings. | 5 |
+| 16 | [#234](https://github.com/sajaddp/sonjoo-seo-audit/issues/234) | Compare each page with its user-defined target keyword. | 5 |
+| 17 | [#214](https://github.com/sajaddp/sonjoo-seo-audit/issues/214) | Track manual SEO reviews with a persistent project checklist and Markdown export. | 5 |
+| 18 | [#239](https://github.com/sajaddp/sonjoo-seo-audit/issues/239) | Export an Excel remediation tracker with owners, due dates, editable statuses and progress totals. | 5 |
+| 19 | [#247](https://github.com/sajaddp/sonjoo-seo-audit/issues/247) | Chart international SEO coverage, including languages, regions, `lang` and `hreflang`. | 5 |
+| 20 | [#246](https://github.com/sajaddp/sonjoo-seo-audit/issues/246) | Chart word counts, readability, titles, descriptions, H1 headings and image alt text coverage. | 5 |
+| 21 | [#244](https://github.com/sajaddp/sonjoo-seo-audit/issues/244) | Visualize incoming link distribution and internal link strength by crawl depth. | 5 |
+| 22 | [#251](https://github.com/sajaddp/sonjoo-seo-audit/issues/251) | Compare canonical targets and indexing directives across visitor and simulated crawler responses. | 5 |
+| 23 | [#237](https://github.com/sajaddp/sonjoo-seo-audit/issues/237) | Check whether page content, links and named controls support a specified visitor task. | 5 |
+| 24 | [#222](https://github.com/sajaddp/sonjoo-seo-audit/issues/222) | Manage multiple agent skill installations and preserve custom copies during replacement. | 5 |
+| 25 | [#212](https://github.com/sajaddp/sonjoo-seo-audit/issues/212) | Build, test and export `robots.txt` policies with [expanded crawler profiles](https://github.com/sajaddp/sonjoo-seo-audit/issues/212#issuecomment-8034558702). | 5 |
+| 26 | [#187](https://github.com/sajaddp/sonjoo-seo-audit/issues/187) | Sign Windows installers for x64 and ARM64 and verify publisher identity. | 5 |
+| 27 | [#226](https://github.com/sajaddp/sonjoo-seo-audit/issues/226) | Test missing URLs across selected route templates for suspected soft 404 responses. | 5 |
+| 28 | [#181](https://github.com/sajaddp/sonjoo-seo-audit/issues/181) | Visualize existing semantic topic clusters and let users inspect their member pages. | 5 |
+| 29 | [#207](https://github.com/sajaddp/sonjoo-seo-audit/issues/207) | Classify HTTP errors on linked destinations and retain referring pages. | 5 |
+| 30 | [#236](https://github.com/sajaddp/sonjoo-seo-audit/issues/236) | Identify competitor keyword gaps using comparable imported or authorized ranking observations. | 5 |
+| 31 | [#250](https://github.com/sajaddp/sonjoo-seo-audit/issues/250) | Chart canonical implementation across the inventory and filter by indexability. | 5 |
+| 32 | [#73](https://github.com/sajaddp/sonjoo-seo-audit/issues/73) | Retrieve real-user Core Web Vitals from the Chrome UX Report (CrUX) with explicit URL and origin coverage. | 5 |
+| 33 | [#191](https://github.com/sajaddp/sonjoo-seo-audit/issues/191) | Measure redundant data in full JSON exports and reduce confirmed duplication while preserving detailed evidence. | 5 |
+| 34 | [#150](https://github.com/sajaddp/sonjoo-seo-audit/issues/150) | Extend Search Console page analytics and CSV imports beyond 1,000 rows with bounded pagination. | 5 |
+
+## Level 3
+
+**Moderately complex · 16 groups · 16 issues · 128 points**
+
+Coordinate data formats across related features while keeping the integrations optional. Preserve separate sources for CrUX field data, remote PageSpeed Insights measurements and local Lighthouse runs. PDF export can start with existing charts and adopt new ones as they become available.
+
+| Group | Issue | Scope | Points |
+| ---: | --- | --- | ---: |
+| 35 | [#211](https://github.com/sajaddp/sonjoo-seo-audit/issues/211) | Generate editable JSON-LD from audited page evidence and validate the proposed markup. | 8 |
+| 36 | [#241](https://github.com/sajaddp/sonjoo-seo-audit/issues/241) | Share links that reproduce filters, columns and sorting for authorized viewers of a saved report. | 8 |
+| 37 | [#242](https://github.com/sajaddp/sonjoo-seo-audit/issues/242) | Chart changes to six SEO elements between original HTML and the rendered page. | 8 |
+| 38 | [#243](https://github.com/sajaddp/sonjoo-seo-audit/issues/243) | Show historical trends for individual audit metrics and findings across comparable runs. | 8 |
+| 39 | [#248](https://github.com/sajaddp/sonjoo-seo-audit/issues/248) | Set performance budgets and chart resource sizes and budget overruns. | 8 |
+| 40 | [#209](https://github.com/sajaddp/sonjoo-seo-audit/issues/209) | Compare SEO findings across multiple sites with visible differences in scope and coverage. | 8 |
+| 41 | [#235](https://github.com/sajaddp/sonjoo-seo-audit/issues/235) | Extract and rank important keyphrases locally from page content. | 8 |
+| 42 | [#75](https://github.com/sajaddp/sonjoo-seo-audit/issues/75) | Match Google Analytics 4 landing-page sessions and key events to crawled URLs. | 8 |
+| 43 | [#188](https://github.com/sajaddp/sonjoo-seo-audit/issues/188) | Sign and notarize macOS builds for Apple silicon and Intel. | 8 |
+| 44 | [#76](https://github.com/sajaddp/sonjoo-seo-audit/issues/76) | Import optional external backlink metrics and support [manual disavow file export](https://github.com/sajaddp/sonjoo-seo-audit/issues/76#issuecomment-8031496162). | 8 |
+| 45 | [#80](https://github.com/sajaddp/sonjoo-seo-audit/issues/80) | Refresh Looker Studio reports from selected saved audits on a schedule. | 8 |
+| 46 | [#249](https://github.com/sajaddp/sonjoo-seo-audit/issues/249) | Let users select analytical charts and tables for printable client PDF reports. | 8 |
+| 47 | [#205](https://github.com/sajaddp/sonjoo-seo-audit/issues/205) | Detect redirecting destinations across the crawl graph and [generate redirect rules from reviewed mappings](https://github.com/sajaddp/sonjoo-seo-audit/issues/205#issuecomment-8031495143). | 8 |
+| 48 | [#189](https://github.com/sajaddp/sonjoo-seo-audit/issues/189) | Track keyword rankings over time by location and device. | 8 |
+| 49 | [#74](https://github.com/sajaddp/sonjoo-seo-audit/issues/74) | Run optional PageSpeed Insights measurements and [chart metric distributions by device and source](https://github.com/sajaddp/sonjoo-seo-audit/issues/74#issuecomment-8034570688). | 8 |
+| 50 | [#232](https://github.com/sajaddp/sonjoo-seo-audit/issues/232) | Run optional local Lighthouse audits across selected URLs. | 8 |
+
+## Level 4
+
+**Complex · 8 groups · 11 issues · 107 points**
+
+Groups 51–55 have independent acceptance criteria. The million-page benchmark can use a released build before the pipeline optimization in Group 60. Record the build and test conditions so later results can be compared.
 
-## Development principles
+| Group | Issue | Scope | Points |
+| ---: | --- | --- | ---: |
+| 51 | [#82](https://github.com/sajaddp/sonjoo-seo-audit/issues/82) | Provide multilingual spelling and grammar diagnostics with language-specific terminology and evidence. | 13 |
+| 52 | [#148](https://github.com/sajaddp/sonjoo-seo-audit/issues/148) | Support optional local sentence embeddings for content similarity, topical focus and clustering. | 13 |
+| 53 | [#182](https://github.com/sajaddp/sonjoo-seo-audit/issues/182) | Let users choose the dashboard language and support right-to-left layouts alongside URLs, code and source text. | 13 |
+| 54 | [#84](https://github.com/sajaddp/sonjoo-seo-audit/issues/84) | Run optional per-page AI prompts with consent and cost controls, including [content quality and search intent presets](https://github.com/sajaddp/sonjoo-seo-audit/issues/84#issuecomment-8034559621). | 13 |
+| 55 | [#149](https://github.com/sajaddp/sonjoo-seo-audit/issues/149) | Publish a reproducible end-to-end benchmark of at least one million pages using a released executable. | 13 |
 
-- Follow the phase order defined in this roadmap.
-- Each issue belongs to exactly one phase and one execution group.
-- Complete the entire scope and all acceptance criteria of each issue within its assigned phase.
-- Never split an issue across phases or defer part of its requirements to a later phase.
-- Treat each execution group as a coordinated unit of development.
-- Review all issues within a group before making implementation decisions.
-- Identify shared data requirements, dependencies, processing logic, and testing needs before implementing related features.
-- Reuse existing infrastructure wherever it satisfies the requirements.
-- Avoid duplicated implementations, unnecessary abstractions, speculative architecture, and unrelated refactoring.
-- Preserve audit accuracy, evidence quality, security, privacy, performance, and backward compatibility.
-- Maintain bounded resource usage across small and large audits.
-- Preserve the independence and reliability of the core local auditing engine.
-- Verify every issue against its individual acceptance criteria before considering it complete.
-- Complete and independently verify each phase before proceeding to the next phase.
+### Group 56 — Duplicate groups and editable metadata (13 points)
 
-## Execution strategy
+Agree on how to represent conflicting canonical evidence before building the metadata editor. The inventory chart in Group 31 can share filters with this work. It can ship independently.
 
-### Grouped implementation
+| Step | Issue | Scope | Points |
+| ---: | --- | --- | ---: |
+| 1 | [#206](https://github.com/sajaddp/sonjoo-seo-audit/issues/206) | Identify duplicate content groups with missing or inconsistent canonicals and [visualize duplicate distribution and canonical consistency](https://github.com/sajaddp/sonjoo-seo-audit/issues/206#issuecomment-8034569119). | 8 |
+| 2 | [#208](https://github.com/sajaddp/sonjoo-seo-audit/issues/208) | Validate Open Graph completeness and [generate editable HTML metadata](https://github.com/sajaddp/sonjoo-seo-audit/issues/208#issuecomment-8031495503). Use the canonical evidence from step 1 and leave unresolved choices to the reviewer. | 5 |
 
-Issues within the same execution group should be reviewed and planned together.
+### Group 57 — First discovery and radial crawl navigation (13 points)
 
-Where appropriate, implement shared functionality once and reuse it across the related issues. Consider common data structures, storage requirements, processing pipelines, user interface components, and regression tests.
+The radial view needs recorded parent relationships. Establish that evidence first so missing parents and alternative roots remain distinguishable from the original crawl.
 
-Each issue must remain independently understandable, traceable, and verifiable.
+| Step | Issue | Scope | Points |
+| ---: | --- | --- | ---: |
+| 1 | [#245](https://github.com/sajaddp/sonjoo-seo-audit/issues/245) | Record first-discovery paths and let users rebuild an exploratory crawl map from a selected URL. | 8 |
+| 2 | [#252](https://github.com/sajaddp/sonjoo-seo-audit/issues/252) | Use recorded discovery relationships for a radial crawl view alongside the directory sunburst. Preserve filters, accessible navigation and coverage limits. | 5 |
 
-### Parallel execution
+### Group 58 — Repair planning and report verification (16 points)
 
-Independent execution groups and implementation tasks may proceed in parallel when their dependencies and change boundaries allow it.
+Agree on stable repair references and effort bands. Checks for counts and references can start independently. Verifying effort claims requires the estimates from step 1.
 
-Coordinate changes that affect shared files, database schemas, public interfaces, report formats, or common processing pipelines.
+| Step | Issue | Scope | Points |
+| ---: | --- | --- | ---: |
+| 1 | [#238](https://github.com/sajaddp/sonjoo-seo-audit/issues/238) | Prioritize repairs in an impact and effort matrix with documented estimates and explicit unknowns. | 8 |
+| 2 | [#240](https://github.com/sajaddp/sonjoo-seo-audit/issues/240) | Check custom report narratives against audit evidence, including repair references, numbers, units and effort estimates. | 8 |
 
-Avoid parallel implementations that introduce conflicting behavior or duplicate shared infrastructure.
+## Level 5
 
-### Branches and pull requests
+**Very complex · 4 groups · 14 issues · 103 points**
 
-A phase may contain multiple branches and pull requests.
+Keep cross-browser support and throughput work independently measurable. For performance comparisons, establish a reproducible baseline, keep JavaScript rendering enabled and verify accuracy across small, medium and large workloads.
 
-An execution group may be implemented through one or more pull requests depending on its size, complexity, dependencies, and review requirements.
+| Group | Issue | Scope | Points |
+| ---: | --- | --- | ---: |
+| 59 | [#81](https://github.com/sajaddp/sonjoo-seo-audit/issues/81) | Evaluate and support optional Firefox and WebKit rendering with explicit engine identity and measurement limits. | 21 |
+| 60 | [#152](https://github.com/sajaddp/sonjoo-seo-audit/issues/152) | Improve audit throughput through hardware-aware processing and pipeline optimization while preserving coverage and bounded memory. | 21 |
 
-Keep changes focused, independently reviewable, and verifiable. Choose pull request boundaries according to the actual implementation rather than the number of issues.
+### Group 61 — Verified CLI updates (23 points)
 
-### Performance and regression control
+Start with signed release metadata. The update command and the background notifier can then proceed in parallel. The doctor command needs both verified metadata and the explicit refresh path provided by the update command. Windows and macOS package signing remain separate in Groups 26 and 43.
 
-Establish a reproducible performance baseline before beginning the roadmap.
+| Step | Issue | Scope | Points |
+| ---: | --- | --- | ---: |
+| 1 | [#220](https://github.com/sajaddp/sonjoo-seo-audit/issues/220) | Publish and verify signed release metadata, including target identity, expiry and withdrawn releases. | 8 |
+| 2 | [#218](https://github.com/sajaddp/sonjoo-seo-audit/issues/218) | Implement `sonjoo self update` and `--check` with verified downloads and safe replacement for supported installations. | 8 |
+| 2 | [#219](https://github.com/sajaddp/sonjoo-seo-audit/issues/219) | Notify interactive CLI users of available updates at most once a day using a verified cache. | 5 |
+| 3 | [#221](https://github.com/sajaddp/sonjoo-seo-audit/issues/221) | Show the installed version and latest verified release in `sonjoo self doctor`. Keep it read-only and direct users to `self update --check` for a fresh check. | 2 |
 
-Monitor relevant changes in execution time, memory consumption, disk usage, and processing throughput throughout development.
+### Group 62 — Search Console query and landing-page analysis (38 points)
 
-Investigate meaningful regressions as they appear. Preserve the accuracy and completeness of audit results while improving performance.
+Build the shared query and landing-page dataset once in step 1. Group 34 expands page-level coverage independently. It cannot supply the query dimension by itself. Keep property, date range, dimensions, matching, aggregation and partial coverage consistent across these analyses.
 
-The dedicated optimization work in Phase 5 does not replace performance validation during earlier phases.
+| Step | Issue | Scope | Points |
+| ---: | --- | --- | ---: |
+| 1 | [#156](https://github.com/sajaddp/sonjoo-seo-audit/issues/156) | Associate queries with landing pages and flag possible keyword cannibalization across URLs. | 5 |
+| 2 | [#158](https://github.com/sajaddp/sonjoo-seo-audit/issues/158) | Find high-impression queries near the top of search results using adjustable position and impression thresholds. | 2 |
+| 2 | [#160](https://github.com/sajaddp/sonjoo-seo-audit/issues/160) | Review page titles against the queries that generate the most impressions. | 3 |
+| 2 | [#157](https://github.com/sajaddp/sonjoo-seo-audit/issues/157) | Identify low CTR against comparable observations and [chart clicks and CTR by position, device and brand segment](https://github.com/sajaddp/sonjoo-seo-audit/issues/157#issuecomment-8034569935). | 5 |
+| 2 | [#162](https://github.com/sajaddp/sonjoo-seo-audit/issues/162) | Compare query performance across periods and distinguish site-wide declines from shifts between landing pages. | 5 |
+| 2 | [#163](https://github.com/sajaddp/sonjoo-seo-audit/issues/163) | Prioritize verified repairs using search exposure while keeping critical blockers visible. | 5 |
+| 2 | [#159](https://github.com/sajaddp/sonjoo-seo-audit/issues/159) | Find content gaps by comparing queries that already generate impressions with page headings and visible text. | 5 |
+| 3 | [#161](https://github.com/sajaddp/sonjoo-seo-audit/issues/161) | Use query evidence, relevant passages and existing link relationships to suggest internal links without duplicating them. | 8 |
 
-## Tracking and source of truth
+## Verification and maintenance
 
-The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks development progress.
+Before advancing to the next level, review the completed work independently.
 
-Individual [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) define implementation scope, technical requirements, prerequisites, and acceptance criteria.
+- [ ] Verify every issue against its acceptance criteria and relevant comments. Resolve and retest blocking findings before closing the issue.
+- [ ] Run applicable formatting, lint, type, build and test checks. Cover failure paths, regressions and compatibility with saved audits and public interfaces.
+- [ ] Check affected dashboard, CLI, HTTP API, MCP and export workflows. Keep unavailable measurements separate from zero values and confirmed failures.
+- [ ] Compare execution time, throughput, memory and disk usage against a reproducible baseline. Preserve bounded processing, audit accuracy and evidence coverage at every level.
+- [ ] Review privacy, permissions, credential handling and external data transfers. Keep core audits usable without optional services.
+- [ ] Update affected documentation and examples. Ensure the corresponding pull requests have merged into `main` and the project reflects verified progress.
 
-This roadmap defines development priorities, execution groups, and implementation order. The summaries below do not replace the complete requirements of individual issues.
-
----
-
-## Phase 3 — Content Intelligence and Search Performance
-
-### User problem
-
-Technical audit findings alone do not always explain which improvements will have the greatest impact on organic search performance.
-
-SEO professionals need to connect search visibility, user queries, page content, internal links, and technical findings to identify meaningful opportunities for growth.
-
-### Objective
-
-Combine Google Search Console observations with Sonjoo's crawl evidence and content analysis capabilities to help users prioritize improvements and investigate search performance.
-
-### Group A — Search Console coverage and query analysis
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 1 | [#150](https://github.com/sajaddp/sonjoo-seo-audit/issues/150) | Extend Google Search Console Search Analytics beyond 1,000 page rows. |
-| 2 | [#156](https://github.com/sajaddp/sonjoo-seo-audit/issues/156) | Identify potential keyword cannibalization across URLs using Search Console queries. |
-
-**Shared implementation considerations**
-
-- Search Analytics pagination and import coverage.
-- Query and landing-page relationships.
-- Property selection, date ranges, and filters.
-- URL matching, duplicate prevention, and missing observations.
-- Reusable search performance evidence for subsequent analysis.
-
-### Group B — Search performance opportunities
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 3 | [#158](https://github.com/sajaddp/sonjoo-seo-audit/issues/158) | Identify high-impression queries near the top of search results. |
-| 4 | [#157](https://github.com/sajaddp/sonjoo-seo-audit/issues/157) | Identify low-CTR queries using comparable Search Console observations. |
-| 5 | [#162](https://github.com/sajaddp/sonjoo-seo-audit/issues/162) | Detect declines in search performance for individual queries over time. |
-
-**Shared implementation considerations**
-
-- Clicks, impressions, CTR, and average position.
-- Comparable observations and sufficient sample coverage.
-- Historical period comparisons.
-- Filtering, sorting, and investigation of search opportunities.
-- Distinction between missing data and measured zero values.
-
-### Group C — Search-informed repair prioritization
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 6 | [#163](https://github.com/sajaddp/sonjoo-seo-audit/issues/163) | Prioritize verified SEO repairs using Search Console search exposure. |
-
-**Implementation considerations**
-
-- Integration with the existing repair queue.
-- Accurate aggregation of affected pages.
-- Search visibility and traffic coverage.
-- Traceability between findings, landing pages, and queries.
-
-### Group D — Semantic analysis and topic visualization
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 7 | [#148](https://github.com/sajaddp/sonjoo-seo-audit/issues/148) | Support optional local sentence embeddings for semantic content analysis. |
-| 8 | [#181](https://github.com/sajaddp/sonjoo-seo-audit/issues/181) | Visualize semantic content clusters and their member pages. |
-
-**Shared implementation considerations**
-
-- Existing semantic similarity and clustering capabilities.
-- Model identity, language coverage, and measurement compatibility.
-- Topic membership and content relevance.
-- Distinction between isolated pages and unavailable analysis.
-- Resource-efficient processing and visualization.
-
-### Group E — Query-informed content optimization
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 9 | [#160](https://github.com/sajaddp/sonjoo-seo-audit/issues/160) | Review page titles against high-visibility Search Console queries. |
-| 10 | [#159](https://github.com/sajaddp/sonjoo-seo-audit/issues/159) | Identify potential content gaps for queries already generating page impressions. |
-| 11 | [#161](https://github.com/sajaddp/sonjoo-seo-audit/issues/161) | Suggest relevant internal linking opportunities using Search Console queries. |
-
-**Shared implementation considerations**
-
-- Query and page content relationships.
-- Titles, headings, visible text, and relevant excerpts.
-- Existing internal link relationships.
-- Multilingual content processing.
-- Evidence supporting each recommendation.
-- Reuse of semantic analysis capabilities where appropriate.
-
-### Group F — Multilingual writing diagnostics
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 12 | [#82](https://github.com/sajaddp/sonjoo-seo-audit/issues/82) | Provide multilingual spelling and grammar diagnostics. |
-
-**Implementation considerations**
-
-- Existing language detection and content extraction.
-- Language-specific analysis and custom terminology.
-- Source text and affected URL evidence.
-- Unsupported languages, mixed-language content, and uncertain suggestions.
-
-### Expected outcome
-
-Users can connect technical audit findings with actual search performance, identify competing pages, discover ranking and CTR opportunities, investigate content gaps, improve internal linking, and evaluate content quality across supported languages.
-
----
-
-## Phase 4 — External Integrations and Automation
-
-### User problem
-
-SEO professionals often need to combine technical crawl findings with real-user performance, analytics, backlinks, search rankings, and other external observations.
-
-Manually collecting and reconciling these datasets increases investigation time and makes recurring reporting difficult.
-
-### Objective
-
-Expand Sonjoo's optional integrations and automation capabilities while maintaining reliable and independent core auditing functionality.
-
-### Group A — Performance data integrations
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 1 | [#73](https://github.com/sajaddp/sonjoo-seo-audit/issues/73) | Integrate Chrome UX Report for real-user Core Web Vitals measurements. |
-| 2 | [#74](https://github.com/sajaddp/sonjoo-seo-audit/issues/74) | Integrate Google PageSpeed Insights for on-demand and controlled bulk measurements. |
-
-**Shared implementation considerations**
-
-- External performance data retrieval and caching.
-- URL and origin matching.
-- Device selection and measurement freshness.
-- Provider quotas and partial results.
-- Clear separation of field data, remote laboratory measurements, and local browser measurements.
-
-### Group B — Analytics, authority and ranking data
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 3 | [#75](https://github.com/sajaddp/sonjoo-seo-audit/issues/75) | Integrate Google Analytics 4 with crawled landing pages. |
-| 4 | [#76](https://github.com/sajaddp/sonjoo-seo-audit/issues/76) | Support optional external backlink and link metrics. |
-| 5 | [#189](https://github.com/sajaddp/sonjoo-seo-audit/issues/189) | Track keyword rankings over time by location and device. |
-
-**Shared implementation considerations**
-
-- User-authorized data access.
-- External observations and historical data.
-- URL, domain, and landing-page matching.
-- Provider identity, measurement scope, and freshness.
-- Missing, incomplete, and unavailable data.
-- Integration with relevant investigation and reporting workflows.
-
-### Group C — Automated reporting
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 6 | [#80](https://github.com/sajaddp/sonjoo-seo-audit/issues/80) | Support scheduled refreshes of Looker Studio crawl reports. |
-
-**Implementation considerations**
-
-- Existing audit scheduling and export capabilities.
-- Reusable reporting schemas and data delivery.
-- Authorization and destination management.
-- Refresh status, delivery history, and failure handling.
-
-### Group D — AI-assisted content processing
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 7 | [#84](https://github.com/sajaddp/sonjoo-seo-audit/issues/84) | Support optional user-defined prompts on selected page content using local and authorized external AI providers. |
-
-**Implementation considerations**
-
-- Model and provider configuration.
-- Selection of page content and extracted values.
-- Request, token, and cost management.
-- Input and output provenance.
-- Protection of credentials and user data.
-- Safe handling of untrusted website content and model responses.
-
-### Cross-group implementation considerations
-
-Review common integration requirements across this phase before introducing new provider-specific infrastructure.
-
-Reuse authentication, credential handling, request management, caching, scheduling, and error reporting where appropriate.
-
-Keep provider-specific behavior explicit and ensure unavailable external services do not prevent core website audits from completing.
-
-### Expected outcome
-
-Users can enrich audit findings with real-user performance, analytics, backlink metrics, and keyword rankings, automate recurring reporting, and apply custom AI-assisted analysis to selected content.
-
----
-
-## Phase 5 — Performance, Scalability and Product Maturity
-
-### User problem
-
-Large websites, multilingual teams, different browser environments, and professional deployment workflows place additional demands on performance, compatibility, resource consumption, and software distribution.
-
-Users also need reproducible evidence of Sonjoo's capabilities at scale.
-
-### Objective
-
-Improve Sonjoo's efficiency, scalability, international usability, browser compatibility, and release distribution while preserving audit accuracy and reliability.
-
-### Group A — Dashboard internationalization
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 1 | [#182](https://github.com/sajaddp/sonjoo-seo-audit/issues/182) | Allow users to select the Sonjoo dashboard language and support right-to-left interfaces. |
-
-**Implementation considerations**
-
-- Dashboard navigation, settings, messages, and finding explanations.
-- Persistent language preferences.
-- Bidirectional text, URLs, source code, and original website evidence.
-- Consistent behavior across supported languages and interface layouts.
-
-### Group B — Cross-browser rendering
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 2 | [#81](https://github.com/sajaddp/sonjoo-seo-audit/issues/81) | Evaluate and support optional Firefox and WebKit rendering for cross-engine diagnostics. |
-
-**Implementation considerations**
-
-- Existing browser capture and reporting interfaces.
-- Browser-specific capabilities and measurement availability.
-- Engine and version identification.
-- Network isolation, process lifecycle, and resource management.
-- Reproducible cross-platform validation.
-
-### Group C — Resource efficiency, throughput and large-scale validation
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 3 | [#191](https://github.com/sajaddp/sonjoo-seo-audit/issues/191) | Investigate and reduce redundant data in full JSON audit exports. |
-| 4 | [#152](https://github.com/sajaddp/sonjoo-seo-audit/issues/152) | Improve audit throughput through hardware-aware processing and pipeline optimization. |
-| 5 | [#149](https://github.com/sajaddp/sonjoo-seo-audit/issues/149) | Publish a reproducible end-to-end benchmark covering at least one million pages. |
-
-**Shared implementation considerations**
-
-- Reproducible performance baselines.
-- CPU, memory, disk, network, and browser utilization.
-- Processing bottlenecks and resource contention.
-- Data duplication, serialization, and report generation.
-- Adaptive scheduling and bounded-memory guarantees.
-- Audit completeness, evidence preservation, and scoring consistency.
-- Performance validation across small, medium, and large workloads.
-- Independent verification of published benchmark results.
-
-Establish comparable measurements before implementing optimizations.
-
-Evaluate improvements against representative workloads and retain sufficient evidence to distinguish genuine performance gains from reduced audit coverage or measurement changes.
-
-Publish large-scale benchmark results according to the complete acceptance criteria of issue #149.
-
-### Group D — Trusted software distribution
-
-| Order | Issue | Scope |
-|---:|---|---|
-| 6 | [#187](https://github.com/sajaddp/sonjoo-seo-audit/issues/187) | Provide digitally signed Windows installers for x64 and ARM64. |
-| 7 | [#188](https://github.com/sajaddp/sonjoo-seo-audit/issues/188) | Distribute signed and notarized macOS builds for Apple silicon and Intel. |
-
-**Shared implementation considerations**
-
-- Existing release packaging and verification workflows.
-- Platform-specific signing and publisher verification.
-- Secure handling of signing credentials.
-- Verification of final distribution packages.
-- Installation and verification documentation.
-
-### Expected outcome
-
-Users can operate Sonjoo in their preferred interface language, investigate browser-specific behavior, audit large websites more efficiently, evaluate independently verifiable performance measurements, and install trusted distribution packages.
-
----
-
-## Phase completion requirements
-
-A phase is complete when all of the following conditions are satisfied.
-
-- [ ] Every assigned issue has been implemented in full.
-- [ ] All issue-specific requirements and acceptance criteria have been satisfied and verified.
-- [ ] Shared functionality has been reviewed for unnecessary duplication and inconsistent behavior.
-- [ ] Relevant unit, integration, end-to-end, and regression tests have passed.
-- [ ] Relevant formatting, linting, type checking, and build checks have passed.
-- [ ] Existing audit accuracy, evidence quality, and measurement coverage have been preserved.
-- [ ] Performance and resource usage have been evaluated against relevant baselines.
-- [ ] Backward compatibility has been verified where applicable.
-- [ ] Relevant dashboard, CLI, HTTP API, MCP, and export behavior has been verified.
-- [ ] Security and privacy implications have been reviewed where applicable.
-- [ ] Affected documentation, examples, and user guidance have been updated.
-- [ ] An independent review of the completed phase has been performed.
-- [ ] All confirmed blocking findings have been resolved and verified.
-- [ ] All associated pull requests have been merged into `main`.
-- [ ] GitHub issue statuses, project tracking, and roadmap counts reflect the completed work.
-
-## Roadmap maintenance
-
-- Remove completed issues from this roadmap after their implementation has been merged and verified.
-- Update execution group, phase, and overall issue counts whenever the roadmap changes.
-- Remove empty execution groups and completed phases without renumbering the remaining phases.
-- Preserve the original order of remaining issues unless an approved roadmap revision changes their priority.
-- Assign newly approved issues to the most appropriate phase and execution group according to user impact, dependencies, and shared implementation opportunities.
-- Keep every issue assigned to exactly one execution group.
-- Keep unresolved requirements visible and trackable.
-- Maintain consistency between this roadmap, GitHub issues, and the GitHub Project.
+Remove an issue from this roadmap only after its implementation has merged and its requirements have been verified. Retain any unresolved work. Assign each newly approved issue to one group and count shared work once. Recalculate group estimates, level totals and progress figures after changes. Remove empty groups and levels while preserving the order and identifiers of the remaining work unless a revised plan is approved.
