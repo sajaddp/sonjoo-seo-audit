@@ -1855,7 +1855,7 @@ pub fn render_crawl_analysis(result: Value, format: &str) -> Result<String> {
 /// Write an audit report without cloning its per-page findings or buffering the JSON.
 pub fn write_audit_json(result: &mut Value, writer: impl std::io::Write) -> Result<()> {
     prepare_report(result, false)?;
-    serde_json::to_writer(writer, result)?;
+    serde_json::to_writer_pretty(writer, result)?;
     Ok(())
 }
 
@@ -1902,7 +1902,7 @@ pub fn write_gzip_json<T>(
 
 pub fn write_crawl_analysis_json(result: &mut Value, writer: impl std::io::Write) -> Result<()> {
     prepare_report(result, true)?;
-    serde_json::to_writer(writer, result)?;
+    serde_json::to_writer_pretty(writer, result)?;
     Ok(())
 }
 
@@ -1952,7 +1952,7 @@ pub fn omit_analysis_run(audit: &mut Value) {
 pub fn render_owned(mut report: Value, format: &str, omit_run: bool) -> Result<String> {
     let result = prepare_report(&mut report, omit_run)?;
     if format == "json" {
-        return Ok(serde_json::to_string(&report)?);
+        return Ok(serde_json::to_string_pretty(&report)?);
     }
     if result
         .get("categoryResults")
