@@ -305,3 +305,37 @@ function gapsEditor() {
     field('Reference domain',reference), field('Competitors (comma separated)',domains),field('Ranking observations',file),
     field('Query contains',query),el('label',{},only,' Confirmed gaps only'),el('button',{onclick:show},'Compare'),result);
 }
+
+const fieldCache=new Map();
+export function crux(address) {
+  if (!safeAddress(address)) return null;
+  const url=new URL(address);
+  url.hash=''; url.search='';
+  const device=el('select',{},['PHONE','DESKTOP','TABLET'].map(name=>el('option',{},name)));
+  const fallback=el('input',{type:'checkbox'});
+  const output=el('p',{role:'status'});
+  const load=el('button',{onclick:async()=>{
+    const body=JSON.stringify({url:url.href,device:device.value,fallback:fallback.checked});
+    load.disabled=device.disabled=fallback.disabled=true;
+    output.textContent='Checking field data…';
+    try {
+      let result=fieldCache.get(body);
+      if (!result || Date.now()-result.time>3600000) {
+        const data=await api('/api/crux',{method:'POST',headers:{'Content-Type':'application/json'},body});
+        result={time:Date.now(),data};
+        if(fieldCache.size>=100)fieldCache.delete(fieldCache.keys().next().value);
+        fieldCache.set(body,result);
+      }
+      const {scope,device:form,address,period,p75}=result.data;
+      const date=d=>[d.year,d.month,d.day].join('-');
+      const metric=(i,unit=' ms')=>p75[i]==null?'Unavailable':p75[i]+unit;
+      output.textContent=(scope==='no-data'?'No field data for '+form:
+        [scope==='origin'?'Origin fallback':'Page', address, form, date(period.firstDate)+' – '+date(period.lastDate),
+          'LCP '+metric(0),'INP '+metric(1),'CLS '+metric(2,'')].join(' · '))+' · Retrieved '+new Date(result.time).toLocaleString();
+    } catch(error) {output.textContent=error.message;}
+    finally {load.disabled=device.disabled=fallback.disabled=false;}
+  }},'Request field data');
+  return el('details',{class:'investigation-disclosure',oninput:()=>{output.textContent='';}},el('summary',{},'CrUX · real-user p75'),
+    el('p',{},'Optional. Sends this address and device to Google using SONJOO_CRUX_API_KEY. Separate from lab scores. Cached in this tab for one hour.'),
+    el('bdi',{},url.href),field('Device',device),el('label',{},fallback,' Try the origin if page data is unavailable'),load,output);
+}

@@ -1,4 +1,5 @@
 //! Loopback-only audit dashboard and HTTP API.
+mod crux;
 use crate::{
     desktop::{self, DESKTOP_CONNECTION_FILE, DESKTOP_STOP_PATH},
     engine::{self, AuditOptions},
@@ -488,6 +489,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
      {"method":"POST","path":"/api/sheets","purpose":"Manage Google Sheets access or confirm creation from a local workbook preview"},
+     {"method":"POST","path":"/api/crux","purpose":"Request optional field observations from Google CrUX"},
      {"method":"POST","path":"/api/draft","purpose":"Analyze unsaved draft text locally"},
      {"method":"POST","path":"/api/logs","purpose":"Import access logs, manage log projects or inspect crawler activity"},
      {"method":"POST","path":"/api/robots/compare","purpose":"Compare local robots.txt policies without fetching a URL"},
@@ -3091,22 +3093,27 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
             };
             return sheet_action(&app, input).await;
         }
-        if path == "/api/draft" {
+        if path == "/api/draft" || path == "/api/crux" {
+            let field_data = path == "/api/crux";
             let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
-                return option_error("Expected a text draft.");
+                return option_error("Expected a JSON request.");
             };
             let Ok(slot) = app.extraction_preview_slots.clone().try_acquire_owned() else {
                 return option_error("Preview busy. Try again shortly.");
             };
             return match tokio::task::spawn_blocking(move || {
                 let _slot = slot;
-                crate::rules::group2::draft(&input)
+                if field_data {
+                    crux::query(input)
+                } else {
+                    crate::rules::group2::draft(&input).map_err(anyhow::Error::msg)
+                }
             })
             .await
             {
                 Ok(Ok(value)) => good(value),
                 Ok(Err(message)) => option_error(message),
-                Err(_) => option_error("Draft analysis interrupted."),
+                Err(_) => option_error("Analysis interrupted."),
             };
         }
         if path == "/api/logs" {
