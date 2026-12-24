@@ -1918,7 +1918,7 @@ mod unicode_tests {
 pub(crate) fn draft(input: &Value) -> Result<Value, &'static str> {
     let text = input["text"]
         .as_str()
-        .filter(|v| !v.trim().is_empty() && v.len() <= 128000)
+        .filter(|v| !v.trim().is_empty() && v.len() <= 128000 && v.encode_utf16().count() <= 32000)
         .ok_or("Enter up to 32,000 characters.")?;
     let lang = input["language"]
         .as_str()
@@ -1971,4 +1971,5 @@ fn draft_keeps_original_script() {
     assert_eq!(result["groups"][1]["items"][0]["example"], "می‌روم خانه");
     assert_eq!(result["groups"][1]["items"][0]["count"], 2);
     assert!(draft(&json!({"text":" "})).is_err());
+    assert!(draft(&json!({"text":"a".repeat(32001),"language":"en"})).is_err());
 }

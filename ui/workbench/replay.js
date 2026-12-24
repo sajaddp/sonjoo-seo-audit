@@ -242,6 +242,11 @@ export function taskCheck(html, url, incomplete, task = {}) {
     if (!title.value.trim() || !requirements.length || requirements.length>30) {
       result.textContent='Enter a task name and 1–30 requirements.'; return;
     }
+    // Exclude hidden content from text matches without removing accessible label references.
+    const visible = root.cloneNode(true);
+    visible.querySelectorAll('title,[hidden],[aria-hidden=true i],[inert]').forEach(node=>node.remove());
+    visible.querySelectorAll('br,p,li,div,section,article,h1,h2,h3,h4,h5,h6,td,th').forEach(node=>{node.before(' ');node.after(' ');});
+    const capturedText = normalize(visible.textContent);
     let count=0;
     const evidence=requirements.map(line=>{
       const match=line.match(/^(text|button|link|field):\s*(.+)$/i);
@@ -253,7 +258,7 @@ export function taskCheck(html, url, incomplete, task = {}) {
       const found=selector ? Array.from(root.querySelectorAll(selector)).some(node=>
         !node.closest('[hidden],[aria-hidden=true i],[inert]') && name(node)===wanted &&
         (kind!=='link'||(href && resolve(href) && resolve(node.getAttribute('href'))===resolve(href)))) :
-        normalize(root.textContent).includes(wanted);
+        capturedText.includes(wanted);
       if (found) count++;
       return el('li',{},(found?'Present':incomplete?'Unknown · capture gaps':'Missing in capture')+' · '+line);
     });

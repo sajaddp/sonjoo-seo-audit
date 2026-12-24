@@ -283,18 +283,21 @@ try {
   await fact('HTTP status', 'Unavailable').waitFor();
   await fact('Evidence', 'Not fetched').waitFor();
 
-  const warnings = await start({ url: entry, crawl: true, maxPages: 20, discoverSitemaps: false, categories: ['links'], save: true });
-  const warnedRecord = `/audits/${warnings.auditId}`;
-  const warningReport = await json('/api' + warnedRecord);
-  const sparse = warningReport.result.categoryResults.flatMap((category) => category.results)
+  const linked = await start({ url: entry, crawl: true, maxPages: 20, discoverSitemaps: false, categories: ['links'], save: true });
+  const linkedRecord = `/audits/${linked.auditId}`;
+  const linkedReport = await json('/api' + linkedRecord);
+  const sparse = linkedReport.result.categoryResults.flatMap((category) => category.results)
     .find((finding) => (finding.ruleId ?? finding.id) === 'links-orphan-pages');
-  assert.equal(sparse.status, 'warn');
+  assert.equal(sparse.status, 'pass');
+  assert.equal(sparse.affectedPages, 0);
+  assert.equal(sparse.warningPages, 0);
   assert.equal(sparse.scoringRole, 'measured');
   assert.equal(sparse.score, 100, 'One observed inbound link establishes that this URL is not orphaned');
-  assert.equal(sparse.details.inboundLinkCount, 1);
-  const sparsePage = sparse.details.pageUrl;
-  assert(sparsePage);
-  await page.goto(base + warnedRecord + '#finding-links-orphan-pages');
+  const sparsePage = catalog;
+  assert.equal(sparse.samplePages.find(row => row.pageUrl === sparsePage)?.status, 'pass');
+  assert.equal((await architecture(linkedRecord)).nodes.find(node => node.url === sparsePage).inlinkCount, 1);
+  await page.goto(base + linkedRecord + '#finding-links-orphan-pages');
+  await main.getByRole('link', { name: 'Inspect URL ' + sparsePage, exact: true }).click();
   await main.getByRole('link', { name: 'View in Site Architecture', exact: true }).click();
   await page.waitForURL((address) => new URLSearchParams(address.hash.split('?')[1]).get('url') === sparsePage);
   await graphNode(sparsePage).waitFor();

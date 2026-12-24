@@ -7,7 +7,7 @@ export function renderSettings(main) {
   clear.onclick = () => {
     status.textContent = '';
     confirmDeletion('Delete local data?',
-      'This removes saved audits, comparisons, crawl schedules and the temporary report. Log projects and downloaded files remain.',
+      'This removes saved audits, comparisons, checklists, target phrases, crawl schedules and the temporary report. Log projects and downloaded files remain.',
       'Delete local data', async () => {
         await api('/api/database/clear', {
           method: 'POST', headers: { 'Content-Type': 'application/json' },

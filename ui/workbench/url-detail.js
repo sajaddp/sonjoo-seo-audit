@@ -306,7 +306,7 @@ function schemaEvidence(data, state) {
     ['Microdata items', count(data.microdataItems)], ['RDFa items', count(data.rdfaItems)],
   ], 'url-detail-facts-bordered'),
   data.localization?.map(check => el('p', {}, check.entity + ' · ' + check.property + ' · ' + check.state,
-    check.expected && ' · Observed ' + check.observed + ' · Expected ' + check.expected)),
+    check.expected && ' · Observed ' + check.observed + ' · Expected ' + check.expected, check.queryRedacted && ' · Query hidden')),
   data.typesTruncated && el('p', { class: 'url-detail-note' }, 'The report retains a partial list of schema types.'));
 }
 
@@ -483,7 +483,7 @@ export function renderUrlDetail(host, payload, options = {}) {
     disclosure('HTTP response and redirects', () => responses(row, response)),
     disclosure('Indexability and directives', () => pairs([
       ['Indexability', renderIndexability?.(row)], ['Canonical status', canonicalLabel?.(row.canonicalState)],
-      ...(row.canonicalEvidence?.sources || []).map(s => [s.source+' canonical',s.destination || 'Invalid']),
+      ...(row.canonicalEvidence?.sources || []).map(s => [s.source+' canonical',(s.destination || 'Invalid') + (s.queryRedacted ? ' (query hidden)' : '')]),
       ['Robots directives', Array.isArray(row.robotsDirectives) ? row.robotsDirectives.join(', ') || 'None observed' : null],
       ...(coverage?.mobilePageLimit ? [['Mobile layout', row.mobileLayout ?
         'Viewport ' + row.mobileLayout.viewportWidth + ' px · document ' + row.mobileLayout.documentWidth + ' px' :

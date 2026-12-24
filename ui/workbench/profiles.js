@@ -352,12 +352,14 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const directive = el('select',{},['User-agent','Allow','Disallow','Sitemap','Comment'].map(label=>el('option',{},label)));
   const value = el('input',{placeholder:'* or a path starting with /'});
   const warning = el('p',{role:'status'});
+  const copied = el('span',{role:'status'});
   const selectTemplate = el('select',{},[
     ['Start blank',''],['Copy original with comments',null],['Allow all crawlers','User-agent: *\nAllow: /'],
     ['Block all crawlers','User-agent: *\nDisallow: /'],
     ['Restrict a folder for one crawler','User-agent: Googlebot\nDisallow: /private/\nAllow: /private/help/']
   ].map(([label,policy])=>el('option',{value:policy??'original'},label)));
   function refreshPolicy() {
+    copied.textContent = "";
     result.hidden=true;
     const blocks = /^\s*disallow:\s*\/(?:\*)?\s*(?:#.*)?$/im.test(simulated.value);
     const lines = simulated.value.split(/\r?\n/).map(line=>line.split('#')[0].trim());
@@ -382,12 +384,12 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
       changePolicy(simulated.value+(simulated.value&&!simulated.value.endsWith('\n')?'\n':'')+(directive.value==='Comment'?'# ':directive.value+': ')+next+'\n');
     }));
   const files=el('div',{class:'row'},action('Copy robots.txt',async()=>{
-    try {await navigator.clipboard.writeText(simulated.value); warning.textContent='Copied';refreshPolicy();}
-    catch {simulated.select();}
+    try {await navigator.clipboard.writeText(simulated.value); copied.textContent='Copied';}
+    catch {simulated.select();copied.textContent='Clipboard unavailable. Copy the selected text manually.';}
   }),action('Download robots.txt',()=>{
     const link=el('a',{download:'robots.txt',href:URL.createObjectURL(new Blob([simulated.value],{type:'text/plain'}))});
     link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-  }));
+  }), copied);
   const compare = action('Compare local policies', async () => {
     compare.disabled = true;
     result.hidden = false;

@@ -974,8 +974,8 @@ function reportSummary(host, context, entries, fixes) {
             userAgentMode === 'product-token-simulation' ? `${crawler} (product token)` : crawler,
             [`Robots policy: ${formatState(robots.state)}`, response(observed),
               indexComparison && 'Simulated indexing · ' + indexComparison,
-              indexComparison && 'Visitor · ' + (sample.browser.indexDeclarations?.join(', ') ?? 'Unavailable'),
-              indexComparison && 'Crawler · ' + (observed.indexDeclarations?.join(', ') ?? 'Unavailable'),
+              indexComparison && 'Visitor · ' + (sample.browser.indexDeclarations ? sample.browser.indexDeclarations.join(', ') || 'None recorded' : 'Unavailable or incomplete'),
+              indexComparison && 'Crawler · ' + (observed.indexDeclarations ? observed.indexDeclarations.join(', ') || 'None recorded' : 'Unavailable or incomplete'),
               challengeScope && 'Likely challenge · ' + formatState(challengeScope),
               differentHttpPath && 'Observed HTTP path differs',
               (primaryTextChanges?.addedBlocks || primaryTextChanges?.removedBlocks)

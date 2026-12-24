@@ -323,11 +323,11 @@ fn localized_node(
         let valid = tags
             .iter()
             .filter_map(|v| v.as_str().or_else(|| v["alternateName"].as_str()))
-            .filter_map(|tag| tag.parse::<icu_locale::Locale>().ok())
+            .filter_map(crate::context::language_identifier)
             .collect::<Vec<_>>();
         if !valid.is_empty()
             && valid.len() == tags.len()
-            && !valid.iter().any(|id| id.id.language == lang.language)
+            && !valid.iter().any(|id| id.language == lang.language)
         {
             let found = valid
                 .iter()
@@ -369,10 +369,10 @@ fn localized_node(
         }
         if let Ok(url) = base.join(raw)
             && page.normalize_site_url(url.as_str()) != page.normalize_site_url(preferred.as_str())
-            && let (Some((observed, _)), Some((expected, _))) =
+            && let (Some((observed, hidden)), Some((expected, preferred_hidden))) =
                 (evidence_url(url), evidence_url(preferred.clone()))
         {
-            checks.push(json!({"entity":kind,"property":property,"state":"Mismatch","observed":observed,"expected":expected}));
+            checks.push(json!({"entity":kind,"property":property,"state":"Mismatch","observed":observed,"expected":expected,"queryRedacted":hidden || preferred_hidden}));
         }
     }
 }
@@ -389,6 +389,20 @@ fn localized_article_ignores_shared_author() {
     );
     assert_eq!(checks.len(), 1);
     assert_eq!(checks[0]["expected"], "https://example.test/fa/");
+    for language in ["en_US", "und", "mul", "zxx"] {
+        let mut rows = vec![];
+        localized_entities(
+            &ctx,
+            &json!({"@type":"Article","inLanguage":language}),
+            &mut rows,
+            localized_canonical(&ctx).as_ref(),
+        );
+        assert!(
+            !rows
+                .iter()
+                .any(|v| v["property"] == "inLanguage" && v["state"] == "Mismatch")
+        );
+    }
 }
 #[test]
 fn localized_references_resolve_without_following_external_links() {
@@ -747,6 +761,21 @@ fn shared_resource_evidence_preserves_pages_without_queries() {
     );
 }
 
+#[test]
+fn mime_mismatch_survives_a_full_sample_of_valid_assets() {
+    let mut page = Context::from_html("https://example.test/", "");
+    let mut assets = vec![
+        json!({"url":"https://example.test/a","statusCode":200,"resourceType":"image","headers":{"content-type":"image/png"}});
+        25
+    ];
+    assets.push(json!({"url":"https://example.test/style","resourceType":"stylesheet","statusCode":200,"headers":{"content-type":"text/html"}}));
+    page.assets = Some(assets);
+    let sample = observed_resources(&page).unwrap();
+    assert_eq!(sample["total"], 26);
+    assert_eq!(sample["items"][0]["mimeAssessment"], "MIME mismatch");
+    assert_eq!(sample["truncated"], true);
+}
+
 fn observed_resources(page: &Context) -> Option<Value> {
     let assets = page.assets.as_ref()?;
     let failures = page
@@ -760,7 +789,7 @@ fn observed_resources(page: &Context) -> Option<Value> {
     }
     let responses: HashSet<_> = assets.iter().filter_map(request_identity).collect();
     let failed_responses: HashSet<_> = failures.iter().filter_map(request_identity).collect();
-    for (asset, failed) in assets
+    let observations = assets
         .iter()
         .map(|asset| {
             (
@@ -770,18 +799,43 @@ fn observed_resources(page: &Context) -> Option<Value> {
         })
         .chain(failures.iter().filter_map(|asset| {
             (!responses.contains(&request_identity(asset)?)).then_some((asset, true))
-        }))
-    {
+        }));
+    // Classify before the evidence byte cap so late failures displace ordinary responses.
+    let mut ranked = observations
+        .map(|(asset, failed)| {
+            let kind = asset["resourceType"]
+                .as_str()
+                .and_then(known_resource_type)
+                .unwrap_or("other");
+            let media = asset["headers"]["content-type"]
+                .as_str()
+                .and_then(super::media_type)
+                .map(str::to_ascii_lowercase);
+            let assessment = resource_mime(kind, media.as_deref().unwrap_or("")).map(
+                |(expected, compatible)| {
+                    let state = match asset["statusCode"].as_u64() {
+                        _ if failed => "Request failed",
+                        Some(200..=299) if media.is_none() => "Header unavailable",
+                        Some(200..=299) if !compatible => "MIME mismatch",
+                        Some(200..=299) => "Compatible",
+                        None => "Unmeasured",
+                        Some(300..=399) => "Redirect or cached response",
+                        _ => "Request failed",
+                    };
+                    (expected, state)
+                },
+            );
+            (asset, failed, kind, media, assessment)
+        })
+        .collect::<Vec<_>>();
+    ranked.sort_by_key(|row| !matches!(row.4, Some((_, "MIME mismatch"))));
+    for (asset, failed, kind, media, assessment) in ranked {
         let address = asset["url"]
             .as_str()
             .and_then(|url| validate_url(url).ok())
             .and_then(evidence_url);
         if let Some(address) = address {
             list.observe(|| {
-                let kind = asset["resourceType"]
-                    .as_str()
-                    .and_then(known_resource_type)
-                    .unwrap_or("other");
                 let mut item = Map::new();
                 with_url(&mut item, address);
                 item.insert("type".into(), json!(kind));
@@ -797,10 +851,8 @@ fn observed_resources(page: &Context) -> Option<Value> {
                 {
                     item.insert("sizeBytes".into(), json!(bytes));
                 }
-                if let Some(value) = asset["headers"]["content-type"].as_str()
-                    && let Some(media) = super::media_type(value)
-                {
-                    item.insert("contentType".into(), json!(media.to_ascii_lowercase()));
+                if let Some(media) = media {
+                    item.insert("contentType".into(), Value::String(media));
                 }
                 if let Some((original, redacted)) = asset["redirectChain"][0]["url"]
                     .as_str()
@@ -812,20 +864,7 @@ fn observed_resources(page: &Context) -> Option<Value> {
                         item.insert("requestedQueryRedacted".into(), json!(true));
                     }
                 }
-                let media = item
-                    .get("contentType")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                if let Some((expected, compatible)) = resource_mime(kind, media) {
-                    let state = match asset["statusCode"].as_u64() {
-                        _ if failed => "Request failed",
-                        Some(200..=299) if media.is_empty() => "Header unavailable",
-                        Some(200..=299) if !compatible => "MIME mismatch",
-                        Some(200..=299) if !failed => "Compatible",
-                        None if !failed => "Unmeasured",
-                        Some(300..=399) => "Redirect or cached response",
-                        _ => "Request failed",
-                    };
+                if let Some((expected, state)) = assessment {
                     item.insert("expectedType".into(), json!(expected));
                     item.insert("mimeAssessment".into(), json!(state));
                 }
@@ -914,8 +953,8 @@ fn bing_preferences(page: &Context) -> Value {
             collect(agent.unwrap_or("*"), "X-Robots-Tag", part);
         }
     }
-    let site = match (page.robots_response_status, page.robots_txt.as_deref()) {
-        (Some(200), Some(body)) => {
+    let site = match crate::crawler::diagnostics::robots(page) {
+        Some(body) => {
             let matcher = crate::crawler::RobotsMatcher::for_product(body, "__usage_ai-training");
             if matcher.matched_agent.as_deref() != Some("__usage_ai-training") {
                 "allow (default)"
@@ -927,8 +966,7 @@ fn bing_preferences(page: &Context) -> Value {
                 }
             }
         }
-        (Some(404 | 410), _) => "allow (default)",
-        _ => "unavailable",
+        None => "unavailable",
     };
     let effective = |name: &str, fallback: &str| {
         let values = declarations
@@ -953,6 +991,9 @@ fn bing_ignores_legacy_flags_and_distinguishes_invalid_and_conflicting_preferenc
     );
     let prefs = bing_preferences(&ctx);
     assert_eq!(prefs["training"], "unavailable");
+    ctx.robots_response_status = Some(200);
+    ctx.robots_txt = Some("<html>error</html>".into());
+    assert_eq!(bing_preferences(&ctx)["siteTraining"], "unavailable");
     assert_eq!(prefs["total"], 0);
     ctx.headers.insert(
         "x-robots-tag".into(),

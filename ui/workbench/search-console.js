@@ -226,7 +226,7 @@ export function renderSearchConsole(host, { performance, inspection, error }, { 
       ['Impressions', matched.length ? impressions : null], ['CTR', impressions ? percent(clicks / impressions) : null]];
     const search = el('input', { type: 'search', placeholder: 'Filter by URL', 'aria-label': 'Filter by URL' });
     const match = el('select', { 'aria-label': 'Filter by page match' }, new Option('All pages', ''),
-      [['matched', 'In both'], ['unmatched', 'Search Console only'], ['missing', 'No Google match'], ['invalid', 'Invalid URL']]
+      [['matched', 'In both'], ['unmatched', 'Search Console only'], ['missing', 'No Google match'], ['invalid', 'Invalid URL'], ['duplicate', 'Duplicate'], ['ambiguous', 'Ambiguous']]
         .flatMap(([key, label]) => {
           const count = rows.filter(row => row[0] === key).length;
           return count ? [new Option(label + ' (' + count.toLocaleString() + ')', key)] : [];

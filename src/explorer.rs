@@ -285,11 +285,20 @@ pub(crate) fn capture_from_source(
     let mut last_inventory = crate::sitemap::LastInventory::default();
     let discover_sitemaps = coverage["discovery"]["sitemap"]["enabled"] == true;
     let discover_javascript = coverage["discovery"]["javascript"]["enabled"] == true;
-    let graph = if !opts.sitemap_only && opts.seed_urls.is_empty() && !pages.is_empty() {
-        pages.with_context(0, crate::rules::group3::InboundGraph::shared)?
-    } else {
-        None
-    };
+    let (graph, complete_links) =
+        if !opts.sitemap_only && opts.seed_urls.is_empty() && !pages.is_empty() {
+            pages.with_context(0, |page| {
+                let complete = coverage["failed"] == 0
+                    && coverage["notFetched"] == 0
+                    && coverage["rateLimited"] == 0
+                    && page
+                        .peer_at(0)
+                        .is_some_and(|p| p["linkedGraphIncomplete"] == false);
+                (crate::rules::group3::InboundGraph::shared(page), complete)
+            })?
+        } else {
+            (None, false)
+        };
     for index in 0..pages.len() {
         let source = pages.url(index)?;
         pages.with_context(index, |page| -> Result<()> {
@@ -629,7 +638,7 @@ pub(crate) fn capture_from_source(
         }
         if graph.is_some() {
             let followed:usize=db.prepare_cached("SELECT count(*) FROM edges WHERE target=?1 AND source<>?1 AND json_extract(data,'$.linkType')='follow' AND json_extract(data,'$.external')=0")?.query_row([&url],|r|r.get(0))?;
-            if followed > 0 || coverage["failed"] == 0 && coverage["notFetched"] == 0 {
+            if followed > 0 || complete_links {
                 row["followedOccurrences"] = json!(followed);
             }
         }
@@ -751,7 +760,7 @@ fn analysis_text(page: &Context) -> Value {
         "lang":page.attr("html","lang").map(|tag|compact_text(&tag,48))})
 }
 
-fn canonical_declarations(page: &Context) -> Value {
+fn canonical_declarations(page: &Context, html: bool) -> Value {
     let base = page.original_document_base();
     let document = page.document_url();
     let mut targets = BTreeSet::new();
@@ -776,8 +785,10 @@ fn canonical_declarations(page: &Context) -> Value {
             sources.push(json!({"source":source,"destination":destination.as_ref().map(|p|&p.0),"queryRedacted":destination.is_some_and(|p|p.1)}));
         }
     };
-    for tag in page.select("link[rel~=canonical i]") {
-        observe("HTML", &base, tag.attr("href").unwrap_or(""));
+    if html {
+        for tag in page.select("link[rel~=canonical i]") {
+            observe("HTML", &base, tag.attr("href").unwrap_or(""));
+        }
     }
     for value in crate::rules::group1::header_canonicals(page) {
         observe("HTTP Link", &document, value);
@@ -803,10 +814,14 @@ fn equivalent_and_conflicting_canonical_declarations() {
         "link".into(),
         "<https://example.test/a>; rel=canonical".into(),
     );
-    assert_eq!(canonical_declarations(&page)["state"], "Self");
+    assert_eq!(canonical_declarations(&page, true)["state"], "Self");
     page.headers
         .insert("link".into(), "</b>; rel=canonical".into());
-    assert_eq!(canonical_declarations(&page)["state"], "Conflicting");
+    assert_eq!(canonical_declarations(&page, true)["state"], "Conflicting");
+    assert_eq!(
+        canonical_declarations(&page, false)["state"],
+        "Other target"
+    );
 }
 fn page_observations(
     db: &rusqlite::Connection,
@@ -854,6 +869,16 @@ fn page_observations(
             || media.is_empty() && crate::rules::compiled_regex(
                 r"(?i)<(?:!doctype\s+html|html|head|body|title|meta|main|article|section|h1|p|div|a)\b",
             ).is_match(&page.html));
+    if html
+        || crate::rules::group1::header_canonicals(page)
+            .next()
+            .is_some()
+    {
+        fields.insert(
+            "canonicalEvidence".into(),
+            canonical_declarations(page, html),
+        );
+    }
     if html {
         if (200..300).contains(&page.status)
             && page.status != 206
@@ -861,10 +886,9 @@ fn page_observations(
         {
             fields.insert("socialMeta".into(), insights::social::capture(page));
         }
-        fields.insert("canonicalEvidence".into(), canonical_declarations(page));
         let language = page.attr("html", "lang").map(|v| compact_text(&v, 64));
-        let alternates = page
-            .select("link[rel~=alternate i][hreflang][href]")
+        let tags = page.select("link[rel~=alternate i][hreflang][href]");
+        let alternates = tags
             .iter()
             .filter_map(|tag| tag.attr("hreflang"))
             .take(128)
@@ -872,7 +896,7 @@ fn page_observations(
             .collect::<BTreeSet<_>>();
         fields.insert(
             "languages".into(),
-            json!({"html":language.iter().collect::<Vec<_>>(),"alternates":alternates}),
+            json!({"html":language.iter().collect::<Vec<_>>(),"alternates":alternates,"truncated":tags.len()>128}),
         );
         let headings = page.select("h1");
         let first = headings
@@ -922,7 +946,7 @@ fn page_observations(
         }
         let length = |v: &Option<String>| v.as_ref().map(|text| text.trim().chars().count());
         fields.insert("contentStats".into(),json!({
-            "title":length(&title),"titles":page.select("title").len(),
+            "title":length(&title),"titles":page.html_title_elements().count(),
             "description":length(&description),"descriptions":page.select("meta[name=description i]").len(),
             "heading":length(&first),"images":images,"imageExamples":examples,
             "readingEase":crate::rules::group2::reading_ease(page)
@@ -1995,7 +2019,7 @@ mod tests {
             <link rel=canonical href="/a#top">
             <meta name=googlebot content="nofollow, max-snippet: 0 max-image-preview: large">
             <img src="/a.png?private=secret"><img alt=""><img alt="Cat"><img alt="" role="presentation">
-            <main><h1>Heading</h1><h1>Another</h1><p>one two</p></main>
+            <svg><title>Icon</title></svg><main><h1>Heading</h1><h1>Another</h1><p>one two</p></main>
             <a href="/b?utm_source=a">One</a><a href="/b#heading">Two</a>
             <a href="/a#self">Self</a><a href="https://other.test">External</a>
             <a href="https://user:password@other.test/secret">Skip user info</a>
@@ -2036,6 +2060,7 @@ mod tests {
         );
         let row = &inventory["rows"][0];
         assert_eq!(row["canonicalEvidence"]["sources"][0]["status"], 200);
+        assert_eq!(row["contentStats"]["titles"], 1);
         assert_eq!(row["contentStats"]["images"], json!([1, 1, 1, 1]));
         assert_eq!(
             row["contentStats"]["imageExamples"][0]["url"],

@@ -105,6 +105,6 @@ See the [MCP setup guide](../mcp/) if you want the skill to use a configured loc
 
 ## Manage multiple installations
 
-Run `sonjoo skill install --dir /absolute/path/to/skills` to install the bundled `sonjoo-audit` directory and remember it under the current Sonjoo home. Use the same option with `update`. Run `sonjoo skill update --all --json` to check the current project, user locations and remembered directories once each. Missing, unmanaged and edited installations are skipped. The JSON array records results by destination. Exit code 2 means at least one operation failed. Successful updates remain installed.
+Run `sonjoo skill install --dir /absolute/path/to/skills` to install the bundled `sonjoo-audit` directory and remember it under the current Sonjoo home. Use the same option with `update`. Run `sonjoo skill update --all --json` to check the current project, user locations and remembered directories once each. Missing, unmanaged and edited installations are skipped. The JSON array records results by destination. The revision is null for failed or skipped destinations. Exit code 2 means at least one operation failed. Successful updates remain installed.
 
 For one destination, `install --replace` moves the previous directory into a sibling backup before installation. Keep the printed backup path. To restore it, move the new directory aside and move the backup back to its original location. Nothing is downloaded.

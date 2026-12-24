@@ -956,12 +956,48 @@ impl Store {
         tx.commit()?;
         Ok(a > 0)
     }
+    /// The empty URL holds the site checklist. Each page has its own target phrase.
+    pub(crate) fn project_notes(&self, domain: &str, url: &str, input: &Value) -> Result<Value> {
+        let db = self.connection()?;
+        if let Some(data) = input.get("data") {
+            let revision = input["revision"]
+                .as_i64()
+                .ok_or_else(|| anyhow!("Missing revision"))?;
+            let body = serde_json::to_string(data)?;
+            ensure!(body.len() <= 512 * 1024, "Project notes exceed 512 KiB.");
+            let changed = if revision == 0 {
+                db.execute("INSERT INTO project_notes VALUES(?1,?2,?3,1) ON CONFLICT(domain,url) DO NOTHING", params![domain,url,body])?
+            } else {
+                db.execute("UPDATE project_notes SET data=?3, revision=revision+1 WHERE domain=?1 AND url=?2 AND revision=?4", params![domain,url,body,revision])?
+            };
+            ensure!(
+                changed == 1,
+                "Notes changed elsewhere. Reload before saving."
+            );
+            return Ok(json!({"revision":revision+1}));
+        }
+        let stored: Option<(String, i64)> = db
+            .query_row(
+                "SELECT data,revision FROM project_notes WHERE domain=?1 AND url=?2",
+                params![domain, url],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        match stored {
+            Some((body, revision)) => {
+                Ok(json!({"revision":revision,"data":serde_json::from_str::<Value>(&body)?}))
+            }
+            None => Ok(json!({"revision":0,"data":null})),
+        }
+    }
+
     pub(crate) fn clear(&self) -> Result<()> {
         let mut connection = self.connection()?;
         let transaction =
             connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         transaction.execute_batch(
-            "DELETE FROM crawl_schedule_runs;
+            "DELETE FROM project_notes;
+             DELETE FROM crawl_schedule_runs;
              DELETE FROM crawl_schedules;
              DELETE FROM audit_comparisons;
              DELETE FROM audits;
@@ -1980,6 +2016,10 @@ CREATE TABLE IF NOT EXISTS mcp_runs (
       request TEXT,
       audit_id TEXT UNIQUE REFERENCES native_audits(audit_id) ON DELETE CASCADE
     );
+CREATE TABLE IF NOT EXISTS project_notes (
+      domain TEXT NOT NULL, url TEXT NOT NULL, data TEXT NOT NULL, revision INTEGER NOT NULL,
+      PRIMARY KEY(domain,url)
+    ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS audit_checkpoints (
       token BLOB PRIMARY KEY NOT NULL,
       audit_id TEXT UNIQUE NOT NULL REFERENCES native_audits(audit_id) ON DELETE CASCADE
@@ -4210,6 +4250,32 @@ mod tests {
         assert_eq!(
             json!(record.index.covered().unwrap()),
             report["coverage"]["pages"]
+        );
+    }
+
+    #[test]
+    fn project_notes_survive_reopening_and_reject_stale_writes() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("audits.db");
+        let store = Store::at(path.clone()).unwrap();
+        let input = json!({"revision":0,"data":[{"title":"Review"}]});
+        store.project_notes("a.test", "", &input).unwrap();
+        let reopened = Store::at(path).unwrap();
+        assert_eq!(
+            reopened.project_notes("a.test", "", &Value::Null).unwrap()["data"],
+            input["data"]
+        );
+        assert!(reopened.project_notes("a.test", "", &input).is_err());
+        for (domain, url) in [("b.test", ""), ("a.test", "https://a.test/p")] {
+            assert_eq!(
+                reopened.project_notes(domain, url, &Value::Null).unwrap()["revision"],
+                0
+            );
+        }
+        reopened.clear().unwrap();
+        assert_eq!(
+            reopened.project_notes("a.test", "", &Value::Null).unwrap()["revision"],
+            0
         );
     }
 

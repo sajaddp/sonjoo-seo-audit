@@ -303,8 +303,16 @@ pub(crate) fn declared_language(element: ElementRef<'_>) -> Option<icu_locale::L
                 .attr("lang")
                 .or_else(|| e.value().attr("xml:lang"))
         })
-        .filter(|tag| !tag.contains('_'))
-        .and_then(|tag| tag.trim().parse::<icu_locale::Locale>().ok())
+        .and_then(language_identifier)
+}
+
+pub(crate) fn language_identifier(tag: &str) -> Option<icu_locale::LanguageIdentifier> {
+    if tag.contains('_') {
+        return None;
+    }
+    tag.trim()
+        .parse::<icu_locale::Locale>()
+        .ok()
         .map(|locale| locale.id)
         .filter(|id| !matches!(id.language.as_str(), "und" | "mul" | "zxx"))
 }

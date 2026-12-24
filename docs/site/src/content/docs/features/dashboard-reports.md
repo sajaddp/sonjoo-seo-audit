@@ -39,7 +39,7 @@ Open **SEO tools** from the sidebar. These tools leave the saved report and its 
 
 ## Track work separately from findings
 
-Open a site and expand **Manual review** to create tasks, assign priorities and export Markdown. Completed counts exclude tasks marked **Not applicable** from the denominator. The checklist and URL targets use storage in the current browser and dashboard origin. They do not travel with a database backup. Export the checklist before clearing browser data.
+Open a site and expand **Manual review** to create tasks, assign priorities and export Markdown. Completed counts exclude tasks marked **Not applicable** from the denominator. Sonjoo saves checklists and URL targets in the local database, separately from audit scores. They survive desktop restarts. Export the checklist before clearing the database.
 
 In a report, use **Export report → Repair tracker · Excel** for an offline copy of the repair queue. Enter owners, due dates and notes on **Actions**. Change the status to update **Progress**. Excluded rows do not count toward applicable work. Workbook edits do not change the report.
 

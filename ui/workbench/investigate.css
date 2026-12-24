@@ -784,3 +784,12 @@ button.investigation-filter-tag:not(.icon-button) {
 .search-preview.mobile > div:last-of-type { -webkit-line-clamp: 3; }
 
 .investigation-disclosure canvas { max-width: 100%; height: auto; }
+
+.seo-tools { max-width: 880px; gap: 16px; }
+.tool-panel { padding: 16px; overflow-wrap: anywhere; }
+.tool-panel > summary { font-size: 1.0625rem; font-weight: 680; cursor: pointer; }
+.tool-panel > .stack { margin-block-start: 12px; }
+.tool-panel .stack > button { justify-self: start; }
+.tool-panel [role="status"]:empty { display: none; }
+.campaign-fields { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); }
+.distribution-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 16px; }

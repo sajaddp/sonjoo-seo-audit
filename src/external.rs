@@ -117,6 +117,7 @@ fn http_errors_do_not_all_imply_missing() {
     for status in [400, 401, 403, 405, 408, 429, 500, 502, 503] {
         assert_ne!(response_class(status), "missing");
         assert_ne!(verdict(status, None), "broken");
+        assert!(unverified_reason(&json!({"status":status})).starts_with(response_class(status)));
     }
     for status in [404, 410] {
         assert_eq!(response_class(status), "missing");
@@ -154,7 +155,7 @@ pub fn unverified_reason(info: &Value) -> String {
     if info["rateLimited"] == true {
         format!("rate-limited (HTTP {status})")
     } else if status > 0 {
-        format!("refused (HTTP {status})")
+        format!("{} (HTTP {status})", response_class(status as u16))
     } else if info["failure"] == "timeout" {
         "timed out".into()
     } else if info["failure"] == "private-address" {

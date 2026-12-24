@@ -47,3 +47,10 @@ assert.equal(distribution.groups.get('Alternate regions').get('IR'),2003);
 assert.equal(distribution.groups.get('Followed incoming occurrences').get('<1'),3);
 assert.equal(distribution.points.length,2000);
 assert.deepEqual(distribution.images,[2003,0,4006,2003]);
+
+assert.deepEqual(metrics['HTML region']({languages:{html:['x-default']}}), ['Invalid']);
+assert.equal(metrics['Language coverage']({languages:{html:[''], alternates:[]}}), 'Invalid');
+assert.equal(metrics['Language coverage']({languages:{html:['fa'], alternates:['en'], truncated:true}}), 'Incomplete');
+assert.match(tools.keywordGaps([rank], 'x.com', ['y.com'])[0].reason, /missing sample/);
+assert.match(gap({...rank,device:'desktop'}), /incompatible sample/);
+assert.throws(()=>gap({...rank,date:'2026-02-31'}), /calendar date/);

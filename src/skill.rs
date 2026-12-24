@@ -243,27 +243,28 @@ impl Command {
                 for agent in [Agent::Codex, Agent::ClaudeCode, Agent::Antigravity] {
                     let target = Target { agent, scope };
                     let root = target.root()?;
-                    paths.insert(target.path(&root), (root, Some(target)));
+                    paths.insert(target.path(&root), (Ok(root), Some(target)));
                 }
             }
             for dir in custom_dirs()? {
-                paths.insert(dir.join(NAME), (custom_root(&dir)?, None));
+                paths.insert(dir.join(NAME), (custom_root(&dir), None));
             }
         } else if let Some(dir) = &opts.dir {
-            paths.insert(dir.join(NAME), (custom_root(dir)?, None));
+            paths.insert(dir.join(NAME), (custom_root(dir), None));
         } else {
             let target = Target {
                 agent: opts.agent.context("Choose --agent and --scope, or --dir")?,
                 scope: opts.scope.context("Choose a scope")?,
             };
             let root = target.root()?;
-            paths.insert(target.path(&root), (root, Some(target)));
+            paths.insert(target.path(&root), (Ok(root), Some(target)));
         }
         let mut results = Vec::new();
         let mut failed = false;
         for (path, (root, target)) in paths {
             let mut backup = None;
             let action = (|| -> Result<&str> {
+                let root = root?;
                 let state = inspect(&root, &path)?;
                 if all && !matches!(state, CopyState::Managed(_)) {
                     return Ok("Skipped unmanaged, missing or edited destination");
@@ -315,7 +316,7 @@ impl Command {
                     println!("Backup: {}", old.display());
                 }
             }
-            results.push(serde_json::json!({"destination":path,"revision":hex::encode(Sha256::digest(CONTENT)),"outcome":outcome,"error":error,"backup":backup}));
+            results.push(serde_json::json!({"destination":path,"revision":(error.is_none() && !outcome.starts_with("Skipped")).then(||hex::encode(Sha256::digest(CONTENT))),"outcome":outcome,"error":error,"backup":backup}));
         }
         if opts.json {
             println!("{}", serde_json::Value::Array(results));

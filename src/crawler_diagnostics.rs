@@ -26,7 +26,7 @@ pub(crate) fn crawler_agents() -> &'static Value {
     constants("geo/ai-bot-access.ts", "HTTP_USER_AGENTS")
 }
 
-fn robots(context: &Context) -> Option<&str> {
+pub(crate) fn robots(context: &Context) -> Option<&str> {
     match (
         context.robots_response_status,
         context.robots_txt.as_deref(),
@@ -518,16 +518,22 @@ fn probe_directives(
                 .unwrap_or("invalid")
         ));
     };
-    for tag in document
+    for (index, tag) in document
         .select(&scraper::Selector::parse("head link[rel~=canonical i][href]").unwrap())
-        .take(16)
+        .enumerate()
     {
+        if index >= 16 {
+            return Value::Null;
+        }
         canonical("HTML", &base, tag.attr("href").unwrap());
     }
-    for target in split_link_header(response.header("link").unwrap_or(""), ',')
+    for (index, target) in split_link_header(response.header("link").unwrap_or(""), ',')
         .filter_map(|s| link_target_for_relation(s, "canonical"))
-        .take(16)
+        .enumerate()
     {
+        if index >= 16 {
+            return Value::Null;
+        }
         canonical("HTTP", &response.url, target);
     }
     let mut note = |source: &str, agent: &str, raw: &str| {
@@ -567,7 +573,11 @@ fn probe_directives(
             note("X-Robots-Tag", name, value);
         }
     }
-    json!(entries.into_iter().take(48).collect::<Vec<_>>())
+    if entries.len() > 48 {
+        Value::Null
+    } else {
+        json!(entries)
+    }
 }
 
 fn response_evidence(
@@ -683,18 +693,36 @@ fn compare_evidence(
     );
 }
 
+fn missing_marker(text: &PrimaryText) -> Option<&str> {
+    if !text.complete {
+        return None;
+    }
+    text.blocks.iter().take(6).filter(|line|line.len()<=300).find_map(|line| {
+        crate::rules::compiled_regex(r"(?i)(^\s*(?:error\s*)?404\b|\b(?:page|product|article) (?:was )?not found\b|صفحه (?:مورد نظر )?یافت نشد|página não encontrada|sayfa bulunamadı|seite nicht gefunden|page introuvable)").find(line).map(|m|m.as_str())
+    })
+}
+
 fn missing_assessment(evidence: &Value, text: Option<&PrimaryText>, base: &Url) -> &'static str {
-    if evidence["challengeEvidence"].is_string() || matches!(evidence["state"].as_str(), Some("challenge-signal"|"rate-limited")) {
+    if evidence["challengeEvidence"].is_string()
+        || matches!(
+            evidence["state"].as_str(),
+            Some("challenge-signal" | "rate-limited")
+        )
+    {
         "Inconclusive"
-    } else if matches!(evidence["status"].as_u64(),Some(404|410)){
+    } else if matches!(evidence["status"].as_u64(), Some(404 | 410)) {
         "Missing"
-    } else if evidence["hops"].as_array().is_some_and(|h|h.len()>1) && base.join("/").is_ok_and(|root|evidence["finalUrl"]==evidence_url(&root)){
+    } else if evidence["hops"].as_array().is_some_and(|h| h.len() > 1)
+        && base
+            .join("/")
+            .is_ok_and(|root| evidence["finalUrl"] == evidence_url(&root))
+    {
         "Homepage redirect"
-    } else if evidence["status"]==200 && text.is_some_and(|text|text.complete && text.blocks.iter().take(6).any(|line| {
-        line.len()<=300 && crate::rules::compiled_regex(r"(?i)(^\s*(?:error\s*)?404\b|\b(?:page|product|article) (?:was )?not found\b|صفحه (?:مورد نظر )?یافت نشد|página não encontrada|sayfa bulunamadı|seite nicht gefunden|page introuvable)").is_match(line)
-    })){
+    } else if evidence["status"] == 200 && text.and_then(missing_marker).is_some() {
         "Suspected soft 404"
-    } else { "Inconclusive" }
+    } else {
+        "Inconclusive"
+    }
 }
 
 #[test]
@@ -703,8 +731,9 @@ fn missing_assessment_separates_error_templates_from_ambiguous_responses() {
     let observed = json!({"status":200});
     let text = PrimaryText {
         complete: true,
-        blocks: vec!["صفحه یافت نشد".into()],
+        blocks: vec!["Store".into(), "صفحه یافت نشد".into()],
     };
+    assert_eq!(missing_marker(&text), Some("صفحه یافت نشد"));
     for status in [404, 410] {
         assert_eq!(
             missing_assessment(&json!({"status":status}), None, &url),
@@ -762,10 +791,7 @@ pub(crate) fn missing_routes(
         .fetcher
         .crawl_deadline
         .map_or(deadline, |end| end.min(deadline));
-    let Some(body) = robots(page) else {
-        return vec![json!({"state":"robots unavailable"})];
-    };
-    let policy = RobotsMatcher::new(body, agent);
+    let policy = robots(page).map(|body| RobotsMatcher::new(body, agent));
     let mut results = vec![];
     for prefix in prefixes.iter().take(4).filter_map(Value::as_str) {
         let base = page.document_url();
@@ -776,7 +802,11 @@ pub(crate) fn missing_routes(
                 && !prefix.contains(['?', '#', '\\'])
                 && url.origin() == base.origin()
         }) else {
-            results.push(json!({"state":"Use a same-origin path such as /products/"}));
+            results.push(json!({"state":"Use a same-origin path such as /products/","prefix":format!("Input {}",results.len()+1)}));
+            continue;
+        };
+        let Some(policy) = &policy else {
+            results.push(json!({"state":"robots unavailable","prefix":prefix}));
             continue;
         };
         let path = format!(
@@ -789,7 +819,7 @@ pub(crate) fn missing_routes(
             page,
             &url,
             filter,
-            &[&policy],
+            &[policy],
             agent,
             (deadline, 2500),
             requests,
@@ -797,6 +827,9 @@ pub(crate) fn missing_routes(
         let mut evidence = sample.evidence;
         let rate = evidence["state"] == "rate-limited";
         let result = missing_assessment(&evidence, sample.text.as_ref(), &base);
+        if result == "Suspected soft 404" {
+            evidence["primaryTextSample"] = json!(sample.text.as_ref().and_then(missing_marker));
+        }
         evidence["assessment"] = json!(result);
         evidence["prefix"] = json!(prefix);
         evidence["tested"] = json!(evidence_url(&url));
@@ -922,6 +955,11 @@ mod tests {
         assert_eq!(a, b);
         assert!(!a.to_string().contains("private"));
         assert_ne!(left, right);
+        let (overflow, _) = read(&"x'><link rel=canonical href='?key=".repeat(17));
+        assert!(
+            overflow.is_null(),
+            "A partial sample cannot establish agreement"
+        );
     }
 
     #[test]

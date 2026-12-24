@@ -489,6 +489,7 @@ fn routes() -> Value {
      {"method":"GET","path":"/api/domains","purpose":"One row per audited domain: latest score, movement, sparkline"},
      {"method":"GET","path":"/api/domains/:domain/trend","purpose":"A domain's score history, oldest first"},
      {"method":"POST","path":"/api/sheets","purpose":"Manage Google Sheets access or confirm creation from a local workbook preview"},
+     {"method":"POST","path":"/api/project-notes","purpose":"Read or update a site checklist or URL target locally"},
      {"method":"POST","path":"/api/crux","purpose":"Request optional field observations from Google CrUX"},
      {"method":"POST","path":"/api/draft","purpose":"Analyze unsaved draft text locally"},
      {"method":"POST","path":"/api/logs","purpose":"Import access logs, manage log projects or inspect crawler activity"},
@@ -1193,6 +1194,8 @@ async fn professional_download(
     let (ext, mime) = format.download_type();
     let filename = if let Some(rule) = &rule {
         format!("seo-issue-{id}-{rule}.{ext}")
+    } else if format == ProfessionalFormat::Repairs {
+        format!("seo-repairs-{id}.{ext}")
     } else if is_inventory {
         format!("crawl-{id}-inventory.{ext}")
     } else {
@@ -3100,6 +3103,52 @@ async fn dispatch_inner(app: App, req: Request) -> Response {
                 return option_error("Expected a Google Sheets request.");
             };
             return sheet_action(&app, input).await;
+        }
+        if path == "/api/project-notes" {
+            let Ok(Json(input)) = Json::<Value>::from_request(req, &()).await else {
+                return option_error("Expected a JSON request.");
+            };
+            let store = app.store.clone();
+            return match tokio::task::spawn_blocking(move || {
+                let domain = input["domain"].as_str().unwrap_or("");
+                let url = input["url"].as_str().unwrap_or("");
+                if domain.is_empty()
+                    || domain.len() > 255
+                    || url.len() > 8192
+                    || !input["url"].is_string()
+                {
+                    return option_error("Choose a site and a valid page or the site checklist.");
+                }
+                if let Some(data) = input.get("data") {
+                    let valid = if url.is_empty() {
+                        data.as_array().is_some_and(|items| {
+                            items.len() <= 500
+                                && items.iter().all(|item| {
+                                    ["title", "topic", "state", "priority", "notes", "reference"]
+                                        .iter()
+                                        .all(|key| item[*key].is_string())
+                                })
+                        })
+                    } else {
+                        data.as_str()
+                            .is_some_and(|phrase| phrase.chars().count() <= 180)
+                    };
+                    if !valid {
+                        return option_error(
+                            "Use up to 500 checklist items or a target of up to 180 characters.",
+                        );
+                    }
+                }
+                match store.project_notes(domain, url, &input) {
+                    Ok(notes) => good(notes),
+                    Err(error) => option_error(error),
+                }
+            })
+            .await
+            {
+                Ok(response) => response,
+                Err(_) => option_error("Could not access project notes."),
+            };
         }
         if path == "/api/draft" || path == "/api/crux" {
             let field_data = path == "/api/crux";
