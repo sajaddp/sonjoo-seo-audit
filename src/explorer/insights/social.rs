@@ -19,7 +19,7 @@ pub(crate) fn capture(page: &Context) -> Value {
     let base = page.original_document_base();
     for meta in page.select("head meta[property], head meta[name]") {
         for attr in ["property", "name"] {
-            let Some(raw) = meta.value().attr(attr).filter(|v| v.len() <= 24) else {
+            let Some(raw) = meta.value().attr(attr).filter(|v| v.len() <= 32) else {
                 continue;
             };
             if attr == "name"
@@ -31,12 +31,27 @@ pub(crate) fn capture(page: &Context) -> Value {
                 continue;
             }
             let name = raw.to_ascii_lowercase();
-            let key = if name == "twitter:image:src" {
+            if name.starts_with("og:") {
+                tags["hasOpenGraph"] = json!(true);
+            }
+            let key = if name == "og:image:url" {
+                "og:image"
+            } else if name == "twitter:image:src" {
                 "twitter:image"
             } else {
                 &name
             };
-            if !TAGS.contains(&key) && !matches!(key, "viewport" | "theme-color" | "robots") {
+            if !TAGS.contains(&key)
+                && !matches!(
+                    key,
+                    "viewport"
+                        | "theme-color"
+                        | "robots"
+                        | "mobile-web-app-capable"
+                        | "apple-mobile-web-app-capable"
+                        | "apple-mobile-web-app-title"
+                )
+            {
                 continue;
             }
             let value = meta.value().attr("content").unwrap_or("").trim();
@@ -91,7 +106,24 @@ pub(crate) fn capture(page: &Context) -> Value {
             .map(|href| ("HTML", href))
             .chain(crate::rules::group1::header_canonicals(page).map(|href| ("HTTP Link", href)))
             .take(8)
-            .map(|(source, href)| format!("{source} · {}", super::super::compact_text(href, 1024)))
+            .map(|(source, href)| {
+                let base = if source == "HTML" {
+                    &base
+                } else {
+                    &page.document_url()
+                };
+                let safe = base.join(href).is_ok_and(|url| {
+                    url.username().is_empty()
+                        && url.password().is_none()
+                        && matches!(url.scheme(), "http" | "https")
+                });
+                let path = if safe {
+                    href.split(['?', '#']).next().unwrap_or("")
+                } else {
+                    "Invalid"
+                };
+                format!("{source} · {}", super::super::compact_text(path, 1024))
+            })
             .collect();
         if !declarations.is_empty() {
             tags["canonicalSources"] = json!(declarations);
@@ -115,11 +147,12 @@ pub(crate) fn assessment(tags: &Value) -> String {
         return "Not measured".into();
     }
     let mut problems = Vec::new();
-    let mut state = if TAGS[..5].iter().all(|key| tags[*key].is_null()) {
-        "Absent"
-    } else {
-        "Incomplete"
-    };
+    let mut state =
+        if tags["hasOpenGraph"] != true && TAGS[..5].iter().all(|key| tags[*key].is_null()) {
+            "Absent"
+        } else {
+            "Incomplete"
+        };
     for key in ["og:title", "og:type", "og:image", "og:url"] {
         let item = &tags[key];
         let issue = if item.is_null() {
@@ -324,6 +357,11 @@ mod tests {
             ))
         };
         let summary = |head: &str| assessment(&read(head));
+        assert!(summary("<meta property='og:site_name' content='Site'>").starts_with("Incomplete"));
+        assert_eq!(
+            read("<meta property='og:image:url' content='https://example.org/i'>")["og:image"]["value"],
+            "https://example.org/i"
+        );
         assert_eq!(assessment(&Value::Null), "Not measured");
         assert!(summary("<meta name='twitter:title' content='Hi'>").starts_with("Absent"));
         let head = "<meta property='og:title' content='سلام'><meta property='og:url' content='https://example.org/'>
@@ -372,6 +410,16 @@ mod tests {
             json!(["HTML · /a", "HTTP Link · /b", "HTTP Link · /c"])
         );
         assert!(assessment(&tags).contains("og:image clipped"));
+        page.headers.insert(
+            "link".into(),
+            "</b?token=private>; rel=canonical, <https://u:private@site.test/>; rel=canonical"
+                .into(),
+        );
+        assert!(
+            !capture(&page)["canonicalSources"]
+                .to_string()
+                .contains("private")
+        );
     }
 
     #[test]

@@ -1224,14 +1224,19 @@ impl Store {
         let result = value["result"]
             .as_object_mut()
             .expect("audit result object");
-        let extraction = result
-            .remove("page")
-            .and_then(|mut page| page.as_object_mut()?.remove("customExtraction"))
-            .filter(|entries| {
-                entries
-                    .as_array()
-                    .is_some_and(|entries| !entries.is_empty())
+        if let Some(Value::Object(mut page)) = result.remove("page") {
+            let metadata = page.contains_key("socialMeta");
+            page.retain(|key, value| match key.as_str() {
+                "customExtraction" => value.as_array().is_some_and(|entries| !entries.is_empty()),
+                "openGraph" => true,
+                "socialMeta" | "canonicalEvidence" | "contentStats" | "title" | "description"
+                | "documentUrl" => metadata,
+                _ => false,
             });
+            if !page.is_empty() {
+                result.insert("page".into(), Value::Object(page));
+            }
+        }
         let scoring_version = result
             .get("run")
             .and_then(|run| run.get("scoringVersion"))
@@ -1248,9 +1253,6 @@ impl Store {
         }
         if let Some(selected) = scoring_rules_selected {
             result.insert("scoringRulesSelected".into(), selected);
-        }
-        if let Some(extraction) = extraction {
-            result.insert("page".into(), json!({"customExtraction": extraction}));
         }
         let mut extras = result
             .get_mut("extras")
@@ -3406,6 +3408,25 @@ mod tests {
             .read_agent_report::<()>(&audit, |_| panic!("archive must validate before reading"))
             .unwrap_err();
         assert_eq!(error.to_string(), expected.to_string());
+    }
+
+    #[test]
+    fn saved_single_page_summary_includes_editor_evidence_without_body() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::at(directory.path().join("audits.db")).unwrap();
+        let mut result = audit_for(vec![result_for("pass", "Present", "https://example.com/")]);
+        let editor = json!({"title":"عنوان","openGraph":"Incomplete","socialMeta":{},
+            "canonicalEvidence":{"state":"Missing"},"contentStats":{"titles":1}});
+        result["page"] = editor.clone();
+        result["page"]["headings"] = json!(["Not needed"]);
+        let saved = store.save(&result, "dashboard").unwrap();
+        assert_eq!(store.detail(&saved).unwrap()["result"]["page"], editor);
+        assert!(
+            store
+                .text_report(&saved, "markdown", 20)
+                .unwrap()
+                .contains("**Open Graph:** Incomplete")
+        );
     }
 
     #[test]

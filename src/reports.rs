@@ -796,6 +796,9 @@ fn write_markdown(
         ),
         format!("**Date:** {}", local_timestamp(result)),
     ];
+    if let Some(assessment) = result["page"]["openGraph"].as_str() {
+        lines.push(format!("**Open Graph:** {}", markdown(assessment)));
+    }
     if let Some(scope) = result["run"]["evidenceScope"].as_str() {
         lines.push(markdown(scope));
     }

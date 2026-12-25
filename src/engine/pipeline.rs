@@ -102,6 +102,8 @@ struct Evidence {
     coverage: JsonEvidence,
     assets: Option<Vec<Value>>,
     probes: JsonEvidence,
+    #[serde(default)]
+    private_snapshot: bool,
     cookies: Option<Vec<Value>>,
     render_diagnostics: JsonEvidence,
 }
@@ -267,6 +269,7 @@ impl PageSpool {
             coverage: context.coverage.into(),
             assets: context.assets,
             probes: context.probes.into(),
+            private_snapshot: context.private_snapshot,
             cookies: context.cookies,
             render_diagnostics: context.render_diagnostics.into(),
         };
@@ -474,6 +477,7 @@ impl PageSpool {
         restored.coverage = evidence.coverage.into_option();
         restored.assets = evidence.assets;
         restored.probes = evidence.probes.into_option();
+        restored.private_snapshot = evidence.private_snapshot;
         restored.cookies = evidence.cookies;
         restored.render_diagnostics = evidence.render_diagnostics.into_option();
         restored.robots_response_status = page.robots_response_status;
@@ -915,6 +919,16 @@ mod tests {
             assert!(partition.ordinal(expected.len()).is_err());
         }
         Ok(())
+    }
+
+    #[test]
+    fn reads_capture_without_snapshot_privacy_flag() {
+        let evidence: Evidence = serde_json::from_value(serde_json::json!({
+            "headers": {}, "cwv":"Missing", "coverage":"Missing",
+            "probes":"Missing", "render_diagnostics":"Missing"
+        }))
+        .unwrap();
+        assert!(!evidence.private_snapshot);
     }
 
     #[test]

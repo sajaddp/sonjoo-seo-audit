@@ -299,3 +299,6 @@ button.architecture-result-url[aria-pressed='true']:not(.icon-button) { backgrou
 .sunburst-list { display: grid; max-height: 24rem; overflow: auto; gap: 4px; padding: 4px; }
 .sunburst-list button:not(.icon-button) { justify-content: flex-start; text-align: start; white-space: normal; font-variant-numeric: tabular-nums; }
 .sunburst-list button::before { content: ''; flex: none; width: .75rem; height: .75rem; border-radius: 50%; background: var(--swatch); }
+.discovery-path ol { padding-inline-start: 1.5rem; max-height: 14rem; overflow: auto; }
+.discovery-path li, .architecture-radial, .architecture-radial button { overflow-wrap: anywhere; }
+.architecture-radial button:not(.icon-button) { white-space: normal; max-width: 100%; }

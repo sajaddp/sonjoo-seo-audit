@@ -1,5 +1,5 @@
 //! Upstream StoredCrawl snapshots, with additive native measurement evidence.
-use crate::crawl_inventory::{DEPTH, Inventory, MEASUREMENT, OBSERVATION, SOURCES, Section};
+use crate::crawl_inventory::{DEPTH, FIRST, Inventory, MEASUREMENT, OBSERVATION, SOURCES, Section};
 use crate::resource::{
     MemoryBudget,
     json::{Record, checked_input},
@@ -135,7 +135,7 @@ pub fn save_streamed_journal_snapshot(
                     map.serialize_entry(key, &self.1)?;
                 } else if matches!(
                     key.as_str(),
-                    "pageRecords" | "_frontier" | DEPTH | SOURCES | MEASUREMENT
+                    "pageRecords" | "_frontier" | DEPTH | SOURCES | FIRST | MEASUREMENT
                 ) {
                     map.serialize_entry(key, &Section(self.1.2, key))?;
                 } else {
@@ -195,7 +195,7 @@ fn write_snapshot(
         value
     } else {
         // Journal snapshots already hold a compact copy of the pages and shared sitemap.
-        let pages=collected.pages.iter().map(|c|{let mut headers=c.headers.clone();headers.retain(|k,_|!["set-cookie","cookie","authorization","proxy-authorization"].contains(&k.to_ascii_lowercase().as_str()));let mut p=json!({"url":c.url,"html":c.html,"headers":headers,"status":c.status,"depth":if c.url.as_str()==opts.url{0}else{1},"loadTime":c.response_time_ms,"cookies":c.cookies,"redirectChain":c.redirect_chain,"robotsTxtContent":c.robots_txt,"sitemapContent":c.sitemap_content,"sitemapUrls":c.sitemap_urls,"sitemapEntries":c.sitemap_entries,"sitemapDocuments":c.sitemap_documents});for(k,v)in[("cwv",c.cwv.clone()),("renderedHtml",c.rendered_html.clone().map(Value::String)),("mobileHtml",c.mobile_html.clone().map(Value::String)),("renderDiagnostics",c.render_diagnostics.clone()),("probes",c.probes.clone()),("assets",c.assets.clone().map(|a|json!(a))),("coverage",c.coverage.clone())]{if let Some(v)=v{p[k]=v;}}p}).collect::<Vec<_>>();
+        let pages=collected.pages.iter().map(|c|{let mut headers=c.headers.clone();headers.retain(|k,_|!["set-cookie","cookie","authorization","proxy-authorization"].contains(&k.to_ascii_lowercase().as_str()));let mut p=json!({"url":c.url,"html":c.html,"headers":headers,"status":c.status,"depth":if c.url.as_str()==opts.url{0}else{1},"loadTime":c.response_time_ms,"cookies":c.cookies,"privateResponse":c.private_response(),"redirectChain":c.redirect_chain,"robotsTxtContent":c.robots_txt,"sitemapContent":c.sitemap_content,"sitemapUrls":c.sitemap_urls,"sitemapEntries":c.sitemap_entries,"sitemapDocuments":c.sitemap_documents});for(k,v)in[("cwv",c.cwv.clone()),("renderedHtml",c.rendered_html.clone().map(Value::String)),("mobileHtml",c.mobile_html.clone().map(Value::String)),("renderDiagnostics",c.render_diagnostics.clone()),("probes",c.probes.clone()),("assets",c.assets.clone().map(|a|json!(a))),("coverage",c.coverage.clone())]{if let Some(v)=v{p[k]=v;}}p}).collect::<Vec<_>>();
         json!({"id":id,"url":opts.url,"project":project,"timestamp":engine::now(),"config":config,"pages":pages,"stats":{"totalPages":collected.pages.len(),"duration":collected.pages.iter().map(|p|p.response_time_ms).sum::<f64>(),"errorCount":collected.failures},"nativeOptions":opts,"attempted":collected.attempted,"failed":collected.failures,"crawlReport":collected.crawl_report})
     };
     publish_snapshot(id, output, journal, &value)
@@ -520,6 +520,7 @@ fn stored_context(
     }
     c.url_filter_options = filters.clone();
     c.cookies = p["cookies"].as_array().cloned();
+    c.restore_privacy(p);
     c.robots_txt = p["robotsTxtContent"]
         .as_str()
         .or_else(|| v["robotsTxtContent"].as_str())
@@ -786,7 +787,10 @@ impl<'de> Visitor<'de> for &mut SnapshotReader<'_> {
                     continue;
                 }
             } else if self.pages.is_none()
-                && matches!(key.as_str(), "pageRecords" | DEPTH | SOURCES | MEASUREMENT)
+                && matches!(
+                    key.as_str(),
+                    "pageRecords" | DEPTH | SOURCES | FIRST | MEASUREMENT
+                )
             {
                 let index = self.index.as_deref_mut().expect("header has an inventory");
                 index.clear(&key).map_err(A::Error::custom)?;

@@ -161,6 +161,18 @@ with ZipFile(argv[1]) as archive:
     runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
   })).violations.map(({ id }) => id));
   assert.deepEqual(axe, []);
+  await dialog.getByText('Custom summary or repair plan', { exact:true }).click();
+  const narrative = dialog.getByLabel('Report text', { exact:true });
+  await narrative.fill('[pages: 999999] [obsolete-action]');
+  await dialog.getByRole('button', { name: 'Download PDF', exact: true }).click();
+  assert(await narrative.isVisible());
+  assert.match(await dialog.locator('.pdf-narrative').innerText(), /Contradiction/);
+  assert.match(await dialog.locator('.pdf-narrative').innerText(), /Missing action ID/);
+  await narrative.fill('');
+  await dialog.getByLabel('Insert evidence').selectOption({ index:1 });
+  assert.match(await narrative.inputValue(), /^\[.+\]$/);
+  assert.equal(await dialog.locator('.pdf-narrative [role=status]').innerText(), '');
+  await narrative.fill('');
   await dialog.getByLabel('Agency logo').setInputFiles({ name: 'not-an-image.png', mimeType: 'image/png', buffer: Buffer.from('<svg></svg>') });
   await dialog.getByRole('button', { name: 'Download PDF', exact: true }).click();
   await dialog.getByRole('status').filter({ hasText: /must be a PNG/i }).waitFor();

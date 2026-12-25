@@ -1,5 +1,5 @@
 //! Queue crawler matching the pinned reference's discovery, retry, robots and coverage behavior.
-use crate::crawl_inventory::{DEPTH, Inventory, MEASUREMENT, OBSERVATION, SOURCES, Section};
+use crate::crawl_inventory::{DEPTH, FIRST, Inventory, MEASUREMENT, OBSERVATION, SOURCES, Section};
 use crate::{
     browser::{BrowserResult, CaptureMemory},
     context::{Context, FetchedPage, Fetcher, LinkInfo, parse_retry_after},
@@ -814,6 +814,7 @@ impl Discovery<'_, '_> {
         &mut self,
         raw: &str,
         kind: &str,
+        from: Option<&str>,
         depth: usize,
         nofollow: bool,
     ) -> Result<bool> {
@@ -824,7 +825,7 @@ impl Discovery<'_, '_> {
         {
             return Ok(false);
         }
-        self.index.source(&normalized, kind)?;
+        self.index.source_from(&normalized, kind, from)?;
         let skipped = if !self.filter.should_crawl(&normalized) {
             Some("filtered")
         } else if !self.permitted(&normalized) {
@@ -842,26 +843,37 @@ impl Discovery<'_, '_> {
     }
 
     fn discover(&mut self, context: &Context) -> Result<()> {
-        let parent = self
-            .index
-            .depth(&self.filter.normalize_url(context.url.as_str()))?;
+        let from = self.filter.normalize_url(context.url.as_str());
+        let parent = self.index.depth(&from)?;
+        let mut previous = Some(from.clone());
+        for hop in context.redirect_chain.iter().skip(1) {
+            let next = hop["url"]
+                .as_str()
+                .filter(|raw| eligible_resource(raw, self.hostname))
+                .map(|raw| self.filter.normalize_url(raw));
+            if let Some(target) = &next {
+                self.index
+                    .source_from(target, "redirect", previous.as_deref())?;
+            }
+            previous = next;
+        }
         if self.use_html_base {
             for (url, element) in context.raw_discovery_elements() {
                 if self.filter.excluded_by(element).is_some() {
                     continue;
                 }
                 let nofollow = crate::context::has_link_rel(element, "nofollow");
-                self.discover_link(url.as_str(), parent + 1, nofollow)?;
+                self.discover_link(&from, url.as_str(), parent + 1, nofollow)?;
             }
         } else if self.filter.has_link_rules() {
             for (link, element) in context.links_with_elements() {
                 if link.is_internal && self.filter.excluded_by(element).is_none() {
-                    self.discover_link(&link.href, parent + 1, link.is_no_follow)?;
+                    self.discover_link(&from, &link.href, parent + 1, link.is_no_follow)?;
                 }
             }
         } else {
             for link in context.links.iter().filter(|link| link.is_internal) {
-                self.discover_link(&link.href, parent + 1, link.is_no_follow)?;
+                self.discover_link(&from, &link.href, parent + 1, link.is_no_follow)?;
             }
         }
         if let Some(href) = context.attr("link[rel=\"canonical\"]", "href")
@@ -869,34 +881,31 @@ impl Discovery<'_, '_> {
         {
             let normalized = self.filter.normalize_url(url.as_str());
             if eligible_resource(&normalized, self.hostname) {
-                self.index.source(&normalized, "canonical")?;
+                self.index
+                    .source_from(&normalized, "canonical", Some(&from))?;
                 if self.filter.should_crawl(&normalized) && self.permitted(&normalized) {
                     self.enqueue(normalized, parent + usize::from(self.max_depth.is_some()))?;
                 }
             }
         }
-        for hop in context.redirect_chain.iter().skip(1) {
-            if let Some(raw) = hop["url"].as_str()
-                && let Ok(url) = Url::parse(raw)
-                && matches!(url.scheme(), "http" | "https")
-                && url.host_str() == Some(self.hostname)
-            {
-                self.index
-                    .source(&self.filter.normalize_url(raw), "redirect")?;
-            }
-        }
         for link in context.crawl_rendered_links.iter().flatten() {
-            self.discover_extra(&link.href, "javascript", parent + 1, link.is_no_follow)?;
+            self.discover_extra(
+                &link.href,
+                "javascript",
+                Some(&from),
+                parent + 1,
+                link.is_no_follow,
+            )?;
         }
         Ok(())
     }
 
-    fn discover_link(&mut self, raw: &str, depth: usize, nofollow: bool) -> Result<()> {
+    fn discover_link(&mut self, from: &str, raw: &str, depth: usize, nofollow: bool) -> Result<()> {
         let normalized = self.filter.normalize_url(raw);
         if eligible_resource(&normalized, self.hostname)
             && (!self.use_html_base || crate::context::validate_url(&normalized).is_ok())
         {
-            self.index.source(&normalized, "link")?;
+            self.index.source_from(&normalized, "link", Some(from))?;
             if !nofollow && self.filter.should_crawl(&normalized) && self.permitted(&normalized) {
                 self.enqueue(normalized, depth)?;
             }
@@ -908,7 +917,7 @@ impl Discovery<'_, '_> {
         let mut outside = 0;
         if let Some(rows) = &inventory.rows {
             rows.visit(|raw| {
-                if !self.discover_extra(raw, "sitemap", 0, false)? {
+                if !self.discover_extra(raw, "sitemap", None, 0, false)? {
                     outside += 1;
                 }
                 Ok(())
@@ -917,7 +926,10 @@ impl Discovery<'_, '_> {
         Ok(outside)
     }
     fn sitemap_urls(&mut self, urls: &sitemap::Rows) -> Result<()> {
-        urls.history(|raw| self.discover_extra(raw, "sitemap", 0, false).map(|_| ()))
+        urls.history(|raw| {
+            self.discover_extra(raw, "sitemap", None, 0, false)
+                .map(|_| ())
+        })
     }
 }
 
@@ -1004,6 +1016,7 @@ fn restore_context(
     if let Some(cookies) = page.get("cookies") {
         context.cookies = cookies.as_array().cloned();
     }
+    context.restore_privacy(page);
     context.capture_lease = Some(lease);
     Ok(context)
 }
@@ -1597,6 +1610,12 @@ fn crawl_internal(
     };
     let mut queue = CrawlQueue::new(connection, max_depth.is_some())?;
     let mut index = Inventory::new()?;
+    if checkpoint.is_some()
+        && let Some(snapshot) = &options.resume
+    {
+        // Replaying the frontier can visit sitemap seeds after later links.
+        index.restore_discovery(snapshot)?;
+    }
     let mut pages = vec![];
     let mut measured_discovery = (discover_sitemaps || discover_javascript || max_depth.is_some())
         .then(MeasuredDiscovery::default);
@@ -2804,7 +2823,7 @@ fn crawl_internal(
         .and_then(|snapshot| snapshot.get("config"))
         .cloned()
         .unwrap_or_else(|| json!({}));
-    let mut snapshot = json!({"id":id,"url":start_url,"project":project,"timestamp":crate::engine::now(),"config":config,"pages":null,"stats":{"totalPages":measured_pages,"duration":started.elapsed().as_millis()as u64,"errorCount":index.errors},"_frontier":null,"_depthByUrl":null,"_discoverySources":null});
+    let mut snapshot = json!({"id":id,"url":start_url,"project":project,"timestamp":crate::engine::now(),"config":config,"pages":null,"stats":{"totalPages":measured_pages,"duration":started.elapsed().as_millis()as u64,"errorCount":index.errors},"_frontier":null,"_depthByUrl":null,"_discoverySources":null,"_firstDiscovery":null});
     if let Some(depth) = max_depth {
         snapshot["maxDepth"] = json!(depth);
     }
@@ -2830,6 +2849,8 @@ fn crawl_internal(
         })?;
         snapshot[DEPTH] = json!(depths);
         snapshot[SOURCES] = json!(sources);
+        serde_json::to_writer(&mut retained, &Section(&index, FIRST))?;
+        snapshot[FIRST] = serde_json::to_value(Section(&index, FIRST))?;
         snapshot["pages"] = Value::Array(
             pages
                 .iter()
@@ -3042,6 +3063,7 @@ fn snapshot_page_with_html(context: &Context, depth: usize, html: Value) -> Valu
         "html": null,
         "headers": headers,
         "cookies": context.cookies,
+        "privateResponse": context.private_response(),
         "depth": depth,
         "loadTime": context.response_time_ms
     });

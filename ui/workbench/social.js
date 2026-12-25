@@ -1,3 +1,4 @@
+import { download } from './tools.js';
 import { t } from './locale.js';
 import { el, safeAddress } from './core.js';
 import { archivedImage } from './replay.js';
@@ -6,7 +7,7 @@ const groups = {
   'Open Graph': ['og:title', 'og:description', 'og:image', 'og:type', 'og:url'],
   'X Card': ['twitter:card', 'twitter:title', 'twitter:description', 'twitter:image'],
   'Page metadata': ['title', 'description', 'canonical', 'robots'],
-  'Mobile': ['viewport', 'theme-color'],
+  'Mobile': ['viewport', 'theme-color', 'mobile-web-app-capable', 'apple-mobile-web-app-capable', 'apple-mobile-web-app-title'],
 };
 
 function markup(key, value) {
@@ -16,7 +17,7 @@ function markup(key, value) {
   return `<meta ${key.startsWith('og:') ? 'property' : 'name'}="${key}" content="${escaped}">`;
 }
 
-export function socialPreview(parent, { row, openGraph }, platform, captures) {
+export function socialPreview(parent, { row, openGraph, descriptionLimit = 500 }, platform, captures) {
   const tags = row.socialMeta;
   const dialog = el('dialog', { class: 'social-editor', 'aria-labelledby': 'social-heading', onclose: () => dialog.remove() });
   const close = el('button', { type: 'button', onclick: () => dialog.close() }, t('Close'));
@@ -30,44 +31,51 @@ export function socialPreview(parent, { row, openGraph }, platform, captures) {
   const card = el('div', { class: 'social-card' }, picture,
     el('div', { class: 'social-copy' }, el('small', { class: 'social-host' }), headline, description));
   const sources = el('div', { class: 'muted social-sources' });
-  const output = el('textarea', { readonly: true, rows: 7, 'aria-label': 'HTML preview', spellcheck: false });
-  const copy = el('button', { type: 'button', onclick: copyHtml }, 'Copy HTML');
+  const output = el('textarea', { readonly: true, dir: 'ltr', rows: 7, 'aria-label': t('HTML preview'), spellcheck: false });
+  const copy = el('button', { type: 'button', onclick: copyHtml }, t('Copy HTML'));
+  const save = el('button', { type: 'button', onclick: () => download('metadata.html', output.value) }, t('Download HTML'));
   const note = el('p', { role: 'status', class: 'muted' });
   const fields = new Map();
   const checks = new Map();
   const editor = el('div', { class: 'stack', oninput: render });
   const include = el('div', { class: 'row', onchange: render });
+  const declarations = row.canonicalEvidence?.sources?.map(s =>
+    s.source + ' · ' + (s.destination || 'Invalid') + (s.queryRedacted ? ' (query hidden)' : ''));
   const observed = { title: row.title, description: row.metaDescription, canonical: row.canonical };
   for (const [group, keys] of Object.entries(groups)) {
     const checked = el('input', { type: 'checkbox', checked: group === 'Open Graph' || group === 'X Card' });
     checks.set(group, checked);
-    include.append(el('label', {}, checked, ' ', group));
+    include.append(el('label', {}, checked, ' ', t(group)));
     const section = el('details', { open: group === (network.value === 'X' ? 'X Card' : 'Open Graph') },
-      el('summary', {}, group));
+      el('summary', {}, t(group)));
     const body = el('div', { class: 'stack' });
     if (group === 'Open Graph') body.append(el('p', { class: 'muted' }, 'Recorded markup · ', openGraph));
     if (group === 'Page metadata') body.append(el('p', { class: 'muted' },
-      'Review HTML and HTTP headers before choosing a canonical or robots directive. Both start blank.'));
+      t('Review HTML and HTTP headers before choosing a canonical or robots directive. Both start blank.')));
     for (const key of keys) {
       const tag = tags?.[key];
       const images = key === 'og:image';
       const multiple = images ? [tag?.value, ...(tag?.alternatives ?? [tag?.other])]
         .filter(Boolean).map(url => url.replace(/[\r\n]/g, ' ')).join('\n') : null;
       const recorded = multiple ?? tag?.value ?? observed[key] ?? '';
+      const existing = key === 'title' ? row.contentStats?.titles : key === 'description' ? row.contentStats?.descriptions : 0;
       const conflict = !images && tag?.other != null;
-      const clipped = tag?.clipped || (key === 'title' && recorded.length >= 300) || (key === 'description' && recorded.length >= 500);
-      const manual = conflict || clipped || ['canonical', 'robots'].includes(key);
+      const clipped = tag?.clipped || row.contentStats?.[key] > recorded.length || (key === 'title' && recorded.length >= 300) || (key === 'description' && recorded.length >= descriptionLimit);
+      const manual = existing > 1 || conflict || clipped || ['canonical', 'robots'].includes(key);
       const input = el(images || key.endsWith('description') || key.endsWith('title') ? 'textarea' : 'input',
         { id: 'draft-' + key.replace(':', '-'), dir: 'auto', rows: 2, maxlength: images ? 8192 : 2048,
-          placeholder: images ? 'One absolute image URL per line' : undefined });
+          placeholder: images ? t('One absolute image URL per line') : undefined });
       input.defaultValue = manual ? '' : recorded;
       const hint = el('small', { class: 'muted' });
-      const evidence = key === 'canonical' && tags?.canonicalSources ? 'Review declarations · ' + tags.canonicalSources.join(' / ') :
+      const evidence = key === 'canonical' && declarations?.length ? 'Review declarations · ' + declarations.join(' / ') :
+        key === 'canonical' && tags?.canonicalSources ? 'Review declarations · ' + tags.canonicalSources.join(' / ') :
+        existing > 1 ? t('Multiple declarations · enter a replacement') :
         conflict ? `Conflict · ${recorded} / ${tag.other}` :
-        clipped ? 'Possibly clipped · enter the full value' :
+        clipped ? t('Possibly clipped · enter the full value') :
         recorded ? `Recorded · ${tag?.source ?? key}${manual ? ' · ' + recorded : ''}` :
-          tag ? 'Empty tag' : tags ? 'No recorded value' : t('Not measured');
-      fields.set(key, { input, hint, evidence });
+          tag ? t('Empty tag') : tags ? t('No recorded value') : t('Not measured');
+      fields.set(key, { input, hint, evidence, replace: Boolean(existing || tag || recorded ||
+        key === 'canonical' && declarations?.length) });
       body.append(el('div', { class: 'field' }, el('label', { for: input.id }, key,
         images && ' (one URL per line)'), input, hint));
     }
@@ -81,8 +89,10 @@ export function socialPreview(parent, { row, openGraph }, platform, captures) {
     const omitted = [];
     for (const [group, keys] of Object.entries(groups)) {
       for (const key of keys) {
-        const { input, hint, evidence } = fields.get(key);
-        hint.textContent = input.value === input.defaultValue ? evidence : 'Edited locally · ' + evidence;
+        const { input, hint, evidence, replace } = fields.get(key);
+        hint.textContent = (input.value === input.defaultValue ? evidence : t('Edited locally') + ' · ' + evidence)
+          + (replace
+            ? ' · ' + t('Replace the existing {key} tag if included', {key}) : '');
         if (!checks.get(group).checked) continue;
         const values = key === 'og:image' ? input.value.split('\n') : [input.value];
         for (const raw of values) {
@@ -98,7 +108,7 @@ export function socialPreview(parent, { row, openGraph }, platform, captures) {
       }
     }
     output.value = html.join('\n');
-    copy.disabled = !output.value;
+    save.disabled = copy.disabled = !output.value;
     if (omitted.length) note.textContent = 'Omitted invalid or relative URLs. Use absolute HTTP(S) URLs for ' + omitted.join(', ') + '.';
     const x = network.value === 'X';
     sources.replaceChildren();
@@ -109,7 +119,7 @@ export function socialPreview(parent, { row, openGraph }, platform, captures) {
       if (fallback) key = 'og:' + name;
       const { input, evidence } = fields.get(key);
       const value = name === 'image' ? input.value.trim().split('\n')[0] : input.value.trim();
-      const origin = input.value !== input.defaultValue ? 'Edited locally' : evidence;
+      const origin = input.value !== input.defaultValue ? t('Edited locally') : evidence;
       sources.append(el('div', {}, el('b', {}, name + ' · '), fallback && 'Fallback · ', key, ' · ', origin));
       return value;
     }
@@ -124,7 +134,7 @@ export function socialPreview(parent, { row, openGraph }, platform, captures) {
     if (archived.get(image)) picture.replaceChildren(archived.get(image));
     else picture.replaceChildren(el('span', {}, image ? 'Image not captured' : 'No image'),
       el('small', {}, small ? '1:1 crop' : x ? '2:1 crop' : '1.91:1 crop'),
-      image && el('bdi', {}, image));
+      ...(image ? [el('bdi', {}, image)] : []));
     if (x && !['summary', 'summary_large_image'].includes(type)) {
       sources.append(el('div', {}, 'Showing a sample large layout. The recorded card type has no matching preview.'));
     }
@@ -145,7 +155,7 @@ export function socialPreview(parent, { row, openGraph }, platform, captures) {
     try {
       await navigator.clipboard.writeText(output.value);
       copy.textContent = t('Copied');
-      setTimeout(() => { copy.textContent = 'Copy HTML'; }, 1800);
+      setTimeout(() => { copy.textContent = t('Copy HTML'); }, 1800);
     } catch { output.select(); note.textContent = 'HTML selected. Use your keyboard to copy it.'; }
   }
   dialog.append(el('div', { class: 'stack' },
@@ -159,9 +169,9 @@ export function socialPreview(parent, { row, openGraph }, platform, captures) {
           editor.firstChild.querySelector('summary').focus();
         } }, 'Review Open Graph markup')),
       editor),
-    el('h3', {}, 'HTML preview'), include,
-    el('p', { class: 'muted' }, 'Replace matching tags in the head. Blank fields and inferred fallbacks are omitted. Review all values before publishing.'),
-    output, note, el('div', { class: 'row' }, copy)));
+    el('h3', {}, t('HTML preview')), include,
+    el('p', { class: 'muted' }, t('Replace matching tags in the head. Blank fields and inferred fallbacks are omitted. Review all values before publishing.')),
+    output, note, el('div', { class: 'row' }, copy, save)));
   parent.append(dialog);
   render();
   dialog.showModal();

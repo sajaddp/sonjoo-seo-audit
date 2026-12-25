@@ -1,6 +1,6 @@
 import { t } from './locale.js';
 import { api, safeAddress, savedSegments, crawlReachability, el, icon, recordedCrawlDepth, table, urlDetailHref } from './core.js';
-import { createArchitectureGraph, sunburst, exportMap } from './architecture-graph.js';
+import { createArchitectureGraph, discoveryWindow, sunburst, exportMap } from './architecture-graph.js';
 
 const pageSize = 36;
 const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
@@ -122,7 +122,7 @@ export function renderArchitecture(host, context) {
   const hierarchy = button(t('Link distance'), () => changeMode('hierarchy'), { 'aria-pressed': 'true' });
   const network = button(t('Link network'), () => changeMode('network'), { 'aria-pressed': 'false', disabled: true });
   const layouts = new Map([['hierarchy', hierarchy], ['network', network]]);
-  for (const [id, label] of [['crawl', t('Crawl tree')], ['directory', t('Directory tree')], ['sunburst', t('Sunburst')], ['force', t('Force diagram')]]) {
+  for (const [id, label] of [['crawl', t('Crawl tree')], ['radial', t('Radial crawl')], ['directory', t('Directory tree')], ['sunburst', t('Sunburst')], ['force', t('Force diagram')]]) {
     layouts.set(id, button(label, () => changeMode(id), { 'aria-pressed': 'false' }));
   }
   const modes = el('div', { class: 'architecture-mode', role: 'group', 'aria-label': t('View by') }, [...layouts.values()]);
@@ -142,6 +142,7 @@ export function renderArchitecture(host, context) {
   const inspector = el('section', { class: 'panel architecture-inspector', 'aria-label': t('URL and links') });
   const radial = el('section', { class: 'architecture-radial panel', 'aria-label': t('Sunburst'), hidden: true });
   let branchUrls;
+  let start;
   const graphPanel = el('div', { class: 'architecture-diagram-panel', hidden: true }, graph.element, radial);
   const workspace = el('div', { class: 'architecture-workspace', hidden: true }, graphPanel, inspector);
   const resultsHeading = el('h3', { id: 'architecture-urls-title', tabindex: '-1' }, t('URLs in this view'));
@@ -154,9 +155,9 @@ export function renderArchitecture(host, context) {
   const jump = button(t('Jump to URL table'), () => resultsHeading.focus(), { hidden: true });
   const downloads = el('div', { class: 'architecture-actions', hidden: true },
     ...['svg', 'html'].map(format => button(t('Export ') + format.toUpperCase(), () => {
-      const current = branchUrls ? branchUrls.map(url => nodes.get(url)) : data.nodes;
-      const caption = [progress.textContent, branchUrls && radial.querySelector('h3').textContent,
-        branchUrls && branchUrls.length + ' URLs in branch', previousRequest.split('?')[1]].filter(Boolean).join(' · ');
+      const current = branchUrls ? branchUrls.map(url => nodes.get(url)) : [...nodes.values()];
+      const caption = [isCrawl() && pathTitle(), progress.textContent, branchUrls && radial.querySelector('h3').textContent,
+        branchUrls && branchUrls.length + ' URLs in branch'].filter(Boolean).join(' · ');
       exportMap({ mode, nodes: current, edges: data.edges, focusUrl: focusedUrl, selectedUrl,
         radial: branchUrls ? radial : null, caption }, format);
     })));
@@ -253,7 +254,7 @@ export function renderArchitecture(host, context) {
   function rememberView() {
     if (host.hidden) return;
     const values = Object.fromEntries(Object.entries(fields).map(([key, control]) => [key, control.value]));
-    history.replaceState({ architecture: { mode, selectedUrl, focusedUrl, offset, search: search.value, values, observedDistances,
+    history.replaceState({ architecture: { mode, start, selectedUrl, focusedUrl, offset, search: search.value, values, observedDistances,
       expanded: !filters.hidden, segment: segments[segment.value]?.query } }, '');
   }
 
@@ -274,8 +275,8 @@ export function renderArchitecture(host, context) {
     }
     overview.hidden = false;
     network.disabled = unknown || nodes.size === 0;
-    for (const id of ['force', 'crawl']) layouts.get(id).disabled = unknown;
-    if (unknown && ['network', 'force', 'crawl'].includes(mode)) setMode('hierarchy');
+    layouts.get('force').disabled = unknown;
+    if (unknown && ['network', 'force'].includes(mode)) setMode('hierarchy');
     replaceOptions(group, t('All folders'), data.groups.map(({ key, label, count }) => [key, `${label} (${quantity(count)})`]));
     const distance = observedDistances;
     const distances = distance ? data.linkDistances ?? [] : data.depths;
@@ -317,7 +318,7 @@ export function renderArchitecture(host, context) {
       filterHint.textContent = `Showing ${quantity(data.groups.length)} of ${quantity(data.groupCount)} folders. Search for a folder path to find other URLs.`;
     }
     const notes = [];
-    if (mode === 'crawl') notes.push('One observed incoming link per URL from the preceding scheduling depth. Separate roots have no such parent in this window. This does not establish discovery order.');
+    if (isCrawl()) notes.push(pathTitle() + '.', t('Only visible URLs are linked. Missing paths do not prove a URL is unreachable.'));
     if (mode === 'directory') notes.push('Folders group visible URLs by path up to six levels. Branches show containment only.');
     if (mode === 'force') notes.push('Spacing reflects the visible links only. It is not a measure of page importance.');
     if (unknown) notes.push('No internal-link graph was recorded for this audit. Recorded URL and HTTP data are still available.');
@@ -352,6 +353,49 @@ export function renderArchitecture(host, context) {
         : entries.length ? 'Recorded connections to URLs in this view' : 'No connections to other URLs in this view';
     return el('div', { class: 'architecture-relationship' }, el('h4', {}, incoming ? 'Links to this URL' : 'Links from this URL'),
       el('p', { class: 'muted' }, description), entries.length ? el('ul', {}, entries) : null);
+  }
+
+  const isCrawl = () => mode === 'crawl' || mode === 'radial';
+  const pathTitle = () => start ? t('Exploratory tree · visible followed links from {url}', {url: address(nodes.get(start))})
+    : t('Recorded first discovery · separate roots include URLs without a visible parent');
+
+  function showMap() {
+    if (!data.nodes.some(node => node.url === start)) start = undefined;
+    nodes = discoveryWindow(data.nodes, data.edges, isCrawl() ? start : undefined);
+    renderOverview();
+    branchUrls = null;
+    radial.hidden = !['sunburst', 'radial'].includes(mode);
+    radial.setAttribute('aria-label', mode === 'radial' ? t('Radial crawl') : t('Sunburst'));
+    graph.element.hidden = !radial.hidden;
+    if (radial.hidden) graph.update({ mode, nodes: [...nodes.values()], edges: data.edges, focusUrl: focusedUrl, selectedUrl });
+    else if (nodes.size) sunburst(radial, { nodes: [...nodes.values()], matches: data.matches }, (urls, browse) => {
+      branchUrls = urls;
+      if (!urls.includes(selectedUrl)) selectUrl(urls[0]);
+      else renderInspector();
+      renderResults();
+      if (browse) resultsHeading.focus();
+    }, isCrawl());
+  }
+
+  function changeRoot(url) {
+    start = url;
+    showMap();
+    renderInspector();
+    renderResults();
+    rememberView();
+    inspector.querySelector('h3').focus();
+  }
+
+  function discoveryPath(node) {
+    const path = [];
+    for (let at = node; at; at = nodes.get(at.pathParent)) path.unshift(at);
+    return el('section', { class: 'discovery-path' },
+      el('h4', {}, start ? t('Exploratory path') : t('First discovery')),
+      el('ol', {}, path.map(at => el('li', {}, el('a', { href: urlDetailHref(at.url, renderedHash ?? scopeHash) },
+        address(at)), ' · ', at.pathSource))),
+      el('div', { class: 'architecture-actions' },
+        button(t('Start here'), () => changeRoot(node.url), { disabled: start === node.url || !data.coverage.graphAvailable }),
+        start && button(t('Reset to recorded tree'), () => changeRoot())));
   }
 
   function renderInspector() {
@@ -397,6 +441,7 @@ export function renderArchitecture(host, context) {
       el('div', { class: 'architecture-actions' },
         el('a', { href: urlDetailHref(node.url, renderedHash ?? scopeHash) }, 'Open URL details'),
         button('Explore this URL’s links', () => explore(node.url), { disabled: !data.coverage.graphAvailable || focusedUrl === node.url })),
+      ...(isCrawl() ? [discoveryPath(node)] : []),
       el('dl', { class: 'architecture-facts' }, facts.map(([key, value]) => el('div', {}, el('dt', {}, key), el('dd', {}, value)))),
       ...notes.filter(Boolean).map((note) => el('p', { class: 'architecture-note' }, note)),
       el('div', { class: 'architecture-relationships' }, relationships(node, true), relationships(node, false)),
@@ -407,7 +452,7 @@ export function renderArchitecture(host, context) {
     const selected = nodes.get(selectedUrl);
     const rows = branchUrls ? branchUrls.map(url => nodes.get(url)) : [...nodes.values()];
     const lens = Boolean(focusedUrl) && data.focused?.url === focusedUrl;
-    pagination.hidden = lens || data.matches <= pageSize;
+    pagination.hidden = lens || rows.length < nodes.size || data.matches <= pageSize;
     previous.disabled = offset === 0;
     next.disabled = offset + pageSize >= data.matches;
     resultRows.replaceChildren(
@@ -460,20 +505,9 @@ export function renderArchitecture(host, context) {
       nodes = new Map(data.nodes.map((node) => [node.url, node]));
       selectedUrl = [selectedUrl, focusedUrl, data.scope.entry].find((url) => nodes.has(url)) ?? nodes.keys().next().value;
       const lens = Boolean(focusedUrl) && data.focused?.url === focusedUrl;
-      renderOverview();
+      showMap();
       jump.hidden = workspace.hidden = results.hidden = !nodes.size;
       downloads.hidden = graphPanel.hidden = !nodes.size;
-      branchUrls = null;
-      radial.hidden = mode !== 'sunburst';
-      graph.element.hidden = !radial.hidden;
-      if (radial.hidden) graph.update({ mode, nodes: data.nodes, edges: data.edges, focusUrl: focusedUrl, selectedUrl });
-      else if (nodes.size) sunburst(radial, data, (urls, browse) => {
-        branchUrls = urls;
-        if (!urls.includes(selectedUrl)) selectUrl(urls[0]);
-        else renderInspector();
-        renderResults();
-        if (browse) resultsHeading.focus();
-      });
       const count = nodes.size;
       const connections = data.links?.truncated ? ' Additional connections are available in URL details.' : '';
       if (!count) progress.textContent = t('No recorded URLs match these filters.');
@@ -542,6 +576,7 @@ export function renderArchitecture(host, context) {
         setMode(saved.mode);
         search.value = saved.search;
         selectedUrl = saved.selectedUrl;
+        start = saved.start;
         focusedUrl = saved.focusedUrl;
         observedDistances = saved.observedDistances;
         offset = saved.offset;

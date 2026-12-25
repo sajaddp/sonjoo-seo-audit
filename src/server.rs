@@ -1049,6 +1049,7 @@ impl ProfessionalFormat {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct ExportBranding {
+    narrative: Option<String>,
     #[serde(default)]
     white_label: bool,
     sections: Option<Vec<professional::pdf::Section>>,
@@ -1086,11 +1087,12 @@ async fn professional_branding(req: Request) -> Result<Branding, Box<Response>> 
     })?;
     let input: ExportBranding = serde_json::from_slice(&bytes).map_err(|_| {
         Box::new(option_error(
-            "Send agency, client and logo strings, a whiteLabel boolean and sections from findings, categories or advisory. All fields are optional.",
+            "Send narrative, agency, client and logo strings, a whiteLabel boolean and sections from findings, categories or advisory. All fields are optional.",
         ))
     })?;
     Branding::new(input.agency, input.client, input.logo)
         .and_then(|branding| branding.customize(input.white_label, input.sections))
+        .and_then(|branding| branding.with_narrative(input.narrative))
         .map_err(|error| Box::new(option_error(error)))
 }
 
@@ -2895,6 +2897,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/search-console.js" => (include_bytes!("../ui/workbench/search-console.js"), JS),
         "/workbench/investigate.js" => (include_bytes!("../ui/workbench/investigate.js"), JS),
         "/workbench/social.js" => (include_bytes!("../ui/workbench/social.js"), JS),
+        "/workbench/planning.js" => (include_bytes!("../ui/workbench/planning.js"), JS),
         "/workbench/tools.js" => (include_bytes!("../ui/workbench/tools.js"), JS),
         "/workbench/performance.js" => (include_bytes!("../ui/workbench/performance.js"), JS),
         "/workbench/redirects.js" => (include_bytes!("../ui/workbench/redirects.js"), JS),

@@ -338,6 +338,9 @@ try {
   await editor.getByRole('button', { name: 'Copy HTML' }).click();
   await editor.getByRole('button', { name: 'Copied' }).waitFor();
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), draft);
+  const htmlDownload = page.waitForEvent('download');
+  await editor.getByRole('button', { name: 'Download HTML' }).click();
+  assert.equal(await readFile(await (await htmlDownload).path(), 'utf8'), draft);
   await editor.evaluate(dialog => { dialog.scrollTop = 0; });
   for (const width of [320, 390, 1360]) {
     await page.setViewportSize({ width, height: 900 });

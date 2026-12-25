@@ -899,3 +899,16 @@
   .pdf-distribution { grid-template-columns: auto 1fr; margin-block-start: 8px; }
   .pdf-distribution > span { grid-column: 1 / -1; font-weight: 650; }
 }
+.repair-matrix { grid-column: 1 / -1; min-width: 0; }
+.repair-matrix > summary { color: var(--accent); cursor: pointer; font-weight: 600; }
+.matrix-scroll { overflow-x: auto; }
+.matrix-scroll table { width: 100%; font-variant-numeric: tabular-nums; }
+.matrix-scroll :is(th,td) { text-align: center; padding: 4px; }
+.matrix-scroll th:first-child { text-align: start; }
+.matrix-scroll button { width: 100%; }
+.repair-plan-row { display: flex; gap: 8px; justify-content: space-between; align-items: center; flex-wrap: wrap; border-block-start: 1px solid var(--line); padding-block-start: 8px; overflow-wrap: anywhere; }
+.repair-plan-row label { display: grid; gap: 4px; }
+.pdf-narrative, .pdf-narrative :is(select, textarea), .report-branding-form { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.pdf-narrative .field { margin-block-start: 10px; }
+.pdf-narrative [role=status] { max-height: 10rem; overflow: auto; }
+.matrix-scroll button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); }

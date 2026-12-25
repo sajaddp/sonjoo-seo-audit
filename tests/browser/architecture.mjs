@@ -83,6 +83,12 @@ try {
   assert.equal(overview.coverage.graphAvailable, true);
   assert.equal(overview.summary.brokenTargets, 1);
   assert.equal(byUrl.get(deep).depth, 3);
+  assert.equal(byUrl.get(entry).firstDiscovery.source, 'entry');
+  assert.equal(byUrl.get(deep).firstDiscovery.parent, topic);
+  assert([guide,catalog].includes(byUrl.get(topic).firstDiscovery.parent));
+  const isolated = await architecture(saved, { depth:'3' });
+  assert.equal(isolated.nodes[0].firstDiscovery.outsideWindow, true);
+  assert.equal(isolated.nodes[0].firstDiscovery.parent, null);
   assert.equal(byUrl.get(deep).linkDistance, 3);
   assert.equal(byUrl.get(deep).crawlDepth, 3);
   assert.equal(byUrl.get(deep).reachability, 'reachable');
@@ -179,11 +185,32 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await radial.getByRole('button', { name: 'Reset' }).click();
   assert(await results.locator('tbody tr').count() > 3);
+  await main.getByRole('button', { name: 'Radial crawl', exact:true }).click();
+  const branches = main.getByRole('group', { name:'Discovery branches' });
+  await branches.getByRole('button').first().press('Enter');
+  const scope = main.getByRole('region', { name:'Radial crawl', exact:true });
+  await scope.getByRole('button', { name:'Browse matching URLs' }).click();
+  const displayed = await results.locator('tbody tr').count();
+  assert(displayed > 0);
+  assert((await scope.innerText()).includes(displayed + ' URLs in scope.'));
+  await scope.getByRole('button', { name:'Reset', exact:true }).click();
+  assert.equal(await results.locator('tbody tr').count(), overview.nodes.length);
   for (const view of ['Crawl tree', 'Directory tree', 'Force diagram', 'Link distance']) {
     await Promise.all([page.waitForResponse((response) => response.url().includes('view=architecture')),
       main.getByRole('button', { name: view, exact: true }).click()]);
     await graphNode(entry).waitFor();
     await page.waitForFunction(() => !document.querySelector('.architecture-workspace[aria-busy]'));
+    if (view === 'Crawl tree') {
+      const requests = [];
+      const record = request => requests.push(request.url());
+      page.on('request', record);
+      await inspector.getByRole('button', { name:'Start here' }).press('Enter');
+      await inspector.getByText('Exploratory path', { exact:true }).waitFor();
+      await inspector.getByRole('button', { name:'Reset to recorded tree' }).press('Enter');
+      await inspector.getByText('First discovery', { exact:true }).waitFor();
+      page.off('request', record);
+      assert.deepEqual(requests, []);
+    }
     const rects = await main.locator('.architecture-map-node').evaluateAll((buttons) =>
       buttons.map((b) => b.style.left + '/' + b.style.top));
     assert(rects.length && rects.length === new Set(rects).size);

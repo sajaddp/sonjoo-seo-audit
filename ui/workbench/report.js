@@ -1,4 +1,5 @@
 import { translated, t } from './locale.js';
+import { repairMatrix, citations, narrativeEditor } from './planning.js';
 import { sheetDialog } from './sheets.js';
 import { renderSearchConsole } from './search-console.js';
 import { looker, rankHistory } from './enrichment.js';
@@ -126,6 +127,7 @@ function rerunLink({ base, result, audit, retained }) {
 }
 
 function brandingDialog(context, restoreFocus) {
+  const narrative = narrativeEditor(context.citations);
   const agency = el('input', { id: 'pdf-agency', type: 'text', maxlength: 100 });
   const client = el('input', { id: 'pdf-client', type: 'text', maxlength: 100 });
   const logo = el('input', { id: 'pdf-logo', type: 'file', accept: 'image/png,.png', 'aria-describedby': 'pdf-logo-hint' });
@@ -156,7 +158,7 @@ function brandingDialog(context, restoreFocus) {
             type: 'checkbox', name: 'sections', value: key + part, 'aria-label': title + ' ' + t(part),
           }), t(part))))),
       el('p', { class: 'muted' }, t('Summary, scope and score limits are always included. Sections without data are omitted.'))),
-    feedback, openPreview, el('div', { class: 'row' }, download, preview, close));
+    narrative.element, feedback, openPreview, el('div', { class: 'row' }, download, preview, close));
   const dialog = el('dialog', { class: 'panel report-branding', 'aria-labelledby': 'report-branding-title' },
     el('h2', { id: 'report-branding-title' }, 'Brand the PDF report'), form);
   form.addEventListener('input', clearPreview);
@@ -170,6 +172,11 @@ function brandingDialog(context, restoreFocus) {
       sections[0].querySelector('input').focus();
       return;
     }
+    if (!narrative.check()) {
+      narrative.element.open = true;
+      narrative.draft.focus();
+      return;
+    }
     const file = logo.files[0];
     if (file?.size > 256 * 1024) {
       feedback.textContent = 'Choose a PNG logo no larger than 256 KB.';
@@ -178,7 +185,8 @@ function brandingDialog(context, restoreFocus) {
     }
     download.disabled = preview.disabled = close.disabled = true;
     const body = { agency: agency.value, client: client.value, whiteLabel: whiteLabel.checked, sections: selected };
-    for (const input of form.querySelectorAll('input')) input.disabled = true;
+    if (narrative.draft.value.trim()) body.narrative = narrative.draft.value;
+    for (const input of form.querySelectorAll('input, textarea, select')) input.disabled = true;
     feedback.textContent = 'Preparing PDF…';
     try {
       if (file) {
@@ -214,12 +222,12 @@ function brandingDialog(context, restoreFocus) {
     } catch (error) {
       feedback.textContent = error.message || t('Could not generate the PDF. Try again.');
     } finally {
-      for (const input of form.querySelectorAll('input')) input.disabled = false;
+      for (const input of form.querySelectorAll('input, textarea, select')) input.disabled = false;
       download.disabled = preview.disabled = close.disabled = false;
       if (!openPreview.hidden && event.submitter === preview) openPreview.focus();
     }
   });
-  return dialog;
+  return { dialog, open() { narrative.refresh(); dialog.showModal(); } };
 }
 
 function reportMenu(toggle) {
@@ -343,10 +351,10 @@ function reportTools(context, site) {
       return;
     }
     const branding = brandingDialog(context, toggle);
-    actions.append(branding);
+    actions.append(branding.dialog);
     formats.append(el('li', {}, el('button', { type: 'button', onClick: () => {
       exports.open = false;
-      branding.showModal();
+      branding.open();
     } }, 'Branded PDF')));
     addFormat('Client PDF', 'pdf');
   });
@@ -1001,6 +1009,15 @@ function reportSummary(host, context, entries, fixes) {
     }
     host.append(disclosure(t('Crawler diagnostics'), diagnostics));
   }
+  if (result.page?.openGraph) {
+    const row = { ...result.page, url: result.page.documentUrl ?? result.url, metaDescription: result.page.description };
+    const tools = el('div', { class: 'stack' }, el('p', {}, row.openGraph));
+    if (row.socialMeta) tools.append(button(t('Preview & edit'), async () => {
+      const { socialPreview } = await import('./social.js');
+      socialPreview(tools, { row, openGraph: row.openGraph, descriptionLimit: 300 });
+    }));
+    host.append(disclosure(t('Open Graph markup'), tools));
+  }
   if (result.page?.customExtraction?.length) {
     host.append(disclosure(t('Custom extraction'), extractionEvidence(result.page.customExtraction)));
   }
@@ -1482,6 +1499,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     name: t(repairName(fix)), categoryName: t(fix.categoryName),
     haystack: (fix.affectedRuleIds ?? [fix.ruleId]).map(id => byRule.get(id)?.haystack).join(' '),
   })) : entries;
+  const matrix = fixQueue && fixes.length ? repairMatrix(fixes, context.estimates, fixHash, findingHash) : null;
   const workbench = el('div', { class: 'report-workbench' });
   const index = el('section', { class: 'report-issue-index', 'aria-label': fixQueue ? t('Priority fixes') : t('Rules') });
   const inspector = el('section', { class: 'report-inspector', 'aria-label': t('Rule evidence') });
@@ -1569,6 +1587,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     }
     // A common sample URL (for example /broken) should not drown out an exact issue match.
     if (!matching.length) matching = pageMatches;
+    matrix?.update(matching.map(entry => fixesByRule.get(entry.id)));
     clear.disabled = !query && !category.value && !classification.value && status.value === defaultStatus;
   }
 
@@ -1638,6 +1657,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   classification.addEventListener('change', applyFilters);
   status.addEventListener('change', applyFilters);
   index.append(count, items, pages);
+  if (matrix) filter.append(matrix.panel);
   workbench.append(filter, index, inspector);
   host.append(workbench);
   if (fixQueue && context.result.reportSummary?.lostPointsByCategory?.length) {
@@ -1849,6 +1869,8 @@ export async function renderReport(main, route) {
   const fixes = (summary?.repairQueue ?? summary?.fixQueue ?? []).map((fix) => ({
     ...fix, categoryName: categoriesByRule.get(fix.ruleId) ?? fix.categoryName,
   }));
+  context.estimates = new Map();
+  context.citations = () => citations(context.result, entries, fixes, context.estimates);
   context.fixesByRule = new Map(fixes.flatMap(fix => (fix.affectedRuleIds ?? [fix.ruleId]).map(id => [id, fix])));
   const findingRules = new Set(entries.map(({ id: ruleId }) => ruleId));
   context.ruleHref = ({ ruleId }) => context.fixesByRule.has(ruleId) ? fixHash(context.fixesByRule.get(ruleId).ruleId)

@@ -29,6 +29,7 @@ pub(crate) enum Section {
 
 #[derive(Default)]
 pub(crate) struct Branding {
+    narrative: Option<String>,
     agency: Option<String>,
     client: Option<String>,
     logo: Option<String>,
@@ -70,6 +71,20 @@ impl Branding {
         }
         self.white_label = white_label;
         self.sections = sections;
+        Ok(self)
+    }
+
+    pub(crate) fn with_narrative(mut self, text: Option<String>) -> Result<Self> {
+        if let Some(text) = text.filter(|s| !s.trim().is_empty()) {
+            if text.chars().count() > 3000
+                || text
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+            {
+                bail!("Use up to 3,000 characters of plain report text.");
+            }
+            self.narrative = Some(super::Redactions::default().text(&text));
+        }
         Ok(self)
     }
 
@@ -490,6 +505,13 @@ fn distribution(
 }
 
 fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> Result<()> {
+    if let Some(text) = &branding.narrative {
+        write!(
+            out,
+            r#"<h2>Author notes</h2><p dir="auto" style="white-space:pre-wrap;overflow-wrap:anywhere">{}</p>"#,
+            xml(text)
+        )?;
+    }
     let findings = summary::repair_queue(&metadata["reportSummary"]);
     let queue = findings.unwrap_or_default();
     write!(
@@ -1024,6 +1046,19 @@ mod tests {
         };
         let branding =
             Branding::new(Some("Bright <Studio>".into()), Some("مشتری".into()), None).unwrap();
+        let notes = Branding::default()
+            .with_narrative(Some(
+                "سلام <script>\nAuthorization: Bearer private-token".into(),
+            ))
+            .unwrap();
+        let custom = write_html(&report, &notes);
+        assert!(custom.contains("سلام &lt;script&gt;"));
+        assert!(!custom.contains("private-token"));
+        assert!(
+            Branding::default()
+                .with_narrative(Some("a".repeat(3001)))
+                .is_err()
+        );
         let html = write_html(&report, &branding);
         for expected in [
             "Executive summary",

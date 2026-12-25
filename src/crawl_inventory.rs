@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::ser::{Error as _, Serialize, SerializeMap, SerializeSeq, Serializer};
 use serde_json::Value;
 
+pub(crate) const FIRST: &str = "_firstDiscovery";
 pub(crate) const SOURCES: &str = "_discoverySources";
 pub(crate) const DEPTH: &str = "_depthByUrl";
 pub(crate) const MEASUREMENT: &str = "_discoveryMeasurement";
@@ -52,7 +53,7 @@ impl Inventory {
         for record in records {
             index.append(record)?;
         }
-        for section in [DEPTH, SOURCES, MEASUREMENT] {
+        for section in [DEPTH, SOURCES, FIRST, MEASUREMENT] {
             for (url, data) in snapshot[section].as_object().into_iter().flatten() {
                 index.set(section, url, data)?;
             }
@@ -244,7 +245,56 @@ impl Inventory {
             .try_into()?)
     }
 
+    pub(crate) fn restore_discovery(&self, snapshot: &Value) -> Result<()> {
+        for (url, first) in snapshot[FIRST].as_object().into_iter().flatten() {
+            if matches!(
+                first["source"].as_str(),
+                Some(
+                    "entry"
+                        | "import"
+                        | "link"
+                        | "javascript"
+                        | "canonical"
+                        | "redirect"
+                        | "sitemap"
+                )
+            ) && crate::context::validate_url(url).is_ok()
+                && (first["parent"].is_null()
+                    || first["parent"]
+                        .as_str()
+                        .is_some_and(|raw| crate::context::validate_url(raw).is_ok()))
+            {
+                self.set(
+                    FIRST,
+                    url,
+                    &serde_json::json!({"source":first["source"],"parent":first["parent"]}),
+                )?;
+            }
+        }
+        for section in [SOURCES, DEPTH] {
+            for url in snapshot[section]
+                .as_object()
+                .into_iter()
+                .flat_map(|m| m.keys())
+            {
+                if self.get(FIRST, url)?.is_null() {
+                    self.set(FIRST, url, &Value::Null)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(crate) fn source(&self, url: &str, kind: &str) -> Result<()> {
+        self.source_from(url, kind, None)
+    }
+
+    pub(crate) fn source_from(&self, url: &str, kind: &str, parent: Option<&str>) -> Result<()> {
+        self.db
+            .prepare_cached(
+                "INSERT OR IGNORE INTO fields VALUES (?1,?2,json_object('source',?3,'parent',?4))",
+            )?
+            .execute(params![FIRST, url, kind, parent])?;
         self.db
             .prepare_cached(
                 "INSERT INTO fields VALUES (?1,?2,json_array(?3))
@@ -453,6 +503,33 @@ mod tests {
             Ok(())
         })?;
         assert_eq!(ordinal, 1024);
+        Ok(())
+    }
+
+    #[test]
+    fn first_discovery_survives_other_links_and_snapshot_import() -> Result<()> {
+        let seed = "https://example.org/from-sitemap";
+        let old = "https://example.org/older";
+        let replay = Inventory::new()?;
+        replay.restore_discovery(
+            &json!({FIRST:{seed:{"source":"sitemap","parent":null}}, DEPTH:{old:3,seed:0}}),
+        )?;
+        for url in [seed, old] {
+            replay.source_from(url, "link", Some("https://example.org/"))?;
+        }
+        assert_eq!(replay.get(FIRST, seed)?["source"], "sitemap");
+        assert!(replay.get(FIRST, old)?.is_null());
+        let index = Inventory::new()?;
+        index.source_from("child", "link", Some("a"))?;
+        index.source_from("child", "link", Some("b"))?;
+        index.source("seed", "sitemap")?;
+        index.source_from("seed", "link", Some("a"))?;
+        let restored = Inventory::import(&[], &json!({FIRST:Section(&index,FIRST)}))?;
+        assert_eq!(restored.get(FIRST, "child")?["parent"], "a");
+        assert_eq!(
+            restored.get(FIRST, "seed")?,
+            json!({"source":"sitemap","parent":null})
+        );
         Ok(())
     }
 }
