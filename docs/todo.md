@@ -1,14 +1,14 @@
 # Sonjoo SEO Audit Roadmap
 
-The roadmap orders **24 open issues in 11 execution groups** across two remaining levels of delivery complexity. There are 6 single-issue groups and five coordinated groups covering the other 18 issues.
+The roadmap orders **23 open issues in 10 execution groups** across two remaining levels of delivery complexity. There are five single-issue groups and five coordinated groups covering the other 18 issues.
 
 ## Roadmap overview
 
 | Level | Complexity | Groups | Issues | Points | Share of points | pain score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| [4](#level-4) | Complex | 4 | 7 | 55 | 31.25% | 6.3/10 |
-| [5](#level-5) | Very complex | 7 | 17 | 121 | 68.75% | 7.2/10 |
-| **Total** | | **11** | **24** | **176** | **100%** | **7.0/10** |
+| [4](#level-4) | Complex | 3 | 6 | 42 | 25.77% | 6.7/10 |
+| [5](#level-5) | Very complex | 7 | 17 | 121 | 74.23% | 7.2/10 |
+| **Total** | | **10** | **23** | **163** | **100%** | **7.1/10** |
 
 ## How to use this roadmap
 
@@ -21,13 +21,7 @@ The roadmap orders **24 open issues in 11 execution groups** across two remainin
 
 ## Level 4
 
-**Complex · 4 groups · 7 issues · 55 points**
-
-The million-page benchmark can use a released build before the pipeline optimization in Group 60. Record the build and test conditions so later results can be compared.
-
-| Group | Issue | Scope | Points | pain score |
-| ---: | --- | --- | ---: | ---: |
-| 55 | [#149](https://github.com/sajaddp/sonjoo-seo-audit/issues/149) | Publish a reproducible end-to-end benchmark of at least one million pages using a released executable. | 13 | 4/10 |
+**Complex · 3 groups · 6 issues · 42 points**
 
 ### Group 56 — Duplicate groups and editable metadata (13 points)
 
