@@ -1,5 +1,5 @@
 import { t } from './locale.js';
-import { api, el, safeAddress } from './core.js';
+import { api, el, icon, pageHeader, safeAddress } from './core.js';
 
 function field(label, input) {
   return el('label', { class: 'field' }, label, input);
@@ -13,7 +13,7 @@ function copyButton(getText) {
       if (!text) return;
       await navigator.clipboard.writeText(text);
       status.textContent = t('Copied');
-    } catch { status.textContent = 'Clipboard unavailable. Select the text and copy manually.'; }
+    } catch { status.textContent = t('Clipboard unavailable. Select the text and copy manually.'); }
   } }, t('Copy')), status);
 }
 
@@ -39,11 +39,12 @@ export function campaign(destination, values, replace) {
 }
 
 function builder() {
-  const destination = el('input', { type: 'url', placeholder: 'https://example.com/' });
-  const inputs = tags.map(() => el('input', { dir: 'auto' }));
+  const destination = el('input', { type: 'url', dir: 'ltr', placeholder: 'https://example.com/' });
+  const inputs = ['newsletter', 'email', 'spring_sale', 'shoes', 'header_link']
+    .map(placeholder => el('input', { dir: 'auto', placeholder }));
   const accept = el('input', { type: 'checkbox' });
   const existing = el('div', { class: 'stack' });
-  const preview = el('textarea', { readonly: true, rows: 3 });
+  const preview = el('textarea', { readonly: true, dir: 'ltr', rows: 3 });
   const status = el('p', { role: 'status' });
   const copy = copyButton(() => preview.value);
   function update(event) {
@@ -53,19 +54,36 @@ function builder() {
     existing.firstChild.textContent = result.existing?.join(' · ') || '';
     preview.value = result.url || '';
     copy.hidden = !result.url;
-    status.textContent = destination.value ? result.error || '' : t('Enter a destination, source, medium and campaign name.');
+    status.textContent = destination.value ? t(result.error) || '' : t('Enter a destination, source, medium and campaign name.');
     copy.lastChild.textContent = '';
   }
-  existing.append(el('p'), el('label', {}, accept, ' Replace existing campaign fields, including empty optional fields'));
+  existing.append(el('p', { dir: 'ltr' }), el('label', {}, accept, ' ', t('Replace existing campaign fields, including empty optional fields')));
   update();
-  return el('section', { class: 'panel tool-panel stack', oninput: update },
-    el('h2', {}, t('UTM link builder')), field(t('Destination'), destination), existing,
+  return el('div', { class: 'panel tool-panel stack', oninput: update },
+    field(t('Destination'), destination), existing,
     el('div', { class: 'campaign-fields' }, [t('Source'), t('Medium'), t('Campaign name'), t('Term (optional)'), t('Content (optional)')].map((label,i) => field(label, inputs[i]))),
     status, field(t('Campaign URL'), preview), copy);
 }
 
-export function renderTools(main) {
-  main.replaceChildren(el('div', { class: 'seo-tools stack' }, el('h1', {}, t('SEO tools')), builder(), draftEditor(), gapsEditor()));
+export function renderTools(main, path) {
+  const tools = [
+    { href: '/tools/utm', title: t('UTM link builder'), icon: 'link', render: builder,
+      description: t('Add campaign tags to a link so you can see which email, ad or post brought visitors to your site.') },
+    { href: '/tools/draft', title: t('Draft content analysis'), icon: 'reports', render: draftEditor,
+      description: t('Paste a draft to count words and find repeated phrases before you publish.') },
+    { href: '/tools/keyword-gaps', title: t('Competitor keyword gaps'), icon: 'logs', render: gapsEditor,
+      description: t('Import a JSON file of search rankings to find keywords your competitors rank for but your site misses.') },
+  ];
+  const tool = tools.find(item => item.href === path);
+  const title = t('SEO tools');
+  const directory = () => el('ul', { class: 'panel tool-directory' }, tools.map(item =>
+    el('li', {}, el('a', { href: item.href },
+      icon(item.icon, 22), el('div', {}, el('h2', {}, item.title), el('p', {}, item.description)), icon('arrow', 18)))));
+  main.replaceChildren(el('div', { class: 'seo-tools' },
+    pageHeader(tool ? { title: tool.title, description: tool.description,
+      breadcrumb: el('a', { class: 'tools-back', href: '/tools' }, icon('arrow', 16), title) }
+      : { title, description: t('Use these tools without starting an audit or changing a saved report.') }),
+    tool ? tool.render() : directory()));
 }
 
 export function snippet(row) {
@@ -95,29 +113,30 @@ export function snippet(row) {
 }
 
 function draftEditor() {
-  const language = el('select', {}, ...[['en','English'],['fa','Persian'],['und','Other']].map(([value,label]) => el('option',{value},label)));
+  const language = el('select', {}, ...[['en','English'],['fa','Persian'],['und','Other']].map(([value,label]) => el('option',{value},t(label))));
   const text = el('textarea', { dir: 'auto', rows: 8, maxlength: 32000, autocomplete: 'off' });
   const result = el('div', { class: 'stack', 'aria-live': 'polite' });
   let revision = 0;
   async function analyze() {
     const current = ++revision;
-    result.textContent = 'Analyzing…';
+    result.textContent = t('Analyzing…');
     try {
       const report = await api('/api/draft', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: text.value, language: language.value }) });
       if (current !== revision) return;
-      result.replaceChildren(el('h3', {}, report.words + ' words · ' + language.selectedOptions[0].textContent),
+      result.replaceChildren(el('h2', {}, t('Words') + ' · ' + report.words + ' · ' + language.selectedOptions[0].textContent),
         ...report.checks.map(check => el('p', {}, check.message)),
-        el('p', {}, 'Top phrases · share of all same-length word sequences. Select a phrase to see the first occurrence.'),
-        ...report.groups.map(({total,items},i) => el('details', {}, el('summary', {}, ['Words','Bigrams','Trigrams'][i] + ' · ' + total),
+        el('p', {}, t('Select a phrase to highlight its first use. Percentages compare phrases of the same length.')),
+        ...report.groups.map(({total,items},i) => el('details', {}, el('summary', {}, t(['Words','Bigrams','Trigrams'][i]) + ' · ' + total),
           items.map(item => el('button', { type:'button', dir:'auto', onclick: () => {
             text.focus(); text.setSelectionRange(item.start, item.end);
           } }, item.example + ' · ' + item.count + ' · ' + (100 * item.count / total).toFixed(2) + '%')))));
     } catch (error) { if (current === revision) result.textContent = error.message; }
   }
-  return el('details', { class: 'panel tool-panel', oninput: () => { revision++; result.replaceChildren(); } },
-    el('summary', {}, t('Draft content analysis')), el('div', {class:'stack'}, el('p', {}, 'Processed by your local Sonjoo server. No audit or saved draft.'),
-    field(t('Language'), language), field(t('Draft text'), text), el('button', { onclick: analyze }, t('Analyze draft')), result));
+  return el('div', { class: 'panel tool-panel stack', oninput: () => { revision++; result.replaceChildren(); } },
+    field(t('Language'), language), field(t('Draft text'), text),
+    el('div', { class: 'row' }, el('button', { class: 'primary', onclick: analyze }, t('Analyze draft')),
+      el('span', { class: 'muted' }, t('Sonjoo analyzes this text locally without saving it.'))), result);
 }
 
 export function matchTarget(value, target) {
@@ -350,11 +369,11 @@ export function keywordGaps(rows, reference, competitors) {
 }
 function gapsEditor() {
   const file=el('input',{type:'file',accept:'.json'});
-  const reference=el('input',{placeholder:'example.org'});
-  const domains=el('input',{placeholder:'example.net, example.com'});
-  const query=el('input',{placeholder:'Search queries'});
+  const reference=el('input',{dir:'ltr',placeholder:'example.org'});
+  const domains=el('input',{dir:'ltr',placeholder:'example.net, example.com'});
+  const query=el('input',{dir:'auto',placeholder:t('Search queries')});
   const only=el('input',{type:'checkbox',checked:true});
-  const result=el('div',{class:'stack'});
+  const result=el('div',{class:'stack','aria-live':'polite'});
   let rows;
   const sample={query:'seo',domain:'example.org',date:'2026-01-01',location:'US',language:'en',device:'mobile',engine:'Google',range:20,state:'outside',complete:true};
   function show() {
@@ -364,33 +383,38 @@ function gapsEditor() {
       const others=[...new Set(domains.value.toLowerCase().split(',').map(d=>d.trim()).filter(d=>d&&d!==own))];
       if (!own || !others.length || others.length>10) throw Error('Choose a reference and 1–10 other domains.');
       const matches=keywordGaps(rows,own,others).filter(r=>(!only.checked||r.reason==='Confirmed gap')&&r.query.toLowerCase().includes(query.value.toLowerCase()));
-      result.replaceChildren(el('p',{},'Showing '+Math.min(100,matches.length)+' of '+matches.length+' comparisons. Export includes all matching rows.'),
+      result.replaceChildren(el('p',{},t('Showing {shown} of {total} comparisons. Export includes all matches.', { shown: Math.min(100,matches.length), total: matches.length })),
         el('button',{onclick:()=>{
           const link=el('a',{download:'keyword-gaps.json',href:URL.createObjectURL(new Blob([JSON.stringify(matches)],{type:'application/json'}))});
           link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
-        }},'Export results'),
-        ...matches.slice(0,100).map(r=>el('p',{},el('strong',{},r.query+' · '+r.reason),el('br'),
+        }},t('Export results')),
+        ...matches.slice(0,100).map(r=>el('p',{},el('strong',{},r.query+' · '+t(r.reason)),el('br'),
           [r.engine,r.device,r.location,r.language,r.date,'Top '+r.range].join(' · '),el('br'),
           [own,r.referencePosition ?? '—',r.referenceUrl, r.domain,r.position ?? '—',r.url].join(' · '))));
-    } catch (e) { result.textContent=e.message; }
+    } catch (e) { result.textContent=t(e.message); }
   }
   file.onchange=async()=>{
     rows=undefined;
-    result.textContent='Reading observations…';
+    result.textContent=t('Reading observations…');
     const input=file.files[0];
     try {
       if(!input || input.size>4*1024*1024) throw Error('Select a JSON file up to 4 MiB.');
       const parsed=JSON.parse(await input.text());
       if (input!==file.files[0]) return;
       rows=parsed; show();
-    } catch { if (input===file.files[0]) result.textContent='Select a valid JSON file up to 4 MiB.'; }
+    } catch { if (input===file.files[0]) result.textContent=t('Select a valid JSON file up to 4 MiB.'); }
   };
   for (const control of [reference,domains,query,only]) control.oninput=()=>result.replaceChildren();
-  return el('details',{class:'panel tool-panel'},el('summary',{},t('Competitor keyword gaps')),el('div',{class:'stack'},
-    el('p',{},'Local JSON only. A gap requires an explicit complete outside result and a ranked competitor in the same sample. No provider requests or score changes.'),
-    el('details',{},el('summary',{},'Example JSON'),el('pre',{},JSON.stringify([sample,{...sample,domain:'example.net',state:'ranked',position:3,url:'https://example.net/seo'}],null,2))),
-    field('Reference domain',reference), field('Competitors (comma separated)',domains),field('Ranking observations',file),
-    field('Query contains',query),el('div',{class:'row'},el('label',{},only,' Confirmed gaps only'),el('button',{onclick:show},t('Compare'))),result));
+  return el('div', { class: 'panel tool-panel stack' },
+    el('div', { class: 'campaign-fields' }, field(t('Reference domain'), reference), field(t('Competitors (comma separated)'), domains)),
+    field(t('Ranking observations'), file),
+    el('p', { class: 'muted' }, t('Use a local JSON file with up to 10,000 rows (4 MiB). Sonjoo does not fetch rankings.')),
+    el('details', {}, el('summary', {}, t('Example JSON')),
+      el('p', {}, t('In this example, example.net ranks third for “seo” and example.org is outside the top 20.')),
+      el('pre', { dir: 'ltr' }, JSON.stringify([sample, { ...sample, domain: 'example.net', state: 'ranked', position: 3, url: 'https://example.net/seo' }], null, 2))),
+    field(t('Query contains'), query),
+    el('div', { class: 'row' }, el('label', {}, only, ' ', t('Confirmed gaps only')),
+      el('button', { class: 'primary', onclick: show }, t('Compare'))), result);
 }
 
 const fieldCache=new Map();

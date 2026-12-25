@@ -101,6 +101,7 @@ const iconPaths = {
   sites: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z M2 12h20 M12 2c3 3 4 6 4 10s-1 7-4 10c-3-3-4-6-4-10s1-7 4-10z',
   logs: 'M3 4h18v16H3z M7 15v-3 M12 15V8 M17 15v-5',
   reports: 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6',
+  link: 'M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L12 5 M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12 19',
   schedule: 'M4 5h16v16H4z M4 10h16 M8 3v4 M16 3v4 M8 14h3 M14 14h2 M8 17h3',
   activity: 'M2 12h4l3-7 4 14 3-7h6',
   settings: 'M4 6h7m4 0h5M4 12h3m4 0h9M4 18h10m4 0h2 M11 4h4v4h-4z M7 10h4v4H7z M14 16h4v4h-4z',

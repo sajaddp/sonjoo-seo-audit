@@ -25,6 +25,7 @@ try {
   const routes = [
     ['/', 'Audit overview'], ['/run', 'New audit'], ['/sites', 'Sites'], ['/history', 'Reports'],
     ['/schedules', 'Schedules'], ['/activity', /Activity/i], ['/logs', 'Log analysis'], ['/tools', 'SEO tools'], ['/settings', 'Settings'], [report, 'Audit report'],
+    ['/tools/utm', 'UTM link builder'], ['/tools/draft', 'Draft content analysis'], ['/tools/keyword-gaps', 'Competitor keyword gaps'],
     ['/runs/2026-01-01-404404', 'Report unavailable'], ['/donate', 'Support Sonjoo'], ['/license', 'MIT License'],
   ];
 
@@ -44,7 +45,19 @@ try {
   }
 
   await page.goto(base + '/tools');
-  await page.getByText('Competitor keyword gaps', {exact:true}).click();
+  await page.getByRole('main').getByRole('link', { name: 'UTM link builder' }).waitFor();
+  assert.equal(await page.locator('main input, main textarea, main select').count(), 0);
+  await page.getByRole('link', { name: 'UTM link builder' }).click();
+  await page.waitForURL(base + '/tools/utm');
+  await page.getByLabel('Destination', { exact: true }).fill('https://example.org/');
+  await page.getByLabel('Source', { exact: true }).fill('newsletter');
+  await page.getByLabel('Medium', { exact: true }).fill('email');
+  await page.getByLabel('Campaign name').fill('spring');
+  assert.equal(await page.getByLabel('Campaign URL').inputValue(), 'https://example.org/?utm_source=newsletter&utm_medium=email&utm_campaign=spring');
+  assert.equal(await page.locator('#sidebar a[href="/tools"]').getAttribute('aria-current'), 'location');
+  await page.getByRole('main').getByRole('link', { name: 'SEO tools' }).click();
+  await page.getByRole('link', { name: 'Competitor keyword gaps' }).click();
+  await page.waitForURL(base + '/tools/keyword-gaps');
   await page.getByLabel('Reference domain').fill('example.org');
   await page.getByLabel('Competitors (comma separated)').fill('example.net');
   await page.getByLabel('Ranking observations').setInputFiles({
@@ -83,7 +96,7 @@ try {
   await page.getByRole('button',{name:'Save target'}).click();
   await page.getByText('Saved locally.', {exact:true}).nth(1).waitFor();
   await page.reload();
-  await page.getByText('UTM link builder').waitFor();
+  await page.getByRole('heading', { name: 'Competitor keyword gaps', level: 1 }).waitFor();
   await mountNotes();
   await page.getByText('Manual review', {exact:true}).click();
   await page.getByText(/Normal · Review landing page/).click();

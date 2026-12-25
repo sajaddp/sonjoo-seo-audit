@@ -35,7 +35,7 @@ Choose **Donate to Sonjoo** in the sidebar to copy or scan a [recipient wallet](
 
 ## Use SEO tools without a crawl
 
-Open **SEO tools** from the sidebar. These tools leave the saved report and its score unchanged.
+Open **SEO tools** from the sidebar and select a tool. Each tool has its own page that you can bookmark. Use the **SEO tools** link above the title to return to the list. These tools leave the saved report and its score unchanged.
 
 - **UTM link builder** creates a campaign URL from a destination, source, medium and campaign name. Review any existing campaign parameters before replacing them. The destination is never opened.
 - **Draft content analysis** processes the text on your local Sonjoo server. Select a language and choose **Analyze draft**. Open a phrase group and select a phrase to highlight its first occurrence. The percentage uses all word sequences of that length in the draft. Editing clears the results. Sonjoo does not save the draft.

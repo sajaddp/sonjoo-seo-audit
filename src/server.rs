@@ -611,6 +611,9 @@ fn workbench_title(path: &str) -> Option<&'static str> {
         "/activity" => Some("Activity"),
         "/logs" => Some("Log analysis"),
         "/tools" => Some("SEO tools"),
+        "/tools/utm" => Some("UTM link builder"),
+        "/tools/draft" => Some("Draft content analysis"),
+        "/tools/keyword-gaps" => Some("Competitor keyword gaps"),
         "/settings" => Some("Settings"),
         "/donate" => Some("Support Sonjoo"),
         _ => {
