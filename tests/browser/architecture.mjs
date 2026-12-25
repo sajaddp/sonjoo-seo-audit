@@ -149,6 +149,7 @@ try {
     assert.equal(file.suggestedFilename(), 'site-architecture.' + format.toLowerCase());
     const source = await (await import('node:fs/promises')).readFile(await file.path(), 'utf8');
     assert(source.includes('architecture-guides') && source.includes('<svg'));
+    assert(source.includes('Vazirmatn') && source.includes('data:font/woff2;base64,'));
     if (format === 'HTML') {
       const offline = await context.newPage();
       await offline.setViewportSize({ width: 360, height: 740 });

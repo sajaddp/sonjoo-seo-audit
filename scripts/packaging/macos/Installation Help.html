@@ -6,6 +6,13 @@
   <meta name="color-scheme" content="light dark">
   <title>Install Sonjoo on your Mac</title>
   <style>
+    @font-face {
+      font-family: Vazirmatn;
+      src: url("../../../ui/fonts/vazirmatn.woff2") format("woff2");
+      font-weight: 100 900;
+      font-display: swap;
+    }
+
     :root {
       color-scheme: light dark;
       --background: #f3f6fa;
@@ -34,7 +41,7 @@
       padding: clamp(0.75rem, 4vw, 3rem);
       background: var(--background);
       color: var(--text);
-      font: 1rem/1.6 system-ui, sans-serif;
+      font: 1rem/1.6 Vazirmatn, system-ui, sans-serif;
     }
 
     main {
@@ -55,7 +62,7 @@
     li + li { margin-top: 0.35rem; }
     a { color: var(--link); text-underline-offset: 0.2em; }
     a:focus-visible { outline: 3px solid var(--link); outline-offset: 3px; }
-    code { font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+    code { font-family: inherit; overflow-wrap: anywhere; }
 
     aside {
       padding: 0.9rem 1rem;

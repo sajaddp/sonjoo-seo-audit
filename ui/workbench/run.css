@@ -293,7 +293,7 @@
 .extraction-tests { align-items: stretch; }
 .extraction-tests > .stack { grid-template-rows: auto 1fr auto; justify-items: start; gap: 7px; }
 .extraction-tests .profile-field { width: 100%; }
-.extraction-tests textarea { font-family: var(--mono); font-size: .8125rem; }
+.extraction-tests textarea { font-family: var(--display); font-size: .8125rem; }
 
 @media (max-width: 700px) {
   .profile-list-row { grid-template-columns: minmax(0, 1fr); gap: 6px; }

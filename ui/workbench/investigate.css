@@ -326,7 +326,7 @@ button.investigation-filter-tag:not(.icon-button) {
   grid-template-columns: minmax(0, 245px) minmax(0, 106px);
   gap: 8px;
 }
-.investigation-address { font: .81rem/1.45 var(--mono); overflow-wrap: anywhere; }
+.investigation-address { font: .81rem/1.45 var(--display); overflow-wrap: anywhere; }
 .investigation-url-link { display: grid; align-content: center; min-height: 32px; text-decoration: none; }
 .investigation-url-link:hover { text-decoration: underline; }
 .inventory-table .inventory-preview { unicode-bidi: plaintext; }
@@ -587,7 +587,7 @@ button.investigation-filter-tag:not(.icon-button) {
 .url-detail-header { gap: 5px; }
 .url-detail-header h2 {
   scroll-margin-block-start: calc(var(--topline-height) + 60px);
-  font: 680 1rem/1.45 var(--mono);
+  font: 680 1rem/1.45 var(--display);
   overflow-wrap: anywhere;
 }
 .url-detail-meta,
@@ -690,7 +690,7 @@ button.investigation-filter-tag:not(.icon-button) {
   overflow-wrap: anywhere;
   color: var(--ink);
   background: var(--subtle);
-  font: .78rem/1.5 var(--mono);
+  font: .78rem/1.5 var(--display);
 }
 
 .url-detail-extraction-value { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -774,7 +774,7 @@ button.investigation-filter-tag:not(.icon-button) {
 .social-editor h2 { margin-right: auto; }
 .social-editor summary { color: var(--accent); font-weight: 650; padding-block: 6px; }
 .social-editor details[open] > summary { margin-bottom: 6px; }
-.social-editor textarea[readonly] { font-family: var(--mono); font-size: .86rem; }
+.social-editor textarea[readonly] { font-family: var(--display); font-size: .86rem; }
 .social-layout { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); gap: 20px; }
 .social-layout .stack { min-width: 0; }
 .social-card { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
@@ -788,7 +788,7 @@ button.investigation-filter-tag:not(.icon-button) {
 .social-card[data-layout="LinkedIn"] p, .social-card[data-layout="X"] strong, .social-image bdi { -webkit-line-clamp: 1; }
 .social-sources { font-size: .85rem; }
 
-.search-preview { max-width: 600px; overflow-wrap: anywhere; font: 14px/1.5 Arial, sans-serif; }
+.search-preview { max-width: 600px; overflow-wrap: anywhere; font: 14px/1.5 var(--display); }
 .search-preview.mobile { max-width: 340px; }
 .search-preview > div { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .search-preview > div:first-of-type { font-size: 20px; color: var(--accent, LinkText); -webkit-line-clamp: 1; }

@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use std::borrow::Cow;
 use std::io::Write;
 
+const FONT: &str = "Vazirmatn";
 const NAVY: Color = Color::RGB(0x142E49);
 const BLUE: Color = Color::RGB(0x185BA4);
 const GOLD: Color = Color::RGB(0xF3C171);
@@ -549,6 +550,7 @@ pub(crate) fn repairs(report: &ExportReport, writer: impl Write + Send) -> Resul
     let sheet = book.inner.add_worksheet();
     sheet
         .set_name("Progress")?
+        .set_column_range_format(0, 1, &Format::new().set_font_name(FONT))?
         .set_column_width(0, 58)?
         .set_column_width(1, 16)?;
     sheet.write_string(
@@ -962,6 +964,7 @@ impl<'a> Table<'a> {
         sheet.set_tab_color(BLUE).set_screen_gridlines(false);
         sheet.set_row_height(0, 27)?;
         let header = Format::new()
+            .set_font_name(FONT)
             .set_background_color(NAVY)
             .set_font_color(WHITE)
             .set_align(FormatAlign::VerticalCenter)
@@ -973,6 +976,7 @@ impl<'a> Table<'a> {
             sheet.write_string_with_format(0, last_column, title, &header)?;
         }
         let plain = Format::new()
+            .set_font_name(FONT)
             .set_font_color(NAVY)
             .set_align(FormatAlign::Top);
         let striped = plain.clone().set_background_color(STRIPE);
@@ -1220,6 +1224,8 @@ mod tests {
         let mut output = Vec::new();
         write(&fixture("report", None), &mut output).unwrap();
         let mut archive = Zip::new(Cursor::new(&output)).unwrap();
+        let styles = entry(&mut archive, "xl/styles.xml");
+        assert!(styles.contains(r#"<name val="Vazirmatn""#));
         let workbook = entry(&mut archive, "xl/workbook.xml");
         assert!(workbook.contains(r#"name="Categories""#));
         assert!(workbook.contains(r#"name="Issues""#));

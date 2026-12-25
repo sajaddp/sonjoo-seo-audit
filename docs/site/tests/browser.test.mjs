@@ -89,6 +89,11 @@ test('homepage headline and benchmark score stay in their columns with web and f
       if (fallback) await page.route('**/*.woff2', (route) => route.abort());
       await page.goto(docs());
       await page.evaluate(() => document.fonts.ready);
+      if (!fallback) {
+        assert.ok(await page.evaluate(() =>
+          [...document.fonts].some(font => font.family === 'Vazirmatn' && font.status === 'loaded')
+          && ['body', 'h1'].every(selector => getComputedStyle(document.querySelector(selector)).fontFamily.startsWith('Vazirmatn'))));
+      }
       for (const width of [320, 390, 751, 752, 959, 960, 1024, 1280, 1440, 1920]) {
         await page.setViewportSize({ width, height: 900 });
         const context = `${width}px, fallback fonts: ${fallback}`;

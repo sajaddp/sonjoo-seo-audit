@@ -20,7 +20,7 @@ main:has(.product-home) > .content-panel {
 }
 
 .product-home :is(h2, h3) {
-  font-family: 'Bricolage Grotesque', var(--sl-font);
+  font-family: var(--sl-font);
   color: var(--color-ink);
   text-wrap: pretty;
 }
@@ -329,7 +329,7 @@ main:has(.product-home) > .content-panel {
 }
 
 .sample-report .report-sheet h3 {
-  font: 700 1.35rem / 1.2 'Bricolage Grotesque', var(--sl-font);
+  font: 700 1.35rem / 1.2 var(--sl-font);
   letter-spacing: -0.02em;
 }
 
@@ -668,7 +668,7 @@ main:has(.product-home) > .content-panel {
 :where(.product-sections) .research-score { align-self: stretch; }
 :where(.product-sections) .research-number {
   color: var(--color-ink);
-  font: 730 clamp(3.2rem, 7vw, 5.2rem)/1 'Bricolage Grotesque', var(--sl-font);
+  font: 730 clamp(3.2rem, 7vw, 5.2rem)/1 var(--sl-font);
   letter-spacing: -0.035em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

@@ -40,6 +40,19 @@ fn array<'a>(v: &'a Value, key: &str) -> &'a [Value] {
         .map(Vec::as_slice)
         .unwrap_or(&[])
 }
+
+/// Standalone reports and maps must not need a connection to the dashboard.
+pub(crate) static EXPORT_FONT_CSS: LazyLock<String> = LazyLock::new(|| {
+    use base64::Engine as _;
+    let font = base64::engine::general_purpose::STANDARD
+        .encode(include_bytes!("../ui/fonts/vazirmatn.woff2"));
+    let license = include_str!("../ui/fonts/OFL-Vazirmatn.txt");
+    format!(
+        r#"/* {license} */
+@font-face{{font-family:"Vazirmatn";src:url("data:font/woff2;base64,{font}") format("woff2");font-weight:100 900;font-display:swap}}"#
+    )
+});
+
 pub(crate) fn xml(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")

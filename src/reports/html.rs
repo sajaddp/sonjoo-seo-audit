@@ -163,8 +163,7 @@ fn write_document(
     let pages = result["coverage"]["measured"]
         .as_u64()
         .unwrap_or_else(|| n(result, "crawledPages"));
-    let font = base64::engine::general_purpose::STANDARD
-        .encode(include_bytes!("../../ui/fonts/dm-sans.woff2"));
+    let font = crate::reports::EXPORT_FONT_CSS.as_str();
     let mark = base64::engine::general_purpose::STANDARD
         .encode(include_bytes!("../../ui/images/sonjoo-mark.png"));
     let theme = include_str!("../../assets/report/theme.css");
@@ -178,8 +177,8 @@ fn write_document(
 <title>{name} — SEO Audit Report</title>
 <style>
 {theme}
-@font-face{{font-family:"DM Sans";src:url("data:font/woff2;base64,{font}") format("woff2");font-weight:400 700;font-display:swap}}
-:root{{color-scheme:light;font:16px/1.55 "DM Sans",system-ui,sans-serif;background:var(--color-surface);color:var(--color-ink)}}
+{font}
+:root{{color-scheme:light;font:16px/1.55 "Vazirmatn",system-ui,sans-serif;background:var(--color-surface);color:var(--color-ink)}}
 *{{box-sizing:border-box}}
 body{{width:min(100% - 2rem,68rem);margin:auto;padding-block:2rem}}
 a{{color:var(--color-accent);text-underline-offset:3px}}
@@ -188,7 +187,7 @@ h1{{color:var(--color-accent);font-size:clamp(2.5rem,6vw,4.5rem);font-weight:650
 h1,h2,p{{margin:.35rem 0}}
 .report-brand{{display:flex;align-items:center;gap:.35rem;font-weight:700}}
 .address,li,pre{{overflow-wrap:anywhere}}
-.address{{color:var(--color-muted);font: .875rem/1.55 ui-monospace,monospace}}
+.address{{color:var(--color-muted);font: .875rem/1.55 "Vazirmatn",system-ui,sans-serif}}
 .metrics{{display:grid;grid-template-columns:repeat(auto-fit,minmax(8rem,1fr));gap:2px;margin:1.5rem 0 .5rem;background:var(--color-surface)}}
 .metrics div{{background:var(--color-accent-soft);padding:1rem}}
 .metrics dt{{font-size:.875rem;color:var(--color-muted)}}
@@ -211,6 +210,7 @@ ul.rows{{padding:0;list-style:none;margin:0}}
 .tag.fail{{background:var(--color-fail-bg);color:var(--color-fail)}}
 .tag.warn{{background:var(--color-warn-bg);color:var(--color-warn)}}
 .tag.pass{{background:var(--color-pass-bg);color:var(--color-pass)}}
+pre,code{{font-family:inherit}}
 pre{{max-height:24rem;overflow:auto;white-space:pre-wrap;padding:.6rem;background:var(--color-soft);border:1px solid var(--color-line);border-radius:5px}}
 footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:var(--color-muted)}}
 </style></head><body><header>
@@ -393,8 +393,8 @@ footer{{border-block-start:1px solid var(--color-line);padding-block:1rem;color:
     }
     write!(
         out,
-        r#"</main><footer><a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a><details><summary>DM Sans font license</summary><pre tabindex="0">{}</pre></details><details><summary>Tailwind CSS license</summary><pre tabindex="0">{}</pre></details></footer></body></html>"#,
-        xml(include_str!("../../ui/fonts/OFL-DM-Sans.txt")),
+        r#"</main><footer><a href="https://sajaddehshiri.ir/">Created by Sajad Dehshiri</a><details><summary>Vazirmatn font license</summary><pre tabindex="0">{}</pre></details><details><summary>Tailwind CSS license</summary><pre tabindex="0">{}</pre></details></footer></body></html>"#,
+        xml(include_str!("../../ui/fonts/OFL-Vazirmatn.txt")),
         xml(include_str!("../../LICENSES/tailwindcss.txt")),
     )?;
     Ok(())

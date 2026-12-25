@@ -444,6 +444,13 @@ try {
   // The interface preference survives navigation without changing report data.
   const language = anotherTab.locator('#settings-language');
   const catalog = await (await anotherTab.request.get(base + '/workbench/locales.json')).json();
+  const usesVazirmatn = () => anotherTab.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].some(font => font.family === 'Vazirmatn' && font.status === 'loaded')
+      && ['body', 'main h1', '#settings-language'].every(selector =>
+        getComputedStyle(document.querySelector(selector)).fontFamily.startsWith('Vazirmatn'));
+  });
+  assert(await usesVazirmatn(), 'en');
   assert.equal(await language.inputValue(), 'en');
   assert.deepEqual(await language.locator('option').allTextContents(), ['English', 'فارسی', 'العربية', '简体中文', 'Русский', 'Türkçe']);
   const placeholders = text => (text.match(/\{\w+\}/g) ?? []).sort();
@@ -463,13 +470,7 @@ try {
     assert.equal(await language.inputValue(), code);
     assert.equal(await anotherTab.locator('html').getAttribute('lang'), code);
     assert.equal(await anotherTab.locator('html').getAttribute('dir'), dir);
-    const usesVazirmatn = await anotherTab.evaluate(async () => {
-      await document.fonts.ready;
-      return [...document.fonts].some(font => font.family === 'Vazirmatn' && font.status === 'loaded')
-        && ['body', 'main h1', '#settings-language'].every(selector =>
-          getComputedStyle(document.querySelector(selector)).fontFamily.startsWith('Vazirmatn'));
-    });
-    assert.equal(usesVazirmatn, code === 'fa' || code === 'ar', code);
+    assert(await usesVazirmatn(), code);
     if (['ar', 'fa', 'tr'].includes(code)) {
       await anotherTab.goto(base);
       const horizontalSign = selector => anotherTab.locator(selector).evaluate(svg => Math.sign(svg.getScreenCTM().a));

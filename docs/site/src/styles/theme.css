@@ -21,21 +21,15 @@
 }
 
 @font-face {
-  font-family: 'DM Sans';
-  src: url('../../../../ui/fonts/dm-sans.woff2') format('woff2');
-  font-weight: 100 1000;
-  font-display: optional;
-}
-
-@font-face {
-  font-family: 'Bricolage Grotesque';
-  src: url('../../../../ui/fonts/bricolage-grotesque.woff2') format('woff2');
-  font-weight: 200 800;
-  font-display: optional;
+  font-family: 'Vazirmatn';
+  src: url('../../../../ui/fonts/vazirmatn.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
 }
 
 :root {
-  --sl-font: 'DM Sans', system-ui, sans-serif;
+  --sl-font: 'Vazirmatn', system-ui, sans-serif;
+  --sl-font-system-mono: var(--sl-font);
   --sl-color-accent-low: var(--color-accent-soft);
   --sl-color-accent: var(--color-accent);
   --sl-color-accent-high: var(--color-accent-hover);
@@ -73,7 +67,7 @@
 .site-title {
   gap: 0.6rem;
   color: var(--color-ink);
-  font-family: 'Bricolage Grotesque', var(--sl-font);
+  font-family: var(--sl-font);
   font-weight: 700;
   min-block-size: 2.75rem;
 }
@@ -156,7 +150,7 @@ site-search dialog {
 }
 
 h1 {
-  font-family: 'Bricolage Grotesque', var(--sl-font);
+  font-family: var(--sl-font);
   letter-spacing: -0.025em;
   text-wrap: balance;
 }

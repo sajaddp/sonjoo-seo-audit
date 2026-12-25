@@ -23,7 +23,7 @@
 .report-address a:hover { color: var(--accent); text-decoration: underline; }
 .report-address:focus-within { white-space: normal; overflow: visible; }
 .report-record { margin-top: 7px; color: var(--muted); font-size: .8rem; }
-.report-id { font: .76rem var(--mono); margin-inline-start: auto; }
+.report-id { font: .76rem var(--display); margin-inline-start: auto; }
 .report-tools { justify-content: flex-end; max-inline-size: 100%; }
 .report-jump { display: none; }
 .report-picker > summary {

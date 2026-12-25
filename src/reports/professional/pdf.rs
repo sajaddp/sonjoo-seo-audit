@@ -139,21 +139,20 @@ fn validate_logo(value: &str) -> Result<String> {
     bail!("The PNG logo is incomplete")
 }
 
-const BRAND_FOOTER: &str =
-    "@page { @bottom-left { content: 'Sonjoo'; color: #495e73; font: 8pt Arial, sans-serif; } }";
+const BRAND_FOOTER: &str = "@page { @bottom-left { content: 'Sonjoo'; color: #495e73; font: 8pt Vazirmatn, sans-serif; } }";
 const PRINT_STYLE: &str = r#"
 @page {
   size: A4;
   margin: 15mm 15mm 19mm;
-  @bottom-right { content: counter(page) ' / ' counter(pages); color: #495e73; font: 8pt Arial, sans-serif; }
+  @bottom-right { content: counter(page) ' / ' counter(pages); color: #495e73; font: 8pt Vazirmatn, sans-serif; }
 }
 @page inventory {
   size: A4 landscape;
   margin: 14mm 15mm 17mm;
-  @bottom-right { content: counter(page) ' / ' counter(pages); color: #495e73; font: 8pt Arial, sans-serif; }
+  @bottom-right { content: counter(page) ' / ' counter(pages); color: #495e73; font: 8pt Vazirmatn, sans-serif; }
 }
 *, *::before, *::after { box-sizing: border-box; }
-body { margin: 0; color: var(--color-ink); background: white; font: 10pt/1.48 'DM Sans', 'Noto Sans', Arial, sans-serif; print-color-adjust: exact; overflow-wrap: anywhere; }
+body { margin: 0; color: var(--color-ink); background: white; font: 10pt/1.48 'Vazirmatn', system-ui, sans-serif; print-color-adjust: exact; overflow-wrap: anywhere; }
 body.inventory { page: inventory; }
 header { padding: 5mm 6mm 6mm; margin-bottom: 6mm; border-top: 1.1mm solid var(--color-gold); background: var(--color-night); color: white; }
 .header-brand { display: flex; align-items: center; gap: 3mm; min-height: 7mm; font-size: 11pt; font-weight: 700; }
@@ -187,7 +186,7 @@ li { margin-bottom: .8mm; }
 .issue-url { break-after: avoid; }
 .recommendation { white-space: pre-wrap; }
 .recommendation strong { margin-inline-end: 1mm; }
-pre { margin: 0; color: var(--color-muted); font: 8pt/1.24 ui-monospace, 'Noto Sans Mono', monospace; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate; }
+pre { margin: 0; color: var(--color-muted); font: 8pt/1.24 'Vazirmatn', system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate; }
 table { border-collapse: collapse; table-layout: fixed; width: 100%; }
 thead { display: table-header-group; }
 th { text-align: start; }
@@ -234,7 +233,7 @@ fn write_document(report: &ExportReport, branding: &Branding, out: &mut impl Wri
         _ => ("SEO audit report", "report"),
     };
     let theme = include_str!("../../../assets/report/theme.css");
-    let font = STANDARD.encode(include_bytes!("../../../ui/fonts/dm-sans.woff2"));
+    let font = crate::reports::EXPORT_FONT_CSS.as_str();
     let (suffix, footer) = if branding.white_label {
         ("", "")
     } else {
@@ -245,7 +244,7 @@ fn write_document(report: &ExportReport, branding: &Branding, out: &mut impl Wri
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><title>{title}{suffix}</title><style>
-@font-face{{font-family:'DM Sans';src:url('data:font/woff2;base64,{font}') format('woff2');font-weight:400 700}}
+{font}
 {theme}{PRINT_STYLE}{footer}</style></head><body class="{body_class}"><header>
 <div class="header-brand">"#
     )?;
@@ -1061,6 +1060,7 @@ mod tests {
         );
         let html = write_html(&report, &branding);
         for expected in [
+            r#"font-family:"Vazirmatn""#,
             "Executive summary",
             "52/100",
             "Measured 2 of 3 pages",

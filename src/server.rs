@@ -2919,7 +2919,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/url-detail.js" => (include_bytes!("../ui/workbench/url-detail.js"), JS),
         "/workbench/validation.js" => (include_bytes!("../ui/workbench/validation.js"), JS),
         "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
-        "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
+        "/workbench/export-font.css" => (crate::reports::EXPORT_FONT_CSS.as_bytes(), CSS),
         "/vazirmatn.woff2" => (include_bytes!("../ui/fonts/vazirmatn.woff2"), "font/woff2"),
         "/workbench/sonjoo-whiteboard.png" => (
             include_bytes!("../ui/workbench/sonjoo-whiteboard.png"),

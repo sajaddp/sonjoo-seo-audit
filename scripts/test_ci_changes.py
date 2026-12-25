@@ -37,7 +37,7 @@ class PathRoutingTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(classify({path})[0], RUNTIME)
         self.assertEqual(classify({"assets/report/theme.css"})[0], {"rust", "browser"})
-        self.assertEqual(classify({"ui/fonts/bricolage-grotesque.woff2"})[0], {"rust", "browser", "docs"})
+        self.assertEqual(classify({"ui/fonts/vazirmatn.woff2"})[0], {"rust", "browser", "docs"})
         self.assertEqual(classify({"Cargo.lock"})[0], RUNTIME)
 
     def test_mcp_only_and_dashboard_only_changes(self):

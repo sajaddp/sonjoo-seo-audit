@@ -680,7 +680,7 @@ function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption 
   const w = Math.max(840, circle ? 840 : layout.width + 80);
   const h = circle ? Math.max(620, 60 + radial.querySelectorAll('.sunburst-list button').length * 16) : layout.height;
   const svg = svgNode('svg', { viewBox: `0 0 ${w} ${h + 96}`, width: w, height: h + 96,
-    'font-family': 'system-ui, sans-serif', 'font-size': 14, fill: '#172c36' });
+    'font-family': 'Vazirmatn, system-ui, sans-serif', 'font-size': 14, fill: '#172c36' });
   svg.append(svgNode('title', {}, caption), svgNode('rect', { width: '100%', height: '100%', fill: '#fff' }));
   const label = (x, y, text, size = 14) => svgNode('text', { x, y, 'font-size': size }, text);
   svg.append(label(20, 30, 'Site architecture · ' + mode, 20),
@@ -733,9 +733,12 @@ function vectorMap({ mode, nodes, edges, focusUrl, selectedUrl, radial, caption 
   return svg;
 }
 
-export function exportMap(options, format) {
+export async function exportMap(options, format) {
   const names = new Map(options.nodes.map(n => [n.url, n.displayUrl || n.url]));
   const svg = vectorMap(options, names);
+  // Keep the map usable with system fonts if the dashboard has been stopped.
+  const font = await fetch('/workbench/export-font.css').then(r => r.ok ? r.text() : '').catch(() => '');
+  if (font) svg.append(svgNode('style', {}, font));
   const xml = new XMLSerializer().serializeToString(svg);
   // Include only the bounded, filtered branch. Build text nodes before
   // serialization so addresses and titles cannot become active HTML.
@@ -752,7 +755,7 @@ export function exportMap(options, format) {
   const html = `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1"><title>Site architecture</title>
     <style>
-      body{font:16px/1.5 system-ui;margin:1rem;background:#fff;color:#172c36;overflow-wrap:anywhere}
+      body{font:16px/1.5 Vazirmatn,system-ui,sans-serif;margin:1rem;background:#fff;color:#172c36;overflow-wrap:anywhere}
       h1{font-size:1.4rem;margin:0 0 .5rem}header{display:flex;flex-wrap:wrap;gap:.5rem}
       button,summary{font:inherit;cursor:pointer;padding:.5rem;min-height:44px;box-sizing:border-box}
       button{border:1px solid #557585;background:#f5f8fa;color:inherit;border-radius:5px}
