@@ -36,13 +36,13 @@ export async function priorities(host, audit) {
       const [first] = fixes;
       const action = fix => href + '#fix-' + encodeURIComponent(fix.ruleId);
       const advice = translated ? t(issueAdvice(first, first.recommendation)) : first.recommendation;
-      const main = el('div', { class: 'stack' }, el('h2', {}, repairName(first)),
+      const main = el('div', { class: 'stack' }, el('h2', {}, t(repairName(first))),
         advice && el('p', { class: 'muted' }, advice),
         el('div', { class: 'row' }, el('a', { href: action(first), class: 'button primary' }, t('Review fix'), icon('arrow', 17)),
           detailLink(href + '#fix-queue', t('All issues'))));
       host.replaceChildren(main, sharedDestination(first) ?? (fixes.length > 1
         ? el('div', { class: 'more-fixes' }, el('h3', {}, t('Next priorities')),
-          fixes.slice(1).map(fix => detailLink(action(fix), repairName(fix))))
+          fixes.slice(1).map(fix => detailLink(action(fix), t(repairName(fix)))))
         : el('p', { class: 'muted' }, affectedReach(first))));
     } else {
       host.replaceChildren(el('h2', {}, t('No prioritized fixes')),

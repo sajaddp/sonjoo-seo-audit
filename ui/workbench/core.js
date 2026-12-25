@@ -207,17 +207,17 @@ export function conservativeScoreBounds(report) {
 export function issueAction({ ruleId, status }) {
   if (status !== 'fail' && status !== 'warn') return null;
   switch (ruleId) {
-    case 'core-viewport-present': return t('Add a mobile viewport tag');
-    case 'links-broken-internal': return t('Fix broken internal links');
-    case 'links-internal-present': return t('Add internal links');
-    case 'links-invalid': return t('Fix invalid links');
+    case 'core-viewport-present': return 'Add a mobile viewport tag';
+    case 'links-broken-internal': return 'Fix broken internal links';
+    case 'links-internal-present': return 'Add internal links';
+    case 'links-invalid': return 'Fix invalid links';
     default: return null;
   }
 }
 
 export function issueAdvice({ ruleId, status }, recommendation) {
   if (ruleId === 'core-viewport-present' && status === 'fail') {
-    return t('Set the viewport in the page’s <head>. Add or update a single <meta name="viewport" content="width=device-width, initial-scale=1"> tag.');
+    return 'Set the viewport in the page’s <head>. Add or update a single <meta name="viewport" content="width=device-width, initial-scale=1"> tag.';
   }
   return /^Resolve the condition described in the evidence and rerun the .+ check\.$/.test(recommendation) ? null : recommendation;
 }
@@ -226,24 +226,24 @@ export function repairName(fix) {
   const cause = fix.sharedCause?.kind ?? fix.relationship;
   if (fix.status === 'fail') {
     switch (fix.ruleId) {
-      case 'cwv-fcp': return t('Make the first content appear sooner');
-      case 'cwv-lcp': return t('Reduce the time to display the largest content');
-      case 'core-title-present': return t('Add a missing page title');
-      case 'js-rendered-title': return t('Add a title to the rendered page');
-      case 'core-description-present': return t('Add a meta description');
-      case 'links-localhost': return t('Replace links that point to localhost');
-      case 'security-https-redirect': return t('Redirect HTTP requests to HTTPS');
-      case 'content-duplicate-near': return t('Review near-duplicate content');
-      case 'crawl-isolated-url': return t('Review isolated URLs');
-      case 'security-https': return t('Serve the page over HTTPS');
-      case 'images-alt-present': return t('Add missing image alternatives');
+      case 'cwv-fcp': return 'Make the first content appear sooner';
+      case 'cwv-lcp': return 'Reduce the time to display the largest content';
+      case 'core-title-present': return 'Add a missing page title';
+      case 'js-rendered-title': return 'Add a title to the rendered page';
+      case 'core-description-present': return 'Add a meta description';
+      case 'links-localhost': return 'Replace links that point to localhost';
+      case 'security-https-redirect': return 'Redirect HTTP requests to HTTPS';
+      case 'content-duplicate-near': return 'Review near-duplicate content';
+      case 'crawl-isolated-url': return 'Review isolated URLs';
+      case 'security-https': return 'Serve the page over HTTPS';
+      case 'images-alt-present': return 'Add missing image alternatives';
     }
   }
-  if (cause === 'broken-resource') return t('Restore or replace a missing resource');
-  if (cause === 'redirect-target') return t('Update references to a redirected URL');
-  if (cause === 'broken-link-target') return t('Fix links to a broken page');
-  if (fix.ruleId === 'core-title-unique' && fix.status === 'warn') return t('Give pages distinct titles');
-  return issueAction(fix) || t(fix.ruleName) || fix.ruleId;
+  if (cause === 'broken-resource') return 'Restore or replace a missing resource';
+  if (cause === 'redirect-target') return 'Update references to a redirected URL';
+  if (cause === 'broken-link-target') return 'Fix links to a broken page';
+  if (fix.ruleId === 'core-title-unique' && fix.status === 'warn') return 'Give pages distinct titles';
+  return issueAction(fix) || fix.ruleName || fix.ruleId;
 }
 
 const countFormat = new Intl.NumberFormat(translated ? language : undefined);
@@ -260,16 +260,16 @@ export function destinationCounts(fix) {
     ? { observed: 1, sampled: false } : fix.brokenDestinations;
 }
 
-export function affectedReach(fix) {
+export function affectedReach(fix, formatCount = counted) {
   if (fix.targetScope === 'site') {
-    const affected = fix.affectedUrls == null ? 'Affected targets unknown' : counted(fix.affectedUrls, 'affected target');
-    const checked = fix.checkedUrls == null ? 'URLs checked unknown' : counted(fix.checkedUrls, 'URL') + ' checked';
+    const affected = fix.affectedUrls == null ? 'Affected targets unknown' : formatCount(fix.affectedUrls, 'affected target');
+    const checked = fix.checkedUrls == null ? 'URLs checked unknown' : formatCount(fix.checkedUrls, 'URL') + ' checked';
     return `Site-wide · ${affected} · ${checked}`;
   }
   const destinations = destinationCounts(fix);
-  const pages = counted(fix.affectedUrls, sharedTarget(fix) || destinations ? 'referring page' : 'observed URL');
+  const pages = formatCount(fix.affectedUrls, sharedTarget(fix) || destinations ? 'referring page' : 'observed URL');
   if (!destinations) return pages;
-  return counted(destinations.observed, 'broken destination') + (destinations.sampled ? ' in sample' : '') + ' · ' + pages;
+  return formatCount(destinations.observed, 'broken destination') + (destinations.sampled ? ' in sample' : '') + ' · ' + pages;
 }
 
 export function sharedDestination(fix) {

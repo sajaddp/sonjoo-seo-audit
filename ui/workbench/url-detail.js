@@ -169,8 +169,8 @@ function renderIssue(issue, row, ruleHref, context) {
   const failed = issue.status === 'fail';
   const outcome = advisory ? t('Advisory') : failed ? t('Failed') : issue.status === 'warn' ? t('Warning') : 'Finding';
   const destination = ruleHref?.(issue);
-  const name = issueAction(issue) || issue.ruleName || issue.ruleId || 'Finding';
-  const advice = issueAdvice(issue, issue.recommendation);
+  const name = t(issueAction(issue) || issue.ruleName || issue.ruleId || 'Finding');
+  const advice = t(issueAdvice(issue, issue.recommendation));
   const hasEvidence = issue.details && Object.keys(issue.details).some((key) => key !== 'pageUrl');
   const item = el('li', { class: 'url-detail-issue' },
     el('div', { class: 'url-detail-issue-head' }, el('h4', {}, name),

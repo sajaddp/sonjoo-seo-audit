@@ -8,11 +8,11 @@ import { fixValidationAction, renderFixValidation } from './validation.js';
 import { extractionEvidence } from './extraction-results.js';
 
 const statusLabels = {
-  fail: t('Failed'),
-  warn: t('Warning'),
-  pass: t('Passed'),
-  'not-measured': t('Not measured'),
-  advisory: t('Advisory'),
+  fail: 'Failed',
+  warn: 'Warning',
+  pass: 'Passed',
+  'not-measured': 'Not measured',
+  advisory: 'Advisory',
 };
 const reasons = {
   'needs-browser': t('Browser rendering required'),
@@ -53,21 +53,21 @@ const needsReview = fix => fix?.reviewState === 'needs-verification';
 const defaultClass = { fail: 'issue', warn: 'warning' };
 const priorityLabels = { high: t('Higher priority'), low: t('Lower priority') };
 const countFormat = new Intl.NumberFormat();
-function severityBreakdown(row, fix) {
+function severityBreakdown(row, fix, formatCount = counted) {
   if (fix?.targetScope === 'site' || row.targetScope === 'site') return null;
   const counts = Number.isInteger(fix?.failedPages) ? fix : row;
   const { failedPages, warningPages } = counts;
   if (!Number.isInteger(failedPages) || failedPages < 1) return null;
   if (Number.isInteger(warningPages) && warningPages > 0) {
-    return `${counted(failedPages, 'failure')} · ${counted(warningPages, 'warning')}`;
+    return `${formatCount(failedPages, 'failure')} · ${formatCount(warningPages, 'warning')}`;
   }
   const affected = counts.affectedPages ?? counts.affectedUrls;
   return affected > failedPages
-    ? `${counted(failedPages, 'failure')} · ${counted(affected - failedPages, 'additional affected page')}` : null;
+    ? `${formatCount(failedPages, 'failure')} · ${formatCount(affected - failedPages, 'additional affected page')}` : null;
 }
 
 function statusChip(status) {
-  return el('span', { class: 'report-chip', 'data-tone': status }, statusLabels[status] ?? status ?? '—');
+  return el('span', { class: 'report-chip', 'data-tone': status }, t(statusLabels[status]) ?? status ?? '—');
 }
 
 function address(value) {
@@ -601,7 +601,7 @@ function reportPriorities(entries, fixes) {
       const summary = needsReview(fix) ? t('Needs verification') : t(fix.priorityReason || fix.categoryName || '');
       list.append(el('li', {}, link(fixHash(fix.ruleId), [
         el('span', { class: 'report-issue-rank', 'aria-label': t('Priority ') + (index + 1) }, index + 1),
-        el('span', {}, el('strong', {}, repairName(fix)), el('small', {}, summary)),
+        el('span', {}, el('strong', {}, t(repairName(fix))), el('small', {}, summary)),
         el('span', {}, !needsReview(fix) && (distribution ? el('small', {}, distribution) : statusChip(fix.status)),
           el('small', {}, affectedReach(fix))),
         icon('chevron', 16),
@@ -1024,7 +1024,7 @@ function reportEntries(context) {
     const categoryName = t(category.categoryName ?? context.categoryNames.get(category.categoryId) ?? category.categoryId);
     for (const row of category.results ?? []) {
       const metadata = context.ruleMetadata[row.ruleId];
-      const name = issueAction(row) ?? t(row.ruleName ?? metadata?.name ?? row.ruleId);
+      const name = t(issueAction(row) ?? row.ruleName ?? metadata?.name ?? row.ruleId);
       const status = ruleStatus(row);
       entries.push({
         row, metadata, id: row.ruleId, status, name,
@@ -1043,23 +1043,23 @@ function reportEntries(context) {
     || (b.row.priority ?? 0) - (a.row.priority ?? 0) || a.name.localeCompare(b.name));
 }
 
-function structuredEvidence(details) {
+function structuredEvidence(details, translate = t) {
   const evidence = el('div', { class: 'report-evidence-facts' });
   if (!details) return evidence;
   const facts = descriptionList([
-    [t('Page type'), details.pageType], [t('Manual review'), details.manualReview], ['Credentials', details.credentialEvidence],
+    [translate('Page type'), details.pageType], [translate('Manual review'), details.manualReview], ['Credentials', details.credentialEvidence],
     ['Google Search AI control', details.googleSearchAiControl], ['Direct /llms.txt', details.direct?.state],
   ], 'report-small-facts');
   if (facts.childElementCount) evidence.append(facts);
   const structured = details.structuredData;
   if (structured) {
     const { jsonParsed, jsonErrors } = structured.syntax;
-    evidence.append(el('section', {}, el('h4', {}, t('Structured data')),
+    evidence.append(el('section', {}, el('h4', {}, translate('Structured data')),
       el('p', {}, 'Schema.org ' + structured.schemaOrg + ' · Google Search Central ' + structured.googleSearchCentral),
       el('p', {}, 'JSON-LD scripts parsed ' + jsonParsed + ', errors ' + jsonErrors + '. HTML syntax unchecked. Actual search appearance is unknown.'),
       ...structured.entities.map(({ format, type, knownType, unknownProperties, search }) =>
         disclosure([format, type, search.eligibility.replaceAll('-', ' ')].join(' · '), descriptionList([
-          ['Known type', knownType ? t('Yes') : t('No')], ['Unknown properties', unknownProperties.join(', ')],
+          ['Known type', knownType ? translate('Yes') : translate('No')], ['Unknown properties', unknownProperties.join(', ')],
           ['Missing or invalid requirements', search.requiredIssues?.join(', ')],
           ['Missing recommendations', search.missingRecommended?.join(', ')],
         ], 'report-small-facts'))),
@@ -1209,14 +1209,18 @@ function evidencePages(context, entry, fixQueue, referring = false) {
   return wrapper;
 }
 
-function copyBrief(context, fix, examplePage, recommendation, distribution) {
+// Keep the handoff independent of both dashboard and browser language.
+const briefCount = (count, label) => Number.isFinite(count)
+  ? `${count.toLocaleString('en-US')} ${label}${count === 1 ? '' : 's'}` : 'Count unavailable';
+
+function copyBrief(context, fix, examplePage, recommendation, row) {
   const wrapper = el('div', { class: 'report-brief' });
   const feedback = el('p', { class: 'report-inline-status', role: 'status' });
-  const output = el('pre', { tabindex: '0', 'aria-label': t('Developer brief') });
+  const output = el('pre', { tabindex: '0', lang: 'en', dir: 'ltr', 'aria-label': 'English brief' });
   output.hidden = true;
-  const copy = button(t('Copy developer brief'), async () => {
+  const copy = button(t('Copy for writer or AI'), async () => {
     copy.disabled = true;
-    feedback.textContent = t('Preparing developer brief…');
+    feedback.textContent = t('Preparing English brief…');
     try {
       const rules = fix.affectedRuleIds ?? [fix.ruleId];
       const pageLimit = 100;
@@ -1224,10 +1228,12 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
       output.hidden = true;
       const shared = sharedTarget(fix);
       const siteWide = fix.targetScope === 'site';
+      const title = repairName(fix);
+      const distribution = severityBreakdown(row, fix, briefCount);
       const lines = [
-        repairName(fix) !== fix.ruleName && repairName(fix),
+        title !== fix.ruleName && title,
         `${fix.ruleName} (${fix.ruleId})`,
-        `${distribution ?? statusLabels[fix.status]} · ${affectedReach(fix)}`
+        `${distribution ?? statusLabels[fix.status] ?? fix.status} · ${affectedReach(fix, briefCount)}`
           + (Number.isFinite(fix.estimatedPoints) ? ` · ${fix.estimatedPoints} estimated points` : ''),
         fix.priorityReason && 'Priority · ' + fix.priorityReason,
         fix.whyItMatters && 'Why it matters · ' + fix.whyItMatters,
@@ -1249,7 +1255,7 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
             truncated = true;
             break collect;
           }
-          feedback.textContent = `Preparing developer brief… ${counted(seen.size, 'row')} collected.`;
+          feedback.textContent = t('Preparing English brief…') + ' (' + seen.size + ')';
           const query = new URLSearchParams({ status: 'issues', limit: Math.min(50, pageLimit - seen.size), offset });
           const data = await api(`${context.base}/rules/${encodeURIComponent(id)}/pages?${query}`);
           for (const page of data.pages ?? []) {
@@ -1257,7 +1263,7 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
             if (!page.pageUrl || seen.has(key)) continue;
             const url = rules.length > 1 ? id + ' · ' + page.pageUrl : page.pageUrl;
             const block = [`${url} · ${statusLabels[page.status] ?? page.status}${page.message ? ' · ' + page.message : ''}`];
-            const evidence = structuredEvidence(page.details);
+            const evidence = structuredEvidence(page.details, text => text);
             for (const node of evidence.querySelectorAll('li, dd')) {
               block.push('  ' + [...node.childNodes].map(part => part.textContent.trim()).filter(Boolean).join(' · '));
             }
@@ -1276,20 +1282,20 @@ function copyBrief(context, fix, examplePage, recommendation, distribution) {
         }
       }
       const limitNote = truncated
-        ? `Page evidence limited to ${pageLimit} rows or ${countFormat.format(characterLimit)} characters. ${counted(seen.size, 'row')} included. See the report for more.`
+        ? `Page evidence limited to ${pageLimit} rows or ${characterLimit.toLocaleString('en-US')} characters. ${briefCount(seen.size, 'row')} included. See the report for more.`
         : '';
       if (truncated) lines.push(limitNote);
       output.textContent = lines.join('\n');
       output.hidden = false;
       try {
         await navigator.clipboard.writeText(output.textContent);
-        feedback.textContent = t('Developer brief copied.');
+        feedback.textContent = t('English brief copied.');
       } catch {
-        feedback.textContent = t('Select the developer brief below to copy it.');
+        feedback.textContent = t('Select the English brief below to copy it.');
       }
       if (truncated) feedback.append(' ', limitNote);
     } catch (error) {
-      feedback.textContent = error.message || t('Could not prepare the developer brief.');
+      feedback.textContent = error.message || t('Could not prepare the English brief.');
     } finally {
       copy.disabled = false;
     }
@@ -1328,10 +1334,10 @@ function issueDetails(context, entry, fix, fixQueue) {
   const examplePage = example ?? ((row.measuredPages ?? row.totalPages) > 1 ? row.details?.pageUrl : null);
   const message = row.message ?? fix?.evidence ?? entry.metadata?.description;
   const brokenLinkFix = entry.id === 'links-broken-internal' && entry.status === 'fail'
-    ? t('Update each source link to a working internal URL, or restore the missing target. Rerun the same audit to verify the fix.') : '';
+    ? 'Update each source link to a working internal URL, or restore the missing target. Rerun the same audit to verify the fix.' : '';
   const performanceAdvice = {
-    'cwv-fcp': t('Review the initial HTML response time and render-blocking stylesheets. Compare First Contentful Paint again with the same browser settings.'),
-    'cwv-lcp': t('Identify the largest visible element and check when its resource starts loading. Compare Largest Contentful Paint with the same browser settings.'),
+    'cwv-fcp': 'Review the initial HTML response time and render-blocking stylesheets. Compare First Contentful Paint again with the same browser settings.',
+    'cwv-lcp': 'Identify the largest visible element and check when its resource starts loading. Compare Largest Contentful Paint with the same browser settings.',
   };
   const recommendation = issueAdvice(row, ((fix?.sharedCause || fix?.hypothesis || fix?.affectedRuleIds?.length > 1 || needsReview(fix)) && fix.recommendation)
     || row.details?.recommendation || row.details?.suggestion || brokenLinkFix
@@ -1436,7 +1442,7 @@ function issueDetails(context, entry, fix, fixQueue) {
   if (fixQueue && fix) {
     if (Number.isFinite(fix.estimatedPoints)) panel.append(disclosure(t('Estimated score impact'),
       el('p', {}, `The estimated score loss in this audit is ${counted(fix.estimatedPoints, 'point')}. The next score depends on the next audit’s measurements.`)));
-    actions.append(copyBrief(context, fix, fix.evidencePageUrl, recommendation, distribution));
+    actions.append(copyBrief(context, fix, fix.evidencePageUrl, recommendation, row));
     related.append(link(findingHash(entry.id), [t('Review finding evidence'), icon('arrow', 14)]));
   } else {
     related.append(link(findingHash(entry.id), t('Link to this finding')));
@@ -1473,7 +1479,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
   const source = fixQueue ? fixes.map((fix, index) => ({
     row: {}, ...byRule.get(fix.ruleId), id: fix.ruleId, status: fix.status, rank: index + 1,
     classification: defaultClass[fix.status] && (fix.classification ?? byRule.get(fix.ruleId)?.classification ?? defaultClass[fix.status]),
-    name: repairName(fix), categoryName: t(fix.categoryName),
+    name: t(repairName(fix)), categoryName: t(fix.categoryName),
     haystack: (fix.affectedRuleIds ?? [fix.ruleId]).map(id => byRule.get(id)?.haystack).join(' '),
   })) : entries;
   const workbench = el('div', { class: 'report-workbench' });
