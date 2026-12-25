@@ -478,7 +478,7 @@ pub(super) fn review(app: &App, input: Value, cancel: &AtomicBool) -> Result<Val
                         && c.model.as_deref() == Some(&plan.model)
                         && c.rate_per_million == plan.rate_per_million
                 })
-                .context("AI settings changed. Reopen AI content review.")?;
+                .context("AI settings changed. Select Refresh connection.")?;
             connection.key.clone()
         } else {
             plan.provider.credential("")?

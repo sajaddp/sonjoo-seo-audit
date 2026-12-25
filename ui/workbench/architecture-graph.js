@@ -1,4 +1,4 @@
-import { t } from './locale.js';
+import { isolateLtr, t } from './locale.js';
 import { el } from './core.js';
 
 const width = 186;
@@ -20,7 +20,7 @@ const clamp = (number, low, high) => Math.min(high, Math.max(low, number));
 const percentage = (scale) => `${Math.round(scale * 100)}%`;
 
 function depthLabel(depth, observed) {
-  if (!observed) return Number.isInteger(depth) ? `Recorded crawl depth ${depth}` : 'Unknown recorded crawl depth';
+  if (!observed) return Number.isInteger(depth) ? t('Recorded crawl depth {depth}', { depth }) : t('Unknown recorded crawl depth');
   if (depth === 0) return t('Starting URL');
   return Number.isInteger(depth) ? t(depth === 1 ? '{count} click' : '{count} clicks', { count: depth }) : t('Unknown link distance');
 }
@@ -38,22 +38,31 @@ function pathLabel(url) {
   }
 }
 
-function nodeEvidence(node) {
+function nodeEvidence(node, localized = false) {
+  const label = value => localized ? t(value) : value;
   const { status, finalStatus, indexability, measurement, orphanCandidate, brokenOutlinkCount, inlinkCount } = node;
   const code = Number.isInteger(status) ? status : finalStatus;
   const result = Number.isInteger(finalStatus) ? finalStatus : code;
+  const codes = result !== code ? `${code} → ${result}` : String(code);
   const http = Number.isInteger(code)
-    ? `HTTP ${code}${result !== code ? ` → ${result}` : ''}` : '';
+    ? 'HTTP ' + (localized ? isolateLtr(codes) : codes) : '';
   if (Number.isInteger(result) && result >= 400) return { text: http, tone: 'danger' };
-  if (Number.isInteger(node.brokenLinkStatus)) return { text: `Link check ${node.brokenLinkStatus}`, tone: 'danger' };
-  if (orphanCandidate) return { text: t('Orphan candidate'), tone: 'warning' };
-  if (brokenOutlinkCount > 0) return { text: 'Links to errors', tone: 'warning' };
-  if (measurement && measurement !== 'measured') return { text: 'Unmeasured', tone: 'muted' };
-  if (indexability === 'indexable') return { text: `${http ? `${http} · ` : ''}Indexable`, tone: 'ok' };
+  if (Number.isInteger(node.brokenLinkStatus)) {
+    const status = node.brokenLinkStatus;
+    return { text: localized ? t('Link check {status}', { status }) : `Link check ${status}`, tone: 'danger' };
+  }
+  if (orphanCandidate) return { text: label('Orphan candidate'), tone: 'warning' };
+  if (brokenOutlinkCount > 0) return { text: label('Links to errors'), tone: 'warning' };
+  if (measurement && measurement !== 'measured') return { text: label('Unmeasured'), tone: 'muted' };
+  const prefix = http ? http + ' · ' : '';
+  if (indexability === 'indexable') return { text: prefix + label('Indexable'), tone: 'ok' };
   const issue = Object.hasOwn(indexabilityIssues, indexability) ? indexabilityIssues[indexability] : null;
-  if (issue) return { text: `${http ? `${http} · ` : ''}${issue}`, tone: 'warning' };
-  if (Number.isInteger(inlinkCount)) return { text: `${http ? `${http} · ` : ''}${inlinkCount} inlinks`, tone: 'muted' };
-  return { text: http || 'No measurement', tone: 'muted' };
+  if (issue) return { text: prefix + label(issue), tone: 'warning' };
+  if (Number.isInteger(inlinkCount)) {
+    const links = localized ? t('{count} inlinks', { count: inlinkCount }) : `${inlinkCount} inlinks`;
+    return { text: prefix + links, tone: 'muted' };
+  }
+  return { text: http || label('No measurement'), tone: 'muted' };
 }
 
 function addLane(layout, label, nodes, start, options = {}) {
@@ -564,12 +573,14 @@ export function createArchitectureGraph({ onSelect }) {
     });
     const buttons = nodes.map((node) => {
       const { x, y } = graph.points.get(node.url);
-      const evidence = nodeEvidence(node);
-      evidence.text = t(evidence.text);
+      const evidence = nodeEvidence(node, true);
       const displayed = node.displayUrl || node.url;
       const label = pathLabel(displayed);
       const score = Number.isFinite(node.linkScore) ? `${scoreNumber.format(node.linkScore)}/100` : null;
-      const description = `Inspect ${displayed}, ${evidence.text}, ${depthLabel(architectureDepth(node), Object.hasOwn(node, 'linkDistance'))}`;
+      const description = t('Inspect {url}, {evidence}, {depth}', {
+        url: isolateLtr(displayed), evidence: evidence.text,
+        depth: depthLabel(architectureDepth(node), Object.hasOwn(node, 'linkDistance')),
+      });
       const button = el('button', { type: 'button', class: 'architecture-map-node', 'aria-description': description,
         title: displayed, dataset: { architectureUrl: node.url, tone: evidence.tone } },
       el('span', { class: 'architecture-node-path' }, label),

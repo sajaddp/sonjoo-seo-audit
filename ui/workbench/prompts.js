@@ -154,7 +154,7 @@ export function promptReview(endpoint, selection) {
   const load = el('button', { type: 'button' }, t('Preview filtered pages'));
   const previous = el('button', { type: 'button' }, t('Previous'));
   const next = el('button', { type: 'button' }, t('Next'));
-  const range = el('span');
+  const range = el('span', { dir: 'ltr' });
   const pagination = el('div', { class: 'row', hidden: true }, previous, range, next);
   const samples = el('div', { class: 'prompt-samples' });
   const count = el('strong', { 'aria-live': 'polite' });
@@ -209,35 +209,25 @@ export function promptReview(endpoint, selection) {
     controls.disabled = true;
     consent.checked = false;
     status.textContent = t('Loading…');
+    let session, failure;
     try {
-      const session = await setupRequest('prompt-status');
-      if (active !== task) return;
-      connection = session?.model ? session : null;
-      manual.hidden = Boolean(connection);
-      manage.textContent = connection ? t('Settings') : t('Set up AI');
-      manual.open = false;
-      provider.value = connection?.provider ?? 'ollama';
-      model.value = connection?.model ?? '';
-      rate.value = connection?.ratePerMillion || '';
-      price.hidden = priceHint.hidden = rate.readOnly = Boolean(connection);
-      current.textContent = connection ? providers[connection.provider][0] + ' / ' + connection.model
-        : t('Choose a model in Settings, then refresh the connection here.');
-      status.textContent = '';
+      session = await setupRequest('prompt-status');
     } catch (error) {
-      if (active === task) {
-        connection = null;
-        current.textContent = error.message;
-        model.value = '';
-        status.textContent = '';
-      }
-      return;
-    } finally {
-      if (active === task) {
-        active = null;
-        controls.disabled = false;
-        settings();
-      }
+      failure = error.message;
     }
+    if (active !== task) return;
+    active = null;
+    controls.disabled = false;
+    connection = session?.model ? session : null;
+    manual.hidden = Boolean(connection);
+    manage.textContent = connection ? t('Settings') : t('Set up AI');
+    manual.open = false;
+    provider.value = connection?.provider ?? 'ollama';
+    model.value = connection?.model ?? '';
+    rate.value = connection?.ratePerMillion || '';
+    price.hidden = priceHint.hidden = rate.readOnly = Boolean(connection);
+    status.textContent = failure ?? '';
+    settings();
     if (connection && enable.checked && !samples.childElementCount) preview(0);
   }
   refresh.onclick = connect;
@@ -270,6 +260,8 @@ export function promptReview(endpoint, selection) {
   name.oninput = reset;
   function settings() {
     const local = provider.value === 'ollama';
+    current.textContent = model.value.trim() ? providers[provider.value][0] + ' / ' + model.value.trim()
+      : t('Choose a model in Settings, then refresh the connection here.');
     external.disabled = external.hidden = local;
     model.placeholder = local ? 'llama3.2' : '';
     if (local) setup.replaceChildren(t('Use an installed local model. Ollama must be running on port 11434 with cloud features disabled.'));
@@ -379,5 +371,8 @@ export function promptReview(endpoint, selection) {
       }
     }
   };
-  return { form, reset };
+  function reorder() {
+    if (!controls.disabled && (active || samples.childElementCount)) preview(0);
+  }
+  return { form, controls, reset, reorder };
 }

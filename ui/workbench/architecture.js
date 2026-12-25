@@ -1,4 +1,4 @@
-import { t } from './locale.js';
+import { isolateLtr, t } from './locale.js';
 import { api, safeAddress, savedSegments, crawlReachability, el, icon, recordedCrawlDepth, table, urlDetailHref } from './core.js';
 import { createArchitectureGraph, discoveryWindow, sunburst, exportMap } from './architecture-graph.js';
 
@@ -515,7 +515,7 @@ export function renderArchitecture(host, context) {
       else if (lens) progress.textContent = `${quantity(count)} ${count === 1 ? 'URL' : t('URLs')} shown in the link network.${connections}`;
       else if (data.matches === 1) progress.textContent = '1 matching URL.' + connections;
       else progress.textContent = t('Showing {range} of {count} matching URLs.', {
-        range: quantity(offset + 1) + '–' + quantity(offset + count), count: quantity(data.matches),
+        range: isolateLtr(quantity(offset + 1) + '–' + quantity(offset + count)), count: quantity(data.matches),
       }) + connections;
       rememberView();
       renderInspector();

@@ -1,4 +1,4 @@
-import { t } from './locale.js';
+import { isolateLtr, t } from './locale.js';
 import { checklist } from './tools.js';
 import { replayButton } from './replay.js';
 import { api, auditStamp, conservativeScoreBounds, counted, differentScoringModel, domainTrendPath, el, emptyState, formatDate, historyScoreNote, icon, chartPoints, pageHeader, reportHref, safeAddress, scoreChart, scoreHeadlineWithheld, scoringModelLabel, siteMark } from './core.js';
@@ -87,13 +87,17 @@ function scheduleState(schedule) {
   return schedule.enabled ? pill(schedule.intervalHours === 24 ? t('Daily') : t('Weekly'), 'positive') : pill(t('Paused'), 'warning');
 }
 
+function pointChange(value) {
+  return t(Math.abs(value) === 1 ? '{value} point' : '{value} points', { value: isolateLtr(magnitude(value)) });
+}
+
 function sparkline(values) {
   if (!Array.isArray(values) || values.length < 2 || !values.every(Number.isFinite)) return null;
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 92 30');
   svg.setAttribute('class', 'site-trend');
   svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', 'Recent scores, oldest first: ' + values.join(', '));
+  svg.setAttribute('aria-label', t('Recent scores, oldest first: {scores}', { scores: isolateLtr(values.join(', ')) }));
   const line = document.createElementNS(svg.namespaceURI, 'polyline');
   line.setAttribute('points', values.map((value, i) => (1 + 90 * i / (values.length - 1)) + ',' + (29 - value * .28)).join(' '));
   svg.append(line);
@@ -105,11 +109,11 @@ function siteRows(domains, schedules) {
     const report = latest?.auditId ? reportHref(latest.auditId) : null;
     let delta = el('span', { class: 'muted' }, t('No comparison'));
     if (report && scoringModelChanged) {
-      delta = localLink(report + '#audit-comparison', 'Scoring model changed', 'lib-subtle-link');
+      delta = localLink(report + '#audit-comparison', t('Scoring model changed'), 'lib-subtle-link');
     } else if (report && Number.isFinite(scoreDelta)) {
-      const change = magnitude(scoreDelta);
-      delta = localLink(report + '#audit-comparison', `${change} points`, 'lib-subtle-link',
-        { 'aria-label': `${change} points difference. Compare audit scope for ${domain}.` });
+      const change = pointChange(scoreDelta);
+      delta = localLink(report + '#audit-comparison', change, 'lib-subtle-link',
+        { 'aria-label': t('{change}. Compare audit scope for {domain}.', { change, domain: isolateLtr(domain) }) });
     }
     const target = safeAddress(latest?.startUrl);
     const monitored = schedules?.get(websiteOrigin(target));
@@ -385,7 +389,7 @@ async function loadTrend(domain, trend) {
       el('div', {}, el('span', { class: 'lib-meta' }, t('Latest audit')), historyScoreNote(latest, true) ?? score(latest.score),
         el('span', { class: 'lib-meta' }, scoringModelLabel(latest.scoringVersion))),
       Number.isFinite(difference) && el('div', {}, el('span', { class: 'lib-meta' }, t('Difference from previous audit')),
-        el('strong', {}, t(Math.abs(difference) === 1 ? '{value} point' : '{value} points', { value: magnitude(difference) }))),
+        el('strong', {}, pointChange(difference))),
       modelChanged && el('p', { class: 'muted' }, t('Scoring model changed since the previous audit.')),
       previous ? localLink(`${reportHref(latest.auditId)}#audit-comparison`, t('Compare last two audits'), 'button lib-small-button') :
         localLink(reportHref(latest.auditId), t('Open latest report'), 'button lib-small-button'));
@@ -419,7 +423,7 @@ export async function renderLibrary(main, { url }) {
   const domainRetry = el('div');
   const filter = el('div', { class: 'lib-toolbar' }, labeled(t('Domain'), picker),
     domain ? localLink(pathFor('/schedules', { domain }), t('Schedules for this domain'), 'button lib-small-button') : null);
-  main.append(pageHeader({ title: t('Reports'), description: domain ? t('Saved reports and score history for {domain}.', { domain }) : t('Find saved audits and follow how results change over time.'),
+  main.append(pageHeader({ title: t('Reports'), description: domain ? t('Saved reports and score history for {domain}.', { domain: isolateLtr(domain) }) : t('Find saved audits and follow how results change over time.'),
     actions: localLink('/run', t('New audit'), 'button primary') }));
   if (domain) main.append(el('section', { class: 'panel lib-panel lib-trend', 'aria-labelledby': 'history-trend-title' },
     el('div', { class: 'lib-panel-head' }, el('h2', { id: 'history-trend-title' }, t('Score history')),
@@ -454,7 +458,7 @@ export async function renderLibrary(main, { url }) {
     try {
       const reports = await api(pathFor('/api/audits', { domain, limit: PAGE_SIZE + 1, offset: String(offset) }));
       const shown = reports.slice(0, PAGE_SIZE);
-      range.textContent = shown.length ? t('Showing {range}', { range: (offset + 1) + '–' + (offset + shown.length) }) : '';
+      range.textContent = shown.length ? t('Showing {range}', { range: isolateLtr((offset + 1) + '–' + (offset + shown.length)) }) : '';
       if (!shown.length) {
         const title = page > 1 ? 'No audits on this page' : domain ? 'No saved audits for this domain' : 'No saved audits yet';
         archive.replaceChildren(emptyState(title, page > 1 ? 'Audit counts may change as reports are added or removed.' : 'Save an audit to return to its findings later.',

@@ -1,4 +1,4 @@
-import { translated, t } from './locale.js';
+import { isolateLtr, translated, t } from './locale.js';
 import { repairMatrix, citations, narrativeEditor } from './planning.js';
 import { sheetDialog } from './sheets.js';
 import { renderSearchConsole } from './search-console.js';
@@ -1598,7 +1598,7 @@ function issueWorkspace(host, context, entries, fixes, fixQueue, priorityTab) {
     const label = fixQueue ? fixes.some(needsReview) ? 'issues' : 'fixes' : 'rules';
     const noun = matching.length === 1 ? label === 'issues' ? 'issue' : 'fix' : label;
     count.textContent = matching.length > pageSize
-      ? t('{range} of {count} ' + label, { range: (offset + 1) + '–' + (offset + showing.length), count: matching.length })
+      ? t('{range} of {count} ' + label, { range: isolateLtr((offset + 1) + '–' + (offset + showing.length)), count: matching.length })
       : fixQueue ? t('{count} prioritized ' + noun, { count: matching.length })
         : t('{count} of {total} rules shown', { count: matching.length, total: entries.length });
     if (!fixQueue) priorityTab.href = fixesByRule.has(selected) ? fixHash(fixesByRule.get(selected).ruleId) : '#fix-queue';

@@ -1,4 +1,4 @@
-import { translated, t } from './locale.js';
+import { isolateLtr, translated, t } from './locale.js';
 import { api, affectedReach, auditStamp, emptyState, sharedDestination, siteMark, domainTrendPath, el, formatDate, historyScoreNote, icon, issueAdvice, chartPoints, pageHeader, repairName, reportHref, scoreChart, scoringModelLabel, table } from './core.js';
 import { subscribeRun } from './live.js';
 
@@ -8,7 +8,7 @@ const reportTitle = (audit) => audit.startUrl || audit.domain || t('Saved audit'
 
 export function scoreHistoryTitle(domain, count) {
   return t(count === 1 ? '{domain} · {count} scored audit' : '{domain} · {count} scored audits', {
-    domain: document.documentElement.dir === 'rtl' ? `\u2066${domain}\u2069` : domain, count,
+    domain: isolateLtr(domain), count,
   });
 }
 

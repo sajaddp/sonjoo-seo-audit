@@ -482,6 +482,8 @@ try {
     assert.equal(await chart.getByRole('img').getAttribute('aria-label'),
       message('Audit score over time on a scale from 0 to 100. {points}').replace('{points}', captions.join(' · ')));
     assert.equal(await chart.locator('.lib-chart-times').getAttribute('dir'), 'ltr');
+    assert.deepEqual(await chart.locator('.lib-chart-times span').evaluateAll(labels =>
+      labels.map(label => getComputedStyle(label).direction)), [dir, dir]);
   }
   for (const [code, dir, heading] of [
     ['ar', 'rtl', 'الإعدادات'], ['zh-CN', 'ltr', '设置'], ['ru', 'ltr', 'Настройки'], ['tr', 'ltr', 'Ayarlar'],

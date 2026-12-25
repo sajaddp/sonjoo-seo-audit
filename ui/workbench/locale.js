@@ -14,6 +14,11 @@ if (root) {
   root.dir = languages[language].dir;
 }
 
+// Keep URLs and numeric ranges in reading order inside translated RTL sentences.
+export function isolateLtr(value) {
+  return root?.dir === 'rtl' ? `\u2066${value}\u2069` : value;
+}
+
 // English interface copy doubles as the key. Substitute values only after translation.
 export function t(value, params) {
   if (typeof value !== 'string' || (!translated && !params)) return value;

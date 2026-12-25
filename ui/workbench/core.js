@@ -451,8 +451,8 @@ export function scoreChart(points) {
     axis.append(point);
   });
   const labels = el('div', { class: 'lib-chart-labels', 'aria-hidden': 'true' }, el('span', {}, '100'), el('span', {}, '50'), el('span', {}, '0'));
-  const times = el('div', { class: 'lib-chart-times', dir: 'ltr' }, el('span', {}, formatDate(points[0].date)),
-    points.length > 1 && el('span', {}, formatDate(points.at(-1).date)));
+  const times = el('div', { class: 'lib-chart-times', dir: 'ltr' }, el('span', { dir: 'auto' }, formatDate(points[0].date)),
+    points.length > 1 && el('span', { dir: 'auto' }, formatDate(points.at(-1).date)));
   view.append(el('div', { class: 'lib-chart-axes', dir: 'ltr' }, labels, axis), times,
     points.length > 1 && el('p', { class: 'muted lib-meta' },
       t('Each point is a saved audit. Check scope and measurement settings before comparing scores.')));

@@ -1,5 +1,5 @@
 import { promptReview } from './prompts.js';
-import { t } from './locale.js';
+import { isolateLtr, t } from './locale.js';
 import { performancePanel } from './performance.js';
 import { redirectPanel } from './redirects.js';
 import { analyticsPanel, backlinkLookup, disavowEditor } from './enrichment.js';
@@ -369,7 +369,7 @@ function socialMetadata(context, selection, remember) {
       const data = await api(endpoint + '?' + query + '&limit=' + limit + '&offset=' + offset, { signal: request.signal });
       if (active !== request) return;
       const end = offset + data.rows.length;
-      status.textContent = data.total ? t('Showing {start}–{end} of {total} matching URLs', { start: offset + 1, end, total: quantity(data.total) }) :
+      status.textContent = data.total ? t('Showing {range} of {total} matching URLs', { range: isolateLtr(`${offset + 1}–${end}`), total: quantity(data.total) }) :
         t('No URLs match these filters. Try another tag status or platform.');
       if (!data.total) return;
       query.set('export', 'csv');
@@ -639,9 +639,9 @@ export function renderInventory(host, context) {
     ],
   };
   const advanced = Object.values(groups).flat();
-  const search = textFilter('q', 'crawl-search', 'URL, title, description, or H1');
+  const search = textFilter('q', 'crawl-search', t('URL, title, description, or H1'));
   search.setAttribute('autocomplete', 'off');
-  const searchForm = el('form', { class: 'inventory-search', role: 'search', 'aria-label': 'Search inventory' },
+  const searchForm = el('form', { class: 'inventory-search', role: 'search', 'aria-label': t('Search inventory') },
     field(t('Search pages'), search));
   const orphan = el('input', { name: 'orphans', type: 'checkbox', value: 'true' });
   const orphanLabel = el('label', { class: 'investigation-checkbox' }, orphan, 'Orphan candidates only');
@@ -889,6 +889,13 @@ export function renderInventory(host, context) {
     return pageSize;
   }
 
+  function filterKey(query) {
+    const filters = new URLSearchParams(query);
+    filters.delete('sort');
+    filters.delete('order');
+    return filters.toString();
+  }
+
   function withSearch(query) {
     const updated = new URLSearchParams(query);
     const value = search.value.trim();
@@ -960,21 +967,22 @@ export function renderInventory(host, context) {
     const rows = items(data.rows);
     const tableElement = grid.render(rows, { sort: applied.get('sort') ?? 'url', direction: applied.get('order') ?? 'asc' });
     if (rowsArea.firstElementChild !== tableElement) rowsArea.replaceChildren(tableElement);
+    const filtered = Boolean(filterKey(applied));
     const empty = rowsArea.querySelector('.inventory-empty');
     if (rows.length) empty?.remove();
     else {
-      const message = [...applied.keys()].some((key) => key !== 'sort' && key !== 'order')
+      const message = filtered
         ? t('No URLs match this search and filters.') : t('No URLs were recorded for this crawl.');
       if (empty) empty.textContent = message;
       else rowsArea.append(el('p', { class: 'inventory-empty investigation-empty' }, message));
     }
     const end = offset + rows.length;
     const first = offset + 1;
-    const range = first === end ? quantity(first) : `${quantity(first)}–${quantity(end)}`;
+    const range = first === end ? quantity(first) : isolateLtr(`${quantity(first)}–${quantity(end)}`);
     notice.textContent = total
       ? t(total === 1 ? 'Showing {range} of {count} URL' : 'Showing {range} of {count} URLs', { range, count: quantity(total) })
       : t('0 URLs');
-    membership.hidden = data.population == null || ![...applied.keys()].some((key) => key !== 'sort' && key !== 'order');
+    membership.hidden = data.population == null || !filtered;
     membership.textContent = membership.hidden ? '' :
       quantity(total) + ' of ' + quantity(data.population) + ' inventory URLs selected, ' + quantity(data.measured) + ' measured';
     const pages = Math.ceil(total / limit);
@@ -1031,6 +1039,8 @@ export function renderInventory(host, context) {
     rowsArea.setAttribute('aria-busy', 'true');
     retry.hidden = true;
     exports.inert = true;
+    const filtersChanged = filterKey(query) !== filterKey(applied);
+    prompts.controls.inert = filtersChanged;
     notice.textContent = 'Loading crawl URLs…';
     const params = new URLSearchParams(query);
     params.set('limit', pageLimit);
@@ -1094,7 +1104,8 @@ export function renderInventory(host, context) {
       markSelected();
       if (changed) {
         insights.refresh();
-        prompts.reset();
+        if (filtersChanged) prompts.reset();
+        else prompts.reorder();
         if (!savedSocial) social.refresh();
         context.crawlSelection = applied;
         context.refreshComparison?.();
@@ -1121,7 +1132,7 @@ export function renderInventory(host, context) {
     } finally {
       if (listController === controller) {
         rowsArea.removeAttribute('aria-busy');
-        exports.inert = false;
+        exports.inert = prompts.controls.inert = false;
       }
     }
   }

@@ -205,6 +205,15 @@ try {
   await sample(0).uncheck();
   await selected(2);
   assert(!await consent.isChecked());
+  await consent.check();
+  for (const order of ['descending', 'ascending']) {
+    await table.getByRole('button', { name: 'Sort by URL', exact: true }).click();
+    await table.locator(`th[data-column="url"][aria-sort="${order}"]`).waitFor();
+    await selected(2);
+    await review.locator('input[required][type=checkbox]:enabled').waitFor();
+    assert(await sample(1).isChecked());
+    assert(!await consent.isChecked());
+  }
   const limit = review.getByLabel('Request limit', { exact: true });
   await limit.fill('1');
   assert(await review.getByText(/Request limit: 1/).isVisible());
@@ -268,6 +277,19 @@ try {
   await search.fill('');
   await matchResult('Showing 1–25 of 68 URLs');
   await page.unroute(previews);
+  await page.route('**/api/measurements', route => route.fulfill({
+    status: 503, json: { error: { message: 'Connection unavailable.' } },
+  }), { times: 1 });
+  await review.getByText('Refresh connection').click();
+  await review.getByText('Connection unavailable.').waitFor();
+  await review.getByText('Manual model setup').click();
+  assert.equal(await review.getByLabel('Provider').inputValue(), 'ollama');
+  assert(await consent.isHidden());
+  await review.getByLabel('Provider').selectOption('openai');
+  assert(await review.getByLabel('USD per million tokens').isEditable());
+  await review.getByLabel('Model', { exact: true }).fill('manual-example');
+  await review.getByText('Manual model setup').click();
+  assert(await review.getByText('OpenAI / manual-example', { exact: true }).isVisible());
   assert.equal(sent.length, 3);
   await enabled.uncheck();
   await review.locator('summary').first().click();
