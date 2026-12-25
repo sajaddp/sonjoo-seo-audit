@@ -144,12 +144,14 @@ fn project(
             return Ok(());
         }
         members += 1;
-        ensure!(
-            !sentence || members <= 250,
-            "Select up to 250 URLs for sentence analysis."
-        );
+        let url = text(row, "url");
+        let is_reference = filters.reference == Some(url);
         let sample = &row["analysisText"];
         let Some(body) = sample["body"].as_str().filter(|s| !s.trim().is_empty()) else {
+            ensure!(
+                !is_reference,
+                "The reference URL has no saved body text. Enable text capture and crawl again."
+            );
             missing += 1;
             return Ok(());
         };
@@ -159,6 +161,10 @@ fn project(
             .split(',')
             .any(|tag| tag.eq_ignore_ascii_case(lang))
         {
+            ensure!(
+                !is_reference,
+                "The reference URL has an unknown or unsupported language for this model."
+            );
             unsupported += 1;
             return Ok(());
         }
@@ -170,6 +176,10 @@ fn project(
             total,
         }) = embed(body)?
         else {
+            ensure!(
+                !is_reference,
+                "The reference text produced no usable vector. Choose another URL."
+            );
             return Ok(());
         };
         ensure!(
@@ -179,11 +189,10 @@ fn project(
         let v = unit(vector).context("Invalid local vector norm.")?;
         truncated += usize::from(sentence && matched < total);
         measured += 1;
-        let url = text(row, "url");
         for (x, y) in center.iter_mut().zip(&v) {
             *x += y;
         }
-        if filters.reference == Some(url) {
+        if is_reference {
             reference = Some(v.clone());
         }
         db.execute(
@@ -201,7 +210,7 @@ fn project(
     })?;
     ensure!(
         filters.reference.is_none() || reference.is_some(),
-        "Choose a selected URL with a usable embedding."
+        "The reference URL is outside this selection. Choose a URL from the filtered list."
     );
     let center = unit(center).filter(|_| measured > 1);
     // Deterministic greedy clusters in URL order. No pairwise page matrix.
@@ -327,6 +336,17 @@ mod tests {
         assert_eq!(results["rows"][1][4], 1.);
         for key in ["missing", "unsupported", "limited", "truncated"] {
             assert_eq!(results["coverage"][key], 1);
+        }
+        for (reference, reason) in [
+            ("c", "unsupported language"),
+            ("d", "no saved body"),
+            ("outside", "outside this selection"),
+        ] {
+            filters.reference = Some(reference);
+            let error = project(&source, &selection, &filters, model(), |_| Ok(None))
+                .err()
+                .unwrap();
+            assert!(error.to_string().contains(reason));
         }
         filters.space = Some("word-v1");
         assert!(project(&source, &selection, &filters, model(), |_| unreachable!()).is_err());

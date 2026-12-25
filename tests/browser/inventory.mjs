@@ -225,6 +225,7 @@ try {
   await evidence.getByRole('region', { name: 'Phrase frequencies' }).waitFor();
   await evidence.locator('#selection-view').selectOption('editorial');
   await evidence.getByLabel('Review text').selectOption('headings');
+  assert.equal(await evidence.getByLabel('Ignore words (optional)').getAttribute('spellcheck'), 'false');
   await evidence.getByLabel('Ignore words (optional)').fill('Sonjoo, نمونه');
   await evidence.getByRole('button', { name: 'Review selection' }).click();
   await evidence.getByRole('status').filter({ hasText: 'unsupported or unknown language' }).waitFor();

@@ -39,10 +39,16 @@ pub(crate) fn sqlite_uses_utf8(connection: &Connection) -> rusqlite::Result<bool
 
 /// SQLite's TEXT accessor validates the entire value. Incremental BLOB reads
 /// bypass that check, so validate before passing inline text to a projection.
-pub(crate) fn validate_utf8_and_rewind(reader: &mut (impl Read + Seek)) -> io::Result<bool> {
+fn validate_utf8_and_rewind(
+    reader: &mut (impl Read + Seek),
+    cancelled: &dyn Fn() -> bool,
+) -> io::Result<bool> {
     let mut buffer = [0; 8 * 1024];
     let mut tail = 0;
     loop {
+        if cancelled() {
+            return Err(io::Error::other("Inventory read cancelled."));
+        }
         let length = reader.read(&mut buffer[tail..])?;
         if length == 0 {
             reader.rewind()?;
@@ -541,6 +547,15 @@ impl Store {
         id: &str,
         read: impl FnOnce(&mut dyn Read) -> Result<T>,
     ) -> Result<T> {
+        Self::read_native_until(connection, id, &|| false, read)
+    }
+
+    fn read_native_until<T>(
+        connection: &Connection,
+        id: &str,
+        cancelled: &dyn Fn() -> bool,
+        read: impl FnOnce(&mut dyn Read) -> Result<T>,
+    ) -> Result<T> {
         let (rowid, is_text): (i64, bool) = connection.query_row(
             "SELECT rowid, typeof(result) = 'text' FROM native_audits WHERE audit_id=?1",
             [id],
@@ -550,7 +565,7 @@ impl Store {
         let mut text = connection.blob_open(MAIN_DB, "native_audits", "result", rowid, true)?;
         if sqlite_uses_utf8(connection)? {
             ensure!(
-                validate_utf8_and_rewind(&mut text)?,
+                validate_utf8_and_rewind(&mut text, cancelled)?,
                 "Invalid UTF-8 in stored report"
             );
             return read(&mut BufReader::new(text));
@@ -569,6 +584,7 @@ impl Store {
         let mut buf = [0; 8192];
         let mut units = Vec::with_capacity(buf.len() / 2 + 1);
         while remaining > 0 {
+            ensure!(!cancelled(), "Inventory read cancelled.");
             let n = remaining.min(buf.len());
             text.read_exact(&mut buf[..n])?;
             remaining -= n;
@@ -751,15 +767,25 @@ impl Store {
         id: &str,
         links: bool,
     ) -> Result<Option<crate::explorer::Source<'static>>> {
+        self.inventory_source_until(id, links, &|| false)
+    }
+
+    pub(crate) fn inventory_source_until(
+        &self,
+        id: &str,
+        links: bool,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<Option<crate::explorer::Source<'static>>> {
         let db = self.connection()?;
         db.execute_batch("BEGIN")?;
-        Self::inventory_snapshot(db, id, links)
+        Self::inventory_snapshot(db, id, links, cancelled)
     }
 
     pub(crate) fn inventory_snapshot(
         db: Connection,
         id: &str,
         links: bool,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Option<crate::explorer::Source<'static>>> {
         use crate::explorer::{Source, SourceRows};
         if let Some(counts) = graph::counts(&db, id)? {
@@ -783,7 +809,9 @@ impl Store {
         )? {
             return Ok(None);
         }
-        Self::read_native(&db, id, |reader| Source::archived(reader, links))
+        Self::read_native_until(&db, id, cancelled, |reader| {
+            Source::archived(reader, links, cancelled)
+        })
     }
 
     pub(crate) fn has_native_audit(&self, id: &str) -> Result<bool> {
@@ -3310,12 +3338,14 @@ mod tests {
         let mut bytes = vec![b'a'; 8 * 1024 - 1];
         bytes.extend_from_slice("𐐷界".as_bytes());
         let mut input = io::Cursor::new(&bytes);
-        assert!(validate_utf8_and_rewind(&mut input).unwrap());
+        assert!(validate_utf8_and_rewind(&mut input, &|| true).is_err());
+        assert_eq!(input.position(), 0);
+        assert!(validate_utf8_and_rewind(&mut input, &|| false).unwrap());
         assert_eq!(input.position(), 0);
 
         bytes.pop();
         let mut input = io::Cursor::new(&bytes);
-        assert!(!validate_utf8_and_rewind(&mut input).unwrap());
+        assert!(!validate_utf8_and_rewind(&mut input, &|| false).unwrap());
         assert_eq!(input.position(), 0);
     }
 

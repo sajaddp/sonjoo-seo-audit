@@ -97,16 +97,16 @@ pub(crate) struct Insights {
 
 impl Insights {
     pub fn build(
-        source: &Source<'_>,
+        source: Source<'_>,
         selection: &InventoryQuery<'_>,
         filters: &Filters<'_>,
         scan: impl FnOnce(&mut dyn FnMut(&Value) -> Result<()>) -> Result<bool>,
     ) -> Result<Self> {
         if filters.view == "editorial" {
-            return editorial::analyze(source, selection, filters);
+            return editorial::analyze(&source, selection, filters);
         }
         if filters.view == "social" {
-            return social::analyze(source, selection, filters);
+            return social::analyze(&source, selection, filters);
         }
         if filters.view == "semantic" {
             if filters.method == "sentence" {
@@ -119,11 +119,11 @@ impl Insights {
             })?;
             let model =
                 Connection::open_with_flags(path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-            model.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA cache_size=-1024;")?;
-            return semantic::analyze(source, selection, filters, &model);
+            model.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA cache_size=-1024; BEGIN;")?;
+            return semantic::analyze(&source, selection, filters, &model);
         }
         if filters.view == "phrases" {
-            return content::phrases(source, selection, filters);
+            return content::phrases(&source, selection, filters);
         }
         let db = crate::resource::scratch()?;
         db.execute_batch("CREATE TABLE members(url TEXT PRIMARY KEY) WITHOUT ROWID;")?;
@@ -344,7 +344,6 @@ mod tests {
     #[test]
     fn segments_overlap_and_filter_occurrences_before_grouping_or_export() -> Result<()> {
         let data = fixture();
-        let source = Source::borrowed(&data).unwrap();
         let query = InventoryQuery::parse(|key| match key {
             "extractionName" => Some("Color"),
             "extractionValue" => Some("Blue"),
@@ -358,7 +357,7 @@ mod tests {
         assert!(InventoryQuery::parse(|key| (key == "extractionName").then_some("Color")).is_err());
         let build = |view, quality| {
             Insights::build(
-                &source,
+                Source::borrowed(&data).unwrap(),
                 &query,
                 &Filters::parse(view, |key| if key == "quality" { quality } else { None })?,
                 |_| unreachable!(),
@@ -386,10 +385,9 @@ mod tests {
     #[test]
     fn findings_count_distinct_members_and_never_treat_samples_as_exact() -> Result<()> {
         let data = fixture();
-        let source = Source::borrowed(&data).unwrap();
         let query = InventoryQuery::parse(|key| (key == "status").then_some("200"))?;
         for exact in [true, false] {
-            let report=Insights::build(&source,&query,&Filters::parse("findings",|_|None)?,|visit|{
+            let report=Insights::build(Source::borrowed(&data).unwrap(),&query,&Filters::parse("findings",|_|None)?,|visit|{
                 for page in ["a","a","b"]{
                     visit(&json!({"ruleId":"title","weight":1,"status":"fail","details":{"pageUrl":format!("https://s.test/{page}")}}))?;
                 }
@@ -429,7 +427,7 @@ fn redirect_pairs_include_late_targets_and_multiple_referrers() -> Result<()> {
     let data = json!({"rows":[{"url":"a"},{"url":"b"}],"links":links});
     let source = Source::borrowed(&data).unwrap();
     let result = Insights::build(
-        &source,
+        source,
         &InventoryQuery::parse(|_| None)?,
         &Filters::parse("redirects", |_| None)?,
         |_| Ok(false),

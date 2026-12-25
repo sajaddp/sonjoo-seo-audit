@@ -428,7 +428,7 @@ function selectionEvidence(endpoint, selection) {
   const size = el('select', { id: 'phrase-length' }, options(['1','2','3','4','5'].map(n => [n,n])));
   size.value = '2';
   const section = el('select', { id: 'editorial-source' }, options([['body', 'Visible body sample'], ['headings', 'Headings']]));
-  const terms = el('input', { id: 'editorial-terms', maxlength: 512, placeholder: 'Words separated by commas', dir: 'auto', spellcheck: false });
+  const terms = el('input', { id: 'editorial-terms', maxlength: 512, placeholder: 'Words separated by commas', dir: 'auto', spellcheck: 'false' });
   const editorial = el('form', { class: 'investigation-stack' },
     el('div', { class: 'investigation-filter-fields' }, field('Review text', section), field('Ignore words (optional)', terms),
       el('button', { type: 'submit' }, 'Review selection')),
@@ -525,8 +525,8 @@ function selectionEvidence(endpoint, selection) {
       }
       status.textContent = count + (!editorial.hidden ?
         c.measured + ' reviewed, ' + c.unsupported + ' unsupported or unknown language, ' + c.mixedScript + ' with other scripts, ' +
-        c.limited + ' clipped, ' + c.missing + ' missing text. ' + (c.missing ? 'Enable “Save text for content analysis” before crawling. ' : '') +
-        'Review suggestions before applying them. ' : !semantic.hidden ?
+        c.noWords + ' without reviewable words, ' + c.limited + ' clipped, ' + c.missing + ' missing text. ' + (c.missing ? 'Enable “Save text for content analysis” before crawling. ' : '') +
+        (c.earlierCapture ? 'Earlier captures may include hidden text. ' : '') + 'Review suggestions before applying them. ' : !semantic.hidden ?
         c.measured + ' embedded, ' + c.missing + ' missing text, ' + c.unsupported + ' unsupported or unknown language, ' + c.unmatched +
         ' without a usable vector, ' + c.limited + ' clipped at capture, ' + c.truncated + ' truncated by the model. ' +
         (c.missing ? 'Enable “Save text for content analysis” before crawling. ' : '') :
@@ -554,7 +554,7 @@ function selectionEvidence(endpoint, selection) {
       query.set('export', 'csv');
       const rows = data.rows.map((row) => row.map((cell, index) => {
         if (!index && (!semantic.hidden || !editorial.hidden)) return inventoryUrl(cell);
-        if ((!editorial.hidden && index >= 3) || (!semantic.hidden && index === 8)) return el('bdi', {}, cell);
+        if ((!editorial.hidden && index >= 3) || (!semantic.hidden && index === 8)) return el('bdi', { lang: editorial.hidden ? row[5] : row[1] }, cell);
         return !index && !cell ? '(empty)' : cell;
       }));
       const evidence = table(data.columns, rows, { label: view.selectedOptions[0].textContent });

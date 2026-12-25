@@ -385,11 +385,12 @@ impl RetainedReport {
         &self,
         store: &Store,
         links: bool,
+        cancelled: &dyn Fn() -> bool,
     ) -> Result<Option<crate::explorer::Source<'_>>> {
         use crate::explorer::{Source, SourceRows};
         match self {
-            Self::Saved(id) => store.inventory_source(id, links),
-            Self::Temporary(file) => Source::archived(retained_reader(file), links),
+            Self::Saved(id) => store.inventory_source_until(id, links, cancelled),
+            Self::Temporary(file) => Source::archived(retained_reader(file), links, cancelled),
             #[cfg(test)]
             Self::InMemory(report) => Ok(Source::borrowed(&report["extras"]["crawlIndex"])),
             Self::Spooled(report) => Ok(match &report.inventory {
@@ -454,7 +455,7 @@ impl RetainedReport {
         match self {
             Self::Saved(id) => store.professional_report(id, rule, inventory),
             Self::Spooled(report) => {
-                let source = self.inventory_source(store, false)?;
+                let source = self.inventory_source(store, false, &|| false)?;
                 ExportReport::spooled(report, rule, inventory, source.as_ref())
             }
             Self::Temporary(file) => ExportReport::read(retained_reader(file), rule, inventory),
@@ -1638,13 +1639,20 @@ async fn crawl_projection(
         let id = id.to_owned();
         return tokio::task::spawn_blocking(move || {
             let _permit = permit;
-            crawl_inventory(
+            let start = std::time::Instant::now();
+            let expired = || start.elapsed() >= std::time::Duration::from_secs(180);
+            let result = crawl_inventory(
                 &source,
                 &app.store,
                 &id,
                 &query,
-                Some(&|| active.is_closed()),
-            )
+                Some(&|| active.is_closed() || expired()),
+            );
+            if expired() {
+                option_error("Text analysis exceeded three minutes. Narrow the selection.")
+            } else {
+                result
+            }
         })
         .await
         .unwrap_or_else(|_| {
@@ -1864,6 +1872,7 @@ fn crawl_inventory(
             || kind == Some("broken-inlinks")
             || matches!(view, Some("anchors" | "links" | "redirects"))
             || (view == Some("phrases") && field(query, "textSource") == Some("anchors")),
+        cancelled.unwrap_or(&|| false),
     ) {
         Ok(Some(source)) => source,
         Ok(None) => return crawl_unavailable(),
@@ -1895,11 +1904,17 @@ fn crawl_inventory(
         } else if matches!(view, "semantic" | "editorial") {
             return option_error("Use GET on the crawl endpoint for text analysis.");
         }
-        let data = match Insights::build(&source, &selection, &filters, |visit| {
+        let data = match Insights::build(source, &selection, &filters, |visit| {
             report.visit_findings(store, visit)
         }) {
             Ok(data) => data,
-            Err(e) => return error(e),
+            Err(e) => {
+                return if cancelled.is_some() {
+                    option_error(e)
+                } else {
+                    error(e)
+                };
+            }
         };
         if kind.is_none() {
             return data.page(offset, limit).map(good).unwrap_or_else(error);

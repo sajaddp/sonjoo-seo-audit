@@ -113,7 +113,8 @@ fn inventory(path: &Path, id: &str) -> Result<(String, crate::explorer::Source<'
             |row| row.get(0),
         )
         .context("Unknown saved audit")?;
-    let source = Store::inventory_snapshot(db, id, false)?.context("No saved crawl inventory")?;
+    let source =
+        Store::inventory_snapshot(db, id, false, &|| false)?.context("No saved crawl inventory")?;
     Ok((date, source))
 }
 
