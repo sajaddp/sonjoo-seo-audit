@@ -16,7 +16,9 @@ mod detail;
 pub(crate) mod evidence;
 pub(crate) mod history;
 pub(crate) mod insights;
+mod render;
 pub(crate) mod staged;
+mod topics;
 
 /// Keep the saved SQLite snapshot open across both sections. Staged and
 /// historical data expose the same ordered visitor without an owned graph.
@@ -271,6 +273,60 @@ pub(crate) fn capture(
     .unwrap()
 }
 
+fn destination(
+    records: &Inventory,
+    target: &str,
+    external: bool,
+    external_enabled: bool,
+) -> Result<Value> {
+    if external && !external_enabled
+        || !external
+            && matches!(
+                records.get(MEASUREMENT, target)?.as_str(),
+                Some("filtered" | "redirect-policy-blocked")
+            )
+    {
+        return Ok(json!("excluded"));
+    }
+    let mut response = records.get(
+        if external {
+            "externalProbe"
+        } else {
+            "httpResponse"
+        },
+        target,
+    )?;
+    if !external && response.is_null() {
+        response = records
+            .record(target)?
+            .filter(|r| r["redirectChain"].is_array())
+            .unwrap_or(records.get("probe", target)?);
+    }
+    if response["cached"] == true {
+        return Ok(json!("unresolved"));
+    }
+    let hops = rows(&response["redirectChain"]);
+    let status = |hop: &Value| {
+        hop["statusCode"]
+            .as_u64()
+            .or_else(|| hop["status"].as_u64())
+            .filter(|s| *s > 0)
+    };
+    let Some(first) = status(hops.first().unwrap_or(&response)) else {
+        return Ok(json!("unresolved"));
+    };
+    if !matches!(first, 301 | 302 | 303 | 307 | 308) {
+        return Ok(json!("direct"));
+    }
+    let last = hops
+        .last()
+        .filter(|h| status(h).is_some_and(|s| !(300..400).contains(&s)));
+    Ok(
+        json!({"initial":first,"hops":hops.iter().map(|h|json!({"url":h["url"],"status":status(h)})).collect::<Vec<_>>(),
+        "final":last.and_then(|h|h["url"].as_str()),"finalStatus":last.and_then(status)}),
+    )
+}
+
 pub(crate) fn capture_from_source(
     opts: &AuditOptions,
     pages: &(impl ContextAccess + ?Sized),
@@ -299,6 +355,7 @@ pub(crate) fn capture_from_source(
         } else {
             (None, false)
         };
+    let external_enabled = records.get("externalEnabled", "")? == true;
     for index in 0..pages.len() {
         let source = pages.url(index)?;
         pages.with_context(index, |page| -> Result<()> {
@@ -308,7 +365,9 @@ pub(crate) fn capture_from_source(
                 last_inventory.visit_changes(page, |url| staged::candidate(&db, &normalize(url), "sitemap"))?;
             }
             let english = crate::context::english_document(&page.document);
-            let add_link = |target: String, anchor: &str, nofollow: bool, rendered: bool, external: bool, rel: &str| -> Result<()> {
+            let add_link = |raw: String, anchor: &str, nofollow: bool, rendered: bool, external: bool, rel: &str| -> Result<()> {
+                let exact=crate::external::target(&raw).unwrap_or(raw);
+                let target=if external {exact.clone()}else{normalize(&exact)};
                 if !external && target != source_key && target != final_key {
                     db.prepare_cached("INSERT OR IGNORE INTO parents VALUES(?1,?2)")?.execute([&target,&final_key])?;
                 }
@@ -323,6 +382,8 @@ pub(crate) fn capture_from_source(
                 };
                 let mut edge = json!({"sourceUrl":source,"targetUrl":target,"anchor":anchor,"linkType":if nofollow{"nofollow"}else{"follow"},
                     "quality":quality,"external":external});
+                edge["destination"]=destination(records,&exact,external,external_enabled)?;
+                if exact!=target {edge["linkedUrl"]=json!(exact);}
                 if !rel.is_empty() {
                     edge["rel"] = json!(rel.chars().take(128).collect::<String>());
                 }
@@ -341,7 +402,7 @@ pub(crate) fn capture_from_source(
                 let rel = element.value().attr("rel").unwrap_or_default();
                 let label = crate::context::anchor_text(element);
                 let anchor = label.chars().take(200).collect::<String>();
-                let href = if external { target.into() } else { normalize(target.as_str()) };
+                let href = target.into();
                 let nofollow = crate::context::has_link_rel(element, "nofollow");
                 add_link(href, &anchor, nofollow, false, external, rel)?;
             }
@@ -721,6 +782,7 @@ pub(crate) fn capture_from_source(
     if let Some(discovery) = coverage.get("discovery") {
         result["coverage"]["discovery"] = discovery.clone();
     }
+    result["coverage"]["redirects"]=db.query_row("SELECT count(DISTINCT source), count(DISTINCT COALESCE(json_extract(data,'$.linkedUrl'),target)) FROM edges WHERE json_type(data,'$.destination')='object'",[],|row|Ok(json!({"referrers":row.get::<_,usize>(0)?,"targets":row.get::<_,usize>(1)?})))?;
     mismatches.attach(&mut result["coverage"]);
     staged::Staged::finish(db, result)
 }
@@ -756,7 +818,11 @@ fn analysis_text(page: &Context) -> Value {
             compact_text(&text, 256)
         })
         .collect();
-    json!({"jsonLd":history::schema_sample(page),"body":body,"bodyMethod":"blocks","bodyLimited":clipped,"headings":headings,"headingsLimited":limited,
+    let topics = topics::rank(
+        &page.main_text_with_block_boundaries(),
+        &page.attr("html", "lang").unwrap_or_default(),
+    );
+    json!({"topics":topics,"jsonLd":history::schema_sample(page),"body":body,"bodyMethod":"blocks","bodyLimited":clipped,"headings":headings,"headingsLimited":limited,
         "lang":page.attr("html","lang").map(|tag|compact_text(&tag,48))})
 }
 
@@ -853,6 +919,9 @@ fn page_observations(
         );
     }
 
+    if let Some(weights) = detail::weights(page) {
+        fields.insert("weights".into(), weights);
+    }
     let media = page
         .header("content-type")
         .unwrap_or("")
@@ -884,6 +953,9 @@ fn page_observations(
             && page.status != 206
             && !crate::captures::private_response(&page.headers)
         {
+            if page.rendered_html.is_some() || page.render_diagnostics.is_some() {
+                fields.insert("domChanges".into(), render::compare(page));
+            }
             fields.insert("socialMeta".into(), insights::social::capture(page));
         }
         let language = page.attr("html", "lang").map(|v| compact_text(&v, 64));
@@ -1550,6 +1622,14 @@ pub(crate) fn page(inventory: &Value, url: &str) -> Option<Value> {
         .filter(|link| link["external"] != true && link["sourceUrl"] == url)
         .collect::<Vec<_>>();
     Some(json!({"row":inventory_row(row),"inlinks":inlinks,"outlinks":outlinks}))
+}
+
+pub(crate) fn detail_row(row: &Value) -> Value {
+    let mut result = inventory_row(row);
+    if let Some(topics) = row["analysisText"].get("topics") {
+        result["topics"] = topics.clone();
+    }
+    result
 }
 
 pub(crate) fn inventory_row(row: &Value) -> Value {

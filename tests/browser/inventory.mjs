@@ -75,6 +75,72 @@ try {
   };
   await navigate();
   await matchResult('Showing 1–25 of 68 URLs');
+  const analytics = main.locator('summary', { hasText: 'Google Analytics 4' });
+  await analytics.click();
+  const ga = analytics.locator('..').locator('form');
+  await page.route('**/api/measurements', route => route.fulfill({ json: { rows: null, total: null } }));
+  await ga.getByLabel('GA4 property ID').fill('123');
+  await ga.getByLabel('From', { exact: true }).fill('2026-01-01');
+  await ga.getByLabel('Through', { exact: true }).fill('2026-01-31');
+  await ga.getByText('Read organic landing pages').click();
+  const organic = ga.getByRole('region', { name: 'Organic Search' });
+  await organic.waitFor();
+  assert.match(await ga.innerText(), /GA4 returned no organic landing pages for this period/);
+  const firstLanding = await organic.locator('tbody tr').first().locator('td').allInnerTexts();
+  assert.deepEqual(firstLanding.slice(1), ['Missing', '—', '—']);
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: 375, height: 800 });
+  assert(await organic.getByText('Sessions', { exact: true }).evaluate(cell => {
+    const text = document.createRange();
+    text.selectNodeContents(cell);
+    return text.getClientRects().length === 1;
+  }));
+  await page.setViewportSize(desktop);
+  assert.equal(await organic.locator('tbody tr').count(), 50);
+  assert.doesNotMatch(await ga.innerText(), /false/);
+  await ga.getByText('More results').press('Enter');
+  assert.equal(await organic.locator('tbody tr').count(), 18);
+  assert(await organic.evaluate(node => node === document.activeElement));
+  assert.doesNotMatch(await ga.innerText(), /false/);
+  await ga.getByText('Previous results').click();
+  assert.equal(await organic.locator('tbody tr').count(), 50);
+  await page.unroute('**/api/measurements');
+  await analytics.click();
+  const lab = main.locator('details').filter({ has: page.locator('summary').filter({hasText:'Performance lab and field data'}) }).last();
+  await lab.locator('summary').first().click();
+  await lab.getByText('Load filtered URLs').click();
+  const urls = lab.locator('select[multiple]');
+  await urls.locator('option').nth(1).waitFor({state:'attached'});
+  await lab.getByRole('combobox', { name: 'Source', exact: true }).selectOption('local');
+  await lab.getByText(/requires a saved crawl of a public domain/).waitFor();
+  assert.equal(await urls.locator('option:enabled').count(), 0);
+  assert(await lab.getByText('Measure selected URLs').isDisabled());
+  await lab.getByRole('combobox',{name:'Source',exact:true}).selectOption('crux');
+  const available = await urls.locator('option').evaluateAll(options =>
+    [...new Map(options.map(o => [o.textContent.split('?')[0], o.value])).values()].slice(0,2));
+  assert.equal(available.length, 2);
+  await urls.selectOption(available);
+  let cruxRequests = 0;
+  let release;
+  const hold = new Promise(resolve => {release = resolve;});
+  await page.route('**/api/crux', async route => {
+    if (++cruxRequests > 1) await hold;
+    await route.fulfill({json:{scope:'page',address:route.request().postDataJSON().url,p75:[2000,100,0.1]}});
+  });
+  await lab.getByText('Measure selected URLs').click();
+  await lab.getByRole('button', {name:'Good', exact:true}).waitFor();
+  await lab.getByText('Cancel measurements').click();
+  release();
+  await lab.getByRole('button',{name:'Cancelled', exact:true}).waitFor();
+  await lab.getByText('1 of 2 distinct page addresses measured.',{exact:false}).waitFor();
+  await lab.getByRole('button', { name: 'Cancelled', exact: true }).click();
+  assert.equal(await lab.locator('.measurement-results tbody tr').count(), 1);
+  await lab.getByRole('button', { name: 'Show all results' }).click();
+  assert.equal(await lab.locator('.measurement-results tbody tr').count(), 2);
+  await page.unroute('**/api/crux');
+  await urls.selectOption([available[0]]);
+  assert.equal(await lab.getByText('Export measurements').count(), 0);
+  await lab.locator('summary').first().click();
   const headers = () => table.locator('thead th').evaluateAll((cells) => cells.map((cell) => cell.dataset.column));
   assert.deepEqual(await headers(), ['url', 'status', 'indexability', 'title']);
   const initialUrlWidth = await resize.getAttribute('aria-valuenow');
@@ -84,6 +150,11 @@ try {
   await search.fill('inventory-no-matching-page-fixture');
   await matchResult('0 URLs');
   await main.getByText('No URLs match this search and filters.').waitFor();
+  const share = main.getByText('Share page view', { exact: true });
+  await share.click();
+  const viewLink = main.getByLabel('View link', { exact: true });
+  assert.doesNotMatch(await viewLink.inputValue(), /inventory-no-matching-page-fixture/);
+  await share.click();
   await page.route((url) => url.pathname === new URL(endpoint).pathname && !url.searchParams.has('q'),
     (route) => route.fulfill({ status: 503, json: { error: { message: 'Fixture temporarily unavailable.' } } }),
     { times: 1 });
@@ -308,6 +379,23 @@ try {
   assert.equal(await table.locator('tbody a').first().getAttribute('data-crawl-url'), zulu);
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Sort by Page title');
   assert.equal(await titleHeader.getAttribute('aria-sort'), 'descending');
+
+  await share.click();
+  const sharedUrl = new URL(await viewLink.inputValue());
+  assert.equal(sharedUrl.pathname, auditPath);
+  const view = new URLSearchParams(sharedUrl.searchParams.get('view'));
+  assert.equal(view.get('sort'), 'title');
+  assert.equal(view.get('order'), 'desc');
+  view.set('columns', 'url,title');
+  sharedUrl.searchParams.set('view', view.toString());
+  const recipient = await context.newPage();
+  const savedPrefs = await page.evaluate(() => localStorage.getItem('sonjoo-inventory-columns-v1'));
+  await recipient.goto(sharedUrl.href);
+  await recipient.locator('#crawl-table th[data-column="title"][aria-sort="descending"]').waitFor();
+  assert.deepEqual(await recipient.locator('#crawl-table thead th').evaluateAll(cells => cells.map(c => c.dataset.column)), ['url', 'title']);
+  assert.equal(await recipient.evaluate(() => localStorage.getItem('sonjoo-inventory-columns-v1')), savedPrefs);
+  await recipient.close();
+  await share.click();
 
   await pageSize.selectOption('50');
   await matchResult('Showing 1–50 of 68 URLs');

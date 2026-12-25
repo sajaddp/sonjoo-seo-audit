@@ -3,17 +3,7 @@ use serde_json::{Value, json};
 use std::io::Read;
 
 pub(super) fn query(input: Value) -> Result<Value> {
-    let mut url = crate::context::validate_url(input["url"].as_str().unwrap_or(""))
-        .ok()
-        .context("Choose an HTTP or HTTPS page.")?;
-    ensure!(
-        url.username().is_empty()
-            && url.password().is_none()
-            && url
-                .domain()
-                .is_some_and(|host| host.contains('.') && !host.ends_with(".local")),
-        "Choose a public page without credentials."
-    );
+    let mut url = super::providers::public_page(&input["url"])?;
     url.set_fragment(None);
     url.set_query(None);
     let device = input["device"]

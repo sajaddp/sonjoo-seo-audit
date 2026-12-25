@@ -72,7 +72,7 @@ impl Inventory {
             return;
         };
         if url == request.url && self.row.is_none() {
-            self.row = Some(crate::explorer::inventory_row(row));
+            self.row = Some(crate::explorer::detail_row(row));
             self.known.insert(url.to_owned());
         }
     }

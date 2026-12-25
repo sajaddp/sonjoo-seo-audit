@@ -1,15 +1,14 @@
 # Sonjoo SEO Audit Roadmap
 
-The roadmap orders **43 open issues in 30 execution groups** across three remaining levels of delivery complexity. There are 25 single-issue groups and five coordinated groups covering the other 18 issues.
+The roadmap orders **28 open issues in 15 execution groups** across two remaining levels of delivery complexity. There are 10 single-issue groups and five coordinated groups covering the other 18 issues.
 
 ## Roadmap overview
 
 | Level | Complexity | Groups | Issues | Points | Share of points | pain score |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| [3](#level-3) | Moderately complex | 15 | 15 | 120 | 34.5% | 6.9/10 |
-| [4](#level-4) | Complex | 8 | 11 | 107 | 30.7% | 5.9/10 |
-| [5](#level-5) | Very complex | 7 | 17 | 121 | 34.8% | 7.2/10 |
-| **Total** | | **30** | **43** | **348** | **100%** | **6.8/10** |
+| [4](#level-4) | Complex | 8 | 11 | 107 | 46.9% | 5.9/10 |
+| [5](#level-5) | Very complex | 7 | 17 | 121 | 53.1% | 7.2/10 |
+| **Total** | | **15** | **28** | **228** | **100%** | **6.7/10** |
 
 ## How to use this roadmap
 
@@ -19,30 +18,6 @@ The roadmap orders **43 open issues in 30 execution groups** across three remain
 - `pain score` estimates how much an issue affects users on a scale from 1 (minor inconvenience) to 10 (critical disruption). It weighs severity, likely frequency and the availability of workarounds independently of engineering effort. These are planning estimates. The overview shows the mean across individual issues in each level and overall, rounded to one decimal place.
 - Review the [GitHub issues](https://github.com/sajaddp/sonjoo-seo-audit/issues) and their linked comments for the full scope and acceptance criteria. The [GitHub Project](https://github.com/users/sajaddp/projects/4) tracks progress. Close each issue only after verifying its own requirements.
 - Keep each issue intact within its assigned level. Coordinate shared data contracts and test fixtures before implementation. Use focused pull requests that can be reviewed and verified independently.
-
-## Level 3
-
-**Moderately complex · 15 groups · 15 issues · 120 points**
-
-Coordinate data formats across related features while keeping the integrations optional. Preserve separate sources for CrUX field data, remote PageSpeed Insights measurements and local Lighthouse runs. PDF export can start with existing charts and adopt new ones as they become available.
-
-| Group | Issue | Scope | Points | pain score |
-| ---: | --- | --- | ---: | ---: |
-| 35 | [#211](https://github.com/sajaddp/sonjoo-seo-audit/issues/211) | Generate editable JSON-LD from audited page evidence and validate the proposed markup. | 8 | 6/10 |
-| 36 | [#241](https://github.com/sajaddp/sonjoo-seo-audit/issues/241) | Share links that reproduce filters, columns and sorting for authorized viewers of a saved report. | 8 | 7/10 |
-| 37 | [#242](https://github.com/sajaddp/sonjoo-seo-audit/issues/242) | Chart changes to six SEO elements between original HTML and the rendered page. | 8 | 8/10 |
-| 38 | [#243](https://github.com/sajaddp/sonjoo-seo-audit/issues/243) | Show historical trends for individual audit metrics and findings across comparable runs. | 8 | 9/10 |
-| 39 | [#248](https://github.com/sajaddp/sonjoo-seo-audit/issues/248) | Set performance budgets and chart resource sizes and budget overruns. | 8 | 6/10 |
-| 40 | [#209](https://github.com/sajaddp/sonjoo-seo-audit/issues/209) | Compare SEO findings across multiple sites with visible differences in scope and coverage. | 8 | 7/10 |
-| 41 | [#235](https://github.com/sajaddp/sonjoo-seo-audit/issues/235) | Extract and rank important keyphrases locally from page content. | 8 | 5/10 |
-| 42 | [#75](https://github.com/sajaddp/sonjoo-seo-audit/issues/75) | Match Google Analytics 4 landing-page sessions and key events to crawled URLs. | 8 | 7/10 |
-| 44 | [#76](https://github.com/sajaddp/sonjoo-seo-audit/issues/76) | Import optional external backlink metrics and support [manual disavow file export](https://github.com/sajaddp/sonjoo-seo-audit/issues/76#issuecomment-8031496162). | 8 | 6/10 |
-| 45 | [#80](https://github.com/sajaddp/sonjoo-seo-audit/issues/80) | Refresh Looker Studio reports from selected saved audits on a schedule. | 8 | 6/10 |
-| 46 | [#249](https://github.com/sajaddp/sonjoo-seo-audit/issues/249) | Let users select analytical charts and tables for printable client PDF reports. | 8 | 8/10 |
-| 47 | [#205](https://github.com/sajaddp/sonjoo-seo-audit/issues/205) | Detect redirecting destinations across the crawl graph and [generate redirect rules from reviewed mappings](https://github.com/sajaddp/sonjoo-seo-audit/issues/205#issuecomment-8031495143). | 8 | 8/10 |
-| 48 | [#189](https://github.com/sajaddp/sonjoo-seo-audit/issues/189) | Track keyword rankings over time by location and device. | 8 | 7/10 |
-| 49 | [#74](https://github.com/sajaddp/sonjoo-seo-audit/issues/74) | Run optional PageSpeed Insights measurements and [chart metric distributions by device and source](https://github.com/sajaddp/sonjoo-seo-audit/issues/74#issuecomment-8034570688). | 8 | 7/10 |
-| 50 | [#232](https://github.com/sajaddp/sonjoo-seo-audit/issues/232) | Run optional local Lighthouse audits across selected URLs. | 8 | 6/10 |
 
 ## Level 4
 

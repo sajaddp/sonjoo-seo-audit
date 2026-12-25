@@ -776,6 +776,52 @@ fn mime_mismatch_survives_a_full_sample_of_valid_assets() {
     assert_eq!(sample["truncated"], true);
 }
 
+pub(super) fn weights(page: &Context) -> Option<Value> {
+    let assets = page.assets.as_ref()?;
+    let diag = page.render_diagnostics.as_ref()?;
+    let document = diag["documentBodyBytes"].as_u64();
+    let frames = diag["frameBodyBytes"].as_u64().unwrap_or_default();
+    let mut totals = [document.unwrap_or_default().saturating_add(frames), 0, 0, 0];
+    let mut examples: [Vec<Value>; 4] = Default::default();
+    let partial = diag["captureState"] != "complete"
+        || diag["renderError"].is_string()
+        || assets.len() >= MAX_CAPTURED_ASSETS
+        || !rows(&diag["failedRequests"]).is_empty()
+        || !rows(&diag["blockedRequests"]).is_empty()
+        || page.rendered_document_url().as_ref() != Some(&page.document_url());
+    let mut incomplete = [partial; 4];
+    incomplete[0] |= document.is_none() || diag["partialFrameBody"] == true;
+    for a in assets {
+        let kind = match a["resourceType"].as_str() {
+            Some("image") => 1,
+            Some("script") => 2,
+            Some("stylesheet") => 3,
+            _ => 4,
+        };
+        for i in [0, kind].into_iter().filter(|i| *i < 4) {
+            let Some(bytes) = a["bodyBytes"].as_u64() else {
+                incomplete[i] = true;
+                continue;
+            };
+            incomplete[i] |=
+                matches!(a["statusCode"].as_u64(), None | Some(206 | 304)) || a["failed"] == true;
+            totals[i] = totals[i].saturating_add(bytes);
+            if let Some((url, _)) = a["url"]
+                .as_str()
+                .and_then(|u| validate_url(u).ok())
+                .and_then(evidence_url)
+            {
+                examples[i].push(json!({"url":compact_text(&url,120),"bytes":bytes}));
+                examples[i].sort_by_key(|r| std::cmp::Reverse(r["bytes"].as_u64()));
+                examples[i].truncate(3);
+            }
+        }
+    }
+    Some(
+        json!({"bytes":totals,"partial":incomplete,"largest":examples,"document":document,"frames":frames}),
+    )
+}
+
 fn observed_resources(page: &Context) -> Option<Value> {
     let assets = page.assets.as_ref()?;
     let failures = page
@@ -1036,6 +1082,27 @@ pub(super) fn capture(
         if html {
             evidence.insert("bingPreferences".into(), bing_preferences(page));
             evidence.insert("headings".into(), headings(page));
+            if !crate::captures::private_response(&page.headers) {
+                let mut authors = Vec::new();
+                if let Some(name) = page.attr("meta[name=author i]", "content") {
+                    authors.push(
+                        json!({"source":"meta author","name":super::compact_text(&name,180)}),
+                    );
+                }
+                if let Some(entities) = super::history::schema_sample(page).as_object() {
+                    for entity in entities.values() {
+                        let author = &entity["author"];
+                        if let Some(name) = author.as_str().or_else(|| author["name"].as_str()) {
+                            authors.push(
+                            json!({"source":"JSON-LD author","name":super::compact_text(name,180)}),
+                        );
+                        }
+                    }
+                }
+                if !authors.is_empty() {
+                    evidence.insert("authors".into(), json!(authors));
+                }
+            }
             evidence.insert("structuredData".into(), structured_data(page));
             evidence.insert("externalLinks".into(), external_links(page));
             resources.insert("declared".into(), declared_resources(page));
@@ -1239,4 +1306,24 @@ mod tests {
         assert_eq!(evidence["structuredData"]["unmeasuredJsonLdScripts"], 6);
         assert!(serde_json::to_vec(&evidence).unwrap().len() < 7000);
     }
+}
+
+#[test]
+fn resource_totals_include_document_and_omit_unknown_sizes() {
+    let mut page = Context::from_html("https://site.test/", "<p>Text</p>");
+    page.rendered_html = Some(page.html.clone());
+    page.render_diagnostics = Some(json!({"captureState":"complete","documentBodyBytes":120}));
+    page.assets = Some(vec![
+        json!({"url":"https://site.test/style","resourceType":"stylesheet","bodyBytes":6,"statusCode":200}),
+        json!({"url":"https://site.test/style","resourceType":"stylesheet","bodyBytes":6,"statusCode":200}),
+        json!({"url":"https://site.test/art","resourceType":"image","statusCode":304}),
+    ]);
+    let result = weights(&page).unwrap();
+    assert_eq!(result["bytes"], json!([132, 0, 0, 12]));
+    assert_eq!(result["partial"], json!([true, true, false, false]));
+    page.assets.as_mut().unwrap().pop();
+    page.render_diagnostics.as_mut().unwrap()["frameBodyBytes"] = json!(1024);
+    let result = weights(&page).unwrap();
+    assert_eq!(result["bytes"], json!([1156, 0, 0, 12]));
+    assert_eq!(result["partial"][0], false);
 }

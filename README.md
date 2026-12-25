@@ -40,7 +40,7 @@ That is the Sonjoo workflow: **discover, prioritize, repair, and verify.** Keep 
 | Technical SEO | HTTP responses, indexability, robots.txt, XML sitemaps, canonical URLs, redirects, and structured data |
 | Website crawling and site architecture | Broken links, internal-link relationships, orphan candidates, observed click distance, URL filters, crawl depth, and resumable collection |
 | On-page SEO and content | Titles, meta descriptions, headings, duplicate-content signals, and page structure |
-| Performance and JavaScript SEO | Original and rendered HTML, browser diagnostics, JavaScript-discovered links, and local lab performance measurements |
+| Performance and JavaScript SEO | Original and rendered HTML, browser diagnostics, JavaScript-discovered links, local Lighthouse, and optional PageSpeed Insights and CrUX data |
 | Mobile, accessibility, and images | Mobile layout evidence, accessibility checks, image delivery, alternative text, and image optimization |
 | Security and privacy signals | Observed HTTPS behavior, security headers, forms, cookies, and other technical findings |
 | AEO, GEO, and E-E-A-T | Answer-passage matching, observable attribution and trust signals, AI crawler access, and machine-readable content |
@@ -68,7 +68,9 @@ The dashboard opens locally in your browser. Review sites, saved reports, schedu
 - Use **Issues → Prioritized fixes** to choose your next repair and **Issues → All checks** to inspect rule-level evidence.
 - Open **Pages** to inspect individual URLs. In **Architecture → Link distance**, follow the arrows from a page to its link targets.
 - Optionally connect [Google Search Console (GSC)](https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/#google-search-console) with read-only access or import `Pages.csv` to see clicks, impressions, CTR, and average position for matching pages.
+- Match [GA4 organic landing pages](https://sajaddehshiri.ir/sonjoo-seo-audit/features/dashboard-reports/#google-analytics-4) to crawl evidence. Compare findings across up to five saved audits.
 - Adjust reporting priorities, share developer briefs, and validate corrections against affected pages.
+- Export a branded PDF, create a Google Sheets workbook, or [send scheduled audit summaries](https://sajaddehshiri.ir/sonjoo-seo-audit/features/history-scheduling/#send-scheduled-results-to-google-sheets) to an existing sheet for Data Studio (Looker Studio).
 
 When multiple pages link to the same verified broken destination, Sonjoo can present them as one repair. Orphan candidates describe observed crawl evidence, not proof that a page has no links anywhere on the website.
 

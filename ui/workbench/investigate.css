@@ -43,6 +43,7 @@
 .inventory-tools .investigation-filter-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); }
 .inventory-tools .investigation-filter-actions { flex-wrap: wrap; }
 .inventory-tools .table-scroll { margin-bottom: 10px; }
+.inventory-tools [aria-label="Organic Search"] :is(th, td):not(:first-child) { overflow-wrap: normal; }
 .inventory-filter-groups { display: grid; gap: 14px 20px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
 .inventory-filter-groups fieldset { display: grid; align-content: start; gap: 10px; margin: 0; padding: 0; border: 0; }
 .inventory-filter-groups legend { font-weight: 700; padding: 0; margin-bottom: 9px; }
@@ -106,6 +107,17 @@
 }
 
 .investigation-disclosure > summary::-webkit-details-marker { display: none; }
+.investigation-disclosure > summary:not(:has(svg))::after {
+  content: '';
+  grid-column: 3;
+  width: 7px;
+  height: 7px;
+  margin-inline: 4px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.investigation-disclosure[open] > summary::after { transform: rotate(225deg); }
 .investigation-disclosure > summary:hover { background: var(--subtle); }
 .investigation-disclosure > summary:focus-visible { outline-offset: -3px; }
 .investigation-disclosure > summary svg { grid-column: 3; color: var(--muted); }
@@ -783,7 +795,16 @@ button.investigation-filter-tag:not(.icon-button) {
 .search-preview.mobile > div:first-of-type { -webkit-line-clamp: 2; }
 .search-preview.mobile > div:last-of-type { -webkit-line-clamp: 3; }
 
-.investigation-disclosure canvas { max-width: 100%; height: auto; }
+.cross-site-results th { min-width: 12rem; }
+.measurement-urls option { white-space: normal; overflow-wrap: anywhere; padding-block: 4px; }
+.measurement-results table { min-width: 43rem; }
+.measurement-results td:first-child { min-width: 11rem; }
+.measurement-results td:nth-child(2), .measurement-results th { white-space: nowrap; }
+.measurement-bands th, .distribution-tables th { overflow-wrap: normal; }
+.link-score-plot { margin-inline: 4px; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; color: var(--muted); font-size: .8125rem; }
+.link-score-plot > div { display: flex; flex-direction: column; justify-content: space-between; align-items: end; }
+.link-score-plot svg { width: 100%; height: 180px; overflow: visible; fill: var(--accent); fill-opacity: .65; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.link-score-plot figcaption { grid-column: 2; text-align: center; }
 
 .seo-tools { max-width: 880px; gap: 16px; }
 .tool-panel { padding: 16px; overflow-wrap: anywhere; }

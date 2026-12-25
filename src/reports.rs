@@ -306,6 +306,14 @@ fn lower_bound_label(lower: f64) -> String {
     format!("{:.2}", cents / 100.)
 }
 
+fn upper_bound_label(upper: f64) -> String {
+    let mut cents = (upper * 100.).round();
+    if cents / 100. < upper {
+        cents += 1.;
+    }
+    format!("{:.2}", cents / 100.)
+}
+
 /// Label a conservative lower bound or withheld score in compact audit history.
 pub fn history_score_note(result: &Value) -> Option<String> {
     if let Some((lower, upper)) = conservative_bounds(result) {
@@ -2075,7 +2083,7 @@ mod tests {
                 let following = &output[bound..];
                 assert!(following.contains("84.06 / 100"), "{format}");
                 assert!(
-                    following.contains("84.06–96.32") || following.contains(r"84\.06–96\.32"),
+                    following.contains("84.06–96.33") || following.contains(r"84\.06–96\.33"),
                     "{format}"
                 );
                 assert!(!output[..bound].contains("92/100"), "{format}");

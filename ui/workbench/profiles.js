@@ -339,6 +339,8 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   const unavailable = checkbox('Original policy unavailable', false);
   unavailable.input.onchange = () => {
     original.disabled = unavailable.input.checked;
+    if (original.disabled && selectTemplate.value === 'original') selectTemplate.selectedIndex = -1;
+    selectTemplate.querySelector('[value="original"]').disabled = original.disabled;
     result.hidden = true;
   };
   const simulated = el('textarea', { rows: 5, spellcheck: 'false' }, crawler.robots_simulation?.text ?? '');
@@ -376,11 +378,15 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
   refreshPolicy();
   const builder=el('div',{class:'stack'},field('Start from',selectTemplate),
     action('Apply template',()=>{
+      if (selectTemplate.selectedIndex < 0 || (selectTemplate.value === 'original' && original.disabled)) {
+        warning.textContent = 'Choose an available template.';
+        return;
+      }
       if (!simulated.value || confirm('Replace the proposal, including its comments and custom directives?'))
         changePolicy(selectTemplate.value==='original'?original.value:selectTemplate.value);
     }),field('Directive',directive),field('Value',value),action('Append line',()=>{
       const next=value.value.trim();
-      if (directive.value==='Sitemap'&&!/^https?:\/\//i.test(next)) {warning.textContent='Enter an absolute sitemap URL.';return;}
+      if (directive.value==='Sitemap' && (!/^https?:\/\/[^\s/]/i.test(next) || !URL.canParse(next) || /\s/.test(next))) {warning.textContent='Enter an absolute sitemap URL.';return;}
       changePolicy(simulated.value+(simulated.value&&!simulated.value.endsWith('\n')?'\n':'')+(directive.value==='Comment'?'# ':directive.value+': ')+next+'\n');
     }));
   const files=el('div',{class:'row'},action('Copy robots.txt',async()=>{
@@ -399,7 +405,7 @@ function profileEditor(site, profile, defaults, onSave, onCancel) {
           agent: testProfile.value || agent.value.trim() || undefined }) });
       const decision = row => row.state === 'unavailable' ? 'Unavailable' : [row.state, 'group ' + (row.matchedGroup ?? 'none'),
         row.directive ? row.directive.name + ' ' + row.directive.value + ' (line ' + row.directive.line + ')' : 'no matching directive'].join(' · ');
-      result.textContent = ['Original · ' + decision(evidence.original), 'Simulated · ' + decision(evidence.simulated)].join('\\n');
+      result.textContent = ['Original · ' + decision(evidence.original), 'Simulated · ' + decision(evidence.simulated)].join('\n');
     } catch (error) {
       result.textContent = error.message;
     } finally { compare.disabled = false; }

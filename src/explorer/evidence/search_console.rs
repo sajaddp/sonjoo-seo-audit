@@ -20,6 +20,7 @@ const PAGE_SIZE: usize = 1000;
 pub(super) const LIMIT: usize = 10_000;
 pub(super) const MISSING_SAMPLE: usize = 1000;
 const CSV_BYTES: usize = 1536 * 1024;
+pub(crate) const GA_SCOPE: &str = "https://www.googleapis.com/auth/analytics.readonly";
 pub(crate) const DRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 const SCOPE: &str = "https://www.googleapis.com/auth/webmasters.readonly";
 const SITES: &str = "https://www.googleapis.com/webmasters/v3/sites";
@@ -284,7 +285,11 @@ impl Session {
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
         let state = format!(
             "{}{}",
-            if scope == DRIVE_SCOPE { "drive." } else { "" },
+            match scope {
+                DRIVE_SCOPE => "drive.",
+                GA_SCOPE => "ga.",
+                _ => "",
+            },
             URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>())
         );
         let mut url = Url::parse("https://accounts.google.com/o/oauth2/v2/auth")?;
@@ -1072,6 +1077,9 @@ mod tests {
         assert_eq!(view.rows[1][0], "unmatched");
         assert_eq!(view.rows[1][5], "https://example.test/a,b");
         assert_eq!(view.rows[2][0], "duplicate");
+        let note = view.note.as_deref().unwrap();
+        assert!(note.contains("3 rows · 1 matched · 1 unmatched · 1 duplicate."));
+        assert!(note.contains("Only the first match"));
         assert_eq!(view.counts["missing"], 2);
         assert!(view.imports[0].source.contains("Pages.csv"));
         let result = saved_results(&store, &id)?;

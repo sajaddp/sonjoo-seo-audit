@@ -1567,16 +1567,53 @@ fn links(c: &Context, staging: bool) -> Vec<Value> {
         .iter()
         .filter(|_| c.rule_enabled("links-broken-internal"))
     {
-        match c.fetcher.status_observation(href, None) {
-            Ok((page, head, method)) => {
-                let status = page.status;
+        let cached = c
+            .lookup_peer(crate::peers::Identity::Exact, href)
+            .and_then(|record| {
+                let status = u16::try_from(record["statusCode"].as_u64()?).ok()?;
+                let final_url = record["redirectChain"]
+                    .as_array()
+                    .and_then(|hops| hops.last())
+                    .and_then(|hop| hop["url"].as_str())
+                    .unwrap_or(href)
+                    .to_owned();
+                (status > 0).then(|| {
+                    (
+                        status,
+                        final_url,
+                        record["redirectChain"].clone(),
+                        None,
+                        Some("GET"),
+                    )
+                })
+            });
+        let observation = match cached {
+            Some(data) => Ok(data),
+            None => c
+                .fetcher
+                .status_observation(href, None)
+                .map(|(page, head, method)| {
+                    (
+                        page.status,
+                        page.url.to_string(),
+                        json!(page.redirect_chain),
+                        head,
+                        method,
+                    )
+                }),
+        };
+        match observation {
+            Ok((status, final_url, chain, head, method)) => {
+                c.link_responses
+                    .borrow_mut()
+                    .insert(href.clone(), json!({"status":status,"redirectChain":chain}));
                 if is_broken_internal_status(status) {
-                    broken.push(json!({"href":href,"statusCode":status,"finalUrl":page.url}));
+                    broken.push(json!({"href":href,"statusCode":status,"finalUrl":final_url}));
                 } else if status == 0 || status >= 400 {
                     unchecked.push(href.clone());
                 }
                 if (status >= 400 || status == 0 || head.is_some()) && observations.len() < 24 {
-                    observations.push(json!({"href":href,"statusCode":status,"finalUrl":page.url,"classification":crate::external::response_class(status),"headStatus":head,"method":method}));
+                    observations.push(json!({"href":href,"statusCode":status,"finalUrl":final_url,"classification":crate::external::response_class(status),"headStatus":head,"method":method}));
                 }
             }
             Err(error) => {
@@ -2084,6 +2121,47 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
     let mut redirects = vec![];
     let mut unchecked_redirects = vec![];
     for u in targets.iter().take(20) {
+        let recorded = c
+            .link_responses
+            .borrow()
+            .get(u)
+            .cloned()
+            .or_else(|| c.lookup_peer(crate::peers::Identity::Exact, u));
+        if let Some(record) = recorded.filter(|r| {
+            r["status"]
+                .as_u64()
+                .or_else(|| r["statusCode"].as_u64())
+                .is_some_and(|s| s > 0)
+        }) {
+            let hops = record["redirectChain"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            if hops.len() > 1 {
+                let chain: Vec<_> = hops.iter().map(|h| &h["url"]).collect();
+                let mut details =
+                    json!({"url":u,"redirectCount":hops.len()-1,"chain":chain,"hops":hops});
+                if let Some(last) = hops.last()
+                    && last["statusCode"]
+                        .as_u64()
+                        .or_else(|| last["status"].as_u64())
+                        .is_some_and(|s| !(300..400).contains(&s))
+                {
+                    details["finalUrl"] = last["url"].clone();
+                } else {
+                    details["truncated"] = json!(true);
+                }
+                redirects.push(details);
+            } else if matches!(
+                record["status"]
+                    .as_u64()
+                    .or_else(|| record["statusCode"].as_u64()),
+                Some(300..=399 | 429 | 503)
+            ) {
+                unchecked_redirects.push(u);
+            }
+            continue;
+        }
         let mut current = u.clone();
         let mut chain = vec![u.clone()];
         let mut hops = Vec::new();
@@ -2114,6 +2192,11 @@ fn link_redirect_chains(c: &Context, targets: &[String]) -> Value {
             current = next.to_string();
             chain.push(current.clone());
             count += 1;
+        }
+        if !hops.is_empty() {
+            c.link_responses
+                .borrow_mut()
+                .insert(u.clone(), json!({"redirectChain":hops}));
         }
         if count > 0 {
             let mut details = json!({"url":u,"redirectCount":count,"chain":chain,"hops":hops});

@@ -122,7 +122,39 @@ impl Insights {
         let mut coverage = json!({"population":population,"members":members});
         let columns: &[&str];
         let sql;
-        if filters.view == "findings" {
+        if filters.view == "redirects" {
+            db.execute_batch("CREATE TABLE pairs(src TEXT,dst TEXT,state TEXT,info TEXT,PRIMARY KEY(src,dst)) WITHOUT ROWID")?;
+            let mut add=db.prepare("INSERT OR IGNORE INTO pairs SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM members WHERE url=?1)")?;
+            source.visit("links", |link| {
+                let info = &link["destination"];
+                let state = if info.is_object() {
+                    "redirect"
+                } else {
+                    info.as_str().unwrap_or("unresolved")
+                };
+                add.execute(params![
+                    text(link, "sourceUrl"),
+                    link["linkedUrl"]
+                        .as_str()
+                        .unwrap_or(text(link, "targetUrl")),
+                    state,
+                    info.to_string()
+                ])?;
+                Ok(())
+            })?;
+            coverage["redirects"]=db.query_row("SELECT count(DISTINCT src) FILTER(WHERE state='redirect'),count(DISTINCT dst) FILTER(WHERE state='redirect'),count(*) FILTER(WHERE state IN('redirect','direct')),count(*) FILTER(WHERE state='excluded'),count(*) FILTER(WHERE state='unresolved') FROM pairs",[],|row|Ok(json!({
+                "referrers":row.get::<_,usize>(0)?,"targets":row.get::<_,usize>(1)?,"checked":row.get::<_,usize>(2)?,"excluded":row.get::<_,usize>(3)?,"unresolved":row.get::<_,usize>(4)?
+            })))?;
+            columns = &[
+                "Referring page",
+                "Linked URL",
+                "First HTTP",
+                "Final URL",
+                "Final HTTP",
+                "Known hops",
+            ];
+            sql = "SELECT json_array(src,dst,json_extract(info,'$.initial'),json_extract(info,'$.final'),json_extract(info,'$.finalStatus'),CAST(json_extract(info,'$.hops') AS TEXT)||'') FROM pairs WHERE state='redirect' ORDER BY src,dst";
+        } else if filters.view == "findings" {
             db.execute_batch("CREATE TABLE issues(url TEXT,rule TEXT,status TEXT,role TEXT)")?;
             let mut insert=db.prepare("INSERT INTO issues SELECT ?1,?2,?3,?4 WHERE EXISTS(SELECT 1 FROM members WHERE url=?1)")?;
             let exact = scan(&mut |row| {
@@ -362,4 +394,35 @@ mod tests {
         }
         Ok(())
     }
+}
+
+#[test]
+fn redirect_pairs_include_late_targets_and_multiple_referrers() -> Result<()> {
+    let mut links: Vec<_> = (0..20)
+        .map(|i| json!({"sourceUrl":"a","targetUrl":i.to_string(),"destination":"direct"}))
+        .collect();
+    for src in ["a", "b", "a"] {
+        links.push(json!({"sourceUrl":src,"targetUrl":"old","destination":{"initial":301,"final":"new","finalStatus":200,"hops":[{"status":301},{"status":200}]}}));
+    }
+    links.push(json!({"sourceUrl":"a","targetUrl":"external","destination":"excluded"}));
+    links.push(json!({"sourceUrl":"a","targetUrl":"unknown"}));
+    let data = json!({"rows":[{"url":"a"},{"url":"b"}],"links":links});
+    let source = Source::borrowed(&data).unwrap();
+    let result = Insights::build(
+        &source,
+        &InventoryQuery::parse(|_| None)?,
+        &Filters::parse("redirects", |_| None)?,
+        |_| Ok(false),
+    )?;
+    let page = result.page(0, 10)?;
+    assert_eq!(
+        page["coverage"]["redirects"],
+        json!({"referrers":2,"targets":1,"checked":22,"excluded":1,"unresolved":1})
+    );
+    assert_eq!(page["total"], 2);
+    assert_eq!(page["rows"][0][2], 301);
+    let mut csv = Vec::new();
+    result.csv(&mut csv)?;
+    assert!(String::from_utf8(csv)?.contains("a,old,301,new,200"));
+    Ok(())
 }

@@ -527,6 +527,26 @@ fn required_spec(kind: &str) -> Option<(&'static [&'static str], &'static [&'sta
         _ => return None,
     })
 }
+pub(crate) fn check_markup(value: &Value) -> Result<Value, &'static str> {
+    let kind = value["@type"].as_str().ok_or("Expected a single @type.")?;
+    let (required, recommended) = required_spec(kind).ok_or("Unsupported schema type.")?;
+    if value["@context"] != "https://schema.org" {
+        return Err("Use https://schema.org as @context.");
+    }
+    if kind == "BreadcrumbList"
+        && present(&value["itemListElement"])
+        && value["itemListElement"].as_array().is_none_or(|items| {
+            items.len() < 2
+                || items.iter().enumerate().any(|(i, v)| {
+                    v["@type"] != "ListItem" || v["position"] != i + 1 || !present(&v["name"])
+                })
+        })
+    {
+        return Err("Provide at least two named ListItems with positions starting at 1.");
+    }
+    Ok(json!({"missing":missing(value,required),"recommended":missing(value,recommended)}))
+}
+
 fn required_fields(all: &[FieldItem]) -> Value {
     let mut validations = vec![];
     let mut unknown = 0;
@@ -2004,4 +2024,13 @@ mod evidence_tests {
         assert_eq!(reviews.as_array().unwrap().len(), 1);
         assert_eq!(reviews[0]["type"], "Organization");
     }
+}
+
+#[test]
+fn authoring_uses_audit_requirements() {
+    let data =
+        json!({"@context":"https://schema.org","@type":"Article","author":"A","headline":"Title"});
+    let checked = check_markup(&data).unwrap();
+    assert_eq!(checked["missing"], json!(["datePublished"]));
+    assert!(check_markup(&json!({"@type":"Product"})).is_err());
 }

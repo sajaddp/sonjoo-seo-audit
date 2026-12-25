@@ -1,6 +1,6 @@
 ---
 title: Dashboard, scoring and report exports
-description: Use the Sonjoo local dashboard, interpret weighted audit scores and coverage, inspect prioritized findings, and export reports.
+description: Match Search Console and GA4 data to URLs, review audit evidence, compare sites and export to PDF, Excel or Google Sheets.
 ---
 
 On your first visit, **Home** shows the audit form. Enter a URL to start without creating a project. Once you save an audit, Home shows recent reports, the latest audit’s page check results and suggested repairs. Select **Review fix** for evidence or **Open report** for the full summary. With multiple sites, use the site filter to narrow the overview. Your selection stays in the URL.
@@ -132,6 +132,38 @@ Open **Saved segments and views**, name the selection and choose **Save segment*
 
 Segments may overlap. The same URL can count in several segments, so their totals cannot be added. Opening a report still shows the full inventory. Applying a segment leaves the recorded audit score unchanged. Exports follow the selection. **Compare → Crawl URLs** evaluates membership separately for each crawl. A URL may enter or leave a segment because its status or extracted value changed.
 
+**Share page view** previews the saved audit, selected columns, sort order and supported filters. Free text and private filter values stay out of the link. The recipient needs access to the same dashboard and saved audit. A loopback link opened on another computer points to that computer. Opening a view leaves saved column preferences intact.
+
+### Investigate changes and performance
+
+- In **Page distributions**, compare recorded HTML and rendered robots tags, canonical links, titles, descriptions, internal links and external links. Missing, failed and incomplete captures are outside the comparable count. A change to links can include additions and removals together. Select a band to review examples or export the selection.
+- Open **Page budgets · bytes** to set optional limits on decoded response bodies. The total includes the final document, captured frame documents and observed subresource responses, including repeats and redirect bodies. It excludes headers and cache hits with no request. A partial sum can prove an overrun but cannot establish a pass.
+- **Performance lab and field data** keeps recorded browser evidence, local Lighthouse, remote PageSpeed Insights and CrUX field measurements separate. Load the filtered URLs, select up to five and choose the source. Cancelled URLs remain visible and count toward the selection total. CrUX counts addresses that differ only by query once. Inspect missing or partial observations before comparing bands.
+- **Redirecting links and rules** shows observed source and destination pairs. Update links at the source where possible. Review mappings, choose a server and status and preview rules before download. Test in staging. Sonjoo never changes the server.
+- Open a URL and choose **Keyphrases** for English or Persian text recorded during the crawl. Suggestions use up to 16 KiB and 2,048 words. Repeated two- and three-word phrases rank by frequency and length. **JSON-LD editor** prepares an editable draft from available evidence. Verify facts before publishing. Validation cannot guarantee a rich result.
+
+### Review trends and optional data
+
+Open **Score and coverage history** in a saved summary or **Affected page history** on a finding. Select a date to inspect that report. Changes require compatible measurement settings, versions and coverage. In **Compare → Compare multiple sites**, add up to four saved audits to the current report, filter by category and choose a rule cell for evidence.
+
+For a keyword check, open **Summary → Google rank history**. Enter the keyword, location and device. Each lookup uses SerpApi quota and checks the first organic results page for the site's host. If the host is absent, its position is unknown. This browser retains the latest 200 observations per site. Use **Clear site history** to remove them.
+
+In **URL evidence · Local files**, review backlink metrics before importing. **Manual disavow export** validates only entries you provide. A domain directive can exclude legitimate links across a domain. Review the preview carefully. No file is submitted.
+
+Review [Google access by feature](../../api/evidence-and-exports/#google-access) and [optional measurement setup](../../api/evidence-and-exports/#optional-measurements) for provider credentials, quotas and local Lighthouse installation.
+
+### Google Analytics 4
+
+Use **Pages → Google Analytics 4** in a saved crawl to see which landing pages bring in organic sessions and key events. [Search Console](#google-search-console) reports clicks from Google Search. GA4 counts sessions from the Organic Search channel, so the two totals can differ.
+
+1. Enable **Google Analytics Data API** in the project that owns your Desktop OAuth client. You can reuse the [Search Console client JSON](#connect-to-google-search-console). Choose the file under **Desktop OAuth client**, select **Authorize Google Analytics**, grant read-only access and return to **Check access**.
+2. In Google Analytics, select the property and open **Admin → Property settings → Property details**. Copy the numeric **Property ID**. A stream ID can also be numeric. Use the ID from Property details, never a stream ID, measurement ID (`G-…`) or Tag Manager container ID (`GTM-…`).
+3. Filter **Pages** to the URLs you want to examine. Enter the property ID and inclusive dates, then choose **Read organic landing pages**. Select a matched URL to review its audit evidence.
+
+Sonjoo compares up to 1,000 landing rows ordered by sessions with up to 1,000 filtered URLs. Host, path and query must match. A dash means the metric is unknown. A zero is a value GA4 returned. If there are no organic landing pages, check the property, dates and Organic Search traffic in GA4 before drawing conclusions about individual pages.
+
+**Save snapshot in this browser** keeps the response locally. **Read saved snapshot** matches it against the current selection. **Forget snapshot** removes it. These observations do not change the audit score.
+
 ### Compare social meta tags
 
 Open **Pages → Social meta tags** on a crawl. Filter by platform or tag status. Select a URL to inspect its evidence, or choose **Download all matching tags CSV** for the full filtered selection across pages.
@@ -189,7 +221,7 @@ Choose how to include search performance in **New audit** before you select **Ru
 
 Open **Search Console** in the resulting report to review clicks, impressions, click-through rate (CTR) and average position by page. Totals use matched pages only. This works for a single page or a crawl, including temporary reports. Saving a temporary report also saves its search data. The data stays separate from audit scores and report downloads. Each new audit starts without search data, even when you repeat an audit.
 
-Filter the list by match and URL. **In both** shows URLs in this audit and the Google data. **Search Console only** shows Google URLs outside the audit. **No Google match** means the audit URL has no corresponding row in the selected data. Its clicks and impressions are unknown. The totals above the table still cover all matched pages.
+Filter the list by match and URL. **In both** shows URLs in the audit inventory and the Google data. An inventory match alone does not mean Sonjoo crawled the page. **Search Console only** shows Google URLs outside the audit. **No Google match** means the audit URL has no corresponding row in the selected data. Its clicks and impressions are unknown. The totals above the table still cover all matched pages.
 
 To find a page with many impressions and few clicks, choose **Most impressions** and check its CTR. You can also sort by **Most clicks**, **Lowest CTR** or **Best position**. **View issues** opens the findings recorded for that page. **Back to Search Console** returns to the filtered results in the same order. Pages without a recorded HTTP status offer **View details** instead.
 
@@ -286,9 +318,13 @@ Completed validations appear in **Reports** alongside the original audit. Their 
 
 The preview stays local for five minutes or until you prepare another export. If the workbook exceeds the 10 million cell limit, download Excel instead.
 
+Need one row per scheduled crawl in an existing sheet? Use [scheduled delivery](../history-scheduling/#send-scheduled-results-to-google-sheets) instead. It uses separate authorization.
+
 ### Download a PDF or a selection
 
-Choose **Client PDF** for a ready-to-share audit summary with prioritized fixes and coverage limitations. **Branded PDF** lets you add an agency name, a client name and a PNG logo for that copy. Choose **White label** to omit Sonjoo branding. Select at least one section. The executive summary, scope and measurement limits stay in the PDF. Choose **Preview PDF**, then **Open PDF preview** to inspect the document before downloading. Changes apply only to this copy. Check your own text and recorded evidence for names you want to keep private.
+Choose **Client PDF** for a summary with prioritized fixes and coverage limits. For a client-specific copy, choose **Branded PDF**, enter the agency and client names and optionally add a PNG logo. **White label** removes Sonjoo branding.
+
+Under **Include in the PDF**, select at least one section. For **Rule coverage** and **Check outcomes**, choose **Chart**, **Table** or both independently. Coverage includes rules that do not apply, so its total can differ from the outcome count. The summary, scope and measurement limits stay in the PDF. Choose **Preview PDF → Open PDF preview** and check the names, page breaks and evidence before downloading. Changes apply only to this copy.
 
 In **URL inventory**, Excel and PDF downloads use the current search, filters and sort across the full selection, including rows on other pages. Choose Excel for the complete analysis columns or PDF for the primary page columns. **Export issue** includes recorded affected URL evidence for a non-advisory failure or warning. **Export evidence** includes recorded observations for an advisory finding, including unmeasured rows. Both label gaps or historical samples. Professional downloads exclude private configuration and redact recognizable secrets in recorded evidence. Review client-facing files before sharing. [Professional download routes](../../api/evidence-and-exports/#professional-downloads)
 

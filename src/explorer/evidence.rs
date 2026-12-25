@@ -340,9 +340,11 @@ impl Batch {
                 .filter(|r| matches!(r.outcome, Outcome::Unmatched))
                 .count();
             note.push_str(&format!(
-                " Imported {} rows · {} matched · {unmatched} unmatched · {duplicates} duplicates.",
+                " Imported {} row{} · {} matched · {unmatched} unmatched · {duplicates} duplicate{}.",
                 self.rows.len(),
-                matched.len()
+                if self.rows.len() == 1 { "" } else { "s" },
+                matched.len(),
+                if duplicates == 1 { "" } else { "s" }
             ));
             if missing > 0 {
                 note.push_str(&format!(
@@ -350,14 +352,8 @@ impl Batch {
                     sample.len()
                 ));
             }
-            if self
-                .rows
-                .iter()
-                .any(|row| matches!(row.outcome, Outcome::Unmatched))
-            {
-                note.push_str(
-                    " Unmatched Google URLs are outside this audit and excluded from totals.",
-                );
+            if unmatched > 0 || duplicates > 0 {
+                note.push_str(" Only the first match for each audit URL counts toward totals.");
             }
             self.note = Some(note);
             self.rows.extend(sample.into_iter().map(|page| Observation {

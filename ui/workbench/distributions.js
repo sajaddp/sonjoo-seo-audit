@@ -23,7 +23,13 @@ function lengthGroup(n, count, thresholds) {
   if (n === 0) return 'Empty';
   return band(n,thresholds);
 }
+const domMetrics = ['Robots meta','Canonical','Title','Description','Internal links','External links'].map(s=>'Rendered · '+s);
 export const metrics = {
+  ...Object.fromEntries(domMetrics.map((name,i)=>[name,r=>{
+    const change = r.domChanges?.[i];
+    return change?.state ? [change.state,...(change.duplicate?['Multiple declarations']:[])] :
+      typeof r.domChanges==='string' ? r.domChanges : 'Missing';
+  }])),
   'Canonical declarations': r => r.canonicalEvidence?.state ?? unknown,
   'Canonical × indexability': r => (r.canonicalEvidence?.state ?? unknown)+' · '+(r.indexability || unknown),
   'Followed incoming occurrences': r => band(r.followedOccurrences,[1,5,10,25,100]),
@@ -64,15 +70,25 @@ export function imageOccurrences(row, label) {
   return index < 0 ? 0 : values[index] ?? 0;
 }
 
-export function summarize() {
-  const groups = new Map(Object.keys(metrics).map(name => [name, new Map()]));
+const budgetNames = ['Total','Images','Scripts','Stylesheets'].map(n=>'Body bytes · '+n);
+export function budgetBand(weight,i,limit) {
+  const size=weight?.bytes[i];
+  if (!Number.isFinite(size)) return 'Unmeasured';
+  if (weight.partial[i]) return limit!=null && size>limit ? 'Over · lower bound' : 'Incomplete';
+  if (limit==null) return band(size,[102400,512000,1048576,2097152])+' bytes';
+  return size>limit?'Over':'Within';
+}
+
+export function summarize(limits=[]) {
+  const classify={...metrics,...Object.fromEntries(budgetNames.map((name,i)=>[name,r=>budgetBand(r.weights,i,limits[i])]))};
+  const groups = new Map(Object.keys(classify).map(name => [name, new Map()]));
   const images = imageCategories.map(() => 0);
   const points = [];
   let total = 0;
   function add(row) {
     total++;
     for (const [name, counts] of groups) {
-      for (const label of new Set([metrics[name](row)].flat())) {
+      for (const label of new Set([classify[name](row)].flat())) {
         counts.set(label, (counts.get(label) ?? 0) + 1);
       }
     }
@@ -81,7 +97,7 @@ export function summarize() {
       points.push({linkDistance: row.linkDistance, linkScore: row.linkScore});
     }
   }
-  return {add, groups, images, points, get total() { return total; }};
+  return {add, limits, classify, groups, images, points, get total() { return total; }};
 }
 
 function show(summary, scan, host, urlLink) {
@@ -90,7 +106,7 @@ function show(summary, scan, host, urlLink) {
     selection?.abort();
     list.replaceChildren();
   }
-  const view = el('select', {'aria-label':'Distribution'}, Object.keys(metrics).map(name=>el('option',{},name)));
+  const view = el('select', {'aria-label':'Distribution'}, Object.keys(summary.classify).map(name=>el('option',{},name)));
   const filter = el('input', {placeholder:'Filter groups', 'aria-label':'Filter groups'});
   const graph = el('div', {class:'stack'});
   const list = el('div', {class:'stack'});
@@ -112,7 +128,7 @@ function show(summary, scan, host, urlLink) {
       try {
         for await (const row of scan(cursor, signal)) {
           cursor++;
-          if ([metrics[metric](row)].flat().includes(label)) group.push(row);
+          if ([summary.classify[metric](row)].flat().includes(label)) group.push(row);
           if (group.length === Math.min(2000, count - displayed)) break;
         }
         if (signal.aborted) return;
@@ -135,11 +151,20 @@ function show(summary, scan, host, urlLink) {
       const images = metric.startsWith('Image alt');
       const language = /^(Language|HTML|Alternate)/.test(metric);
       const content = /^(Main text|Flesch|Title|Description|H1)/.test(metric);
-      const columns = images ? ['URL', 'Group', 'Image occurrences', 'Examples · up to 3 per page'] :
+      const dom = domMetrics.indexOf(metric);
+      const i=budgetNames.indexOf(metric);
+      const limit=summary.limits[i];
+      const columns = i>=0 ? ['URL','Result','Bytes','Limit','Over by','Largest subresources · up to 3'] : dom>=0 ? ['URL','Change','Original','Rendered','Removed / added targets'] : images ? ['URL', 'Group', 'Image occurrences', 'Examples · up to 3 per page'] :
         language ? ['URL','Group','HTML lang','Alternate tags'] :
         content ? ['URL','Group','Words','Title length','Description length','H1 length','Reading ease'] :
         ['URL', 'Group', 'Link score', 'Referring pages', 'Followed occurrences', 'Shortest distance', 'Canonical declarations'];
-      const cells = group.slice(start, start + 50).map(r => images
+      const sample = s=>s ? s.count+' · '+s.examples.join(' / ') : '—';
+      const cells = group.slice(start, start + 50).map(r => i>=0 ? [urlLink(r.url),label,r.weights?.bytes[i] ?? '—',limit??'—',
+        limit!=null && r.weights && (!r.weights.partial[i]||r.weights.bytes[i]>limit) ? Math.max(0,r.weights.bytes[i]-limit) : '—',
+        r.weights?.largest[i].map(a=>a.url+' · '+a.bytes).join(' / ') || '—'] : dom>=0
+        ? [urlLink(r.url),label,sample(r.domChanges?.[dom]?.before),sample(r.domChanges?.[dom]?.after),
+          [r.domChanges?.[dom]?.removed?.join(', '),r.domChanges?.[dom]?.added?.join(', ')].join(' / ')]
+        : images
         ? [urlLink(r.url), label, imageOccurrences(r, label) ?? '—',
           r.contentStats?.imageExamples?.filter(i=>i.category===imageCategories.indexOf(label))
             .map(i=>'#'+i.position+' '+(i.url || 'Source unavailable')+(i.queryRedacted?' (query hidden)':'')).join(', ') || '—']
@@ -157,7 +182,7 @@ function show(summary, scan, host, urlLink) {
     }
     const save = el('button', { onclick:()=>{
       const output = group.map(r => ({
-        url: r.url, metric, group: label, score: r.linkScore,
+        url: r.url, metric, group: label, budgetsBytes:summary.limits, weights:r.weights, change:r.domChanges?.[domMetrics.indexOf(metric)], score: r.linkScore,
         referringPages: r.inlinkCount === 0 && r.followedOccurrences == null ? null : r.inlinkCount,
         followedOccurrences: r.followedOccurrences, linkDistance: r.linkDistance,
         canonical: r.canonicalEvidence, indexability: r.indexability, languages: r.languages,
@@ -177,14 +202,19 @@ function show(summary, scan, host, urlLink) {
       : view.value.startsWith('Image alt') ? 'Pages can appear in more than one group.' : '';
     graph.replaceChildren(el('div', {class:'distribution-tables'}, (pair || [view.value]).map(metric=>{
       const groups = summary.groups.get(metric);
+      const isDOM=domMetrics.includes(metric);
+      const excluded=['Failed','Incomplete','Missing'];
+      const population=isDOM ? summary.total-excluded.reduce((n,k)=>n+(groups.get(k)||0),0) : summary.total;
       const visible = [...groups].filter(([key])=>key.toLowerCase().includes(filter.value.toLowerCase())).sort((a,b)=>b[1]-a[1]);
       return el('div', {class:'stack'}, el('h3',{},metric),
         el('p',{},'Showing '+Math.min(100,visible.length)+' of '+visible.length+' groups.'),
-        table(['Group','URLs','Share of matching URLs'],visible.slice(0,100).map(([label,group])=>[
+        isDOM && el('p',{},population+' comparable pages of '+summary.total+'. HTML only. Multiple declarations overlap. Replaced links count once as modified. First three examples, queries hidden.'),
+        table(['Group','URLs',isDOM?'Share of comparable pages':'Share of matching URLs'],visible.slice(0,100).map(([label,group])=>[
           el('button',{onclick:()=>select(label,group,metric)},label),String(group),
-          el('div', {class:'row'},el('meter',{min:0,max:summary.total,value:group,'aria-label':label}), (100*group/summary.total).toFixed(1)+'%')
+          isDOM && excluded.includes(label) ? 'Excluded' : el('div', {class:'row'},el('meter',{min:0,max:population,value:group,'aria-label':label}), (100*group/population).toFixed(1)+'%')
         ]),{label:metric}));
     })));
+    if (budgetNames.includes(view.value)) graph.prepend(el('p',{},'Decoded response bodies in bytes, excluding headers. Total includes the final document, captured frame documents and observed subresource responses, including repeated requests and redirect bodies. Cache hits without requests add nothing. Partial totals are lower bounds. Limits in bytes · '+(summary.limits[budgetNames.indexOf(view.value)] ?? 'none')));
     if (note) graph.prepend(el('p',{},note));
     if (view.value.startsWith('Image alt')) {
       const counts = imageCategories.map((label, index) => [label,
@@ -198,24 +228,24 @@ function show(summary, scan, host, urlLink) {
       const points = summary.points;
       if (!points.length) return;
       graph.prepend(el('p',{},'Plot shows the first '+points.length+' measured URLs (up to 2,000). Counts include all matching URLs.'));
-      const plot = el('canvas',{width:720,height:250,role:'img','aria-label':'Shortest link distance versus link score. Select a region using the table.'});
-      const ctx = plot.getContext('2d');
+      const svg = name => document.createElementNS('http://www.w3.org/2000/svg', name);
+      const plot = svg('svg');
       const depth = Math.max(1,...points.map(r=>r.linkDistance));
-      const high = Math.max(1,...points.map(r=>r.linkScore));
-      ctx.fillStyle = getComputedStyle(host.closest('.investigation-disclosure')).backgroundColor;
-      ctx.fillRect(0,0,plot.width,plot.height);
-      ctx.fillStyle = getComputedStyle(host).color;
-      ctx.fillText('Score '+high.toFixed(1),5,12);
-      ctx.fillText('0',30,229);
-      ctx.fillText('Shortest link distance · 0 to '+depth,235,243);
-      ctx.fillRect(40,18,1,206); ctx.fillRect(40,224,670,1);
-      ctx.globalAlpha=.6;
+      plot.setAttribute('role', 'img');
+      plot.setAttribute('aria-label', 'Link score from 0 to 100 by shortest link distance. Select a region using the table.');
       for (const point of points) {
-        ctx.beginPath(); ctx.arc(40+point.linkDistance*665/depth,224-200*point.linkScore/high,3,0,Math.PI*2); ctx.fill();
+        const dot = svg('circle');
+        dot.setAttribute('cx', point.linkDistance * 100 / depth + '%');
+        dot.setAttribute('cy', 100 - point.linkScore + '%');
+        dot.setAttribute('r', 3);
+        plot.append(dot);
       }
-      graph.prepend(plot);
+      graph.prepend(el('figure', {class:'link-score-plot'},
+        el('div', {}, el('span', {}, 'Score 100'), el('span', {}, '0')), plot,
+        el('figcaption', {}, 'Shortest link distance · 0 to ' + depth)));
     }
   }
+  if (summary.limits.some(n=>n!=null)) view.value=budgetNames[summary.limits.findIndex(n=>n!=null)];
   view.onchange=()=>{filter.value='';draw();};
   filter.oninput=draw;
   host.append(el('div',{class:'row'},view,filter),graph,list);
@@ -225,7 +255,12 @@ function show(summary, scan, host, urlLink) {
 export function distributions(endpoint, selection, urlLink) {
   let controller;
   const content = el('div', {class:'stack'});
-  const root = el('details', {class:'investigation-disclosure'},el('summary',{},'Page distributions'),content);
+  const inputs=budgetNames.map(()=>el('input',{type:'number',min:0,max:1000000000,step:1,placeholder:'Optional'}));
+  const form=el('form',{class:'row'},inputs.map((input,i)=>el('label',{class:'field'},budgetNames[i],input)),el('button',{},'Apply budgets'));
+  const root = el('details', {class:'investigation-disclosure'},el('summary',{},'Page distributions'),
+    el('details',{},el('summary',{},'Page budgets · bytes'),form),content);
+  let limits=[];
+  form.onsubmit=e=>{e.preventDefault();limits=inputs.map(c=>c.value===''?null:c.valueAsNumber);root.ontoggle();};
   root.ontoggle = async () => {
     controller?.abort();
     if (!root.open) return;
@@ -234,7 +269,7 @@ export function distributions(endpoint, selection, urlLink) {
     const params = new URLSearchParams(selection());
     params.set('limit',200);
     content.textContent = 'Loading selected pages…';
-    const summary = summarize();
+    const summary = summarize(limits);
     // Keep at most one drill-down batch in memory, even on large sites.
     const cache = [];
     let total;

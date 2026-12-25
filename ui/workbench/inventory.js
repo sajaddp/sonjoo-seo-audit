@@ -38,6 +38,8 @@ const columns = [
   { key: 'customExtraction', label: 'Custom extraction', width: 330 },
 ];
 
+export const inventoryKeys = columns.map(c=>c.key);
+
 const defaultKeys = columns.filter((column) => column.essential).map((column) => column.key);
 const defaultTotalWidth = columns.reduce((width, column) => width + (column.essential ? column.width : 0), 0);
 const minWidth = (column) => column.min ?? 84;

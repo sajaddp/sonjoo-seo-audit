@@ -175,8 +175,16 @@ try {
   await open(section(form, /^Local robots.txt simulation$/));
   await form.getByLabel('Original policy for comparison').fill('User-agent: *\nDisallow: /custom-extraction');
   await form.getByLabel('Simulated policy').fill('User-agent: *\nAllow: /custom-extraction');
+  const template = form.getByRole('combobox', { name: 'Start from', exact: true });
+  await template.selectOption('original');
+  await form.getByLabel('Original policy unavailable').check();
+  assert.ok(await template.locator('option[value=original]').evaluate(option => option.disabled));
+  await form.getByRole('button', { name: 'Apply template', exact: true }).click();
+  assert.equal(await form.getByLabel('Simulated policy').inputValue(), 'User-agent: *\nAllow: /custom-extraction');
+  await form.getByLabel('Original policy unavailable').uncheck();
   await form.getByRole('button', { name: 'Compare local policies' }).click();
   await form.locator('pre[role="status"]').filter({ hasText: /Original · disallowed.*Simulated · allowed/s }).waitFor();
+  assert.match(await form.locator('pre[role="status"]').filter({hasText:'Original ·'}).textContent(), /\nSimulated ·/);
   assert.equal(await form.getByLabel(/I authorize this local policy/).isChecked(), false);
   const script = await addRule('Transform', 'javascript', 'return html.trim().toUpperCase()');
   assert.deepEqual(await testRule(script, ' example ', 'matched', /1 match/i), ['EXAMPLE']);

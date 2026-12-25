@@ -21,6 +21,10 @@ pub(crate) enum Section {
     Findings,
     Categories,
     Advisory,
+    CoverageChart,
+    CoverageTable,
+    OutcomesChart,
+    OutcomesTable,
 }
 
 #[derive(Default)]
@@ -429,6 +433,62 @@ fn text_paragraph(out: &mut impl Write, label: &str, text: &str) -> Result<()> {
     Ok(())
 }
 
+fn distribution(
+    out: &mut impl Write,
+    title: &str,
+    values: &[(&str, Option<u64>)],
+    chart: bool,
+    table: bool,
+) -> Result<()> {
+    if !chart && !table {
+        return Ok(());
+    }
+    write!(out, "<section style='break-inside:avoid'><h2>{title}</h2>")?;
+    let total = values.iter().filter_map(|(_, n)| *n).sum::<u64>();
+    if total == 0 {
+        return Ok(write!(
+            out,
+            "<p>No recorded counts for this distribution.</p></section>"
+        )?);
+    }
+    write!(
+        out,
+        "<p>Full audit · {total} recorded results. Missing counts are excluded.</p>"
+    )?;
+    if chart {
+        for (label, value) in values {
+            let width = 100.0 * value.unwrap_or_default() as f64 / total as f64;
+            let number = value.map_or_else(|| "Unavailable".into(), |n| n.to_string());
+            write!(
+                out,
+                "<div>{label} · {number}<div style='border-top:5pt solid #414957;width:{width:.2}%;margin:2pt 0 6pt'></div></div>"
+            )?;
+        }
+    }
+    if table {
+        write!(
+            out,
+            "<table><thead><tr><th>Result</th><th>Count</th><th>Share</th></tr></thead><tbody>"
+        )?;
+        for (label, value) in values {
+            write!(out, "<tr><td>{label}</td>")?;
+            if let Some(n) = value {
+                write!(
+                    out,
+                    "<td>{n}</td><td>{:.1}%</td>",
+                    100.0 * *n as f64 / total as f64
+                )?;
+            } else {
+                write!(out, "<td>Unavailable</td><td>—</td>")?;
+            }
+            write!(out, "</tr>")?;
+        }
+        write!(out, "</tbody></table>")?;
+    }
+    write!(out, "</section>")?;
+    Ok(())
+}
+
 fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> Result<()> {
     let findings = summary::repair_queue(&metadata["reportSummary"]);
     let queue = findings.unwrap_or_default();
@@ -465,7 +525,7 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
         let warnings = queue.iter().filter(|item| item["status"] == "warn").count();
         write!(
             out,
-            "<p>{failed} failed checks and {warnings} warnings in the fix queue. Start with <strong><bdi>{}</bdi></strong>.</p>",
+            "<p>Fix queue · Failed: {failed} · Warnings: {warnings}. Start with <strong><bdi>{}</bdi></strong>.</p>",
             xml(s(first, "ruleName"))
         )?;
     }
@@ -487,6 +547,54 @@ fn write_report(out: &mut impl Write, metadata: &Value, branding: &Branding) -> 
     }
     write!(out, "</section>")?;
     write_coverage(out, metadata)?;
+    if let Some(sections) = &branding.sections {
+        let coverage = &metadata["ruleCoverage"];
+        let counts = [
+            ("Scored", "measuredResults"),
+            ("Advisory", "advisoryResults"),
+            ("Diagnostic", "diagnosticResults"),
+            ("Not measured", "notMeasuredResults"),
+            ("Not applicable", "notApplicableResults"),
+            ("Unknown applicability", "unknownApplicabilityResults"),
+        ]
+        .map(|(name, key)| (name, coverage[key].as_u64()));
+        distribution(
+            out,
+            "Rule coverage",
+            &counts,
+            sections.contains(&Section::CoverageChart),
+            sections.contains(&Section::CoverageTable),
+        )?;
+        let categories = array(metadata, "categoryResults");
+        let outcomes = [
+            ("Passed", "passCount", 0),
+            ("Warnings", "warnCount", 1),
+            ("Failed", "failCount", 2),
+            ("Not measured", "notMeasuredCount", 3),
+        ]
+        .map(|(label, key, index)| {
+            (
+                label,
+                (!categories.is_empty()
+                    && categories
+                        .iter()
+                        .all(|c| c["outcomes"].is_object() || c[key].is_u64()))
+                .then(|| {
+                    categories
+                        .iter()
+                        .map(|cat| super::super::category_counts(cat)[index])
+                        .sum()
+                }),
+            )
+        });
+        distribution(
+            out,
+            "Scored, diagnostic and unmeasured outcomes",
+            &outcomes,
+            sections.contains(&Section::OutcomesChart),
+            sections.contains(&Section::OutcomesTable),
+        )?;
+    }
     if branding.includes(Section::Findings) {
         write!(out, "<section><h2>Prioritized findings</h2>")?;
         if findings.is_none() {
@@ -935,6 +1043,20 @@ mod tests {
         assert!(!html.contains("estimated points"));
         assert!(html.contains("SEO audit report | Sonjoo"));
         assert!(Branding::default().customize(true, Some(vec![])).is_err());
+        let analytics = Branding::default()
+            .customize(
+                false,
+                Some(vec![Section::CoverageChart, Section::OutcomesTable]),
+            )
+            .unwrap();
+        let html = write_html(&report, &analytics);
+        assert!(html.contains("Measured 2 of 3 pages"));
+        assert!(html.contains("Scored · 36"));
+        assert!(html.contains("width:90.00%"));
+        assert!(html.contains("<td>Passed</td><td>4</td><td>57.1%"));
+        assert!(html.contains("<td>Not measured</td><td>Unavailable</td>"));
+        assert!(!html.contains("<td>Scored</td>"));
+        assert!(!html.contains("Prioritized findings"));
         let custom = branding
             .customize(true, Some(vec![Section::Categories]))
             .unwrap();
@@ -950,6 +1072,26 @@ mod tests {
         }
         for omitted in ["Sonjoo", "Prioritized findings", "Title Tag Present"] {
             assert!(!html.contains(omitted));
+        }
+    }
+
+    #[test]
+    fn pdf_score_range_rounds_outward_like_the_dashboard() {
+        let mut report = ExportReport {
+            header: json!({"overallScore":70,"scoreReliability":{
+                "state":"incomplete","lowerBound":60.219,"upperBound":82.1025641025641
+            }}),
+            inventory: None,
+            issue: None,
+        };
+        for (upper, expected) in [
+            (82.1025641025641, "82.11"),
+            (82.10, "82.10"),
+            (100., "100.00"),
+        ] {
+            report.header["scoreReliability"]["upperBound"] = json!(upper);
+            let html = write_html(&report, &Branding::default());
+            assert!(html.contains(&format!("Possible range: 60.21–{expected} / 100.")));
         }
     }
 

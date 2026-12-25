@@ -2115,6 +2115,54 @@ fn has_name(c: &Context, e: ElementRef<'_>, form: bool) -> bool {
             .first()
             .is_some_and(|v| !text(*v).is_empty())
 }
+
+// aria-hidden alone does not hide a label from sighted voice-control users.
+fn hides_label_text(ancestor: ElementRef<'_>) -> bool {
+    let element = ancestor.value();
+    element.attr("hidden").is_some()
+        || matches!(element.name(), "script" | "style" | "template")
+        || element.attr("style").is_some_and(|style| {
+            style_property(style, "display").is_some_and(|value| value.eq_ignore_ascii_case("none"))
+        })
+}
+
+fn visible_control_label(control: ElementRef<'_>) -> String {
+    let mut label = String::new();
+    for node in control.descendants() {
+        if let Some(fragment) = node.value().as_text()
+            && !node
+                .ancestors()
+                .filter_map(ElementRef::wrap)
+                .any(hides_label_text)
+        {
+            label.push_str(fragment);
+        }
+    }
+    label.trim().to_owned()
+}
+
+#[test]
+fn label_in_name_ignores_hidden_shortcuts_but_keeps_visible_text() {
+    let context = Context::from_html(
+        "https://example.test/",
+        r#"
+        <button aria-label="Search docs">Search docs<kbd style="display: none"><kbd>Ctrl</kbd>K</kbd></button>
+        <button aria-label="Save">Save<span hidden>Saving</span></button>
+        <button aria-label="Open"><span aria-hidden="true">Download</span></button>
+    "#,
+    );
+    let mut rows = Vec::new();
+    accessibility(&context, &mut rows);
+    let finding = rows
+        .iter()
+        .find(|row| row["ruleId"] == "a11y-label-name-mismatch")
+        .unwrap();
+    assert_eq!(
+        finding["details"]["mismatched"],
+        json!([{"tag":"button","visible":"Download","accessible":"Open"}])
+    );
+}
+
 fn accessibility(c: &Context, out: &mut Vec<Value>) {
     let url = c.url.as_str();
     // Lightweight checks preserve each upstream evidence shape rather than hiding unmeasured inputs.
@@ -2628,8 +2676,8 @@ fn accessibility(c: &Context, out: &mut Vec<Value>) {
         .into_iter()
         .filter(|element| closest(*element, "[hidden],[inert],[aria-hidden=true i]").is_none())
         .filter_map(|element| {
-            let visible = text(element);
             let accessible = explicit_aria_name(c, element)?;
+            let visible = visible_control_label(element);
             let label = normalize(&visible);
             (!label.is_empty() && !normalize(&accessible).contains(&label)).then(|| {
                 json!({"tag":element.value().name(),"visible":short(&visible,60),"accessible":short(&accessible,60)})
@@ -4370,7 +4418,7 @@ fn font_size(c: &Context, out: &mut Vec<Value>) {
     out.push(if issues.is_empty(){pass(id,"No mobile font size issues detected",json!({"note":"Static analysis - verify on actual mobile device"}))}else{emit(id,if critical>0{"fail"}else{"warn"},if critical>0{format!("Found {critical} critical font size issue(s) below 12px")}else{format!("Found {} mobile font size issue(s)",issues.len())},json!({"issues":issues.iter().take(10).collect::<Vec<_>>(),"totalIssues":issues.len(),"smallFontCount":small,"tightLineHeightCount":tight,"recommendation":if critical>0{"Use minimum 16px for body text, 12px absolute minimum"}else{"Use 16px or larger for body text; prefer relative units (rem, em)"}}))});
 }
 
-fn width_property<'a>(style: &'a str, property: &str) -> Option<&'a str> {
+fn style_property<'a>(style: &'a str, property: &str) -> Option<&'a str> {
     style.rsplit(';').find_map(|declaration| {
         let (key, value) = declaration.split_once(':')?;
         key.trim()
@@ -4405,8 +4453,8 @@ fn image_width_rules(c: &Context) -> Vec<(Selector, String)> {
                     && selector
                         .split(',')
                         .all(|s| s.split_whitespace().count() <= 2)
-                    && (width_property(body, "width").is_some()
-                        || width_property(body, "max-width").is_some())
+                    && (style_property(body, "width").is_some()
+                        || style_property(body, "max-width").is_some())
                     && let Ok(target) = Selector::parse(selector)
                 {
                     rules.push((target, body.to_owned()));
@@ -4433,16 +4481,16 @@ fn horizontal_scroll(c: &Context, out: &mut Vec<Value>) {
     for e in c.select("[style], [width], img, pre") {
         let name = e.value().name();
         let style = e.value().attr("style").unwrap_or_default();
-        let mut width = width_property(style, "width");
+        let mut width = style_property(style, "width");
         if name == "img" {
-            let mut max_width = width_property(style, "max-width");
+            let mut max_width = style_property(style, "max-width");
             for (selector, body) in image_rules.iter().rev() {
                 if width.is_some() && max_width.is_some() {
                     break;
                 }
                 if selector.matches(&e) {
-                    width = width.or_else(|| width_property(body, "width"));
-                    max_width = max_width.or_else(|| width_property(body, "max-width"));
+                    width = width.or_else(|| style_property(body, "width"));
+                    max_width = max_width.or_else(|| style_property(body, "max-width"));
                 }
             }
             if max_width.is_some_and(fluid_width) {

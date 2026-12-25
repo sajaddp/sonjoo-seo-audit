@@ -671,15 +671,28 @@ try {
   await open('/settings', 'Settings');
   const clearDatabase = main.getByRole('button', { name: 'Clear local database', exact: true });
   const confirmation = main.getByRole('dialog', { name: 'Delete local data?' });
+  await page.evaluate(() => {
+    localStorage.setItem('sonjoo.ga4.test', 'private');
+    localStorage.setItem('sonjoo.rank.test', 'private');
+    localStorage.setItem('sonjoo.inventory.segments.test', 'private');
+    localStorage.setItem('other.preference', 'keep');
+    sessionStorage.setItem('sonjoo.lab.test', 'private');
+  });
   await clearDatabase.press('Enter');
   assert(await confirmation.getByRole('button', { name: 'Cancel' }).evaluate((button) => document.activeElement === button));
   await page.keyboard.press('Escape');
   await confirmation.waitFor({ state: 'hidden' });
   assert(await clearDatabase.evaluate((button) => document.activeElement === button));
   assert.deepEqual(await api('/api/audits'), auditsBeforeClear);
+  assert.equal(await page.evaluate(() => localStorage.getItem('sonjoo.ga4.test')), 'private');
   await clearDatabase.click();
   await confirmation.getByRole('button', { name: 'Delete local data' }).click();
   await main.getByText('Local database cleared.', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => [
+    localStorage.getItem('sonjoo.ga4.test'), localStorage.getItem('sonjoo.rank.test'),
+    localStorage.getItem('sonjoo.inventory.segments.test'), sessionStorage.getItem('sonjoo.lab.test'),
+    localStorage.getItem('other.preference'),
+  ]), [null, null, null, null, 'keep']);
   for (const endpoint of ['/api/audits', '/api/schedules', '/api/domains']) {
     assert.deepEqual(await api(endpoint), [], endpoint);
   }

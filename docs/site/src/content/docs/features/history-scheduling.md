@@ -3,7 +3,7 @@ title: Audit history, crawl comparison and scheduling
 description: Retain, reopen and compare Sonjoo audits, inspect crawl inventory changes, and schedule local daily or weekly website crawls.
 ---
 
-Use saved reports to track changes in the same domain over time. Sonjoo stores audit history and schedules in a local workspace. The dashboard offers two kinds of comparisons for different evidence: changes in audit findings and changes in the collected URL inventory.
+Use saved reports to track changes in the same domain over time. Sonjoo stores audit history and schedules in a local workspace. Compare findings and URL inventories between runs, or review the same rule across several sites.
 
 ## Save and reopen an audit
 
@@ -39,6 +39,12 @@ Run `sonjoo compare example.com --json` for CLI comparisons. Use `--against <aud
 
 Saved values remain tied to `run.scoringVersion`. Compatible measured reports with comparable scope produce numeric deltas. Score history marks scoring model boundaries, and scheduled comparisons require a compatible baseline. The current reader supports inline JSON and chunked gzip archives. If a report was saved in the retired single-BLOB format, run a new audit. Sonjoo does not migrate those archives. An estimate is unavailable when the archive lacks a recorded impact. [Scoring methodology](../../guides/scoring-methodology/)
 
+### Compare multiple sites
+
+Open **Compare** in a saved report. If the **Audits** and crawl views are both available, choose **Audits**. Expand **Compare multiple sites**. The open report is the reference. Select up to four additional saved audits and choose **Compare selected sites**. Filter by category and select a rule count to see the evidence in that report. **Export comparison** downloads the selected comparison as JSON.
+
+Read each count as affected pages divided by evaluated pages. For example, 2 / 10 and 2 / 100 describe different coverage. Check the starting URLs, crawl scope, rendering, scoring versions and measurement limits before comparing results. For a trend on one site, use **Score and coverage history** or **Affected page history**. A change of starting URL can prevent a numeric delta even on the same domain.
+
 ## Filter and compare crawl inventories
 
 In a crawl or URL-list report with an inventory, open **Pages** to use **Crawl Explorer**. Filter by HTTP status, indexability classification, canonical target, path, discovery source or orphan candidates. Open a URL row to inspect recorded status, final URL, canonical, depth, inlinks, outlinks and fetch errors where available. Failed, invalid or unmeasured input can remain visible so gaps are traceable. Orphan candidates reflect the observed graph and depend on crawl limits and discoveries.
@@ -62,6 +68,14 @@ Open a saved website report and choose **Schedule this crawl**, or open **Schedu
 Choose **Follow site default**, **Keep saved audit settings**, or a named linked-page profile. Following a profile resolves its current settings when each run begins. With no site default, the schedule uses saved audit settings. If a followed default changes to a non-linked scope, or a named profile becomes unavailable, Sonjoo records a failed occurrence and preserves the cadence. Existing schedules keep their saved settings until you change the binding.
 
 Sonjoo must be running for scheduled work to start. A due run delayed by five minutes or more is recorded as missed, and the schedule keeps its cadence. Successful scheduled crawls save new reports. Open **Activity → Schedules** to see the next run, review up to five recent outcomes, pause, resume, or change the interval. Baseline deltas are available when Sonjoo can compare completed runs with matching profiles. Regression counts compare scored results for the same rule and URL across both runs. Use the [schedule API routes](../../api/reference/#routes) to create, list or update schedules programmatically. For an external runner, use the [CI workflow guide](../../guides/ci-gates/).
+
+### Send scheduled results to Google Sheets
+
+For a single workbook, use [Export report → Google Sheets](../dashboard-reports/#send-an-audit-to-google-sheets). For a time series, [configure Google Sheets access and the destination columns](../../api/evidence-and-exports/#scheduled-looker-studio-delivery) on the machine that runs the schedule.
+
+Open the saved report's **Schedule this crawl → Looker Studio · scheduled delivery**. Copy the spreadsheet ID between `/d/` and `/edit` in the Google Sheets URL. Enter that ID, select **Include comparable score**, **Include issue counts** or both, then choose **Authorize scheduled uploads**. After a successful scheduled save, use **Check delivery** and look for the audit ID in the `Sonjoo` tab. An unavailable score stays blank. A delivery error leaves the local audit intact.
+
+Connect that tab to [Google Data Studio (formerly Looker Studio)](https://cloud.google.com/blog/products/data-analytics/looker-studio-is-data-studio) to build your own dashboard. Google controls its refresh interval. **Stop uploads** turns off future deliveries without deleting existing rows.
 
 ## Map a staging crawl to production
 

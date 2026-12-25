@@ -1,4 +1,4 @@
-import { snippet, targetEditor, crux } from './tools.js';
+import { download, markupEditor, snippet, targetEditor, crux } from './tools.js';
 import { replayButton } from './replay.js';
 import { api, confirmDeletion, crawlReachability, el, icon, issueAction, issueAdvice, recordedCrawlDepth, safeAddress, siteArchitectureHref, table } from './core.js';
 import { extractionEvidence } from './extraction-results.js';
@@ -491,6 +491,15 @@ export function renderUrlDetail(host, payload, options = {}) {
       ['Rendered HTML', row.rendered ? 'Captured' : browserState === 'unmeasured' ? 'Unmeasured' : null],
     ], 'url-detail-facts-bordered')),
     disclosure('Headings', () => headingEvidence(row, evidence?.headings ?? { state: markupState }), { size: evidence?.headings?.total }),
+    disclosure('Keyphrases', () => {
+      const t=row.topics;
+      if (!t) return el('p',{},'No ranked text sample. Enable text analysis on a new crawl.');
+      return el('div',{class:'stack'},el('p',{},t.state+' · '+(t.language || 'unknown language')+' · '+(t.words??0)+' words'+(t.limited?' · limited':'')+
+        '. Main content, excluding navigation. First 16 KiB or 2,048 words. Importance = frequency × phrase length. Top 10 non-overlapping suggestions, independent of targets and scores.'),
+        (t.results||[]).map(r=>el('p',{dir:'auto'},el('strong',{},r.phrase),' · '+r.frequency+' occurrences · importance '+r.importance,el('br'),r.excerpt)),
+        t.results?.length>0 && el('button',{onclick:()=>download('keyphrases.json', JSON.stringify(t,null,2))},'Export keyphrases'));
+    }),
+    disclosure('JSON-LD editor', () => markupEditor(row, evidence)),
     disclosure('Structured data', () => schemaEvidence(evidence?.structuredData, markupState)),
     extractions.length > 0 && disclosure('Custom extraction', () => extractionEvidence(extractions), { size: extractions.length }),
     el('div', { id: 'crawl-url-links', class: 'url-detail-sections' },

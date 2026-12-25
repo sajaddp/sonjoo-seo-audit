@@ -246,6 +246,21 @@ try {
   assert(joined.ok());
   assert.match(await joined.text(), /Editorial list,2026-01-03,.*Analytics,2026-01-02,.*matched,.*421789/);
 
+  await evidence.getByText('Manual disavow export').click();
+  const links = evidence.getByLabel('One URL, domain: directive or # comment per line');
+  const preview = evidence.getByRole('button', { name: 'Preview disavow.txt' });
+  const disavowDownload = evidence.getByRole('button', { name: 'Download disavow.txt' });
+  await links.fill('https://BAD.org:443/a\nhttps://bad.org/a');
+  await preview.press('Enter');
+  await disavowDownload.waitFor();
+  assert.equal(await evidence.locator('pre').textContent(), 'https://bad.org/a\n');
+  assert.doesNotMatch(await evidence.locator('pre').locator('..').innerText(), /false/);
+  await links.fill('domain:bad.org/path');
+  assert.equal(await disavowDownload.count(), 0);
+  await preview.click();
+  await evidence.getByText('Rejected lines · 1').waitFor();
+  assert.equal(await disavowDownload.count(), 0);
+
   await evidence.locator(':scope > summary').click();
   await main.getByRole('button', { name: 'Filter URLs', exact: true }).click();
   await main.locator('#crawl-source').selectOption('javascript');

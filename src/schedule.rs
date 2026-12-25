@@ -41,6 +41,10 @@ CREATE TABLE IF NOT EXISTS crawl_schedule_runs (
     error TEXT,
     UNIQUE(schedule_id,due_at)
 );
+CREATE TABLE IF NOT EXISTS schedule_delivery(
+    schedule_id INTEGER PRIMARY KEY REFERENCES crawl_schedules(id) ON DELETE CASCADE,
+    sheet TEXT NOT NULL, score INTEGER NOT NULL, issues INTEGER NOT NULL, status TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS schedule_thresholds(
     schedule_id INTEGER PRIMARY KEY REFERENCES crawl_schedules(id) ON DELETE CASCADE,
     settings TEXT NOT NULL

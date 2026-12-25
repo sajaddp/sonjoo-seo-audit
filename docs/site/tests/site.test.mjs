@@ -392,8 +392,16 @@ test('the homepage shortlist and recommendations match the published comparison'
   assert.equal(tables.length, 11);
   const full = tables.slice(0, 10).flatMap(rows);
   const short = rows(homeTables[0]);
-  assert.equal(full.length, 62);
+  assert.equal(full.length, 68);
+  assert.ok(full.every(row => row.length === 5 && row.every(Boolean)));
+  assert.equal(new Set(full.map(([feature]) => feature)).size, full.length);
+  const capabilities = new Map(full);
+  assert.match(capabilities.get('Google Sheets'), /audit or log/i);
+  assert.match(capabilities.get('Data Studio (Looker Studio)'), /via Sheets/);
   assert.equal(short.length, 10);
+  const summary = new Map(short);
+  assert.match(summary.get('Website speed'), /Lighthouse.*PageSpeed.*CrUX/);
+  assert.match(summary.get('Google Analytics 4'), /organic landing pages/i);
   assert.equal(full[0][0], 'Server log analysis');
   assert.deepEqual(short[0], full[0]);
   for (const row of short) assert.deepEqual(row, full.find(([label]) => label === row[0]));
