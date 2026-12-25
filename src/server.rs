@@ -2913,6 +2913,7 @@ fn workbench_asset(path: &str) -> Option<(&'static [u8], &'static str)> {
         "/workbench/validation.js" => (include_bytes!("../ui/workbench/validation.js"), JS),
         "/workbench/settings.js" => (include_bytes!("../ui/workbench/settings.js"), JS),
         "/dm-sans.woff2" => (include_bytes!("../ui/fonts/dm-sans.woff2"), "font/woff2"),
+        "/vazirmatn.woff2" => (include_bytes!("../ui/fonts/vazirmatn.woff2"), "font/woff2"),
         "/workbench/sonjoo-whiteboard.png" => (
             include_bytes!("../ui/workbench/sonjoo-whiteboard.png"),
             "image/png",

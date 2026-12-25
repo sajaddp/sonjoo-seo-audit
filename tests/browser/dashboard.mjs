@@ -443,16 +443,21 @@ try {
   }
   for (const [code, dir, heading] of [
     ['ar', 'rtl', 'الإعدادات'], ['zh-CN', 'ltr', '设置'], ['ru', 'ltr', 'Настройки'], ['tr', 'ltr', 'Ayarlar'],
+    ['fa', 'rtl', 'تنظیمات'],
   ]) {
     await language.selectOption(code);
     await anotherTab.getByRole('heading', { name: heading, exact: true }).waitFor();
     assert.equal(await language.inputValue(), code);
     assert.equal(await anotherTab.locator('html').getAttribute('lang'), code);
     assert.equal(await anotherTab.locator('html').getAttribute('dir'), dir);
+    const usesVazirmatn = await anotherTab.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.fonts].some(font => font.family === 'Vazirmatn' && font.status === 'loaded')
+        && ['body', 'main h1', '#settings-language'].every(selector =>
+          getComputedStyle(document.querySelector(selector)).fontFamily.startsWith('Vazirmatn'));
+    });
+    assert.equal(usesVazirmatn, code === 'fa' || code === 'ar', code);
   }
-  await language.selectOption('fa');
-  await anotherTab.locator('html[lang=fa][dir=rtl] #settings-language').waitFor();
-  await anotherTab.getByRole('heading', { name: 'تنظیمات', exact: true }).waitFor();
   await anotherTab.setViewportSize({ width: 390, height: 844 });
   await anotherTab.locator('.appearance summary').click();
   const themeBounds = await anotherTab.locator('.appearance fieldset').boundingBox();

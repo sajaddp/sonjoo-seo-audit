@@ -41,6 +41,7 @@ NOTICES = (
     "assets/browser/axe.source.js",
     "ui/fonts/OFL-Bricolage-Grotesque.txt",
     "ui/fonts/OFL-DM-Sans.txt",
+    "ui/fonts/OFL-Vazirmatn.txt",
 )
 
 

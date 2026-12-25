@@ -4,6 +4,12 @@
   font-display: swap;
   font-weight: 400 700;
 }
+@font-face {
+  font-family: "Vazirmatn";
+  src: url("/vazirmatn.woff2") format("woff2");
+  font-display: swap;
+  font-weight: 100 900;
+}
 :root {
   color-scheme: light dark;
   --bg: light-dark(#f7f9fc, #101b2c);
@@ -32,7 +38,7 @@
   --sidebar-width: 216px;
   --gutter: clamp(18px, 2vw, 32px);
   --topline-height: 54px;
-  font: 16px/1.48 "DM Sans", system-ui, sans-serif;
+  font: 16px/1.48 var(--display);
 }
 
 :root[data-theme="light"] { color-scheme: light; }
@@ -378,7 +384,8 @@ dialog::backdrop { background: color-mix(in srgb, #101b2c 46%, transparent); }
 .replay-content button { color: var(--accent-strong); text-decoration: underline; }
 
 /* Keep identifiers in reading order within a translated interface. */
-:root[dir=rtl] { font-family: Tahoma, system-ui, sans-serif; line-height: 1.7; }
+:root:is(:lang(fa), :lang(ar)) { --display: "Vazirmatn", "DM Sans", system-ui, sans-serif; }
+:root[dir=rtl] { line-height: 1.7; }
 :root[dir=rtl] :is(h1, h2, h3, .rail-label, .wordmark) { letter-spacing: normal; }
 :root[dir=rtl] :is(code, pre, input[type=url], input[inputmode=url], input[type=number], .report-address, .report-id, .audit-stamp small, [data-copy-address] + code) {
   direction: ltr;
