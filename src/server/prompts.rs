@@ -1,4 +1,6 @@
 //! Optional, user-initiated observations. Never write into audit evidence or scores.
+pub(super) mod chatgpt;
+
 use super::*;
 use anyhow::{Context, ensure};
 use serde::Serialize;
@@ -34,6 +36,8 @@ pub(super) fn preview(row: &Value, source: &str) -> Value {
 #[serde(rename_all = "lowercase")]
 enum Provider {
     Ollama,
+    Lmstudio,
+    Chatgpt,
     Openai,
     Gemini,
     Anthropic,
@@ -112,7 +116,8 @@ fn observations(content: &str, sample: &Sample, count: usize) -> Vec<Value> {
 fn completion(provider: Provider, response: &Value) -> (&str, bool) {
     let (text, reason, complete, limit) = match provider {
         Provider::Ollama => ("/message/content", "/done_reason", "stop", "length"),
-        Provider::Openai => (
+        Provider::Chatgpt => ("/text", "/status", "completed", "incomplete"),
+        Provider::Openai | Provider::Lmstudio => (
             "/choices/0/message/content",
             "/choices/0/finish_reason",
             "stop",
@@ -160,9 +165,11 @@ fn run(
         pages,
     } = batch;
     ensure!(enabled, "AI review is disabled.");
-    ensure!(valid_model(&plan.model), "Invalid model name.");
-    let external = plan.provider != Provider::Ollama;
-    if external {
+    ensure!(
+        valid_model(plan.provider, &plan.model),
+        "Invalid model name."
+    );
+    if !plan.provider.local() {
         let name = serde_json::to_value(plan.provider)?;
         ensure!(
             consent
@@ -173,12 +180,14 @@ fn run(
                 )),
             "Confirm the external provider and model."
         );
+    }
+    if plan.provider.metered() {
         ensure!(
             (1..=100_000).contains(&plan.rate_per_million)
                 && (1..=10_000).contains(&plan.cost_cents),
             "Set a positive price and spending limit."
         );
-    } else {
+    } else if plan.provider == Provider::Ollama {
         ensure!(
             !plan.model.to_ascii_lowercase().contains("cloud"),
             "Choose a local Ollama model."
@@ -204,7 +213,7 @@ fn run(
         .map(|(i, q)| json!({"id":i+1,"question":q}))
         .collect();
     // Reserve the entire batch before any transmission. One token per UTF-8 byte
-    // plus framing allowance and maximum completion, including failed requests.
+    // plus framing and completion allowance. ChatGPT plan usage has no output cap parameter.
     let mut tokens = 0;
     let mut inputs = Vec::new();
     for page in &pages {
@@ -223,7 +232,7 @@ fn run(
         tokens <= plan.token_limit && plan.token_limit <= 100_000,
         "Token budget exceeded. Reduce the selection or increase the limit."
     );
-    let cost = if external {
+    let cost = if plan.provider.metered() {
         (tokens as u64 * plan.rate_per_million).div_ceil(10_000)
     } else {
         0
@@ -251,11 +260,16 @@ fn run(
         }
     }
     Ok(
-        json!({"plan":plan,"presetVersion":1,"reservedTokens":tokens,"reservedCents":cost,"outputLimit":OUTPUT,"results":results}),
+        json!({"plan":plan,"presetVersion":1,"reservedTokens":tokens,"reservedCents":cost,"outputLimit":(plan.provider != Provider::Chatgpt).then_some(OUTPUT),"results":results}),
     )
 }
 
-fn valid_model(model: &str) -> bool {
+fn valid_model(provider: Provider, model: &str) -> bool {
+    if provider == Provider::Lmstudio {
+        return !model.trim().is_empty()
+            && model.len() <= 256
+            && !model.chars().any(char::is_control);
+    }
     model.len() <= 100
         && model.starts_with(|c: char| c.is_ascii_alphanumeric())
         && model
@@ -264,9 +278,18 @@ fn valid_model(model: &str) -> bool {
 }
 
 impl Provider {
+    fn local(self) -> bool {
+        matches!(self, Self::Ollama | Self::Lmstudio)
+    }
+
+    fn metered(self) -> bool {
+        !self.local() && self != Self::Chatgpt
+    }
+
     fn credential(self, supplied: &str) -> Result<String> {
         let name = match self {
-            Self::Ollama => return Ok(String::new()),
+            Self::Ollama | Self::Lmstudio => return Ok(String::new()),
+            Self::Chatgpt => anyhow::bail!("Connect ChatGPT in Settings."),
             Self::Openai => "SONJOO_OPENAI_API_KEY",
             Self::Anthropic => "SONJOO_ANTHROPIC_API_KEY",
             Self::Gemini => "SONJOO_GEMINI_API_KEY",
@@ -285,10 +308,18 @@ impl Provider {
     }
 }
 
+#[derive(Default)]
+pub(super) struct Session {
+    connection: Option<Connection>,
+    pending: Option<chatgpt::Pending>,
+}
+
 // One connection per running dashboard. Only the public fields reach the browser.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Connection {
+struct Connection {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    chatgpt: Option<chatgpt::Account>,
     provider: Provider,
     models: Vec<String>,
     connection_id: String,
@@ -299,7 +330,26 @@ pub(super) struct Connection {
 }
 
 fn models(provider: Provider, response: &Value) -> Result<Vec<String>> {
+    if provider == Provider::Lmstudio {
+        let names: Vec<_> = response["models"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|model| model["type"] == "llm")
+            .flat_map(|model| model["loaded_instances"].as_array().into_iter().flatten())
+            .filter_map(|instance| instance["id"].as_str())
+            .filter(|id| valid_model(provider, id))
+            .take(500)
+            .map(str::to_owned)
+            .collect();
+        ensure!(
+            !names.is_empty(),
+            "Load a text model in LM Studio and try again."
+        );
+        return Ok(names);
+    }
     let (list, field) = match provider {
+        Provider::Chatgpt => ("models", "slug"),
         Provider::Ollama | Provider::Gemini => ("models", "name"),
         _ => ("data", "id"),
     };
@@ -309,6 +359,7 @@ fn models(provider: Provider, response: &Value) -> Result<Vec<String>> {
             continue;
         };
         match provider {
+            Provider::Chatgpt if row["visibility"] != "list" => continue,
             Provider::Openai
                 if !(name.starts_with("gpt-")
                     || name
@@ -353,16 +404,20 @@ fn models(provider: Provider, response: &Value) -> Result<Vec<String>> {
             }
             _ => {}
         }
-        if valid_model(name) {
+        if valid_model(provider, name) {
             names.push(name.to_owned());
         }
     }
-    names.sort();
+    if provider != Provider::Chatgpt {
+        names.sort();
+    }
     names.dedup();
     names.truncate(500);
     ensure!(
         !names.is_empty(),
-        if provider == Provider::Ollama {
+        if provider == Provider::Chatgpt {
+            "No models are available for this ChatGPT account."
+        } else if provider == Provider::Ollama {
             "No local models found. Install a model in Ollama and try again."
         } else {
             "No models available. Check model access for this key."
@@ -387,13 +442,23 @@ pub(super) fn configure(app: &App, input: Value) -> Result<Value> {
         .ok()
         .context("AI setup is busy. Try again shortly.")?;
     match input["action"].as_str() {
+        Some("prompt-accounts") => return chatgpt::accounts(app),
         Some("prompt-connect") => {
+            ensure!(
+                session.connection.is_none(),
+                "Disconnect the current provider first."
+            );
             let provider: Provider = serde_json::from_value(input["provider"].clone())
                 .ok()
                 .context("Choose a provider.")?;
+            if provider == Provider::Chatgpt {
+                return chatgpt::start(app, &mut session, &input);
+            }
             let key = provider.credential(input["apiKey"].as_str().unwrap_or_default())?;
             let client = client(12)?;
             let request = match provider {
+                Provider::Chatgpt => unreachable!(),
+                Provider::Lmstudio => client.get(LM_MODELS),
                 Provider::Ollama => client.get("http://127.0.0.1:11434/api/tags"),
                 Provider::Openai => client
                     .get("https://api.openai.com/v1/models")
@@ -407,14 +472,20 @@ pub(super) fn configure(app: &App, input: Value) -> Result<Value> {
                     .header("x-goog-api-key", &key),
             };
             let response = providers::response(request).map_err(|error| {
-                if provider == Provider::Ollama {
+                if provider == Provider::Lmstudio {
+                    anyhow::anyhow!(
+                        "Start the LM Studio server on port 1234 and check local access."
+                    )
+                } else if provider == Provider::Ollama {
                     anyhow::anyhow!("Start Ollama on this computer and try again.")
                 } else {
                     error
                 }
             })?;
             let models = models(provider, &response)?;
-            *session = Some(Connection {
+            session.pending = None;
+            session.connection = Some(Connection {
+                chatgpt: None,
                 provider,
                 models,
                 connection_id: hex::encode(rand::random::<[u8; 16]>()),
@@ -424,29 +495,47 @@ pub(super) fn configure(app: &App, input: Value) -> Result<Value> {
             });
         }
         Some("prompt-select") => {
-            let connection = session.as_mut().context("Connect a provider first.")?;
+            let connection = session
+                .connection
+                .as_mut()
+                .context("Connect a provider first.")?;
             let model = input["model"].as_str().unwrap_or_default();
             ensure!(
                 input["connectionId"] == connection.connection_id
                     && connection.models.iter().any(|m| m == model),
                 "Choose a listed model."
             );
-            if connection.provider == Provider::Ollama {
-                check_local(&client(12)?, model)?;
-            } else {
+            if connection.provider.local() {
+                check_local(&client(12)?, connection.provider, model)?;
+            } else if connection.provider.metered() {
                 let rate = input["ratePerMillion"].as_u64().unwrap_or_default();
                 ensure!((1..=100_000).contains(&rate), "Enter the model price.");
                 connection.rate_per_million = rate;
             }
             connection.model = Some(model.to_owned());
         }
-        Some("prompt-disconnect") => *session = None,
+        Some("prompt-disconnect") => {
+            let previous = std::mem::take(&mut *session);
+            if let Some(account) = previous.connection.and_then(|c| c.chatgpt) {
+                account.revoke()?;
+            }
+        }
         _ => {}
     }
-    Ok(json!(*session))
+    Ok(json!(session.connection))
 }
 
-fn check_local(client: &reqwest::blocking::Client, model: &str) -> Result<()> {
+const LM_MODELS: &str = "http://127.0.0.1:1234/api/v1/models";
+
+fn check_local(client: &reqwest::blocking::Client, provider: Provider, model: &str) -> Result<()> {
+    if provider == Provider::Lmstudio {
+        let list = models(provider, &providers::response(client.get(LM_MODELS))?)?;
+        ensure!(
+            list.iter().any(|id| id == model),
+            "Load the selected model in LM Studio."
+        );
+        return Ok(());
+    }
     let info = providers::response(
         client
             .post("http://127.0.0.1:11434/api/show")
@@ -465,13 +554,14 @@ pub(super) fn review(app: &App, input: Value, cancel: &AtomicBool) -> Result<Val
     let mut checked_local = false;
     run(batch, cancel, |plan, text| {
         let key = if let Some(id) = &connection_id {
-            let session = app
+            let mut session = app
                 .ai
                 .try_lock()
                 .ok()
                 .context("AI setup is busy. Try again shortly.")?;
             let connection = session
-                .as_ref()
+                .connection
+                .as_mut()
                 .filter(|c| {
                     id.as_str() == Some(&c.connection_id)
                         && c.provider == plan.provider
@@ -479,20 +569,26 @@ pub(super) fn review(app: &App, input: Value, cancel: &AtomicBool) -> Result<Val
                         && c.rate_per_million == plan.rate_per_million
                 })
                 .context("AI settings changed. Select Refresh connection.")?;
-            connection.key.clone()
+            if let Some(account) = &mut connection.chatgpt {
+                account.access_token(&client)?
+            } else {
+                connection.key.clone()
+            }
         } else {
             plan.provider.credential("")?
         };
         let model = &plan.model;
         let messages = json!([{"role":"system","content":SYSTEM},{"role":"user","content":text}]);
+        if plan.provider.local() && !checked_local {
+            check_local(&client, plan.provider, model)?;
+            checked_local = true;
+        }
+        ensure!(!cancel.load(Ordering::Relaxed), "Review cancelled.");
         let request = match plan.provider {
+            Provider::Chatgpt => return chatgpt::review(&client, &key, model, text),
+            Provider::Lmstudio => client.post("http://127.0.0.1:1234/v1/chat/completions")
+                .json(&json!({"model":model,"messages":messages,"stream":false,"max_tokens":OUTPUT,"temperature":0})),
             Provider::Ollama => {
-                // An alias can route to Ollama Cloud even without a cloud suffix.
-                if !checked_local {
-                    check_local(&client, model)?;
-                    checked_local = true;
-                    ensure!(!cancel.load(Ordering::Relaxed), "Review cancelled.");
-                }
                 client.post("http://127.0.0.1:11434/api/chat")
                     .json(&json!({"model":model,"messages":messages,"stream":false,"format":"json",
                         "options":{"num_predict":OUTPUT,"temperature":0}}))
@@ -518,6 +614,60 @@ mod tests {
     use super::*;
 
     #[test]
+    fn keyless_models_use_the_right_catalog_and_consent_boundary() {
+        let catalog = json!({"models":[
+            {"type":"embedding","loaded_instances":[{"id":"embedding"}]},
+            {"type":"llm","loaded_instances":[]},
+            {"type":"llm","loaded_instances":[{"id":"local/model@q4"}]},
+            {"slug":"visible","visibility":"list"},{"slug":"private","visibility":"hide"}
+        ]});
+        assert_eq!(
+            models(Provider::Lmstudio, &catalog).unwrap(),
+            ["local/model@q4"]
+        );
+        assert_eq!(models(Provider::Chatgpt, &catalog).unwrap(), ["visible"]);
+        assert!(Provider::Chatgpt.credential("developer-key").is_err());
+        assert!(Provider::Lmstudio.credential("").unwrap().is_empty());
+        let cancel = AtomicBool::new(false);
+        let keyless = |provider, model: &str, consent| {
+            let mut input = batch();
+            input.plan.provider = provider;
+            input.plan.model = model.to_owned();
+            input.plan.rate_per_million = 0;
+            input.plan.cost_cents = 0;
+            input.consent = consent;
+            input
+        };
+        let local = keyless(Provider::Lmstudio, "local/model@q4", None);
+        let report = run(local, &cancel, |_, _| {
+            let text = r#"{"observations":[{"id":1,"answer":"none","state":"insufficient"}]}"#;
+            Ok(json!({"choices":[{"finish_reason":"stop","message":{"content":text}}]}))
+        })
+        .unwrap();
+        assert_eq!(
+            report["results"][0]["observations"][0]["state"],
+            "insufficient"
+        );
+        for invalid in [None, Some("openai/visible".into())] {
+            assert!(
+                run(
+                    keyless(Provider::Chatgpt, "visible", invalid),
+                    &cancel,
+                    |_, _| panic!()
+                )
+                .is_err()
+            );
+        }
+        let plan = keyless(Provider::Chatgpt, "visible", Some("chatgpt/visible".into()));
+        let report = run(plan, &cancel, |_, _| {
+            Ok(json!({"status":"completed","text":"{}"}))
+        })
+        .unwrap();
+        assert_eq!(report["results"].as_array().unwrap().len(), 2);
+        assert!(report["outputLimit"].is_null());
+    }
+
+    #[test]
     fn connection_exposes_only_model_choices_and_never_the_key() {
         let response = json!({"data":[
             {"id":"gpt-example"},{"id":"gpt-example"},{"id":"gpt-image-1"},{"id":"gpt-no/injection"},
@@ -526,6 +676,7 @@ mod tests {
         let list = models(Provider::Openai, &response).unwrap();
         assert_eq!(list, ["gpt-example", "o3-mini"]);
         let connection = Connection {
+            chatgpt: None,
             provider: Provider::Openai,
             models: list,
             model: None,

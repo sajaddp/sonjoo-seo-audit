@@ -88,6 +88,9 @@ try {
   await ai.getByText('Not connected').waitFor();
   const apiKey = ai.getByLabel('API key');
   assert(await apiKey.isHidden());
+  await ai.getByLabel('Provider').selectOption('lmstudio');
+  assert(await apiKey.isHidden());
+  assert(await ai.getByText(/start the local server in Developer on port 1234/).isVisible());
   await ai.getByLabel('Provider').selectOption('gemini');
   await apiKey.fill('fixture-api-key');
   await ai.getByRole('button', { name: 'Connect', exact: true }).click();
@@ -106,6 +109,24 @@ try {
     { action: 'prompt-disconnect' },
   ]);
   await page.unroute('**/api/measurements');
+
+  // Check real loopback registration and denial without navigating to OpenAI.
+  await ai.getByLabel('Provider').selectOption('chatgpt');
+  assert(await apiKey.isHidden());
+  await ai.getByText('Continue with ChatGPT', { exact: true }).waitFor();
+  const begin = await page.request.post(base + '/api/measurements', {
+    data: { action: 'prompt-connect', provider: 'chatgpt' },
+  });
+  const auth = new URL((await begin.json()).authorizationUrl);
+  assert.equal(auth.origin, 'https://auth.openai.com');
+  assert.equal(auth.searchParams.get('code_challenge_method'), 'S256');
+  const callback = new URL(auth.searchParams.get('redirect_uri'));
+  assert.equal(callback.origin, new URL(base).origin);
+  callback.searchParams.set('state', auth.searchParams.get('state'));
+  callback.searchParams.set('error', 'access_denied');
+  await page.goto(callback.href);
+  await ai.getByText(/ChatGPT sign-in failed/).waitFor();
+  assert(!page.url().includes('state='));
 
   await navigate();
   await matchResult('Showing 1–25 of 68 URLs');
@@ -276,6 +297,23 @@ try {
   assert(await review.getByText('Download review JSON').isVisible());
   await search.fill('');
   await matchResult('Showing 1–25 of 68 URLs');
+  // Plan usage still needs external consent, but no API pricing.
+  await page.route('**/api/measurements', route => route.fulfill({ json: {
+    provider: 'chatgpt', model: 'test-model', connectionId: 'plan-session', chatgpt: { index: 0 },
+  } }), { times: 1 });
+  await review.getByText('Refresh connection').click();
+  await review.getByText('ChatGPT account 1 / test-model', { exact: true }).waitFor();
+  await sample(0).check();
+  assert(await review.getByLabel('Maximum cost (US cents)').isHidden());
+  assert(await submit.isDisabled());
+  await consent.check();
+  await submit.click();
+  await review.getByText('Review complete.').waitFor();
+  assert.equal(sent.at(-1).consent, 'chatgpt/test-model');
+  assert.equal(sent.at(-1).connectionId, 'plan-session');
+  assert.equal(sent.at(-1).plan.ratePerMillion, 0);
+  assert.equal(sent.at(-1).plan.costCents, 0);
+  assert(!await consent.isChecked());
   await page.unroute(previews);
   await page.route('**/api/measurements', route => route.fulfill({
     status: 503, json: { error: { message: 'Connection unavailable.' } },
@@ -290,7 +328,7 @@ try {
   await review.getByLabel('Model', { exact: true }).fill('manual-example');
   await review.getByText('Manual model setup').click();
   assert(await review.getByText('OpenAI / manual-example', { exact: true }).isVisible());
-  assert.equal(sent.length, 3);
+  assert.equal(sent.length, 4);
   await enabled.uncheck();
   await review.locator('summary').first().click();
   await page.unroute('**/api/measurements');

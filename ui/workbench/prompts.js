@@ -20,7 +20,7 @@ function showReview(data) {
       el('button', { type: 'button', onclick: () =>
         download('content-review.json', JSON.stringify(data, null, 2)) }, t('Download review JSON'))),
     el('small', {}, t('Preset version'), ' ', data.presetVersion, ' · ', t('Reserved tokens'), ' ', data.reservedTokens,
-      ' · $', (data.reservedCents / 100).toFixed(2)),
+      plan.provider === 'chatgpt' ? [' · ', usageLink()] : ' · $' + (data.reservedCents / 100).toFixed(2)),
     results.map(page => el('section', { class: 'stack' },
       el('h4', { dir: 'ltr' }, page.url),
       el('small', {}, page.source, page.origin && ' · ' + page.origin, page.limited && t(' · Truncated sample')),
@@ -34,12 +34,19 @@ function showReview(data) {
 
 const providers = {
   ollama: ['Ollama', 'https://ollama.com/download'],
+  lmstudio: ['LM Studio'],
+  chatgpt: ['ChatGPT'],
   openai: ['OpenAI', 'https://platform.openai.com/api-keys', 'https://openai.com/api/pricing/'],
   gemini: ['Gemini', 'https://aistudio.google.com/apikey', 'https://ai.google.dev/gemini-api/docs/pricing'],
   anthropic: ['Claude (Anthropic)', 'https://console.anthropic.com/settings/keys', 'https://www.anthropic.com/pricing'],
 };
-const providerSelect = () => el('select', {}, Object.entries(providers).map(([value, [name]]) =>
-  el('option', { value }, value === 'ollama' ? t('Ollama on this computer') : name)));
+const lmHelp = 'In LM Studio, load a text model and start the local server in Developer on port 1234. No API key needed.';
+const planHelp = 'Use your ChatGPT plan without an API key. Plan limits apply. The token budget is an estimate.';
+const usageLink = () => el('a', { href: 'https://chatgpt.com/settings/usage', target: '_blank', rel: 'noopener noreferrer' }, t('Manage ChatGPT usage'));
+const accountName = index => t('ChatGPT account {number}', { number: index + 1 });
+const providerSelect = (manual = false) => el('select', {}, Object.entries(providers).map(([value, [name]]) =>
+  el('option', { value, hidden: manual && value === 'chatgpt' }, value === 'ollama' ? t('Ollama on this computer')
+    : value === 'openai' ? 'OpenAI API' : name)));
 const setupRequest = (action, data) => api('/api/measurements', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, ...data }),
 });
@@ -52,9 +59,12 @@ export function aiSettings() {
   const provider = providerSelect();
   const key = el('input', { type: 'password', autocomplete: 'off', dir: 'ltr', maxlength: 4096, spellcheck: false });
   const keyField = label('API key', key);
+  const account = el('select');
+  const accountField = label('ChatGPT', account);
+  const usage = el('p', {}, t(planHelp), ' ', usageLink());
   const help = el('p', { class: 'muted' });
   const connect = el('button', { type: 'submit', class: 'button primary' }, t('Connect'));
-  const login = el('div', { class: 'stack' }, label('Provider', provider), keyField, help,
+  const login = el('div', { class: 'stack' }, label('Provider', provider), keyField, accountField, help,
     el('div', { class: 'row' }, connect));
   const model = el('select', { disabled: true, required: true, dir: 'ltr' });
   const rate = priceInput();
@@ -64,7 +74,7 @@ export function aiSettings() {
     el('p', { class: 'muted' }, t('Enter the higher input or output price, rounded up. This is a spending estimate, not a billing guarantee.'), ' ', pricing));
   const save = el('button', { type: 'submit', class: 'button primary' }, t('Use this model'));
   const disconnect = el('button', { type: 'button' }, t('Disconnect'));
-  const choices = el('div', { class: 'stack', hidden: true }, label('Model', model), costs,
+  const choices = el('div', { class: 'stack', hidden: true }, usage, label('Model', model), costs,
     el('div', { class: 'row' }, save, disconnect));
   const next = el('div', { class: 'stack', hidden: true },
     el('p', {}, t('In a website crawl, save page text. Then open Pages → AI content review in the report.')),
@@ -79,11 +89,34 @@ export function aiSettings() {
       el('p', {}, el('a', { href: 'https://sajaddehshiri.ir/sonjoo-seo-audit/ai/mcp/',
         target: '_blank', rel: 'noopener noreferrer' }, t('Use Sonjoo from an AI assistant with MCP')))), form);
 
-  function describe() {
+  async function describe() {
     const local = provider.value === 'ollama';
+    const [name, url, pricing] = providers[provider.value];
     key.value = '';
-    keyField.hidden = key.disabled = local;
-    const [name, url] = providers[provider.value];
+    keyField.hidden = key.disabled = !pricing;
+    accountField.hidden = true;
+    connect.disabled = false;
+    connect.textContent = t('Connect');
+    if (provider.value === 'lmstudio') {
+      help.textContent = t(lmHelp);
+      return;
+    }
+    if (provider.value === 'chatgpt') {
+      connect.textContent = t('Continue with ChatGPT');
+      help.textContent = t(planHelp);
+      connect.disabled = true;
+      try {
+        const count = await setupRequest('prompt-accounts');
+        if (provider.value !== 'chatgpt') return;
+        account.replaceChildren(...Array.from({ length: count }, (_, i) => el('option', { value: i }, accountName(i))),
+          el('option', { value: '' }, t('Use another ChatGPT account')));
+        accountField.hidden = !count;
+        connect.disabled = false;
+      } catch (error) {
+        if (provider.value === 'chatgpt') status.textContent = error.message;
+      }
+      return;
+    }
     help.replaceChildren(el('a', { href: url, target: '_blank', rel: 'noopener noreferrer' },
       local ? t('Download Ollama') : t('Get API key for {provider}', { provider: name })), ' · ',
       local ? t('Start Ollama with cloud features off and install a local model. No API key needed.')
@@ -99,28 +132,35 @@ export function aiSettings() {
     controls.disabled = true;
     status.textContent = t('Loading…');
     try {
-      connection = await setupRequest(action, data);
-      const local = connection?.provider === 'ollama';
+      const response = await setupRequest(action, data);
+      if (response?.authorizationUrl) {
+        location.assign(response.authorizationUrl);
+        return;
+      }
+      connection = response;
+      const metered = Boolean(providers[connection?.provider]?.[2]);
+      usage.hidden = connection?.provider !== 'chatgpt';
       login.hidden = Boolean(connection);
       choices.hidden = !connection;
       model.disabled = !connection;
-      rate.disabled = costs.hidden = !connection || local;
+      rate.disabled = costs.hidden = !metered;
       next.hidden = !connection?.model;
       if (connection) {
-        const name = providers[connection.provider][0];
+        const name = connection.chatgpt ? accountName(connection.chatgpt.index) : providers[connection.provider][0];
         model.replaceChildren(el('option', { value: '' }, t('Choose a model')),
-          ...connection.models.map(id => el('option', { value: id }, id)));
+          ...connection.models.map(id => el('option', { value: id }, connection.chatgpt?.labels[id] || id)));
         if (connection.models.length === 1) model.value = connection.models[0];
         if (connection.model) model.value = connection.model;
-        if (!local) pricing.href = providers[connection.provider][2];
+        if (metered) pricing.href = providers[connection.provider][2];
         rate.value = connection.ratePerMillion || '';
         status.textContent = connection.model ? t('Ready for review') + ' · ' + name + ' / ' + connection.model
           : name + ' · ' + t('Choose a model to finish setup.');
       } else {
-        describe();
         status.textContent = t('Not connected');
+        describe();
       }
     } catch (error) {
+      if (action === 'prompt-disconnect') await update('prompt-status');
       status.textContent = error.message;
     } finally {
       controls.disabled = false;
@@ -131,13 +171,30 @@ export function aiSettings() {
     if (connection) {
       update('prompt-select', { connectionId: connection.connectionId, model: model.value, ratePerMillion: rate.valueAsNumber });
     } else {
-      update('prompt-connect', { provider: provider.value, apiKey: key.value });
+      update('prompt-connect', provider.value === 'chatgpt'
+        ? { provider: 'chatgpt', account: account.value === '' ? null : Number(account.value) }
+        : { provider: provider.value, apiKey: key.value });
       key.value = '';
     }
   };
   disconnect.onclick = () => update('prompt-disconnect');
   describe();
-  update('prompt-status');
+  update('prompt-status').then(() => {
+    const outcome = new URLSearchParams(location.search).get('chatgpt');
+    if (!outcome) return;
+    history.replaceState(history.state, '', '/settings#ai');
+    if (outcome === 'failed' && !connection) {
+      provider.value = 'chatgpt';
+      describe();
+      status.textContent = t('ChatGPT sign-in failed or was cancelled. Check plan access and try again.');
+    } else if (outcome === 'welcome' && connection?.chatgpt) {
+      const dialog = el('dialog', { class: 'panel deletion-dialog', 'aria-label': 'ChatGPT' },
+        el('p', {}, t(planHelp), ' ', usageLink()),
+        el('button', { type: 'button', onclick: () => dialog.close() }, t('Got it')));
+      section.append(dialog);
+      dialog.showModal();
+    }
+  });
   if (location.hash === '#ai') requestAnimationFrame(() => section.scrollIntoView());
   return section;
 }
@@ -161,7 +218,7 @@ export function promptReview(endpoint, selection) {
   const clear = el('button', { type: 'button', class: 'inline-action' }, t('Clear selection'));
   const limitHint = el('span', { class: 'muted', 'aria-live': 'polite' });
   const questions = presets.map(([, question]) => el('textarea', { rows: 2, maxlength: 256, dir: 'auto' }, t(question)));
-  const provider = providerSelect();
+  const provider = providerSelect(true);
   const model = el('input', { required: true, dir: 'ltr', maxlength: 100, placeholder: 'llama3.2' });
   const maxPages = 10;
   const requests = number(3, maxPages);
@@ -172,9 +229,11 @@ export function promptReview(endpoint, selection) {
   const permission = el('span');
   const price = label('USD per million tokens', rate);
   const priceHint = el('p', { class: 'muted' }, t('Enter the higher input or output price, rounded up. This is a spending estimate, not a billing guarantee.'));
+  const budgets = fields(price, label('Maximum cost (US cents)', cents));
+  const usage = el('p', {}, t(planHelp), ' ', usageLink());
   const external = el('fieldset', { class: 'stack', hidden: true, disabled: true },
     el('legend', {}, t('External processing')),
-    priceHint, fields(price, label('Maximum cost (US cents)', cents)),
+    priceHint, budgets, usage,
     el('label', {}, consent, ' ', permission));
   const setup = el('p', { class: 'muted' });
   const start = el('button', { type: 'submit', class: 'button primary', disabled: true }, t('Review selected pages'));
@@ -259,15 +318,21 @@ export function promptReview(endpoint, selection) {
   source.onchange = () => { extraction.hidden = source.value !== 'extract'; reset(); };
   name.oninput = reset;
   function settings() {
-    const local = provider.value === 'ollama';
-    current.textContent = model.value.trim() ? providers[provider.value][0] + ' / ' + model.value.trim()
+    const plan = provider.value === 'chatgpt';
+    const local = !plan && !providers[provider.value][2];
+    usage.hidden = !plan;
+    budgets.hidden = cents.disabled = rate.disabled = plan || local;
+    const destination = connection?.chatgpt ? accountName(connection.chatgpt.index) : providers[provider.value][0];
+    current.textContent = model.value.trim() ? destination + ' / ' + model.value.trim()
       : t('Choose a model in Settings, then refresh the connection here.');
     external.disabled = external.hidden = local;
-    model.placeholder = local ? 'llama3.2' : '';
-    if (local) setup.replaceChildren(t('Use an installed local model. Ollama must be running on port 11434 with cloud features disabled.'));
+    model.maxLength = provider.value === 'lmstudio' ? 256 : 100;
+    model.placeholder = provider.value === 'ollama' ? 'llama3.2' : '';
+    if (provider.value === 'lmstudio') setup.textContent = t(lmHelp);
+    else if (local) setup.replaceChildren(t('Use an installed local model. Ollama must be running on port 11434 with cloud features disabled.'));
     else setup.replaceChildren(t('Before starting Sonjoo, set'), ' ', el('code', {}, 'SONJOO_' + provider.value.toUpperCase() + '_API_KEY'));
     permission.textContent = t('I authorize sending the selected samples and questions to') + ' ' +
-      provider.selectedOptions[0].textContent + ' / ' + model.value.trim() + ' (' + selected.size + ').';
+      (plan ? destination : provider.selectedOptions[0].textContent) + ' / ' + model.value.trim() + ' (' + selected.size + ').';
     count.textContent = t('Selected pages: {count}', { count: selected.size });
     clear.disabled = !selected.size;
     const overLimit = selected.size > requests.valueAsNumber;
@@ -344,7 +409,7 @@ export function promptReview(endpoint, selection) {
       audit: endpoint, provider: provider.value, model: model.value.trim(),
       questions: questions.map(q => q.value.trim()).filter(Boolean),
       requestLimit: requests.valueAsNumber, tokenLimit: tokens.valueAsNumber,
-      ratePerMillion: external.hidden ? 0 : rate.valueAsNumber, costCents: external.hidden ? 0 : cents.valueAsNumber,
+      ratePerMillion: budgets.hidden ? 0 : rate.valueAsNumber, costCents: budgets.hidden ? 0 : cents.valueAsNumber,
     };
     const task = active = new AbortController();
     const body = JSON.stringify({ action: 'prompt', connectionId: connection?.connectionId, enabled: true, plan, pages: [...selected.values()],

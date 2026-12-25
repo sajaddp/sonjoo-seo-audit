@@ -142,7 +142,7 @@ struct App {
     extraction_preview_slots: Arc<Semaphore>,
     picker_samples: PickerSamples,
     architecture: Arc<Mutex<Option<CachedArchitecture>>>,
-    ai: Arc<tokio::sync::Mutex<Option<prompts::Connection>>>,
+    ai: Arc<tokio::sync::Mutex<prompts::Session>>,
     analytics: Arc<tokio::sync::Mutex<search_console::Session>>,
     sheets: Arc<tokio::sync::Mutex<search_console::Session>>,
     sheet_preview: Arc<tokio::sync::Mutex<Option<crate::sheets::Preview>>>,
@@ -3080,15 +3080,25 @@ async fn log_export(app: &App, input: Value) -> Response {
 }
 
 async fn dispatch_inner(app: App, req: Request) -> Response {
-    // Google returns by cross-site navigation. Only this one-use, state-bound
-    // loopback callback may run without the dashboard cookie and origin guard.
+    // OAuth returns by cross-site navigation. Only one-use, state-bound
+    // loopback callbacks may run without the dashboard cookie and origin guard.
     if req.method() == "GET"
-        && req.uri().path() == search_console::CALLBACK
+        && matches!(
+            req.uri().path(),
+            search_console::CALLBACK | prompts::chatgpt::CALLBACK
+        )
         && req
             .headers()
             .get(header::HOST)
             .is_some_and(|h| *h == format!("127.0.0.1:{}", app.port))
     {
+        if req.uri().path() == prompts::chatgpt::CALLBACK {
+            return prompts::chatgpt::callback(
+                app,
+                req.uri().query().unwrap_or_default().to_owned(),
+            )
+            .await;
+        }
         let drive = url::form_urlencoded::parse(req.uri().query().unwrap_or_default().as_bytes())
             .any(|(k, v)| k == "state" && v.starts_with("drive."));
         let analytics =
